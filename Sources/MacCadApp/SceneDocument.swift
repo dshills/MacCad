@@ -3746,15 +3746,35 @@ final class SceneDocument: ObservableObject {
 
     var revolveAxisPickEdges: Set<ModelCommand.EdgeSlot>? {
         guard isPickingRevolveAxisEdge, let command else { return nil }
-        let visible = Set(authoringPart.visibleBodies.map(\.version))
-        return Set(revolveAxisEdgeOptions(for: command).lazy.map(\.id).filter { visible.contains($0.body) })
+        return Set(visibleRevolveAxisEdges(for: command))
     }
 
     var canPickRevolveAxisEdge: Bool {
         guard let command, command.kind == .revolve, command.revolveAxisSource == .referenceEdge,
               confirmation == nil, !isWorking || isPreviewing else { return false }
-        let visible = Set(authoringPart.visibleBodies.map(\.version))
-        return revolveAxisEdgeOptions(for: command).contains { visible.contains($0.id.body) }
+        return !visibleRevolveAxisEdges(for: command).isEmpty
+    }
+
+    private func visibleRevolveAxisEdges(for command: ModelCommand) -> [ModelCommand.EdgeSlot] {
+        let visible = authoringVisibleBodyIDs
+        // The viewport shows the body versions available at the Revolve, before later features consume them.
+        return revolveAxisEdgeOptions(for: command).compactMap { visible.contains($0.id.body.bodyId) ? $0.id : nil }
+    }
+
+    private var revolveAxisChoicePicks: [Pick] {
+        (revolveAxisPickEdges ?? []).map { Pick(kind: .edge, version: $0.body, key: $0.key) }
+    }
+
+    var canFitRevolveAxisChoices: Bool {
+        let choices = revolveAxisChoicePicks
+        guard !choices.isEmpty else { return false }
+        guard let section = solidViewport?.fittingSection else { return true }
+        return hasSelectionBounds(in: section, picks: choices)
+    }
+
+    func fitRevolveAxisChoices() {
+        let choices = revolveAxisChoicePicks
+        if !choices.isEmpty { fitSelection(choices) }
     }
 
     func setRevolveAxisSource(_ source: ModelCommand.RevolveAxisSource) {
@@ -4381,6 +4401,8 @@ final class SceneDocument: ObservableObject {
                 } else { inputIssue = issue }
                 if draft.kind == .hole, issue.fields.contains(.endFace), canPickSweepEndFaceInViewport {
                     toggleModelPlaneFacePicking()
+                } else if draft.kind == .revolve, issue.fields.contains(.axis), canPickRevolveAxisEdge {
+                    toggleRevolveAxisEdgePicking()
                 }
             }
             if case .bodyPattern(let p) = feature.parameters, draft.patternFaceFrame == nil, case .face(let v, let k)? = draft.patternFace {

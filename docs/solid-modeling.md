@@ -82,7 +82,7 @@ For a turned shaft, draw the blank and groove sections in one sketch with a stra
 ## Choose an axis for Revolve
 
 1. Finish a closed profile and open **Model → Revolve**. Choose **Sketch X** or **Sketch Y** to turn about a local axis through the sketch origin. Choose **Construction Line** to use a straight line in the sketch instead.
-2. To follow an existing solid edge, choose **Reference Edge** and pick a straight edge in the profile's plane from the **Edge** menu or with the viewport picker. Orbit the view or use the menu if another solid covers the edge. If an upstream edit moves the edge, the revolve follows it. If the edge leaves the profile plane, use **Edit Feature** to choose an eligible replacement.
+2. To follow an existing solid edge, choose **Reference Edge** and select a straight edge in the profile's plane from the **Edge** menu or with **Pick Axis Edge**. **Fit Axis Choices** frames the eligible edges in the viewport. Orbit the view or use the menu if another solid covers the edge. If an upstream edit moves the edge, Revolve follows it. If the edge becomes unavailable, **Replace Reference** opens the picker for the bodies at that point in history. You can also choose an eligible edge by name.
 3. Use a negative angle to turn in the opposite direction. **Preview** and **Apply** use the same axis for New Body, Join, or Cut.
 
 When you replace a reference edge after Preview, the picker shows the input geometry. Escape restores the preview. If the replacement crosses the profile, the last valid result stays visible and **Apply** stays disabled until the inputs are valid.

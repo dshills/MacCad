@@ -2355,6 +2355,16 @@ Four focused hosted tests passed. They checked exact section area and direction 
 
 The full hosted Xcode suite took 159.85 seconds with 766 passes, three opt-in skips, and zero failures. The test app exited, project scratch was empty, and the system temporary and recovery directories returned to their pre-test inventories.
 
+## Repair a Revolve axis before a later stock move
+
+A disposable part opened with Turned Profile blocked because its saved stock edge had left the sketch plane. A later Move / Rotate still placed the stock 500 mm along X and 20 mm along Z from its earlier position. **Replace Reference** began picking on the earlier stock. **Fit Axis Choices** framed its eligible edges, and a click from Bottom replaced Edge 6 with Edge 7. The preview rebuilt the 4,523.893 mm³ Revolve with the linked 180° `turn_angle`.
+
+Apply preserved the Revolve body identity and later move. Undo restored the blocked reference, Redo restored the repaired solid, and a fresh native process reopened the part with the new edge. The saved manifest retained the earlier body version, the selected profile, and the angle formula.
+
+Three focused hosted tests passed. They covered matching pick eligibility to the historical viewport, dismissing the picker without changing the reference, applying the replacement through the viewport, preserving the previous preview for an axis that crosses the profile, and save/reopen.
+
+The full hosted Xcode suite took 193.89 seconds with 767 passes, three opt-in skips, and zero failures. All test instances closed, project scratch was empty, and the system temporary and recovery directories returned to their pre-test inventories.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

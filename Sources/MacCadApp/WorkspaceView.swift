@@ -2264,25 +2264,26 @@ private struct ModelingInspectorView: View {
                     .font(.caption).foregroundStyle(.secondary)
             case .referenceEdge:
                 let options = document.revolveAxisEdgeOptions(for: command), names = document.bodyDisplayNames
-                HStack(spacing: 7) {
-                    Picker("Edge", selection: Binding(get: { command.revolveAxisEdge }, set: { edge in
-                        if let edge { document.setRevolveAxisEdge(edge.body, key: edge.key) } else { document.clearRevolveAxisEdge() }
-                    })) {
-                        Text("Select an edge").tag(nil as ModelCommand.EdgeSlot?)
-                        if let selected = command.revolveAxisEdge, !options.contains(where: { $0.id == selected }) {
-                            Text(document.revolveAxisEdgeLabel(selected)).tag(Optional(selected)).disabled(true)
-                        }
-                        ForEach(options) { option in
-                            Text("\(names.label(for: option.id.body.bodyId, includingVisibility: true)) · Edge \(option.ordinal)").tag(Optional(option.id))
-                        }
-                    }.modelInput(.axis, issue: document.inputIssue, tint: style.invalid)
-                    Button(action: document.toggleRevolveAxisEdgePicking) {
-                        Image(systemName: document.isPickingRevolveAxisEdge ? "cursorarrow.rays" : "cursorarrow")
-                            .foregroundStyle(document.isPickingRevolveAxisEdge ? style.count : Color.primary)
+                Picker("Edge", selection: Binding(get: { command.revolveAxisEdge }, set: { edge in
+                    if let edge { document.setRevolveAxisEdge(edge.body, key: edge.key) } else { document.clearRevolveAxisEdge() }
+                })) {
+                    Text("Select an edge").tag(nil as ModelCommand.EdgeSlot?)
+                    if let selected = command.revolveAxisEdge, !options.contains(where: { $0.id == selected }) {
+                        Text(document.revolveAxisEdgeLabel(selected)).tag(Optional(selected)).disabled(true)
                     }
-                    .disabled(!document.isPickingRevolveAxisEdge && !document.canPickRevolveAxisEdge)
-                    .accessibilityLabel("Pick axis edge in viewport")
-                    .help(document.isPickingRevolveAxisEdge ? "Stop choosing the axis edge" : "Pick a straight edge in the profile plane")
+                    ForEach(options) { option in
+                        Text("\(names.label(for: option.id.body.bodyId, includingVisibility: true)) · Edge \(option.ordinal)").tag(Optional(option.id))
+                    }
+                }.modelInput(.axis, issue: document.inputIssue, tint: style.invalid)
+                HStack(spacing: 7) {
+                    PickToggleButton(active: document.isPickingRevolveAxisEdge, title: "Pick Axis Edge", activeTitle: "Cancel Pick",
+                                     action: document.toggleRevolveAxisEdgePicking)
+                        .disabled(!document.isPickingRevolveAxisEdge && !document.canPickRevolveAxisEdge)
+                        .help("Pick a straight edge in the profile plane")
+                    if document.isPickingRevolveAxisEdge {
+                        Button("Fit Axis Choices", systemImage: "viewfinder", action: document.fitRevolveAxisChoices)
+                            .disabled(!document.canFitRevolveAxisChoices)
+                    }
                 }
                 if options.isEmpty { Text("No straight reference edges lie in this sketch plane.").font(.caption).foregroundStyle(.secondary) }
             }

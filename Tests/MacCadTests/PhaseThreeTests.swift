@@ -6856,6 +6856,84 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.part.states[featureID]?.title, "Valid")
     }
 
+    @MainActor func testRevolveRepairsTheHistoricalAxisBeforeALaterStockMove() async throws {
+        let (history, stock, extrusion) = try await makeStockHistory(size: Point2(12, 12), origin: Point2(-16, -10),
+                                                                     thickness: 4, direction: .reverse)
+        let profile = try await add(Feature.rectSketch(Point2(10, 6), Point2(18, 16)), to: history)
+        func axisKey(on body: EvaluatedBody) throws -> String {
+            try body.edgeKey { points in
+                points.count == 2 && points.allSatisfy { abs($0.x + 4) < 1e-8 && abs($0.z) < 1e-8 }
+            }
+        }
+        let oldKey = try axisKey(on: stock)
+        let angle = try ParameterFormula("turn_angle", unit: .mm)
+        let revolve = Feature(.revolve(.init(angle: .pi, axis: .referenceEdge)),
+                              inputs: [.profile(profile.id), .edge(stock.version, oldKey)], name: "Turned Profile",
+                              expressions: [.init(field: .amount, formula: angle)])
+        try await edit(history, editing: revolve.id) {
+            $0.manifest.setParameters([.init(name: "turn_angle", kind: .angle, formula: try ParameterFormula("180 deg", unit: .mm))])
+            $0.manifest.features.append(revolve)
+        }
+        let turned = try bodyFor(revolve.id, in: history)
+        let moved = try await add(.transform(.init(translation: SIMD3(500, 0, 20))), inputs: [.target(stock.version)],
+                                  name: "Move Stock After Revolve", to: history)
+        let stockSketch = try XCTUnwrap(extrusion.inputs.first?.producer)
+        let blocked = try await editFeature(stockSketch, in: history) { feature in
+            guard case .sketch(let parameters) = feature.parameters else { return XCTFail("Expected the stock sketch.") }
+            feature.parameters = .sketch(.init(frame: parameters.frame, draft: parameters.draft, planeOffset: 4))
+        }
+        assertBlocked(blocked.result, feature: revolve.id, fields: [.axis])
+        let historical = try XCTUnwrap(blocked.result.versions[stock.version])
+        let newKey = try axisKey(on: historical)
+        XCTAssertNotEqual(newKey, oldKey)
+        XCTAssertEqual(blocked.result.active[stock.id], BodyVersion(stock.id, moved.id))
+
+        let directory = try temporaryFolder(), file = directory.appendingPathComponent("Historical Axis.maccad")
+        _ = try await NativePackage.save(blocked.result.package, to: file)
+        let document = try await openDocument(at: file)
+        defer { document.cancelOperations() }
+        let baseline = document.part.package.manifest
+        document.editFeature(revolve.id)
+        XCTAssertEqual(document.inputIssue?.fields, [.axis])
+        XCTAssertTrue(document.isPickingRevolveAxisEdge)
+        XCTAssertEqual(document.visibleGeometry.map(\.version), [stock.version])
+        let choices = try XCTUnwrap(document.revolveAxisPickEdges)
+        XCTAssertEqual(Set(choices.map(\.body)), [stock.version])
+        XCTAssertTrue(choices.contains(.init(body: stock.version, key: newKey)))
+        XCTAssertFalse(choices.contains(.init(body: stock.version, key: oldKey)))
+        document.cancelCommand()
+        XCTAssertFalse(document.isPickingRevolveAxisEdge)
+        XCTAssertEqual(document.command?.revolveAxisEdge?.key, oldKey)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        document.toggleRevolveAxisEdgePicking()
+        document.orient(.bottom, animated: false)
+        XCTAssertTrue(document.canFitRevolveAxisChoices)
+        document.fitRevolveAxisChoices()
+        assertDistance(document.camera.center, SIMD3(-10, -4, 0), accuracy: 1e-9)
+        let size = CGSize(width: 512, height: 512), camera = document.camera
+        let clip = camera.matrix(aspect: 1, relativeTo: camera.center) * SIMD4(SIMD3<Float>(SIMD3(-4, -4, 0) - camera.center), 1)
+        let cursor = (SIMD2(clip.x, clip.y) / clip.w + 1) * 256
+        guard case .solid(let pick)? = ViewportPick.findSelection(point: cursor, size: size, camera: camera,
+                                                                  bodies: document.visibleGeometry, kind: .edge,
+                                                                  persistentEdgesOnly: true, allowedEdges: choices)
+        else { return XCTFail("The viewport did not pick the historical axis.") }
+        XCTAssertEqual(pick.key, newKey)
+        document.select(pick, additive: false, generation: document.viewportGeneration)
+        await document.applyAndWait()
+        let repaired = try bodyFor(revolve.id, in: document.part)
+        XCTAssertEqual(repaired.version, turned.version)
+        XCTAssertEqual(repaired.scene.properties.volume, 1440 * .pi, accuracy: 1e-6)
+        XCTAssertEqual(document.selectedRecord?.inputs, [.profile(profile.id), .edge(stock.version, newKey)])
+        XCTAssertEqual(document.selectedRecord?.expressions.first?.formula, angle)
+        XCTAssertEqual(document.part.active[stock.id], BodyVersion(stock.id, moved.id))
+        document.undo()
+        assertBlocked(document.part, feature: revolve.id, fields: [.axis])
+        document.redo()
+        try await reopenSaved(document, in: directory, named: "Repaired Axis.maccad")
+        assertValid(document.part, revolve.id, moved.id)
+        XCTAssertEqual(document.part.active[turned.id], turned.version)
+    }
+
     func testRevolveAxisSourceRoundTripsWhilePreservingLegacyConstructionLineRecords() throws {
         let constructionID = CADID(), legacy = RevolveParameters(angle: .pi, axisEntityId: constructionID)
         let encoder = JSONEncoder(), decoder = JSONDecoder(), encoded = try encoder.encode(legacy)
