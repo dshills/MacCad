@@ -2579,6 +2579,14 @@ Hosted coverage verifies the block's exact translated bounds and the unchanged s
 
 The full hosted Xcode suite took 176.46 seconds with 790 passes, three opt-in skips, and zero failures. All test instances exited. The disposable model, screenshots, source snapshot, and Xcode results were removed. Project scratch was empty, and the temporary and recovery inventories matched their baselines.
 
+## Restore two-sided Cut depths after changing extent
+
+In the native two-pocket plate, switching from **Fixed Depth** to **Through All** and back had changed **Two Sides** to **Symmetric** and hidden the named reverse depth. With the fix, **Fixed Depth** restored the 6 mm forward depth and `pocket_reverse = 3 mm`. Preview reported 175.929 mm³ removed. Apply and Save preserved the direction and expression, and a fresh process reopened the part at 28,624.071 mm³.
+
+Hosted checks verified the exact cut volume after both **Through All** and **To Face** round trips. Choosing **Reverse** during the edit preserved that explicit choice. The committed body retained its version and the reverse depth remained independently editable after reopening.
+
+The full hosted Xcode suite took 176.69 seconds with 790 passes, three opt-in skips, and zero failures. All test instances exited. The disposable model, screenshots, source snapshot, and Xcode results were removed. Project scratch was empty, and the temporary and recovery inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

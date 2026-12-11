@@ -886,6 +886,7 @@ struct ModelCommand: Equatable {
     var profile: CADID?, profileCurveIDs: [CADID]?, sweep = SweepCommandDraft()
     var loftProfiles: [CADID?] = [nil, nil], loftSectionIndex = 0, loftHollow = false
     var target: BodyVersion?, direction = ExtrudeParameters.Direction.normal
+    private var displacedSweepDirection: ExtrudeParameters.Direction?
     var usesThinWall = false, usesStartOffset = false
     var edgeSlots: [EdgeSlot] = [], replacingEdgeIndex: Int?
     var variableFillet = false, filletStartVertex: String?, filletEndVertex: String?
@@ -1570,7 +1571,18 @@ struct ModelCommand: Equatable {
         return offset
     }
 
+    mutating func setSweepExtent(_ extent: ExtrudeParameters.Extent, unit: LengthUnit) {
+        self.extent = extent
+        if let displacedSweepDirection, displacedSweepDirection.supports(extent) {
+            setSweepDirection(displacedSweepDirection, unit: unit)
+        } else if !direction.supports(extent) {
+            displacedSweepDirection = displacedSweepDirection ?? direction
+            direction = extent == .throughAll ? .symmetric : .normal
+        }
+    }
+
     mutating func setSweepDirection(_ direction: ExtrudeParameters.Direction, unit: LengthUnit) {
+        displacedSweepDirection = nil
         self.direction = direction
         guard direction == .twoSides, reverseDistance.isEmpty else { return }
         reverseDistance = exactDimensionText(4, for: .reverseDistance, unit: unit)

@@ -182,6 +182,8 @@ When replacing an end face from the viewport, the picker shows the input bodies.
 2. Use **Sketch Plane** to measure both depths from the profile or **Offset Plane** to shift their common start. With **Show Inputs** on, the amber outlines mark the seed sweep ends.
 3. Choose **Preview** and **Apply**. Use **Edit Feature** to change either depth while keeping the other value and its cap references.
 
+While editing, you can try **To Face**, or **Through All** for a Cut, and return to **Fixed Depth**. MacCad restores **Two Sides** and both of its depth inputs unless you chose another direction.
+
 ## Taper an extrusion or cut
 
 1. Finish a sketch with one circle, rectangle, or rounded rectangle with four equal quarter-circle corners. If the sketch has other geometry, choose **Selected Contours** and select only that outline.

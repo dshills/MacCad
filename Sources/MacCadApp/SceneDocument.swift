@@ -5097,10 +5097,7 @@ final class SceneDocument: ObservableObject {
 
     func setSweepExtent(_ extent: ExtrudeParameters.Extent) {
         guard let command, command.acceptsSweepExtent, extent != command.sweepExtent else { return }
-        changeCommand {
-            $0.extent = extent
-            if !$0.direction.supports(extent) { $0.direction = extent == .throughAll ? .symmetric : .normal }
-        }
+        changeCommand { $0.setSweepExtent(extent, unit: unit) }
     }
     func setSweepDirection(_ direction: ExtrudeParameters.Direction) {
         guard let command, command.acceptsSweepExtent, direction.supports(command.sweepExtent) else { return }

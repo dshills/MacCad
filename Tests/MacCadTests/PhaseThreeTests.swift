@@ -1326,35 +1326,94 @@ final class PhaseThreeTests: XCTestCase {
     }
 
     @MainActor func testTwoSidedPatternedCutUsesBothDepthsFromItsOffsetPlane() async throws {
-        let history = makeHistory()
+        let service = geometry, history = makeHistory(geometry: service)
         let stockSketch = try Feature.rectSketch(.zero, Point2(25, 20))
         let stock = Feature.extrude(stockSketch.id, distance: 12, direction: .symmetric)
         try await append([stockSketch, stock], to: history)
         let body = try firstBody(in: history)
+        let end = try await body.topFace(at: 6, geometry: service)
         var pocket = SketchDraft()
-        _ = try pocket.positionedCircle(center: Point2(6, 8), radius: 2)
+        try pocket.positionedCircle(center: Point2(6, 8), radius: 2)
         let circle = Feature.sketch(pocket)
         let pattern = CutPattern.rectangular(try .init(columns: 2, rows: 1, columnSpacing: 9, rowSpacing: 0))
+        let reverseDepth = try DocumentParameter(name: "reverse_depth", kind: .length, formula: .init("3 mm", unit: .mm))
+        let binding = FeatureExpression(field: .reverseDistance, formula: try .init("reverse_depth", unit: .mm))
+        try await setParameters([reverseDepth], in: history)
         let cut = Feature(.extrude(.init(distance: 6, direction: .twoSides, mode: .cut,
                                         pattern: pattern, startOffset: 2, reverseDistance: 3)),
-                          inputs: [.profile(circle.id), .target(body.version)])
+                          inputs: [.profile(circle.id), .target(body.version)], name: "Offset Two Sides Cut", expressions: [binding])
         try await append([circle, cut], to: history)
         let result = try firstBody(in: history)
         XCTAssertEqual(result.id, body.id)
         XCTAssertEqual(result.scene.properties.volume, 6_000 - 56 * .pi, accuracy: 1e-6)
-        let document = try await openDocument(copyOf: history.current.package)
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        defer { document.cancelOperations() }
+        let baseline = document.part.package.manifest
         document.editFeature(cut.id)
+        await document.waitUntilIdle()
+
+        func checkCut(_ part: PartEvaluation, direction: ExtrudeParameters.Direction, expectedReverse: Double?,
+                      file: StaticString = #filePath, line: UInt = #line) throws {
+            let feature = try XCTUnwrap(part.package.manifest.features.first { $0.id == cut.id }, file: file, line: line)
+            guard case .extrude(let parameters) = feature.parameters else { return XCTFail("Expected the edited cut.", file: file, line: line) }
+            XCTAssertEqual(parameters.direction, direction, file: file, line: line)
+            XCTAssertEqual(parameters.reverseDistance, expectedReverse, file: file, line: line)
+            let expression = feature.expressions.first { $0.field == .reverseDistance }
+            XCTAssertEqual(expression, expectedReverse == nil ? nil : binding, file: file, line: line)
+        }
+
+        func checkPreview(removing coefficient: Double, file: StaticString = #filePath, line: UInt = #line) async throws {
+            await document.previewAndAssert(file: file, line: line)
+            let preview = try document.firstPreviewBody(file: file, line: line)
+            XCTAssertEqual(preview.version, result.version, file: file, line: line)
+            XCTAssertEqual(preview.scene.properties.volume, 6_000 - coefficient * .pi, accuracy: 1e-6, file: file, line: line)
+        }
+
         document.setSweepExtent(.throughAll)
         XCTAssertEqual(document.command?.direction, .symmetric)
         XCTAssertNil(try document.command?.feature(unit: .mm).expressions.first { $0.field == .reverseDistance })
+        try await checkPreview(removing: 96)
         document.setSweepExtent(.distance)
+        XCTAssertEqual(document.command?.direction, .twoSides)
+        XCTAssertEqual(document.command?.reverseDistance, "reverse_depth")
+        try await checkPreview(removing: 56)
+
+        document.setSweepExtent(.toFace)
+        XCTAssertEqual(document.command?.direction, .normal)
+        document.setSweepEndFace(body.version, key: end.key)
+        try await checkPreview(removing: 32)
+        document.setSweepExtent(.distance)
+        XCTAssertEqual(document.command?.direction, .twoSides)
+        try await checkPreview(removing: 56)
+
+        document.setSweepExtent(.throughAll)
+        document.setSweepDirection(.reverse)
+        XCTAssertEqual(document.command?.direction, .reverse)
+        document.setSweepExtent(.distance)
+        XCTAssertEqual(document.command?.direction, .reverse)
+        XCTAssertEqual(document.command?.reverseDistance, "reverse_depth")
+        try await checkPreview(removing: 48)
+        try checkCut(XCTUnwrap(document.preview?.result), direction: .reverse, expectedReverse: nil)
+
         document.setSweepDirection(.twoSides)
-        XCTAssertEqual(document.command?.reverseDistance, "3")
-        await document.previewAndAssert()
-        XCTAssertEqual(try document.firstPreviewBody().scene.properties.volume, result.scene.properties.volume, accuracy: 1e-6)
-        await document.changeAndApply { $0.reverseDistance = "5" }
+        document.setSweepExtent(.throughAll)
+        document.setSweepExtent(.distance)
+        XCTAssertEqual(document.command?.direction, .twoSides)
+        try await checkPreview(removing: 56)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        document.applyPreview()
+        try checkCut(document.part, direction: .twoSides, expectedReverse: 3)
         XCTAssertEqual(try document.firstBody().version, result.version)
-        XCTAssertEqual(try document.firstBody().scene.properties.volume, 6_000 - 72 * .pi, accuracy: 1e-6)
+        XCTAssertEqual(try document.firstBody().scene.properties.volume, 6_000 - 56 * .pi, accuracy: 1e-6)
+
+        let (reopened, _) = try await saveAndReopenDocument(document, named: "Retained Two Sides Depth.maccad", geometry: service)
+        defer { reopened.cancelOperations() }
+        try checkCut(reopened.part, direction: .twoSides, expectedReverse: 3)
+        XCTAssertEqual(try reopened.firstBody().version, result.version)
+        XCTAssertEqual(try reopened.firstBody().scene.properties.volume, 6_000 - 56 * .pi, accuracy: 1e-6)
+        await reopened.editFeatureAndApply(cut.id) { $0.reverseDistance = "5 mm" }
+        XCTAssertEqual(try reopened.firstBody().version, result.version)
+        XCTAssertEqual(try reopened.firstBody().scene.properties.volume, 6_000 - 72 * .pi, accuracy: 1e-6)
     }
 
     @MainActor func testTaperedExtrusionKeepsExactRotatedCapsAndDownstreamSupport() async throws {
