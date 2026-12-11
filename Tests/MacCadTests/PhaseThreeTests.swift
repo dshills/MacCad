@@ -17793,6 +17793,70 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(sweep.angle.bitPattern, Double(1e-6).bitPattern)
     }
 
+    func testDimensionScrubReversesCoarseAndFineStepsAtTheLimit() throws {
+        let original = 9.123456789, bounds = 1...10.0
+        var drag = DimensionDrag(value: original)
+        func move(_ detents: Double, _ modifiers: NSEvent.ModifierFlags) -> Double? {
+            drag.update(distance: detents * DimensionDrag.detent, step: 1, bounds: bounds,
+                        integral: false, modifiers: modifiers)
+        }
+        XCTAssertEqual(move(1, [.option]), original + 0.1)
+        XCTAssertEqual(move(2, [.shift]), 10)
+        XCTAssertEqual(move(1, [.shift]), original + 0.1)
+        XCTAssertEqual(try XCTUnwrap(move(0, [.option])).bitPattern, original.bitPattern)
+    }
+
+    @MainActor func testLinkedDraftAngleScrubReturnsToItsFormulaAfterHittingEitherLimit() async throws {
+        for direction in [-1.0, 1.0] {
+            let history = makeHistory()
+            let sketch = try await add(Feature.rectSketch(.zero, Point2(60, 40)), to: history)
+            let initialDegrees = direction * 28
+            let initialAngle = initialDegrees * .pi / 180
+            try await setParameters([DocumentParameter(name: "wall_angle", kind: .angle,
+                                                        formula: .init("\(Int(initialDegrees)) deg", unit: .mm))], in: history)
+            let expression = try ParameterFormula("wall_angle", unit: .mm)
+            let feature = try await add(.extrude(.init(distance: 8, draftAngle: initialAngle)), inputs: [.profile(sketch.id)],
+                                        name: "Tapered Blank", expressions: [.init(field: .extrudeDraftAngle, formula: expression)], to: history)
+            let document = try await openDocument(copyOf: history.current.package)
+            defer { document.cancelOperations() }
+            let original = document.part.package.manifest
+            let stock = try document.firstBody()
+            document.editFeature(feature.id)
+            let command = try XCTUnwrap(document.command)
+            let input = try XCTUnwrap(document.numericInput(.extrudeDraftAngle, for: command))
+            let draggedValue = try XCTUnwrap(input.value(in: command, unit: document.unit))
+            var drag = DimensionDrag(value: draggedValue)
+
+            func update(_ detents: Double, expectedDegrees: Double) async throws -> Feature {
+                let position = direction * detents * DimensionDrag.detent
+                let next = try XCTUnwrap(drag.update(distance: position, step: input.step, bounds: input.bounds(at: draggedValue),
+                                                     integral: false, modifiers: []))
+                XCTAssertEqual(next * 180 / .pi, direction * expectedDegrees, accuracy: 1e-10)
+                document.scrubCommand(input, to: next, gesture: drag.gesture)
+                await document.waitUntilIdle()
+                XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+                XCTAssertEqual(document.part.package.manifest, original)
+                let preview = try XCTUnwrap(document.preview?.result.package.manifest.features.first { $0.id == feature.id })
+                guard case .extrude(let parameters) = preview.parameters else {
+                    throw GeometryFailure(.invalidShape, "Expected a tapered extrusion preview.")
+                }
+                XCTAssertEqual(try XCTUnwrap(parameters.draftAngle) * 180 / .pi, direction * expectedDegrees, accuracy: 1e-10)
+                return preview
+            }
+
+            let limited = try await update(8, expectedDegrees: 30)
+            XCTAssertNotEqual(limited.expressions, [.init(field: .extrudeDraftAngle, formula: expression)])
+            XCTAssertNil(drag.update(distance: direction * 4 * DimensionDrag.detent, step: input.step,
+                                     bounds: input.bounds(at: draggedValue), integral: false, modifiers: []))
+            _ = try await update(1, expectedDegrees: 29)
+            let restored = try await update(0, expectedDegrees: 28)
+            XCTAssertEqual(restored.expressions, [.init(field: .extrudeDraftAngle, formula: expression)])
+            let previewBody = try document.firstPreviewBody()
+            XCTAssertEqual(previewBody.id, stock.id)
+            XCTAssertEqual(previewBody.scene.properties.volume, stock.scene.properties.volume, accuracy: 1e-7)
+        }
+    }
+
     @MainActor func testLinkedSolidScrubKeepsOneAdjustmentAndReplaysThroughReopen() async throws {
         let history = makeHistory()
         let profile = try await add(Feature.rectSketch(.zero, Point2(20, 10)), to: history)

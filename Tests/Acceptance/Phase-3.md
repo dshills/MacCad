@@ -2143,6 +2143,14 @@ Seven focused hosted checks passed. The new regression isolates a piece of cylin
 
 The full hosted Xcode suite ran on an isolated snapshot of `ac0c571` with this milestone during separate onboarding work. It finished in 165.72 seconds with 753 passes, three opt-in skips, and zero failures. All test app instances exited, project scratch was empty, and the system temporary and recovery inventories had no new entries after cleanup.
 
+## Reversing a linked dimension drag at its limit
+
+In native MacCad, dragging the Extrude draft angle from `wall_angle = 28 deg` past its upper limit held the Blueprint preview at **30°**. Returning the pointer to its starting position restored **28°**, the exact `wall_angle` expression, and the original 15,990.06 mm³ volume. A separate one-step drag previewed **29°** and applied normally. Undo and Redo restored **28°** and **29°**, respectively.
+
+Eight focused hosted checks passed. They exercised both draft limits, the uncommitted geometry during reversal, and coarse and fine steps within the same drag. The checks also covered linked Hole dimensions, sketch dimensions, and parameter previews.
+
+The full hosted Xcode suite ran on an isolated snapshot of `27662ea` with this milestone during separate onboarding work. It finished in 190.01 seconds with 755 passes, three opt-in skips, and zero failures. All test app instances exited, project scratch was empty, and the system temporary and recovery inventories had no new entries after cleanup.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

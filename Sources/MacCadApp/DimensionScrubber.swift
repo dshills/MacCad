@@ -9,10 +9,16 @@ func performDimensionDetentFeedback() {
 struct DimensionDrag {
     static let detent: CGFloat = 6
     let gesture = UUID()
+    private let startingValue: Double
     private var value: Double
     private var consumed: CGFloat = 0
+    // Count tenths of a step so fine, regular, and coarse movements can reverse exactly.
+    private var adjustment: Double = 0
 
-    init(value: Double) { self.value = value }
+    init(value: Double) {
+        startingValue = value
+        self.value = value
+    }
 
     static func scrubHelp(for target: String? = nil, integral: Bool) -> String {
         let action = target.map { "Drag to adjust \($0.lowercased())." } ?? "Drag to adjust."
@@ -25,8 +31,11 @@ struct DimensionDrag {
         let moves = ((distance - consumed) / Self.detent).rounded(.towardZero)
         guard moves != 0 else { return nil }
         consumed += moves * Self.detent
-        let multiplier = !integral && modifiers.contains(.option) ? 0.1 : modifiers.contains(.shift) ? 5.0 : 1.0
-        let next = min(bounds.upperBound, max(bounds.lowerBound, value + Double(moves) * step * multiplier))
+        let tenthsPerDetent = !integral && modifiers.contains(.option) ? 1.0 : modifiers.contains(.shift) ? 50.0 : 10.0
+        adjustment += Double(moves) * tenthsPerDetent
+        // Keep overshoot in the gesture, while previewing only values within the field's limits.
+        let requested = startingValue + (adjustment / 10) * step
+        let next = min(bounds.upperBound, max(bounds.lowerBound, requested))
         guard next != value else { return nil }
         value = next
         return next

@@ -12,6 +12,7 @@
 - Click the cursor button beside **Target** to pick the body to modify. In Boolean, **Pick Tools** selects the other bodies. The target is blue and the tools are amber. The menus can also assign named hidden bodies. In Section view, clicking a cut surface in body-picking mode selects the body it came from.
 - After Preview, the target picker shows the input bodies. Escape returns to the preview when the inputs are unchanged. If the new target cannot produce a result, the last valid preview stays visible and **Apply** stays disabled. When a finish needs replacement edges, MacCad shows the new target until you fill those edge slots.
 - An invalid number or selection is marked in the inspector. If a new input or solid fails, MacCad keeps the last successful preview visible and labels it **Previous preview**. **Apply** becomes available again after the current inputs produce a valid solid. A rejected sketch constraint highlights its dimension and affected geometry while keeping the last solved shape.
+- When a dragged value reaches its limit, drag back through the extra travel to lower or raise it again. Returning to the starting value during the drag restores its original expression and preview.
 
 ## Dimensions and parameters
 
