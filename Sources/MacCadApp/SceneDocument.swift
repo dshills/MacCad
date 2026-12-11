@@ -659,6 +659,7 @@ final class SceneDocument: ObservableObject {
         showsTangentEdges || measurementPickKind == .edge || additionalMeasurementViewportPickKind == .edge
             || (measuresMixedDistance && distanceSource.supports(.edge)) || angledPlane?.picking == .edge
             || sketchEdgeProjection != nil || isPickingRevolveAxisEdge || threadReferencePick == .rim
+            || (alignmentReferencePick != nil && command?.transformMode == .circularEdges)
             || (showsModelInputs && command?.kind.usesEdges == true)
     }
     func toggleTangentEdges() { showsTangentEdges.toggle(); viewportGeneration = UUID() }

@@ -10772,6 +10772,71 @@ final class PhaseThreeTests: XCTestCase {
         try await check(movedMesh, solid: moved, start: shift, joint: shift + SIMD3(0, 12, 0))
     }
 
+    @MainActor func testCircularAlignmentRevealsTangentRimsOnlyWhilePicking() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        let section = sweepSection(), segments = Array(sweepElbow().prefix(2)), path = sweepPath(segments)
+        let sweep = Feature(.sweep(try .init(pathEntityIds: segments.map(\.id))), inputs: [.profile(section.id), .profile(path.id)])
+        let cylinderProfile = Feature.sketch(try .circle(center: Point2(-20, 0), radius: 4, positioned: true))
+        let cylinderExtrude = Feature.extrude(cylinderProfile.id, distance: 8)
+        try await append([section, path, sweep, cylinderProfile, cylinderExtrude], to: history)
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        defer { document.cancelOperations() }
+        let elbow = try bodyFor(sweep.id, in: document.part), cylinder = try bodyFor(cylinderExtrude.id, in: document.part)
+        let mesh = elbow.scene.mesh, joint = SIMD3<Double>(12, 0, 0)
+        let rim = try XCTUnwrap(mesh.circularEdges.first { simd_distance(mesh.worldPoint($0.center), joint) < 1e-8 })
+        XCTAssertEqual(mesh.edges.first { $0.key == rim.key }?.role, .tangent)
+        let reference = try XCTUnwrap(mesh.edgeReferences[rim.key])
+        let expected = FeatureInput.edge(elbow.version, reference)
+        let size = CGSize(width: 800, height: 600), pointOnRim = joint + SIMD3(0, 0, rim.radius)
+        document.orient(.top, animated: false)
+        let revision = document.part.package.manifest.revision
+
+        func pickRim(_ role: ModelCommand.AlignmentRole, file: StaticString = #filePath, line: UInt = #line) throws {
+            document.toggleAlignmentReferencePicking(role)
+            XCTAssertTrue(document.isPickingAlignmentReference(role), file: file, line: line)
+            XCTAssertTrue(document.viewportShowsTangentEdges, file: file, line: line)
+            XCTAssertFalse(document.showsTangentEdges, file: file, line: line)
+            let choices = try XCTUnwrap(document.circularAlignmentPickEdges, file: file, line: line)
+            XCTAssertTrue(choices.contains(.init(body: elbow.version, key: reference)), file: file, line: line)
+            let cursor = document.camera.screenPoint(pointOnRim, in: size)
+            guard case .solid(let pick)? = ViewportPick.findSelection(
+                point: cursor, size: size, camera: document.camera, bodies: document.visibleGeometry,
+                kind: .edge, persistentEdgesOnly: true, circularEdgesOnly: true, allowedEdges: choices,
+                showsTangentEdges: document.viewportShowsTangentEdges
+            ) else { return XCTFail("Expected the visible tangent rim.", file: file, line: line) }
+            XCTAssertEqual(pick.version, elbow.version, file: file, line: line)
+            XCTAssertEqual(pick.key, reference, file: file, line: line)
+            document.selectCurrent(pick)
+            XCTAssertEqual(document.command?.alignmentReference(for: role), expected, file: file, line: line)
+            XCTAssertFalse(document.isPickingAlignmentReference(role), file: file, line: line)
+            XCTAssertFalse(document.viewportShowsTangentEdges, file: file, line: line)
+        }
+
+        document.selectBody(elbow.id)
+        document.beginAlignment(.circularEdges)
+        XCTAssertFalse(document.viewportShowsTangentEdges)
+        document.toggleAlignmentReferencePicking(.moving)
+        XCTAssertTrue(document.viewportShowsTangentEdges)
+        document.cancelCommand()
+        XCTAssertFalse(document.isPickingAlignmentReference(.moving))
+        XCTAssertFalse(document.viewportShowsTangentEdges)
+        try pickRim(.moving)
+        document.cancelEditing()
+
+        document.selectBody(cylinder.id)
+        document.beginAlignment(.circularEdges)
+        try pickRim(.fixed)
+        document.toggleTangentEdges()
+        document.toggleAlignmentReferencePicking(.fixed)
+        XCTAssertTrue(document.isPickingAlignmentReference(.fixed))
+        document.cancelCommand()
+        XCTAssertFalse(document.isPickingAlignmentReference(.fixed))
+        XCTAssertTrue(document.showsTangentEdges)
+        XCTAssertTrue(document.viewportShowsTangentEdges)
+        XCTAssertEqual(document.command?.alignmentFixedReference, expected)
+        XCTAssertEqual(document.part.package.manifest.revision, revision)
+    }
+
     @MainActor func testSingleArcSweepPlacesItsCapsAtBothPathEndpoints() async throws {
         let history = makeHistory(), section = sweepSection()
         let bend = SketchEntity(.arc(center: Point2(0, 20), radius: 20, startAngle: 0, sweep: -Double.pi / 2))

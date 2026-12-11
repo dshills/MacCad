@@ -2699,6 +2699,12 @@ The focused hosted tests verified live endpoint and midpoint previews against th
 
 The full hosted Xcode suite took 184.87 seconds with 800 passes, three opt-in skips, and zero failures. The disposable model, screenshots, source snapshot, and Xcode results were removed. Project scratch was empty, and the temporary and recovery inventories matched their baselines.
 
+## Pick tangent rims during circular alignment
+
+With the global tangent-edge preference off, both **Pick Moving Rim** and **Pick Fixed Rim** revealed the two tangent joins on a native tube elbow. Each picker accepted the same join as **Tube Elbow · Edge 4 · Ø 11 mm**. Escape hid the unselected rims again. Cancel left the disposable document manifest byte-for-byte unchanged, and the test app exited.
+
+The focused hosted test passed for both reference roles and the global tangent-edge preference. The integrated Xcode suite took 244.73 seconds with 802 passes, three opt-in skips, and zero failures.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.
