@@ -718,7 +718,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         Task { @MainActor [weak self, weak document] in
             guard let self else { return }
             do {
-                let entries = try await self.componentLibrary.list()
+                let entries = try await self.componentLibrary.catalog().entries
                 guard let document, document.part.evaluationID == source, document.canInsertReusablePart else { return }
                 guard let entry = entries.first(where: { $0.id == id }) else {
                     document.report(SketchError.invalid("That part is no longer in the library."))

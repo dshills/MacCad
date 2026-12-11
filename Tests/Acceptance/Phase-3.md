@@ -2997,6 +2997,12 @@ Three linked native copies grouped in one row after rigid Move, visibility, and 
 
 The hosted MacCad app opened a native Parts List panel for a committed model and reused it on a second command without changing the model. The CSV test opened a document in inches and verified that the export kept its native cubic-millimeter volume, quoted a Unicode name containing a comma and quotation marks, and recorded the source identities. Canceling the export or failing its final validation preserved the existing destination bytes.
 
+## Part Library recovery
+
+The focused hosted tests loaded a library containing a verified editable copy and a damaged row. The healthy part could be exported individually during recovery. Targeted removal preserved the healthy row bytes, and the repaired library could write a complete portable backup. An off-page or malformed row claiming an existing ID made that ID unavailable until the collision was removed. A reviewed reset was rejected after a concurrent change, and reset of an unreadable generation preserved neighboring files. Pack import still rejected malformed entries.
+
+The integrated December 11, 2026 Xcode run covered both milestones with 924 passes, three opt-in skips, and zero failures in 279.86 seconds of testing. A separate three-test hosted run verified the AppKit panel after desktop automation could not attach to the test window. Source checksums matched the full-suite snapshot. All walkthrough and test instances exited, managed scratch was empty, and the recovery inventory matched its baseline. Removed the temporary macOS window state.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

@@ -199,6 +199,152 @@ final class ComponentLibraryStoreTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: destination.appendingPathComponent("library.json")), originalFile)
     }
 
+    @MainActor func testUsableRowsRemainAvailableDuringTargetedRecovery() async throws {
+        let temporary = try temporaryFolder()
+        let root = temporary.appendingPathComponent("library")
+        let store = ComponentLibraryStore(root: root, geometry: geometry)
+        let file = root.appendingPathComponent("library.json")
+        let package = try await sample()
+        let first = try await store.add(name: "First plate", package: package)
+        let last = try await store.add(name: "Last plate", package: package)
+        let rows = try storedRows(file)
+        var damaged = rows[0]
+        damaged["id"] = UUID().uuidString
+        damaged["name"] = "Broken plate"
+        damaged["manifest"] = Data("{ incomplete manifest".utf8).base64EncodedString()
+        let firstRow = try JSONSerialization.data(withJSONObject: rows[0])
+        let brokenRow = try JSONSerialization.data(withJSONObject: damaged, options: [.prettyPrinted])
+        let lastRow = try JSONSerialization.data(withJSONObject: rows[1])
+        let original = storeWire([firstRow, brokenRow, lastRow])
+        try original.write(to: file, options: .atomic)
+
+        let recovery = try await store.catalog()
+        XCTAssertEqual(recovery.entries.map(\.id), [first.id, last.id])
+        XCTAssertFalse(recovery.isPartial)
+        let broken = try XCTUnwrap(recovery.damagedRows.first)
+        XCTAssertEqual(recovery.damagedRows.count, 1)
+        XCTAssertTrue(broken.label.contains("Broken plate"))
+        XCTAssertFalse(broken.diagnostic.isEmpty)
+        let reset = try XCTUnwrap(recovery.resetToken)
+        await assertLibraryRejects { try await store.rename(id: first.id, name: "Changed") }
+        await assertLibraryRejects { _ = try await store.add(name: "Extra", package: package) }
+        let backup = temporary.appendingPathComponent("Complete.maccadlib")
+        await assertLibraryRejects { try await store.exportPack(to: backup) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: backup.path))
+        XCTAssertEqual(try Data(contentsOf: file), original)
+
+        let document = temporary.appendingPathComponent("Usable.maccad", isDirectory: true)
+        try await store.exportPart(id: first.id, to: document)
+        let exported = try await NativePackage.open(document)
+        XCTAssertEqual(exported.manifest, package.manifest)
+        let otherProcess = ComponentLibraryStore(root: root, geometry: geometry)
+        await assertLibraryRejects { try await otherProcess.removeDamaged(broken) }
+        try await otherProcess.remove(id: first.id)
+        XCTAssertEqual(try Data(contentsOf: file), storeWire([brokenRow, lastRow]))
+        await assertLibraryRejects { try await store.removeDamaged(broken) }
+        await assertLibraryRejects { try await store.reset(reset) }
+
+        let refreshed = try await store.catalog()
+        try await store.removeDamaged(try XCTUnwrap(refreshed.damagedRows.first))
+        XCTAssertEqual(try Data(contentsOf: file), storeWire([lastRow]))
+        let healthy = try await store.catalog()
+        XCTAssertEqual(healthy.entries.map(\.id), [last.id])
+        XCTAssertNil(healthy.resetToken)
+        XCTAssertTrue(healthy.damagedRows.isEmpty)
+    }
+
+    @MainActor func testOffPageAndMalformedRowsCannotAliasAUsableID() async throws {
+        let root = try temporaryFolder().appendingPathComponent("library")
+        let store = ComponentLibraryStore(root: root, geometry: geometry)
+        let package = try await sample()
+        let aliased = try await store.add(name: "Aliased", package: package)
+        let usable = try await store.add(name: "Usable", package: package)
+        let file = root.appendingPathComponent("library.json")
+        let prefix = try storedRows(file).map { try JSONSerialization.data(withJSONObject: $0) }
+        let filler = Array(repeating: Data("null".utf8), count: ComponentLibraryStore.maximumEntries - 2)
+        let tail = Data(#"{"\u0069d":"\#(aliased.id.uuidString.lowercased())","id":"\#(UUID().uuidString)","unused":true}"#.utf8)
+        let original = storeWire(prefix + filler + [tail])
+        try original.write(to: file, options: .atomic)
+
+        let partial = try await store.catalog()
+        XCTAssertTrue(partial.isPartial)
+        XCTAssertEqual(partial.entries.map(\.id), [usable.id])
+        XCTAssertEqual(partial.damagedRows.count, ComponentLibraryStore.maximumEntries - 1)
+        XCTAssertTrue(partial.damagedRows.first?.diagnostic.contains("identifier") == true)
+        await assertLibraryRejects { try await store.remove(id: aliased.id) }
+        XCTAssertEqual(try Data(contentsOf: file), original)
+
+        try await store.remove(id: usable.id)
+        XCTAssertEqual(try Data(contentsOf: file), storeWire([prefix[0]] + filler + [tail]))
+        let whole = try await store.catalog()
+        XCTAssertFalse(whole.isPartial)
+        XCTAssertTrue(whole.entries.isEmpty)
+        XCTAssertEqual(whole.damagedRows.count, ComponentLibraryStore.maximumEntries)
+        try await store.removeDamaged(try XCTUnwrap(whole.damagedRows.last))
+        let unaliased = try await store.catalog()
+        XCTAssertEqual(unaliased.entries.map(\.id), [aliased.id])
+        XCTAssertEqual(try Data(contentsOf: file), storeWire([prefix[0]] + filler))
+    }
+
+    @MainActor func testUnrecoverableResetOnlyReplacesTheLibraryGeneration() async throws {
+        let temporary = try temporaryFolder()
+        let root = temporary.appendingPathComponent("library")
+        let store = ComponentLibraryStore(root: root, geometry: geometry)
+        _ = try await store.catalog()
+        let file = root.appendingPathComponent("library.json")
+        let recoveryFile = temporary.appendingPathComponent("Recovery.maccad")
+        let sentinel = Data("unrelated recovery data".utf8)
+        try sentinel.write(to: recoveryFile)
+        try Data("{\"entries\":[".utf8).write(to: file)
+        let broken = try await store.catalog()
+        XCTAssertTrue(broken.entries.isEmpty)
+        XCTAssertTrue(broken.damagedRows.isEmpty)
+        XCTAssertNotNil(broken.diagnostic)
+        let obsolete = try XCTUnwrap(broken.resetToken)
+
+        let unsupported = Data(#"{"entries":[],"format":"maccad-component-library-store","version":2}"#.utf8)
+        try unsupported.write(to: file, options: .atomic)
+        await assertLibraryRejects { try await store.reset(obsolete) }
+        XCTAssertEqual(try Data(contentsOf: file), unsupported)
+        let refreshed = try await store.catalog()
+        try await store.reset(try XCTUnwrap(refreshed.resetToken))
+        let healthy = try await store.catalog()
+        XCTAssertTrue(healthy.entries.isEmpty)
+        XCTAssertNil(healthy.resetToken)
+        XCTAssertEqual(try Data(contentsOf: recoveryFile), sentinel)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("library.lock").path))
+
+        try FileManager.default.removeItem(at: file)
+        try FileManager.default.createSymbolicLink(at: file, withDestinationURL: recoveryFile)
+        await assertLibraryRejects { _ = try await store.catalog() }
+        XCTAssertEqual(try Data(contentsOf: recoveryFile), sentinel)
+    }
+
+    private func storedRows(_ file: URL) throws -> [[String: Any]] {
+        let envelope = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        return try XCTUnwrap(envelope["entries"] as? [[String: Any]])
+    }
+
+    private func storeWire(_ rows: [Data]) -> Data {
+        var data = Data(#"{"entries":["#.utf8)
+        for (index, row) in rows.enumerated() {
+            if index > 0 { data.append(UInt8(ascii: ",")) }
+            data.append(row)
+        }
+        data.append(Data(#"],"format":"maccad-component-library-store","version":1}"#.utf8))
+        return data
+    }
+
+    @MainActor private func assertLibraryRejects(_ work: @MainActor () async throws -> Void,
+                                               file: StaticString = #filePath, line: UInt = #line) async {
+        do {
+            try await work()
+            XCTFail("The library accepted an unavailable operation.", file: file, line: line)
+        } catch {
+            XCTAssertFalse(error is CancellationError, file: file, line: line)
+        }
+    }
+
     @MainActor private func sample() async throws -> PartPackage {
         let history = makeHistory()
         _ = try await makeStock(in: history, size: Point2(8, 6), thickness: 4)

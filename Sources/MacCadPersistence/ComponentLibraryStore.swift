@@ -31,6 +31,29 @@ public actor ComponentLibraryStore {
         public let package: PartPackage
     }
 
+    public struct Catalog: Sendable {
+        public let entries: [Entry]
+        public let damagedRows: [DamagedRow]
+        public let isPartial: Bool
+        public let diagnostic: String?
+        public let resetToken: ResetToken?
+    }
+
+    public struct DamagedRow: Identifiable, Sendable {
+        public let id: UUID
+        public let label: String
+        public let diagnostic: String
+        fileprivate let storeID: UUID
+        fileprivate let generation: FileVersion
+        fileprivate let removalRange: Range<Int>
+        fileprivate let fingerprint: Data
+    }
+
+    public struct ResetToken: Sendable {
+        fileprivate let storeID: UUID
+        fileprivate let generation: FileVersion
+    }
+
     public struct ImportPreview: Sendable {
         public let names: [String]
         public let duplicateNames: Int
@@ -110,6 +133,43 @@ public actor ComponentLibraryStore {
         let version: FileVersion?
     }
 
+    private struct StoreFile {
+        let data: Data?
+        let version: FileVersion?
+    }
+
+    private struct WireRow {
+        let index: Int
+        let valueRange: Range<Int>
+        let removalRange: Range<Int>
+    }
+
+    private struct RecoveredRow {
+        let wire: WireRow
+        let label: String
+        let content: Content
+
+        enum Content {
+            case usable(LoadedRow)
+            case damaged(String)
+        }
+    }
+
+    private struct RecoveredSnapshot {
+        let file: StoreFile
+        let rows: [RecoveredRow]
+        let isPartial: Bool
+        let isUnrecoverable: Bool
+
+        func usableRow(_ id: UUID) throws -> (LoadedRow, WireRow) {
+            guard !isUnrecoverable else { throw Failure.unhealthy }
+            for item in rows {
+                if case .usable(let row) = item.content, row.record.id == id { return (row, item.wire) }
+            }
+            throw Failure.missing
+        }
+    }
+
     private enum Failure: LocalizedError {
         case capacity, name, missing, invalidPart, thumbnail, format, unhealthy, busy, conflict, destination, preview
 
@@ -142,6 +202,37 @@ public actor ComponentLibraryStore {
 
     public func list() async throws -> [Entry] {
         try await withStoreLock { directory in try Self.readSnapshot(in: directory).rows.map(\.entry) }
+    }
+
+    public func catalog() async throws -> Catalog {
+        try await withStoreLock { directory in
+            let snapshot = try Self.recoverSnapshot(in: directory)
+            var entries: [Entry] = []
+            var damagedRows: [DamagedRow] = []
+            for row in snapshot.rows {
+                switch row.content {
+                case .usable(let usable): entries.append(usable.entry)
+                case .damaged(let diagnostic):
+                    if let generation = snapshot.file.version, let data = snapshot.file.data {
+                        damagedRows.append(DamagedRow(id: UUID(), label: row.label, diagnostic: diagnostic,
+                                                      storeID: storeID, generation: generation,
+                                                      removalRange: row.wire.removalRange,
+                                                      fingerprint: Self.fingerprint(data, range: row.wire.removalRange)))
+                    }
+                }
+            }
+            let repairNeeded = snapshot.isUnrecoverable || snapshot.isPartial || !damagedRows.isEmpty
+            let reset = repairNeeded ? snapshot.file.version.map { ResetToken(storeID: storeID, generation: $0) } : nil
+            let diagnostic = if snapshot.isUnrecoverable {
+                "The library file cannot be read as a MacCad library. Resetting the library removes its saved copies."
+            } else if snapshot.isPartial {
+                "Showing the saved copies within the 50-copy and 25 MiB limits. Remove copies and reopen the library to see more."
+            } else {
+                nil as String?
+            }
+            return Catalog(entries: entries, damagedRows: damagedRows, isPartial: snapshot.isPartial,
+                           diagnostic: diagnostic, resetToken: reset)
+        }
     }
 
     @discardableResult
@@ -181,19 +272,35 @@ public actor ComponentLibraryStore {
 
     public func remove(id: UUID) async throws {
         try await withStoreLock { directory in
-            let before = try Self.readSnapshot(in: directory)
-            let survivors = before.rows.map(\.record).filter { $0.id != id }
-            guard survivors.count != before.rows.count else { throw Failure.missing }
-            try Self.publish(survivors, replacing: before.version, in: directory)
+            let snapshot = try Self.recoverSnapshot(in: directory)
+            let (_, row) = try snapshot.usableRow(id)
+            guard let data = snapshot.file.data, let version = snapshot.file.version else { throw Failure.conflict }
+            try Self.removeBytes(row.removalRange, from: data, replacing: version, in: directory)
+        }
+    }
+
+    public func removeDamaged(_ row: DamagedRow) async throws {
+        guard row.storeID == storeID else { throw Failure.conflict }
+        try await withStoreLock { directory in
+            let file = try Self.readStore(in: directory)
+            guard file.version == row.generation, let data = file.data,
+                  (0..<data.count).contains(row.removalRange.lowerBound), row.removalRange.upperBound <= data.count,
+                  Self.fingerprint(data, range: row.removalRange) == row.fingerprint else { throw Failure.conflict }
+            try Self.removeBytes(row.removalRange, from: data, replacing: row.generation, in: directory)
+        }
+    }
+
+    public func reset(_ token: ResetToken) async throws {
+        guard token.storeID == storeID else { throw Failure.conflict }
+        try await withStoreLock { directory in
+            try Self.publish([], replacing: token.generation, in: directory)
         }
     }
 
     public func exportPart(id: UUID, to destination: URL) async throws {
         try requireExternalDestination(destination)
         let entry = try await withStoreLock { directory in
-            guard let row = try Self.readSnapshot(in: directory).rows.first(where: { $0.record.id == id }) else {
-                throw Failure.missing
-            }
+            let (row, _) = try Self.recoverSnapshot(in: directory).usableRow(id)
             return row.entry
         }
         try await verifyNative(entry.package)
@@ -420,16 +527,37 @@ public actor ComponentLibraryStore {
         return FileVersion(info)
     }
 
-    private static func readSnapshot(in directory: Int32) throws -> Snapshot {
+    private static func readStore(in directory: Int32) throws -> StoreFile {
         let descriptor = openat(directory, filename, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
-        if descriptor < 0, errno == ENOENT { return Snapshot(rows: [], version: nil) }
+        if descriptor < 0, errno == ENOENT { return StoreFile(data: nil, version: nil) }
         guard descriptor >= 0 else { throw posixError() }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        defer { try? handle.close() }
+        var metadata = stat()
+        guard fstat(descriptor, &metadata) == 0 else { throw posixError() }
+        guard metadata.st_mode & S_IFMT == S_IFREG else { throw Failure.unhealthy }
+        let before = FileVersion(metadata)
+        let data: Data?
+        if metadata.st_size > 0, metadata.st_size <= maximumWireBytes {
+            let count = Int(metadata.st_size)
+            guard let bytes = try handle.read(upToCount: count + 1), bytes.count == count else { throw Failure.conflict }
+            data = bytes
+        } else {
+            data = nil
+        }
+        guard try version(filename, in: directory) == before else { throw Failure.conflict }
+        return StoreFile(data: data, version: before)
+    }
+
+    private static func readSnapshot(in directory: Int32) throws -> Snapshot {
+        let file = try readStore(in: directory)
+        guard let data = file.data else {
+            if file.version != nil { throw Failure.unhealthy }
+            return Snapshot(rows: [], version: nil)
+        }
         do {
-            let (data, metadata) = try readBoundedRegularFile(descriptor: descriptor, limit: maximumWireBytes)
-            let before = FileVersion(metadata)
             let rows = try decode(data, as: .store)
-            guard try version(filename, in: directory) == before else { throw Failure.conflict }
-            return Snapshot(rows: rows, version: before)
+            return Snapshot(rows: rows, version: file.version)
         } catch is CancellationError {
             throw CancellationError()
         } catch {
@@ -437,9 +565,91 @@ public actor ComponentLibraryStore {
         }
     }
 
+    private static func recoverSnapshot(in directory: Int32) throws -> RecoveredSnapshot {
+        let file = try readStore(in: directory)
+        guard let data = file.data else {
+            return RecoveredSnapshot(file: file, rows: [], isPartial: false, isUnrecoverable: file.version != nil)
+        }
+        let framing: RowFraming.Result
+        do {
+            framing = try RowFraming.scan(data)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            return RecoveredSnapshot(file: file, rows: [], isPartial: false, isUnrecoverable: true)
+        }
+
+        var rows: [RecoveredRow] = []
+        var isPartial = framing.isPartial
+        var remaining = maximumPayloadBytes
+        var positions: [UUID: Int] = [:]
+        var duplicates: Set<UUID> = []
+        var hasDamage = false
+        let decoder = JSONDecoder()
+        for wire in framing.rows {
+            try Task.checkCancellation()
+            let fallbackLabel = "Saved copy \(wire.index + 1)"
+            var label = fallbackLabel
+            do {
+                let bytes = data[wire.valueRange]
+                try JSONKeyScanner.validate(bytes)
+                let record = try decoder.decode(Record.self, from: bytes)
+                if let name = try? validName(record.name), name == record.name { label = name }
+                guard record.byteCount <= maximumPayloadBytes else { throw Failure.capacity }
+                guard record.byteCount <= remaining else { isPartial = true; break }
+                remaining -= record.byteCount
+                let usable = try load(record)
+                if positions.updateValue(wire.index, forKey: record.id) != nil { duplicates.insert(record.id) }
+                rows.append(RecoveredRow(wire: wire, label: label, content: .usable(usable)))
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                hasDamage = true
+                let diagnostic = switch error {
+                case Failure.capacity: "This saved copy exceeds the library’s size limit."
+                case Failure.thumbnail: "This saved copy has a damaged thumbnail."
+                case Failure.invalidPart: "This saved copy has invalid part or geometry data."
+                default: "This saved copy has unreadable library data."
+                }
+                rows.append(RecoveredRow(wire: wire, label: label, content: .damaged(diagnostic)))
+            }
+        }
+
+        // A malformed or undisplayed row can still claim an ID. Match those claims against the bounded
+        // visible set before letting an identity-based action select any recovered copy.
+        if (hasDamage || isPartial), !positions.isEmpty {
+            _ = try RowFraming.scan(data) { index, id in
+                if let known = positions[id], known != index { duplicates.insert(id) }
+            }
+        }
+        if !duplicates.isEmpty {
+            rows = rows.map { row in
+                guard case .usable(let usable) = row.content, duplicates.contains(usable.record.id) else { return row }
+                return RecoveredRow(wire: row.wire, label: row.label,
+                                    content: .damaged("This saved copy shares an identifier with another copy."))
+            }
+        }
+        return RecoveredSnapshot(file: file, rows: rows, isPartial: isPartial, isUnrecoverable: false)
+    }
+
+    private static func fingerprint(_ data: Data, range: Range<Int>) -> Data {
+        Data(SHA256.hash(data: data[range]))
+    }
+
+    private static func removeBytes(_ range: Range<Int>, from data: Data, replacing version: FileVersion,
+                                    in directory: Int32) throws {
+        var survivors = Data(capacity: data.count - range.count)
+        survivors.append(data[..<range.lowerBound])
+        survivors.append(data[range.upperBound...])
+        try publish(survivors, replacing: version, in: directory)
+    }
+
     private static func publish(_ records: [Record], replacing expected: FileVersion?, in directory: Int32) throws {
         try checkBudget(records)
-        let data = try encode(.init(format: .store, entries: records))
+        try publish(encode(.init(format: .store, entries: records)), replacing: expected, in: directory)
+    }
+
+    private static func publish(_ data: Data, replacing expected: FileVersion?, in directory: Int32) throws {
         try Task.checkCancellation()
         let temporary = ".library-\(UUID().uuidString).tmp"
         let descriptor = openat(directory, temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
@@ -456,5 +666,194 @@ public actor ComponentLibraryStore {
             : renameat(directory, temporary, directory, filename)
         guard renamed == 0 else { throw posixError() }
         _ = fsync(directory)
+    }
+}
+
+extension ComponentLibraryStore {
+    /// Indexes array element boundaries without decoding their payloads. Only the saved v1 envelope
+    /// uses this path. The portable pack always passes the complete strict decoder.
+    private struct RowFraming {
+        struct Result {
+            var rows: [WireRow] = []
+            var isPartial = false
+        }
+
+        private let bytes: UnsafeBufferPointer<UInt8>
+        private var offset = 0
+        private var cancellationOffset = 0
+
+        static func scan(_ data: Data, visitID: ((Int, UUID) -> Void)? = nil) throws -> Result {
+            try data.withUnsafeBytes { raw in
+                var scanner = RowFraming(bytes: raw.bindMemory(to: UInt8.self))
+                return try scanner.store(visitID: visitID)
+            }
+        }
+
+        private var current: UInt8? { offset < bytes.count ? bytes[offset] : nil }
+
+        private mutating func store(visitID: ((Int, UUID) -> Void)?) throws -> Result {
+            try expect(UInt8(ascii: "{"))
+            var fields: Set<String> = []
+            var result = Result()
+            repeat {
+                let range = try stringRange()
+                guard let key = try string(in: range, upToBytes: 44), fields.insert(key).inserted else { throw Failure.format }
+                try expect(UInt8(ascii: ":"))
+                switch key {
+                case "format":
+                    let range = try stringRange()
+                    guard try string(in: range, upToBytes: 180) == Format.store.rawValue else { throw Failure.format }
+                case "version":
+                    try space()
+                    let start = offset
+                    try scalar()
+                    guard offset - start <= 32, try JSONDecoder().decode(Int.self, from: Data(bytes[start..<offset])) == 1 else {
+                        throw Failure.format
+                    }
+                case "entries":
+                    result = try entries(visitID: visitID)
+                default: throw Failure.format
+                }
+            } while try take(UInt8(ascii: ","))
+            try expect(UInt8(ascii: "}"))
+            try space()
+            guard fields == ["format", "version", "entries"], offset == bytes.count else { throw Failure.format }
+            return result
+        }
+
+        private mutating func entries(visitID: ((Int, UUID) -> Void)?) throws -> Result {
+            try expect(UInt8(ascii: "["))
+            var result = Result()
+            if try take(UInt8(ascii: "]")) { return result }
+            var index = 0
+            var precedingComma: Int?
+            while true {
+                let start = offset
+                if let visitID, current == UInt8(ascii: "{") {
+                    try object(depth: 1) { visitID(index, $0) }
+                } else {
+                    try value(depth: 1)
+                }
+                let end = offset
+                try space()
+                let separator = offset
+                let last = try take(UInt8(ascii: "]"))
+                if !last { try expect(UInt8(ascii: ",")) }
+                if index < maximumEntries {
+                    let removalStart = precedingComma ?? start
+                    let removalEnd = precedingComma == nil && !last ? separator + 1 : end
+                    result.rows.append(WireRow(index: index, valueRange: start..<end, removalRange: removalStart..<removalEnd))
+                } else {
+                    result.isPartial = true
+                }
+                if last { return result }
+                precedingComma = separator
+                index += 1
+                try space()
+            }
+        }
+
+        private mutating func value(depth: Int) throws {
+            guard depth < 128 else { throw Failure.format }
+            try space()
+            switch current {
+            case UInt8(ascii: "{"):
+                try object(depth: depth)
+            case UInt8(ascii: "["):
+                offset += 1
+                if try take(UInt8(ascii: "]")) { return }
+                repeat { try value(depth: depth + 1) } while try take(UInt8(ascii: ","))
+                try expect(UInt8(ascii: "]"))
+            case UInt8(ascii: "\""):
+                _ = try stringRange()
+            default:
+                try scalar()
+            }
+        }
+
+        private mutating func object(depth: Int, visitID: ((UUID) -> Void)? = nil) throws {
+            try expect(UInt8(ascii: "{"))
+            if try take(UInt8(ascii: "}")) { return }
+            repeat {
+                let key = try stringRange()
+                try expect(UInt8(ascii: ":"))
+                try space()
+                if let visitID, current == UInt8(ascii: "\""), (try? string(in: key, upToBytes: 14)) == "id" {
+                    let range = try stringRange()
+                    if let text = try? string(in: range, upToBytes: 218), let id = UUID(uuidString: text) {
+                        visitID(id)
+                    }
+                } else {
+                    try value(depth: depth + 1)
+                }
+            } while try take(UInt8(ascii: ","))
+            try expect(UInt8(ascii: "}"))
+        }
+
+        private mutating func stringRange() throws -> Range<Int> {
+            try space()
+            let start = offset
+            guard current == UInt8(ascii: "\"") else { throw Failure.format }
+            offset += 1
+            while let byte = current {
+                try checkCancellation()
+                offset += 1
+                if byte == UInt8(ascii: "\"") { return start..<offset }
+                if byte == UInt8(ascii: "\\") {
+                    guard current != nil else { throw Failure.format }
+                    offset += 1
+                } else if byte < 0x20 {
+                    throw Failure.format
+                }
+            }
+            throw Failure.format
+        }
+
+        private func string(in range: Range<Int>, upToBytes limit: Int) throws -> String? {
+            guard range.count <= limit else { return nil }
+            let inner = (range.lowerBound + 1)..<(range.upperBound - 1)
+            if !bytes[inner].contains(UInt8(ascii: "\\")) { return String(bytes: bytes[inner], encoding: .utf8) }
+            return try JSONDecoder().decode(String.self, from: Data(bytes[range]))
+        }
+
+        private mutating func scalar() throws {
+            try space()
+            let start = offset
+            // The row decoder validates the token. Framing only needs to locate its unambiguous end.
+            while let byte = current, byte > 0x20,
+                  byte != UInt8(ascii: ","), byte != UInt8(ascii: "]"), byte != UInt8(ascii: "}") {
+                guard byte != UInt8(ascii: "{"), byte != UInt8(ascii: "["), byte != UInt8(ascii: "\""),
+                      byte != UInt8(ascii: ":") else { throw Failure.format }
+                try checkCancellation()
+                offset += 1
+            }
+            guard offset > start else { throw Failure.format }
+        }
+
+        private mutating func space() throws {
+            try checkCancellation()
+            while let byte = current, byte == 0x20 || byte == 0x09 || byte == 0x0A || byte == 0x0D {
+                try checkCancellation()
+                offset += 1
+            }
+        }
+
+        private mutating func take(_ byte: UInt8) throws -> Bool {
+            try space()
+            guard current == byte else { return false }
+            offset += 1
+            return true
+        }
+
+        private mutating func expect(_ byte: UInt8) throws {
+            guard try take(byte) else { throw Failure.format }
+        }
+
+        private mutating func checkCancellation() throws {
+            if offset >= cancellationOffset {
+                try Task.checkCancellation()
+                cancellationOffset = offset + 16_384
+            }
+        }
     }
 }

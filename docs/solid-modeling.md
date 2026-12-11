@@ -222,6 +222,8 @@ The copy has its own editable sketches, features, and named parameters. MacCad a
 
 The local library holds up to 50 parts and 25 MiB of part and thumbnail data. Library changes are separate from document history. Store a backup where you keep your project files.
 
+If **Library Needs Recovery** or **Partial Library** appears, you can still insert, export, or remove the verified copies that the library can read. Review the diagnostics and use **Remove…** beside a damaged copy. Use **Refresh** after another MacCad window changes the library. Saving, renaming, and whole-library pack transfer become available once all rows can be read and the library fits its limits. **Reset Library…** clears all saved copies after explicit confirmation. Copies already inserted and documents already exported remain available.
+
 ## Mirror a solid
 
 1. Select a body and choose **Model → Mirror Body**. Choose **XY**, **XZ**, or **YZ**, or pick a planar face from the model.

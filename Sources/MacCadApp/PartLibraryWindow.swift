@@ -46,8 +46,7 @@ final class PartLibraryWindow: NSWindowController, NSWindowDelegate {
         setTarget(document)
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
-        if capturing { model.startCapture() }
-        else { model.reload() }
+        model.reload(captureAfterLoad: capturing)
     }
 
     func setTarget(_ document: SceneDocument?) { model.setTarget(document) }
@@ -70,7 +69,7 @@ final class PartLibraryWindow: NSWindowController, NSWindowDelegate {
     }
 
     private func choosePack() {
-        guard let window, window.attachedSheet == nil, model.canManage else { return }
+        guard let window, window.attachedSheet == nil, model.canManagePack else { return }
         let panel = NSOpenPanel()
         panel.title = "Import Library Pack"
         panel.prompt = "Review Pack"
@@ -83,6 +82,7 @@ final class PartLibraryWindow: NSWindowController, NSWindowDelegate {
     }
 
     private func exportPack() {
+        guard model.canManagePack else { return }
         chooseExport(title: "Export Library Pack", filename: "MacCad Part Library.maccadlib", type: Self.packType) { [weak self] url in
             self?.model.exportPack(url)
         }
@@ -113,6 +113,23 @@ final class PartLibraryWindow: NSWindowController, NSWindowDelegate {
 @MainActor
 private final class PartLibraryModel: ObservableObject {
     typealias Entry = ComponentLibraryStore.Entry
+    typealias DamagedRow = ComponentLibraryStore.DamagedRow
+
+    enum Removal {
+        case saved(Entry), damaged(DamagedRow)
+
+        var label: String {
+            switch self {
+            case .saved(let entry): entry.name
+            case .damaged(let row): row.label
+            }
+        }
+    }
+
+    struct ResetDraft: Identifiable {
+        let id = UUID()
+        let token: ComponentLibraryStore.ResetToken
+    }
 
     struct BodyChoice: Identifiable, Equatable {
         let id: CADID
@@ -140,12 +157,12 @@ private final class PartLibraryModel: ObservableObject {
         let needsTarget: Bool
     }
 
-    @Published private(set) var entries: [Entry] = []
-    @Published private(set) var didLoad = false
+    @Published private var catalog: ComponentLibraryStore.Catalog?
     @Published var selection: UUID?
     @Published var query = ""
     @Published var nameEditor: NameEditor?
-    @Published var pendingRemoval: Entry?
+    @Published var pendingRemoval: Removal?
+    @Published var resetDraft: ResetDraft?
     @Published private(set) var packReview: PackReview?
     @Published private(set) var error: String?
     @Published private(set) var notice: String?
@@ -171,9 +188,24 @@ private final class PartLibraryModel: ObservableObject {
     var status: String? { work?.title }
     var canCancelWork: Bool { work?.canCancel == true }
     var canClose: Bool { work?.canCancel != false }
-    var canManage: Bool { work == nil && nameEditor == nil && pendingRemoval == nil && packReview == nil }
-    var canCapture: Bool { canManage && canUseTarget && !(target?.part.active.isEmpty ?? true) }
+    var canManage: Bool { work == nil && nameEditor == nil && pendingRemoval == nil && packReview == nil && resetDraft == nil }
+    var canManagePack: Bool { canManage && isHealthy }
+    var canRename: Bool { canManage && isHealthy }
+    var canCapture: Bool { canManage && isHealthy && canUseTarget && !(target?.part.active.isEmpty ?? true) }
     var canInsert: Bool { canManage && canUseTarget && selectedEntry != nil }
+    var canReset: Bool { canManage && offersReset }
+
+    var didLoad: Bool { catalog != nil }
+    var entries: [Entry] { catalog?.entries ?? [] }
+    var damagedRows: [DamagedRow] { catalog?.damagedRows ?? [] }
+    var isPartial: Bool { catalog?.isPartial ?? false }
+    var recoveryDiagnostic: String? { catalog?.diagnostic }
+    var offersReset: Bool { catalog?.resetToken != nil }
+    var needsRecovery: Bool { didLoad && !isHealthy }
+    private var isHealthy: Bool {
+        guard let catalog else { return false }
+        return catalog.damagedRows.isEmpty && !catalog.isPartial && catalog.resetToken == nil && catalog.diagnostic == nil
+    }
 
     private var canUseTarget: Bool {
         guard let target else { return false }
@@ -202,16 +234,18 @@ private final class PartLibraryModel: ObservableObject {
 
     func close() {
         cancelWork()
-        packReview = nil; nameEditor = nil; pendingRemoval = nil; notice = nil; error = nil
+        packReview = nil; nameEditor = nil; pendingRemoval = nil; resetDraft = nil; notice = nil; error = nil
         setTarget(nil)
     }
 
-    func reload() {
+    func reload(captureAfterLoad: Bool = false) {
         guard canManage else { return }
-        run("Loading saved parts…") { model, id in
-            let refreshed = try await model.store.list()
+        run("Loading saved parts…", needsTarget: captureAfterLoad, refreshOnError: false, afterSuccess: { model in
+            if captureAfterLoad { model.startCapture() }
+        }) { model, id in
+            let refreshed = try await model.store.catalog()
             try model.requireCurrent(id)
-            model.replaceEntries(refreshed)
+            model.replaceCatalog(refreshed)
         }
     }
 
@@ -228,13 +262,13 @@ private final class PartLibraryModel: ObservableObject {
     }
 
     func startRename(_ entry: Entry) {
-        guard canManage, entries.contains(where: { $0.id == entry.id }) else { return }
+        guard canRename, entries.contains(where: { $0.id == entry.id }) else { return }
         nameEditor = NameEditor(purpose: .rename(entryID: entry.id), initialName: entry.name, bodies: [], selectedBodyID: nil)
     }
 
     func submitName(_ name: String, body: CADID?, editor: NameEditor) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, nameEditor?.id == editor.id, work == nil else { return }
+        guard !name.isEmpty, nameEditor?.id == editor.id, work == nil, isHealthy else { return }
         nameEditor = nil
         switch editor.purpose {
         case .capture(let evaluationID):
@@ -260,12 +294,36 @@ private final class PartLibraryModel: ObservableObject {
         }
     }
 
-    func remove(_ entry: Entry) {
-        guard work == nil, entries.contains(where: { $0.id == entry.id }) else { return }
+    func remove(_ removal: Removal) {
+        guard work == nil else { return }
         pendingRemoval = nil
-        run("Removing saved part…", canCancel: false) { model, id in
-            try await model.store.remove(id: entry.id)
-            try await model.refreshAfterWrite(notice: "Removed \(entry.name)", workID: id)
+        switch removal {
+        case .saved(let entry):
+            guard entries.contains(where: { $0.id == entry.id }) else { return }
+            run("Removing saved part…", canCancel: false) { model, id in
+                try await model.store.remove(id: entry.id)
+                try await model.refreshAfterWrite(notice: "Removed \(entry.name)", workID: id)
+            }
+        case .damaged(let row):
+            guard damagedRows.contains(where: { $0.id == row.id }) else { return }
+            run("Removing damaged part…", canCancel: false) { model, id in
+                try await model.store.removeDamaged(row)
+                try await model.refreshAfterWrite(notice: "Removed damaged copy \(row.label)", workID: id)
+            }
+        }
+    }
+
+    func beginReset() {
+        guard canReset, let token = catalog?.resetToken else { return }
+        resetDraft = ResetDraft(token: token)
+    }
+
+    func reset(_ draft: ResetDraft) {
+        guard work == nil, resetDraft?.id == draft.id else { return }
+        resetDraft = nil
+        run("Resetting part library…", canCancel: false) { model, id in
+            try await model.store.reset(draft.token)
+            try await model.refreshAfterWrite(notice: "Part library reset", workID: id)
         }
     }
 
@@ -278,7 +336,7 @@ private final class PartLibraryModel: ObservableObject {
     }
 
     func reviewPack(_ url: URL) {
-        guard canManage else { return }
+        guard canManagePack else { return }
         run("Validating library pack…") { model, id in
             let preview = try await model.store.previewImport(from: url)
             try model.requireCurrent(id)
@@ -287,7 +345,7 @@ private final class PartLibraryModel: ObservableObject {
     }
 
     func applyPack() {
-        guard work == nil, let packReview else { return }
+        guard work == nil, isHealthy, let packReview else { return }
         run("Importing saved parts…", canCancel: false) { model, id in
             let added = try await model.store.applyImport(packReview.preview)
             model.packReview = nil
@@ -301,7 +359,7 @@ private final class PartLibraryModel: ObservableObject {
     }
 
     func exportPack(_ url: URL) {
-        guard canManage else { return }
+        guard canManagePack else { return }
         run("Writing library pack…", canCancel: false) { model, id in
             try await model.store.exportPack(to: url)
             try model.requireCurrent(id)
@@ -328,7 +386,8 @@ private final class PartLibraryModel: ObservableObject {
         guard work?.id == id else { throw CancellationError() }
     }
 
-    private func run(_ title: String, canCancel: Bool = true, needsTarget: Bool = false,
+    private func run(_ title: String, canCancel: Bool = true, needsTarget: Bool = false, refreshOnError: Bool = true,
+                     afterSuccess: (@MainActor (PartLibraryModel) -> Void)? = nil,
                      _ action: @escaping @MainActor (PartLibraryModel, UUID) async throws -> Void) {
         guard work == nil else { return }
         let request = Work(title: title, canCancel: canCancel, needsTarget: needsTarget)
@@ -336,22 +395,36 @@ private final class PartLibraryModel: ObservableObject {
         task = Task { [weak self] in
             guard let self else { return }
             defer { if work?.id == request.id { work = nil; task = nil } }
-            do { try await action(self, request.id) }
+            do {
+                try await action(self, request.id)
+                try requireCurrent(request.id)
+                work = nil; task = nil
+                afterSuccess?(self)
+            }
             catch is CancellationError {}
-            catch { if work?.id == request.id { self.error = error.localizedDescription } }
+            catch {
+                guard work?.id == request.id else { return }
+                if refreshOnError, let refreshed = try? await store.catalog(), work?.id == request.id {
+                    replaceCatalog(refreshed)
+                } else if !refreshOnError {
+                    catalog = nil
+                }
+                if work?.id == request.id { self.error = error.localizedDescription }
+            }
         }
     }
 
     private func refreshAfterWrite(select: UUID? = nil, notice: String, workID: UUID) async throws {
-        let refreshed = try await store.list()
+        let refreshed = try await store.catalog()
         try requireCurrent(workID)
         if select != nil { query = ""; selection = select }
-        replaceEntries(refreshed)
+        replaceCatalog(refreshed)
         self.notice = notice
     }
 
-    private func replaceEntries(_ refreshed: [Entry]) {
-        entries = refreshed; didLoad = true
+    private func replaceCatalog(_ refreshed: ComponentLibraryStore.Catalog) {
+        catalog = refreshed
+        if needsRecovery { packReview = nil }
         if selectedEntry == nil { selection = nil }
     }
 }
@@ -378,11 +451,19 @@ private struct PartLibraryEditor: View {
                 model.submitName(name, body: body, editor: editor)
             }
         }
-        .confirmationDialog("Remove Saved Part?", isPresented: removalPresented, titleVisibility: .visible,
-                            presenting: model.pendingRemoval) { entry in
-            Button("Remove", role: .destructive) { model.remove(entry) }
-        } message: { entry in
-            Text("Remove “\(entry.name)” from the library?")
+        .sheet(item: $model.resetDraft) { draft in
+            PartLibraryResetEditor(cancel: { model.resetDraft = nil }, reset: { model.reset(draft) })
+        }
+        .confirmationDialog("Remove Saved Copy?", isPresented: removalPresented, titleVisibility: .visible,
+                            presenting: model.pendingRemoval) { removal in
+            Button("Remove", role: .destructive) { model.remove(removal) }
+        } message: { removal in
+            switch removal {
+            case .saved:
+                Text("Remove “\(removal.label)” from the library?")
+            case .damaged:
+                Text("Permanently remove damaged copy “\(removal.label)” from the library?")
+            }
         }
         .onExitCommand {
             if model.canCancelWork { model.cancelWork() }
@@ -407,7 +488,11 @@ private struct PartLibraryEditor: View {
                     .disabled(!model.canCapture).help("Save a copy of a body and its editable features from the current document")
             }.padding(14)
             Divider()
-            if model.matchingEntries.isEmpty {
+            if model.needsRecovery {
+                recoveryNotice
+                Divider()
+            }
+            if model.matchingEntries.isEmpty && model.damagedRows.isEmpty {
                 emptyState
             } else {
                 partList
@@ -420,7 +505,9 @@ private struct PartLibraryEditor: View {
 
     private var emptyState: some View {
         VStack(alignment: .center, spacing: 7) {
-            if model.didLoad, model.entries.isEmpty {
+            if model.needsRecovery, model.entries.isEmpty {
+                Label("No Readable Parts", systemImage: "cube.transparent").font(.headline)
+            } else if model.didLoad, model.entries.isEmpty {
                 Label("No Saved Parts", systemImage: "cube.transparent").font(.headline)
                 Text("Save a body or import a library pack to get started.")
                     .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -428,9 +515,32 @@ private struct PartLibraryEditor: View {
                 Label("No Matching Parts", systemImage: "magnifyingglass").font(.headline)
                 Button("Clear Search") { model.query = "" }.buttonStyle(.borderless)
             } else if model.status == nil, model.error != nil {
-                Button("Retry Loading Parts", action: model.reload).buttonStyle(.borderless)
+                Button("Retry Loading Parts") { model.reload() }.buttonStyle(.borderless)
             }
         }.padding().frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var recoveryNotice: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label(model.isPartial ? "Partial Library" : "Library Needs Recovery", systemImage: "exclamationmark.triangle")
+                    .font(.callout.weight(.semibold)).foregroundStyle(style.count)
+                Spacer(minLength: 4)
+                Button("Refresh") { model.reload() }.disabled(!model.canManage)
+                if model.offersReset {
+                    Button("Reset Library…", action: model.beginReset).disabled(!model.canReset)
+                }
+            }.controlSize(.small)
+            if let diagnostic = model.recoveryDiagnostic {
+                Text(diagnostic).lineLimit(3).help(diagnostic)
+            }
+            if !model.isPartial && !model.damagedRows.isEmpty {
+                Text("Remove damaged copies to restore saving, renaming, and library pack transfer.")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .font(.caption).foregroundStyle(.secondary)
+        .padding(.horizontal, 14).padding(.vertical, 10)
     }
 
     private var partList: some View {
@@ -439,6 +549,11 @@ private struct PartLibraryEditor: View {
                 partRow(entry)
                     .tag(entry.id)
                     .contextMenu { partActions(entry) }
+            }
+            if !model.damagedRows.isEmpty {
+                Section("Damaged Saved Copies") {
+                    ForEach(model.damagedRows) { row in damagedRow(row) }
+                }
             }
         }
         .listStyle(.plain)
@@ -449,6 +564,19 @@ private struct PartLibraryEditor: View {
             model.insertSelected()
             return .handled
         }
+    }
+
+    private func damagedRow(_ row: ComponentLibraryStore.DamagedRow) -> some View {
+        HStack(alignment: .top, spacing: 9) {
+            Image(systemName: "exclamationmark.circle").foregroundStyle(style.count).padding(.top, 2)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(row.label).font(.callout.weight(.semibold)).lineLimit(1)
+                Text(row.diagnostic).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+            }.help(row.diagnostic)
+            Spacer(minLength: 4)
+            Button("Remove…", role: .destructive) { model.pendingRemoval = .damaged(row) }
+                .controlSize(.small).disabled(!model.canManage).accessibilityLabel("Remove damaged copy \(row.label)")
+        }.padding(.vertical, 4)
     }
 
     private func partRow(_ entry: ComponentLibraryStore.Entry) -> some View {
@@ -477,10 +605,10 @@ private struct PartLibraryEditor: View {
     }
 
     @ViewBuilder private func partActions(_ entry: ComponentLibraryStore.Entry) -> some View {
-        Button("Rename…") { model.startRename(entry) }.disabled(!model.canManage)
+        Button("Rename…") { model.startRename(entry) }.disabled(!model.canRename)
         Button("Export MacCad Part…") { exportPart(entry) }.disabled(!model.canManage)
         Divider()
-        Button("Remove…", role: .destructive) { model.pendingRemoval = entry }.disabled(!model.canManage)
+        Button("Remove…", role: .destructive) { model.pendingRemoval = .saved(entry) }.disabled(!model.canManage)
     }
 
     @ViewBuilder private var feedback: some View {
@@ -514,7 +642,7 @@ private struct PartLibraryEditor: View {
                 Menu("Library Pack") {
                     Button("Import Library Pack…", action: choosePack)
                     Button("Export Library Pack…", action: exportPack)
-                }.fixedSize().disabled(!model.canManage)
+                }.fixedSize().disabled(!model.canManagePack)
                 Spacer(minLength: 4)
                 if let entry = model.selectedEntry {
                     Menu("Part Actions", systemImage: "ellipsis.circle") { partActions(entry) }
@@ -594,6 +722,28 @@ private struct PartLibraryDragSource: NSViewRepresentable {
         func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
             context == .withinApplication ? .copy : []
         }
+    }
+}
+
+private struct PartLibraryResetEditor: View {
+    let cancel: () -> Void
+    let reset: () -> Void
+    @State private var confirmsDeletion = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 13) {
+            Text("Reset Part Library").font(.headline)
+            Text("This permanently deletes all saved parts and damaged copies in the library.")
+                .font(.callout).fixedSize(horizontal: false, vertical: true)
+            Toggle("Permanently delete all saved library copies", isOn: $confirmsDeletion)
+                .toggleStyle(.checkbox)
+            HStack {
+                Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("Reset Library", role: .destructive, action: reset)
+                    .disabled(!confirmsDeletion)
+            }
+        }.padding(18).frame(width: 355)
     }
 }
 
