@@ -115,6 +115,8 @@ When you replace a reference edge after Preview, the picker shows the input geom
 3. Choose **New Body** for a separate mirrored copy or **Join Source** to make one symmetric solid. A joined mirror can meet the source along a shared face or overlap it. For a half model, choose the face at the symmetry boundary or the datum it lies on.
 4. Choose **Preview** and **Fit Mirror**. **Join Source** reports the material added. The result follows edits to the source, support plane, and offset. If an offset separates the halves or adds no material, the last valid preview stays visible while you correct it.
 
+Changing the **Source** of a **New Body** mirror creates a separate copy. Returning to an earlier source restores that copy’s name and visibility. Features that reference the earlier copy can rebuild once it returns.
+
 ## Split a solid
 
 1. Select a body and choose **Model → Split Body**. The YZ datum starts centered on the target bounds. Choose another datum or **Pick Planar Face**. Use **Center on Target** to center the chosen datum on the current target.

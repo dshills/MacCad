@@ -2655,6 +2655,14 @@ On local revision `1fc5357`, the file transaction driver passed all six phases i
 
 The driver placed its logs and Xcode result bundles under the run’s scratch directory and removed them on exit. A simulated Xcode failure printed the driver log before cleanup. The app processes exited and there were no new files in project scratch, the default Xcode result directory, system temporary folders, or MacCad recovery.
 
+## Restore an earlier Mirror Body source
+
+In the native app, **Edit Feature** replaced a hidden 192 mm³ YZ mirror with the 90 mm³ reflection of a second solid. Both original solids stayed visible. The saved package assigned the second copy a new body ID and retained the first copy's record. After reopening, switching the **Source** back restored the original ID and the **Reserved A Copy (hidden)** inspector entry. Undo displayed the 90 mm³ copy again. Redo and a second save and reopen restored the named, hidden 192 mm³ copy. All test instances exited.
+
+The hosted check verified exact bounds and volumes for both sources and both reflections. A sketch attached to the original copy reported a blocked support in the proposed edit. Cancel restored the committed state. Keeping the edit and reopening preserved the blocked reference. Restoring the first source recovered the same face key and sketch support frame, including through Undo, Redo, and a second reopen.
+
+The full hosted Xcode suite took 191.23 seconds with 798 passes, three opt-in skips, and zero failures. The disposable model, screenshots, source snapshot, Xcode results, and retired Interface Builder test pipes were removed. Project scratch was empty, and the temporary and recovery inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

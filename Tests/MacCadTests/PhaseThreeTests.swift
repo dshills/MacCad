@@ -2678,6 +2678,149 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertTrue(document.part.package.manifest.bodies.contains(namedCopy))
     }
 
+    @MainActor func testMirrorSourceChangeReopensAndRecoversDormantCopyAndSupport() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        let (a, _) = try await makeStock(in: history, size: Point2(8, 6), origin: Point2(2, 0), thickness: 4)
+        let (_, stockB) = try await makeStock(in: history, size: Point2(6, 5), origin: Point2(20, 12), thickness: 3)
+        let b = try bodyFor(stockB.id, in: history)
+        let mirror = try await add(.bodyMirror(try .init(offset: 0)), inputs: [.target(a.version), .datum(.yz)],
+                                   name: "Reflect Stock", to: history)
+        let copyA = try bodyFor(mirror.id, in: history)
+        let top = try await copyA.planarFace(normal: SIMD3(0, 0, 1), offset: 4, geometry: service)
+        let supportKey = try await service.faceLineageReference(copyA.scene.solid, key: top) ?? top
+        let frame = try await service.frame(of: supportKey, on: copyA.scene.solid)
+        let attachment = try await add(.sketch(.init(frame: frame, draft: try SketchDraft.rectangle(.zero, Point2(2, 1)))),
+                                       inputs: [.face(copyA.version, supportKey)], name: "Layout on First Copy", to: history)
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        defer { document.cancelOperations() }
+        XCTAssertEqual(document.renameBody(copyA.id, to: "First reflected stock"), "First reflected stock")
+        await document.waitUntilIdle()
+        document.setBodyVisibility(false, for: [copyA.id])
+        let baseline = document.part.package.manifest
+        let recordA = try XCTUnwrap(baseline.bodies.first { $0.id == copyA.id })
+        XCTAssertEqual(recordA.name, "First reflected stock")
+        XCTAssertFalse(recordA.visible)
+        let outputA = try XCTUnwrap(baseline.features.first { $0.id == mirror.id }?.outputs.first { $0.bodyId == copyA.id })
+
+        func checkBody(_ version: BodyVersion, in part: PartEvaluation, minimum: SIMD3<Double>, maximum: SIMD3<Double>,
+                       volume: Double, file: StaticString = #filePath, line: UInt = #line) throws {
+            XCTAssertEqual(part.active[version.bodyId], version, file: file, line: line)
+            let properties = try XCTUnwrap(part.versions[version]?.scene.properties, file: file, line: line)
+            XCTAssertEqual(properties.solidCount, 1, file: file, line: line)
+            assertDistance(properties.minimum, minimum, accuracy: 1e-8, file: file, line: line)
+            assertDistance(properties.maximum, maximum, accuracy: 1e-8, file: file, line: line)
+            XCTAssertEqual(properties.volume, volume, accuracy: 1e-8, file: file, line: line)
+        }
+
+        func checkMirror(_ part: PartEvaluation, source: EvaluatedBody, activeCopy: BodyVersion,
+                         dormantCopy: BodyVersion?, file: StaticString = #filePath, line: UInt = #line) throws {
+            XCTAssertEqual(part.states[mirror.id], .valid, file: file, line: line)
+            XCTAssertEqual(part.active.count, 3, file: file, line: line)
+            XCTAssertEqual(Set(part.active.keys), [a.id, b.id, activeCopy.bodyId], file: file, line: line)
+            try checkBody(a.version, in: part, minimum: SIMD3(2, 0, 0), maximum: SIMD3(10, 6, 4),
+                          volume: 192, file: file, line: line)
+            try checkBody(b.version, in: part, minimum: SIMD3(20, 12, 0), maximum: SIMD3(26, 17, 3),
+                          volume: 90, file: file, line: line)
+            XCTAssertTrue(part.package.manifest.bodies.contains(recordA), file: file, line: line)
+            let feature = try XCTUnwrap(part.package.manifest.features.first { $0.id == mirror.id }, file: file, line: line)
+            XCTAssertEqual(feature.inputs, [.target(source.version), .datum(.yz)], file: file, line: line)
+            XCTAssertTrue(feature.outputs.contains(outputA), file: file, line: line)
+            XCTAssertEqual(Set(feature.outputs.map(\.bodyId)), Set([activeCopy.bodyId] + [dormantCopy?.bodyId].compactMap { $0 }),
+                           file: file, line: line)
+            if let dormantCopy { XCTAssertNil(part.versions[dormantCopy], file: file, line: line) }
+            let supported = try XCTUnwrap(part.package.manifest.features.first { $0.id == attachment.id }, file: file, line: line)
+            XCTAssertEqual(supported.inputs, [.face(copyA.version, supportKey)], file: file, line: line)
+        }
+
+        func checkFirstCopy(in part: PartEvaluation, dormant: BodyVersion? = nil,
+                            file: StaticString = #filePath, line: UInt = #line) throws {
+            try checkMirror(part, source: a, activeCopy: copyA.version, dormantCopy: dormant, file: file, line: line)
+            try checkBody(copyA.version, in: part, minimum: SIMD3(-10, 0, 0), maximum: SIMD3(-2, 6, 4),
+                          volume: 192, file: file, line: line)
+            XCTAssertEqual(Set(part.visibleBodies.map(\.id)), [a.id, b.id], file: file, line: line)
+            XCTAssertEqual(part.states[attachment.id], .valid, file: file, line: line)
+            let restoredFrame = try XCTUnwrap(part.sketches[attachment.id]?.supportFrame, file: file, line: line)
+            assertDistance(restoredFrame.origin, frame.origin, accuracy: 1e-8, file: file, line: line)
+            assertDistance(restoredFrame.normal, frame.normal, accuracy: 1e-8, file: file, line: line)
+        }
+
+        func checkSecondCopy(_ copy: BodyVersion, in part: PartEvaluation, file: StaticString = #filePath,
+                             line: UInt = #line) throws {
+            XCTAssertNotEqual(copy.bodyId, copyA.id, file: file, line: line)
+            try checkMirror(part, source: b, activeCopy: copy, dormantCopy: copyA.version, file: file, line: line)
+            try checkBody(copy, in: part, minimum: SIMD3(-26, 12, 0), maximum: SIMD3(-20, 17, 3),
+                          volume: 90, file: file, line: line)
+            XCTAssertEqual(Set(part.visibleBodies.map(\.id)), [a.id, b.id, copy.bodyId], file: file, line: line)
+            assertBlocked(part, feature: attachment.id, fields: [.support], file: file, line: line)
+            XCTAssertEqual(part.blockingReference(for: attachment.id)?.featureID, mirror.id, file: file, line: line)
+            XCTAssertNil(part.sketches[attachment.id], file: file, line: line)
+        }
+
+        func proposeSecondCopy() async throws -> BodyVersion {
+            document.editFeature(mirror.id)
+            XCTAssertEqual(document.command?.mirrorResult, .newBody)
+            XCTAssertEqual(document.command?.target, a.version)
+            document.setCommandBody(b.version, for: .target)
+            await document.previewAndAssert()
+            document.applyPreview()
+            let review = try XCTUnwrap(document.confirmation, document.error ?? "")
+            XCTAssertEqual(review.downstreamProblems.map(\.id), [attachment.id])
+            let proposedCopy = try bodyFor(mirror.id, in: review.result)
+            try checkSecondCopy(proposedCopy.version, in: document.displayPart)
+            XCTAssertEqual(document.part.package.manifest, baseline)
+            return proposedCopy.version
+        }
+
+        try checkFirstCopy(in: document.part)
+        let canceledCopy = try await proposeSecondCopy()
+        document.setReviewView(.current)
+        try checkFirstCopy(in: document.displayPart)
+        document.setReviewView(.proposed)
+        try checkSecondCopy(canceledCopy, in: document.displayPart)
+        document.cancelEditing()
+        XCTAssertNil(document.confirmation)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        try checkFirstCopy(in: document.part)
+
+        let copyB = try await proposeSecondCopy()
+        document.keepChange()
+        try checkSecondCopy(copyB, in: document.part)
+        XCTAssertEqual(document.renameBody(copyB.bodyId, to: "Second reflected stock"), "Second reflected stock")
+        await document.waitUntilIdle()
+        let recordB = try XCTUnwrap(document.part.package.manifest.bodies.first { $0.id == copyB.bodyId })
+        XCTAssertEqual(recordB.name, "Second reflected stock")
+        XCTAssertTrue(recordB.visible)
+        let saved = try XCTUnwrap(document.part.package.manifest.features.first { $0.id == mirror.id })
+        let outputB = try XCTUnwrap(saved.outputs.first { $0.bodyId == copyB.bodyId })
+        XCTAssertNotEqual(outputB.provenanceKey, outputA.provenanceKey)
+
+        let (reopened, _) = try await saveAndReopenDocument(document, named: "Mirror Second Source.maccad", geometry: service)
+        defer { reopened.cancelOperations() }
+        try checkSecondCopy(copyB, in: reopened.part)
+        XCTAssertTrue(reopened.part.package.manifest.bodies.contains(recordB))
+        XCTAssertFalse(reopened.canUndo)
+        reopened.editFeature(mirror.id)
+        XCTAssertEqual(reopened.command?.target, b.version)
+        reopened.setCommandBody(a.version, for: .target)
+        await reopened.previewAndAssert()
+        try checkFirstCopy(in: reopened.displayPart, dormant: copyB)
+        try checkSecondCopy(copyB, in: reopened.part)
+        reopened.applyPreview()
+        XCTAssertNil(reopened.confirmation)
+        try checkFirstCopy(in: reopened.part, dormant: copyB)
+        reopened.undo()
+        try checkSecondCopy(copyB, in: reopened.part)
+        reopened.redo()
+        try checkFirstCopy(in: reopened.part, dormant: copyB)
+
+        let (restored, _) = try await saveAndReopenDocument(reopened, named: "Mirror Restored First Source.maccad", geometry: service)
+        defer { restored.cancelOperations() }
+        try checkFirstCopy(in: restored.part, dormant: copyB)
+        XCTAssertTrue(restored.part.package.manifest.bodies.contains(recordB))
+        let restoredMirror = try XCTUnwrap(restored.part.package.manifest.features.first { $0.id == mirror.id })
+        XCTAssertEqual(restoredMirror.outputs, [outputA, outputB])
+    }
+
     @MainActor func testJoinedTilePatternPreservesCapAndBoresThroughPitchEditsAndExchange() async throws {
         let service = geometry, history = makeHistory(geometry: service), frame = SketchFrame(.xy)
         var draft = SketchDraft()
