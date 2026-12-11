@@ -2140,6 +2140,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
 
     public enum Parameters: Equatable, Sendable {
         case sketch(SketchParameters), extrude(ExtrudeParameters), revolve(RevolveParameters), hole(HoleParameters), thread(ThreadParameters)
+        case leadScrew(LeadScrewParameters), matchingNut(MatchingNutParameters)
         case loft, hollowLoft(wallThickness: Double), loftOnBody(LoftOnBodyParameters), sweep(SweepParameters)
         case boolean(BooleanOperation, keepTool: Bool = false)
         case fillet(Double), chamfer(Double), shell(ShellParameters), draft(DraftParameters)
@@ -2154,6 +2155,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             case .sketch: "Sketch"; case .extrude(let p): p.mode == .cut ? "Cut" : "Extrude"
             case .revolve: "Revolve"; case .loft, .hollowLoft, .loftOnBody: "Loft"; case .sweep: "Sweep"; case .hole: "Hole"
             case .thread: "Thread"
+            case .leadScrew: "Lead Screw"; case .matchingNut: "Matching Nut"
             case .boolean(let operation, _): "Boolean \(operation.title)"
             case .fillet, .variableFillet: "Fillet"
             case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: "Chamfer"
@@ -2192,6 +2194,8 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
 
     public static func bodyInstanceOutputKey(for source: CADID) -> String { "instance/\(source)" }
     public static func fittedPartOutputKey(for feature: CADID) -> String { "fit/\(feature)" }
+    static func leadScrewOutputKey(for feature: CADID) -> String { "lead-screw/\(feature)" }
+    static func matchingNutOutputKey(for feature: CADID) -> String { "matching-nut/\(feature)" }
 
     public var sketchPlaneInputs: [FeatureInput] { Array(inputs.prefix { !$0.isProjectedEdge }) }
     public var projectedEdgeInputs: [FeatureInput] { inputs.filter(\.isProjectedEdge) }
@@ -2454,6 +2458,8 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case "sweep": parameters = .sweep(try object.get("parameters"))
         case "hole": parameters = .hole(try object.get("parameters"))
         case "thread": parameters = .thread(try object.get("parameters"))
+        case "leadScrew": parameters = .leadScrew(try object.get("parameters"))
+        case "matchingNut": parameters = .matchingNut(try object.get("parameters"))
         case "shell": parameters = .shell(try object.get("parameters"))
         case "draft": parameters = .draft(try object.get("parameters"))
         case "transform": parameters = .transform(try object.get("parameters"))
@@ -2530,6 +2536,8 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case .sweep(let p): try encodePayload("sweep", p)
         case .hole(let p): try encodePayload("hole", p)
         case .thread(let p): try encodePayload("thread", p)
+        case .leadScrew(let p): try encodePayload("leadScrew", p)
+        case .matchingNut(let p): try encodePayload("matchingNut", p)
         case .shell(let p): try encodePayload("shell", p)
         case .draft(let p): try encodePayload("draft", p)
         case .transform(let p): try encodePayload("transform", p)

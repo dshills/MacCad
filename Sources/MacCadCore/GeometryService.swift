@@ -491,6 +491,11 @@ public final class GeometryService: Sendable {
     private struct WorkerCancellation: Sendable {
         private let flag = OSAllocatedUnfairLock(initialState: false)
 
+        static let nativeCheck: MCGShouldCancel = { context in
+            guard let context else { return 0 }
+            return context.assumingMemoryBound(to: Self.self).pointee.isCancelled ? 1 : 0
+        }
+
         var isCancelled: Bool { flag.withLock { $0 } }
         func callAsFunction() throws { if isCancelled { throw CancellationError() } }
         func cancel() { flag.withLock { $0 = true } }
@@ -572,10 +577,7 @@ public final class GeometryService: Sendable {
         var mesh: OpaquePointer?
         let status = if let limit {
             withUnsafePointer(to: limit.cancellation) { context in
-                mcg_tessellate_with_budget(shape, linear, angular, limit.maximumTriangleCount, { context in
-                    guard let context else { return 0 }
-                    return context.assumingMemoryBound(to: WorkerCancellation.self).pointee.isCancelled ? 1 : 0
-                }, context, &mesh)
+                mcg_tessellate_with_budget(shape, linear, angular, limit.maximumTriangleCount, WorkerCancellation.nativeCheck, context, &mesh)
             }
         } else {
             mcg_tessellate(shape, linear, angular, &mesh)
@@ -1392,6 +1394,35 @@ public final class GeometryService: Sendable {
                     try self.makeSolid {
                         mcg_thread(solid.pointer, wallKey, rimKey, nominalDiameter, pitch, length, seed, $0)
                     }
+                }
+            }
+        }
+    }
+
+    func leadScrew(_ screw: LeadScrewParameters, id: CADID) async throws -> Solid {
+        try await runLeadHardware(id: id) { seed, cancellation, output in
+            mcg_make_lead_screw_cancellable(screw.nominalDiameter, screw.pitch, screw.length, Int32(screw.starts),
+                                            screw.hand == .left ? 1 : 0, screw.family == .acme ? 1 : 0, seed,
+                                            WorkerCancellation.nativeCheck, cancellation, output)
+        }
+    }
+
+    func matchingNut(_ nut: MatchingNutParameters, for shaft: Solid, screw: LeadScrewParameters, id: CADID) async throws -> Solid {
+        try await runLeadHardware(id: id) { seed, cancellation, output in
+            mcg_make_matching_nut_cancellable(shaft.pointer, screw.nominalDiameter, screw.pitch, screw.length, nut.length,
+                                              nut.radialClearance, Int32(screw.starts), screw.hand == .left ? 1 : 0,
+                                              screw.family == .acme ? 1 : 0, seed, WorkerCancellation.nativeCheck,
+                                              cancellation, output)
+        }
+    }
+
+    private func runLeadHardware(id: CADID, _ build: @escaping @Sendable (
+        UnsafePointer<CChar>, UnsafeRawPointer, UnsafeMutablePointer<OpaquePointer?>
+    ) -> MCGStatus) async throws -> Solid {
+        try await runCancellable { cancellation in
+            try id.description.withCString { seed in
+                try withUnsafePointer(to: cancellation) { context in
+                    try self.makeSolid { build(seed, context, $0) }
                 }
             }
         }
@@ -2244,7 +2275,9 @@ public final class GeometryService: Sendable {
 
     private func makeSolid(_ make: (UnsafeMutablePointer<OpaquePointer?>) -> MCGStatus) throws -> Solid {
         var pointer: OpaquePointer?
-        try Self.check(make(&pointer))
+        let status = make(&pointer)
+        if status.code == MCG_CANCELLED { throw CancellationError() }
+        try Self.check(status)
         guard let pointer else { throw GeometryFailure(.kernel, "OCCT returned no solid.") }
         return Solid(pointer, didRelease: didRelease)
     }

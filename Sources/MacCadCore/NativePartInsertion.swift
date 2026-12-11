@@ -279,7 +279,8 @@ public struct NativePartInsertion: Sendable {
         let identity = String(segments[1])
         let replacement: CADID?
         switch segments[0] {
-        case "loft", "sweep", "fit": replacement = featureIDs.first { $0.key.description == identity }?.value
+        case "loft", "sweep", "fit", "lead-screw", "matching-nut":
+            replacement = featureIDs.first { $0.key.description == identity }?.value
         case "target", "instance", "mirror", "split", "pattern": replacement = bodyIDs.first { $0.key.description == identity }?.value
         default: return key
         }
@@ -404,7 +405,7 @@ public struct NativePartInsertion: Sendable {
         for output in original.outputs {
             let version = BodyVersion(output.bodyId, original.id)
             if let old = source.versions[version], let new = current.versions[mapped(version)],
-               try await !Self.sameSolid(old, new, using: geometry) {
+               try await !Self.sameSolid(old, new, compareBRep: original.isLeadHardware, using: geometry) {
                 throw cannotReplay(original, "A copied solid changed its shape or placement.")
             }
         }
@@ -475,13 +476,17 @@ public struct NativePartInsertion: Sendable {
         }
     }
 
-    private static func sameSolid(_ first: EvaluatedBody, _ second: EvaluatedBody, using geometry: GeometryService) async throws -> Bool {
+    private static func sameSolid(_ first: EvaluatedBody, _ second: EvaluatedBody, compareBRep: Bool = false,
+                                  using geometry: GeometryService) async throws -> Bool {
         let a = first.scene.properties, b = second.scene.properties
         let tolerance = max(1e-10, a.volume * 1e-9)
         guard a.solidCount == 1, b.solidCount == 1, first.rgba == second.rgba,
               abs(a.volume - b.volume) <= tolerance,
               IndependentReference.near(a.minimum, b.minimum), IndependentReference.near(a.maximum, b.maximum) else { return false }
         if first.scene.solid === second.scene.solid { return true }
+        // This omits display tessellation and feature tags. An identical native
+        // B-rep also avoids intersecting coincident helical surfaces.
+        if compareBRep, try await geometry.encodeBRep(first.scene.solid) == geometry.encodeBRep(second.scene.solid) { return true }
         let common = try await geometry.overlapVolume(between: first.scene.solid, and: second.scene.solid)
         return abs(common - a.volume) <= tolerance
     }
@@ -494,6 +499,10 @@ public struct NativePartInsertion: Sendable {
 }
 
 private extension Feature {
+    var isLeadHardware: Bool {
+        switch parameters { case .leadScrew, .matchingNut: true; default: false }
+    }
+
     var isNativeImport: Bool {
         if case .importSTEP = parameters { return true }
         return false

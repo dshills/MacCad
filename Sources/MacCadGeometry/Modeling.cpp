@@ -58,6 +58,7 @@
 #include <Geom_SurfaceOfLinearExtrusion.hxx>
 #include <IntAna2d_AnaIntersection.hxx>
 #include <IntCurvesFace_ShapeIntersector.hxx>
+#include <Message_ProgressIndicator.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_Array2.hxx>
 #include <NCollection_DataMap.hxx>
@@ -5550,6 +5551,395 @@ MCGStatus mcg_thread(const MCGShape *target, const char *wallKey, const char *st
         return status(MCG_INVALID_SHAPE, "OCCT could not cut this internal thread within its end limits. Try a shorter thread.",
                       MCG_INPUT_THREAD_LENGTH);
     });
+}
+
+namespace {
+class LeadProgress final : public Message_ProgressIndicator {
+public:
+    LeadProgress(MCGShouldCancel shouldCancel, const void *context) : shouldCancel(shouldCancel), context(context) {}
+
+    bool UserBreak() override { return shouldCancel(context) != 0; }
+
+private:
+    void Show(const Message_ProgressScope &, bool) override {}
+
+    MCGShouldCancel shouldCancel;
+    const void *context;
+};
+
+bool leadCancelled(const occ::handle<LeadProgress> &progress) { return !progress.IsNull() && progress->UserBreak(); }
+
+MCGStatus cancelledLeadPart() { return status(MCG_CANCELLED, "Lead screw or nut generation was canceled."); }
+
+struct LeadShapeDimensions {
+    double major, pitch, screwLength, nutLength, clearance, slope;
+    int32_t starts, hand;
+
+    double lead() const { return pitch * starts; }
+    double minor() const { return major - pitch / 2; }
+    double bore() const { return minor() + clearance; }
+    double nutOuter() const { return major + pitch; }
+    double firstCenter() const { return 0.65 * pitch; }
+    double lastCenter(double length) const { return length - 0.85 * pitch; }
+    double nutOpening(double radius) const {
+        return pitch / 4 + slope * (major - radius) + clearance * (1 + slope);
+    }
+    double screwRidge(double radius) const { return pitch / 4 + slope * (major - radius); }
+    double ridgePhase(double z, int32_t start) const {
+        return start * kTwoPi / starts + hand * kTwoPi * (z - firstCenter()) / lead();
+    }
+};
+
+MCGStatus leadDimensions(double diameter, double pitch, double screwLength, double nutLength, double clearance,
+                         int32_t starts, int32_t leftHand, int32_t acme, bool nut, LeadShapeDimensions &result) {
+    constexpr double inputTolerance = 1e-8;
+    if (!(starts >= 1 && starts <= 4 && (leftHand == 0 || leftHand == 1) && (acme == 0 || acme == 1))) {
+        return status(MCG_INVALID_INPUT, "Choose a lead screw form, a hand, and one to four starts.");
+    }
+    if (!(pitch >= 0.5 && pitch <= 6)) {
+        return status(MCG_INVALID_INPUT, "Enter a lead screw pitch from 0.5 to 6 mm.", MCG_INPUT_THREAD_PITCH);
+    }
+    if (!(diameter >= 3 * pitch - inputTolerance && diameter <= 50)) {
+        return status(MCG_INVALID_INPUT, "Enter a diameter at least three times the pitch and at most 50 mm.",
+                      MCG_INPUT_THREAD_DIAMETER);
+    }
+    const double maxScrewLength = (starts >= 3 ? 10 : 14) * pitch;
+    const double maxNutLength = (starts >= 3 ? 6 : 8) * pitch;
+    if (nut && !(nutLength >= 4.75 * pitch - inputTolerance && nutLength <= maxNutLength + inputTolerance)) {
+        return status(MCG_INVALID_INPUT, "Enter a nut length of 4.75 to 8 pitches for one or two starts, or 4.75 to 6 for three or four.",
+                      MCG_INPUT_THREAD_LENGTH);
+    }
+    const double minScrewLength = nut ? nutLength + pitch : 5 * pitch;
+    if (!(screwLength >= minScrewLength - inputTolerance && screwLength <= maxScrewLength + inputTolerance)) {
+        return status(MCG_INVALID_INPUT, nut
+            ? "Use a screw at least one pitch longer than the nut and within the length limit for its starts."
+            : "Enter a screw length of 5 to 14 pitches for one or two starts, or 5 to 10 for three or four.",
+            MCG_INPUT_THREAD_LENGTH);
+    }
+    if (nut && !(clearance >= 0.025 * pitch - inputTolerance && clearance <= 0.10 * pitch + inputTolerance)) {
+        return status(MCG_INVALID_INPUT, "Enter a radial clearance between 2.5% and 10% of the pitch.", MCG_INPUT_AMOUNT);
+    }
+    result = {diameter / 2, pitch, screwLength, nutLength, clearance, std::tan((acme ? 14.5 : 15) * kPi / 180),
+              starts, leftHand ? -1 : 1};
+    return status();
+}
+
+std::unique_ptr<MCGShape> makeLeadCylinder(double radius, double length, double z, const char *seed,
+                                          const char *group, double seam) {
+    const gp_Ax2 frame(gp_Pnt(0, 0, z), gp_Dir(0, 0, 1), gp_Dir(std::cos(seam), std::sin(seam), 0));
+    auto result = makeResultShape(BRepPrimAPI_MakeCylinder(frame, radius, length).Shape(), std::string(group) + "/" + seed);
+    const auto faces = mapShapes(result->solid, TopAbs_FACE);
+    for (int i = 1; i <= faces.Extent(); ++i) {
+        const auto surface = BRepAdaptor_Surface(TopoDS::Face(faces(i)));
+        const char *role = "wall";
+        if (surface.GetType() == GeomAbs_Plane) {
+            role = std::abs(surface.Plane().Location().Z() - z) <= tolerance ? "near-end" : "far-end";
+        }
+        result->tags.push_back({faces(i), subshapeKey(group, role, seed), static_cast<uint32_t>(i)});
+    }
+    return result;
+}
+
+std::unique_ptr<MCGShape> makeLeadCutter(const ThreadGroove &groove, const LeadShapeDimensions &dimensions,
+                                       double length, int32_t start, const char *seed,
+                                       const occ::handle<LeadProgress> &progress) {
+    const double z = dimensions.firstCenter();
+    const gp_Dir axis(0, 0, 1), radial(std::cos(groove.phase), std::sin(groove.phase), 0);
+    const double rise = dimensions.lead() / kTwoPi;
+    const auto cylinder = new Geom_CylindricalSurface(gp_Ax3(gp_Pnt(0, 0, z), axis, radial), groove.guideRadius);
+    const auto helix = new Geom2d_Line(gp_Pnt2d(0, 0), gp_Dir2d(dimensions.hand, rise));
+    auto path = BRepBuilderAPI_MakeEdge(helix, cylinder, 0, std::hypot(1.0, rise) * length / rise);
+    if (!path.IsDone() || !BRepLib::BuildCurve3d(path.Edge(), 1e-8, GeomAbs_C1, 14, 0)) { return nullptr; }
+    const auto point = [&](double radius, double offset) {
+        return gp_Pnt(radius * radial.X(), radius * radial.Y(), z + offset);
+    };
+    BRepBuilderAPI_MakePolygon profile;
+    profile.Add(point(groove.innerRadius, -groove.innerHalfWidth));
+    profile.Add(point(groove.outerRadius, -groove.outerHalfWidth));
+    profile.Add(point(groove.outerRadius, groove.outerHalfWidth));
+    profile.Add(point(groove.innerRadius, groove.innerHalfWidth));
+    profile.Close();
+    if (!profile.IsDone()) { return nullptr; }
+
+    BRepOffsetAPI_MakePipeShell pipe(BRepBuilderAPI_MakeWire(path.Edge()).Wire());
+    // A fixed axial binormal keeps the straight flanks in the radial/axial plane throughout a turn.
+    pipe.SetMode(axis);
+    pipe.SetTolerance(1e-8, 1e-8, 1e-8);
+    pipe.SetMaxDegree(14);
+    pipe.SetMaxSegments(128);
+    pipe.Add(profile.Wire(), false, false);
+    pipe.Build(Message_ProgressIndicator::Start(progress));
+    if (leadCancelled(progress) || !pipe.IsDone() || !pipe.MakeSolid()) { return nullptr; }
+    MCGProperties measured{};
+    if (oneValidSolid(pipe.Shape(), measured).code != MCG_OK) { return nullptr; }
+    auto result = makeResultShape(soleSolid(pipe.Shape()), {});
+    const auto faces = mapShapes(result->solid, TopAbs_FACE);
+    const auto edges = mapShapes(profile.Wire(), TopAbs_EDGE);
+    const std::string startID = std::to_string(start);
+    constexpr std::array roles{"first-flank", "outer-root", "second-flank", "inner-root"};
+    for (int edge = 1; edge <= edges.Extent() && edge <= static_cast<int>(roles.size()); ++edge) {
+        int ordinal = 0;
+        for (const auto &generated : pipe.Generated(edges(edge))) {
+            const int current = faces.FindIndex(generated);
+            if (!current) { continue; }
+            if (ordinal && ordinal != current) { ordinal = 0; break; }
+            ordinal = current;
+        }
+        if (ordinal) {
+            result->tags.push_back({faces(ordinal), subshapeKey("lead-groove", roles[edge - 1], {seed, startID}),
+                                    static_cast<uint32_t>(ordinal)});
+        }
+    }
+    return result;
+}
+
+void retainLeadFaceKeys(MCGShape &result, BRepAlgoAPI_Cut &cut, const MCGShape &stock, const MCGShape &tool) {
+    const auto faces = mapShapes(result.solid, TopAbs_FACE);
+    std::map<uint32_t, std::optional<std::string>> uniqueKeys;
+    for (const MCGShape *input : {&stock, &tool}) {
+        for (const auto &tag : input->tags) {
+            if (tag.shape.ShapeType() != TopAbs_FACE) { continue; }
+            std::set<int> descendants;
+            if (const int retained = faces.FindIndex(tag.shape)) { descendants.insert(retained); }
+            for (const auto &modified : cut.Modified(tag.shape)) {
+                if (const int ordinal = faces.FindIndex(modified)) { descendants.insert(ordinal); }
+            }
+            if (descendants.size() != 1) { continue; }
+            const auto [entry, inserted] = uniqueKeys.emplace(*descendants.begin(), tag.key);
+            if (!inserted) { entry->second.reset(); }
+        }
+    }
+    for (const auto &[ordinal, key] : uniqueKeys) {
+        if (!key) { continue; }
+        const auto found = std::find_if(result.tags.begin(), result.tags.end(), [&](const auto &tag) {
+            return tag.shape.IsSame(faces(static_cast<int>(ordinal)));
+        });
+        if (found == result.tags.end()) { result.tags.push_back({faces(static_cast<int>(ordinal)), *key, ordinal}); }
+        else if (found->key != *key) { result.referenceAliases.push_back(*found); found->key = *key; }
+    }
+    result.invalidateLookupCache();
+}
+
+MCGStatus cutLeadStock(std::unique_ptr<MCGShape> &stock, const MCGShape &tool, MCGProperties &before,
+                      const char *failure, const occ::handle<LeadProgress> &progress, double expected = 0) {
+    if (leadCancelled(progress)) { return cancelledLeadPart(); }
+    NCollection_List<TopoDS_Shape> arguments, tools;
+    arguments.Append(stock->solid);
+    tools.Append(tool.solid);
+    BRepAlgoAPI_Cut cut;
+    cut.SetArguments(arguments);
+    cut.SetTools(tools);
+    cut.SetNonDestructive(true);
+    cut.SetRunParallel(false);
+    cut.SetToFillHistory(true);
+    cut.Build(Message_ProgressIndicator::Start(progress));
+    if (leadCancelled(progress)) { return cancelledLeadPart(); }
+    MCGProperties after{};
+    if (!cut.IsDone() || cut.HasErrors() || oneValidSolid(cut.Shape(), after).code != MCG_OK) {
+        return status(MCG_INVALID_SHAPE, failure, MCG_INPUT_THREAD_LENGTH);
+    }
+    const double removed = before.volume - after.volume;
+    const double minimum = std::max(1e-6, before.volume * 1e-9);
+    if (removed <= minimum || (expected && std::abs(removed - expected) > std::max(1e-6, expected * 0.015))) {
+        return status(MCG_INVALID_SHAPE, failure, MCG_INPUT_THREAD_LENGTH);
+    }
+    auto result = makeResultShape(soleSolid(cut.Shape()), stock->bodyKey);
+    if (hasNonManifoldBoundaryEdge(result->solid) || boundaryShellsShareVertex(result->solid)) {
+        return status(MCG_INVALID_SHAPE, failure, MCG_INPUT_THREAD_LENGTH);
+    }
+    mapHistory(*result, cut, {stock.get(), &tool});
+    retainLeadFaceKeys(*result, cut, *stock, tool);
+    stock = std::move(result);
+    before = after;
+    return status();
+}
+
+bool leadSample(BRepClass3d_SolidClassifier &part, double radius, double z, double angle, TopAbs_State expected) {
+    part.Perform(gp_Pnt(radius * std::cos(angle), radius * std::sin(angle), z), Precision::Confusion());
+    return part.State() == expected;
+}
+
+bool verifyLeadPhases(const TopoDS_Shape &shape, const LeadShapeDimensions &d, bool nut, double length,
+                      double rearStart) {
+    BRepClass3d_SolidClassifier part(shape);
+    const double radius = (d.bore() + d.major) / 2;
+    for (double z : {length / 2, rearStart - 0.1 * d.pitch}) {
+        for (int32_t start = 0; start < d.starts; ++start) {
+            const double ridge = d.ridgePhase(z, start);
+            if (!leadSample(part, radius, z, ridge, nut ? TopAbs_OUT : TopAbs_IN)
+                || !leadSample(part, radius, z, ridge + kPi / d.starts, nut ? TopAbs_IN : TopAbs_OUT)) { return false; }
+        }
+    }
+    for (int quarter = 0; quarter < 4; ++quarter) {
+        const double angle = quarter * kPi / 2;
+        if (nut) {
+            if (!leadSample(part, d.major, 0.02 * d.pitch, angle, TopAbs_OUT)
+                || !leadSample(part, d.major, length - 0.02 * d.pitch, angle, TopAbs_OUT)) { return false; }
+        } else if (!leadSample(part, d.minor(), 0.02 * d.pitch, angle, TopAbs_OUT)) { return false; }
+    }
+    return true;
+}
+
+bool verifyLeadFit(const MCGShape &screw, const MCGShape &nut, const LeadShapeDimensions &d) {
+    BRepClass3d_SolidClassifier shaft(screw.solid), sleeve(nut.solid);
+    for (double fraction : {1.0 / 3, 2.0 / 3}) {
+        const double z = d.firstCenter() + (d.lastCenter(d.nutLength) - d.firstCenter()) * fraction;
+        const double radius = d.bore() + (d.major - d.bore()) * fraction;
+        const double opening = d.nutOpening(radius), ridgeWidth = d.screwRidge(radius), gap = opening - ridgeWidth;
+        if (!(gap > 0 && opening < d.pitch / 2)) { return false; }
+        for (int32_t start = 0; start < d.starts; ++start) {
+            const double ridge = d.ridgePhase(z, start);
+            const auto fits = [&](double offset, TopAbs_State shaftState, TopAbs_State sleeveState) {
+                const double angle = ridge + offset * kTwoPi / d.lead();
+                return leadSample(shaft, radius, z, angle, shaftState) && leadSample(sleeve, radius, z, angle, sleeveState);
+            };
+            if (!fits(0, TopAbs_IN, TopAbs_OUT) || !fits(d.pitch / 2, TopAbs_OUT, TopAbs_IN)) { return false; }
+            // Sample halfway through the specified radial room at both diameters.
+            const double crestGap = d.major + d.clearance / 2, rootGap = d.minor() + d.clearance / 2;
+            const double valley = ridge + kPi / d.starts;
+            if (!leadSample(shaft, crestGap, z, ridge, TopAbs_OUT) || !leadSample(sleeve, crestGap, z, ridge, TopAbs_OUT)
+                || !leadSample(shaft, rootGap, z, valley, TopAbs_OUT) || !leadSample(sleeve, rootGap, z, valley, TopAbs_OUT)) {
+                return false;
+            }
+            for (int sign : {-1, 1}) {
+                if (!fits(sign * (ridgeWidth - gap / 2), TopAbs_IN, TopAbs_OUT)
+                    || !fits(sign * (ridgeWidth + gap / 2), TopAbs_OUT, TopAbs_OUT)
+                    || !fits(sign * (opening + d.pitch / 2) / 2, TopAbs_OUT, TopAbs_IN)) { return false; }
+            }
+        }
+    }
+    return true;
+}
+
+MCGStatus constructLeadPart(const LeadShapeDimensions &d, const MCGShape *screw, const char *seed, double seam,
+                           const occ::handle<LeadProgress> &progress, MCGShape **out) {
+    if (leadCancelled(progress)) { return cancelledLeadPart(); }
+    const bool nut = screw != nullptr;
+    const double length = nut ? d.nutLength : d.screwLength;
+    const double stockRadius = nut ? d.nutOuter() : d.major;
+    const auto cylinder = [&](double radius, double depth, double z, const char *group) {
+        return makeLeadCylinder(radius, depth, z, seed, group, seam);
+    };
+    auto part = cylinder(stockRadius, length, 0, nut ? "matching-nut" : "lead-screw");
+    MCGProperties measured{};
+    const auto stockFailure = status(MCG_INVALID_SHAPE, "The lead screw or nut blank failed dimensional validation.");
+    if (oneValidSolid(part->solid, measured).code != MCG_OK) { return stockFailure; }
+    const double lip = 0.025 * d.pitch;
+    if (nut) {
+        const auto bore = cylinder(d.bore(), length + 2 * lip, -lip, "lead-nut-bore");
+        if (auto result = cutLeadStock(part, *bore, measured, stockFailure.message, progress); result.code != MCG_OK) { return result; }
+    }
+    const double nominal = kPi * length * (stockRadius * stockRadius - (nut ? d.bore() * d.bore() : 0));
+    if (std::abs(measured.volume - nominal) > std::max(1e-6, nominal * 1e-8)) { return stockFailure; }
+
+    const double inner = nut ? d.bore() : d.minor(), outer = nut ? d.major + d.clearance : d.major;
+    const double overlap = 0.05 * d.pitch;
+    const double cutterInner = inner - (nut ? overlap : 0), cutterOuter = outer + (nut ? 0 : overlap);
+    const auto halfWidth = [&](double radius) {
+        return nut ? d.nutOpening(radius) : d.pitch / 4 + d.slope * (radius - d.major);
+    };
+    ThreadGroove groove{(cutterInner + cutterOuter) / 2, cutterOuter, cutterInner,
+                        halfWidth(cutterOuter), halfWidth(cutterInner), 0};
+    const double threadLength = d.lastCenter(length) - d.firstCenter();
+    const double expected = threadRemovalVolume(groove, nut, nut ? inner : outer, d.lead(), threadLength);
+    for (int32_t start = 0; start < d.starts; ++start) {
+        if (leadCancelled(progress)) { return cancelledLeadPart(); }
+        groove.phase = (start + (nut ? 0 : 0.5)) * kTwoPi / d.starts;
+        const auto tool = makeLeadCutter(groove, d, threadLength, start, seed, progress);
+        if (leadCancelled(progress)) { return cancelledLeadPart(); }
+        if (!tool) {
+            return status(MCG_INVALID_SHAPE, "OCCT could not build the lead groove. Try reducing the length or starts.",
+                          MCG_INPUT_THREAD_LENGTH);
+        }
+        if (auto result = cutLeadStock(part, *tool, measured,
+                "The lead groove did not remove the expected material. Try reducing the length or starts.", progress, expected);
+            result.code != MCG_OK) { return result; }
+    }
+
+    // Overlap the finite groove ends so no helical cap blocks the entry or the far nut opening.
+    const double margin = std::max(groove.innerHalfWidth, groove.outerHalfWidth) + 0.01 * d.pitch;
+    const double frontEnd = d.firstCenter() + margin, rearStart = d.lastCenter(length) - margin;
+    const double reliefRadius = nut ? outer + lip : inner - lip;
+    constexpr auto reliefFailure = "OCCT could not open the lead screw entry or both nut ends.";
+    if (nut) {
+        const auto front = cylinder(reliefRadius, frontEnd + lip, -lip, "lead-front-relief");
+        const auto rear = cylinder(reliefRadius, length - rearStart + lip, rearStart, "lead-rear-relief");
+        if (auto result = cutLeadStock(part, *front, measured, reliefFailure, progress); result.code != MCG_OK) { return result; }
+        if (auto result = cutLeadStock(part, *rear, measured, reliefFailure, progress); result.code != MCG_OK) { return result; }
+    } else {
+        auto annulus = cylinder(cutterOuter, frontEnd + 2 * lip, -2 * lip, "lead-tip");
+        const auto extended = cylinder(reliefRadius, frontEnd + 3 * lip, -3 * lip, "lead-tip-core");
+        MCGProperties annulusProperties{};
+        if (oneValidSolid(annulus->solid, annulusProperties).code != MCG_OK) { return stockFailure; }
+        if (auto result = cutLeadStock(annulus, *extended, annulusProperties, reliefFailure, progress); result.code != MCG_OK) { return result; }
+        if (auto result = cutLeadStock(part, *annulus, measured, reliefFailure, progress); result.code != MCG_OK) { return result; }
+    }
+    if (!verifyLeadPhases(part->solid, d, nut, length, rearStart)) {
+        return status(MCG_INVALID_SHAPE, "The solid failed the lead groove phase or entry check.");
+    }
+    if (screw && !verifyLeadFit(*screw, *part, d)) {
+        return status(MCG_INVALID_SHAPE, "The nut flanks do not match the source screw at the selected clearance.", MCG_INPUT_AMOUNT);
+    }
+    if (leadCancelled(progress)) { return cancelledLeadPart(); }
+    *out = part.release();
+    return status();
+}
+
+MCGStatus makeLeadPart(const LeadShapeDimensions &dimensions, const MCGShape *screw, const char *seed,
+                      MCGShouldCancel callback, const void *context, MCGShape **out) {
+    occ::handle<LeadProgress> progress;
+    if (callback) { progress = new LeadProgress(callback, context); }
+    const auto attempt = [&](double seam) {
+        const auto result = guarded([&] { return constructLeadPart(dimensions, screw, seed, seam, progress, out); });
+        return result.code != MCG_OK && leadCancelled(progress) ? cancelledLeadPart() : result;
+    };
+    const auto initial = attempt(0);
+    if ((initial.code != MCG_INVALID_SHAPE && initial.code != MCG_KERNEL_ERROR) || initial.input == MCG_INPUT_AMOUNT) {
+        return initial;
+    }
+    // Reclock the analytic stock's periodic seam when OCCT mis-trims a fine helix at a seam crossing.
+    // The dimensions, helical phase and validation are identical for both attempts.
+    const auto retry = attempt(kPi / 8);
+    return retry.code == MCG_OK || retry.code == MCG_CANCELLED ? retry : initial;
+}
+}
+
+MCGStatus mcg_make_lead_screw(double diameter, double pitch, double length, int32_t starts, int32_t leftHand,
+                             int32_t acme, const char *seed, MCGShape **out) {
+    return mcg_make_lead_screw_cancellable(diameter, pitch, length, starts, leftHand, acme, seed, nullptr, nullptr, out);
+}
+
+MCGStatus mcg_make_lead_screw_cancellable(double diameter, double pitch, double length, int32_t starts, int32_t leftHand,
+                                         int32_t acme, const char *seed, MCGShouldCancel shouldCancel,
+                                         const void *context, MCGShape **out) {
+    if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
+    *out = nullptr;
+    if (!seed || !*seed) { return status(MCG_INVALID_INPUT, "A lead screw feature seed is required."); }
+    LeadShapeDimensions dimensions{};
+    if (auto result = leadDimensions(diameter, pitch, length, 0, 0.05 * pitch, starts, leftHand, acme, false, dimensions);
+        result.code != MCG_OK) { return result; }
+    return guarded([&] { return makeLeadPart(dimensions, nullptr, seed, shouldCancel, context, out); });
+}
+
+MCGStatus mcg_make_matching_nut(const MCGShape *screw, double diameter, double pitch, double screwLength,
+                               double nutLength, double radialClearance, int32_t starts, int32_t leftHand, int32_t acme,
+                               const char *seed, MCGShape **out) {
+    return mcg_make_matching_nut_cancellable(screw, diameter, pitch, screwLength, nutLength, radialClearance, starts,
+                                             leftHand, acme, seed, nullptr, nullptr, out);
+}
+
+MCGStatus mcg_make_matching_nut_cancellable(const MCGShape *screw, double diameter, double pitch, double screwLength,
+                                           double nutLength, double radialClearance, int32_t starts, int32_t leftHand,
+                                           int32_t acme, const char *seed, MCGShouldCancel shouldCancel,
+                                           const void *context, MCGShape **out) {
+    if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
+    *out = nullptr;
+    if (!screw) { return status(MCG_MISSING_INPUT, "Choose a lead screw to match.", MCG_INPUT_TARGET); }
+    if (!seed || !*seed) { return status(MCG_INVALID_INPUT, "A matching nut feature seed is required."); }
+    LeadShapeDimensions dimensions{};
+    if (auto result = leadDimensions(diameter, pitch, screwLength, nutLength, radialClearance, starts, leftHand, acme, true,
+                                     dimensions); result.code != MCG_OK) { return result; }
+    return guarded([&] { return makeLeadPart(dimensions, screw, seed, shouldCancel, context, out); });
 }
 
 MCGStatus mcg_apply_sweep(const MCGShape *target, const MCGShape *tool, MCGSweepMode mode, MCGShape **out) {

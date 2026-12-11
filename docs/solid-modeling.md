@@ -66,6 +66,15 @@ After **Preview**, the **Cut positions** count shows how many copies remove mate
 
 For a blocked Thread, choose **Replace Reference**. MacCad opens the picker for the unavailable body, wall, or start rim. A rim repair keeps the selected wall and the thread dimensions. Pick a circular end rim in the viewport or use **Choose Rim**, then preview and apply the repair.
 
+## Build a lead screw and matching nut
+
+1. Choose **Model → Lead Screw** or search for **Lead Screw** with Command-K. Choose **Trapezoidal** (30°) or **Acme** (29°), one to four starts, and right or left hand. Enter the shaft diameter, pitch, and length. The lead shown in the inspector is the pitch times the number of starts.
+2. Choose **Preview**, then **Apply**. For an 8 mm lead, try an 8 mm diameter, 2 mm pitch, four starts, and an 18 mm shaft length.
+3. Select the original screw and choose **Model → Matching Nut**. The nut inherits the screw's profile, pitch, diameter, starts, and hand. For the example, enter a 10 mm nut length and 0.1 mm radial clearance. Choose **Preview**, then **Apply**. MacCad checks the thread flanks and creates the nut beside the screw with reliefs at both ends.
+4. Use **Edit Feature** to revise either solid. Lengths and clearance accept named parameters. When a shaft edit stays within the pair's allowed ranges, the nut rebuilds from the new shaft dimensions. Use **Insert Reusable Part → All Bodies** to copy the linked model.
+
+Use a 0.5–6 mm pitch and a diameter from three pitches to 50 mm. The shaft is 5–14 pitches long for one or two starts and 5–10 pitches long for three or four. The nut is 4.75–8 or 4.75–6 pitches long respectively, with 2.5–10% of one pitch as radial clearance. Leave at least one pitch between the shaft and nut lengths. Create the nut while the original shaft is available in the timeline, then add moves or other modeling features.
+
 ## Pattern a sketch cut
 
 1. Start a sketch on a datum or planar face. In **Precision tools**, use **Positioned Circle** for a round opening or **Dimensioned Slot** for a straight slot with semicircular ends. For a slot, choose the direction, first cap center, distance between cap centers, and width. Its overall length is the center distance plus the width. The slot's anchor, construction length, and cap radius remain editable driving dimensions and accept named parameters.

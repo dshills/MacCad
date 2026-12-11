@@ -247,7 +247,8 @@ struct FeatureReferences {
             self = switch input {
             case .datum: .datum; case .pathNormal: .pathNormal
             case .profile: if case .hole = parameters { .holeLayout } else { .profile }
-            case .target: if case .fittedPart = parameters { .source } else { .target }
+            case .target:
+                switch parameters { case .fittedPart, .matchingNut: .source; default: .target }
             case .tool: .tool; case .face: .face; case .edge: .edge
             case .vertex: .vertex; case .projectedEdge: .projectedEdge
             }
@@ -269,6 +270,7 @@ struct FeatureReferences {
             if role == .edge && index != edgeInputs.first { return nil }
             let label: String = switch (role, feature.parameters) {
             case (.target, .bodyPattern), (.target, .bodyMirror), (.target, .bodyInstance): "Source body"
+            case (.source, .matchingNut): "Source screw"
             case (.face, .bodyPattern): "Pattern face"
             case (.datum, .bodyMirror): "Mirror plane"
             case (.face, .bodyMirror): "Mirror face"
@@ -1229,6 +1231,9 @@ struct WorkspaceView: View {
             }
             if document.featureInsertion == nil {
                 if case .bodyInstance = feature.parameters { makeIndependentButton(for: feature.id) }
+                if case .leadScrew = feature.parameters, let screw = feature.outputs.first?.bodyId {
+                    matchingNutButton(for: screw)
+                }
                 if case .bodyInstance = feature.parameters, case .target(let source)? = feature.inputs.first,
                    document.canEditSourceBeforeInstances(source.bodyId) {
                     Button("Edit Source Before Instances…", systemImage: "arrow.turn.down.right") {
@@ -1572,6 +1577,15 @@ struct WorkspaceView: View {
             return [.init("Nominal Diameter", .length(p.nominalDiameter), input: .threadDiameter),
                     .init("Pitch", .length(p.pitch), input: .threadPitch),
                     .init("Threaded Length", .length(p.length), input: .threadLength)]
+        case .leadScrew(let p):
+            return leadScrewValues(p, editable: true) + [.init("Shaft Length", .length(p.length), input: .threadLength)]
+        case .matchingNut(let p):
+            var values: [FeatureValue] = [.init("Nut Length", .length(p.length), input: .threadLength),
+                                          .init("Radial Clearance", .length(p.radialClearance), input: .nutClearance)]
+            if case .target(let version)? = feature.inputs.first, let screw = document.leadScrewParameters(for: version) {
+                values += leadScrewValues(screw, editable: false)
+            }
+            return values
         case .sketch(let s):
             var values: [FeatureValue] = [.init("Plane offset", .length(s.planeOffset), input: .planeOffset)]
             if let angle = s.planeAngle { values.append(.init("Plane angle", .angle(angle), input: .planeAngle)) }
@@ -1685,6 +1699,7 @@ struct WorkspaceView: View {
                 .disabled(!document.canBegin(.bodyInstance))
             Button("Build Fitted Part…", systemImage: "shippingbox") { document.beginCommand(.fittedPart) }
                 .disabled(!document.canBegin(.fittedPart))
+            if document.leadScrewParameters(for: body.version) != nil { matchingNutButton(for: body.id) }
             if document.canEditSourceBeforeInstances(body.id) {
                 Button("Edit Source Before Instances…", systemImage: "arrow.turn.down.right") {
                     document.editSourceBeforeInstances(body.id)
@@ -1697,6 +1712,21 @@ struct WorkspaceView: View {
         Button("Make Independent…", systemImage: "square.on.square") { document.beginMakeInstanceIndependent(instance) }
             .disabled(!document.canMakeInstanceIndependent(instance))
             .help("Give this linked instance its own editable feature history")
+    }
+
+    private func matchingNutButton(for screw: CADID) -> some View {
+        Button("Create Matching Nut…", systemImage: "nut") { document.beginMatchingNut(from: screw) }
+            .disabled(!document.canBeginMatchingNut(from: screw))
+            .help("Build a linked nut from this screw’s thread dimensions")
+    }
+
+    private func leadScrewValues(_ screw: LeadScrewParameters, editable: Bool) -> [FeatureValue] {
+        [.init("Thread Profile", .text(screw.family.title)),
+         .init("Hand", .text(screw.hand.title)),
+         .init("Nominal Diameter", .length(screw.nominalDiameter), input: editable ? .threadDiameter : nil),
+         .init("Pitch", .length(screw.pitch), input: editable ? .threadPitch : nil),
+         .init("Starts", .count(screw.starts), input: editable ? .leadStarts : nil),
+         .init("Lead", .length(screw.lead))]
     }
 
     private var bodyRenameTarget: BodyRenameDraft.Target? {
@@ -2170,6 +2200,8 @@ private struct ModelingInspectorView: View {
                         else if command.kind == .shell { shellFields }
                         else if command.kind == .draft { draftFields }
                         else if command.kind == .thread { threadFields }
+                        else if command.kind == .leadScrew { leadScrewFields }
+                        else if command.kind == .matchingNut { matchingNutFields }
                         else if command.kind == .chamfer { chamferFields }
                         else if command.variableFillet { variableFilletFields }
                         else if command.isToFace { sweepEndFaceFields }
@@ -2248,6 +2280,7 @@ private struct ModelingInspectorView: View {
         case .bodyMirror: "Fit Mirror"
         case .bodyInstance: "Fit Source and Instance"
         case .fittedPart: "Fit Source and Part"
+        case .matchingNut: "Fit Screw and Nut"
         case .bodySplit: "Fit Split"
         default: nil
         }
@@ -3570,6 +3603,58 @@ private struct ModelingInspectorView: View {
         return PickToggleButton(active: active, title: title, activeTitle: "Cancel Pick") {
             document.toggleThreadReferencePicking(reference)
         }.disabled(!active && !document.canPickThreadReference(reference))
+    }
+
+    private var leadScrewFields: some View {
+        let unit = document.unit
+        let pitch = try? command.dimensionValue(.threadPitch, unit: unit)
+        let starts = try? command.leadScrewStarts(unit: unit)
+        let shaftLimit = (starts ?? 1) >= 3 ? 10 : 14
+        let pitchRange = LeadScrewParameters.pitchRange
+        let pitchLower = Dimensions.format(pitchRange.lowerBound, unit: unit)
+        let pitchUpper = Dimensions.format(pitchRange.upperBound, unit: unit)
+        return VStack(alignment: .leading, spacing: 8) {
+            Picker("Thread Profile", selection: field(\.leadScrewFamily)) {
+                ForEach(LeadScrewFamily.allCases, id: \.self) { Text($0.title).tag($0) }
+            }.help("Trapezoidal uses a 30° profile. Acme uses a 29° profile.")
+            Picker("Hand", selection: field(\.leadScrewHand)) {
+                ForEach(LeadScrewHand.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            labeledDimension("Starts", label: "Thread starts", input: .leadStarts)
+                .help("One to four independent helices around the shaft")
+            labeledDimension("Nominal Diameter (\(unit.rawValue))", label: "Screw diameter", input: .threadDiameter, maxWidth: 130)
+                .help("At least three pitches and at most \(unit.formatEditableLength(LeadScrewParameters.diameterRange.upperBound))")
+            labeledDimension("Pitch (\(unit.rawValue))", label: "Screw pitch", input: .threadPitch, maxWidth: 130)
+                .help("Supported pitch \(pitchLower)–\(pitchUpper) \(unit.rawValue)")
+            labeledDimension("Shaft Length (\(unit.rawValue))", label: "Shaft length", input: .threadLength, maxWidth: 130)
+            if let pitch, pitchRange.contains(pitch), let starts, LeadScrewParameters.startsRange.contains(starts) {
+                LabeledContent("Lead per Turn", value: unit.formatEditableLength(pitch * Double(starts)))
+                    .font(.caption).monospacedDigit()
+            }
+            Text("Use 1–4 starts, \(pitchLower)–\(pitchUpper) \(unit.rawValue) pitch, and a shaft 5–\(shaftLimit) pitches long.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var matchingNutFields: some View {
+        let unit = document.unit
+        let screw = command.target.flatMap(document.leadScrewParameters(for:))
+        return VStack(alignment: .leading, spacing: 8) {
+            labeledDimension("Nut Length (\(unit.rawValue))", label: "Nut length", input: .threadLength, maxWidth: 130)
+            labeledDimension("Radial Clearance (\(unit.rawValue))", label: "Nut radial clearance", input: .nutClearance, maxWidth: 130)
+                .help("Clearance per side. Enter 2.5–10% of the screw pitch.")
+            if let screw {
+                LabeledContent("Thread Profile", value: screw.family.title)
+                LabeledContent("Hand", value: screw.hand.title)
+                LabeledContent("Nominal Diameter", value: unit.formatEditableLength(screw.nominalDiameter))
+                LabeledContent("Pitch", value: unit.formatEditableLength(screw.pitch))
+                LabeledContent("Starts", value: screw.starts.formatted())
+                LabeledContent("Lead per Turn", value: unit.formatEditableLength(screw.lead))
+                    .font(.caption).monospacedDigit()
+                Text("Use a nut 4.75–\(screw.starts >= 3 ? 6 : 8) pitches long. Leave at least one extra pitch of screw length.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     @ViewBuilder private func missingEdgeControls(in body: EvaluatedBody) -> some View {

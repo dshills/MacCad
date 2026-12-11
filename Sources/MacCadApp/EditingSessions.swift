@@ -32,7 +32,7 @@ private extension ModelInputError.Field {
         case .amount, .filletEndRadius, .thinWallThickness, .startOffset, .endOffset, .reverseDistance, .extrudeDraftAngle, .otherChamferDistance,
              .chamferAngle, .floorThickness, .rotation, .translation, .pivot, .alignmentGap, .alignmentTwist,
              .columnSpacing, .rowSpacing, .patternCenterX, .patternCenterY, .sweep,
-             .threadDiameter, .threadPitch, .threadLength, .fitClearance: true
+             .threadDiameter, .threadPitch, .threadLength, .fitClearance, .nutClearance: true
         default: false
         }
     }
@@ -71,7 +71,10 @@ struct NumericFieldStore: Equatable {
         if parameters.isEmpty { return try ModelInputError.parsing(field, Dimensions.count(text)) }
         let value = try evaluate(text, field: field, kind: .number, unit: unit)
         if !value.usesParameters { return try ModelInputError.parsing(field, Dimensions.count(text)) }
-        guard let integer = Int(exactly: value.value) else { throw ModelInputError("A pattern count must give a whole number.", fields: field) }
+        guard let integer = Int(exactly: value.value) else {
+            let message = field == .leadStarts ? "Thread starts must give a whole number." : "A pattern count must give a whole number."
+            throw ModelInputError(message, fields: field)
+        }
         return integer
     }
 
@@ -839,10 +842,13 @@ struct ModelCommand: Equatable {
         case bodyScale = "Scale Body", bodyPattern = "Body Pattern", bodyMirror = "Mirror Body", bodySplit = "Split Body"
         case bodyInstance = "Linked Instance", fittedPart = "Build Fitted Part"
         case shell = "Shell", draft = "Draft Faces", loft = "Loft", sweep = "Sweep"
+        case leadScrew = "Lead Screw", matchingNut = "Matching Nut"
 
         var usesProfile: Bool { self == .extrude || self == .cut || self == .revolve || self == .loft || self == .sweep }
         var usesEdges: Bool { self == .fillet || self == .chamfer }
-        var createsCopies: Bool { self == .bodyPattern || self == .bodyMirror || self == .bodyInstance || self == .fittedPart }
+        var createsCopies: Bool {
+            self == .bodyPattern || self == .bodyMirror || self == .bodyInstance || self == .fittedPart || self == .matchingNut
+        }
         var usesRigidPlacement: Bool { self == .transform || self == .bodyInstance }
         var usesSolidPlane: Bool { self == .bodyMirror || self == .bodySplit }
         var solidPlaneTitle: String {
@@ -923,6 +929,7 @@ struct ModelCommand: Equatable {
     private var retainsInactiveHoleOrbit = false
     private var restoresPitchCircle = false
     var threadWall: String?, threadRim: String?
+    var leadScrewFamily = LeadScrewFamily.trapezoidal, leadScrewHand = LeadScrewHand.right
     var draftNeutral: String?, draftWalls: [String] = [], draftWallChoices: [String] = []
     var solidPlane: FeatureInput = .datum(.yz), mirrorResult = BodyCopyResult.newBody
     var splitResult = BodySplitParameters.Result.both
@@ -961,6 +968,29 @@ struct ModelCommand: Equatable {
                                                             (.threadPitch, values?.pitch ?? 1.5),
                                                             (.threadLength, values?.length ?? 6)]
         for (field, value) in dimensions {
+            fields.setLoaded(value, for: field, unit: unit)
+        }
+    }
+    mutating func loadLeadScrew(_ parameters: LeadScrewParameters?, unit: LengthUnit) {
+        leadScrewFamily = parameters?.family ?? .trapezoidal
+        leadScrewHand = parameters?.hand ?? .right
+        fields[.leadStarts] = String(parameters?.starts ?? 1)
+        fields.setLoaded(parameters?.nominalDiameter ?? 8, for: .threadDiameter, unit: unit)
+        fields.setLoaded(parameters?.pitch ?? 2, for: .threadPitch, unit: unit)
+        fields.setLoaded(parameters?.length ?? 18, for: .threadLength, unit: unit)
+    }
+    mutating func loadMatchingNut(_ parameters: MatchingNutParameters, unit: LengthUnit) {
+        fields.setLoaded(parameters.length, for: .threadLength, unit: unit)
+        fields.setLoaded(parameters.radialClearance, for: .nutClearance, unit: unit)
+    }
+    mutating func suggestMatchingNutDimensions(for screw: LeadScrewParameters, unit: LengthUnit) {
+        let length = min(5 * screw.pitch, max(4.75 * screw.pitch, screw.length - screw.pitch))
+        let suggestions: [(ModelInputError.Field, Double)] = [(.threadLength, length), (.nutClearance, 0.05 * screw.pitch)]
+        for (field, value) in suggestions {
+            if let original = fields.originals[field] {
+                guard fields[field] == Dimensions.format(original, unit: unit) else { continue }
+            } else if !fields[field].isEmpty { continue }
+            fields.reset([field])
             fields.setLoaded(value, for: field, unit: unit)
         }
     }
@@ -1074,12 +1104,13 @@ struct ModelCommand: Equatable {
     var usesHoleSketchCenters: Bool { kind == .hole && hole?.usesSketchCenters == true }
     var supportsPattern: Bool { supportsProfilePattern || (kind == .hole && !usesHoleSketchCenters) || kind == .bodyPattern }
     var usesPitchCircle: Bool { supportsPattern && patternKind == .circular && hole?.seedPlacement == .pitchCircle }
-    var needsTarget: Bool { !kind.usesProfile || kind == .cut || mode != .newBody }
+    var needsTarget: Bool { kind != .leadScrew && (!kind.usesProfile || kind == .cut || mode != .newBody) }
 
     func accepts(_ role: BodyRole) -> Bool { role == .target ? needsTarget && kind != .hole : kind == .boolean }
     func body(in role: BodyRole) -> BodyVersion? { role == .target ? target : tool }
     func bodyRoleTitle(_ role: BodyRole) -> String {
         guard role == .target else { return role.rawValue }
+        if kind == .matchingNut { return "Screw" }
         if kind.createsCopies { return "Source" }
         return kind == .transform && alignsReferences ? "Moving" : role.rawValue
     }
@@ -1301,6 +1332,14 @@ struct ModelCommand: Equatable {
             return .thread(try .init(nominalDiameter: dimensionValue(.threadDiameter, unit: unit),
                                      pitch: dimensionValue(.threadPitch, unit: unit),
                                      length: dimensionValue(.threadLength, unit: unit)))
+        case .leadScrew:
+            let starts = try leadScrewStarts(unit: unit)
+            return .leadScrew(try .init(family: leadScrewFamily, nominalDiameter: dimensionValue(.threadDiameter, unit: unit),
+                                       pitch: dimensionValue(.threadPitch, unit: unit), starts: starts, hand: leadScrewHand,
+                                       length: dimensionValue(.threadLength, unit: unit)))
+        case .matchingNut:
+            return .matchingNut(try .init(length: dimensionValue(.threadLength, unit: unit),
+                                         radialClearance: dimensionValue(.nutClearance, unit: unit)))
         case .loft:
             let wall = loftHollow ? try length(unit) : nil
             if mode != .newBody { return .loftOnBody(try .init(mode: mode, wallThickness: wall)) }
@@ -1573,6 +1612,9 @@ struct ModelCommand: Equatable {
         guard field.isCommandDimension else { throw ModelInputError("This dimension is unavailable.", fields: field) }
         return try fields.value(for: field, ofAngle: isAngle(field), unit: unit)
     }
+    func leadScrewStarts(unit: LengthUnit) throws -> Int {
+        try fields.count(fields[.leadStarts], field: .leadStarts, unit: unit)
+    }
     func scaleFactor(unit: LengthUnit) throws -> Double {
         try fields.evaluate(amount, field: .amount, kind: .number, unit: unit).value
     }
@@ -1767,13 +1809,26 @@ struct ModelNumericInput {
             guard command.acceptsExtrudeDraftAngle else { return nil }
             self.init(field, .angle, ExtrudeParameters.draftAngleRange)
         case .threadDiameter, .threadPitch, .threadLength:
-            guard command.kind == .thread else { return nil }
-            let limits: ClosedRange<Double> = switch field {
-            case .threadDiameter: ThreadParameters.diameterRange
-            case .threadPitch: ThreadParameters.pitchRange
-            default: ThreadParameters.pitchRange.lowerBound...(ThreadParameters.maximumTurns * ThreadParameters.pitchRange.upperBound)
+            let limits: ClosedRange<Double>
+            switch (command.kind, field) {
+            case (.thread, .threadDiameter): limits = ThreadParameters.diameterRange
+            case (.thread, .threadPitch): limits = ThreadParameters.pitchRange
+            case (.thread, .threadLength):
+                limits = ThreadParameters.pitchRange.lowerBound...(ThreadParameters.maximumTurns * ThreadParameters.pitchRange.upperBound)
+            case (.leadScrew, .threadDiameter): limits = LeadScrewParameters.diameterRange
+            case (.leadScrew, .threadPitch): limits = LeadScrewParameters.pitchRange
+            case (.leadScrew, .threadLength): limits = LeadScrewParameters.lengthRange
+            case (.matchingNut, .threadLength): limits = MatchingNutParameters.lengthRange
+            default: return nil
             }
             self.init(field, .length, limits)
+        case .leadStarts:
+            guard command.kind == .leadScrew else { return nil }
+            let starts = LeadScrewParameters.startsRange
+            self.init(field, .count, Double(starts.lowerBound)...Double(starts.upperBound))
+        case .nutClearance:
+            guard command.kind == .matchingNut else { return nil }
+            self.init(field, .length, MatchingNutParameters.clearanceRange)
         case .otherChamferDistance:
             guard command.kind == .chamfer, command.chamferMethod == .twoDistances else { return nil }
             self.init(field, .length, length)
@@ -1821,6 +1876,7 @@ struct ModelNumericInput {
     }
 
     var step: Double {
+        if field == .nutClearance { return 0.01 }
         if field == .threadPitch || field == .fitClearance { return 0.1 }
         switch kind { case .angle: return .pi / 180; case .number: return 0.05; case .length, .count: return 1 }
     }
@@ -1828,6 +1884,7 @@ struct ModelNumericInput {
     func text(in command: ModelCommand) -> String? { field.isHoleDimension ? command.hole?.fields[field] : command.fields[field] }
 
     func value(in command: ModelCommand, unit: LengthUnit) -> Double? {
+        if field == .leadStarts { return (try? command.leadScrewStarts(unit: unit)).map(Double.init) }
         if kind == .count, let text = text(in: command) {
             return (try? command.patternCount(text, field: field, unit: unit)).map(Double.init)
         }

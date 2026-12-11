@@ -1023,6 +1023,24 @@ public struct PartManifest: Codable, Equatable, Sendable {
                 guard validUpdate(feature.outputs, try feature.validatedDraftInputs().target) else { throw invalidRoles() }
             case .thread:
                 guard validUpdate(feature.outputs, try feature.validatedThreadInputs().target) else { throw invalidRoles() }
+            case .leadScrew:
+                guard feature.inputs.isEmpty, feature.outputs.count <= 1, feature.outputs.allSatisfy({ output in
+                    output.disposition == .create && output.sweepCaps == nil
+                        && output.provenanceKey == Feature.leadScrewOutputKey(for: feature.id)
+                }) else { throw invalidRoles() }
+            case .matchingNut:
+                guard feature.inputs.count == 1, case .target(let source) = feature.inputs[0],
+                      feature.outputs.count <= 1, feature.outputs.allSatisfy({ output in
+                          output.disposition == .create && output.bodyId != source.bodyId && output.sweepCaps == nil
+                              && output.provenanceKey == Feature.matchingNutOutputKey(for: feature.id)
+                      }) else { throw invalidRoles() }
+                if let producerIndex = indexById[source.featureId] {
+                    let producer = features[producerIndex]
+                    guard case .leadScrew = producer.parameters,
+                          producer.outputs.isEmpty || producer.outputs.contains(where: { $0.bodyId == source.bodyId }) else {
+                        throw invalidRoles()
+                    }
+                }
             case .boolean:
                 guard validUpdate(feature.outputs, try feature.validatedBooleanInputs().target) else { throw invalidRoles() }
             case .transform(let transform):

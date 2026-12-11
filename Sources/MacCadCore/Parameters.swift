@@ -479,6 +479,8 @@ extension Feature.Parameters {
         case .revolve(let p): return [(.amount, .angle)] + patternFields(p.pattern)
         case .draft: return [(.amount, .angle)]
         case .thread: return [(.threadDiameter, .length), (.threadPitch, .length), (.threadLength, .length)]
+        case .leadScrew: return [(.threadDiameter, .length), (.threadPitch, .length), (.threadLength, .length), (.leadStarts, .number)]
+        case .matchingNut: return [(.threadLength, .length), (.nutClearance, .length)]
         case .sweep(let p): return p.wallThickness == nil ? [] : [(.amount, .length)]
         case .loftOnBody(let p): return p.wallThickness == nil ? [] : [(.amount, .length)]
         case .fillet, .chamfer, .bodyMirror, .bodySplit, .hollowLoft: return [(.amount, .length)]
@@ -545,10 +547,10 @@ extension Feature.Parameters {
             try validate(resolved)
             return resolved
         }
-        func count(_ field: ModelInputError.Field, _ fallback: Int) throws -> Int {
+        func count(_ field: ModelInputError.Field, _ fallback: Int, message: String = "A pattern count must give a whole number.") throws -> Int {
             guard let result = values[field] else { return fallback }
             guard let integer = Int(exactly: result) else {
-                throw ModelInputError("A pattern count must give a whole number.", fields: field)
+                throw ModelInputError(message, fields: field)
             }
             return integer
         }
@@ -661,6 +663,14 @@ extension Feature.Parameters {
         case .thread(let p):
             return .thread(try ThreadParameters(nominalDiameter: value(.threadDiameter, p.nominalDiameter),
                                                 pitch: value(.threadPitch, p.pitch), length: value(.threadLength, p.length)))
+        case .leadScrew(let p):
+            return .leadScrew(try LeadScrewParameters(family: p.family, nominalDiameter: value(.threadDiameter, p.nominalDiameter),
+                                                      pitch: value(.threadPitch, p.pitch),
+                                                      starts: count(.leadStarts, p.starts, message: "Thread starts must give a whole number."),
+                                                      hand: p.hand, length: value(.threadLength, p.length)))
+        case .matchingNut(let p):
+            return .matchingNut(try MatchingNutParameters(length: value(.threadLength, p.length),
+                                                          radialClearance: value(.nutClearance, p.radialClearance)))
         case .hollowLoft(let thickness):
             let resolved = value(.amount, thickness)
             try Feature.validateLoftWallThickness(resolved)

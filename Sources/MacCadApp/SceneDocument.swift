@@ -3908,6 +3908,8 @@ final class SceneDocument: ObservableObject {
     func canBegin(_ kind: ModelCommand.Kind) -> Bool {
         guard canStartFeature else { return false }
         switch kind {
+        case .leadScrew: return true
+        case .matchingNut: return !matchingNutSources().isEmpty
         case .extrude, .revolve: return !authoringPart.sketches.isEmpty
         case .loft: return authoringPart.sketches.count >= Feature.loftSectionCount.lowerBound
         case .sweep: return authoringPart.sketches.count >= 2
@@ -4140,10 +4142,43 @@ final class SceneDocument: ObservableObject {
     }
     func beginThinExtrude() { if canBegin(.extrude) { beginCommand(.extrude); setUsesThinWall(true) } }
 
+    func leadScrewParameters(for version: BodyVersion) -> LeadScrewParameters? {
+        authoringPart.leadScrewParameters(for: version)
+    }
+
+    private func matchingNutSources(before featureID: CADID? = nil) -> [EvaluatedBody] {
+        let source = authoringPart
+        let bodies = featureID.map { source.bodies(before: $0) } ?? source.bodies
+        return bodies.filter { source.leadScrewParameters(for: $0.version) != nil }
+    }
+
+    func canBeginMatchingNut(from bodyID: CADID) -> Bool {
+        guard canStartFeature, let version = authoringPart.active[bodyID] else { return false }
+        return leadScrewParameters(for: version) != nil
+    }
+
+    func beginMatchingNut(from bodyID: CADID) {
+        guard canBeginMatchingNut(from: bodyID) else { return }
+        beginCommand(.matchingNut)
+        setCommandBody(authoringPart.active[bodyID], for: .target)
+    }
+
     func beginCommand(_ kind: ModelCommand.Kind) {
         guard canBegin(kind) else { return }
         finishMeasurement()
         if kind == .hole { beginHole(); return }
+        if kind == .leadScrew || kind == .matchingNut {
+            let screws = kind == .matchingNut ? matchingNutSources() : []
+            let selected = focusedBodies.count == 1 ? focusedBodies.first?.version : nil
+            let target = screws.first { $0.version == selected || $0.version.featureId == selectedFeature }?.version
+                ?? (screws.count == 1 ? screws.first?.version : nil)
+            var draft = ModelCommand(kind: kind, target: target, amount: "").usingParameters(parameterValues)
+            if kind == .leadScrew { draft.loadLeadScrew(nil, unit: unit) }
+            if let target, let screw = leadScrewParameters(for: target) {
+                draft.suggestMatchingNutDimensions(for: screw, unit: unit)
+            }
+            command = draft; error = nil; viewportGeneration = UUID(); return
+        }
         let profiles = authoringPart.package.manifest.features.filter { authoringPart.sketches[$0.id] != nil }
         if kind == .sweep {
             let focused = focusedBodies
@@ -4835,6 +4870,14 @@ final class SceneDocument: ObservableObject {
             if case .face(_, let key)? = feature.inputs.dropFirst().first { draft.threadWall = key }
             if case .edge(_, let key)? = feature.inputs.last { draft.threadRim = key }
             draft.loadThreadDimensions(parameters, unit: unit)
+            return ready(draft)
+        case .leadScrew(let parameters):
+            var draft = editor(.leadScrew)
+            draft.loadLeadScrew(parameters, unit: unit)
+            return ready(draft)
+        case .matchingNut(let parameters):
+            var draft = editor(.matchingNut)
+            draft.loadMatchingNut(parameters, unit: unit)
             return ready(draft)
         case .revolve(let p):
             var draft = editor(.revolve, amount: ModelCommand.angleText(p.angle), value: p.angle)
@@ -6020,6 +6063,8 @@ final class SceneDocument: ObservableObject {
                 throw ModelInputError("Select an available sketch profile.", fields: .profile)
             case .target(let target) where !available.contains(where: { $0.version == target }):
                 throw ModelInputError("Select an available \(command.bodyRoleTitle(.target).lowercased()) body.", fields: .target)
+            case .target(let target) where command.kind == .matchingNut && leadScrewParameters(for: target) == nil:
+                throw ModelInputError("Select the original output of an available Lead Screw.", fields: .target)
             case .tool(let tool) where !available.contains(where: { $0.version == tool }):
                 throw ModelInputError("Replace Tool \(index), \(bodyDisplayNames.label(for: tool.bodyId)), or remove it from the Boolean.",
                                       fields: [.tool], subshapeKey: tool.bodyId.description)
@@ -6931,6 +6976,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func commandBodies(for command: ModelCommand) -> [EvaluatedBody] {
+        if command.kind == .matchingNut { return matchingNutSources(before: command.id) }
         let bodies = authoringPart.bodies(before: command.id)
         switch command.kind {
         case .shell: return bodies.filter { canShell($0.version) }
@@ -6976,6 +7022,9 @@ final class SceneDocument: ObservableObject {
 
     func setCommandBody(_ version: BodyVersion?, for role: ModelCommand.BodyRole) {
         guard let command, command.accepts(role), confirmation == nil, !isWorking || isPreviewing else { return }
+        if command.kind == .matchingNut, let version, !commandBodies(for: command).contains(where: { $0.version == version }) {
+            reportInputIssue("Choose an available Lead Screw as the source.", field: .target); return
+        }
         if command.kind == .shell, let version, !commandBodies(for: command).contains(where: { $0.version == version }) {
             reportInputIssue("Select a body with a persistent planar face.", field: .target); return
         }
@@ -6988,11 +7037,16 @@ final class SceneDocument: ObservableObject {
         // An edit retains the authored edge slots. A slot's body version
         // stays fixed until the user explicitly replaces that edge.
         let editingFinish = command.kind.usesEdges && part.package.manifest.features.contains { $0.id == command.id }
+        let nutDefaultSource = if command.kind == .matchingNut,
+                                  !part.package.manifest.features.contains(where: { $0.id == command.id }), let version {
+            leadScrewParameters(for: version)
+        } else { nil as LeadScrewParameters? }
         changeCommand { value in
             switch role {
             case .target:
                 guard value.target != version else { return }
                 value.target = version
+                if let nutDefaultSource { value.suggestMatchingNutDimensions(for: nutDefaultSource, unit: unit) }
                 if value.kind == .shell { value.shellOpening = defaultShellOpening(for: version) }
                 if value.kind == .draft { value.draftNeutral = nil; value.draftWalls = []; value.draftWallChoices = [] }
                 if value.kind == .thread {

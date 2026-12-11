@@ -2891,6 +2891,16 @@ MacCad's local MCP executable independently previewed and applied the enclosure,
 
 The 13 focused Xcode tests passed. The full hosted suite reported 865 passes, three opt-in skips, and zero failures in 197.69 seconds. Source hashes matched before and after the run. All test processes exited, managed scratch was empty, and temporary and recovery inventories matched their starting values after cleanup.
 
+## Modeled lead screws and matching nuts
+
+Built the 8 mm diameter, 2 mm pitch, 18 mm right-hand trapezoidal shaft with four starts and an 8 mm lead. Its separate 10 mm nut inherited the shaft profile and used 0.1 mm radial clearance. OCCT verified each start, both flanks, and entry reliefs at both nut ends. A 50 mm diameter, 0.5 mm pitch right-hand Acme pair exposed a periodic-cylinder seam trimming failure. Reclocking the native stock seam kept the thread phase and removal tolerance and produced one valid solid for each part. The native cancellation probe returned a canceled operation with no published solid.
+
+The native hosted editor covered inch and millimeter inputs, suggested nut dimensions, current previews, rejection of an invalid clearance with the last valid preview still visible, Cancel, timeline editing, and save/reopen. A left-hand two-start Acme pair retained its shaft and nut body IDs and end face references after named edits. Reusable insertion remapped the source relationship, and suppressing or deleting the shaft produced a repairable blocked nut.
+
+Native probes generated and tessellated ten pairs spanning one to four starts, both hands and profiles, the pitch bounds, and representative diameter and clearance limits. Direct coaxial Common checks returned 0 mm³ of overlap on a right-hand one-start trapezoidal pair and a left-hand two-start Acme pair. MacCad's executable measured the unassembled four-start shaft at 744.073319 mm³ and its nut at 628.451220 mm³. It rebuilt both after a named diameter change from 8 to 8.5 mm, retained both IDs after native reopening, and imported its exported STEP as two solids with matching volumes within 0.001 mm³.
+
+The initial focused run's test host exited before the three-start result. The test passed when rerun in isolation, in all 16 focused cases on the final build, and in the integrated suite. The full Xcode suite reported 871 passes, three opt-in skips, and zero failures in 257.52 seconds with matching source hashes. All test instances exited, temporary and recovery inventories matched their starting values, and managed scratch was empty.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.
