@@ -627,7 +627,7 @@ struct WorkspaceView: View {
         return ZStack {
             SolidViewportWorkspace(document: document, viewportCamera: document.viewportCamera,
                                    split: $document.blueprintSplit, section: $document.viewportSection, style: style, trail: trail,
-                                   dropLibraryPart: dropLibraryPart)
+                                   dropLibraryPart: dropLibraryPart, exportStudio: { chooseImageExport(.studio) })
                 .accessibilityHidden(document.showsSketchCanvas).allowsHitTesting(!document.showsSketchCanvas)
             if let sketch = document.sketch {
                 SketchCanvas(document: document, tools: document.sketchTools, session: sketch, active: document.showsSketchCanvas)

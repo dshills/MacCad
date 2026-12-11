@@ -12,7 +12,7 @@ struct CommandSearch: View {
         case thinExtrude, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
         case vertexPlaneSketch, explodedView, assemblyMotion, screwDrive
         case makeInstanceIndependent, insertReusablePart, partLibrary, saveBodyToLibrary, partsList
-        case savedViews, imageExport(SceneDocument.ImageExportSubject)
+        case savedViews, studio, imageExport(SceneDocument.ImageExportSubject)
         case productConfigurations, manufacturingChecks
         case sketchPattern, sketchCircularPattern, dimensionedRectangle, dimensionedSlot, regularPolygon, roundedRectangle
 
@@ -151,12 +151,16 @@ struct CommandSearch: View {
             case .savedViews: Spec("Saved Views", "camera bookmark named position orbit zoom restore recall", {
                 $0.canManageSavedCameraViews ? nil : "Finish the active command"
             }) { $0.requestSavedCameraViews() }
+            case .studio: Spec("Photo Studio", "render lighting background finish exposure move to model", {
+                $0.canSwitchStudio || $0.showsStudio ? nil : "Show a solid in the viewport"
+            }) { $0.toggleStudio() }
             case .imageExport(let subject): Spec(subject.menuTitle, "image picture screenshot presentation render", {
                 guard !$0.canExportImage(subject) else { return nil }
                 switch subject {
                 case .viewport: return "Show a solid in the viewport"
                 case .selectedPart: return "Select one solid"
                 case .sketch: return "Choose a solved sketch"
+                case .studio: return "Open Photo Studio"
                 }
             }) { $0.requestImageExport(subject) }
             case .alignFaces: Spec("Align Faces", "position move rotate mating planar faces contact gap centroids", { $0.canBeginAlignment(.faces) ? nil : "Create two active bodies with planar faces" }) { $0.beginAlignment(.faces) }
@@ -211,8 +215,8 @@ struct CommandSearch: View {
                        .measureAngle, .measureFaceDistance, .measureEdgeDistance,
                        .measureEdgeFaceDistance, .measureVertexFaceDistance, .measureVertexEdgeDistance,
                        .measureCenterDistance, .measurePitchCircle, .measureWallThickness, .massProperties, .clearance, .explodedView,
-                       .assemblyMotion, .screwDrive, .productConfigurations, .manufacturingChecks, .savedViews,
-                       .imageExport(.viewport), .imageExport(.selectedPart), .imageExport(.sketch)] : []
+                       .assemblyMotion, .screwDrive, .productConfigurations, .manufacturingChecks, .savedViews, .studio,
+                       .imageExport(.viewport), .imageExport(.selectedPart), .imageExport(.sketch), .imageExport(.studio)] : []
                 entries = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch, .vertexPlaneSketch]
                     + ModelCommand.Kind.allCases.map(Self.modeling) + historyAndInspection
                     + [.thinExtrude, .alignFaces, .alignCircularEdges, .fit, .fitSelection, .tangentEdges]

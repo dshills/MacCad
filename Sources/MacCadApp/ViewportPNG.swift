@@ -68,15 +68,17 @@ enum ViewportPNG {
         let showsTangentEdges: Bool
         let backingScale: Int
         let preservesViewportFraming: Bool
+        let studio: StudioSettings?
 
         init(bodies: [Body], camera: Camera, viewportSize: CGSize, blueprintSplit: Double? = nil,
              section: ViewportSection? = nil, sectionGeometry: ViewportSectionGeometry? = nil,
              light: Bool = false, increasedContrast: Bool = false, showsTangentEdges: Bool = false,
-             backingScale: Int = 1, preservesViewportFraming: Bool = true) {
+             backingScale: Int = 1, preservesViewportFraming: Bool = true, studio: StudioSettings? = nil) {
             self.bodies = bodies; self.camera = camera; self.viewportSize = viewportSize; self.blueprintSplit = blueprintSplit
             self.section = section; self.sectionGeometry = sectionGeometry
             self.light = light; self.increasedContrast = increasedContrast; self.showsTangentEdges = showsTangentEdges
             self.backingScale = backingScale; self.preservesViewportFraming = preservesViewportFraming
+            self.studio = studio
         }
     }
 
@@ -93,7 +95,7 @@ enum ViewportPNG {
               }) else { throw Failure.invalidScene }
         let dimensions = try resolution.dimensions(in: snapshot.viewportSize)
         let outputAspect = Float(dimensions.width) / Float(dimensions.height)
-        var split = snapshot.blueprintSplit
+        var split = snapshot.studio == nil ? snapshot.blueprintSplit : nil
         let framing: ViewportRenderer.CaptureFraming?
         if snapshot.preservesViewportFraming {
             let sourceAspect = Float(snapshot.viewportSize.width / snapshot.viewportSize.height)
@@ -112,13 +114,12 @@ enum ViewportPNG {
         let presets = Dictionary(uniqueKeysWithValues: snapshot.bodies.enumerated().map { ($0.offset, $0.element.preset) })
         renderer.bodyAppearance = .init(increasedContrast: snapshot.increasedContrast, light: snapshot.light,
                                         showsTangentEdges: snapshot.showsTangentEdges, presets: presets)
-        let background = if snapshot.light { MTLClearColorMake(0.933, 0.945, 0.961, 1) }
-            else if snapshot.increasedContrast { MTLClearColorMake(0.015, 0.02, 0.03, 1) }
-            else { ViewportRenderer.background }
+        let background = StudioSettings.clearColor(snapshot.studio, light: snapshot.light, increasedContrast: snapshot.increasedContrast,
+                                                   forPNG: true)
         let image = try await renderer.captureViewport(width: dimensions.width, height: dimensions.height,
                                                        camera: camera, framing: framing, blueprintSplit: split,
                                                        section: snapshot.section, clearColor: background,
-                                                       contourWidth: min(4, max(1, snapshot.backingScale)))
+                                                       contourWidth: min(4, max(1, snapshot.backingScale)), studio: snapshot.studio)
         try Task.checkCancellation()
         return image
     }

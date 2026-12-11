@@ -204,6 +204,8 @@ final class SceneDocument: ObservableObject {
     let viewportCamera = ViewportCamera()
     @Published var blueprintSplit: Double?
     @Published var viewportSection: ViewportSection?
+    @Published private(set) var showsStudio = false
+    @Published var studioSettings = StudioSettings()
     @Published private(set) var explodedEditorID: UUID?
     @Published private(set) var isShowingExplodedView = false
     @Published private var explodedDraftLayout: ExplodedViewLayout?
@@ -1827,7 +1829,7 @@ final class SceneDocument: ObservableObject {
     }
 
     enum ImageExportSubject: Hashable {
-        case viewport, selectedPart, sketch
+        case viewport, selectedPart, sketch, studio
 
         var menuTitle: String {
             switch self {
@@ -1849,6 +1851,7 @@ final class SceneDocument: ObservableObject {
         fileprivate let documentID: CADID, evaluationID: UUID, revision: UInt64, generation: UUID
         fileprivate let section: ViewportSection?, split: Double?
     }
+            case .studio: "Export Studio PNG"
 
     private struct ImageExportTicket: Sendable {
         private let stale = OSAllocatedUnfairLock(initialState: false)
@@ -1863,6 +1866,7 @@ final class SceneDocument: ObservableObject {
 
     func canExportImage(_ subject: ImageExportSubject) -> Bool {
         guard !isWorking, !saving, !fileFinalizing, !isExporting, !waitingForInitialContents, exportRequest == nil else { return false }
+        fileprivate let studio: StudioSettings?
         if subject == .sketch { return sketchImageSource != nil }
         guard !hasCloseableDraft, !showsSketchCanvas, solidViewport != nil else { return false }
         if subject == .selectedPart { return focusedBody != nil }
@@ -1878,18 +1882,20 @@ final class SceneDocument: ObservableObject {
             guard let source = sketchImageSource else { throw SketchError.invalid("Choose a solved sketch to export.") }
             content = .sketch(source.source)
             name = source.name
-        case .viewport, .selectedPart:
+        case .viewport, .selectedPart, .studio:
             guard let solidViewport else { throw SketchError.invalid("Open the Solid workspace before exporting.") }
+        if subject == .studio, effectiveStudioSettings == nil { return false }
             let body = subject == .selectedPart ? focusedBody : nil
             content = .solid(try solidViewport.pngSnapshot(selected: body))
-            name = body.map { bodyDisplayNames.label(for: $0.id) } ?? url?.deletingPathExtension().lastPathComponent ?? "MacCad View"
+            let modelName = body.map { bodyDisplayNames.label(for: $0.id) } ?? url?.deletingPathExtension().lastPathComponent ?? "MacCad View"
+            name = subject == .studio ? modelName + " Studio" : modelName
         }
         let forbidden = CharacterSet.controlCharacters.union(CharacterSet(charactersIn: "/:"))
         let stem = String(name.components(separatedBy: forbidden).joined(separator: "-").prefix(96))
         let manifest = part.package.manifest
         return .init(title: subject.menuTitle, filename: stem + ".png", content: content, documentID: manifest.documentId,
                      evaluationID: part.evaluationID, revision: manifest.revision, generation: viewportGeneration,
-                     section: viewportSection, split: blueprintSplit)
+                     section: viewportSection, split: blueprintSplit, studio: effectiveStudioSettings)
     }
 
     private var sketchImageSource: (name: String, source: SketchPNG.Source)? {
@@ -1930,7 +1936,9 @@ final class SceneDocument: ObservableObject {
         switch request.content {
         case .solid:
             changes = common + [$viewportSection.dropFirst().map { _ in () }.eraseToAnyPublisher(),
-                                $blueprintSplit.dropFirst().map { _ in () }.eraseToAnyPublisher()]
+                                $blueprintSplit.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+                                $showsStudio.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+                                $studioSettings.dropFirst().map { _ in () }.eraseToAnyPublisher()]
         case .sketch:
             changes = common + [$editingMode.dropFirst().map { _ in () }.eraseToAnyPublisher()]
         }
@@ -1938,6 +1946,10 @@ final class SceneDocument: ObservableObject {
         return startFileExport(to: url, activity: "Rendering PNG…") {
             try ticket.validate()
             switch request.content {
+        if case .solid = request.content, request.studio != effectiveStudioSettings {
+            report(SketchError.invalid("The Studio settings changed. Export the current image again."))
+            return nil
+        }
             case .solid(let snapshot):
                 try await ViewportPNG.write(snapshot, resolution: resolution, to: url, replacingExisting: replacingExisting,
                                             beforeReplacement: { try ticket.validate() }, validate: { try ticket.validate() })
@@ -2017,6 +2029,34 @@ final class SceneDocument: ObservableObject {
 
     func recallCameraView(_ id: CADID) {
         guard canManageSavedCameraViews, let view = part.package.manifest.savedCameraViews.first(where: { $0.id == id }) else { return }
+    var canSwitchStudio: Bool {
+        canPresentStudio && !visibleGeometry.isEmpty
+    }
+
+    private var canPresentStudio: Bool { !hasCloseableDraft && !showsSketchCanvas && !isWorking && !saving && !fileFinalizing }
+
+    var effectiveStudioSettings: StudioSettings? { showsStudio && canPresentStudio ? studioSettings : nil }
+
+    func toggleStudio() {
+        guard showsStudio || canSwitchStudio else { return }
+        if !showsStudio {
+            finishMeasurement()
+            clearEdgeInspection()
+        }
+        showsStudio.toggle()
+    }
+
+    func composeStudio(_ orientation: Camera.Orientation) {
+        guard effectiveStudioSettings != nil else { return }
+        orient(orientation, animated: false)
+        fit()
+    }
+
+    private func resetStudio() {
+        showsStudio = false
+        studioSettings = StudioSettings()
+    }
+
         stopCameraAnimations()
         camera = Camera(savedPose: view.pose)
         showsSavedCameraViews = false
@@ -2428,7 +2468,7 @@ final class SceneDocument: ObservableObject {
                 } else {
                     document.history.open(evaluated)
                 }
-                document.finishMeasurement(); document.closeEditor(); document.bodyIsolation = nil
+                document.finishMeasurement(); document.closeEditor(); document.bodyIsolation = nil; document.resetStudio()
                 document.replacementToken = UUID(); document.fileGeneration = loaded.generation
                 document.savedRevision = document.history.current.package.manifest.revision
                 document.url = url; document.saveConflict = false; document.refresh()
@@ -2450,7 +2490,7 @@ final class SceneDocument: ObservableObject {
             try Task.checkCancellation()
             if document.productConfigurationEditorID != nil { document.closeEditor() }
             document.recoveryClaim = claim; document.history.open(evaluated)
-            document.bodyIsolation = nil; document.refresh(); document.fit()
+            document.bodyIsolation = nil; document.resetStudio(); document.refresh(); document.fit()
         }
     }
 

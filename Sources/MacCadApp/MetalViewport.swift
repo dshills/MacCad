@@ -208,14 +208,15 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             return .init(mesh: body.scene.mesh, color: rgb, preset: presets[body.id] ?? .default, offset: offset)
         }
         var camera = document.camera
+        let studio = document.effectiveStudioSettings
         if let body {
             let bounds = body.scene.properties
             camera.fit(minimum: bounds.minimum, maximum: bounds.maximum)
             return .init(bodies: [imageBody(body, offset: .zero)], camera: camera, viewportSize: drawableSize,
                          light: light, increasedContrast: increasedContrast, showsTangentEdges: document.viewportShowsTangentEdges,
-                         backingScale: scale, preservesViewportFraming: false)
+                         backingScale: scale, preservesViewportFraming: false, studio: studio)
         }
-        let split = document.isShowingExplodedView ? nil : document.blueprintSplit
+        let split = document.isShowingExplodedView || studio != nil ? nil : document.blueprintSplit
         let activeSection = document.isShowingExplodedView || displayedBodies.isEmpty ? nil : document.viewportSection
         guard split == blueprintSplit, activeSection == section,
               activeSection == nil || sectionGeometry != nil || !displayedBodies.contains(where: {
@@ -228,7 +229,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         guard !bodies.isEmpty else { throw SketchError.invalid("Show at least one solid before exporting the viewport.") }
         return .init(bodies: bodies, camera: camera, viewportSize: drawableSize, blueprintSplit: split,
                      section: activeSection, sectionGeometry: sectionGeometry, light: light, increasedContrast: increasedContrast,
-                     showsTangentEdges: document.viewportShowsTangentEdges, backingScale: scale)
+                     showsTangentEdges: document.viewportShowsTangentEdges, backingScale: scale, studio: studio)
     }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { libraryDrop(sender) == nil ? [] : .copy }
@@ -257,6 +258,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let divider = ViewportDivider(split, drawableWidth: Int(drawableSize.width))
         let blueprint = divider?.isBlueprint(atX: Double(point.x), width: Double(size.width)) == true
         let matrix = camera.matrix(aspect: Float(drawableSize.width / drawableSize.height),
+              document.effectiveStudioSettings == nil,
                                    projection: blueprint ? .orthographic : nil, relativeTo: camera.center)
         return camera.point(onPlaneAt: .zero, normal: SIMD3(0, 0, 1), under: point, size: size, matrix: matrix)
     }
@@ -471,7 +473,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         guard renderer.encode(on: command, pass: pass, camera: camera, aspect: aspect,
                               blueprintSplit: orbit == nil ? blueprintSplit : nil,
                               section: orbit == nil ? section : nil, light: light,
-                              contourWidth: Int(view.convertToBacking(NSSize(width: 1, height: 1)).width.rounded())) else { return }
+                              contourWidth: Int(view.convertToBacking(NSSize(width: 1, height: 1)).width.rounded()), studio: studio) else { return }
         command.present(drawable); command.commit()
     }
 
@@ -481,7 +483,11 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self); document?.stopCameraTurn()
         mouseDownPoint = convert(event.locationInWindow, from: nil)
+        let studio = orbit == nil ? document.effectiveStudioSettings : nil
         previousDragLocation = event.locationInWindow
+        else if studio != nil {
+            pass.colorAttachments[0].clearColor = StudioSettings.clearColor(studio, light: light, increasedContrast: increasedContrast)
+        }
         didDrag = false; orbitOnly = ViewportNavigation.spaceHeld
     }
 
@@ -497,7 +503,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     override func mouseUp(with event: NSEvent) {
         defer { mouseDownPoint = nil; previousDragLocation = nil; orbitOnly = false }
         guard let point = mouseDownPoint, !didDrag, !orbitOnly, !renderingFailed, let document,
-              !document.isShowingExplodedView, document.canPickInViewport, bounds.width > 0, bounds.height > 0,
+              !document.isShowingExplodedView, document.effectiveStudioSettings == nil, document.canPickInViewport,
+              bounds.width > 0, bounds.height > 0,
               let generation = displayedGeneration, generation == document.viewportGeneration else { return }
         let cursor = CGPoint(x: point.x, y: isFlipped ? point.y : bounds.height - point.y)
         if document.isPickingPatternCenter || document.isPickingHoleOmissions {

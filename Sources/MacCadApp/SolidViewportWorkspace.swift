@@ -54,6 +54,7 @@ struct SolidViewportWorkspace: View {
     let style: WorkspaceStyle
     let trail: [Feature]
     let dropLibraryPart: (UUID, SIMD3<Double>) -> Bool
+    let exportStudio: () -> Void
     @State private var showHistory = true
     @State private var trailPosition: CADID?
     @State private var sectionResult: SectionResult?
@@ -75,7 +76,8 @@ struct SolidViewportWorkspace: View {
 
     var body: some View {
         let bodies = document.visibleGeometry, bounds = bodies.map(\.scene.properties)
-        let exploded = document.isShowingExplodedView, comparison = exploded ? nil : split
+        let studio = document.effectiveStudioSettings != nil
+        let exploded = document.isShowingExplodedView, comparison = exploded || studio ? nil : split
         let activeSection = !exploded && !document.showsSketchCanvas && !bodies.isEmpty ? section : nil
         let dimensionBodies = comparison != nil && activeSection == nil ? document.blueprintDimensionBodies : []
         let dimensions = BlueprintDimensions(bounds: dimensionBodies.map(\.scene.properties))
@@ -91,10 +93,10 @@ struct SolidViewportWorkspace: View {
         }
         let result = sectionResult.flatMap { $0.request == request ? $0 : nil }
         let focusedSlice = result?.geometry?.surfaces.first { $0.body.bodyId == sectionFocus }
-        let prompt = exploded ? nil : activePickPrompt
+        let prompt = exploded || studio ? nil : activePickPrompt
         GeometryReader { geometry in
             let availableTrailWidth = geometry.size.width - 24
-            let showsTrail = !exploded && !trail.isEmpty && availableTrailWidth >= 38
+            let showsTrail = !exploded && !studio && !trail.isEmpty && availableTrailWidth >= 38
             let controlsTopInset: CGFloat = comparison == nil ? 12 : 40
             let bottomControlsHeight = max(showsTrail ? featureTrailFrame.height : 0, prompt == nil ? 0 : pickPromptFrame.height)
             let sectionPanelSpace = max(0, geometry.size.height - controlsTopInset - toolStripHeight - bottomControlsHeight - 28)
@@ -110,28 +112,29 @@ struct SolidViewportWorkspace: View {
             ZStack(alignment: .topTrailing) {
                 MetalViewport(document: document, viewportCamera: viewportCamera, blueprintSplit: comparison, section: activeSection,
                               sectionGeometry: result?.geometry, focusedSectionBody: focusedSlice?.body, refinements: refinements,
-                              changeSplit: exploded ? nil : { split = $0 }, toggleFeatureTrail: exploded ? nil : { showHistory.toggle() },
+                              changeSplit: exploded || studio ? nil : { split = $0 },
+                              toggleFeatureTrail: exploded || studio ? nil : { showHistory.toggle() },
                               dropLibraryPart: dropLibraryPart)
-                if !exploded, let reading = document.viewportReading, let span = reading.span {
+                if !exploded, !studio, let reading = document.viewportReading, let span = reading.span {
                     MeasurementSpanOverlay(span: span, annotation: reading.formatted(in: document.unit),
                                            camera: viewportCamera.value, split: split, section: activeSection, style: style,
                                            marksCenters: document.measuresCircleCenters,
                                            tint: reading.mode == .wallThickness ? style.linear : nil)
                 }
-                if !exploded, !document.editing, let centroid = document.viewportMassCentroid {
+                if !exploded, !studio, !document.editing, let centroid = document.viewportMassCentroid {
                     pointGuide(at: centroid, title: "Center of mass", section: activeSection)
                 }
-                if !exploded, let pivot = document.viewportTransformPivot {
+                if !exploded, !studio, let pivot = document.viewportTransformPivot {
                     pointGuide(at: pivot.point, title: pivot.title, section: activeSection)
                 }
-                if !exploded, !document.editing, let pitchCircle = document.viewportPitchCircle {
+                if !exploded, !studio, !document.editing, let pitchCircle = document.viewportPitchCircle {
                     PitchCircleOverlay(measurement: pitchCircle, unit: document.unit, camera: viewportCamera.value,
                                        split: split, section: activeSection, style: style)
                 }
-                if !exploded, let guide = document.viewportBodyPatternGuide { bodyPatternGuide(guide, section: activeSection) }
-                let alignmentAxes = exploded ? [] : document.circularAlignmentGuides
+                if !exploded, !studio, let guide = document.viewportBodyPatternGuide { bodyPatternGuide(guide, section: activeSection) }
+                let alignmentAxes = exploded || studio ? [] : document.circularAlignmentGuides
                 if !alignmentAxes.isEmpty { circularAlignmentGuide(alignmentAxes, section: activeSection) }
-                if !exploded, document.showsVariableFilletGuide, let ends = document.orientedVariableFilletEndpoints {
+                if !exploded, !studio, document.showsVariableFilletGuide, let ends = document.orientedVariableFilletEndpoints {
                     variableFilletGuide(start: ends.start.point, end: ends.end.point, section: activeSection)
                 }
                 if let split = comparison {
@@ -153,74 +156,79 @@ struct SolidViewportWorkspace: View {
                     HStack { lensLabel("Shaded"); Spacer(); lensLabel(activeSection == nil ? "Blueprint" : "Section") }
                         .padding(.horizontal, 12).padding(.top, 12).allowsHitTesting(false)
                 }
-                HStack(alignment: .top, spacing: 8) {
+                if studio {
                     VStack(alignment: .trailing, spacing: 8) {
-                        SolidViewportToolRows(spacing: 8) {
-                            Button { split = split == nil ? 0.5 : nil } label: {
-                                toggleLabel("Blueprint", systemImage: "rectangle.split.2x1", active: comparison != nil)
+                        StudioPanel(document: document, export: exportStudio)
+                        savedViewsButton.padding(6).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
+                    }.padding(12)
+                } else {
+                    HStack(alignment: .top, spacing: 8) {
+                        VStack(alignment: .trailing, spacing: 8) {
+                            SolidViewportToolRows(spacing: 8) {
+                                Button { split = split == nil ? 0.5 : nil } label: {
+                                    toggleLabel("Blueprint", systemImage: "rectangle.split.2x1", active: comparison != nil)
+                                }
+                                .accessibilityLabel("Blueprint")
+                                .accessibilityAddTraits(comparison == nil ? [] : .isSelected)
+                                .help(exploded ? "Close Exploded View to use Blueprint." :
+                                      split == nil ? "Open the Blueprint comparison" : "Close the Blueprint comparison")
+                                .disabled(exploded)
+                                Button {
+                                    if section != nil { section = nil }
+                                    else if let extent = ViewportSection.Axis.y.extent(of: bounds) {
+                                        section = ViewportSection(offset: (extent.lowerBound + extent.upperBound) / 2,
+                                                                  keepPositive: viewportCamera.value.eyeDirection.y <= 0)
+                                    }
+                                } label: {
+                                    Label("Section", systemImage: "square.split.bottomrightquarter")
+                                        .foregroundStyle(activeSection == nil ? Color.primary : style.linear)
+                                }
+                                .accessibilityLabel(activeSection == nil ? "Show Section" : "Hide Section")
+                                .help(exploded ? "Close Exploded View to inspect a section." : "Inspect an interior section through visible bodies")
+                                .disabled(exploded || (section == nil && bodies.isEmpty))
+                                savedViewsButton
+                                Button("Studio", systemImage: "camera.aperture", action: document.toggleStudio)
+                                    .disabled(!document.canSwitchStudio)
+                                if let split = comparison {
+                                    HStack(spacing: 8) {
+                                        dimensionControls(dimensions, split: split, sectionActive: activeSection != nil,
+                                                          viewport: geometry.size)
+                                    }
+                                    blueprintPinControls(current: currentPin)
+                                }
                             }
-                            .accessibilityLabel("Blueprint")
-                            .accessibilityAddTraits(comparison == nil ? [] : .isSelected)
-                            .help(exploded ? "Close Exploded View to use Blueprint." :
-                                  split == nil ? "Open the Blueprint comparison" : "Close the Blueprint comparison")
-                            .disabled(exploded)
-                            Button {
-                                if section != nil { section = nil }
-                                else if let extent = ViewportSection.Axis.y.extent(of: bounds) {
-                                    section = ViewportSection(offset: (extent.lowerBound + extent.upperBound) / 2,
-                                                              keepPositive: viewportCamera.value.eyeDirection.y <= 0)
+                            .padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { toolStripHeight = $0 }
+                            if let activeSection {
+                                ScrollView {
+                                    SectionControls(section: activeSection, bounds: bounds, unit: document.unit,
+                                                    geometry: result?.geometry, error: sectionAlignmentError ?? result?.error,
+                                                    bodyNames: BodyDisplayNames(document.displayPart.package.manifest.bodies),
+                                                    focusedBody: focusedSlice?.body.bodyId, eyeDirection: viewportCamera.value.eyeDirection,
+                                                    canAlignToFace: document.sectionAlignmentPick != nil,
+                                                    isAligningToFace: sectionAlignment != nil,
+                                                    alignToFace: { sectionAlignmentError = nil; sectionAlignment = document.sectionAlignmentPick },
+                                                    update: { sectionAlignment = nil; sectionAlignmentError = nil; section = $0 },
+                                                    lookAtSection: { document.lookAtSection(activeSection, animated: !reduceMotion) },
+                                                    focusCut: { sectionFocus = $0 }, fitCut: {
+                                                        if let focusedSlice { fitSectionCut(focusedSlice, plane: activeSection, size: geometry.size) }
+                                                    })
+                                        .fixedSize(horizontal: true, vertical: true)
+                                        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { sectionPanelHeight = $0 }
                                 }
-                            } label: {
-                                Label("Section", systemImage: "square.split.bottomrightquarter")
-                                    .foregroundStyle(activeSection == nil ? Color.primary : style.linear)
-                            }
-                            .accessibilityLabel(activeSection == nil ? "Show Section" : "Hide Section")
-                            .help(exploded ? "Close Exploded View to inspect a section." : "Inspect an interior section through visible bodies")
-                            .disabled(exploded || (section == nil && bodies.isEmpty))
-                            Button("Saved Views", systemImage: "bookmark") { document.showSavedCameraViews() }
-                                .disabled(!document.canManageSavedCameraViews)
-                                .popover(isPresented: $document.showsSavedCameraViews, arrowEdge: .top) {
-                                    SavedCameraViews(document: document)
-                                }
-                            if let split = comparison {
-                                HStack(spacing: 8) {
-                                    dimensionControls(dimensions, split: split, sectionActive: activeSection != nil,
-                                                      viewport: geometry.size)
-                                }
-                                blueprintPinControls(current: currentPin)
+                                .frame(height: min(sectionPanelSpace, sectionPanelHeight ?? sectionPanelSpace))
+                                .fixedSize(horizontal: true, vertical: false)
                             }
                         }
-                        .padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
-                        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { toolStripHeight = $0 }
-                        if let activeSection {
-                            ScrollView {
-                                SectionControls(section: activeSection, bounds: bounds, unit: document.unit,
-                                                geometry: result?.geometry, error: sectionAlignmentError ?? result?.error,
-                                                bodyNames: BodyDisplayNames(document.displayPart.package.manifest.bodies),
-                                                focusedBody: focusedSlice?.body.bodyId, eyeDirection: viewportCamera.value.eyeDirection,
-                                                canAlignToFace: document.sectionAlignmentPick != nil,
-                                                isAligningToFace: sectionAlignment != nil,
-                                                alignToFace: { sectionAlignmentError = nil; sectionAlignment = document.sectionAlignmentPick },
-                                                update: { sectionAlignment = nil; sectionAlignmentError = nil; section = $0 },
-                                                lookAtSection: { document.lookAtSection(activeSection, animated: !reduceMotion) },
-                                                focusCut: { sectionFocus = $0 }, fitCut: {
-                                                    if let focusedSlice { fitSectionCut(focusedSlice, plane: activeSection, size: geometry.size) }
-                                                })
-                                    .fixedSize(horizontal: true, vertical: true)
-                                    .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { sectionPanelHeight = $0 }
-                            }
-                            .frame(height: min(sectionPanelSpace, sectionPanelHeight ?? sectionPanelSpace))
-                            .fixedSize(horizontal: true, vertical: false)
-                        }
+                        ViewOrientationControl(camera: viewportCamera.value, style: style) { document.orient($0, animated: !reduceMotion) }
                     }
-                    ViewOrientationControl(camera: viewportCamera.value, style: style) { document.orient($0, animated: !reduceMotion) }
+                    .padding(.trailing, 12).padding(.top, controlsTopInset)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("Solid viewport")) } action: { sectionControlsFrame = $0 }
+                    .padding(.leading, 12)
                 }
-                .padding(.trailing, 12).padding(.top, controlsTopInset)
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("Solid viewport")) } action: { sectionControlsFrame = $0 }
-                .padding(.leading, 12)
             }
             .overlay(alignment: .topLeading) {
-                if document.showsBodyIsolation {
+                if !studio, document.showsBodyIsolation {
                     Button("Exit Isolation", systemImage: "scope", action: document.exitBodyIsolation)
                         .help("Restore the previous view and saved visibility")
                         .padding(6).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
@@ -268,6 +276,12 @@ struct SolidViewportWorkspace: View {
         }
     }
 
+
+    private var savedViewsButton: some View {
+        Button("Saved Views", systemImage: "bookmark") { document.showSavedCameraViews() }
+            .disabled(!document.canManageSavedCameraViews)
+            .popover(isPresented: $document.showsSavedCameraViews, arrowEdge: .top) { SavedCameraViews(document: document) }
+    }
 
     private func blueprintDensity(in size: CGSize) -> Double {
         let width = (size.width * displayScale).rounded()

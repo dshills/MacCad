@@ -74,6 +74,14 @@ Choose **File → Export Viewport PNG…** to capture the solid viewport. The PN
 
 To capture a sketch with measurements, select its feature or finish the current edit gesture and choose **File → Export Sketch PNG…**. [Sketch PNG workflow](sketching.md#export-a-sketch-image)
 
+## Photo Studio
+
+Choose **Studio** above the solid viewport or **View → Photo Studio**. Use **Softbox**, **Rim Highlights**, or **Warm Workshop** and adjust the light rotation and exposure. Set a backdrop and choose **Original**, **Metallic**, or **Powder Coat**. Solids with a saved appearance keep their finish under the Studio lights.
+
+Use **Hero**, **Top**, **Front**, or **Right** to compose the visible model, then orbit, pan, zoom, or Fit. A current Section stays visible in Studio. **Model** restores Blueprint and the modeling controls. Studio remembers its settings for the current document session.
+
+Choose **Export Studio PNG…** for the current render at viewport pixels, 1920 × 1080, or 3840 × 2160. **Transparent PNG** removes the exported backdrop while keeping it in the Studio preview. The PNG uses the same lighting, finishes, camera, and section as the preview.
+
 ## Open, export, and recover files
 
 - **File → Open** (**Command-O**) accepts both `.maccad` packages and STEP files. **File → Open STEP** and Finder **Open With → MacCad** also open STEP in a new untitled document. **Import STEP** adds solids to the current document as one undoable feature. **Cancel Import** stops a pending import. Partial imports require confirmation and name the skipped items, including external references and unresolved solids within a product. For a repeated part, use the assembly path in the list to locate the affected placement.

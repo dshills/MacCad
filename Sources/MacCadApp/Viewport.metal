@@ -20,6 +20,54 @@ struct SurfaceStyle {
     float4 response;
 };
 
+struct StudioLighting {
+    float4 keyDirection;
+    float4 fillDirection;
+    float4 rimDirection;
+    float4 keyTint;
+    float4 fillTint;
+    float4 rimTint;
+    float4 exposureAmbientEnabled;
+};
+
+static float3 linearFromSRGB(float3 color) {
+    return select(color / 12.92, powr((color + 0.055) / 1.055, float3(2.4)), color > 0.04045);
+}
+
+static float3 srgbFromLinear(float3 color) {
+    return select(color * 12.92, powr(color, float3(1.0 / 2.4)) * 1.055 - 0.055, color > 0.0031308);
+}
+
+static float3 studioLight(float3 normal, float3 eye, float3 base, float3 reflectedColor, float2 surface,
+                          float4 direction, float3 tint) {
+    const float diffuse = saturate(dot(normal, direction.xyz));
+    float3 halfway = direction.xyz + eye;
+    halfway *= rsqrt(max(1e-6, dot(halfway, halfway)));
+    const float width = saturate(surface.y * 0.85 + direction.w * 0.6);
+    const float highlight = powr(saturate(dot(normal, halfway)), mix(95.0, 4.0, width)) * saturate(3.0 * diffuse);
+    return tint * (base * diffuse * (1.0 - 0.50 * surface.x) + reflectedColor * (0.9 - 0.45 * surface.y) * highlight);
+}
+
+static float3 shadedStudioColor(float3 color, float3 normal, float3 eye, float2 surface,
+                                constant StudioLighting &lighting) {
+    const float3 base = linearFromSRGB(saturate(color));
+    const float3 reflectedColor = mix(float3(0.04), base, surface.x);
+    float3 shaded = base * lighting.exposureAmbientEnabled.y;
+    shaded += studioLight(normal, eye, base, reflectedColor, surface, lighting.keyDirection, lighting.keyTint.rgb);
+    shaded += studioLight(normal, eye, base, reflectedColor, surface, lighting.fillDirection, lighting.fillTint.rgb);
+    shaded += studioLight(normal, eye, base, reflectedColor, surface, lighting.rimDirection, lighting.rimTint.rgb);
+    shaded *= lighting.exposureAmbientEnabled.x;
+    // Compress highlights without independently clipping the color channels.
+    const float peak = max(shaded.r, max(shaded.g, shaded.b));
+    const float knee = 0.75;
+    if (peak > knee) {
+        const float excess = peak - knee;
+        const float compressed = knee + (1.0 - knee) * excess / (excess + 1.0 - knee);
+        shaded *= compressed / peak;
+    }
+    return srgbFromLinear(saturate(shaded));
+}
+
 vertex Varying viewportVertex(const device Vertex *vertices [[buffer(0)]],
                               constant float4x4 &camera [[buffer(1)]],
                               const device float4 *origins [[buffer(2)]],
@@ -34,7 +82,8 @@ vertex Varying viewportVertex(const device Vertex *vertices [[buffer(0)]],
 }
 
 fragment float4 viewportFragment(Varying v [[stage_in]], constant SurfaceStyle &style [[buffer(0)]],
-                                 constant float4 &section [[buffer(1)]], constant float4 &eye [[buffer(2)]]) {
+                                 constant float4 &section [[buffer(1)]], constant float4 &eye [[buffer(2)]],
+                                 constant StudioLighting &lighting [[buffer(3)]]) {
     if (dot(section, float4(v.cameraRelative, 1.0)) < 0.0) { discard_fragment(); }
     float4 overrideColor = style.tint;
     if (overrideColor.a == 2.0) {
@@ -48,6 +97,10 @@ fragment float4 viewportFragment(Varying v [[stage_in]], constant SurfaceStyle &
     if (dot(v.normal, v.normal) == 0.0) { return float4(color, v.color.a); }
 
     float3 normal = normalize(v.normal);
+    if (lighting.exposureAmbientEnabled.z != 0.0 && style.response.y > 0.0) {
+        float3 towardEye = normalize(eye.xyz - v.cameraRelative * eye.w);
+        return float4(shadedStudioColor(color, normal, towardEye, style.response.xy, lighting), v.color.a);
+    }
     float3 lightDirection = normalize(float3(-0.35, -0.55, 1.0));
     float diffuse = saturate(dot(normal, lightDirection));
     float metallic = style.response.x, roughness = style.response.y;

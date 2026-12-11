@@ -3013,6 +3013,10 @@ Opened the Steel Bolt-Circle Flange and exported the isolated solid at 760 × 52
 
 Fourteen focused tests passed in 2.77 seconds of testing. The three hosted camera and image workflow checks with the rendered attachments passed in 2.53 seconds. The integrated December 11, 2026 Xcode run covered both milestones with 938 passes, three opt-in skips, and zero failures in 280.02 seconds. The final source checksums matched. All test instances exited, managed scratch was empty, and the recovery inventory matched its baseline. Removed the temporary macOS test window state.
 
+## Photo Studio
+
+The hosted MacCad app exported the Steel Bolt-Circle Flange at 1920 × 1080 using Warm Workshop on the Sand backdrop. Inspected the PNG and confirmed the shaded central bore and six countersinks. The Metal tests checked live and PNG pixels, the three light rigs, world-axis rotation, exposure, finish precedence, and alpha in the exported file. Returning to Model restored the technical view and its Blueprint split. Switching modes and adjusting lights uploaded no new meshes and did not change the manifest or Undo history. Opening a copy reset the Studio settings, and a stale export request preserved the existing PNG.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

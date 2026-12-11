@@ -133,6 +133,10 @@
 		19E46A170000000000000072 /* ViewportPNGTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19E46A170000000000000071 /* ViewportPNGTests.swift */; };
 		19E46A170000000000000082 /* SketchPNGTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19E46A170000000000000081 /* SketchPNGTests.swift */; };
 		19E46A170000000000000092 /* ImageExportWorkflowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19E46A170000000000000091 /* ImageExportWorkflowTests.swift */; };
+		51A74C170000000000000012 /* StudioSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000011 /* StudioSettings.swift */; };
+		51A74C170000000000000022 /* StudioPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000021 /* StudioPanel.swift */; };
+		51A74C170000000000000032 /* StudioRenderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000031 /* StudioRenderTests.swift */; };
+		51A74C170000000000000042 /* StudioWorkspaceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000041 /* StudioWorkspaceTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -320,6 +324,10 @@
 		19E46A170000000000000071 /* ViewportPNGTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewportPNGTests.swift; sourceTree = "<group>"; };
 		19E46A170000000000000081 /* SketchPNGTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchPNGTests.swift; sourceTree = "<group>"; };
 		19E46A170000000000000091 /* ImageExportWorkflowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageExportWorkflowTests.swift; sourceTree = "<group>"; };
+		51A74C170000000000000011 /* StudioSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioSettings.swift; sourceTree = "<group>"; };
+		51A74C170000000000000021 /* StudioPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioPanel.swift; sourceTree = "<group>"; };
+		51A74C170000000000000031 /* StudioRenderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioRenderTests.swift; sourceTree = "<group>"; };
+		51A74C170000000000000041 /* StudioWorkspaceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioWorkspaceTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -386,6 +394,8 @@
 				19E46A170000000000000091 /* ImageExportWorkflowTests.swift */,
 				19E46A170000000000000081 /* SketchPNGTests.swift */,
 				19E46A170000000000000071 /* ViewportPNGTests.swift */,
+				51A74C170000000000000041 /* StudioWorkspaceTests.swift */,
+				51A74C170000000000000031 /* StudioRenderTests.swift */,
 				19E46A170000000000000041 /* SavedCameraViewWorkspaceTests.swift */,
 				19E46A170000000000000031 /* SavedCameraViewsTests.swift */,
 				3C45AB170000000000000051 /* PartLibraryGeometryTests.swift */,
@@ -501,7 +511,9 @@
 				5D505C170000000000000031 /* PartsListPanel.swift */,
 				19E46A170000000000000061 /* SketchPNG.swift */,
 				19E46A170000000000000051 /* ViewportPNG.swift */,
+				51A74C170000000000000011 /* StudioSettings.swift */,
 				19E46A170000000000000021 /* SavedCameraViews.swift */,
+				51A74C170000000000000021 /* StudioPanel.swift */,
 				B47E677002ED48838DB20901 /* NativeInsertionEditor.swift */,
 				35B87FFB591C4852962E2044 /* ExplodedAssemblyDrawing.swift */,
 				35B87FFB591C4852962E2046 /* ExplodedAssemblyPresentation.swift */,
@@ -846,7 +858,9 @@
 				5D505C170000000000000032 /* PartsListPanel.swift in Sources */,
 				19E46A170000000000000062 /* SketchPNG.swift in Sources */,
 				19E46A170000000000000052 /* ViewportPNG.swift in Sources */,
+				51A74C170000000000000012 /* StudioSettings.swift in Sources */,
 				19E46A170000000000000022 /* SavedCameraViews.swift in Sources */,
+				51A74C170000000000000022 /* StudioPanel.swift in Sources */,
 				B47E677002ED48838DB20902 /* NativeInsertionEditor.swift in Sources */,
 				35B87FFB591C4852962E2043 /* ExplodedAssemblyDrawing.swift in Sources */,
 				35B87FFB591C4852962E2045 /* ExplodedAssemblyPresentation.swift in Sources */,
@@ -942,6 +956,8 @@
 				19E46A170000000000000092 /* ImageExportWorkflowTests.swift in Sources */,
 				19E46A170000000000000082 /* SketchPNGTests.swift in Sources */,
 				19E46A170000000000000072 /* ViewportPNGTests.swift in Sources */,
+				51A74C170000000000000042 /* StudioWorkspaceTests.swift in Sources */,
+				51A74C170000000000000032 /* StudioRenderTests.swift in Sources */,
 				19E46A170000000000000042 /* SavedCameraViewWorkspaceTests.swift in Sources */,
 				19E46A170000000000000032 /* SavedCameraViewsTests.swift in Sources */,
 				3C45AB170000000000000052 /* PartLibraryGeometryTests.swift in Sources */,
