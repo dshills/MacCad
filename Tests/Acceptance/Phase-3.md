@@ -2571,6 +2571,14 @@ Hosted coverage starts with a saved rectangular omission and verifies each mode'
 
 The full hosted Xcode suite took 176.01 seconds with 789 passes, three opt-in skips, and zero failures. All test instances exited. The disposable model, screenshots, source snapshot, and Xcode results were removed. Project scratch was empty, and the temporary and recovery inventories matched their baselines.
 
+## Keep the selected Move / Rotate target across modes
+
+In the native app, a rectangular block was explicitly selected with a separate cylinder visible. **By Axes** had a 5 mm X move. The prior build silently assigned the cylinder after visiting **Align Circular Edges** and returning. The fixed inspector kept the block in both modes, and the Move / Rotate preview highlighted the block. The saved feature contained the exact 5 mm X translation and referred to the block's body ID.
+
+Hosted coverage verifies the block's exact translated bounds and the unchanged shaft versions and solids. It also checks that switching modes cancels reference picking, that direct Align suggests a compatible initial body when nothing is focused, and that an explicit or multi-body selection retains its target state.
+
+The full hosted Xcode suite took 176.46 seconds with 790 passes, three opt-in skips, and zero failures. All test instances exited. The disposable model, screenshots, source snapshot, and Xcode results were removed. Project scratch was empty, and the temporary and recovery inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

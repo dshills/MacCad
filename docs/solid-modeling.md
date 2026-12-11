@@ -133,6 +133,8 @@ When you replace a reference edge after Preview, the picker shows the input geom
 2. For **World Point**, enter the X, Y, and Z coordinates or named length expressions. **Body Centroid** follows the body’s center of mass before the move, including upstream size changes.
 3. Enter the rotations and any translation, then choose **Preview** and check the pivot marker. Rotation runs in world X, Y, and Z order before translation. **Apply** keeps the same body and replays its downstream features.
 
+Switching modes in **Move / Rotate** keeps the current **Target**. If the target lacks a suitable face or rim for alignment, choose the moving body explicitly in the **Target** menu or viewport.
+
 ## Scale a solid
 
 Select a modeled or imported body and choose **Model → Scale Body**. Enter a dimensionless **Scale Factor** such as 0.5 to halve its dimensions. **Body Centroid** keeps the center of mass fixed. Use **World Origin** or enter three **World Point** coordinates to scale around a different pivot. **Preview** shows the resized solid and the pivot. **Apply** adds an editable feature to the same body. The factor and world coordinates can use named parameters.

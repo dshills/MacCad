@@ -3860,7 +3860,18 @@ final class SceneDocument: ObservableObject {
     func canBeginAlignment(_ mode: ModelCommand.TransformMode) -> Bool {
         canBegin(.transform) && authoringPart.bodies.filter { supportsAlignment(mode, on: $0.scene.mesh) }.count >= 2
     }
-    func beginAlignment(_ mode: ModelCommand.TransformMode) { if canBeginAlignment(mode) { beginCommand(.transform); setTransformMode(mode) } }
+    func beginAlignment(_ mode: ModelCommand.TransformMode) {
+        guard canBeginAlignment(mode) else { return }
+        let maySuggestTarget = focusedBodies.isEmpty
+        beginCommand(.transform)
+        changeCommand { draft in
+            draft.transformMode = mode
+            guard maySuggestTarget else { return }
+            let choices = authoringPart.bodies(before: draft.id).filter { supportsAlignment(mode, on: $0.scene.mesh) }
+            let suggested = choices.first { $0.version == draft.target } ?? choices.first
+            if let suggested { draft.target = suggested.version }
+        }
+    }
     func beginThinExtrude() { if canBegin(.extrude) { beginCommand(.extrude); setUsesThinWall(true) } }
 
     func beginCommand(_ kind: ModelCommand.Kind) {
@@ -5325,12 +5336,8 @@ final class SceneDocument: ObservableObject {
     func setTransformMode(_ mode: ModelCommand.TransformMode) {
         guard let command, command.kind == .transform, command.transformMode != mode else { return }
         if alignmentReferencePick != nil { _ = stopModelPlacement() }
-        let available = authoringPart.bodies(before: command.id), current = available.first { $0.version == command.target }
-        let substitute = mode == .axes || current.map({ supportsAlignment(mode, on: $0.scene.mesh) }) == true
-            ? nil : available.first { supportsAlignment(mode, on: $0.scene.mesh) }?.version
         changeCommand {
             $0.transformMode = mode; $0.alignmentMovingReference = nil; $0.alignmentFixedReference = nil
-            if let substitute { $0.target = substitute }
         }
     }
 

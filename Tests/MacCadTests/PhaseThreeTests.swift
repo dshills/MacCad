@@ -19051,6 +19051,97 @@ final class PhaseThreeTests: XCTestCase {
         assertDistance(nose.center, fixedCenter + newShift - 2 * fixedNormal, accuracy: 1e-8)
     }
 
+    @MainActor func testMoveRotateModeRoundTripKeepsMovingBody() async throws {
+        let service = geometry
+        let (history, block, _) = try await makeStockHistory(size: Point2(12, 9), thickness: 8, geometry: service)
+        let profile = try await add(Feature.sketch(.circle(center: Point2(35, 0), radius: 4, positioned: true)), to: history)
+        let extrusion = try await add(Feature.extrude(profile.id, distance: 12, name: "Alignment Shaft"), to: history)
+        let cylinder = try bodyFor(extrusion.id, in: history)
+        let grid = try RectangularCutPattern(columns: 3, rows: 1, columnSpacing: 15, rowSpacing: 0)
+        let pattern = try await add(.bodyPattern(try .init(plane: .xy, pattern: .rectangular(grid))),
+                                    inputs: [.target(cylinder.version)], name: "Shaft Copies", to: history)
+        let copies = history.current.bodies.filter { $0.version.featureId == pattern.id }
+        XCTAssertEqual(copies.count, 2)
+        let anotherShaft = try XCTUnwrap(copies.last)
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        defer { document.cancelOperations() }
+        let before = document.part
+        let baseline = before.package.manifest
+
+        document.selectCurrent(nil)
+        XCTAssertTrue(document.focusedBodies.isEmpty)
+        document.beginAlignment(.circularEdges)
+        XCTAssertEqual(document.command?.transformMode, .circularEdges)
+        XCTAssertEqual(document.command?.target, cylinder.version)
+        let mesh = try XCTUnwrap(before.versions[cylinder.version]).scene.mesh
+        let rim = try XCTUnwrap(mesh.circularEdges.compactMap { mesh.edgeReferences[$0.key] }.first)
+        document.setAlignmentReference(rim, on: cylinder.version, role: .moving)
+        XCTAssertNotNil(document.command?.alignmentMovingReference)
+        document.toggleAlignmentReferencePicking(.fixed)
+        XCTAssertTrue(document.isPickingAlignmentReference(.fixed))
+        document.setTransformMode(.axes)
+        XCTAssertFalse(document.isPickingAlignmentReference(.fixed))
+        XCTAssertNil(document.command?.alignmentMovingReference)
+        XCTAssertEqual(document.command?.target, cylinder.version)
+        document.cancelCommand()
+
+        document.selectBody(anotherShaft.id)
+        document.beginAlignment(.circularEdges)
+        XCTAssertEqual(document.command?.target, anotherShaft.version)
+        document.cancelCommand()
+
+        document.selectBody(block.id)
+        document.beginAlignment(.circularEdges)
+        XCTAssertEqual(document.command?.target, block.version)
+        XCTAssertFalse(document.canPickAlignmentReferenceInViewport(.moving))
+        document.cancelCommand()
+
+        document.selectFeature(pattern.id)
+        XCTAssertEqual(Set(document.focusedBodies.map(\.id)), Set(copies.map(\.id)))
+        document.beginAlignment(.circularEdges)
+        XCTAssertEqual(document.command?.transformMode, .circularEdges)
+        XCTAssertNil(document.command?.target)
+        document.cancelCommand()
+
+        document.selectBody(block.id)
+        await document.beginCommandAndWait(.transform)
+        let move = try XCTUnwrap(document.command?.id)
+        let movedVersion = BodyVersion(block.id, move)
+        let shift = SIMD3<Double>(5, 0, 0)
+        func checkMoved(_ part: PartEvaluation, file: StaticString = #filePath, line: UInt = #line) throws {
+            let record = try XCTUnwrap(part.package.manifest.features.first { $0.id == move }, file: file, line: line)
+            XCTAssertEqual(record.inputs, [.target(block.version)], file: file, line: line)
+            XCTAssertEqual(part.active[block.id], movedVersion, file: file, line: line)
+            let moved = try XCTUnwrap(part.versions[movedVersion], file: file, line: line)
+            assertDistance(moved.scene.properties.minimum, block.scene.properties.minimum + shift, accuracy: 1e-8, file: file, line: line)
+            assertDistance(moved.scene.properties.maximum, block.scene.properties.maximum + shift, accuracy: 1e-8, file: file, line: line)
+            for shaft in [cylinder] + copies {
+                XCTAssertEqual(part.active[shaft.id], shaft.version, file: file, line: line)
+                let original = try XCTUnwrap(before.versions[shaft.version], file: file, line: line)
+                XCTAssertTrue(part.versions[shaft.version]?.scene.solid === original.scene.solid, file: file, line: line)
+            }
+        }
+
+        await document.previewCommand { $0.translation[0] = "5 mm" }
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "Expected a valid Move / Rotate preview.")
+        let originalPreview = try XCTUnwrap(document.preview?.result)
+        try checkMoved(originalPreview)
+        document.setTransformMode(.circularEdges)
+        await document.waitUntilIdle()
+        XCTAssertEqual(document.command?.target, block.version)
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertTrue(document.preview?.result.versions[movedVersion]?.scene.solid === originalPreview.versions[movedVersion]?.scene.solid)
+
+        document.setTransformMode(.axes)
+        await document.waitUntilIdle()
+        XCTAssertEqual(document.command?.target, block.version)
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "Expected the restored Move / Rotate preview.")
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        try checkMoved(XCTUnwrap(document.preview?.result))
+        document.applyPreview()
+        try checkMoved(document.part)
+    }
+
     @MainActor func testMoveScrubKeepsExactOffsetsThroughPreviewApplyAndReopen() async throws {
         let (history, stock, _) = try await makeStockHistory(size: Point2(10, 10), thickness: 8)
         let original = RigidTransform(rotation: SIMD3(0.000000003, -0.000000007, 0.1234567891),
