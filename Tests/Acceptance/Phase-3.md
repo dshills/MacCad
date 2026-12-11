@@ -2991,6 +2991,12 @@ In the final build, dragged the mounting plate thumbnail from the Part Library i
 
 Fourteen focused Xcode checks passed in 7.39 seconds of testing. They verified editable native transfer between separate stores, grounded placement and retained rotation, PNG and embedded B-rep checks, atomic pack validation, capacity rechecking, and concurrent writes. The December 11, 2026 full Xcode run reported 914 passes, three opt-in skips, and zero failures in 279.78 seconds of testing. Source checksums matched before and after the suite. All test instances exited and managed scratch was empty. Removed one empty test recovery lease and temporary window state, then confirmed the recovery inventory matched its baseline.
 
+## Parts List
+
+Three linked native copies grouped in one row after rigid Move, visibility, and assembly edits. A named thickness change updated the native unit volume and preserved the design identity. Make Independent split the quantity into two and one. Later machining and a historical source version produced separate rows, as did reflection, scaling, and equal names on unrelated bodies. The report flagged a failed rebuild and became complete after the failing feature was suppressed.
+
+The hosted MacCad app opened a native Parts List panel for a committed model and reused it on a second command without changing the model. The CSV test opened a document in inches and verified that the export kept its native cubic-millimeter volume, quoted a Unicode name containing a comma and quotation marks, and recorded the source identities. Canceling the export or failing its final validation preserved the existing destination bytes.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

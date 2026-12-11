@@ -100,6 +100,12 @@ Width remains available while the full rectangular floor and chosen visible edge
 
 ![MacCad shop drawing of a six-hole countersunk bolt circle with Top, Front, and Right views, a hatched section, and a hole callout](screenshots/bolt-circle-shop-drawing.jpg)
 
+## Parts list
+
+Choose **File → Parts List…**, search for **Parts List** with Command-K, or choose **Parts List…** from the drawing's **Export** menu. The list follows the committed model and includes hidden solids. Verified linked instances of the same design version share a quantity row. Independently edited copies or copies using different versions of a source design appear separately. Move and assembly placement preserve the linked quantity.
+
+Choose **Export CSV…** for a spreadsheet-ready list with quantities, hidden counts, exact native volume per unit in cubic millimeters, and source body and feature IDs. If the list reports a failed rebuild or unverified body, repair the model before exporting. The configuration fabrication archive continues to provide one row for each exported body so every entry identifies its STEP occurrence and STL file.
+
 ## Export an exploded assembly drawing
 
 1. Open **View → Exploded View…**, group the bodies, set each group's direction and distance, and choose **Save Layout**. Save the part to reopen the same layout later.

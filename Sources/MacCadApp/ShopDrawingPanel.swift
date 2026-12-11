@@ -352,6 +352,7 @@ struct ShopDrawingPanel: View {
 
     @ObservedObject var document: SceneDocument
     private let bodyRequests: AnyPublisher<CADID, Never>
+    private var openPartsList: (() -> Void)?
     @State private var selectedBody: CADID?
     @State private var draft: ShopDrawingLayoutDraft
     @State private var layoutBaseline: ShopDrawingLayoutDraft.SavedSelection
@@ -369,9 +370,10 @@ struct ShopDrawingPanel: View {
     @State private var coordinateError: String?
     @FocusState private var editingCoordinate: Bool
 
-    init(document: SceneDocument, bodyRequests: AnyPublisher<CADID, Never>) {
+    init(document: SceneDocument, bodyRequests: AnyPublisher<CADID, Never>, openPartsList: (() -> Void)? = nil) {
         self.document = document
         self.bodyRequests = bodyRequests
+        self.openPartsList = openPartsList
         let manifest = document.part.package.manifest
         let preferred = document.selectedBody.flatMap { document.part.active[$0] == nil ? nil : $0 }
         let body = preferred ?? manifest.shopDrawings.first?.bodyID
@@ -585,10 +587,15 @@ struct ShopDrawingPanel: View {
                     Menu("Export", systemImage: "square.and.arrow.up") {
                         ForEach(ShopDrawingExportFormat.allCases, id: \.rawValue) { format in
                             Button("\(format.title)…") { exportDrawing(format) }
+                                .disabled(!canExportDrawing)
+                        }
+                        if let openPartsList {
+                            Divider()
+                            Button("Parts List…", action: openPartsList).disabled(!document.canShowPartsList)
                         }
                     }
                     .menuStyle(.borderedButton)
-                    .disabled(document.editing || hasLayoutEditor || coordinatePending || current?.pdf.issues.isEmpty != true)
+                    .disabled(!canExportDrawing && (openPartsList == nil || !document.canShowPartsList))
                 }
             }
             VStack(alignment: .leading, spacing: 6) {
@@ -607,6 +614,10 @@ struct ShopDrawingPanel: View {
             .font(.callout)
             .disabled(export != nil || selectedBounds == nil)
         }.padding(12)
+    }
+
+    private var canExportDrawing: Bool {
+        !document.editing && !hasLayoutEditor && !coordinatePending && current?.pdf.issues.isEmpty == true
     }
 
     private var bodyPicker: some View {

@@ -432,6 +432,7 @@ struct WorkspaceView: View {
     let exportToFile: (SceneDocument.ExchangeFormat, String, [GeometryService.ExchangeBody]) -> Void
     let openShopDrawing: () -> Void
     let openExplodedDrawing: () -> Void
+    let openPartsList: () -> Void
     let openReusablePart: () -> Void
     let openPartLibrary: (Bool) -> Void
     let dropLibraryPart: (UUID, SIMD3<Double>) -> Bool
@@ -532,6 +533,7 @@ struct WorkspaceView: View {
 
     private func openRequestedPartCommand() {
         if let capturing = document.takePartLibraryRequest() { openPartLibrary(capturing) }
+        else if document.takePartsListRequest() { openPartsList() }
         else if document.takeNativeInsertionPickerRequest() { openReusablePart() }
     }
 

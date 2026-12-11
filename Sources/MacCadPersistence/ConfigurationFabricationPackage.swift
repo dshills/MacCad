@@ -325,14 +325,9 @@ public enum ConfigurationFabricationPackage {
     }
 
     private static func partsList(_ parts: [Manifest.Part]) -> Data {
-        func quote(_ text: String) -> String { "\"" + text.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }
         var csv = "body_id,name,stl_file,step_name,solid_count,volume_mm3,surface_area_mm2,min_x_mm,min_y_mm,min_z_mm,max_x_mm,max_y_mm,max_z_mm\r\n"
         for part in parts {
-            // Preserve the display name in the manifest and force a plain
-            // text cell when a spreadsheet would treat a name as a formula.
-            let first = part.name.trimmingCharacters(in: .whitespacesAndNewlines).first
-            let name = first.map { "=+-@".contains($0) } == true ? "'" + part.name : part.name
-            let text = [part.bodyId.description, name, part.filename, part.stepName].map(quote)
+            let text = [part.bodyId.description, CSVField.spreadsheetText(part.name), part.filename, part.stepName].map(CSVField.quote)
             let numbers = [String(part.solidCount), String(part.volumeMm3), String(part.surfaceAreaMm2)] +
                           (part.boundsMm.minimum + part.boundsMm.maximum).map { String($0) }
             csv += (text + numbers).joined(separator: ",") + "\r\n"

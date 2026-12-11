@@ -501,6 +501,7 @@ final class SceneDocument: ObservableObject {
     }
     private var pendingNativeInsertionPicker = false
     private var pendingPartLibrary: Bool?
+    private var pendingPartsList = false
 
     private(set) var sketchEdgeProjection: SketchEdgeProjectionDraft? {
         get { if case .projection(let v) = sketchSubEditor { v } else { nil } }
@@ -1579,6 +1580,13 @@ final class SceneDocument: ObservableObject {
     func takePartLibraryRequest() -> Bool? {
         defer { pendingPartLibrary = nil }
         return pendingPartLibrary
+    }
+
+    func requestPartsList() { if canShowPartsList { pendingPartsList = true } }
+
+    func takePartsListRequest() -> Bool {
+        defer { pendingPartsList = false }
+        return pendingPartsList && canShowPartsList
     }
 
     func captureLibraryPart(bodyID: CADID) async throws -> PartLibraryWindow.Capture {
