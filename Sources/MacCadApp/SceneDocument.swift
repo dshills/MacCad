@@ -367,7 +367,15 @@ final class SceneDocument: ObservableObject {
 
     private(set) var sketch: SketchSession? {
         get { if case .sketch(let v) = editingMode { v } else { nil } }
-        set { if let newValue { editingMode = .sketch(newValue) } else if case .sketch = editingMode { editingMode = .none } }
+        set {
+            if (sketchTools.pendingTrim != nil || sketchTools.pendingExtend != nil),
+               sketch?.id != newValue?.id || sketch?.draft != newValue?.draft {
+                sketchTools.pendingTrim = nil
+                sketchTools.pendingExtend = nil
+            }
+            if let newValue { editingMode = .sketch(newValue) }
+            else if case .sketch = editingMode { editingMode = .none }
+        }
     }
     private(set) var sketchSupportDatums: [ViewportDatum] {
         get { if case .sketchPlane(let v) = editingMode { v } else { [] } }
@@ -3272,6 +3280,18 @@ final class SceneDocument: ObservableObject {
         enqueueSketchEdit(SketchEdit { draft, _ in try draft.applyTrim(trim, releasingConstraints: releasingConstraints) })
     }
 
+    func stageSketchTrim(_ trim: SketchTrim, from draft: SketchDraft) {
+        guard canChooseSketchTool, !isSolvingSketchDraft, sketch?.draft == draft else { return }
+        sketchTools.pendingTrim = trim.releasedConstraints.isEmpty ? nil : trim
+        if trim.releasedConstraints.isEmpty { trimSketch(trim, releasingConstraints: false) }
+    }
+
+    func confirmSketchTrim(_ trim: SketchTrim) {
+        guard canChooseSketchTool, !isSolvingSketchDraft, sketchTools.pendingTrim == trim else { return }
+        sketchTools.pendingTrim = nil
+        trimSketch(trim, releasingConstraints: true)
+    }
+
     func previewSketchExtension(at reference: SketchRef) throws -> SketchExtend {
         guard let sketch, canChooseSketchTool, !isSolvingSketchDraft, let id = reference.entityId else {
             throw SketchError.invalid("Choose an endpoint in the current sketch.")
@@ -3287,6 +3307,11 @@ final class SceneDocument: ObservableObject {
 
     func stageSketchExtension(at reference: SketchRef) throws {
         sketchTools.pendingExtend = try previewSketchExtension(at: reference); error = nil
+    }
+
+    func confirmSketchExtension(_ preview: SketchExtend) {
+        guard canChooseSketchTool, !isSolvingSketchDraft, sketchTools.pendingExtend == preview else { return }
+        extendSketch(preview, releasingConstraints: !preview.releasedConstraints.isEmpty)
     }
 
     func extendSketch(_ preview: SketchExtend, releasingConstraints: Bool) {

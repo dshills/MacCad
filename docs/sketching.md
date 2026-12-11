@@ -137,7 +137,7 @@ Choose **Project Face Boundary** on a sketch parallel to an earlier planar face.
 
 ## Trim, extend, and finish corners
 
-Use **Trim** in the sketch toolbar to remove a line, arc, circle, or spline span at its intersections. The canvas highlights the span. Point on Curve follows the surviving guide if the point is on exactly one retained span. If the cut would remove a driving dimension or relation, choose **Trim and Remove Constraints** or **Keep Span**.
+Use **Trim** in the sketch toolbar to remove a line, arc, circle, or spline span at its intersections. The canvas highlights the span. Point on Curve follows the surviving guide if the point is on exactly one retained span. If the cut would remove a driving dimension or relation, choose **Trim and Remove Constraints** or **Keep Span**. After editing the sketch while a review is open, click the span again to review the cut against the current geometry.
 
 Use **Extend** to lengthen a line or circular arc to the first boundary it reaches. Click the endpoint of an editable line or arc to preview the added span. If the pointer is equally close to several editable endpoints, select the exact endpoint in **Entities** and choose **Preview Selected Endpoint**. Projected and linked curves can provide a boundary. Confirm with **Extend Endpoint**. If the edit would remove constraints, the preview names them and asks you to confirm that change. Use Sketch Undo to restore the prior geometry and dimensions.
 

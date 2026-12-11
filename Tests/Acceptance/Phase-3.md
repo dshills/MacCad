@@ -2479,6 +2479,16 @@ Hosted coverage checks the two exact projections before Finish, stable entity an
 
 The full hosted Xcode suite took 187.17 seconds with 779 passes, three opt-in skips, and zero failures. All test app instances exited. The disposable model, screenshots, test probe artifacts, source snapshot, and Xcode results were removed. Project scratch was empty and the temporary and recovery directories had no new entries.
 
+## Retire Trim and Extend reviews when the sketch changes
+
+The committed baseline kept a staged removal from X = 10 mm to X = 16 mm after a driving edit moved the cutter to X = 12 mm. In the fixed native sketch editor, entering `trim_cutter_x + 2 mm` cleared the red span and its constraint-removal confirmation. The whole 16 mm line and its driving formula remained visible.
+
+Picking the span again highlighted X = 12 mm to X = 16 mm. Confirming removed the Length constraint and left a fully constrained endpoint at X = 12 mm. The saved and reopened sketch retained the named cutter formula and an exact Point on Curve attachment to that cutter.
+
+Hosted tests check that a rejected edit retains a valid review, an accepted edit retires it, and callbacks from retired reviews cannot apply Trim or Extend. Undo and Cancel clear staged feedback while retaining the expected geometry and formulas. After reopening the trimmed sketch, changing the named cutter parameter moved both the cutter and the constrained endpoint to X = 14 mm.
+
+The full hosted Xcode suite took 225.31 seconds with 780 passes, three opt-in skips, and zero failures. All test instances exited and the disposable models, screenshots, source snapshot, and Xcode results were removed. Project scratch was empty and the temporary and recovery directories had no new entries.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

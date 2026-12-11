@@ -11604,8 +11604,23 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertNil(document.sketchTools.pendingExtend)
         XCTAssertEqual(document.sketchTools.tool, .extend)
         XCTAssertEqual(document.sketch?.draft, draft)
+
         try document.stageSketchExtension(at: endpoint)
-        document.extendSketch(try XCTUnwrap(document.sketchTools.pendingExtend), releasingConstraints: true)
+        let previousReview = try XCTUnwrap(document.sketchTools.pendingExtend)
+        let otherCurve = SketchEntity(.circle(center: Point2(80, 80), radius: 5), construction: true)
+        document.editSketch { $0.entities.append(otherCurve) }
+        try await waitUntil { !document.isSolvingSketchDraft }
+        let changed = try XCTUnwrap(document.sketch?.draft)
+        XCTAssertEqual(try changed.previewExtend(line.id, endpoint: .end), previousReview)
+        XCTAssertNil(document.sketchTools.pendingExtend)
+        document.confirmSketchExtension(previousReview)
+        XCTAssertFalse(document.isSolvingSketchDraft)
+        XCTAssertEqual(document.sketch?.draft, changed)
+        document.undo()
+        XCTAssertEqual(document.sketch?.draft, draft)
+
+        try document.stageSketchExtension(at: endpoint)
+        document.confirmSketchExtension(try XCTUnwrap(document.sketchTools.pendingExtend))
         for _ in 0..<200 where document.isSolvingSketchDraft { try await Task.sleep(for: .milliseconds(5)) }
         XCTAssertNil(document.error)
         XCTAssertNil(document.sketchTools.pendingExtend)
@@ -11620,6 +11635,116 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertFalse(document.canUndo)
         document.redo()
         XCTAssertEqual(document.sketch?.draft.entities.first { $0.id == line.id }, solved)
+    }
+
+    @MainActor func testSketchTrimRetiresAStagedReviewWhenItsCutterMovesAndReplaysTheFreshJoint() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        let source = SketchEntity(.line(.zero, Point2(16, 0)))
+        let cutter = SketchEntity(.line(Point2(10, -5), Point2(10, 5)), construction: true)
+        let sourceWhole = SketchRef(source.id, .entity), sourceEnd = SketchRef(source.id, .end)
+        let cutterWhole = SketchRef(cutter.id, .entity), cutterStart = SketchRef(cutter.id, .start)
+        let length = SketchConstraint(.length, [sourceWhole], .scalar(16))
+        let anchor = SketchConstraint(.fixPoint, [cutterWhole], .point(Point2(10, 0)))
+        let horizontal = SketchConstraint(.horizontal, [sourceWhole])
+        let fixed = SketchConstraint(.fixPoint, [.init(source.id, .start)], .point(.zero))
+        let draft = SketchDraft(entities: [source, cutter], constraints: [
+            fixed, horizontal, length, anchor, .init(.vertical, [cutterWhole]), .init(.length, [cutterWhole], .scalar(10))
+        ])
+        let lengthField = SketchDimensionField.scalar(length.id), cutterField = SketchDimensionField.coordinate(anchor.id, 0)
+        let lengthFormula = try ParameterFormula("untrimmed_length", unit: .mm)
+        let cutterFormula = try ParameterFormula("trim_cutter_x", unit: .mm)
+        func parameters(cutterX: Int) throws -> [DocumentParameter] {
+            try [.init(name: "untrimmed_length", kind: .length, formula: .init("16 mm", unit: .mm)),
+                 .init(name: "trim_cutter_x", kind: .length, formula: .init("\(cutterX) mm", unit: .mm))]
+        }
+        try await setParameters(parameters(cutterX: 10), in: history)
+        let layout = Feature.sketch(draft, name: "Trim Cutter Review", expressions: [
+            .init(field: .sketchDimension(lengthField), formula: lengthFormula),
+            .init(field: .sketchDimension(cutterField), formula: cutterFormula)
+        ])
+        try await append(layout, to: history)
+        let trimFixture = history.current.package
+        let document = try await openDocument(copyOf: trimFixture, geometry: service)
+        defer { document.cancelOperations() }
+        document.editFeature(layout.id)
+        document.sketchTools.choose(.trim)
+        let original = try XCTUnwrap(document.sketch?.draft)
+
+        func stageTrim(removingFrom x: Double) throws -> SketchTrim {
+            let current = try XCTUnwrap(document.sketch?.draft)
+            let trim = try current.previewTrim(source.id, near: Point2(15, 0))
+            XCTAssertEqual(trim.releasedConstraints, [length])
+            assertXY(try XCTUnwrap(trim.removed.point(.start)), x, 0, accuracy: SketchSolver.linearTolerance)
+            assertXY(try XCTUnwrap(trim.removed.point(.end)), 16, 0, accuracy: SketchSolver.linearTolerance)
+            document.stageSketchTrim(trim, from: current)
+            return trim
+        }
+        let first = try stageTrim(removingFrom: 10)
+        document.editSketch { $0.constraints.append(.init(.horizontal, [sourceWhole])) }
+        try await waitUntil { !document.isSolvingSketchDraft }
+        XCTAssertNotNil(document.rejectedSketchEdit)
+        XCTAssertEqual(document.sketch?.draft, original)
+        XCTAssertEqual(document.sketchTools.pendingTrim, first)
+        XCTAssertFalse(document.canUndo)
+
+        document.scrubSketchCoordinate(anchor.id, axis: 0, to: 12)
+        try await waitUntil { !document.isSolvingSketchDraft }
+        let moved = try XCTUnwrap(document.sketch)
+        XCTAssertNil(document.sketchTools.pendingTrim)
+        assertXY(try XCTUnwrap(moved.draft.point(cutterStart)), 12, -5, accuracy: SketchSolver.linearTolerance)
+        assertXY(try XCTUnwrap(moved.draft.point(sourceEnd)), 16, 0, accuracy: SketchSolver.linearTolerance)
+        XCTAssertEqual(moved.draft.constraints.first { $0.id == length.id }, length)
+        XCTAssertEqual(moved.dimensionFormulas[lengthField], lengthFormula)
+        let movedFormula = try XCTUnwrap(moved.dimensionFormulas[cutterField])
+        XCTAssertNotEqual(movedFormula, cutterFormula)
+        document.stageSketchTrim(first, from: original)
+        document.confirmSketchTrim(first)
+        XCTAssertNil(document.sketchTools.pendingTrim)
+        XCTAssertFalse(document.isSolvingSketchDraft)
+        XCTAssertEqual(document.sketch?.draft, moved.draft)
+
+        _ = try stageTrim(removingFrom: 12)
+        document.undo()
+        XCTAssertNil(document.sketchTools.pendingTrim)
+        XCTAssertEqual(document.sketch?.draft, original)
+        XCTAssertEqual(document.sketch?.dimensionFormulas[cutterField], cutterFormula)
+        document.redo()
+        XCTAssertEqual(document.sketch?.draft, moved.draft)
+        XCTAssertEqual(document.sketch?.dimensionFormulas[cutterField], movedFormula)
+        let canceled = try stageTrim(removingFrom: 12)
+        document.cancelCommand()
+        XCTAssertNil(document.sketchTools.pendingTrim)
+        XCTAssertEqual(document.sketch?.draft, moved.draft)
+        XCTAssertEqual(document.sketch?.dimensionFormulas, moved.dimensionFormulas)
+        let fresh = try stageTrim(removingFrom: 12)
+        XCTAssertEqual(fresh, canceled)
+        document.confirmSketchTrim(fresh)
+        try await waitUntil { !document.isSolvingSketchDraft }
+        let trimmed = try XCTUnwrap(document.sketch)
+        XCTAssertNil(trimmed.dimensionFormulas[lengthField])
+        XCTAssertEqual(trimmed.dimensionFormulas[cutterField], movedFormula)
+        let attachment = try XCTUnwrap(trimmed.draft.constraints.first { $0.kind == .pointOnCurve })
+        XCTAssertEqual(attachment.refs, [sourceEnd, cutterWhole])
+        assertXY(try XCTUnwrap(trimmed.draft.point(sourceEnd)), 12, 0, accuracy: SketchSolver.linearTolerance)
+
+        await document.finishSketchAndWait()
+        XCTAssertNil(document.sketch, document.error ?? "The trimmed sketch did not finish.")
+        let (reopened, _) = try await saveAndReopenDocument(document, named: "Trim Cutter Review.maccad")
+        defer { reopened.cancelOperations() }
+        let restored = try XCTUnwrap(reopened.part.sketches[layout.id]?.solution.sketch)
+        XCTAssertTrue(restored.constraints.contains(attachment))
+        assertXY(try XCTUnwrap(restored.point(sourceEnd)), 12, 0, accuracy: SketchSolver.linearTolerance)
+
+        var manifest = reopened.part.package.manifest
+        manifest.setParameters(try parameters(cutterX: 12))
+        reopened.beginParameterEditing()
+        await reopened.previewParametersAndWait(manifest)
+        XCTAssertTrue(reopened.canApplyParameterPreview(manifest), reopened.error ?? "")
+        reopened.applyParameterPreview(manifest)
+        let replayed = try XCTUnwrap(reopened.part.sketches[layout.id]?.solution.sketch)
+        XCTAssertTrue(replayed.constraints.contains(attachment))
+        assertXY(try XCTUnwrap(replayed.point(cutterStart)), 14, -5, accuracy: SketchSolver.linearTolerance)
+        assertXY(try XCTUnwrap(replayed.point(sourceEnd)), 14, 0, accuracy: SketchSolver.linearTolerance)
     }
 
     @MainActor func testFeatureMoveReviewCanReturnCancelAndApplyOneHistoryEdit() async throws {

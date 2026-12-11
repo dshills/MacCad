@@ -1000,10 +1000,11 @@ struct SketchCanvas: View {
                         let message = ["This trim removes \(labels).", retainedTrimMessage(pendingTrim)].compactMap { $0 }.joined(separator: " ")
                         constraintReleaseReview(message, cancelTitle: "Keep Span",
                                                 confirmTitle: "Trim and Remove Constraints", tint: style.invalid,
+                                                confirmDisabled: document.isSolvingSketchDraft || !document.canChooseSketchTool,
                                                 cancel: { tools.pendingTrim = nil; interaction.trim = nil },
                                                 confirm: {
-                            tools.pendingTrim = nil; interaction.trim = nil
-                            document.trimSketch(pendingTrim, releasingConstraints: true)
+                            interaction.trim = nil
+                            document.confirmSketchTrim(pendingTrim)
                         })
                     } else if let pendingExtend = tools.pendingExtend {
                         let removes = !pendingExtend.releasedConstraints.isEmpty
@@ -1018,7 +1019,7 @@ struct SketchCanvas: View {
                                                 cancel: { tools.pendingExtend = nil; interaction.extend = nil; interaction.hover = nil },
                                                 confirm: {
                             interaction.extend = nil; interaction.hover = nil
-                            document.extendSketch(pendingExtend, releasingConstraints: removes)
+                            document.confirmSketchExtension(pendingExtend)
                         })
                     } else if let marquee = tools.marquee {
                         let mode = marquee.mode == .window ? "Window" : "Crossing", count = marquee.hits.count
@@ -1086,7 +1087,7 @@ struct SketchCanvas: View {
             if ready, let draft = document.sketch?.draft { tools.resolveCurveSpan(in: draft) }
         }
         .onChange(of: session.draft) { _, draft in
-            interaction.extend = nil; tools.pendingExtend = nil; cancelMarqueeDrag()
+            interaction.trim = nil; interaction.extend = nil; cancelMarqueeDrag()
             tools.refreshArcStart(in: draft)
         }
         .onChange(of: document.hasSketchPreviewCommand) { _, previewing in if previewing { cancelMarqueeDrag() } }
@@ -1626,8 +1627,7 @@ struct SketchCanvas: View {
         if tools.tool == .trim {
             do {
                 let trim = try previewTrim(at: location, plane: plane)
-                if trim.releasedConstraints.isEmpty { tools.pendingTrim = nil; document.trimSketch(trim, releasingConstraints: false) }
-                else { tools.pendingTrim = trim }
+                document.stageSketchTrim(trim, from: session.draft)
             } catch { tools.pendingTrim = nil; document.report(error) }
             return
         }
