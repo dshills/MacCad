@@ -377,6 +377,7 @@ final class SceneDocument: ObservableObject {
     private var sketchSupportScrub: SketchSupportScrub?
     private var edgeInspectionTask: Task<Void, Never>?, export: Task<Void, Never>?
     private var configurationArchiveRequest: ConfigurationArchiveRequest?
+    private var imageExportObservation: AnyCancellable?
     private var previewMatchesInputs = false, automaticPreview = false, revision = 0
     private var pendingSketchEdits: [SketchEdit] = [], sketchHistory = SketchDraftHistory(), sketchRevision = 0
     private var solvingSketchGesture: UUID?, canceledSketchGestures: Set<UUID> = []
@@ -503,6 +504,7 @@ final class SceneDocument: ObservableObject {
     private var pendingPartLibrary: Bool?
     private var pendingPartsList = false
     private var pendingCameraViews = false
+    private var pendingImageExport: ImageExportSubject?
     @Published var showsSavedCameraViews = false
 
     private(set) var sketchEdgeProjection: SketchEdgeProjectionDraft? {
@@ -1598,6 +1600,14 @@ final class SceneDocument: ObservableObject {
         return pendingCameraViews && canManageSavedCameraViews
     }
 
+    func requestImageExport(_ subject: ImageExportSubject) { pendingImageExport = subject }
+
+    func takeImageExportRequest() -> ImageExportSubject? {
+        defer { pendingImageExport = nil }
+        guard let pendingImageExport, canExportImage(pendingImageExport) else { return nil }
+        return pendingImageExport
+    }
+
     func captureLibraryPart(bodyID: CADID) async throws -> PartLibraryWindow.Capture {
         guard canCaptureLibraryPart, !commandSearch, part.active[bodyID] != nil else {
             throw SketchError.invalid("Choose an active solid body after finishing the current edit.")
@@ -1816,6 +1826,132 @@ final class SceneDocument: ObservableObject {
                                       displayUnit: unit, scope: exportScope())
     }
 
+    enum ImageExportSubject: Hashable {
+        case viewport, selectedPart, sketch
+
+        var menuTitle: String {
+            switch self {
+            case .viewport: "Export Viewport PNG"
+            case .selectedPart: "Export Selected Part PNG"
+            case .sketch: "Export Sketch PNG"
+            }
+        }
+    }
+
+    struct ImageExportRequest: Sendable {
+        enum Content: Sendable {
+            case solid(ViewportPNG.Snapshot)
+            case sketch(SketchPNG.Source)
+        }
+
+        let title: String, filename: String
+        let content: Content
+        fileprivate let documentID: CADID, evaluationID: UUID, revision: UInt64, generation: UUID
+        fileprivate let section: ViewportSection?, split: Double?
+    }
+
+    private struct ImageExportTicket: Sendable {
+        private let stale = OSAllocatedUnfairLock(initialState: false)
+
+        func invalidate() { stale.withLock { $0 = true } }
+
+        func validate() throws {
+            try Task.checkCancellation()
+            if stale.withLock({ $0 }) { throw SketchError.invalid("The model or view changed. Export the current image again.") }
+        }
+    }
+
+    func canExportImage(_ subject: ImageExportSubject) -> Bool {
+        guard !isWorking, !saving, !fileFinalizing, !isExporting, !waitingForInitialContents, exportRequest == nil else { return false }
+        if subject == .sketch { return sketchImageSource != nil }
+        guard !hasCloseableDraft, !showsSketchCanvas, solidViewport != nil else { return false }
+        if subject == .selectedPart { return focusedBody != nil }
+        return !visibleGeometry.isEmpty || legacyViewportScene != nil
+    }
+
+    func imageExportRequest(for subject: ImageExportSubject) throws -> ImageExportRequest {
+        guard canExportImage(subject) else { throw SketchError.invalid("Choose a settled sketch, solid, or viewport to export.") }
+        let content: ImageExportRequest.Content
+        let name: String
+        switch subject {
+        case .sketch:
+            guard let source = sketchImageSource else { throw SketchError.invalid("Choose a solved sketch to export.") }
+            content = .sketch(source.source)
+            name = source.name
+        case .viewport, .selectedPart:
+            guard let solidViewport else { throw SketchError.invalid("Open the Solid workspace before exporting.") }
+            let body = subject == .selectedPart ? focusedBody : nil
+            content = .solid(try solidViewport.pngSnapshot(selected: body))
+            name = body.map { bodyDisplayNames.label(for: $0.id) } ?? url?.deletingPathExtension().lastPathComponent ?? "MacCad View"
+        }
+        let forbidden = CharacterSet.controlCharacters.union(CharacterSet(charactersIn: "/:"))
+        let stem = String(name.components(separatedBy: forbidden).joined(separator: "-").prefix(96))
+        let manifest = part.package.manifest
+        return .init(title: subject.menuTitle, filename: stem + ".png", content: content, documentID: manifest.documentId,
+                     evaluationID: part.evaluationID, revision: manifest.revision, generation: viewportGeneration,
+                     section: viewportSection, split: blueprintSplit)
+    }
+
+    private var sketchImageSource: (name: String, source: SketchPNG.Source)? {
+        if let sketch, showsSketchCanvas, canChooseSketchTool, sketchSubEditor == nil,
+           !isSolvingSketchDraft, sketchEditFeedback.summary == nil, sketch.status?.accepted == true, !sketch.draft.entities.isEmpty {
+            return (sketch.name, .init(session: sketch, unit: unit))
+        }
+        guard !editing, let feature = selectedRecord, case .sketch = feature.parameters,
+              let solution = part.sketches[feature.id]?.solution, solution.status.accepted,
+              !solution.sketch.entities.isEmpty else { return nil }
+        let projected = Set(feature.inputs.compactMap { input -> CADID? in
+            if case .projectedEdge(_, _, let id) = input { return id }
+            return nil
+        })
+        return (feature.name, .init(draft: solution.sketch, unit: unit, projectedEntities: projected))
+    }
+
+    @discardableResult
+    func exportImage(_ request: ImageExportRequest, resolution: ViewportPNG.Resolution, to url: URL,
+                     replacingExisting: Bool) -> Task<Void, Never>? {
+        guard !isExporting, url.isFileURL, url.pathExtension.lowercased() == "png",
+              !fileFinalizing, !isWorking, !saving else { return nil }
+        let manifest = part.package.manifest
+        guard request.documentID == manifest.documentId, request.evaluationID == part.evaluationID,
+              request.revision == manifest.revision, request.generation == viewportGeneration,
+              request.section == viewportSection, request.split == blueprintSplit else {
+            report(SketchError.invalid("The model or view changed. Export the current image again."))
+            return nil
+        }
+        if case .sketch(let source) = request.content, sketchImageSource?.source != source {
+            report(SketchError.invalid("The sketch changed. Export the current sketch again."))
+            return nil
+        }
+        let ticket = ImageExportTicket()
+        let common = [$part.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+                      $viewportGeneration.dropFirst().map { _ in () }.eraseToAnyPublisher()]
+        let changes: [AnyPublisher<Void, Never>]
+        switch request.content {
+        case .solid:
+            changes = common + [$viewportSection.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+                                $blueprintSplit.dropFirst().map { _ in () }.eraseToAnyPublisher()]
+        case .sketch:
+            changes = common + [$editingMode.dropFirst().map { _ in () }.eraseToAnyPublisher()]
+        }
+        imageExportObservation = Publishers.MergeMany(changes).sink { ticket.invalidate() }
+        return startFileExport(to: url, activity: "Rendering PNG…") {
+            try ticket.validate()
+            switch request.content {
+            case .solid(let snapshot):
+                try await ViewportPNG.write(snapshot, resolution: resolution, to: url, replacingExisting: replacingExisting,
+                                            beforeReplacement: { try ticket.validate() }, validate: { try ticket.validate() })
+            case .sketch(let source):
+                let image = try await SketchPNG.render(source)
+                try ticket.validate()
+                try await STEPDestination.write(to: url, replacingExisting: replacingExisting,
+                                                beforeReplacement: { try ticket.validate() }) { staged in
+                    try image.data.write(to: staged)
+                }
+            }
+        }
+    }
+
     @discardableResult
     func exportSTEP(to url: URL) -> Task<Void, Never>? { exportGeometry(exportScope().visible, format: .step, to: url) }
 
@@ -1844,6 +1980,7 @@ final class SceneDocument: ObservableObject {
         let operation = Task { [weak self] in
             defer {
                 self?.export = nil; self?.configurationArchiveRequest = nil
+                self?.imageExportObservation = nil
                 self?.exportProgress = nil; self?.exportActivity = nil
             }
             do {

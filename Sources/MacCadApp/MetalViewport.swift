@@ -194,6 +194,43 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
 
     required init(coder: NSCoder) { fatalError("Create the viewport with a document.") }
 
+    func pngSnapshot(selected body: EvaluatedBody? = nil) throws -> ViewportPNG.Snapshot {
+        guard let document, !renderingFailed, orbit == nil, displayedGeneration == document.viewportGeneration,
+              drawableSize.width > 0, drawableSize.height > 0 else {
+            throw SketchError.invalid("Wait for the current viewport to finish updating before exporting.")
+        }
+        let scale = max(1, Int(convertToBacking(NSSize(width: 1, height: 1)).width.rounded()))
+        let presets = document.viewportAppearancePresets
+        func imageBody(_ body: EvaluatedBody, offset: SIMD3<Double>) -> ViewportPNG.Body {
+            let rgb = body.rgba.flatMap { values in
+                values.count >= 3 ? SIMD3(Float(values[0]), Float(values[1]), Float(values[2])) : nil
+            }
+            return .init(mesh: body.scene.mesh, color: rgb, preset: presets[body.id] ?? .default, offset: offset)
+        }
+        var camera = document.camera
+        if let body {
+            let bounds = body.scene.properties
+            camera.fit(minimum: bounds.minimum, maximum: bounds.maximum)
+            return .init(bodies: [imageBody(body, offset: .zero)], camera: camera, viewportSize: drawableSize,
+                         light: light, increasedContrast: increasedContrast, showsTangentEdges: document.viewportShowsTangentEdges,
+                         backingScale: scale, preservesViewportFraming: false)
+        }
+        let split = document.isShowingExplodedView ? nil : document.blueprintSplit
+        let activeSection = document.isShowingExplodedView || displayedBodies.isEmpty ? nil : document.viewportSection
+        guard split == blueprintSplit, activeSection == section,
+              activeSection == nil || sectionGeometry != nil || !displayedBodies.contains(where: {
+                  activeSection?.intersects($0.scene.properties) == true
+              }) else {
+            throw SketchError.invalid("Wait for the Blueprint or section preview before exporting.")
+        }
+        var bodies = displayedBodies.map { imageBody($0, offset: displayedBodyOffsets[$0.id] ?? .zero) }
+        if bodies.isEmpty, let mesh = document.legacyViewportScene?.mesh { bodies = [.init(mesh: mesh)] }
+        guard !bodies.isEmpty else { throw SketchError.invalid("Show at least one solid before exporting the viewport.") }
+        return .init(bodies: bodies, camera: camera, viewportSize: drawableSize, blueprintSplit: split,
+                     section: activeSection, sectionGeometry: sectionGeometry, light: light, increasedContrast: increasedContrast,
+                     showsTangentEdges: document.viewportShowsTangentEdges, backingScale: scale)
+    }
+
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { libraryDrop(sender) == nil ? [] : .copy }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { draggingEntered(sender) }

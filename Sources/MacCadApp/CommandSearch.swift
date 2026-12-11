@@ -12,7 +12,7 @@ struct CommandSearch: View {
         case thinExtrude, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
         case vertexPlaneSketch, explodedView, assemblyMotion, screwDrive
         case makeInstanceIndependent, insertReusablePart, partLibrary, saveBodyToLibrary, partsList
-        case savedViews
+        case savedViews, imageExport(SceneDocument.ImageExportSubject)
         case productConfigurations, manufacturingChecks
         case sketchPattern, sketchCircularPattern, dimensionedRectangle, dimensionedSlot, regularPolygon, roundedRectangle
 
@@ -151,6 +151,14 @@ struct CommandSearch: View {
             case .savedViews: Spec("Saved Views", "camera bookmark named position orbit zoom restore recall", {
                 $0.canManageSavedCameraViews ? nil : "Finish the active command"
             }) { $0.requestSavedCameraViews() }
+            case .imageExport(let subject): Spec(subject.menuTitle, "image picture screenshot presentation render", {
+                guard !$0.canExportImage(subject) else { return nil }
+                switch subject {
+                case .viewport: return "Show a solid in the viewport"
+                case .selectedPart: return "Select one solid"
+                case .sketch: return "Choose a solved sketch"
+                }
+            }) { $0.requestImageExport(subject) }
             case .alignFaces: Spec("Align Faces", "position move rotate mating planar faces contact gap centroids", { $0.canBeginAlignment(.faces) ? nil : "Create two active bodies with planar faces" }) { $0.beginAlignment(.faces) }
             case .alignCircularEdges: Spec("Align Circular Edges", "position move rotate coaxial axis shaft bore hole rim concentric center offset twist", { $0.canBeginAlignment(.circularEdges) ? nil : "Create two active bodies with circular edges" }) { $0.beginAlignment(.circularEdges) }
             case .thinExtrude: Spec("Thin Extrude", "thin wall rib open path sketch profile thickness extrusion", { $0.canBegin(.extrude) ? nil : "Finish a sketch to use as the wall path" }) { $0.beginThinExtrude() }
@@ -195,7 +203,7 @@ struct CommandSearch: View {
                 entries = SketchTools.Tool.allCases.map(Self.sketchTool) + [
                     .sketchMove, .sketchRotate, .sketchScale, .sketchPattern, .sketchCircularPattern, .sketchFillet, .sketchChamfer,
                     .sketchMirror, .sketchOutline, .projectEdge, .projectFaceBoundary,
-                    .dimensionedRectangle, .dimensionedSlot, .regularPolygon, .roundedRectangle
+                    .dimensionedRectangle, .dimensionedSlot, .regularPolygon, .roundedRectangle, .imageExport(.sketch)
                 ]
             } else if document.canStartFeature {
                 let historyAndInspection: [Self] = document.featureInsertion == nil
@@ -203,7 +211,8 @@ struct CommandSearch: View {
                        .measureAngle, .measureFaceDistance, .measureEdgeDistance,
                        .measureEdgeFaceDistance, .measureVertexFaceDistance, .measureVertexEdgeDistance,
                        .measureCenterDistance, .measurePitchCircle, .measureWallThickness, .massProperties, .clearance, .explodedView,
-                       .assemblyMotion, .screwDrive, .productConfigurations, .manufacturingChecks, .savedViews] : []
+                       .assemblyMotion, .screwDrive, .productConfigurations, .manufacturingChecks, .savedViews,
+                       .imageExport(.viewport), .imageExport(.selectedPart), .imageExport(.sketch)] : []
                 entries = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch, .vertexPlaneSketch]
                     + ModelCommand.Kind.allCases.map(Self.modeling) + historyAndInspection
                     + [.thinExtrude, .alignFaces, .alignCircularEdges, .fit, .fitSelection, .tangentEdges]

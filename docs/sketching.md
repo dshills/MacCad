@@ -50,6 +50,10 @@ If the first coordinate preview lands entirely outside the canvas, MacCad brings
 
 To reposition existing geometry, select whole curves and choose **Move**. Enter signed X and Y displacements and preview the move. The inspector reports any changes in solid volume before you choose **Apply Move**. The curves keep their identities and internal constraints. Select every curve in an attached group or linked offset boundary so it can move together. A projection must be made independent before it can move.
 
+## Export a sketch image
+
+Select a solved sketch feature in the navigator or keep a settled sketch open in the editor. Choose **File → Export Sketch PNG…** or find it with Command-K. The 1800 × 1320 image fits the sketch and includes construction geometry and dimension labels on a light background. Selection, live tool guides, and solver controls stay in the editor.
+
 ## Draw a tangent arc
 
 1. Choose **Arc** and snap the start to a line, arc, or spline endpoint. If it overlaps the origin or another handle, select the endpoint in **Entities** first. Then choose **Arc** and click **Start Tangent Arc at Selection**.

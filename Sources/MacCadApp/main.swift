@@ -91,6 +91,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
                           openShopDrawing: { [weak self] in self?.showShopDrawing() },
                           openExplodedDrawing: { [weak self] in self?.showExplodedDrawing() },
                           openPartsList: { [weak self] in self?.showPartsList() },
+                          chooseImageExport: { [weak self] in self?.chooseImageExport($0) },
                           openReusablePart: { [weak self] in self?.chooseReusablePart() },
                           openPartLibrary: openPartLibrary, dropLibraryPart: dropLibraryPart,
                           chooseConfigurationSTLArchive: { [weak self] in self?.chooseConfigurationSTLArchive($0) },
@@ -122,6 +123,36 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let url = panel.url else { return }
             self?.sceneDocument.beginNativeInsertion(from: url)
+        }
+    }
+
+    func chooseImageExport(_ subject: SceneDocument.ImageExportSubject) {
+        guard let window, window.attachedSheet == nil, sceneDocument.canExportImage(subject) else { return }
+        let request: SceneDocument.ImageExportRequest
+        do { request = try sceneDocument.imageExportRequest(for: subject) }
+        catch { sceneDocument.report(error); return }
+        let panel = NSSavePanel()
+        panel.title = request.title
+        panel.prompt = "Export"
+        panel.allowedContentTypes = [.png]
+        panel.allowsOtherFileTypes = false
+        panel.nameFieldStringValue = request.filename
+        let choices = ViewportPNG.Resolution.allCases
+        let resolution = NSPopUpButton()
+        if case .solid = request.content {
+            resolution.addItems(withTitles: choices.map(\.title))
+            resolution.setAccessibilityLabel("Image Resolution")
+            let options = NSStackView(views: [NSTextField(labelWithString: "Resolution"), resolution])
+            options.orientation = .horizontal
+            options.spacing = 8
+            options.frame.size = options.fittingSize
+            panel.accessoryView = options
+        }
+        panel.beginSheetModal(for: window) { [weak document = sceneDocument] response in
+            guard response == .OK, let output = panel.url else { return }
+            let selected = choices.indices.contains(resolution.indexOfSelectedItem) ? choices[resolution.indexOfSelectedItem] : .viewport
+            document?.exportImage(request, resolution: selected, to: output,
+                                  replacingExisting: FileManager.default.fileExists(atPath: output.path))
         }
     }
 
@@ -798,6 +829,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc private func exportCurrent() { chooseExport(.step) }
     @objc private func exportSTL() { chooseExport(.stl) }
+    @objc private func exportViewportPNG() { current?.chooseImageExport(.viewport) }
+    @objc private func exportSelectedPartPNG() { current?.chooseImageExport(.selectedPart) }
+    @objc private func exportSketchPNG() { current?.chooseImageExport(.sketch) }
     @objc private func showShopDrawing() { current?.showShopDrawing() }
     @objc private func showExplodedDrawing() { current?.showExplodedDrawing() }
     @objc private func showPartsList() { current?.showPartsList() }
@@ -927,6 +961,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(cancelCommand), #selector(fit): return current != nil
         case #selector(exportCurrent), #selector(exportSTL):
             return doc?.canChooseExport == true && current?.window?.attachedSheet == nil
+        case #selector(exportViewportPNG): return doc?.canExportImage(.viewport) == true && current?.window?.attachedSheet == nil
+        case #selector(exportSelectedPartPNG): return doc?.canExportImage(.selectedPart) == true && current?.window?.attachedSheet == nil
+        case #selector(exportSketchPNG): return doc?.canExportImage(.sketch) == true && current?.window?.attachedSheet == nil
         case #selector(showShopDrawing): return doc?.canShowShopDrawing == true
         case #selector(showExplodedDrawing): return doc?.canShowExplodedDrawing == true
         case #selector(showPartsList): return doc?.canShowPartsList == true
@@ -997,6 +1034,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                   ("Open STEP…", #selector(openSTEP), ""), ("Import STEP…", #selector(importSTEP), ""),
                   ("Export STEP…", #selector(exportCurrent), "e"), ("Export STL…", #selector(exportSTL), ""),
                   ("Import Sketch DXF…", #selector(importSketchDXF), ""), ("Export Sketch DXF…", #selector(exportSketchDXF), ""),
+                  ("Export Viewport PNG…", #selector(exportViewportPNG), ""),
+                  ("Export Selected Part PNG…", #selector(exportSelectedPartPNG), ""), ("Export Sketch PNG…", #selector(exportSketchPNG), ""),
                   ("Shop Drawing…", #selector(showShopDrawing), ""), ("Exploded Assembly Drawing…", #selector(showExplodedDrawing), ""),
                   ("Parts List…", #selector(showPartsList), ""), nil,
                   ("Close", #selector(closeDocument), "w")], to: menu("File"))

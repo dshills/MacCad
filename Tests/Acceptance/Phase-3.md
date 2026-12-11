@@ -3007,6 +3007,12 @@ The integrated December 11, 2026 Xcode run covered both milestones with 924 pass
 
 In the hosted MacCad app, orbited, panned, and zoomed a perspective view of an offset solid. Saved the view, wrote the native document, and reopened it. Recall interrupted an in-flight camera turn and restored the same perspective amount, world center, radius, zoom scale, angles, and viewport projection matrix. Blueprint, Section, feature history, and document revision were unchanged by recall. Additional tests checked both projection records, undoable metadata edits, strict limits, legacy documents, whole-document copies, and independent insertion.
 
+## Native PNG export
+
+Opened the Steel Bolt-Circle Flange and exported the isolated solid at 760 × 520 and the split Blueprint viewport at 1920 × 1080 through the hosted document commands. Inspected both PNGs and confirmed the six countersinks and central bore. Exported and inspected a solved 1800 × 1320 sketch with its 10 mm and 8 mm dimensions and constraint marks. Metal tests verified imported color and finish precedence, exploded offsets, exact section caps, UHD size, and camera depth after an aspect change. Canceled and stale exports preserved the previous destination bytes. The native desktop launcher ran but desktop automation could not attach to its window, so the named-view and image workflows were verified in the hosted app.
+
+Fourteen focused tests passed in 2.77 seconds of testing. The three hosted camera and image workflow checks with the rendered attachments passed in 2.53 seconds. The integrated December 11, 2026 Xcode run covered both milestones with 938 passes, three opt-in skips, and zero failures in 280.02 seconds. The final source checksums matched. All test instances exited, managed scratch was empty, and the recovery inventory matched its baseline. Removed the temporary macOS test window state.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

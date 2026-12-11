@@ -68,6 +68,12 @@ Click a saved name to recall its camera immediately. The row menu can rename it,
 - Distance endpoints stay selected when unrelated bodies change. Hiding or replacing an endpoint’s geometry drops that endpoint so you can pick a new one.
 - Use **Fit Reading** to zoom to the measured span for Distance, Wall Thickness, or a positive clearance. In a single-pane Section, it frames the part of the span that the cut leaves visible. With Blueprint open, it frames the full span in the shaded pane. **Fit** returns to the model view.
 
+## Export a viewport image
+
+Choose **File → Export Viewport PNG…** to capture the solid viewport. The PNG follows the camera, visible or isolated bodies, material colors, and the current Blueprint, Section, or saved exploded view as applicable. It omits selection aids and editor controls. Select a solid and choose **Export Selected Part PNG…** for a fitted image of that part alone at the current viewing angle. Both commands offer the viewport pixel size, 1920 × 1080, and 3840 × 2160.
+
+To capture a sketch with measurements, select its feature or finish the current edit gesture and choose **File → Export Sketch PNG…**. [Sketch PNG workflow](sketching.md#export-a-sketch-image)
+
 ## Open, export, and recover files
 
 - **File → Open** (**Command-O**) accepts both `.maccad` packages and STEP files. **File → Open STEP** and Finder **Open With → MacCad** also open STEP in a new untitled document. **Import STEP** adds solids to the current document as one undoable feature. **Cancel Import** stops a pending import. Partial imports require confirmation and name the skipped items, including external references and unresolved solids within a product. For a repeated part, use the assembly path in the list to locate the affected placement.

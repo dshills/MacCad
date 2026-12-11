@@ -8,7 +8,7 @@ import simd
 @MainActor
 final class ViewportRenderer {
     enum Failure: LocalizedError {
-        case unavailable, shaders, allocation, presentation
+        case unavailable, shaders, allocation, presentation, viewportImage
 
         var errorDescription: String? {
             switch self {
@@ -16,6 +16,7 @@ final class ViewportRenderer {
             case .shaders: "The MacCad viewport shaders could not be loaded."
             case .allocation: "Metal could not allocate the viewport buffers."
             case .presentation: "Metal could not render the assembly presentation."
+            case .viewportImage: "Metal could not render the viewport image."
             }
         }
     }
@@ -183,6 +184,23 @@ final class ViewportRenderer {
         let visibleAnchors: [SIMD2<Double>?]
     }
 
+    struct CaptureFraming: Sendable {
+        let sourceAspect: Float
+        let clipScale: SIMD2<Float>
+
+        init(sourceAspect: Float, outputAspect: Float) {
+            self.sourceAspect = sourceAspect
+            clipScale = SIMD2(min(1, sourceAspect / outputAspect), min(1, outputAspect / sourceAspect))
+        }
+
+        func transform(_ projection: simd_float4x4) -> simd_float4x4 {
+            // W and Z stay fixed, so the perspective eye and depth range do not move.
+            let scale = SIMD4(clipScale.x, clipScale.y, 1, 1)
+            return simd_float4x4(columns: (projection.columns.0 * scale, projection.columns.1 * scale,
+                                          projection.columns.2 * scale, projection.columns.3 * scale))
+        }
+    }
+
     private struct PresentationSurface {
         let mesh: CachedMesh
         let originStart: UInt32
@@ -346,12 +364,7 @@ final class ViewportRenderer {
         try Task.checkCancellation()
         guard command.status == .completed else { throw command.error ?? Failure.presentation }
 
-        let bytes = Self.textureBytes(color)
-        let bitmap = CGBitmapInfo.byteOrder32Little.union(CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue))
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB), let provider = CGDataProvider(data: bytes as CFData),
-              let image = CGImage(width: view.width, height: view.height, bitsPerComponent: 8, bitsPerPixel: 32,
-                                  bytesPerRow: view.width * 4, space: space, bitmapInfo: bitmap, provider: provider,
-                                  decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { throw Failure.presentation }
+        let image = try Self.rasterImage(from: color)
         let anchors: [SIMD2<Double>?]
         if let ownership {
             let pixels = Self.textureBytes(ownership), count = bodies.count
@@ -364,6 +377,40 @@ final class ViewportRenderer {
         }
         try Task.checkCancellation()
         return PresentationImage(image: image, bounds: bounds, visibleAnchors: anchors)
+    }
+
+    func captureViewport(width: Int, height: Int, camera: Camera, framing: CaptureFraming?,
+                         blueprintSplit: Double?, section: ViewportSection?, clearColor: MTLClearColor,
+                         contourWidth: Int) async throws -> CGImage {
+        try Task.checkCancellation()
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width,
+                                                                   height: height, mipmapped: false)
+        descriptor.storageMode = .shared; descriptor.usage = .renderTarget
+        guard let color = device.makeTexture(descriptor: descriptor) else { throw Failure.allocation }
+        descriptor.pixelFormat = .depth32Float
+        descriptor.storageMode = .private; descriptor.usage = [.renderTarget, .shaderRead]
+        guard let depth = device.makeTexture(descriptor: descriptor), let command = queue.makeCommandBuffer() else {
+            throw Failure.allocation
+        }
+        let pass = Self.presentationPass(color: color, depth: depth)
+        pass.colorAttachments[0].clearColor = clearColor
+        // Large PNGs use the production single-sample fallback to bound GPU attachment memory.
+        guard encode(on: command, pass: pass, camera: camera, aspect: Float(width) / Float(height),
+                     blueprintSplit: blueprintSplit, section: section, light: bodyAppearance.light,
+                     contourWidth: contourWidth, framing: framing, allowsBlueprintMultisampling: width * height <= 5_000_000) else {
+            throw Failure.viewportImage
+        }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            command.addCompletedHandler { _ in continuation.resume() }
+            command.commit()
+        }
+        try Task.checkCancellation()
+        guard command.status == .completed else { throw command.error ?? Failure.viewportImage }
+        let readback = Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
+            return try Self.rasterImage(from: color, failure: .viewportImage)
+        }
+        return try await withTaskCancellationHandler { try await readback.value } onCancel: { readback.cancel() }
     }
 
     private static func isFinite(_ point: SIMD3<Double>) -> Bool {
@@ -420,7 +467,17 @@ final class ViewportRenderer {
         }
     }
 
-    private static func textureBytes(_ texture: MTLTexture) -> Data {
+    private nonisolated static func rasterImage(from texture: MTLTexture, failure: Failure = .presentation) throws -> CGImage {
+        let bytes = Self.textureBytes(texture)
+        let bitmap = CGBitmapInfo.byteOrder32Little.union(CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue))
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB), let provider = CGDataProvider(data: bytes as CFData),
+              let image = CGImage(width: texture.width, height: texture.height, bitsPerComponent: 8, bitsPerPixel: 32,
+                                  bytesPerRow: texture.width * 4, space: space, bitmapInfo: bitmap, provider: provider,
+                                  decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { throw failure }
+        return image
+    }
+
+    private nonisolated static func textureBytes(_ texture: MTLTexture) -> Data {
         let rowBytes = texture.width * 4
         var data = Data(count: rowBytes * texture.height)
         data.withUnsafeMutableBytes { destination in
@@ -750,12 +807,13 @@ final class ViewportRenderer {
 
     func encode(on command: MTLCommandBuffer, pass: MTLRenderPassDescriptor, camera: Camera, aspect: Float,
                 blueprintSplit: Double? = nil, section: ViewportSection? = nil, light: Bool = false,
-                contourWidth: Int = 1) -> Bool {
+                contourWidth: Int = 1, framing: CaptureFraming? = nil, allowsBlueprintMultisampling: Bool = true) -> Bool {
         let colorTexture = pass.colorAttachments[0].texture
         let divider = colorTexture.flatMap { ViewportDivider(blueprintSplit, drawableWidth: $0.width)?.column }
         let hasSurfaces = activeBodies.contains { $0.mesh.indexCount > 0 }
         if divider == nil || !hasSurfaces { blueprintTargets = nil }
-        let targets: BlueprintTargets? = if let colorTexture, divider != nil, hasSurfaces, blueprintPipelines != nil {
+        let targets: BlueprintTargets? = if let colorTexture, divider != nil, hasSurfaces,
+                                           blueprintPipelines != nil, allowsBlueprintMultisampling {
             reusableBlueprintTargets(width: colorTexture.width, height: colorTexture.height)
         } else { nil }
         let contourDepth: MTLTexture? = if targets == nil, divider != nil, section == nil, hasSurfaces,
@@ -763,7 +821,8 @@ final class ViewportRenderer {
         guard let frame = prepareFrameOrigins(center: camera.center) else { return false }
         let sectionEquation = section.map { SIMD4<Float>($0.equation(relativeTo: camera.center)) }
         func setProjection(on encoder: MTLRenderCommandEncoder, projection: Camera.Projection? = nil) {
-            var transform = camera.matrix(aspect: aspect, projection: projection, relativeTo: camera.center)
+            var transform = camera.matrix(aspect: framing?.sourceAspect ?? aspect, projection: projection, relativeTo: camera.center)
+            if let framing { transform = framing.transform(transform) }
             encoder.setVertexBytes(&transform, length: MemoryLayout<simd_float4x4>.stride, index: 1)
             // The perspective matrix's w row encodes the inverse distance to the eye.
             let eyeDirection = camera.eyeDirection
@@ -798,8 +857,9 @@ final class ViewportRenderer {
                 setOrigins(on: blueprintEncoder)
                 setProjection(on: blueprintEncoder, projection: .orthographic)
                 let pixels = SIMD2(Float(texture.width), Float(texture.height))
-                let wire = BlueprintWireStyle(camera: camera, drawableSize: CGSize(width: texture.width, height: texture.height),
-                                              aspect: aspect, backingScale: CGFloat(contourWidth))
+                let framed = pixels * (framing?.clipScale ?? SIMD2(repeating: 1))
+                let wire = BlueprintWireStyle(camera: camera, drawableSize: CGSize(width: CGFloat(framed.x), height: CGFloat(framed.y)),
+                                              aspect: framing?.sourceAspect ?? aspect, backingScale: CGFloat(contourWidth))
                 let stroke = BlueprintStroke(pipeline: blueprintPipelines.stroke, pixels: pixels, style: wire)
                 var featureInk = simd_mix(paper, ink, SIMD4(repeating: 0.85)); featureInk.w = 1
                 draw(with: blueprintEncoder, originStarts: frame.starts, pipelines: blueprintPipelines.geometry,

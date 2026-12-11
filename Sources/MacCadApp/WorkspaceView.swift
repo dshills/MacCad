@@ -433,6 +433,7 @@ struct WorkspaceView: View {
     let openShopDrawing: () -> Void
     let openExplodedDrawing: () -> Void
     let openPartsList: () -> Void
+    let chooseImageExport: (SceneDocument.ImageExportSubject) -> Void
     let openReusablePart: () -> Void
     let openPartLibrary: (Bool) -> Void
     let dropLibraryPart: (UUID, SIMD3<Double>) -> Bool
@@ -535,6 +536,7 @@ struct WorkspaceView: View {
         if let capturing = document.takePartLibraryRequest() { openPartLibrary(capturing) }
         else if document.takePartsListRequest() { openPartsList() }
         else if document.takeSavedCameraViewsRequest() { document.showSavedCameraViews() }
+        else if let subject = document.takeImageExportRequest() { chooseImageExport(subject) }
         else if document.takeNativeInsertionPickerRequest() { openReusablePart() }
     }
 

@@ -128,6 +128,11 @@
 		19E46A170000000000000022 /* SavedCameraViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19E46A170000000000000021 /* SavedCameraViews.swift */; };
 		19E46A170000000000000032 /* SavedCameraViewsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19E46A170000000000000031 /* SavedCameraViewsTests.swift */; };
 		19E46A170000000000000042 /* SavedCameraViewWorkspaceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19E46A170000000000000041 /* SavedCameraViewWorkspaceTests.swift */; };
+		19E46A170000000000000052 /* ViewportPNG.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19E46A170000000000000051 /* ViewportPNG.swift */; };
+		19E46A170000000000000062 /* SketchPNG.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19E46A170000000000000061 /* SketchPNG.swift */; };
+		19E46A170000000000000072 /* ViewportPNGTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19E46A170000000000000071 /* ViewportPNGTests.swift */; };
+		19E46A170000000000000082 /* SketchPNGTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19E46A170000000000000081 /* SketchPNGTests.swift */; };
+		19E46A170000000000000092 /* ImageExportWorkflowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19E46A170000000000000091 /* ImageExportWorkflowTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -310,6 +315,11 @@
 		19E46A170000000000000021 /* SavedCameraViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedCameraViews.swift; sourceTree = "<group>"; };
 		19E46A170000000000000031 /* SavedCameraViewsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedCameraViewsTests.swift; sourceTree = "<group>"; };
 		19E46A170000000000000041 /* SavedCameraViewWorkspaceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedCameraViewWorkspaceTests.swift; sourceTree = "<group>"; };
+		19E46A170000000000000051 /* ViewportPNG.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewportPNG.swift; sourceTree = "<group>"; };
+		19E46A170000000000000061 /* SketchPNG.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchPNG.swift; sourceTree = "<group>"; };
+		19E46A170000000000000071 /* ViewportPNGTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewportPNGTests.swift; sourceTree = "<group>"; };
+		19E46A170000000000000081 /* SketchPNGTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchPNGTests.swift; sourceTree = "<group>"; };
+		19E46A170000000000000091 /* ImageExportWorkflowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageExportWorkflowTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -373,6 +383,9 @@
 				B47E677002ED48838DB21001 /* NativeInsertionTests.swift */,
 				5D505C170000000000000051 /* PartsListCSVTests.swift */,
 				5D505C170000000000000041 /* PartsListTests.swift */,
+				19E46A170000000000000091 /* ImageExportWorkflowTests.swift */,
+				19E46A170000000000000081 /* SketchPNGTests.swift */,
+				19E46A170000000000000071 /* ViewportPNGTests.swift */,
 				19E46A170000000000000041 /* SavedCameraViewWorkspaceTests.swift */,
 				19E46A170000000000000031 /* SavedCameraViewsTests.swift */,
 				3C45AB170000000000000051 /* PartLibraryGeometryTests.swift */,
@@ -486,6 +499,8 @@
 				3C45AB170000000000000021 /* PartLibraryThumbnail.swift */,
 				3C45AB170000000000000011 /* PartLibraryWindow.swift */,
 				5D505C170000000000000031 /* PartsListPanel.swift */,
+				19E46A170000000000000061 /* SketchPNG.swift */,
+				19E46A170000000000000051 /* ViewportPNG.swift */,
 				19E46A170000000000000021 /* SavedCameraViews.swift */,
 				B47E677002ED48838DB20901 /* NativeInsertionEditor.swift */,
 				35B87FFB591C4852962E2044 /* ExplodedAssemblyDrawing.swift */,
@@ -829,6 +844,8 @@
 				3C45AB170000000000000022 /* PartLibraryThumbnail.swift in Sources */,
 				3C45AB170000000000000012 /* PartLibraryWindow.swift in Sources */,
 				5D505C170000000000000032 /* PartsListPanel.swift in Sources */,
+				19E46A170000000000000062 /* SketchPNG.swift in Sources */,
+				19E46A170000000000000052 /* ViewportPNG.swift in Sources */,
 				19E46A170000000000000022 /* SavedCameraViews.swift in Sources */,
 				B47E677002ED48838DB20902 /* NativeInsertionEditor.swift in Sources */,
 				35B87FFB591C4852962E2043 /* ExplodedAssemblyDrawing.swift in Sources */,
@@ -922,6 +939,9 @@
 				B47E677002ED48838DB21002 /* NativeInsertionTests.swift in Sources */,
 				5D505C170000000000000052 /* PartsListCSVTests.swift in Sources */,
 				5D505C170000000000000042 /* PartsListTests.swift in Sources */,
+				19E46A170000000000000092 /* ImageExportWorkflowTests.swift in Sources */,
+				19E46A170000000000000082 /* SketchPNGTests.swift in Sources */,
+				19E46A170000000000000072 /* ViewportPNGTests.swift in Sources */,
 				19E46A170000000000000042 /* SavedCameraViewWorkspaceTests.swift in Sources */,
 				19E46A170000000000000032 /* SavedCameraViewsTests.swift in Sources */,
 				3C45AB170000000000000052 /* PartLibraryGeometryTests.swift in Sources */,
