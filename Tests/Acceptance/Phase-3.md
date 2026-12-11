@@ -2167,6 +2167,14 @@ The hosted regression also returned a live scrub to the original expression and 
 
 The final hosted Xcode suite ran on an isolated snapshot of `f392ce7` with this milestone during separate onboarding work. It finished in 156.07 seconds with 757 passes, three opt-in skips, and zero failures. All test app instances exited, project scratch was empty, and the system temporary and recovery inventories had no new entries after cleanup.
 
+## Shop Drawing follows a body inspector request
+
+With Lower Duct open on its saved A4 layout, choosing **Shop Drawing…** from Upper Duct's inspector switched the existing companion window to Upper Duct. A native PDF export produced one A3 landscape page titled **Upper Duct - Shop Drawing**. Switching back restored Lower Duct's A4 layout. Reopening the same body kept its unsaved Hidden Edges choice.
+
+The Upper Duct sheet stayed listed as unavailable after suppressing **Split Duct at Assembly Joint** and disabled PDF export. Undo restored the upper half, refreshed its sheet, and enabled export. Six focused hosted checks passed, covering body-specific layouts, preview zoom, split-body verification, and coordinated PDF replacement.
+
+The full hosted Xcode suite ran on an isolated snapshot of `d655f05` with this milestone during separate onboarding work. It finished in 156.49 seconds with 757 passes, three opt-in skips, and zero failures. All test app instances exited, project scratch was empty, and the system temporary and recovery inventories had no new entries after cleanup.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

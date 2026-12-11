@@ -61,6 +61,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     private var observations: Set<AnyCancellable> = []
     private var closeApproved = false
     private var checkingClose = false
+    private let drawingBodyRequests = PassthroughSubject<CADID, Never>()
     private(set) var drawingPanel: NSPanel?
 
     init(document: SceneDocument, openSTEP: @escaping () -> Void,
@@ -107,7 +108,13 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
 
     func showShopDrawing() {
         guard sceneDocument.canShowShopDrawing else { return }
-        if let drawingPanel { drawingPanel.makeKeyAndOrderFront(nil); return }
+        if let drawingPanel {
+            if let bodyID = sceneDocument.selectedBody, sceneDocument.part.active[bodyID] != nil {
+                drawingBodyRequests.send(bodyID)
+            }
+            drawingPanel.makeKeyAndOrderFront(nil)
+            return
+        }
         let visible = window?.screen?.visibleFrame.size ?? NSSize(width: 1090, height: 780)
         let size = NSSize(width: min(1050, visible.width - 40), height: min(740, visible.height - 60))
         let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size),
@@ -117,7 +124,8 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
         panel.delegate = self
-        panel.contentViewController = NSHostingController(rootView: ShopDrawingPanel(document: sceneDocument))
+        panel.contentViewController = NSHostingController(rootView:
+            ShopDrawingPanel(document: sceneDocument, bodyRequests: drawingBodyRequests.eraseToAnyPublisher()))
         panel.setContentSize(size)
         panel.center()
         drawingPanel = panel

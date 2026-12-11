@@ -166,6 +166,7 @@ struct ShopDrawingPanel: View {
     }
 
     @ObservedObject var document: SceneDocument
+    private let bodyRequests: AnyPublisher<CADID, Never>
     @State private var selectedBody: CADID?
     @State private var draft: ShopDrawingLayoutDraft
     @State private var showsDimensionEditor = false
@@ -178,8 +179,9 @@ struct ShopDrawingPanel: View {
     @State private var coordinateError: String?
     @FocusState private var editingCoordinate: Bool
 
-    init(document: SceneDocument) {
+    init(document: SceneDocument, bodyRequests: AnyPublisher<CADID, Never>) {
         self.document = document
+        self.bodyRequests = bodyRequests
         let manifest = document.part.package.manifest
         let preferred = document.selectedBody.flatMap { document.part.active[$0] == nil ? nil : $0 }
         let body = preferred ?? manifest.shopDrawings.first?.bodyID
@@ -279,6 +281,8 @@ struct ShopDrawingPanel: View {
         }
         .frame(minWidth: 700, minHeight: 510)
         .onChange(of: savedSelection) { previous, next in
+            // Switching bodies loads that body's layout immediately in selectBody.
+            if previous.documentID == next.documentID, previous.bodyID != next.bodyID { return }
             let hadPendingCoordinate = coordinatePending
             let canRetainCoordinate = draft.reconcile(from: previous, to: next, displayUnit: document.unit)
             if hadPendingCoordinate, canRetainCoordinate { coordinateError = nil }
@@ -295,6 +299,14 @@ struct ShopDrawingPanel: View {
         }
         .onReceive(document.$part) { part in
             if let export, export.request != drawingRequest(for: part) { stopExport(.drawingChanged) }
+        }
+        .onReceive(bodyRequests) { bodyID in
+            guard bodyID != selectedBody, document.part.active[bodyID] != nil else { return }
+            guard export == nil, !showsDimensionEditor, !showsTitleBlockEditor else {
+                report("Finish the current drawing operation before switching bodies.")
+                return
+            }
+            selectBody(bodyID)
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notification in
             if let export, let window = notification.object as? NSWindow, export.window == ObjectIdentifier(window) {
@@ -347,7 +359,7 @@ struct ShopDrawingPanel: View {
     private var controls: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
-                Picker("Body", selection: $selectedBody) {
+                Picker("Body", selection: Binding(get: { selectedBody }, set: selectBody)) {
                     if selectedBody == nil { Text("Choose a body").tag(nil as CADID?) }
                     ForEach(bodyOptions, id: \.self) { id in
                         let name = document.part.package.manifest.bodies.first { $0.id == id }?.name ?? "Saved body"
@@ -564,6 +576,14 @@ struct ShopDrawingPanel: View {
         coordinateInput = nil
         coordinateError = nil
         editingCoordinate = false
+    }
+
+    private func selectBody(_ id: CADID?) {
+        guard id != selectedBody else { return }
+        let layout = document.part.package.manifest.shopDrawings.first { $0.bodyID == id }
+        selectedBody = id
+        draft = ShopDrawingLayoutDraft(layout: layout)
+        resetCoordinateInput()
     }
 
     private func issues(_ messages: [String]) -> some View {
