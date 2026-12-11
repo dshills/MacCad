@@ -70,4 +70,4 @@ python3 Scripts/with-maccad-scratch.py python3 Tests/MacCadHarness/check-mcp.py 
   .build/DerivedData/Build/Products/Debug/MacCad.app/Contents/MacOS/MacCad
 ```
 
-The harness creates and reopens a disposable part, edits a named dimension, checks an exact measurement, and exercises solid and drawing exchange through MCP. It exports a sampled threaded drawing at the current model revision and checks that an existing PDF is preserved without overwrite permission.
+The harness creates and reopens a disposable part, edits a named dimension, checks an exact measurement, and exercises solid and drawing exchange through MCP. It exports a sampled threaded drawing at the current model revision. It also verifies that a suppressed pocket blocks PDF export and preserves an existing file even when overwrite is allowed.

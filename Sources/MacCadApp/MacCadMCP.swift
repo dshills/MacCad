@@ -484,7 +484,7 @@ struct MacCadMCP {
                                                      hiddenEdges: settings.hiddenEdges, isometricView: settings.isometricView,
                                                      paperSize: settings.paperSize, printScale: settings.printScale,
                                                      titleBlock: settings.titleBlock, overallTolerances: settings.overallTolerances,
-                                                     detailView: settings.detailView)
+                                                     detailView: settings.detailView, pocketDimensions: settings.pocketDimensions)
                 }
                 try validate()
                 guard pdf.issues.isEmpty else { throw MCPFailure(pdf.issues.joined(separator: " ")) }

@@ -865,6 +865,65 @@ final class PhaseOneTests: XCTestCase {
         XCTAssertNil(miss)
     }
 
+    func testRectangularPocketWitnessUsesNativeFloorEdgesEntryAndOcclusion() async throws {
+        let service = geometry
+        let stock = try await service.box(width: 40, depth: 30, height: 12)
+        let profile = try SketchDraft.rectangle(Point2(9, 8), Point2(22, 18))
+        let cutter = try await service.extrude(profile, frame: SketchFrame(.xy), start: 7, distance: 8)
+        let open = try await service.cut(stock, with: cutter.map(\.solid))
+        let corners: [Point2] = [Point2(22, 18), Point2(22, 8), Point2(9, 8), Point2(9, 18)]
+        let floor = corners.map { SIMD3($0.x, $0.y, 7.0) }
+        let entry = floor.map { $0 + SIMD3(0, 0, 5) }
+        func inspect(_ solid: Solid) async throws -> GeometryService.RectangularPocketWitness? {
+            try await service.rectangularPocketWitness(of: solid, entryCorners: entry, floorCorners: floor)
+        }
+        let original = try await inspect(open)
+        let witness = try XCTUnwrap(original)
+        XCTAssertTrue(witness.hasIntactEntry)
+        assertDistance(witness.entryCenter, SIMD3(15.5, 13, 12), accuracy: 1e-8)
+        assertDistance(witness.floorCenter, SIMD3(15.5, 13, 7), accuracy: 1e-8)
+        XCTAssertEqual(witness.floorEdges.count, 4)
+        for (index, edge) in witness.floorEdges.enumerated() {
+            assertDistance(edge.start, floor[index], accuracy: 1e-8)
+            assertDistance(edge.end, floor[(index + 1) % floor.count], accuracy: 1e-8)
+            XCTAssertTrue(edge.isVisibleEndOn, "Expected the exact floor side at index \(index).")
+        }
+        let blank = try await inspect(stock)
+        XCTAssertNil(blank)
+
+        func drill(_ solid: Solid, from center: SIMD3<Double>) async throws -> Solid {
+            let frame = SketchFrame(origin: center, xDirection: SIMD3(1, 0, 0), yDirection: SIMD3(0, 1, 0))
+            let parameters = try HoleParameters(frame: frame, center: .zero, diameter: 4, depth: .blind(2))
+            let tool = try await service.holeTool(parameters, frame: frame, length: 2, id: CADID())
+            return try await service.cut(solid, with: [tool])
+        }
+        let notched = try await inspect(drill(open, from: SIMD3(9, 13, 12)))
+        let notchedFloor = try XCTUnwrap(notched)
+        XCTAssertFalse(notchedFloor.hasIntactEntry, "The original mouth wire now crosses the shallow Hole.")
+        XCTAssertTrue(notchedFloor.floorEdges.allSatisfy(\.isVisibleEndOn))
+        let damaged = try await inspect(drill(open, from: SIMD3(15.5, 13, 7)))
+        XCTAssertNil(damaged, "A floor with a second inner wire is not the finite rectangular floor.")
+
+        let plate = try await service.box(width: 40, depth: 30, height: 2)
+        let lid = try await service.transform(plate, by: .init(translation: SIMD3(0, 0, 11)))
+        let covered = try await service.cut(open, with: [lid], joining: true)
+        let evidence = try await inspect(covered)
+        let hidden = try XCTUnwrap(evidence)
+        XCTAssertFalse(hidden.hasIntactEntry)
+        XCTAssertTrue(hidden.floorEdges.allSatisfy { !$0.isVisibleEndOn })
+
+        let rotation = simd_quatd(angle: 0.37, axis: SIMD3(0, 0, 1)), offset = SIMD3(90_000.0, -90_000, 200)
+        let moved = try await service.transform(open, by: .init(rotation: SIMD3(0, 0, 0.37), translation: offset))
+        let movedEntry = entry.reversed().map { rotation.act($0) + offset }
+        let movedFloor = floor.reversed().map { rotation.act($0) + offset }
+        let movedWitness = try await service.rectangularPocketWitness(of: moved, entryCorners: movedEntry, floorCorners: movedFloor)
+        let movedSide = try XCTUnwrap(movedWitness?.floorEdges.first)
+        XCTAssertTrue(movedWitness?.hasIntactEntry == true)
+        XCTAssertTrue(movedSide.isVisibleEndOn)
+        assertDistance(movedSide.start, movedFloor[0], accuracy: 1e-7)
+        assertDistance(movedSide.end, movedFloor[1], accuracy: 1e-7)
+    }
+
     func testSectionDistinguishesCounterboreStepsCloserThanBooleanTolerance() async throws {
         let service = geometry
         let stock = try await service.box(width: 60, depth: 40, height: 8)

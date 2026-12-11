@@ -88,6 +88,14 @@ Choose **Detail View… → Show Detail View**, then pick **Top**, **Front**, or
 
 Use **Save Layout** to keep the crop with the selected body, then save the part. If the crop contains no visible outline, move it toward an edge or opening. If the inset and notes do not fit, choose a larger paper size or adjust the optional views. The base drawing stays available while you correct the crop.
 
+### Dimension a rectangular pocket
+
+For a rectangular sketch on a planar face of the target, use a one-sided **Cut** with **Fixed Depth** and zero taper. In the shop drawing, open **Pocket Dimensions…**. Add **Pocket Width** in a view looking into the recess and pick a highlighted floor edge. Add **Pocket Depth** in a side view and pick the span from the entry plane to the floor. The named target menu helps when two markers overlap.
+
+Enter optional upper and lower tolerance magnitudes, then add the dimension. **Save Layout** keeps the references with the body. The drawing pairs pocket dimensions with their **PD** guides and recalculates their values after model edits.
+
+Width remains available while the full rectangular floor and chosen visible edge survive later operations. Depth requires the intact entry and floor, and follows compatible downstream Hole features. Use **Repair** to choose a new reference, or remove the dimension. An unavailable reference leaves the current preview available and blocks PDF export.
+
 ![MacCad shop drawing of a six-hole countersunk bolt circle with Top, Front, and Right views, a hatched section, and a hole callout](screenshots/bolt-circle-shop-drawing.jpg)
 
 ## Export an exploded assembly drawing

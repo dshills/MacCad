@@ -100,6 +100,7 @@ struct ShopDrawingLayoutDraft: Equatable, Sendable {
     var paperSize: ShopDrawingSettings.PaperSize
     var printScale: ShopDrawingSettings.PrintScale
     var dimensions: [ShopDrawingDimension]
+    var pocketDimensions: [ShopDrawingPocketDimension]
     var titleBlock: ShopDrawingSettings.TitleBlock
     var overallTolerances: ShopDrawingSettings.OverallTolerances
 
@@ -114,6 +115,7 @@ struct ShopDrawingLayoutDraft: Equatable, Sendable {
         paperSize = layout?.paperSize ?? .a3
         printScale = layout?.printScale ?? .automatic
         dimensions = layout?.dimensions ?? []
+        pocketDimensions = layout?.pocketDimensions ?? []
         titleBlock = layout?.titleBlock ?? .init()
         overallTolerances = layout?.overallTolerances ?? .init()
     }
@@ -125,7 +127,7 @@ struct ShopDrawingLayoutDraft: Equatable, Sendable {
                                 holeDimensionGuides: holeDimensionGuides, hiddenEdges: hiddenEdges,
                                 isometricView: isometricView, paperSize: paperSize, printScale: printScale,
                                 dimensions: dimensions, titleBlock: titleBlock, overallTolerances: overallTolerances,
-                                detailView: detail.validatedSetting())
+                                detailView: detail.validatedSetting(), pocketDimensions: pocketDimensions)
     }
 
     /// Returns the clamped percentage when the section moved to fit the slider range.
@@ -215,6 +217,7 @@ struct ShopDrawingLayoutDraft: Equatable, Sendable {
         update(\.paperSize)
         update(\.printScale)
         update(\.dimensions)
+        update(\.pocketDimensions)
         update(\.titleBlock)
         for axis in ShopDrawingSettings.SectionAxis.allCases where overallTolerances[axis] == old.overallTolerances[axis] {
             overallTolerances[axis] = saved.overallTolerances[axis]
@@ -298,6 +301,11 @@ struct ShopDrawingPanel: View {
     private typealias PositionMode = ShopDrawingLayoutDraft.PositionMode
     private typealias Section = ShopDrawingLayoutDraft.Section
 
+    private enum DimensionEditor: String, Identifiable {
+        case holes, pockets
+        var id: Self { self }
+    }
+
     private struct Request: Equatable, Sendable {
         let documentID: CADID
         let revision: UInt64
@@ -312,6 +320,7 @@ struct ShopDrawingPanel: View {
         let paperSize: ShopDrawingSettings.PaperSize
         let printScale: ShopDrawingSettings.PrintScale
         let dimensions: [ShopDrawingDimension]
+        let pocketDimensions: [ShopDrawingPocketDimension]
         let titleBlock: ShopDrawingSettings.TitleBlock
         let overallTolerances: ShopDrawingSettings.OverallTolerances
         let detailView: ShopDrawingSettings.DetailView?
@@ -339,7 +348,7 @@ struct ShopDrawingPanel: View {
     @State private var layoutBaseline: ShopDrawingLayoutDraft.SavedSelection
     @State private var bodyDrafts = ShopDrawingDrafts()
     @State private var showsBodyPicker = false
-    @State private var showsDimensionEditor = false
+    @State private var dimensionEditor: DimensionEditor?
     @State private var showsTitleBlockEditor = false
     @State private var showsToleranceEditor = false
     @State private var showsDetailControls = false
@@ -374,7 +383,8 @@ struct ShopDrawingPanel: View {
                        section: draft.section, centerMarks: draft.centerMarks, boltCircles: draft.boltCircles,
                        holeDimensionGuides: draft.holeDimensionGuides, hiddenEdges: draft.hiddenEdges,
                        isometricView: draft.isometricView, paperSize: draft.paperSize, printScale: draft.printScale,
-                       dimensions: draft.dimensions, titleBlock: draft.titleBlock, overallTolerances: draft.overallTolerances,
+                       dimensions: draft.dimensions, pocketDimensions: draft.pocketDimensions,
+                       titleBlock: draft.titleBlock, overallTolerances: draft.overallTolerances,
                        detailView: draft.detail.setting)
     }
 
@@ -424,7 +434,7 @@ struct ShopDrawingPanel: View {
         if !activeDraft.detail.isEnabled { activeDraft.detail = .init(nil) }
         return activeDraft != ShopDrawingLayoutDraft(layout: layout)
     }
-    private var hasLayoutEditor: Bool { showsDimensionEditor || showsTitleBlockEditor || showsToleranceEditor }
+    private var hasLayoutEditor: Bool { dimensionEditor != nil || showsTitleBlockEditor || showsToleranceEditor }
 
     private var canSaveLayout: Bool {
         export == nil && !document.editing && !document.saving && !hasLayoutEditor
@@ -490,12 +500,17 @@ struct ShopDrawingPanel: View {
         }
         .onDisappear { stopExport(.closed) }
         .task(id: request) { await generate(request) }
-        .sheet(isPresented: $showsDimensionEditor) {
+        .sheet(item: $dimensionEditor) { editor in
             let ready = editorSheet != nil
             ZStack {
                 // Keep the form's in-progress picks while this body's drawing regenerates.
                 if let preview = previewForSelectedBody {
-                    ShopDrawingDimensionEditor(sheet: preview.sheet, dimensions: $draft.dimensions)
+                    Group {
+                        switch editor {
+                        case .holes: ShopDrawingDimensionEditor(sheet: preview.sheet, dimensions: $draft.dimensions)
+                        case .pockets: ShopDrawingPocketEditor(sheet: preview.sheet, dimensions: $draft.pocketDimensions)
+                        }
+                    }
                         .id(preview.request.bodyID)
                         .id(preview.request.documentID)
                         .opacity(ready ? 1 : 0)
@@ -507,7 +522,7 @@ struct ShopDrawingPanel: View {
                     VStack(spacing: 16) {
                         if let currentFailure { Text(currentFailure) }
                         else { ProgressView("Updating drawing…") }
-                        Button("Done") { showsDimensionEditor = false }
+                        Button("Done") { dimensionEditor = nil }
                             .keyboardShortcut(.defaultAction)
                     }
                     .padding(20)
@@ -547,7 +562,9 @@ struct ShopDrawingPanel: View {
                 }
                 Button("Title Block…") { showsTitleBlockEditor = true }
                     .disabled(export != nil || document.editing || selectedBounds == nil)
-                Button("Hole Dimensions…") { showsDimensionEditor = true }
+                Button("Hole Dimensions…") { dimensionEditor = .holes }
+                    .disabled(export != nil || document.editing || editorSheet == nil)
+                Button("Pocket Dimensions…") { dimensionEditor = .pockets }
                     .disabled(export != nil || document.editing || editorSheet == nil)
                 Button("Save Layout", action: saveLayout)
                     .disabled(!canSaveLayout)
@@ -894,7 +911,7 @@ struct ShopDrawingPanel: View {
                                           hiddenEdges: key.hiddenEdges, isometricView: key.isometricView,
                                           paperSize: key.paperSize, printScale: key.printScale,
                                           titleBlock: key.titleBlock, overallTolerances: key.overallTolerances,
-                                          detailView: key.detailView)
+                                          detailView: key.detailView, pocketDimensions: key.pocketDimensions)
             }
             try Task.checkCancellation()
             guard key == request else { return }

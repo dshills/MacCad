@@ -231,6 +231,54 @@ public struct ShopDrawingDimension: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+public struct ShopDrawingPocketDimension: Codable, Equatable, Identifiable, Sendable {
+    public enum Kind: String, Codable, CaseIterable, Sendable {
+        case width, depth
+
+        public var title: String {
+            switch self {
+            case .width: "Pocket Width"
+            case .depth: "Pocket Depth"
+            }
+        }
+    }
+
+    public let id: CADID
+    public let view: ShopDrawingDimension.View
+    public let kind: Kind
+    public let cutID: CADID
+    /// The source sketch segment that identifies a retained rectangular floor edge.
+    public let edgeID: CADID?
+    public let tolerance: ShopDrawingSettings.DimensionTolerance?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, view, kind, tolerance
+        case cutID = "cutId"
+        case edgeID = "edgeId"
+    }
+
+    public init(id: CADID = CADID(), view: ShopDrawingDimension.View, kind: Kind, cutID: CADID,
+                edgeID: CADID? = nil, tolerance: ShopDrawingSettings.DimensionTolerance? = nil) throws {
+        guard (kind == .width) == (edgeID != nil) else {
+            let message = kind == .width ? "Choose a pocket floor edge for the width dimension."
+                : "Choose a pocket cut for the depth dimension."
+            throw SketchError.invalid(message)
+        }
+        self.id = id
+        self.view = view
+        self.kind = kind
+        self.cutID = cutID
+        self.edgeID = edgeID
+        self.tolerance = tolerance
+    }
+
+    public init(from decoder: Decoder) throws {
+        let object = try decoder.wireContainer(requiring: ["id", "view", "kind", "cutId", "edgeId", "tolerance"])
+        try self.init(id: object.get("id"), view: object.get("view"), kind: object.get("kind"),
+                      cutID: object.get("cutId"), edgeID: object.getPresent("edgeId"), tolerance: object.getPresent("tolerance"))
+    }
+}
+
 public struct ShopDrawingSettings: Codable, Equatable, Sendable {
     public enum SectionAxis: String, Codable, CaseIterable, Sendable {
         case x, y, z
@@ -418,6 +466,7 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
     public static let sectionCoordinateRange = ModelLimits.signedOffset
     public static let maximumCount = 16
     public static let maximumDimensionCount = 8
+    public static let maximumPocketDimensionCount = 8
 
     public let bodyID: CADID
     public fileprivate(set) var sectionPosition: SectionPosition
@@ -432,6 +481,7 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
     public let paperSize: PaperSize
     public let printScale: PrintScale
     public let dimensions: [ShopDrawingDimension]
+    public let pocketDimensions: [ShopDrawingPocketDimension]
     public let titleBlock: TitleBlock
     public let overallTolerances: OverallTolerances
 
@@ -439,26 +489,28 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         case bodyID = "bodyId"
         case sectionFraction, sectionCoordinate, sectionFormula, sectionAxis, sectionReversed
         case centerMarks, boltCircles, holeDimensionGuides, paperSize, printScale, dimensions
-        case hiddenEdges, isometricView, titleBlock, overallTolerances, detailView
+        case hiddenEdges, isometricView, titleBlock, overallTolerances, detailView, pocketDimensions
     }
 
     public init(bodyID: CADID, sectionFraction: Double = 0.5, sectionAxis: SectionAxis = .z,
                 sectionReversed: Bool = false, centerMarks: Bool = false, boltCircles: Bool = false, holeDimensionGuides: Bool = false,
                 hiddenEdges: Bool = false, isometricView: Bool = false, paperSize: PaperSize = .a3, printScale: PrintScale = .automatic,
                 dimensions: [ShopDrawingDimension] = [], titleBlock: TitleBlock = .init(),
-                overallTolerances: OverallTolerances = .init(), detailView: DetailView? = nil) throws {
+                overallTolerances: OverallTolerances = .init(), detailView: DetailView? = nil,
+                pocketDimensions: [ShopDrawingPocketDimension] = []) throws {
         try self.init(bodyID: bodyID, sectionPosition: .fraction(sectionFraction), sectionAxis: sectionAxis,
                       sectionReversed: sectionReversed, centerMarks: centerMarks, boltCircles: boltCircles,
                       holeDimensionGuides: holeDimensionGuides, hiddenEdges: hiddenEdges,
                       isometricView: isometricView, paperSize: paperSize, printScale: printScale, dimensions: dimensions, titleBlock: titleBlock,
-                      overallTolerances: overallTolerances, detailView: detailView)
+                      overallTolerances: overallTolerances, detailView: detailView, pocketDimensions: pocketDimensions)
     }
 
     public init(bodyID: CADID, sectionPosition: SectionPosition, sectionAxis: SectionAxis = .z,
                 sectionReversed: Bool = false, centerMarks: Bool = false, boltCircles: Bool = false, holeDimensionGuides: Bool = false,
                 hiddenEdges: Bool = false, isometricView: Bool = false, paperSize: PaperSize = .a3, printScale: PrintScale = .automatic,
                 dimensions: [ShopDrawingDimension] = [], titleBlock: TitleBlock = .init(),
-                overallTolerances: OverallTolerances = .init(), detailView: DetailView? = nil) throws {
+                overallTolerances: OverallTolerances = .init(), detailView: DetailView? = nil,
+                pocketDimensions: [ShopDrawingPocketDimension] = []) throws {
         switch sectionPosition {
         case .fraction(let fraction):
             guard Self.sectionRange.contains(fraction) else {
@@ -475,8 +527,16 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         guard dimensions.count <= Self.maximumDimensionCount else {
             throw SketchError.invalid("A drawing can store up to \(Self.maximumDimensionCount) hole dimensions.")
         }
-        guard Set(dimensions.map(\.id)).count == dimensions.count else {
+        let holeDimensionIDs = Set(dimensions.map(\.id))
+        guard holeDimensionIDs.count == dimensions.count else {
             throw SketchError.invalid("A drawing cannot repeat a hole dimension identity.")
+        }
+        guard pocketDimensions.count <= Self.maximumPocketDimensionCount else {
+            throw SketchError.invalid("A drawing can store up to \(Self.maximumPocketDimensionCount) pocket dimensions.")
+        }
+        let pocketDimensionIDs = Set(pocketDimensions.map(\.id))
+        guard pocketDimensionIDs.count == pocketDimensions.count, holeDimensionIDs.isDisjoint(with: pocketDimensionIDs) else {
+            throw SketchError.invalid("A drawing cannot repeat a pocket dimension identity.")
         }
         self.bodyID = bodyID
         self.sectionPosition = sectionPosition
@@ -491,6 +551,7 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         self.paperSize = paperSize
         self.printScale = printScale
         self.dimensions = dimensions
+        self.pocketDimensions = pocketDimensions
         self.titleBlock = titleBlock
         self.overallTolerances = overallTolerances
     }
@@ -499,7 +560,8 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         let object = try decoder.wireContainer(requiring: ["bodyId", "sectionFraction", "sectionCoordinate", "sectionFormula",
                                                           "sectionAxis", "sectionReversed", "centerMarks", "boltCircles",
                                                           "holeDimensionGuides", "hiddenEdges", "isometricView", "paperSize",
-                                                          "printScale", "dimensions", "titleBlock", "overallTolerances", "detailView"])
+                                                          "printScale", "dimensions", "titleBlock", "overallTolerances",
+                                                          "detailView", "pocketDimensions"])
         let fraction: Double? = try object.getPresent("sectionFraction")
         let coordinate: Double? = try object.getPresent("sectionCoordinate")
         let formula: ParameterFormula? = try object.getPresent("sectionFormula")
@@ -522,7 +584,8 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
                       printScale: object.getPresent("printScale") ?? .automatic,
                       dimensions: object.getPresent("dimensions") ?? [],
                       titleBlock: object.getPresent("titleBlock") ?? .init(),
-                      overallTolerances: object.getPresent("overallTolerances") ?? .init(), detailView: object.getPresent("detailView"))
+                      overallTolerances: object.getPresent("overallTolerances") ?? .init(), detailView: object.getPresent("detailView"),
+                      pocketDimensions: object.getPresent("pocketDimensions") ?? [])
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -543,6 +606,7 @@ public struct ShopDrawingSettings: Codable, Equatable, Sendable {
         if paperSize != .a3 { try object.encode(paperSize, forKey: .paperSize) }
         if printScale != .automatic { try object.encode(printScale, forKey: .printScale) }
         if !dimensions.isEmpty { try object.encode(dimensions, forKey: .dimensions) }
+        if !pocketDimensions.isEmpty { try object.encode(pocketDimensions, forKey: .pocketDimensions) }
         if !titleBlock.isEmpty { try object.encode(titleBlock, forKey: .titleBlock) }
         if !overallTolerances.isEmpty { try object.encode(overallTolerances, forKey: .overallTolerances) }
         if let detailView { try object.encode(detailView, forKey: .detailView) }

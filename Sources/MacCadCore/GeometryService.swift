@@ -620,6 +620,37 @@ public final class GeometryService: Sendable {
                                     usesFacetedVisibility: usesFacetedVisibility).lines
     }
 
+    public struct RectangularPocketWitness: Sendable {
+        public struct FloorEdge: Sendable {
+            public let start, end: SIMD3<Double>
+            /// A visible interval viewed from the entry toward the pocket floor.
+            public let isVisibleEndOn: Bool
+        }
+
+        public let floorEdges: [FloorEdge]
+        /// The entry center is verified only when `hasIntactEntry` is true.
+        public let entryCenter, floorCenter: SIMD3<Double>
+        public let hasIntactEntry: Bool
+    }
+
+    /// Returns exact finite floor edges in the order of four corresponding consecutive corner pairs.
+    public func rectangularPocketWitness(of solid: Solid, entryCorners: [SIMD3<Double>],
+                                         floorCorners: [SIMD3<Double>]) async throws -> RectangularPocketWitness? {
+        guard entryCorners.count == 4, floorCorners.count == 4 else { return nil }
+        return try await run {
+            let entry = entryCorners.map { MCGPoint($0) }, floor = floorCorners.map { MCGPoint($0) }
+            var witness = MCGRectangularPocketWitness()
+            try Self.check(mcg_rectangular_pocket_witness(solid.pointer, entry, floor, &witness))
+            guard witness.found != 0 else { return nil }
+            let sides = witness.floorEdges
+            let edges = [sides.0, sides.1, sides.2, sides.3].map {
+                RectangularPocketWitness.FloorEdge(start: $0.start.vector, end: $0.end.vector, isVisibleEndOn: $0.visibleEndOn != 0)
+            }
+            return RectangularPocketWitness(floorEdges: edges, entryCenter: witness.entryCenter.vector,
+                                            floorCenter: witness.floorCenter.vector, hasIntactEntry: witness.intactEntry != 0)
+        }
+    }
+
     public struct DrawingCircularArc: Sendable {
         /// Supporting circle and an interior point of the visible fragment, in world coordinates.
         public let center: SIMD3<Double>, normal: SIMD3<Double>, radius: Double, point: SIMD3<Double>

@@ -513,6 +513,19 @@ typedef struct {
     size_t hiddenSpanCount;
     int32_t usesFacetedVisibility;
 } MCGDrawingView;
+typedef struct {
+    MCGPoint start, end;
+    int32_t visibleEndOn;
+} MCGPocketFloorEdge;
+typedef struct {
+    MCGPoint entryCenter, floorCenter;
+    MCGPocketFloorEdge floorEdges[4];
+    int32_t found, intactEntry;
+} MCGRectangularPocketWitness;
+// Corners are four corresponding points in consecutive boundary order. A missing floor sets found to zero.
+// Entry center is verified only when intactEntry is set. Edge visibility looks from the entry toward the floor.
+MCGStatus mcg_rectangular_pocket_witness(const MCGShape *shape, const MCGPoint entryCorners[4],
+                                        const MCGPoint floorCorners[4], MCGRectangularPocketWitness *out);
 // Visible orthographic linework in millimeters relative to origin. Up is towardViewer crossed with right.
 // Circular sharp-edge fragments carry their world-space circle and one point inside the visible arc.
 // If requested, hidden sharp edges and outlines use separate projected spans.

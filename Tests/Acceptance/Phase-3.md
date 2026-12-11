@@ -2835,6 +2835,14 @@ After saving and reopening the part, Detail B returned at the saved location and
 
 The full hosted Xcode suite took 242.02 seconds with 840 passes, three opt-in skips, and zero failures. The walkthrough app and hosted test processes exited. Managed scratch was empty, and the disposable drawing, model, Xcode results, and retired test state were removed.
 
+## Native associative pocket dimensions
+
+On a disposable 80 × 60 × 20 mm plate, selected a native 32 mm floor edge in Top and an 8 mm entry-to-floor span in Front. Applied +0.1/−0.05 mm tolerances to the width, saved the drawing layout, and changed `pocket_depth` to 12 mm through **Parameters**. A native A3 PDF showed the current 32 mm width and 12 mm depth, the Top and Front guides, and the width tolerances.
+
+Reopened the part and verified both values. Suppressing the Cut changed both notes to **Unavailable**, offered **Repair** for each saved reference, and disabled PDF export. Undo restored the dimensions and export. The separate MCP harness verified the same saved references and preserved the existing PDF when an overwrite attempt encountered the suppressed pocket.
+
+The full hosted Xcode suite took 234.93 seconds with 847 passes, three opt-in skips, and zero failures. The test hosts and disposable native app exited. Managed scratch was empty with no new MacCad recovery entries. The disposable model, drawing, build copy, results, and retired test state were removed.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

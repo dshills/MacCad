@@ -199,6 +199,111 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertThrowsError(try decode((0...ShopDrawingSettings.maximumCount).map { _ in record(CADID()) }))
     }
 
+    func testShopDrawingPocketDimensionWireAndValidation() throws {
+        typealias Pocket = ShopDrawingPocketDimension
+        let body = CADID(), cut = CADID(), edge = CADID()
+        let legacy = try ShopDrawingSettings(bodyID: body)
+        let encoder = JSONEncoder(), decoder = JSONDecoder()
+        let legacyData = try encoder.encode(legacy)
+        let legacyWire = try XCTUnwrap(JSONSerialization.jsonObject(with: legacyData) as? [String: Any])
+        XCTAssertNil(legacyWire["pocketDimensions"])
+        XCTAssertTrue(try decoder.decode(ShopDrawingSettings.self, from: legacyData).pocketDimensions.isEmpty)
+
+        let tolerance = try ShopDrawingSettings.DimensionTolerance(upper: 0.12, lower: 0.05)
+        let width = try Pocket(view: .top, kind: .width, cutID: cut, edgeID: edge, tolerance: tolerance)
+        let depth = try Pocket(view: .right, kind: .depth, cutID: cut)
+        let settings = try ShopDrawingSettings(bodyID: body, pocketDimensions: [width, depth])
+        let encoded = try encoder.encode(settings)
+        let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        let definitions = try XCTUnwrap(wire["pocketDimensions"] as? [[String: Any]])
+        XCTAssertEqual(Set(definitions[0].keys), ["id", "view", "kind", "cutId", "edgeId", "tolerance"])
+        XCTAssertEqual(definitions[0]["cutId"] as? String, cut.description)
+        XCTAssertEqual(definitions[0]["edgeId"] as? String, edge.description)
+        XCTAssertEqual(definitions[0]["tolerance"] as? [String: Double], ["upper": 0.12, "lower": 0.05])
+        XCTAssertEqual(Set(definitions[1].keys), ["id", "view", "kind", "cutId"])
+        XCTAssertEqual(try decoder.decode(ShopDrawingSettings.self, from: encoded), settings)
+
+        func decode(_ definitions: Any) throws -> ShopDrawingSettings {
+            var wire = legacyWire
+            wire["pocketDimensions"] = definitions
+            return try decoder.decode(ShopDrawingSettings.self, from: JSONSerialization.data(withJSONObject: wire))
+        }
+        var missingEdge = definitions[0]
+        missingEdge.removeValue(forKey: "edgeId")
+        XCTAssertThrowsError(try decode([missingEdge]))
+        var depthWithEdge = definitions[1]
+        depthWithEdge["edgeId"] = edge.description
+        XCTAssertThrowsError(try decode([depthWithEdge]))
+        depthWithEdge["edgeId"] = NSNull()
+        XCTAssertThrowsError(try decode([depthWithEdge]))
+        for (key, value): (String, Any) in [("cutId", "invalid"), ("view", "section"), ("kind", "length"),
+                                             ("tolerance", ["upper": -0.5, "lower": 0.5]), ("extra", true)] {
+            var invalid = definitions[0]
+            invalid[key] = value
+            XCTAssertThrowsError(try decode([invalid]), key)
+        }
+        XCTAssertThrowsError(try decode(NSNull()))
+        XCTAssertThrowsError(try decode([definitions[0], definitions[0]]))
+        let empty = try decode([] as [[String: Any]])
+        XCTAssertEqual(empty, legacy)
+        let emptyWire = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(empty)) as? [String: Any])
+        XCTAssertNil(emptyWire["pocketDimensions"])
+
+        let oversized = try (0...ShopDrawingSettings.maximumPocketDimensionCount).map { _ in
+            try Pocket(view: .front, kind: .depth, cutID: cut)
+        }
+        XCTAssertThrowsError(try ShopDrawingSettings(bodyID: body, pocketDimensions: oversized))
+        let hole = try ShopDrawingDimension(id: width.id, view: .top, kind: .fromLeft,
+                                             first: ShopDrawingHoleCenter(featureID: CADID(), position: .seed))
+        XCTAssertThrowsError(try ShopDrawingSettings(bodyID: body, dimensions: [hole], pocketDimensions: [width]))
+    }
+
+    @MainActor func testShopDrawingPocketDimensionsReopenWithStableReferencesAndUndo() async throws {
+        let (history, first, _) = try await makeStockHistory(size: Point2(30, 24), thickness: 10)
+        let (_, secondExtrusion) = try await makeStock(in: history, origin: Point2(40, 0), thickness: 6)
+        let second = try bodyFor(secondExtrusion.id, in: history)
+        var draft = SketchDraft()
+        let edges = try draft.rectangle(Point2(6, 5), Point2(16, 12))
+        let edge = try XCTUnwrap(edges.sorted().first)
+        let profile = Feature.sketch(draft, offset: 10, name: "Pocket Profile")
+        let cut = Feature.extrude(profile.id, distance: 3, direction: .reverse, mode: .cut,
+                                  extraInputs: [.target(first.version)], name: "Blind Pocket")
+        try await append([profile, cut], to: history)
+        assertValid(history.current, cut.id)
+        let pocketBody = try bodyFor(cut.id, in: history)
+        XCTAssertEqual(pocketBody.id, first.id)
+        XCTAssertEqual(pocketBody.scene.properties.volume, 6990, accuracy: 1e-7)
+
+        let width = try ShopDrawingPocketDimension(view: .top, kind: .width, cutID: cut.id, edgeID: edge,
+                                                   tolerance: .init(upper: 0.08, lower: 0.04))
+        let depth = try ShopDrawingPocketDimension(view: .front, kind: .depth, cutID: cut.id)
+        let other = try ShopDrawingSettings(bodyID: second.id, sectionFraction: 0.25)
+        let measured = try ShopDrawingSettings(bodyID: first.id, sectionFraction: 0.7, pocketDimensions: [width, depth])
+        XCTAssertTrue(try history.saveShopDrawing(other))
+        let revision = history.current.package.manifest.revision
+        XCTAssertTrue(try history.saveShopDrawing(measured))
+        XCTAssertFalse(try history.saveShopDrawing(measured))
+        XCTAssertEqual(history.current.package.manifest.revision, revision + 1)
+        XCTAssertTrue(try bodyFor(cut.id, in: history).scene.solid === pocketBody.scene.solid)
+        history.undo()
+        XCTAssertEqual(history.current.package.manifest.shopDrawings, [other])
+        history.redo()
+        XCTAssertEqual(history.current.package.manifest.shopDrawings, [other, measured])
+
+        let suppression = try await prepareFeatureEdit(cut.id, in: history, deletingOrSuppressing: cut.id) { $0.enabled = false }
+        try history.commit(suppression)
+        let reopened = try await roundTrip(history, named: "Saved Pocket Drawing.maccad")
+        XCTAssertEqual(reopened.active[first.id], first.version)
+        XCTAssertNotNil(reopened.active[second.id])
+        XCTAssertEqual(reopened.package.manifest.shopDrawings, [other, measured])
+        history.open(reopened)
+        try await editFeature(cut.id, in: history) { $0.enabled = true }
+        assertValid(history.current, cut.id)
+        XCTAssertEqual(history.current.active[first.id], pocketBody.version)
+        let retained = try XCTUnwrap(history.current.package.manifest.shopDrawings.first { $0.bodyID == first.id })
+        XCTAssertEqual(retained.pocketDimensions, [width, depth])
+    }
+
     func testShopDrawingDetailWireValidationAndLegacyDefault() throws {
         typealias Detail = ShopDrawingSettings.DetailView
         let body = CADID()

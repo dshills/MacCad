@@ -115,6 +115,7 @@
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
 #include <TopoDS_Shell.hxx>
+#include <TopoDS_Wire.hxx>
 #include <XCAFDoc_DocumentTool.hxx>
 #include <XCAFDoc_GraphNode.hxx>
 #include <XCAFDoc_ShapeTool.hxx>
@@ -1983,6 +1984,145 @@ std::optional<MCGDrawingCircularArc> proveFacetedRim(const TopoDS_Edge &edge, co
     return MCGDrawingCircularArc{center, axis, anchor, radius};
 }
 
+using PocketCorners = std::array<gp_Pnt, 4>;
+
+struct PocketSide {
+    TopoDS_Edge edge;
+    gp_Pnt start, end;
+};
+
+using PocketSides = std::array<PocketSide, 4>;
+
+gp_Pnt pocketMidpoint(const gp_Pnt &first, const gp_Pnt &last) {
+    return first.Translated(gp_Vec(first, last) * 0.5);
+}
+
+bool isRectangularPocketProfile(const PocketCorners &points, double tolerance) {
+    const gp_Vec first(points[0], points[1]), second(points[1], points[2]);
+    const auto firstLength = first.Magnitude(), secondLength = second.Magnitude();
+    return firstLength > 8 * tolerance && secondLength > 8 * tolerance
+        && std::abs(first.Dot(second)) <= tolerance * std::min(firstLength, secondLength)
+        && points[0].Translated(second).Distance(points[3]) <= tolerance;
+}
+
+std::optional<PocketSide> straightPocketSide(const TopoDS_Edge &edge, double tolerance) {
+    if (!isGeometricEdge(edge) || !isOriented(edge)) { return std::nullopt; }
+    const BRepAdaptor_Curve curve(edge);
+    const auto low = curve.FirstParameter(), high = curve.LastParameter();
+    if (curve.GetType() != GeomAbs_Line || !std::isfinite(low) || !std::isfinite(high) || high - low <= tolerance) {
+        return std::nullopt;
+    }
+    TopoDS_Vertex first, last;
+    TopExp::Vertices(edge, first, last);
+    if (first.IsNull() || last.IsNull() || first.IsSame(last)) { return std::nullopt; }
+    const auto start = BRep_Tool::Pnt(first), end = BRep_Tool::Pnt(last);
+    if (curve.Value(low).Distance(start) > tolerance || curve.Value(high).Distance(end) > tolerance) {
+        return std::nullopt;
+    }
+    return PocketSide{edge, start, end};
+}
+
+std::optional<PocketSides> pocketWireSides(const TopoDS_Wire &wire, const PocketCorners &corners, double tolerance) {
+    if (wire.IsNull() || !BRep_Tool::IsClosed(wire) || shapeCount(wire, TopAbs_VERTEX) != 4) { return std::nullopt; }
+    PocketSides sides;
+    size_t matched = 0;
+    for (TopoDS_Iterator iterator(wire); iterator.More(); iterator.Next()) {
+        if (++matched > sides.size() || iterator.Value().ShapeType() != TopAbs_EDGE) { return std::nullopt; }
+        auto side = straightPocketSide(TopoDS::Edge(iterator.Value()), tolerance);
+        if (!side) { return std::nullopt; }
+        bool found = false;
+        for (size_t index = 0; index < corners.size(); ++index) {
+            const auto &start = corners[index], &end = corners[(index + 1) % corners.size()];
+            const auto forward = start.Distance(side->start) <= tolerance && end.Distance(side->end) <= tolerance;
+            const auto reverse = start.Distance(side->end) <= tolerance && end.Distance(side->start) <= tolerance;
+            if (!forward && !reverse) { continue; }
+            if (!sides[index].edge.IsNull()) { return std::nullopt; }
+            if (reverse) { std::swap(side->start, side->end); }
+            sides[index] = *side;
+            found = true;
+            break;
+        }
+        if (!found) { return std::nullopt; }
+    }
+    return matched == sides.size() ? std::optional(sides) : std::nullopt;
+}
+
+bool facingPocketPlane(const TopoDS_Face &face, const gp_Pnt &origin, const gp_Dir &direction, double tolerance) {
+    gp_Pln plane;
+    return isOriented(face) && BRepAdaptor_Surface(face).GetType() == GeomAbs_Plane && supportPlane(face, plane)
+        && plane.Axis().Direction().Dot(direction) > 1 - 1e-10 && plane.Distance(origin) <= tolerance;
+}
+
+TopoDS_Face adjacentPocketFace(const EdgeFaces &incidence, const TopoDS_Edge &edge, const TopoDS_Face &face) {
+    const auto *adjacent = incidence.Seek(edge);
+    if (!adjacent || adjacent->Size() != 2) { return {}; }
+    TopoDS_Face other;
+    bool found = false;
+    for (const auto &neighbor : *adjacent) {
+        if (neighbor.IsSame(face)) { found = true; }
+        else { other = TopoDS::Face(neighbor); }
+    }
+    return found ? other : TopoDS_Face();
+}
+
+bool pocketWallBoundaryAt(const TopoDS_Face &wall, const TopoDS_Face &hit, const gp_Pnt &point,
+                          const EdgeFaces &incidence, double tolerance) {
+    for (TopExp_Explorer edges(wall, TopAbs_EDGE); edges.More(); edges.Next()) {
+        const auto edge = TopoDS::Edge(edges.Current());
+        const auto neighbor = adjacentPocketFace(incidence, edge, wall);
+        if (neighbor.IsNull() || !neighbor.IsSame(hit)) { continue; }
+        const auto side = straightPocketSide(edge, tolerance);
+        if (!side) { continue; }
+        const gp_Vec offset(side->start, point), segment(side->start, side->end);
+        const auto length = segment.Magnitude(), along = offset.Dot(segment) / length;
+        if (along >= -tolerance && along <= length + tolerance && offset.Crossed(segment).Magnitude() <= tolerance * length) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool visiblePocketSide(const PocketSide &side, const TopoDS_Face &floor, const TopoDS_Face &wall, const gp_Dir &direction,
+                       const gp_Pnt &center, const EdgeFaces &incidence, IntCurvesFace_ShapeIntersector &intersector,
+                       double reach, double tolerance) {
+    const gp_Vec span(side.start, side.end);
+    const auto middle = pocketMidpoint(side.start, side.end);
+    const gp_Dir inward(gp_Vec(middle, center));
+    const auto offset = std::min(32 * tolerance, middle.Distance(center) * 0.25);
+    for (const auto fraction : {0.5, 0.25, 0.75, 0.125, 0.375, 0.625, 0.875, 0.0625, 0.9375}) {
+        const auto point = side.start.Translated(span * fraction);
+        // In an end-on view the floor side can coincide with its own mouth rim. Only
+        // a boundary shared by that specific pocket wall can account for such a hit.
+        intersector.Perform(gp_Lin(point, direction), tolerance, reach);
+        if (!intersector.IsDone()) { continue; }
+        bool blocked = false;
+        for (int index = 1; index <= intersector.NbPnt(); ++index) {
+            const auto &hit = intersector.Face(index);
+            if (hit.IsSame(wall)) { continue; }
+            if (intersector.State(index) != TopAbs_ON
+                || !pocketWallBoundaryAt(wall, hit, intersector.Pnt(index), incidence, tolerance)) {
+                blocked = true;
+                break;
+            }
+        }
+        if (blocked) { continue; }
+        // Confirm the immediately adjacent trimmed floor is the first visible face,
+        // so a coincident edge on another face cannot substitute for the floor.
+        intersector.Perform(gp_Lin(point.Translated(gp_Vec(inward) * offset), direction), -tolerance, reach);
+        if (!intersector.IsDone()) { continue; }
+        bool seesFloor = false;
+        for (int index = 1; index <= intersector.NbPnt(); ++index) {
+            if (!intersector.Face(index).IsSame(floor) || std::abs(intersector.WParameter(index)) > tolerance) {
+                blocked = true;
+                break;
+            }
+            seesFloor |= intersector.State(index) == TopAbs_IN;
+        }
+        if (seesFloor && !blocked) { return true; }
+    }
+    return false;
+}
+
 struct AssemblyDrawingSources {
     const std::vector<TopoDS_Shape> &bodies;
     MCGPoint2 *anchors;
@@ -2124,6 +2264,106 @@ MCGStatus facetedDrawing(const TopoDS_Shape &shape, const gp_Ax2 &frame, double 
     *out = drawing.release();
     return status();
 }
+}
+
+MCGStatus mcg_rectangular_pocket_witness(const MCGShape *shape, const MCGPoint entryCorners[4],
+                                        const MCGPoint floorCorners[4], MCGRectangularPocketWitness *out) {
+    if (!shape || !entryCorners || !floorCorners || !out) {
+        return status(MCG_INVALID_INPUT, "A pocket witness needs a solid, two rectangles, and an output.");
+    }
+    *out = {};
+    return guarded([&] {
+        if (shape->solid.IsNull() || shapeCount(shape->solid, TopAbs_SOLID) != 1) { return status(); }
+        PocketCorners entry, lower;
+        const auto tolerance = 8 * Precision::Confusion();
+        for (size_t index = 0; index < entry.size(); ++index) {
+            if (!inEnvelope(entryCorners[index], 2 * kEnvelopeLimit) || !inEnvelope(floorCorners[index], 2 * kEnvelopeLimit)) {
+                return status();
+            }
+            entry[index] = toPnt(entryCorners[index]);
+            lower[index] = toPnt(floorCorners[index]);
+        }
+        const gp_Vec rise(lower[0], entry[0]);
+        const auto depth = rise.Magnitude();
+        if (depth <= 8 * tolerance || !isRectangularPocketProfile(lower, tolerance)
+            || !isRectangularPocketProfile(entry, tolerance)) { return status(); }
+        const gp_Dir direction(rise);
+        const auto lowerPlane = gp_Pln(lower[0], direction);
+        for (size_t index = 0; index < lower.size(); ++index) {
+            if (lowerPlane.Distance(lower[index]) > tolerance
+                || lower[index].Translated(rise).Distance(entry[index]) > tolerance) { return status(); }
+        }
+
+        const auto faces = mapShapes(shape->solid, TopAbs_FACE);
+        // Visibility below uses bounded rays on trimmed native faces. Treat a model
+        // beyond the inspection limit as unverifiable rather than using its mesh.
+        constexpr int maximumPocketFaces = 4096;
+        if (faces.Extent() > maximumPocketFaces) { return status(); }
+        TopoDS_Face floor;
+        PocketSides sides;
+        std::vector<TopoDS_Face> entryCandidates;
+        for (const auto &item : faces) {
+            const auto face = TopoDS::Face(item);
+            if (facingPocketPlane(face, entry[0], direction, tolerance)) { entryCandidates.push_back(face); }
+            if (!facingPocketPlane(face, lower[0], direction, tolerance) || shapeCount(face, TopAbs_WIRE) != 1) { continue; }
+            const auto match = pocketWireSides(BRepTools::OuterWire(face), lower, tolerance);
+            if (!match) { continue; }
+            if (!floor.IsNull()) { return status(); }
+            floor = face;
+            sides = *match;
+        }
+        if (floor.IsNull()) { return status(); }
+        const auto center = pocketMidpoint(sides[0].start, sides[2].start);
+        const auto incidence = edgeFaceMap(shape->solid);
+        std::array<TopoDS_Face, 4> walls;
+        for (size_t index = 0; index < walls.size(); ++index) {
+            const auto &side = sides[index];
+            const auto middle = pocketMidpoint(side.start, side.end);
+            const auto &wall = walls[index] = adjacentPocketFace(incidence, side.edge, floor);
+            // Pocket walls face into the void. A raised rectangle with the same
+            // coordinates would have walls facing away from its center.
+            if (wall.IsNull() || !facingPocketPlane(wall, middle, gp_Dir(gp_Vec(middle, center)), tolerance)) {
+                return status();
+            }
+        }
+
+        int intactEntries = 0;
+        auto entryCenter = pocketMidpoint(entry[0], entry[2]);
+        for (const auto &candidate : entryCandidates) {
+            const auto outer = BRepTools::OuterWire(candidate);
+            for (TopExp_Explorer wires(candidate, TopAbs_WIRE); wires.More(); wires.Next()) {
+                const auto wire = TopoDS::Wire(wires.Current());
+                if (wire.IsSame(outer)) { continue; }
+                const auto mouth = pocketWireSides(wire, entry, tolerance);
+                if (!mouth) { continue; }
+                bool connected = true;
+                for (size_t index = 0; index < walls.size(); ++index) {
+                    const auto wall = adjacentPocketFace(incidence, (*mouth)[index].edge, candidate);
+                    connected &= !wall.IsNull() && wall.IsSame(walls[index]);
+                }
+                if (connected) {
+                    ++intactEntries;
+                    entryCenter = pocketMidpoint((*mouth)[0].start, (*mouth)[2].start);
+                }
+            }
+        }
+
+        IntCurvesFace_ShapeIntersector intersector;
+        intersector.Load(shape->solid, tolerance);
+        constexpr double reach = 8 * kEnvelopeLimit;
+        MCGRectangularPocketWitness witness{};
+        witness.found = 1;
+        witness.intactEntry = intactEntries == 1;
+        witness.entryCenter = toPoint(entryCenter);
+        witness.floorCenter = toPoint(center);
+        for (size_t index = 0; index < walls.size(); ++index) {
+            const auto &side = sides[index];
+            witness.floorEdges[index] = {toPoint(side.start), toPoint(side.end),
+                visiblePocketSide(side, floor, walls[index], direction, center, incidence, intersector, reach, tolerance)};
+        }
+        *out = witness;
+        return status();
+    });
 }
 
 MCGStatus mcg_drawing_lines(const MCGShape *shape, MCGPoint origin, MCGPoint right,

@@ -11,6 +11,132 @@ import simd
 @testable import MacCad
 
 final class CutWorkflowTests: XCTestCase {
+    @MainActor
+    func testShopDrawingPocketDimensionsFollowNamedGeometryAndRoundTrip() async throws {
+        let service = geometry
+        let (history, stock, extrusion) = try await makeStockHistory(size: Point2(80, 60), thickness: 20, geometry: service)
+        func parameters(thickness: Double, width: Double, depth: Double) throws -> [DocumentParameter] {
+            try [("stock_thickness", thickness), ("pocket_width", width), ("pocket_depth", depth)].map { name, value in
+                DocumentParameter(name: name, kind: .length, formula: try ParameterFormula("\(value) mm", unit: .mm))
+            }
+        }
+        func binding(_ name: String, field: ModelInputError.Field) throws -> FeatureExpression {
+            try FeatureExpression(field: field, formula: ParameterFormula(name, unit: .mm))
+        }
+        try await setParameters(parameters(thickness: 20, width: 32, depth: 8), in: history)
+        let thicknessBinding = try binding("stock_thickness", field: .amount)
+        try await editFeature(extrusion.id, in: history) { $0.expressions = [thicknessBinding] }
+        let top = try await stock.topFace(at: 20, geometry: service)
+        let frame = SketchFrame(origin: SIMD3(0, 0, 20), xDirection: SIMD3(1, 0, 0), yDirection: SIMD3(0, 1, 0))
+        var draft = SketchDraft()
+        let rectangle = try draft.positionedRectangle(anchor: Point2(18, 16), placement: .lowerLeft, width: 32, height: 20)
+        let sketch = try await add(.sketch(.init(frame: frame, draft: draft)), inputs: [.face(stock.version, top.key)],
+                                   name: "Pocket outline",
+                                   expressions: [binding("pocket_width", field: .sketchDimension(.scalar(rectangle.width)))], to: history)
+        let cut = try await add(.extrude(.init(distance: 8, direction: .reverse, mode: .cut)),
+                                inputs: [.profile(sketch.id), .target(stock.version)], name: "Mounting recess",
+                                expressions: [binding("pocket_depth", field: .amount)], to: history)
+        XCTAssertEqual(history.current.states[cut.id], .valid)
+        let tolerance = try ShopDrawingSettings.DimensionTolerance(upper: 0.1, lower: 0.05)
+        let width = try ShopDrawingPocketDimension(view: .top, kind: .width, cutID: cut.id,
+                                                  edgeID: rectangle.edgeIDs[0], tolerance: tolerance)
+        let depth = try ShopDrawingPocketDimension(view: .front, kind: .depth, cutID: cut.id)
+        let layout = try ShopDrawingSettings(bodyID: stock.id, pocketDimensions: [width, depth])
+        XCTAssertTrue(try history.saveShopDrawing(layout))
+
+        func verify(_ part: PartEvaluation, width expectedWidth: Double, depth expectedDepth: Double) async throws {
+            XCTAssertEqual(part.package.manifest.shopDrawings, [layout])
+            let body = try firstBody(in: part)
+            XCTAssertEqual(body.id, stock.id)
+            let drawing = try await ShopDrawingSheet.prepare(for: body, sectionPosition: .fraction(0.5), in: part, geometry: service)
+            let currentWidth = try XCTUnwrap(drawing.pocketCandidate(for: width))
+            let currentDepth = try XCTUnwrap(drawing.pocketCandidate(for: depth))
+            XCTAssertEqual(currentWidth.value, expectedWidth, accuracy: 1e-6)
+            XCTAssertEqual(simd_distance(currentWidth.start, currentWidth.end), expectedWidth, accuracy: 1e-6)
+            XCTAssertEqual(currentDepth.value, expectedDepth, accuracy: 1e-6)
+            XCTAssertEqual(currentDepth.start.y - currentDepth.end.y, expectedDepth, accuracy: 1e-6)
+            let pdf = try ShopDrawingPDF.render(drawing, pocketDimensions: layout.pocketDimensions)
+            XCTAssertTrue(pdf.issues.isEmpty, pdf.issues.joined(separator: "\n"))
+            let page = try XCTUnwrap(PDFDocument(data: pdf.data)?.page(at: 0))
+            let content = try XCTUnwrap(page.string).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            XCTAssertTrue(content.contains("Pocket dimensions"), content)
+            XCTAssertTrue(content.contains("Pocket Width"), content)
+            XCTAssertTrue(content.contains("Pocket Depth"), content)
+            XCTAssertTrue(content.contains("PD1") && content.contains("PD2"), content)
+            XCTAssertTrue(content.contains(drawing.dimensionLabel(expectedWidth, tolerance: tolerance)), content)
+        }
+
+        try await verify(history.current, width: 32, depth: 8)
+        try await setParameters(parameters(thickness: 26, width: 36, depth: 12), in: history)
+        XCTAssertEqual(try firstBody(in: history).scene.properties.volume, 116_160, accuracy: 0.001)
+        try await verify(history.current, width: 36, depth: 12)
+        history.undo()
+        try await verify(history.current, width: 32, depth: 8)
+        history.redo()
+        try await verify(try await roundTrip(history, named: "Pocket Dimension Fixture.maccad"), width: 36, depth: 12)
+    }
+
+    @MainActor
+    func testShopDrawingPocketDimensionsRejectLostGeometryAndDoNotReassignTheSource() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(size: Point2(80, 60), thickness: 20, geometry: service)
+        func point(_ world: SIMD3<Double>, in frame: SketchFrame) -> Point2 {
+            let relative = world - frame.origin
+            return Point2(simd_dot(relative, frame.xDirection), simd_dot(relative, frame.yDirection))
+        }
+        func pocket(target: EvaluatedBody, from start: Point2, to end: Point2, name: String) async throws -> (Feature, CADID) {
+            let top = try await target.topFace(at: 20, geometry: service)
+            let frame = SketchFrame(origin: SIMD3(0, 0, 20), xDirection: SIMD3(1, 0, 0), yDirection: SIMD3(0, 1, 0))
+            var sketch = SketchDraft()
+            let sides = try sketch.rectangle(start, end, dimensioned: true)
+            let profile = try await add(.sketch(.init(frame: frame, draft: sketch)), inputs: [.face(target.version, top.key)], to: history)
+            let cut = try await add(.extrude(.init(distance: 8, direction: .reverse, mode: .cut)),
+                                    inputs: [.profile(profile.id), .target(target.version)], name: name, to: history)
+            XCTAssertEqual(history.current.states[cut.id], .valid)
+            return (cut, sides[0])
+        }
+        func drawing() async throws -> ShopDrawingSheet {
+            try await ShopDrawingSheet.prepare(for: firstBody(in: history), sectionPosition: .fraction(0.5),
+                                               in: history.current, geometry: service)
+        }
+        let (cut, edgeID) = try await pocket(target: stock, from: Point2(18, 16), to: Point2(50, 36), name: "First recess")
+        let width = try ShopDrawingPocketDimension(view: .top, kind: .width, cutID: cut.id, edgeID: edgeID)
+        let depth = try ShopDrawingPocketDimension(view: .front, kind: .depth, cutID: cut.id)
+        let afterCut = try firstBody(in: history)
+        func drill(on body: EvaluatedBody, at world: SIMD3<Double>, diameter: Double, depth: Double) async throws {
+            let face = try await body.topFace(at: world.z, geometry: service)
+            let settings = try HoleParameters(frame: face.frame, center: point(world, in: face.frame), diameter: diameter, depth: .blind(depth))
+            let feature = try await add(.hole(settings), inputs: [.target(body.version), .face(body.version, face.key)], to: history)
+            XCTAssertEqual(history.current.states[feature.id], .valid)
+        }
+
+        try await drill(on: afterCut, at: SIMD3(52, 26, 20), diameter: 6, depth: 3)
+        let mouthClipped = try await drawing()
+        XCTAssertEqual(mouthClipped.pocketCandidate(for: width)?.value, 32)
+        XCTAssertNil(mouthClipped.pocketCandidate(for: depth))
+        let clippedPDF = try ShopDrawingPDF.render(mouthClipped, pocketDimensions: [width, depth])
+        XCTAssertFalse(clippedPDF.issues.contains { $0.hasPrefix("PD1") })
+        XCTAssertTrue(clippedPDF.issues.contains { $0.hasPrefix("PD2") })
+        history.undo()
+
+        try await drill(on: afterCut, at: SIMD3(34, 26, 12), diameter: 4, depth: 3)
+        let floorChanged = try await drawing()
+        XCTAssertNil(floorChanged.pocketCandidate(for: width))
+        XCTAssertNil(floorChanged.pocketCandidate(for: depth))
+        let unavailable = try ShopDrawingPDF.render(floorChanged, pocketDimensions: [width, depth])
+        XCTAssertTrue(unavailable.issues.contains { $0.hasPrefix("PD1") })
+        XCTAssertTrue(unavailable.issues.contains { $0.hasPrefix("PD2") })
+        history.undo()
+
+        let (second, secondSide) = try await pocket(target: afterCut, from: Point2(57, 12), to: Point2(72, 28), name: "Second recess")
+        let twoCuts = try await drawing()
+        XCTAssertEqual(twoCuts.pocketCandidate(for: width)?.value, 32)
+        XCTAssertNil(twoCuts.pocketCandidate(for: depth))
+        let secondWidth = try ShopDrawingPocketDimension(view: .top, kind: .width, cutID: second.id, edgeID: secondSide)
+        XCTAssertEqual(twoCuts.pocketCandidate(for: secondWidth)?.value, 15)
+        XCTAssertNotEqual(twoCuts.pocketCandidate(for: width)?.cutID, twoCuts.pocketCandidate(for: secondWidth)?.cutID)
+    }
+
     func testPositionedCircleHasEditableCenterAndRadius() throws {
         var draft = SketchDraft()
         let id = try draft.positionedCircle(center: Point2(12, -5), radius: 2.5), initial = try SketchSolver().solve(draft)
