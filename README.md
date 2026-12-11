@@ -6,7 +6,9 @@ MacCad is open-source parametric mechanical CAD for Apple Silicon Macs running m
 
 **Cyclone** is a dual-disc cycloidal reducer with 46 solids, 32 editable features, and 120 spline segments. [Open the editable model](Examples/17%20Cyclone%20Reducer.maccad) · [View the native Presentation PDF](Examples/drawings/cyclone-presentation.pdf) · [View the four-sheet drawing set](Examples/drawings/cyclone-drawing-set.pdf)
 
-![Cyclone axial section and top view showing both eccentric races, the output posts, and the 0.36 mm minimum disc-to-roller clearance](docs/screenshots/cyclone-section.png)
+| Native Engineering drawing | Section in Blueprint |
+| --- | --- |
+| [![Cyclone’s native A3 vector drawing with six labeled assembly groups and their offset distances](docs/screenshots/cyclone-engineering.png)](Examples/drawings/cyclone-engineering.pdf) | [![Cyclone in MacCad with a shaded view on the left and a hatched XZ section through the housing, shaft, and discs on the right](docs/screenshots/cyclone-blueprint-section.png)](docs/screenshots/cyclone-blueprint-section.png) |
 
 ## What you can do
 
