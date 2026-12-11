@@ -7,6 +7,8 @@ from pathlib import Path
 import selectors
 import subprocess
 import sys
+from uuid import uuid4
+from xml.etree import ElementTree
 
 
 class Client:
@@ -34,8 +36,8 @@ class Client:
         assert response["id"] == self.sequence, response
         return response
 
-    def call(self, name, *, error=False, **arguments):
-        response = self.request("tools/call", name="maccad_" + name, arguments=arguments)
+    def call(self, tool_name, *, error=False, **arguments):
+        response = self.request("tools/call", name="maccad_" + tool_name, arguments=arguments)
         result = response["result"]
         assert bool(result.get("isError", False)) == error, response
         return result["content"][0]["text"] if error else result["structuredContent"]
@@ -138,6 +140,7 @@ def check(client, scratch):
 
     threaded = check_thread(client, scratch)
     client.call("close_document", document=threaded)
+    check_pocket(client, scratch)
     assert client.call("list_documents") == {"documents": []}
 
 
@@ -174,6 +177,70 @@ def check_thread(client, scratch):
     return document
 
 
+def create_pocket_part(client):
+    document = client.call("new_document")["id"]
+    base = client.call("create_sketch", document=document, revision=0, plane="XY", shape="rectangle", width=80, height=60)
+    named = client.call("set_parameters", document=document, revision=base["revision"],
+                        parameters=[{"name": "pocket_depth", "kind": "length",
+                                     "formula": {"text": "8 mm", "lengthUnit": "mm"}}])
+    stock = client.call("extrude", document=document, revision=named["revision"], sketch=base["feature"]["id"],
+                        distance=20, name="Stock")
+    (body,) = stock["bodies"]
+    faces = client.call("get_topology", document=document, body=body["id"], kind="face")["items"]
+    (top,) = [face["reference"] for face in faces if face.get("extrusionCap") == "end"]
+    temporary = client.call("create_sketch", document=document, revision=stock["revision"], plane="XY", shape="rectangle",
+                            origin=[18, 16], width=32, height=20, name="Pocket outline")
+    feature = temporary["feature"]
+    feature["inputs"] = [{"role": "support", "kind": "subshape", "subshapeType": "face", "provenanceKey": top,
+                          "bodyId": body["id"], "featureId": body["featureID"]}]
+    feature["parameters"]["frame"]["origin"] = [0, 0, 20]
+    supported = client.call("edit_feature", document=document, revision=temporary["revision"], action="replace",
+                            featureID=feature["id"], feature=feature)
+    cut = client.call("extrude", document=document, revision=supported["revision"], sketch=feature["id"], distance=8,
+                      direction="reverse", mode="cut", target=body["id"], distanceFormula="pocket_depth",
+                      name="Mounting recess")
+    assert math.isclose(cut["bodies"][0]["volumeMM3"], 90880)
+    return document, body["id"], cut, feature["parameters"]["entities"][0]["id"]
+
+
+def check_pocket(client, scratch):
+    document, body, cut, edge = create_pocket_part(client)
+    cut_id = cut["feature"]["id"]
+    dimensions = [
+        {"id": str(uuid4()), "view": "top", "kind": "width", "cutId": cut_id, "edgeId": edge},
+        {"id": str(uuid4()), "view": "front", "kind": "depth", "cutId": cut_id},
+    ]
+    settings = {"bodyId": body, "sectionFraction": 0.5, "pocketDimensions": dimensions}
+    saved = client.call("shop_drawing", document=document, body=body, action="saveLayout",
+                        revision=cut["revision"], settings=settings)
+    assert saved["settings"]["pocketDimensions"] == dimensions
+    requests = []
+    for extension in ("pdf", "svg", "dxf"):
+        output = scratch / f"MCP Pocket Drawing.{extension}"
+        request = {"document": document, "body": body, "action": "export", "path": str(output)}
+        client.call("shop_drawing", **request)
+        requests.append((request, output, output.read_bytes()))
+    assert requests[0][2].startswith(b"%PDF-")
+    svg = ElementTree.fromstring(requests[1][2])
+    assert svg.get("width") == "420mm"
+    assert any("PD2" in (element.text or "") for element in svg.iter("{http://www.w3.org/2000/svg}text"))
+    dxf = requests[2][2].replace(b"\r\n", b"\n")
+    assert b"$INSUNITS\n70\n4" in dxf and b"PD2" in dxf
+    suppressed = client.call("edit_feature", document=document, revision=saved["revision"],
+                             action="suppress", featureID=cut_id)
+    for request, output, exported in requests:
+        issue = client.call("shop_drawing", error=True, overwrite=True, **request)
+        assert "PD1" in issue and "PD2" in issue, issue
+        assert output.read_bytes() == exported
+    restored = client.call("history", document=document, revision=suppressed["revision"], action="undo")
+    for request, _, _ in requests:
+        client.call("shop_drawing", overwrite=True, **request)
+    assert client.call("get_model", document=document)["manifest"]["shopDrawings"][0]["pocketDimensions"] == dimensions
+    assert restored["revision"] > saved["revision"]
+    client.call("save_document", document=document, path=str(scratch / "MCP Pocket.maccad"))
+    client.call("close_document", document=document)
+
+
 if __name__ == "__main__":
     executable = Path(sys.argv[1]).resolve()
     scratch = Path(os.environ["TMPDIR"])
@@ -189,4 +256,4 @@ if __name__ == "__main__":
             client.process.wait()
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
-    print("MacCad MCP verified: model, topology, history, viewport, threading, native save, STEP and PDF")
+    print("MacCad MCP verified: model, topology, history, viewport, threading, pocket dimensions, native save, STEP, PDF, SVG and DXF")

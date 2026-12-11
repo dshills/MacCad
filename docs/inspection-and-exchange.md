@@ -34,6 +34,13 @@ In Solid, fitting a sketch spline uses the bounds of the curve itself. Section f
 
 ![Split viewport showing a shaded flange on the left and its hatched section with the cutting plane controls on the right](screenshots/section-view.jpg)
 
+## Exploded views
+
+- Open **View → Exploded View…** or search for **Exploded View** with Command-K. Add a group, name it, then check the bodies that should move together. Filter the list by body name and use **Add Shown** to assign the matching bodies in one step. A group can hold one body, and each body belongs to at most one group.
+- Set a world axis or choose **Custom** to give the group an X, Y, Z direction. Enter the distance in the document’s units. Leave a group at zero to label it at its assembled location. Choose **Fit** after moving groups farther apart.
+- Use **Assembled** and **Exploded** to compare the layouts. Exact measurements, Section, and Blueprint are available in the regular assembled workspace. **Save Layout** saves all groups as one undoable document edit. Save the document to keep the groups after reopening.
+- Use **View → Show Exploded View** to preview the saved layout, or **Drawing…** in the editor to place it on an [exploded assembly sheet](shop-drawings.md#export-an-exploded-assembly-drawing).
+
 ## Measure and check interference
 
 - Open **Measure** with the ruler button or search for Measure in the Command-K palette. Choose **Length**, **Diameter**, **Area**, **Volume**, or **Distance** to filter picks, or leave it on **Automatic**. In **Diameter**, use **Edge** for a circular rim or arc, or **Face** for a cylindrical wall. This also works on analytic geometry in imported STEP parts. For distance, Shift-click the second vertex. The viewport shows the measured span, and the inspector reports its distance and signed X, Y, and Z differences in the current document units.

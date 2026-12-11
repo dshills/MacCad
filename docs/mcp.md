@@ -25,7 +25,7 @@ MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/spec
 2. Call `maccad_get_model` for the current revision, feature records, body versions, named parameters, and saved drawing layouts. Pass that revision to model-editing tools. A successful change returns the updated revision. Refresh the model after a stale revision error.
 3. Use `maccad_create_sketch` to create a dimensioned rectangle or circle and `maccad_extrude` for a fixed-depth solid, join, or cut. Use `maccad_edit_feature` for the complete set of [native modeling features and sketches](../SPEC.md#7-native-file-format-saving-and-recovery), including threads, splines, lofts, sweeps, patterns, and shells.
 4. Use `maccad_get_topology` to find persistent face, edge, and vertex references and their producing feature version. Pass those references to a feature input, measurement, or selection. Use `maccad_set_view` for orientation, projection, fit, Blueprint, and Section.
-5. Save the editable package with `maccad_save_document`. Use `maccad_import_step` and `maccad_export_model` for solids, or `maccad_shop_drawing` for PDF and drawing layouts.
+5. Save the editable package with `maccad_save_document`. Use `maccad_import_step` and `maccad_export_model` for solids, or `maccad_shop_drawing` for PDF, SVG, DXF, and drawing layouts.
 
 ### Example native feature edit
 
@@ -51,6 +51,14 @@ This tool call appends a 2 mm shell. Read the document revision and use the acti
 
 For a replacement, start with a feature from `maccad_get_model`, keep its IDs and references, and change the relevant values. Use the same native units as the manifest. Dimensions are millimeters and angles are radians in raw feature records. The convenience extrusion tool's `draftAngle` uses degrees. Set `preview: true` to evaluate the proposed geometry and read its body bounds and volumes before applying an edit. Downstream failures leave the model unchanged by default. Set `allowDownstreamProblems: true` for a feature edit when you intend to repair its dependents afterward.
 
+### Insert editable history from another model
+
+Call `maccad_insert_reusable_part` with the destination `document`, its current `revision`, and the source package's absolute `.maccad` `path`. Pass a source `body` ID to insert just that self-contained body, or omit it to copy the full model and its assembly joints. Use `preview: true` to inspect the proposed `insertedBodies` without committing a change. Read the destination model after applying to get its final copied IDs and conflict-free parameter names.
+
+### Export a shop drawing
+
+Call `maccad_shop_drawing` with `action: "export"`, the active solid's ID as `body`, and an absolute `path` ending in `.pdf`, `.svg`, or `.dxf`. Omit `settings` to use the saved drawing layout, or pass a complete layout with the same `bodyId`. All three formats use the current verified sheet. The tool returns the destination and model revision. Set `overwrite: true` to replace an existing file. See the [shop drawing guide](shop-drawings.md) for format details.
+
 ## Spindle cartridge walkthrough
 
 Copy the entire [Spindle Cartridge example](../Examples/16%20Spindle%20Cartridge.maccad) to a local working folder. Give your MCP client the absolute path to that copy and a new absolute path for the PDF. This keeps the original example at 88 mm.
@@ -70,4 +78,4 @@ python3 Scripts/with-maccad-scratch.py python3 Tests/MacCadHarness/check-mcp.py 
   .build/DerivedData/Build/Products/Debug/MacCad.app/Contents/MacOS/MacCad
 ```
 
-The harness creates and reopens a disposable part, edits a named dimension, checks an exact measurement, and exercises solid and drawing exchange through MCP. It exports a sampled threaded drawing at the current model revision and checks that an existing PDF is preserved without overwrite permission.
+The harness creates and reopens a disposable part, edits a named dimension, checks an exact measurement, and exercises solid and drawing exchange through MCP. It exports a sampled threaded drawing at the current model revision and a pocket drawing as PDF, SVG, and DXF. It also verifies that a suppressed pocket blocks all three exports and preserves the existing files even when overwrite is allowed.

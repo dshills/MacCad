@@ -240,14 +240,15 @@ struct FeatureReferences {
     struct Dependent: Identifiable { let feature: Link, roles: [String]; var id: CADID { feature.id } }
 
     private enum Role: String {
-        case datum = "Sketch plane", profile = "Profile", target = "Target body", tool = "Tool body"
+        case datum = "Sketch plane", profile = "Profile", target = "Target body", source = "Source body", tool = "Tool body"
         case face = "Support face", edge = "Edge", pathNormal = "Path-normal plane", projectedEdge = "Projected edge"
         case vertex = "Sketch plane vertex", holeLayout = "Layout sketch"
         init(_ input: FeatureInput, for parameters: Feature.Parameters) {
             self = switch input {
             case .datum: .datum; case .pathNormal: .pathNormal
             case .profile: if case .hole = parameters { .holeLayout } else { .profile }
-            case .target: .target; case .tool: .tool; case .face: .face; case .edge: .edge
+            case .target: if case .fittedPart = parameters { .source } else { .target }
+            case .tool: .tool; case .face: .face; case .edge: .edge
             case .vertex: .vertex; case .projectedEdge: .projectedEdge
             }
         }
@@ -267,7 +268,7 @@ struct FeatureReferences {
             let role = Role(input, for: feature.parameters)
             if role == .edge && index != edgeInputs.first { return nil }
             let label: String = switch (role, feature.parameters) {
-            case (.target, .bodyPattern), (.target, .bodyMirror): "Source body"
+            case (.target, .bodyPattern), (.target, .bodyMirror), (.target, .bodyInstance): "Source body"
             case (.face, .bodyPattern): "Pattern face"
             case (.datum, .bodyMirror): "Mirror plane"
             case (.face, .bodyMirror): "Mirror face"
@@ -428,6 +429,8 @@ struct WorkspaceView: View {
     let openSTEP: () -> Void
     let exportToFile: (SceneDocument.ExchangeFormat, String, [GeometryService.ExchangeBody]) -> Void
     let openShopDrawing: () -> Void
+    let openExplodedDrawing: () -> Void
+    let openReusablePart: () -> Void
     var startsTutorial = false
     @State private var tutorialDismissed = false
     @State private var featureName = ""
@@ -487,7 +490,7 @@ struct WorkspaceView: View {
                 AccessibilityNotification.Announcement("Preview ready. " + action).post()
             }
         }
-        .sheet(isPresented: $document.commandSearch) { CommandSearch(document: document) }
+        .sheet(isPresented: $document.commandSearch, onDismiss: openRequestedReusablePart) { CommandSearch(document: document) }
         .sheet(item: $document.exportRequest, onDismiss: openExportSavePanel) { request in
             ExportOptionsView(request: request) { bodies in
                 pendingExport = (request.format, request.fileName, bodies); document.exportRequest = nil
@@ -519,12 +522,17 @@ struct WorkspaceView: View {
         pendingExport = nil; exportToFile(format, name, bodies)
     }
 
+    private func openRequestedReusablePart() {
+        if document.takeNativeInsertionPickerRequest() { openReusablePart() }
+    }
+
     private var ledger: some View {
         let dedicatedInspector = document.sketch != nil || document.isChoosingSketchPlane || document.pathPlane != nil
             || document.midplane != nil || document.angledPlane != nil || document.vertexPlane != nil
             || (document.command != nil && !isInlineScrubbing) || document.faceRepair != nil
             || document.confirmation != nil || document.isEditingParameters || document.featureMove != nil
-            || !document.importIssues.isEmpty
+            || document.independentInstance != nil || document.nativeInsertion != nil
+            || document.explodedEditorID != nil || document.assemblyMotionEditorID != nil || !document.importIssues.isEmpty
         return VStack(spacing: 0) {
             if dedicatedInspector {
                 inspector.frame(maxHeight: .infinity, alignment: .topLeading)
@@ -638,7 +646,16 @@ struct WorkspaceView: View {
             enumPicker("Workspace", selection: Binding(get: { document.workspace }, set: { document.switchWorkspace(to: $0) }))
                 .labelsHidden().pickerStyle(.segmented).fixedSize().disabled(!document.canSwitchWorkspace)
             Divider().frame(height: 18)
-            if document.showsSketchCanvas {
+            if document.explodedEditorID != nil || document.isShowingExplodedView {
+                Label(document.isShowingExplodedView ? "Exploded View" : "Assembled View", systemImage: "square.3.layers.3d")
+                    .font(.caption).foregroundStyle(.secondary)
+                if document.explodedEditorID == nil {
+                    Button("Edit Layout…", action: document.beginExplodedView)
+                    Button("Return to Assembled") { document.showExplodedView(false) }
+                }
+                Spacer()
+                solidViewControls
+            } else if document.showsSketchCanvas {
                 Button("Project Edge", systemImage: "link") { document.beginSketchProjection() }.disabled(!document.canProjectSketchEdge)
                 Button("Project Face Boundary", systemImage: "square.dashed") { document.beginSketchProjection(faceBoundary: true) }
                     .disabled(!document.canProjectSketchFaceBoundary)
@@ -662,6 +679,10 @@ struct WorkspaceView: View {
                 Menu("Model") {
                     Button("Find Command…", action: document.showCommandSearch).disabled(!document.canFindCommand)
                     Button("Parameters…", action: document.beginParameterEditing).disabled(!document.canEditParameters)
+                    Button("Assembly Motion…", action: document.beginAssemblyMotion).disabled(!document.canEditAssemblyMotion)
+                    Button("Exploded View…", action: document.beginExplodedView).disabled(!document.canEditExplodedView)
+                    Button("Make Independent…", action: document.beginMakeInstanceIndependent)
+                        .disabled(!document.canMakeInstanceIndependent)
                     Divider()
                     ForEach(ModelCommand.Kind.allCases.filter { $0 != .extrude && $0 != .hole }, id: \.self) { kind in
                         Button(kind.rawValue) { document.beginCommand(kind) }.disabled(!document.canBegin(kind))
@@ -694,7 +715,13 @@ struct WorkspaceView: View {
     }
 
     @ViewBuilder private var inspector: some View {
-        if !document.importIssues.isEmpty {
+        if let insertion = document.nativeInsertion {
+            NativeInsertionEditor(document: document, draft: insertion).id(insertion.id)
+        } else if let motionEditorID = document.assemblyMotionEditorID {
+            AssemblyMotionEditor(document: document).id(motionEditorID)
+        } else if let explodedEditorID = document.explodedEditorID {
+            ExplodedViewEditor(document: document, openDrawing: openExplodedDrawing).id(explodedEditorID)
+        } else if !document.importIssues.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 Label("Partial STEP Import", systemImage: "exclamationmark.triangle").font(.headline)
                 Text("\(document.validImportCount) valid · \(document.importIssues.count) skipped")
@@ -714,6 +741,7 @@ struct WorkspaceView: View {
             }
         } else if let candidate = document.confirmation { downstreamReview(candidate) }
         else if let move = document.featureMove { featureMoveInspector(move) }
+        else if let instance = document.independentInstance { independentInstanceInspector(instance) }
         else if let repair = document.faceRepair { FaceReferenceInspector(document: document, repair: repair) }
         else if document.isChoosingSketchPlane { sketchPlaneInspector }
         else if let plane = document.pathPlane { pathPlaneInspector(plane) }
@@ -1021,14 +1049,24 @@ struct WorkspaceView: View {
         let issues = candidate.downstreamProblems, section = document.blueprintSplit == nil ? document.viewportSection : nil
         let proposedLinks = FeatureReferences.links(in: candidate.result), currentLinks = FeatureReferences.links(in: document.part)
         let move = document.featureMove, insertion = document.featureInsertion
+        let instance = document.independentInstance
         let hasWarnings = move == nil ? !issues.isEmpty : issues.contains(where: \.isFailure)
         let position = move.flatMap { draft in draft.destination.map { featureMovePosition($0, in: featureMoveNeighbors(draft), links: currentLinks) } }
-        let title = insertion != nil ? "Review Feature Insertion" : move != nil ? "Review Feature Move" : "Downstream Features"
-        let applyTitle = insertion != nil ? (issues.isEmpty ? "Insert Feature" : "Keep Insertion")
-            : move != nil ? (hasWarnings ? "Keep Move" : "Apply Move") : "Keep Edit"
+        let title: String, applyTitle: String, icon: String
+        if insertion != nil {
+            title = "Review Feature Insertion"; applyTitle = issues.isEmpty ? "Insert Feature" : "Keep Insertion"
+            icon = "arrow.up.arrow.down"
+        } else if move != nil {
+            title = "Review Feature Move"; applyTitle = hasWarnings ? "Keep Move" : "Apply Move"
+            icon = "arrow.up.arrow.down"
+        } else if instance != nil {
+            title = "Review Independent Instance"; applyTitle = "Make Independent"; icon = "square.on.square"
+        } else {
+            title = "Downstream Features"; applyTitle = "Keep Edit"; icon = "arrow.up.arrow.down"
+        }
         let bodies = document.displayPart.visibleBodies, anyRetained = bodies.contains { section?.retainsAny(of: $0.scene.properties) ?? true }
         return VStack(alignment: .leading, spacing: 10) {
-            Label(title, systemImage: hasWarnings ? "exclamationmark.triangle" : "arrow.up.arrow.down").font(.headline)
+            Label(title, systemImage: hasWarnings ? "exclamationmark.triangle" : icon).font(.headline)
             if let insertion, let anchor = currentLinks[insertion.anchor] {
                 LabeledContent("Proposed position", value: "Before \(anchor.title)").font(.caption)
                 if let id = candidate.insertionContinuation, let nextFeature = proposedLinks[id] {
@@ -1041,6 +1079,11 @@ struct WorkspaceView: View {
             } else if let move, let position, let feature = currentLinks[move.featureID] {
                 Text(feature.title).font(.subheadline.weight(.medium))
                 LabeledContent("Proposed position", value: position).font(.caption)
+            } else if let instance {
+                independentInstanceDetails(instance)
+                let count = candidate.result.package.manifest.features.count - document.part.package.manifest.features.count
+                Text("Adds \(count) editable \(count == 1 ? "feature" : "features") for this instance.")
+                    .font(.caption).foregroundStyle(style.secondary)
             }
             ReviewGeometryPicker(title: "Review geometry", document: document)
             if bodies.isEmpty { Text("No visible bodies in this view.").font(.caption).foregroundStyle(style.secondary) }
@@ -1048,7 +1091,7 @@ struct WorkspaceView: View {
             if document.removedBodyCount > 0 {
                 LabeledContent("Bodies removed", value: document.removedBodyCount.formatted()).font(.caption).foregroundStyle(style.secondary)
             }
-            if !issues.isEmpty || (move == nil && insertion == nil) {
+            if !issues.isEmpty || (move == nil && insertion == nil && instance == nil) {
                 Text("\(issues.count) affected \(issues.count == 1 ? "feature" : "features")").font(.caption).foregroundStyle(style.secondary)
             }
             ScrollView {
@@ -1096,6 +1139,28 @@ struct WorkspaceView: View {
                             cancel: insertion != nil ? document.cancelEditing : document.cancelSketchEditing,
                             primaryTitle: applyTitle, primaryShortcut: false, primary: document.keepChange)
         }.padding(14)
+    }
+
+    private func independentInstanceDetails(_ instance: CADID) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if let bodies = document.linkedInstanceBodies(for: instance) {
+                LabeledContent("Source Body", value: document.bodyDisplayNames.label(for: bodies.source))
+                LabeledContent("Instance Body", value: document.bodyDisplayNames.label(for: bodies.instance))
+            }
+        }
+        .font(.caption)
+    }
+
+    private func independentInstanceInspector(_ instance: CADID) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Make Independent", systemImage: "square.on.square").font(.headline)
+            independentInstanceDetails(instance)
+            if document.isWorking { ProgressView("Preparing editable history…").controlSize(.small) }
+            else if let message = document.error { commandErrorBanner(message) }
+            Spacer(minLength: 0)
+            Button("Cancel", action: document.cancelEditing).keyboardShortcut(.cancelAction)
+        }
+        .padding(14)
     }
 
     private func featureMoveNeighbors(_ move: FeatureMoveDraft) -> [Feature] {
@@ -1163,8 +1228,17 @@ struct WorkspaceView: View {
                 if !document.sweepPathSegments(in: feature.id).isEmpty { Button("Sketch Normal to Path", action: document.choosePathPlane) }
             }
             if document.featureInsertion == nil {
-                Button("Insert Before…", systemImage: "arrow.turn.down.right", action: document.beginFeatureInsertion)
-                    .disabled(!document.canInsertBeforeSelectedFeature).help("Add a feature at this point in history")
+                if case .bodyInstance = feature.parameters { makeIndependentButton(for: feature.id) }
+                if case .bodyInstance = feature.parameters, case .target(let source)? = feature.inputs.first,
+                   document.canEditSourceBeforeInstances(source.bodyId) {
+                    Button("Edit Source Before Instances…", systemImage: "arrow.turn.down.right") {
+                        document.editSourceBeforeInstances(source.bodyId)
+                    }
+                    .help("Insert model operations on the source so its instances rebuild")
+                } else {
+                    Button("Insert Before…", systemImage: "arrow.turn.down.right", action: document.beginFeatureInsertion)
+                        .disabled(!document.canInsertBeforeSelectedFeature).help("Add a feature at this point in history")
+                }
             }
             if part.package.manifest.features.count > 1 {
                 Button("Move in History…", systemImage: "arrow.up.arrow.down", action: document.beginFeatureMove)
@@ -1442,7 +1516,7 @@ struct WorkspaceView: View {
         case .distanceAngleChamfer(let c):
             return referenceChamferValues(feature, method: .distanceAngle, distance: c.distance)
                 + [.init("Bevel Angle", .angle(c.angle), input: .chamferAngle)]
-        case .transform(let t):
+        case .transform(let t), .bodyInstance(let t):
             if let a = t.faceAlignment {
                 let circular = a.referenceKind == .circularEdge, mode: ModelCommand.TransformMode = circular ? .circularEdges : .faces
                 let unavailable = circular ? "Unavailable edge" : "Unavailable face"
@@ -1460,6 +1534,11 @@ struct WorkspaceView: View {
             }
             return values + axes.enumerated().map { .init("Move \($1)", .length(t.translation[$0]), input: .translation($0)) }
                 + axes.enumerated().map { .init("Rotate \($1)", .angle(t.rotation[$0]), input: .rotation($0)) }
+        case .fittedPart(let parameters):
+            return [.init("Shape", .text(parameters.kind.title)),
+                    .init("Clearance", .length(parameters.clearance), input: .fitClearance),
+                    .init("Wall Thickness", .length(parameters.thickness), input: .amount),
+                    .init("Position", .text(parameters.followsSource ? "Follows Source" : "Fixed"))]
         case .bodyScale(let parameters):
             var values: [FeatureValue] = [.init("Scale Factor", .number(parameters.factor), input: .amount),
                                           .init("Scale Pivot", .text(ModelCommand.TransformPivot(parameters.pivot).rawValue))]
@@ -1570,8 +1649,20 @@ struct WorkspaceView: View {
                     Button("Rename") { renameBody(target) }
                 }.id(body.id).disabled(document.editing)
             }
-            if document.canStartFeature, let source = FeatureReferences.links(in: document.authoringPart)[body.version.featureId] {
-                VStack(alignment: .leading, spacing: 2) { Text("Latest feature").foregroundStyle(.secondary); featureLink(source) }.font(.caption)
+            if document.canStartFeature {
+                let links = FeatureReferences.links(in: document.authoringPart)
+                if let feature = links[body.version.featureId] {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Latest feature").foregroundStyle(.secondary)
+                        featureLink(feature)
+                    }.font(.caption)
+                }
+                if let source = document.linkedSource(of: body.id), let feature = links[source.featureId] {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Linked source").foregroundStyle(.secondary)
+                        featureLink(feature)
+                    }.font(.caption)
+                }
             }
             Picker("Appearance", selection: Binding(get: { document.bodyAppearance(for: body.id) },
                                                        set: { document.setBodyAppearance($0, for: body.id) })) {
@@ -1589,7 +1680,23 @@ struct WorkspaceView: View {
             }
             Button("Shop Drawing…", systemImage: "doc.richtext", action: openShopDrawing)
                 .disabled(!document.canShowShopDrawing)
+            if let instance = document.linkedInstanceFeatureID(for: body.id) { makeIndependentButton(for: instance) }
+            Button("Create Linked Instance…", systemImage: "link") { document.beginCommand(.bodyInstance) }
+                .disabled(!document.canBegin(.bodyInstance))
+            Button("Build Fitted Part…", systemImage: "shippingbox") { document.beginCommand(.fittedPart) }
+                .disabled(!document.canBegin(.fittedPart))
+            if document.canEditSourceBeforeInstances(body.id) {
+                Button("Edit Source Before Instances…", systemImage: "arrow.turn.down.right") {
+                    document.editSourceBeforeInstances(body.id)
+                }
+            }
         }
+    }
+
+    private func makeIndependentButton(for instance: CADID) -> some View {
+        Button("Make Independent…", systemImage: "square.on.square") { document.beginMakeInstanceIndependent(instance) }
+            .disabled(!document.canMakeInstanceIndependent(instance))
+            .help("Give this linked instance its own editable feature history")
     }
 
     private var bodyRenameTarget: BodyRenameDraft.Target? {
@@ -2055,7 +2162,8 @@ private struct ModelingInspectorView: View {
                         if command.kind.usesEdges { edgeFields }
                         if let hole = command.hole { holeFields(hole) }
                         else if command.kind == .boolean { booleanFields }
-                        else if command.kind == .transform { transformFields }
+                        else if command.kind.usesRigidPlacement { transformFields }
+                        else if command.kind == .fittedPart { fittedPartFields }
                         else if command.kind == .bodyScale { bodyScaleFields }
                         else if command.kind == .bodyPattern { bodyPatternPlaneFields }
                         else if command.kind.usesSolidPlane { solidPlaneFields }
@@ -2138,6 +2246,8 @@ private struct ModelingInspectorView: View {
         switch command.kind {
         case .bodyPattern: "Fit Pattern"
         case .bodyMirror: "Fit Mirror"
+        case .bodyInstance: "Fit Source and Instance"
+        case .fittedPart: "Fit Source and Part"
         case .bodySplit: "Fit Split"
         default: nil
         }
@@ -3057,12 +3167,39 @@ private struct ModelingInspectorView: View {
         }
     }
 
+    private var fittedPartFields: some View {
+        let unit = document.unit.rawValue
+        let opening = switch command.fittedPartKind {
+        case .enclosure: "Opens along the source’s local +Z axis."
+        case .bracket: "The back sits on the source’s local −Y side."
+        case .sleeve: "Opens at both ends along the source’s local Z axis."
+        }
+        return VStack(alignment: .leading, spacing: 8) {
+            Picker("Shape", selection: field(\.fittedPartKind)) {
+                ForEach(FittedPartKind.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            Text("Uses the source’s local bounding box. \(opening)")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            labeledDimension("Clearance (\(unit))", label: "Fit clearance", input: .fitClearance, maxWidth: 130)
+                .help("Gap between the source bounds and each adjacent inside wall")
+            labeledDimension("Wall Thickness (\(unit))", label: "Wall thickness", input: .amount, maxWidth: 130)
+            Toggle("Follow Source Position", isOn: Binding(get: { command.fittedPartFollowsSource },
+                                                           set: document.setFittedPartFollowsSource))
+                .help("Turn off to keep the fitted part in its current position while its size follows the source")
+        }
+    }
+
     private var transformFields: some View {
         let circular = command.transformMode == .circularEdges
         let hint = circular ? "Positive offset follows the fixed edge’s axis arrow. Twist turns around that axis."
             : "The face centers line up. Positive gap moves outward from the fixed face. Twist turns around that normal."
         return VStack(alignment: .leading, spacing: 8) {
-            enumPicker("Mode", selection: Binding(get: { command.transformMode }, set: document.setTransformMode))
+            if command.kind == .bodyInstance {
+                Text("The instance follows its source geometry and keeps its own placement.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else {
+                enumPicker("Mode", selection: Binding(get: { command.transformMode }, set: document.setTransformMode))
+            }
             if command.alignsReferences {
                 ForEach(ModelCommand.AlignmentRole.allCases, id: \.self) { alignmentReferenceField($0) }
                 Picker(circular ? "Axis Directions" : "Face Normals", selection: field(\.alignmentNormalRelation)) {

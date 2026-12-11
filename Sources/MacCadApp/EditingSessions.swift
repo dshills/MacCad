@@ -32,7 +32,7 @@ private extension ModelInputError.Field {
         case .amount, .filletEndRadius, .thinWallThickness, .startOffset, .endOffset, .reverseDistance, .extrudeDraftAngle, .otherChamferDistance,
              .chamferAngle, .floorThickness, .rotation, .translation, .pivot, .alignmentGap, .alignmentTwist,
              .columnSpacing, .rowSpacing, .patternCenterX, .patternCenterY, .sweep,
-             .threadDiameter, .threadPitch, .threadLength: true
+             .threadDiameter, .threadPitch, .threadLength, .fitClearance: true
         default: false
         }
     }
@@ -837,11 +837,13 @@ struct ModelCommand: Equatable {
         case extrude = "Extrude", cut = "Cut", hole = "Hole", thread = "Thread", revolve = "Revolve", boolean = "Boolean"
         case fillet = "Fillet", chamfer = "Chamfer", transform = "Move / Rotate"
         case bodyScale = "Scale Body", bodyPattern = "Body Pattern", bodyMirror = "Mirror Body", bodySplit = "Split Body"
+        case bodyInstance = "Linked Instance", fittedPart = "Build Fitted Part"
         case shell = "Shell", draft = "Draft Faces", loft = "Loft", sweep = "Sweep"
 
         var usesProfile: Bool { self == .extrude || self == .cut || self == .revolve || self == .loft || self == .sweep }
         var usesEdges: Bool { self == .fillet || self == .chamfer }
-        var createsCopies: Bool { self == .bodyPattern || self == .bodyMirror }
+        var createsCopies: Bool { self == .bodyPattern || self == .bodyMirror || self == .bodyInstance || self == .fittedPart }
+        var usesRigidPlacement: Bool { self == .transform || self == .bodyInstance }
         var usesSolidPlane: Bool { self == .bodyMirror || self == .bodySplit }
         var solidPlaneTitle: String {
             switch self { case .bodyPattern: "Pattern plane"; case .bodySplit: "Split plane"; default: "Mirror plane" }
@@ -914,7 +916,7 @@ struct ModelCommand: Equatable {
     }
     var transformMode = TransformMode.axes, alignmentMovingReference: FeatureInput?, alignmentFixedReference: FeatureInput?
     var transformPivot = TransformPivot.origin
-    var usesTransformPivot: Bool { kind == .bodyScale || (kind == .transform && !alignsReferences) }
+    var usesTransformPivot: Bool { kind == .bodyScale || (kind.usesRigidPlacement && !alignsReferences) }
     var alignmentNormalRelation = RigidTransform.FaceAlignment.NormalRelation.opposed
     var hole: HoleCommandDraft?, shellOpening: String?, hasIndependentShellFloor = false
     private var inactiveHoleOmissions: [PatternKind: Set<HolePatternPosition>] = [:]
@@ -924,6 +926,9 @@ struct ModelCommand: Equatable {
     var draftNeutral: String?, draftWalls: [String] = [], draftWallChoices: [String] = []
     var solidPlane: FeatureInput = .datum(.yz), mirrorResult = BodyCopyResult.newBody
     var splitResult = BodySplitParameters.Result.both
+    var fittedPartKind = FittedPartKind.enclosure
+    var fittedPartFollowsSource = true
+    var fittedPartFixedPlacement: FittedPartPlacement?
 
     init(id: CADID = CADID(), name: String? = nil, enabled: Bool = true, kind: Kind,
          profile: CADID? = nil, target: BodyVersion? = nil, amount: String,
@@ -944,6 +949,13 @@ struct ModelCommand: Equatable {
     }
 
     var storedAmount: Double? { get { fields.originals[.amount] } set { fields.originals[.amount] = newValue } }
+    mutating func loadFittedPart(_ parameters: FittedPartParameters?, unit: LengthUnit) {
+        fittedPartKind = parameters?.kind ?? .enclosure
+        fittedPartFollowsSource = parameters?.followsSource ?? true
+        fittedPartFixedPlacement = parameters?.fixedPlacement
+        fields.setLoaded(parameters?.clearance ?? 1, for: .fitClearance, unit: unit)
+        fields.setLoaded(parameters?.thickness ?? 2, for: .amount, unit: unit)
+    }
     mutating func loadThreadDimensions(_ values: ThreadParameters?, unit: LengthUnit) {
         let dimensions: [(ModelInputError.Field, Double)] = [(.threadDiameter, values?.nominalDiameter ?? 10),
                                                             (.threadPitch, values?.pitch ?? 1.5),
@@ -1099,7 +1111,7 @@ struct ModelCommand: Equatable {
         case .revolve, .draft: "Angle (degrees)"
         case .bodyMirror, .bodySplit: "Plane offset"
         case .bodyScale: "Scale factor"
-        case .shell, .sweep: "Wall thickness"
+        case .shell, .sweep, .fittedPart: "Wall thickness"
         case .loft: "Section wall thickness"
         case .extrude, .cut: usesTwoSidedDepth ? "Forward depth" : "Distance"
         default: "Distance"
@@ -1231,8 +1243,8 @@ struct ModelCommand: Equatable {
             }
             inputs += booleanTools.map(FeatureInput.tool)
             return .boolean(operation, keepTool: keepBooleanTool)
-        case .transform:
-            if alignsReferences {
+        case .transform, .bodyInstance:
+            if kind == .transform && alignsReferences {
                 let circular = transformMode == .circularEdges, reference = circular ? "circular edge" : "planar face"
                 guard let target, let moving = alignmentMovingReference, alignmentSelection(moving)?.body == target else {
                     throw ModelInputError("Choose a \(reference) on the body to move.",
@@ -1250,7 +1262,13 @@ struct ModelCommand: Equatable {
             }
             let angles = try (0..<3).map { try dimensionValue(.rotation($0), unit: unit) }
             let offsets = try (0..<3).map { try dimensionValue(.translation($0), unit: unit) }
-            return .transform(.init(rotation: SIMD3(angles), translation: SIMD3(offsets), pivot: try pivotValue(unit: unit)))
+            let placement = RigidTransform(rotation: SIMD3(angles), translation: SIMD3(offsets), pivot: try pivotValue(unit: unit))
+            return kind == .bodyInstance ? .bodyInstance(placement) : .transform(placement)
+        case .fittedPart:
+            return .fittedPart(try .init(kind: fittedPartKind,
+                                         clearance: dimensionValue(.fitClearance, unit: unit),
+                                         thickness: dimensionValue(.amount, unit: unit),
+                                         followsSource: fittedPartFollowsSource, fixedPlacement: fittedPartFixedPlacement))
         case .bodyScale:
             return .bodyScale(try .init(factor: scaleFactor(unit: unit), pivot: pivotValue(unit: unit)))
         case .bodyPattern:
@@ -1726,7 +1744,8 @@ struct ModelNumericInput {
             case .revolve: sweep; case .draft: DraftParameters.angleMagnitude
             case .bodyMirror: BodyMirrorParameters.offsetRange; case .bodySplit: BodySplitParameters.offsetRange
             case .shell: ShellParameters.thicknessRange; case .loft: Feature.loftWallThicknessRange
-            case .sweep: SweepParameters.wallThicknessRange; default: length
+            case .sweep: SweepParameters.wallThicknessRange; case .fittedPart: FittedPartParameters.thicknessRange
+            default: length
             }
             self.init(field, angle ? .angle : .length, range, keepSign: angle)
         case .filletEndRadius:
@@ -1794,12 +1813,15 @@ struct ModelNumericInput {
         case .alignmentTwist:
             guard command.kind == .transform, command.alignsReferences else { return nil }
             self.init(field, .angle, RigidTransform.FaceAlignment.twistRange)
+        case .fitClearance:
+            guard command.kind == .fittedPart else { return nil }
+            self.init(field, .length, FittedPartParameters.clearanceRange)
         default: return nil
         }
     }
 
     var step: Double {
-        if field == .threadPitch { return 0.1 }
+        if field == .threadPitch || field == .fitClearance { return 0.1 }
         switch kind { case .angle: return .pi / 180; case .number: return 0.05; case .length, .count: return 1 }
     }
     func bounds(at value: Double) -> ClosedRange<Double> { keepSign && value < 0 ? -range.upperBound ... -range.lowerBound : range }

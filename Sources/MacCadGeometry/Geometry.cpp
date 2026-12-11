@@ -115,6 +115,7 @@
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
 #include <TopoDS_Shell.hxx>
+#include <TopoDS_Wire.hxx>
 #include <XCAFDoc_DocumentTool.hxx>
 #include <XCAFDoc_GraphNode.hxx>
 #include <XCAFDoc_ShapeTool.hxx>
@@ -1983,8 +1984,152 @@ std::optional<MCGDrawingCircularArc> proveFacetedRim(const TopoDS_Edge &edge, co
     return MCGDrawingCircularArc{center, axis, anchor, radius};
 }
 
+using PocketCorners = std::array<gp_Pnt, 4>;
+
+struct PocketSide {
+    TopoDS_Edge edge;
+    gp_Pnt start, end;
+};
+
+using PocketSides = std::array<PocketSide, 4>;
+
+gp_Pnt pocketMidpoint(const gp_Pnt &first, const gp_Pnt &last) {
+    return first.Translated(gp_Vec(first, last) * 0.5);
+}
+
+bool isRectangularPocketProfile(const PocketCorners &points, double tolerance) {
+    const gp_Vec first(points[0], points[1]), second(points[1], points[2]);
+    const auto firstLength = first.Magnitude(), secondLength = second.Magnitude();
+    return firstLength > 8 * tolerance && secondLength > 8 * tolerance
+        && std::abs(first.Dot(second)) <= tolerance * std::min(firstLength, secondLength)
+        && points[0].Translated(second).Distance(points[3]) <= tolerance;
+}
+
+std::optional<PocketSide> straightPocketSide(const TopoDS_Edge &edge, double tolerance) {
+    if (!isGeometricEdge(edge) || !isOriented(edge)) { return std::nullopt; }
+    const BRepAdaptor_Curve curve(edge);
+    const auto low = curve.FirstParameter(), high = curve.LastParameter();
+    if (curve.GetType() != GeomAbs_Line || !std::isfinite(low) || !std::isfinite(high) || high - low <= tolerance) {
+        return std::nullopt;
+    }
+    TopoDS_Vertex first, last;
+    TopExp::Vertices(edge, first, last);
+    if (first.IsNull() || last.IsNull() || first.IsSame(last)) { return std::nullopt; }
+    const auto start = BRep_Tool::Pnt(first), end = BRep_Tool::Pnt(last);
+    if (curve.Value(low).Distance(start) > tolerance || curve.Value(high).Distance(end) > tolerance) {
+        return std::nullopt;
+    }
+    return PocketSide{edge, start, end};
+}
+
+std::optional<PocketSides> pocketWireSides(const TopoDS_Wire &wire, const PocketCorners &corners, double tolerance) {
+    if (wire.IsNull() || !BRep_Tool::IsClosed(wire) || shapeCount(wire, TopAbs_VERTEX) != 4) { return std::nullopt; }
+    PocketSides sides;
+    size_t matched = 0;
+    for (TopoDS_Iterator iterator(wire); iterator.More(); iterator.Next()) {
+        if (++matched > sides.size() || iterator.Value().ShapeType() != TopAbs_EDGE) { return std::nullopt; }
+        auto side = straightPocketSide(TopoDS::Edge(iterator.Value()), tolerance);
+        if (!side) { return std::nullopt; }
+        bool found = false;
+        for (size_t index = 0; index < corners.size(); ++index) {
+            const auto &start = corners[index], &end = corners[(index + 1) % corners.size()];
+            const auto forward = start.Distance(side->start) <= tolerance && end.Distance(side->end) <= tolerance;
+            const auto reverse = start.Distance(side->end) <= tolerance && end.Distance(side->start) <= tolerance;
+            if (!forward && !reverse) { continue; }
+            if (!sides[index].edge.IsNull()) { return std::nullopt; }
+            if (reverse) { std::swap(side->start, side->end); }
+            sides[index] = *side;
+            found = true;
+            break;
+        }
+        if (!found) { return std::nullopt; }
+    }
+    return matched == sides.size() ? std::optional(sides) : std::nullopt;
+}
+
+bool facingPocketPlane(const TopoDS_Face &face, const gp_Pnt &origin, const gp_Dir &direction, double tolerance) {
+    gp_Pln plane;
+    return isOriented(face) && BRepAdaptor_Surface(face).GetType() == GeomAbs_Plane && supportPlane(face, plane)
+        && plane.Axis().Direction().Dot(direction) > 1 - 1e-10 && plane.Distance(origin) <= tolerance;
+}
+
+TopoDS_Face adjacentPocketFace(const EdgeFaces &incidence, const TopoDS_Edge &edge, const TopoDS_Face &face) {
+    const auto *adjacent = incidence.Seek(edge);
+    if (!adjacent || adjacent->Size() != 2) { return {}; }
+    TopoDS_Face other;
+    bool found = false;
+    for (const auto &neighbor : *adjacent) {
+        if (neighbor.IsSame(face)) { found = true; }
+        else { other = TopoDS::Face(neighbor); }
+    }
+    return found ? other : TopoDS_Face();
+}
+
+bool pocketWallBoundaryAt(const TopoDS_Face &wall, const TopoDS_Face &hit, const gp_Pnt &point,
+                          const EdgeFaces &incidence, double tolerance) {
+    for (TopExp_Explorer edges(wall, TopAbs_EDGE); edges.More(); edges.Next()) {
+        const auto edge = TopoDS::Edge(edges.Current());
+        const auto neighbor = adjacentPocketFace(incidence, edge, wall);
+        if (neighbor.IsNull() || !neighbor.IsSame(hit)) { continue; }
+        const auto side = straightPocketSide(edge, tolerance);
+        if (!side) { continue; }
+        const gp_Vec offset(side->start, point), segment(side->start, side->end);
+        const auto length = segment.Magnitude(), along = offset.Dot(segment) / length;
+        if (along >= -tolerance && along <= length + tolerance && offset.Crossed(segment).Magnitude() <= tolerance * length) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool visiblePocketSide(const PocketSide &side, const TopoDS_Face &floor, const TopoDS_Face &wall, const gp_Dir &direction,
+                       const gp_Pnt &center, const EdgeFaces &incidence, IntCurvesFace_ShapeIntersector &intersector,
+                       double reach, double tolerance) {
+    const gp_Vec span(side.start, side.end);
+    const auto middle = pocketMidpoint(side.start, side.end);
+    const gp_Dir inward(gp_Vec(middle, center));
+    const auto offset = std::min(32 * tolerance, middle.Distance(center) * 0.25);
+    for (const auto fraction : {0.5, 0.25, 0.75, 0.125, 0.375, 0.625, 0.875, 0.0625, 0.9375}) {
+        const auto point = side.start.Translated(span * fraction);
+        // In an end-on view the floor side can coincide with its own mouth rim. Only
+        // a boundary shared by that specific pocket wall can account for such a hit.
+        intersector.Perform(gp_Lin(point, direction), tolerance, reach);
+        if (!intersector.IsDone()) { continue; }
+        bool blocked = false;
+        for (int index = 1; index <= intersector.NbPnt(); ++index) {
+            const auto &hit = intersector.Face(index);
+            if (hit.IsSame(wall)) { continue; }
+            if (intersector.State(index) != TopAbs_ON
+                || !pocketWallBoundaryAt(wall, hit, intersector.Pnt(index), incidence, tolerance)) {
+                blocked = true;
+                break;
+            }
+        }
+        if (blocked) { continue; }
+        // Confirm the immediately adjacent trimmed floor is the first visible face,
+        // so a coincident edge on another face cannot substitute for the floor.
+        intersector.Perform(gp_Lin(point.Translated(gp_Vec(inward) * offset), direction), -tolerance, reach);
+        if (!intersector.IsDone()) { continue; }
+        bool seesFloor = false;
+        for (int index = 1; index <= intersector.NbPnt(); ++index) {
+            if (!intersector.Face(index).IsSame(floor) || std::abs(intersector.WParameter(index)) > tolerance) {
+                blocked = true;
+                break;
+            }
+            seesFloor |= intersector.State(index) == TopAbs_IN;
+        }
+        if (seesFloor && !blocked) { return true; }
+    }
+    return false;
+}
+
+struct AssemblyDrawingSources {
+    const std::vector<TopoDS_Shape> &bodies;
+    MCGPoint2 *anchors;
+};
+
 MCGStatus facetedDrawing(const TopoDS_Shape &shape, const gp_Ax2 &frame, double diagonal, bool includesHiddenEdges,
-                         MCGDrawing **out) {
+                         MCGDrawing **out, const AssemblyDrawingSources *assembly = nullptr) {
     if (!std::isfinite(diagonal) || diagonal <= Precision::Confusion()) {
         return status(MCG_INVALID_SHAPE, "The drawing body needs finite bounds.");
     }
@@ -1992,6 +2137,19 @@ MCGStatus facetedDrawing(const TopoDS_Shape &shape, const gp_Ax2 &frame, double 
     // mesh nor changes the exact B-rep used for modeling and export.
     BRepBuilderAPI_Copy copy(shape, true, false);
     auto input = copy.Shape();
+    NCollection_DataMap<TopoDS_Shape, size_t, TopTools_ShapeMapHasher> owners;
+    if (assembly) {
+        for (size_t index = 0; index < assembly->bodies.size(); ++index) {
+            const auto body = copy.ModifiedShape(assembly->bodies[index]);
+            for (const auto kind : {TopAbs_EDGE, TopAbs_FACE}) {
+                for (const auto &primitive : mapShapes(body, kind)) {
+                    if (auto existing = owners.ChangeSeek(primitive)) {
+                        if (*existing != index) { *existing = assembly->bodies.size(); }
+                    } else { owners.Bind(primitive, index); }
+                }
+            }
+        }
+    }
     const double deflection = std::max(0.005, diagonal * 0.00005);
     BRepMesh_IncrementalMesh mesh(input, deflection, false, 0.18);
     if (!mesh.IsDone()) { return status(MCG_KERNEL_ERROR, "OCCT could not tessellate the drawing body."); }
@@ -2015,8 +2173,8 @@ MCGStatus facetedDrawing(const TopoDS_Shape &shape, const gp_Ax2 &frame, double 
     const auto right = frame.XDirection().XYZ(), up = frame.YDirection().XYZ();
     auto drawing = std::make_unique<MCGDrawing>();
     drawing->usesFacetedVisibility = true;
-    const auto sourceEdges = mapShapes(input, TopAbs_EDGE);
-    const auto incidence = edgeFaceMap(input);
+    const auto sourceEdges = assembly ? ShapeMap{} : mapShapes(input, TopAbs_EDGE);
+    const auto incidence = assembly ? EdgeFaces{} : edgeFaceMap(input);
     struct RimSamples { unsigned char tried = 0, deferred = 0; };
     struct ObliqueCandidate { int index; TopoDS_Edge edge; gp_Pnt midpoint; };
     std::vector<RimSamples> attempts(sourceEdges.Extent() + 1);
@@ -2025,7 +2183,7 @@ MCGStatus facetedDrawing(const TopoDS_Shape &shape, const gp_Ax2 &frame, double 
     std::vector<ObliqueCandidate> obliqueCandidates;
     IntCurvesFace_ShapeIntersector intersector;
     bool hasIntersector = false;
-    size_t remainingRays = maxRimRays;
+    size_t remainingRays = assembly ? 0 : maxRimRays;
     const auto verifyRim = [&](int index, const TopoDS_Edge &edge, const BRepAdaptor_Curve &curve,
                                const gp_Circ &circle, const gp_Pnt &point) {
         if (!hasIntersector) {
@@ -2047,6 +2205,7 @@ MCGStatus facetedDrawing(const TopoDS_Shape &shape, const gp_Ax2 &frame, double 
         bool smooth, sewn, outline, internalOutline;
         const auto &vertices = algorithm.Hide(edgeStatus, source, smooth, sewn, outline, internalOutline);
         if (!internalOutline && smooth && !outline) { continue; }
+        const auto owner = assembly && !source.IsNull() ? owners.Seek(source) : nullptr;
         // The polygon HLR projector may normalize away the view translation.
         // Project the original segment in the requested drawing frame.
         const auto point = vertices.Pnt1 - origin;
@@ -2058,6 +2217,12 @@ MCGStatus facetedDrawing(const TopoDS_Shape &shape, const gp_Ax2 &frame, double 
             iterator.Visible(first, firstTolerance, last, lastTolerance);
             auto result = appendFacetedSpan(start + first * delta, start + last * delta, drawing->points, drawing->spans);
             if (result.code != MCG_OK) { return result; }
+            if (owner && *owner < assembly->bodies.size() && std::abs(last - first) * delta.Modulus() > Precision::Confusion()) {
+                const double rightmost = delta.X() >= 0 ? last : first;
+                const auto point = start + rightmost * delta;
+                auto &anchor = assembly->anchors[*owner];
+                if (!std::isfinite(anchor.x) || point.X() > anchor.x) { anchor = {point.X(), point.Y()}; }
+            }
             if (!remainingRays || smooth || internalOutline || source.IsNull() || source.ShapeType() != TopAbs_EDGE
                 || std::abs(last - first) * delta.Modulus() <= Precision::Confusion()) { continue; }
             const auto index = sourceEdges.FindIndex(source);
@@ -2099,6 +2264,106 @@ MCGStatus facetedDrawing(const TopoDS_Shape &shape, const gp_Ax2 &frame, double 
     *out = drawing.release();
     return status();
 }
+}
+
+MCGStatus mcg_rectangular_pocket_witness(const MCGShape *shape, const MCGPoint entryCorners[4],
+                                        const MCGPoint floorCorners[4], MCGRectangularPocketWitness *out) {
+    if (!shape || !entryCorners || !floorCorners || !out) {
+        return status(MCG_INVALID_INPUT, "A pocket witness needs a solid, two rectangles, and an output.");
+    }
+    *out = {};
+    return guarded([&] {
+        if (shape->solid.IsNull() || shapeCount(shape->solid, TopAbs_SOLID) != 1) { return status(); }
+        PocketCorners entry, lower;
+        const auto tolerance = 8 * Precision::Confusion();
+        for (size_t index = 0; index < entry.size(); ++index) {
+            if (!inEnvelope(entryCorners[index], 2 * kEnvelopeLimit) || !inEnvelope(floorCorners[index], 2 * kEnvelopeLimit)) {
+                return status();
+            }
+            entry[index] = toPnt(entryCorners[index]);
+            lower[index] = toPnt(floorCorners[index]);
+        }
+        const gp_Vec rise(lower[0], entry[0]);
+        const auto depth = rise.Magnitude();
+        if (depth <= 8 * tolerance || !isRectangularPocketProfile(lower, tolerance)
+            || !isRectangularPocketProfile(entry, tolerance)) { return status(); }
+        const gp_Dir direction(rise);
+        const auto lowerPlane = gp_Pln(lower[0], direction);
+        for (size_t index = 0; index < lower.size(); ++index) {
+            if (lowerPlane.Distance(lower[index]) > tolerance
+                || lower[index].Translated(rise).Distance(entry[index]) > tolerance) { return status(); }
+        }
+
+        const auto faces = mapShapes(shape->solid, TopAbs_FACE);
+        // Visibility below uses bounded rays on trimmed native faces. Treat a model
+        // beyond the inspection limit as unverifiable rather than using its mesh.
+        constexpr int maximumPocketFaces = 4096;
+        if (faces.Extent() > maximumPocketFaces) { return status(); }
+        TopoDS_Face floor;
+        PocketSides sides;
+        std::vector<TopoDS_Face> entryCandidates;
+        for (const auto &item : faces) {
+            const auto face = TopoDS::Face(item);
+            if (facingPocketPlane(face, entry[0], direction, tolerance)) { entryCandidates.push_back(face); }
+            if (!facingPocketPlane(face, lower[0], direction, tolerance) || shapeCount(face, TopAbs_WIRE) != 1) { continue; }
+            const auto match = pocketWireSides(BRepTools::OuterWire(face), lower, tolerance);
+            if (!match) { continue; }
+            if (!floor.IsNull()) { return status(); }
+            floor = face;
+            sides = *match;
+        }
+        if (floor.IsNull()) { return status(); }
+        const auto center = pocketMidpoint(sides[0].start, sides[2].start);
+        const auto incidence = edgeFaceMap(shape->solid);
+        std::array<TopoDS_Face, 4> walls;
+        for (size_t index = 0; index < walls.size(); ++index) {
+            const auto &side = sides[index];
+            const auto middle = pocketMidpoint(side.start, side.end);
+            const auto &wall = walls[index] = adjacentPocketFace(incidence, side.edge, floor);
+            // Pocket walls face into the void. A raised rectangle with the same
+            // coordinates would have walls facing away from its center.
+            if (wall.IsNull() || !facingPocketPlane(wall, middle, gp_Dir(gp_Vec(middle, center)), tolerance)) {
+                return status();
+            }
+        }
+
+        int intactEntries = 0;
+        auto entryCenter = pocketMidpoint(entry[0], entry[2]);
+        for (const auto &candidate : entryCandidates) {
+            const auto outer = BRepTools::OuterWire(candidate);
+            for (TopExp_Explorer wires(candidate, TopAbs_WIRE); wires.More(); wires.Next()) {
+                const auto wire = TopoDS::Wire(wires.Current());
+                if (wire.IsSame(outer)) { continue; }
+                const auto mouth = pocketWireSides(wire, entry, tolerance);
+                if (!mouth) { continue; }
+                bool connected = true;
+                for (size_t index = 0; index < walls.size(); ++index) {
+                    const auto wall = adjacentPocketFace(incidence, (*mouth)[index].edge, candidate);
+                    connected &= !wall.IsNull() && wall.IsSame(walls[index]);
+                }
+                if (connected) {
+                    ++intactEntries;
+                    entryCenter = pocketMidpoint((*mouth)[0].start, (*mouth)[2].start);
+                }
+            }
+        }
+
+        IntCurvesFace_ShapeIntersector intersector;
+        intersector.Load(shape->solid, tolerance);
+        constexpr double reach = 8 * kEnvelopeLimit;
+        MCGRectangularPocketWitness witness{};
+        witness.found = 1;
+        witness.intactEntry = intactEntries == 1;
+        witness.entryCenter = toPoint(entryCenter);
+        witness.floorCenter = toPoint(center);
+        for (size_t index = 0; index < walls.size(); ++index) {
+            const auto &side = sides[index];
+            witness.floorEdges[index] = {toPoint(side.start), toPoint(side.end),
+                visiblePocketSide(side, floor, walls[index], direction, center, incidence, intersector, reach, tolerance)};
+        }
+        *out = witness;
+        return status();
+    });
 }
 
 MCGStatus mcg_drawing_lines(const MCGShape *shape, MCGPoint origin, MCGPoint right,
@@ -2225,6 +2490,50 @@ MCGDrawingView mcg_drawing_view(const MCGDrawing *drawing) {
                                     drawing->hiddenPoints.data(), drawing->hiddenPoints.size(),
                                     drawing->hiddenSpans.data(), drawing->hiddenSpans.size(),
                                     drawing->usesFacetedVisibility ? 1 : 0} : MCGDrawingView{};
+}
+
+MCGStatus mcg_assembly_drawing_lines(const MCGShape *const *shapes, const MCGPoint *offsets, size_t count,
+                                     MCGPoint origin, MCGPoint right, MCGPoint towardViewer,
+                                     MCGPoint2 *visibleAnchors, MCGDrawing **out) {
+    if (!out) { return status(MCG_INVALID_INPUT, "A drawing output is required."); }
+    *out = nullptr;
+    const auto rightLength = std::hypot(right.x, right.y, right.z);
+    const auto normalLength = std::hypot(towardViewer.x, towardViewer.y, towardViewer.z);
+    if (!shapes || !offsets || !visibleAnchors || count == 0 || !inEnvelope(origin, 2 * kEnvelopeLimit) || !std::isfinite(rightLength)
+        || !std::isfinite(normalLength) || rightLength <= Precision::Confusion()
+        || normalLength <= Precision::Confusion()) {
+        return status(MCG_INVALID_INPUT, "Visible solids and a valid assembly drawing view are required.");
+    }
+    constexpr size_t maxAssemblyDrawingBodies = 128;
+    if (count > maxAssemblyDrawingBodies) {
+        return status(MCG_UNSUPPORTED_TOPOLOGY, "An assembly drawing can show up to 128 visible bodies.");
+    }
+    return guarded([&] {
+        const gp_Dir x(right.x / rightLength, right.y / rightLength, right.z / rightLength);
+        const gp_Dir normal(towardViewer.x / normalLength, towardViewer.y / normalLength, towardViewer.z / normalLength);
+        if (std::abs(x.Dot(normal)) > 1e-8) {
+            return status(MCG_INVALID_INPUT, "A drawing view requires perpendicular right and viewing directions.");
+        }
+        BRep_Builder builder;
+        TopoDS_Compound compound;
+        builder.MakeCompound(compound);
+        std::vector<TopoDS_Shape> placed;
+        placed.reserve(count);
+        const auto missingAnchor = std::numeric_limits<double>::quiet_NaN();
+        for (size_t index = 0; index < count; ++index) {
+            if (!shapes[index] || shapes[index]->solid.IsNull() || !inEnvelope(offsets[index])) {
+                return status(MCG_INVALID_INPUT, "An assembly drawing body or its offset is unavailable.");
+            }
+            placed.push_back(shapes[index]->solid.Moved(translationLocation(toVec(offsets[index]))));
+            builder.Add(compound, placed.back());
+            visibleAnchors[index] = {missingAnchor, missingAnchor};
+        }
+        Bnd_Box bounds;
+        BRepBndLib::Add(compound, bounds);
+        const auto diagonal = bounds.CornerMin().Distance(bounds.CornerMax());
+        const AssemblyDrawingSources assembly{placed, visibleAnchors};
+        return facetedDrawing(compound, gp_Ax2(toPnt(origin), normal, x), diagonal, false, out, &assembly);
+    });
 }
 
 void mcg_release_drawing(MCGDrawing *drawing) { delete drawing; }

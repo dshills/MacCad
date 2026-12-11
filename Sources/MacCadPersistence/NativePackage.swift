@@ -89,7 +89,7 @@ func readBoundedRegularFile(descriptor: Int32, limit: Int, expectedSize: Int? = 
 
 public enum NativePackage {
     private static let performance = OSSignposter(subsystem: "org.maccad.app", category: "performance")
-    private static let manifestLimit = 32 * 1024 * 1024
+    private static let manifestLimit = PartManifest.maximumManifestBytes
 
     public struct Generation: Codable, Equatable, Sendable {
         public let device: Int32

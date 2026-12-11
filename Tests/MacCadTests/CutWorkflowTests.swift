@@ -11,6 +11,251 @@ import simd
 @testable import MacCad
 
 final class CutWorkflowTests: XCTestCase {
+    @MainActor
+    func testEditableDrawingExportsPreserveScaleSectionsAndAnnotations() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(size: Point2(80, 60), thickness: 20, geometry: service)
+        let top = try await stock.topFace(at: 20, geometry: service)
+        let frame = SketchFrame(origin: SIMD3(0, 0, 20), xDirection: SIMD3(1, 0, 0), yDirection: SIMD3(0, 1, 0))
+        var rectangle = SketchDraft()
+        let edges = try rectangle.rectangle(Point2(18, 16), Point2(50, 36), dimensioned: true)
+        let sketch = try await add(.sketch(.init(frame: frame, draft: rectangle)),
+                                   inputs: [.face(stock.version, top.key)], to: history)
+        let cut = try await add(.extrude(.init(distance: 8, direction: .reverse, mode: .cut)),
+                                inputs: [.profile(sketch.id), .target(stock.version)], name: "Mounting recess", to: history)
+        let pocketBody = try firstBody(in: history)
+        let pocketTop = try await pocketBody.topFace(at: 20, geometry: service)
+        let pattern = try RectangularCutPattern(columns: 2, rows: 1, columnSpacing: 24, rowSpacing: 0)
+        let drill = try HoleParameters(frame: frame, center: Point2(12, 46), diameter: 4, depth: .throughAll,
+                                       pattern: .rectangular(pattern))
+        _ = try await add(.hole(drill), inputs: [.target(pocketBody.version), .face(pocketBody.version, pocketTop.key)],
+                          name: "Mounting holes", to: history)
+
+        let part = history.current, body = try firstBody(in: part)
+        let sheet = try await ShopDrawingSheet.prepare(for: body, sectionPosition: .coordinate(16), includesHiddenEdges: true,
+                                                       in: part, geometry: service)
+        let tolerance = try ShopDrawingSettings.DimensionTolerance(upper: 0.1, lower: 0.05)
+        let width = try ShopDrawingPocketDimension(view: .top, kind: .width, cutID: cut.id, edgeID: edges[0], tolerance: tolerance)
+        let depth = try ShopDrawingPocketDimension(view: .front, kind: .depth, cutID: cut.id)
+        let centers = sheet.centers(for: .top)
+        XCTAssertEqual(centers.count, 2)
+        let spacing = try ShopDrawingDimension(view: .top, kind: .centerSpacing, first: XCTUnwrap(centers.first).id,
+                                               second: XCTUnwrap(centers.last).id)
+        let title = try ShopDrawingSettings.TitleBlock(partNumber: "A&B <Fixture> Ø", drawingRevision: "B", material: "Aluminum")
+        let detail = try ShopDrawingSettings.DetailView(view: .top, centerX: 0.45, centerY: 46.0 / 60, magnification: .four)
+        let drawing = try ShopDrawingPDF.render(sheet, dimensions: [spacing], centerMarks: true, holeDimensionGuides: true,
+                                                hiddenEdges: true, printScale: .actualSize, titleBlock: title, detailView: detail,
+                                                pocketDimensions: [width, depth], captureVectors: true)
+        XCTAssertTrue(drawing.issues.isEmpty, drawing.issues.joined(separator: "\n"))
+        let pdfPage = try XCTUnwrap(PDFDocument(data: try ShopDrawingExportFormat.pdf.encode(drawing))?.page(at: 0))
+        try assertDrawingHasHorizontalVectorSpan(80 * ShopDrawingVectorPage.pointsPerMillimeter, on: pdfPage)
+        let plan = try XCTUnwrap(drawing.vectorPage)
+        XCTAssertEqual(plan.bounds.width / ShopDrawingVectorPage.pointsPerMillimeter, 420, accuracy: 1e-8)
+        XCTAssertEqual(plan.bounds.height / ShopDrawingVectorPage.pointsPerMillimeter, 297, accuracy: 1e-8)
+        XCTAssertTrue(Set([.visible, .hidden, .section, .hatch, .dimensions, .notes, .detail]).isSubset(of: Set(plan.items.map(\.layer))))
+
+        let svg = try ShopDrawingExportFormat.svg.encode(drawing)
+        let xml = try XMLDocument(data: svg)
+        let root = try XCTUnwrap(xml.rootElement())
+        XCTAssertEqual(root.localName, "svg")
+        XCTAssertEqual(root.attribute(forName: "width")?.stringValue, "420mm")
+        XCTAssertEqual(root.attribute(forName: "height")?.stringValue, "297mm")
+        let editableText = try xml.nodes(forXPath: "//*[local-name()='text']").compactMap(\.stringValue).joined(separator: " ")
+        for label in ["A&B <Fixture> Ø", "PD1", "PD2", "Detail B", "4×", "Scale 1:1", "Top", "Front", "Right", "Section A-A"] {
+            XCTAssertTrue(editableText.contains(label), label)
+        }
+        XCTAssertFalse(try xml.nodes(forXPath: "//*[local-name()='clipPath']").isEmpty)
+
+        let dxf = try String(decoding: ShopDrawingExportFormat.dxf.encode(drawing), as: UTF8.self)
+            .replacingOccurrences(of: "\r\n", with: "\n")
+        let records = drawingDXFRecords(dxf)
+        for layer in ["VISIBLE", "HIDDEN", "SECTION", "HATCH", "NOTES", "DETAIL", "DIMENSIONS"] {
+            XCTAssertTrue(records.contains { $0.layer == layer }, layer)
+        }
+        XCTAssertTrue(dxf.contains("$INSUNITS\n70\n4"))
+        XCTAssertTrue(records.contains { $0.name == "LWPOLYLINE" && $0.layer == "SECTION" && $0.value(70) == "1" })
+        XCTAssertTrue(records.contains { $0.name == "TEXT" && ($0.value(1)?.contains("PD2") ?? false) })
+        let visibleSpans = records.filter { $0.layer == "VISIBLE" }.flatMap(\.segments)
+        XCTAssertTrue(visibleSpans.contains { a, b in abs(abs(a.x - b.x) - 80) < 1e-5 && abs(a.y - b.y) < 1e-5 })
+        // The XY section is at the upper right of the same A3 physical layout.
+        let panelWidth = (plan.bounds.width - 68 - 305 - 16 - 14) / 2
+        let sectionCenter = SIMD2(48 + 1.5 * panelWidth, 543) / ShopDrawingVectorPage.pointsPerMillimeter
+        let boreCenter = sectionCenter + SIMD2(-28, 16)
+        let hatchSpans = records.filter { $0.layer == "HATCH" }.flatMap(\.segments)
+        XCTAssertFalse(hatchSpans.isEmpty)
+        for (a, b) in hatchSpans {
+            let span = b - a, lengthSquared = simd_length_squared(span)
+            guard lengthSquared > 0 else { continue }
+            let at = min(1, max(0, simd_dot(boreCenter - a, span) / lengthSquared))
+            XCTAssertGreaterThanOrEqual(simd_distance(boreCenter, a + at * span), 1.98)
+        }
+
+        let lost = try ShopDrawingPocketDimension(view: .front, kind: .depth, cutID: CADID())
+        let blocked = try ShopDrawingPDF.render(sheet, pocketDimensions: [lost], captureVectors: true)
+        XCTAssertTrue(blocked.issues.contains { $0.hasPrefix("PD1") })
+        for format in ShopDrawingExportFormat.allCases { XCTAssertThrowsError(try format.encode(blocked)) }
+    }
+
+    private struct DrawingDXFRecord {
+        let name: String
+        let groups: [(Int, String)]
+        var layer: String? { value(8) }
+        func value(_ code: Int) -> String? { groups.first { $0.0 == code }?.1 }
+        var segments: [(SIMD2<Double>, SIMD2<Double>)] {
+            if name == "LINE", let x1 = value(10).flatMap(Double.init), let y1 = value(20).flatMap(Double.init),
+               let x2 = value(11).flatMap(Double.init), let y2 = value(21).flatMap(Double.init) {
+                return [(SIMD2(x1, y1), SIMD2(x2, y2))]
+            }
+            guard name == "LWPOLYLINE" else { return [] }
+            let xs = groups.filter { $0.0 == 10 }.compactMap { Double($0.1) }
+            let ys = groups.filter { $0.0 == 20 }.compactMap { Double($0.1) }
+            let points = zip(xs, ys).map { SIMD2($0, $1) }
+            return Array(zip(points, points.dropFirst()))
+        }
+    }
+
+    private func drawingDXFRecords(_ source: String) -> [DrawingDXFRecord] {
+        let fields = source.split(separator: "\n", omittingEmptySubsequences: false)
+        var result: [DrawingDXFRecord] = [], name = "", groups: [(Int, String)] = []
+        for index in stride(from: 0, to: fields.count - 1, by: 2) {
+            guard let code = Int(fields[index].trimmingCharacters(in: .whitespacesAndNewlines)) else { continue }
+            let value = fields[index + 1].trimmingCharacters(in: .whitespacesAndNewlines)
+            if code == 0 {
+                if !name.isEmpty { result.append(DrawingDXFRecord(name: name, groups: groups)) }
+                name = value
+                groups = []
+            } else { groups.append((code, value)) }
+        }
+        if !name.isEmpty { result.append(DrawingDXFRecord(name: name, groups: groups)) }
+        return result
+    }
+
+    @MainActor
+    func testShopDrawingPocketDimensionsFollowNamedGeometryAndRoundTrip() async throws {
+        let service = geometry
+        let (history, stock, extrusion) = try await makeStockHistory(size: Point2(80, 60), thickness: 20, geometry: service)
+        func parameters(thickness: Double, width: Double, depth: Double) throws -> [DocumentParameter] {
+            try [("stock_thickness", thickness), ("pocket_width", width), ("pocket_depth", depth)].map { name, value in
+                DocumentParameter(name: name, kind: .length, formula: try ParameterFormula("\(value) mm", unit: .mm))
+            }
+        }
+        func binding(_ name: String, field: ModelInputError.Field) throws -> FeatureExpression {
+            try FeatureExpression(field: field, formula: ParameterFormula(name, unit: .mm))
+        }
+        try await setParameters(parameters(thickness: 20, width: 32, depth: 8), in: history)
+        let thicknessBinding = try binding("stock_thickness", field: .amount)
+        try await editFeature(extrusion.id, in: history) { $0.expressions = [thicknessBinding] }
+        let top = try await stock.topFace(at: 20, geometry: service)
+        let frame = SketchFrame(origin: SIMD3(0, 0, 20), xDirection: SIMD3(1, 0, 0), yDirection: SIMD3(0, 1, 0))
+        var draft = SketchDraft()
+        let rectangle = try draft.positionedRectangle(anchor: Point2(18, 16), placement: .lowerLeft, width: 32, height: 20)
+        let sketch = try await add(.sketch(.init(frame: frame, draft: draft)), inputs: [.face(stock.version, top.key)],
+                                   name: "Pocket outline",
+                                   expressions: [binding("pocket_width", field: .sketchDimension(.scalar(rectangle.width)))], to: history)
+        let cut = try await add(.extrude(.init(distance: 8, direction: .reverse, mode: .cut)),
+                                inputs: [.profile(sketch.id), .target(stock.version)], name: "Mounting recess",
+                                expressions: [binding("pocket_depth", field: .amount)], to: history)
+        XCTAssertEqual(history.current.states[cut.id], .valid)
+        let tolerance = try ShopDrawingSettings.DimensionTolerance(upper: 0.1, lower: 0.05)
+        let width = try ShopDrawingPocketDimension(view: .top, kind: .width, cutID: cut.id,
+                                                  edgeID: rectangle.edgeIDs[0], tolerance: tolerance)
+        let depth = try ShopDrawingPocketDimension(view: .front, kind: .depth, cutID: cut.id)
+        let layout = try ShopDrawingSettings(bodyID: stock.id, pocketDimensions: [width, depth])
+        XCTAssertTrue(try history.saveShopDrawing(layout))
+
+        func verify(_ part: PartEvaluation, width expectedWidth: Double, depth expectedDepth: Double) async throws {
+            XCTAssertEqual(part.package.manifest.shopDrawings, [layout])
+            let body = try firstBody(in: part)
+            XCTAssertEqual(body.id, stock.id)
+            let drawing = try await ShopDrawingSheet.prepare(for: body, sectionPosition: .fraction(0.5), in: part, geometry: service)
+            let currentWidth = try XCTUnwrap(drawing.pocketCandidate(for: width))
+            let currentDepth = try XCTUnwrap(drawing.pocketCandidate(for: depth))
+            XCTAssertEqual(currentWidth.value, expectedWidth, accuracy: 1e-6)
+            XCTAssertEqual(simd_distance(currentWidth.start, currentWidth.end), expectedWidth, accuracy: 1e-6)
+            XCTAssertEqual(currentDepth.value, expectedDepth, accuracy: 1e-6)
+            XCTAssertEqual(currentDepth.start.y - currentDepth.end.y, expectedDepth, accuracy: 1e-6)
+            let pdf = try ShopDrawingPDF.render(drawing, pocketDimensions: layout.pocketDimensions)
+            XCTAssertTrue(pdf.issues.isEmpty, pdf.issues.joined(separator: "\n"))
+            let page = try XCTUnwrap(PDFDocument(data: pdf.data)?.page(at: 0))
+            let content = try XCTUnwrap(page.string).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            XCTAssertTrue(content.contains("Pocket dimensions"), content)
+            XCTAssertTrue(content.contains("Pocket Width"), content)
+            XCTAssertTrue(content.contains("Pocket Depth"), content)
+            XCTAssertTrue(content.contains("PD1") && content.contains("PD2"), content)
+            XCTAssertTrue(content.contains(drawing.dimensionLabel(expectedWidth, tolerance: tolerance)), content)
+        }
+
+        try await verify(history.current, width: 32, depth: 8)
+        try await setParameters(parameters(thickness: 26, width: 36, depth: 12), in: history)
+        XCTAssertEqual(try firstBody(in: history).scene.properties.volume, 116_160, accuracy: 0.001)
+        try await verify(history.current, width: 36, depth: 12)
+        history.undo()
+        try await verify(history.current, width: 32, depth: 8)
+        history.redo()
+        try await verify(try await roundTrip(history, named: "Pocket Dimension Fixture.maccad"), width: 36, depth: 12)
+    }
+
+    @MainActor
+    func testShopDrawingPocketDimensionsRejectLostGeometryAndDoNotReassignTheSource() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(size: Point2(80, 60), thickness: 20, geometry: service)
+        func point(_ world: SIMD3<Double>, in frame: SketchFrame) -> Point2 {
+            let relative = world - frame.origin
+            return Point2(simd_dot(relative, frame.xDirection), simd_dot(relative, frame.yDirection))
+        }
+        func pocket(target: EvaluatedBody, from start: Point2, to end: Point2, name: String) async throws -> (Feature, CADID) {
+            let top = try await target.topFace(at: 20, geometry: service)
+            let frame = SketchFrame(origin: SIMD3(0, 0, 20), xDirection: SIMD3(1, 0, 0), yDirection: SIMD3(0, 1, 0))
+            var sketch = SketchDraft()
+            let sides = try sketch.rectangle(start, end, dimensioned: true)
+            let profile = try await add(.sketch(.init(frame: frame, draft: sketch)), inputs: [.face(target.version, top.key)], to: history)
+            let cut = try await add(.extrude(.init(distance: 8, direction: .reverse, mode: .cut)),
+                                    inputs: [.profile(profile.id), .target(target.version)], name: name, to: history)
+            XCTAssertEqual(history.current.states[cut.id], .valid)
+            return (cut, sides[0])
+        }
+        func drawing() async throws -> ShopDrawingSheet {
+            try await ShopDrawingSheet.prepare(for: firstBody(in: history), sectionPosition: .fraction(0.5),
+                                               in: history.current, geometry: service)
+        }
+        let (cut, edgeID) = try await pocket(target: stock, from: Point2(18, 16), to: Point2(50, 36), name: "First recess")
+        let width = try ShopDrawingPocketDimension(view: .top, kind: .width, cutID: cut.id, edgeID: edgeID)
+        let depth = try ShopDrawingPocketDimension(view: .front, kind: .depth, cutID: cut.id)
+        let afterCut = try firstBody(in: history)
+        func drill(on body: EvaluatedBody, at world: SIMD3<Double>, diameter: Double, depth: Double) async throws {
+            let face = try await body.topFace(at: world.z, geometry: service)
+            let settings = try HoleParameters(frame: face.frame, center: point(world, in: face.frame), diameter: diameter, depth: .blind(depth))
+            let feature = try await add(.hole(settings), inputs: [.target(body.version), .face(body.version, face.key)], to: history)
+            XCTAssertEqual(history.current.states[feature.id], .valid)
+        }
+
+        try await drill(on: afterCut, at: SIMD3(52, 26, 20), diameter: 6, depth: 3)
+        let mouthClipped = try await drawing()
+        XCTAssertEqual(mouthClipped.pocketCandidate(for: width)?.value, 32)
+        XCTAssertNil(mouthClipped.pocketCandidate(for: depth))
+        let clippedPDF = try ShopDrawingPDF.render(mouthClipped, pocketDimensions: [width, depth])
+        XCTAssertFalse(clippedPDF.issues.contains { $0.hasPrefix("PD1") })
+        XCTAssertTrue(clippedPDF.issues.contains { $0.hasPrefix("PD2") })
+        history.undo()
+
+        try await drill(on: afterCut, at: SIMD3(34, 26, 12), diameter: 4, depth: 3)
+        let floorChanged = try await drawing()
+        XCTAssertNil(floorChanged.pocketCandidate(for: width))
+        XCTAssertNil(floorChanged.pocketCandidate(for: depth))
+        let unavailable = try ShopDrawingPDF.render(floorChanged, pocketDimensions: [width, depth])
+        XCTAssertTrue(unavailable.issues.contains { $0.hasPrefix("PD1") })
+        XCTAssertTrue(unavailable.issues.contains { $0.hasPrefix("PD2") })
+        history.undo()
+
+        let (second, secondSide) = try await pocket(target: afterCut, from: Point2(57, 12), to: Point2(72, 28), name: "Second recess")
+        let twoCuts = try await drawing()
+        XCTAssertEqual(twoCuts.pocketCandidate(for: width)?.value, 32)
+        XCTAssertNil(twoCuts.pocketCandidate(for: depth))
+        let secondWidth = try ShopDrawingPocketDimension(view: .top, kind: .width, cutID: second.id, edgeID: secondSide)
+        XCTAssertEqual(twoCuts.pocketCandidate(for: secondWidth)?.value, 15)
+        XCTAssertNotEqual(twoCuts.pocketCandidate(for: width)?.cutID, twoCuts.pocketCandidate(for: secondWidth)?.cutID)
+    }
+
     func testPositionedCircleHasEditableCenterAndRadius() throws {
         var draft = SketchDraft()
         let id = try draft.positionedCircle(center: Point2(12, -5), radius: 2.5), initial = try SketchSolver().solve(draft)
@@ -4851,6 +5096,416 @@ final class CutWorkflowTests: XCTestCase {
                              title: longName + " (2 of 2)", heading: "(2 of 2)", paper: .letter)
     }
 
+    @MainActor func testExplodedAssemblyDrawingUsesSavedStableOffsetsAndBlocksUnavailableGroups() async throws {
+        let service = geometry
+        let (history, base, _) = try await makeStockHistory(thickness: 6, geometry: service)
+        let (_, capFeature) = try await makeStock(in: history, size: Point2(26, 18), origin: Point2(10, 8), thickness: 3)
+        let (_, pinFeature) = try await makeStock(in: history, size: Point2(4, 4), origin: Point2(53, 26), thickness: 12)
+        let cap = try bodyFor(capFeature.id, in: history), pin = try bodyFor(pinFeature.id, in: history)
+        let capGroup = try ExplodedViewLayout.Group(name: "Cap", bodyIDs: [cap.id], direction: SIMD3(0, 0, 8), distance: 60)
+        let pinGroup = try ExplodedViewLayout.Group(name: "Pin", bodyIDs: [pin.id], direction: SIMD3(3, 4, 0), distance: 25)
+        let layout = try ExplodedViewLayout(groups: [capGroup, pinGroup])
+        XCTAssertTrue(try history.saveExplodedView(layout))
+        let reopened = try await roundTrip(history, named: "Exploded Bracket.maccad")
+        XCTAssertEqual(reopened.package.manifest.explodedView, layout)
+        history.open(reopened)
+        let before = history.current.package.manifest
+
+        func assemble() async throws -> ExplodedAssemblyDrawing {
+            try await ExplodedAssemblyDrawing.prepare(for: history.current, geometry: service, title: "Exploded Bracket")
+        }
+        let drawing = try await assemble()
+        XCTAssertEqual(drawing.bodies.map(\.id), [base.id, cap.id, pin.id])
+        XCTAssertEqual(drawing.bodies.map(\.offset), [.zero, SIMD3(0, 0, 60), SIMD3(15, 20, 0)])
+        let group = try XCTUnwrap(drawing.groups.first)
+        XCTAssertEqual(group.id, capGroup.id)
+        XCTAssertEqual(group.bodyIDs, [cap.id])
+        let projected = ShopDrawingSheet.View.isometric.project(SIMD3(0, 0, 60))
+        assertDistance(group.to - group.from, projected, accuracy: 1e-10)
+        let leader = try XCTUnwrap(group.leader)
+        XCTAssertTrue(drawing.outlines.contains { $0.contains(leader) })
+        XCTAssertNotEqual(leader, group.to, "The leader attaches to visible geometry, independently of the motion arrow.")
+        let rendered = try drawing.render()
+        XCTAssertTrue(rendered.issues.isEmpty)
+        let pdf = try XCTUnwrap(PDFDocument(data: rendered.data))
+        XCTAssertEqual(pdf.pageCount, 1)
+        let page = try XCTUnwrap(pdf.page(at: 0))
+        let pageBox = page.bounds(for: .mediaBox)
+        XCTAssertEqual(pageBox.width * 25.4 / 72, 420, accuracy: 0.01)
+        XCTAssertEqual(pageBox.height * 25.4 / 72, 297, accuracy: 0.01)
+        let text = try XCTUnwrap(page.string)
+        for label in ["EXPLODED ASSEMBLY", "Exploded Bracket", "Cap", "Pin", "60 mm", "Sampled vector linework"] {
+            XCTAssertTrue(text.contains(label), text)
+        }
+        XCTAssertGreaterThan(try drawingVectorSpans(on: page).count, 12)
+        XCTAssertEqual(history.current.package.manifest, before)
+
+        XCTAssertTrue(try history.setBodyVisibility(false, for: [pin.id]))
+        let hidden = try await assemble()
+        XCTAssertEqual(hidden.bodies.map(\.id), [base.id, cap.id])
+        XCTAssertEqual(hidden.groups.map(\.id), [capGroup.id])
+        XCTAssertEqual(hidden.hiddenBodyCount, 1)
+        XCTAssertTrue(hidden.issues.isEmpty)
+        XCTAssertEqual(history.current.package.manifest.explodedView, layout)
+
+        let suppression = try await prepareFeatureEdit(capFeature.id, in: history, deletingOrSuppressing: capFeature.id) {
+            $0.enabled = false
+        }
+        try history.commit(suppression)
+        let partial = try await assemble()
+        XCTAssertEqual(partial.bodies.map(\.id), [base.id])
+        XCTAssertTrue(partial.groups.isEmpty)
+        XCTAssertTrue(partial.issues.contains { $0.contains("Cap: unavailable") })
+        XCTAssertFalse(try partial.render().issues.isEmpty)
+        XCTAssertEqual(history.current.package.manifest.explodedView, layout)
+        history.undo()
+        let restored = try await assemble()
+        XCTAssertTrue(restored.issues.isEmpty)
+        XCTAssertEqual(restored.groups.first?.id, capGroup.id)
+    }
+
+    func testExplodedAssemblyLineworkHidesOverlappingRearBody() async throws {
+        let service = geometry
+        let near = try await service.box(width: 40, depth: 40, height: 2)
+        let far = try await service.box(width: 6, depth: 6, height: 2)
+        let view = SIMD3<Double>(0, 0, 1), right = SIMD3<Double>(1, 0, 0)
+        let nearPlaced = (solid: near, offset: SIMD3<Double>(0, 0, 8))
+        let farPlaced = (solid: far, offset: SIMD3<Double>(10, 10, 0))
+        let opaque = try await service.assemblyDrawingProjection(of: [nearPlaced], origin: .zero, right: right, towardViewer: view)
+        let stacked = try await service.assemblyDrawingProjection(of: [nearPlaced, farPlaced], origin: .zero, right: right, towardViewer: view)
+        let separated = try await service.assemblyDrawingProjection(of: [nearPlaced, (far, SIMD3(70, 10, 0))],
+                                                                   origin: .zero, right: right, towardViewer: view)
+        XCTAssertFalse(opaque.lines.isEmpty)
+        XCTAssertEqual(stacked.lines.count, opaque.lines.count)
+        XCTAssertEqual(Set(stacked.lines.flatMap { $0 }), Set(opaque.lines.flatMap { $0 }))
+        XCTAssertNotNil(try XCTUnwrap(stacked.visibleAnchors.first))
+        XCTAssertNil(try XCTUnwrap(stacked.visibleAnchors.last))
+        XCTAssertGreaterThan(separated.lines.count, opaque.lines.count)
+        let revealedAnchor = try XCTUnwrap(try XCTUnwrap(separated.visibleAnchors.last))
+        XCTAssertGreaterThan(revealedAnchor.x, 70)
+        XCTAssertTrue(separated.lines.contains { $0.contains(revealedAnchor) })
+        let movedToLimit = try await service.assemblyDrawingProjection(of: [(near, SIMD3(100_000, 0, 8))],
+                                                                      origin: SIMD3(100_010, 0, 0), right: right, towardViewer: view)
+        XCTAssertFalse(movedToLimit.lines.isEmpty, "A transient exploded origin can be beyond the model envelope.")
+    }
+
+    @MainActor private func cycloneExplodedHistory(geometry service: GeometryService) async throws -> PartHistory {
+        let history = makeHistory(geometry: service)
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let source = root.appendingPathComponent("Examples/17 Cyclone Reducer.maccad")
+        guard FileManager.default.fileExists(atPath: source.path) else { throw XCTSkip("The optional Cyclone example is unavailable.") }
+        let copy = try temporaryFolder().appendingPathComponent(source.lastPathComponent)
+        try FileManager.default.copyItem(at: source, to: copy)
+        history.open(try await history.prepareOpen(NativePackage.open(copy)))
+        let records = history.current.package.manifest.bodies
+        let stations: [(name: String, count: Int, distance: Double, prefixes: [String])] = [
+            ("Scalloped housing", 1, 0, ["Scalloped aluminum housing"]),
+            ("Ring rollers and pins", 32, 35, ["Fixed roller pin ", "Ring roller "]),
+            ("Lower cycloidal disc", 2, 72, ["Lower 15-lobe cycloidal disc", "Lower eccentric race"]),
+            ("Upper cycloidal disc", 2, 108, ["Upper 15-lobe cycloidal disc", "Upper eccentric race"]),
+            ("Output carrier", 7, 147, ["Six-post output carrier", "Output transfer post "]),
+            ("Closure ring", 1, 190, ["Closure ring"])
+        ]
+        let groups = try stations.map { station in
+            let members = records.filter { body in station.prefixes.contains { body.name.hasPrefix($0) } }.map(\.id)
+            XCTAssertEqual(members.count, station.count, station.name)
+            return try ExplodedViewLayout.Group(name: station.name, bodyIDs: members,
+                                               direction: SIMD3(0, 0, 1), distance: station.distance)
+        }
+        let layout = try ExplodedViewLayout(groups: groups)
+        _ = try history.saveExplodedView(layout)
+        let reloaded = try await roundTrip(history, in: copy.deletingLastPathComponent(), named: "Cyclone with Explosion.maccad")
+        XCTAssertEqual(reloaded.package.manifest.explodedView, layout)
+        history.open(reloaded)
+        return history
+    }
+
+    @MainActor func testCycloneExplodedAssemblyDrawingExportsReadableVectorSheet() async throws {
+        let service = geometry
+        let history = try await cycloneExplodedHistory(geometry: service)
+        let part = history.current
+        let layout = try XCTUnwrap(part.package.manifest.explodedView)
+        let drawing = try await ExplodedAssemblyDrawing.prepare(for: part, geometry: service, title: "Cyclone Reducer")
+        XCTAssertEqual(drawing.bodies.count, 46)
+        XCTAssertEqual(drawing.groups.map(\.id), layout.groups.map(\.id))
+        let rendered = try drawing.render()
+        XCTAssertTrue(rendered.issues.isEmpty, rendered.issues.joined(separator: "\n"))
+        let pdf = try XCTUnwrap(PDFDocument(data: rendered.data))
+        XCTAssertEqual(pdf.pageCount, 1)
+        let page = try XCTUnwrap(pdf.page(at: 0)), text = try XCTUnwrap(page.string)
+        XCTAssertTrue(text.contains("Cyclone Reducer"), text)
+        XCTAssertTrue(text.contains("46 visible bodies"), text)
+        var labels: [CGRect] = []
+        for group in drawing.groups {
+            let outlineAnchor = try XCTUnwrap(group.leader, group.name)
+            XCTAssertTrue(drawing.outlines.contains { $0.contains(outlineAnchor) }, group.name)
+            let match = try XCTUnwrap(pdf.findString(group.name, withOptions: []).first, text)
+            let label = match.bounds(for: page)
+            XCTAssertTrue(page.bounds(for: .mediaBox).contains(label), group.name)
+            XCTAssertFalse(labels.contains { $0.intersects(label) }, group.name)
+            labels.append(label)
+        }
+        XCTAssertGreaterThan(try drawingVectorSpans(on: page).count, 200)
+        if ProcessInfo.processInfo.environment["MACCAD_RENDER_CYCLONE_PDF"] == "1" {
+            let attachment = XCTAttachment(data: rendered.data, uniformTypeIdentifier: "com.adobe.pdf")
+            attachment.name = "Cyclone Exploded Assembly.pdf"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+    }
+
+    @MainActor func testCycloneExplodedAssemblyPresentationExportsColoredShadingAndAssembledInset() async throws {
+        let service = geometry
+        let history = try await cycloneExplodedHistory(geometry: service)
+        let part = history.current, before = part.package.manifest
+        let title = "Cyclone Reducer"
+        let drawing = try await ExplodedAssemblyDrawing.prepare(for: part, geometry: service, title: title)
+        let presentation = try await drawing.makePresentation(in: part)
+        let layout = try XCTUnwrap(before.explodedView)
+        let listedBodies = Set(drawing.bodies.map(\.id))
+        XCTAssertEqual(listedBodies.count, 46)
+        XCTAssertTrue(Set(presentation.exploded.anchors.keys).isSubset(of: listedBodies))
+        XCTAssertFalse(presentation.exploded.anchors.isEmpty)
+
+        func physicalExtent(offsets: [CADID: SIMD3<Double>]) -> SIMD2<Double> {
+            let orientation = ShopDrawingSheet.View.isometric
+            var lower = SIMD2<Double>(repeating: .infinity), upper = -lower
+            for body in part.visibleBodies {
+                let mesh = body.scene.mesh, offset = offsets[body.id] ?? .zero
+                for vertex in mesh.vertices {
+                    let point = orientation.project(mesh.worldPoint(vertex.position) + offset)
+                    lower = simd_min(lower, point)
+                    upper = simd_max(upper, point)
+                }
+            }
+            return upper - lower
+        }
+        func assertFitted(_ bounds: CGRect, actual: SIMD2<Double>) {
+            for (size, extent) in [(bounds.width, actual.x), (bounds.height, actual.y)] {
+                XCTAssertGreaterThan(size, extent * 0.99)
+                XCTAssertLessThan(size, extent * 1.18)
+            }
+        }
+        assertFitted(presentation.exploded.bounds, actual: physicalExtent(offsets: layout.offsets))
+        assertFitted(presentation.assembled.bounds, actual: physicalExtent(offsets: [:]))
+        XCTAssertGreaterThan(presentation.exploded.bounds.height, presentation.assembled.bounds.height * 1.55,
+                             "The assembled inset must come from zero offsets.")
+        let originalShading = try DrawingRaster(image: presentation.exploded.image)
+        XCTAssertGreaterThan(originalShading.number(where: \.amber), 1_000)
+        XCTAssertGreaterThan(originalShading.number(where: \.cyan), 1_000)
+        let assembledShading = try DrawingRaster(image: presentation.assembled.image)
+        XCTAssertGreaterThan(assembledShading.number { $0.alpha > 220 }, 1_000)
+        XCTAssertGreaterThan(assembledShading.number { $0.alpha < 20 }, 1_000)
+
+        let rendered = try drawing.render(presentation: presentation)
+        XCTAssertTrue(rendered.issues.isEmpty, rendered.issues.joined(separator: "\n"))
+        let pdf = try XCTUnwrap(PDFDocument(data: rendered.data))
+        XCTAssertEqual(pdf.pageCount, 1)
+        let page = try XCTUnwrap(pdf.page(at: 0)), pageBox = page.bounds(for: .mediaBox)
+        XCTAssertEqual(pageBox.width * 25.4 / 72, 420, accuracy: 0.01)
+        XCTAssertEqual(pageBox.height * 25.4 / 72, 297, accuracy: 0.01)
+        let pageRef = try XCTUnwrap(page.pageRef)
+        XCTAssertGreaterThanOrEqual(try drawingRasterImageCount(on: page), 2)
+        let raster = try DrawingRaster(page: pageRef, region: pageBox, maxDimension: 1_000)
+        XCTAssertGreaterThan(raster.number(where: \.navy), raster.pixelCount / 2)
+        let modelRegion = CGRect(x: pageBox.width * 0.33, y: pageBox.height * 0.11,
+                                 width: pageBox.width * 0.39, height: pageBox.height * 0.77)
+        let explodedPDF = try DrawingRaster(page: pageRef, region: modelRegion, maxDimension: 850)
+        XCTAssertGreaterThan(explodedPDF.number(where: \.amber), 500)
+        XCTAssertGreaterThan(explodedPDF.number(where: \.cyan), 500)
+        let corner = try DrawingRaster(page: pageRef, region: CGRect(x: 16, y: 1, width: 8, height: 8), maxDimension: 20)
+        let navy = try XCTUnwrap(corner.sample.first)
+        XCTAssertTrue(navy.navy)
+        var labels: [CGRect] = []
+        for name in ["Assembled"] + drawing.groups.map(\.name) {
+            let selection = try XCTUnwrap(pdf.findString(name, withOptions: [.caseInsensitive]).first, name)
+            let label = selection.bounds(for: page)
+            XCTAssertTrue(pageBox.contains(label), name)
+            XCTAssertFalse(labels.contains { $0.intersects(label) }, name)
+            labels.append(label)
+            let text = try DrawingRaster(page: pageRef, region: label, maxDimension: 175)
+            XCTAssertGreaterThan(text.number { $0.contrast(against: navy) > 4.5 }, 8, name)
+            if name == "Assembled" {
+                let imageRegion = CGRect(x: label.minX, y: label.minY - 200, width: 270, height: 178)
+                let inset = try DrawingRaster(page: pageRef, region: imageRegion, maxDimension: 475)
+                XCTAssertGreaterThan(inset.number { min($0.red, $0.green, $0.blue) > 95 }, 1_000)
+            }
+        }
+        XCTAssertEqual(history.current.package.manifest, before)
+
+        let highlighted = Set(layout.groups.filter { $0.name == "Lower cycloidal disc" || $0.name == "Upper cycloidal disc" }.flatMap(\.bodyIDs))
+        XCTAssertEqual(highlighted.count, 4)
+        XCTAssertTrue(try history.setBodyVisibility(false, for: highlighted))
+        let hiddenPart = history.current, hiddenManifest = hiddenPart.package.manifest
+        let hiddenDrawing = try await ExplodedAssemblyDrawing.prepare(for: hiddenPart, geometry: service, title: title)
+        XCTAssertEqual(hiddenDrawing.bodies.count, 42)
+        XCTAssertEqual(hiddenDrawing.hiddenBodyCount, 4)
+        let hiddenPresentation = try await hiddenDrawing.makePresentation(in: hiddenPart)
+        let hiddenShading = try DrawingRaster(image: hiddenPresentation.exploded.image)
+        for anchors in [hiddenPresentation.exploded.anchors, hiddenPresentation.assembled.anchors] {
+            XCTAssertTrue(Set(anchors.keys).isDisjoint(with: highlighted))
+        }
+        XCTAssertLessThan(hiddenShading.number(where: \.amber), originalShading.number(where: \.amber) / 8)
+        XCTAssertLessThan(hiddenShading.number(where: \.cyan), originalShading.number(where: \.cyan) / 8)
+        let hiddenPDF = try PDFDocument(data: hiddenDrawing.render(presentation: hiddenPresentation).data)
+        let hiddenText = try XCTUnwrap(hiddenPDF?.page(at: 0)?.string)
+        XCTAssertFalse(hiddenText.localizedCaseInsensitiveContains("Lower cycloidal disc"))
+        XCTAssertFalse(hiddenText.localizedCaseInsensitiveContains("Upper cycloidal disc"))
+        XCTAssertEqual(history.current.package.manifest, hiddenManifest)
+
+        let engineering = try drawing.render()
+        let basePDF = try XCTUnwrap(PDFDocument(data: engineering.data))
+        let basePage = try XCTUnwrap(basePDF.page(at: 0)), baseRef = try XCTUnwrap(basePage.pageRef)
+        XCTAssertTrue(engineering.issues.isEmpty)
+        XCTAssertEqual(try drawingRasterImageCount(on: basePage), 0)
+        XCTAssertGreaterThan(try drawingVectorSpans(on: basePage).count, 200)
+        XCTAssertTrue(try XCTUnwrap(basePage.string).contains("Sampled vector linework"))
+        let baseCorner = try DrawingRaster(page: baseRef, region: CGRect(x: 1, y: 1, width: 8, height: 8), maxDimension: 20)
+        XCTAssertTrue(try XCTUnwrap(baseCorner.sample.first).white)
+
+        if ProcessInfo.processInfo.environment["MACCAD_RENDER_CYCLONE_PDF"] == "1" {
+            let attachment = XCTAttachment(data: rendered.data, uniformTypeIdentifier: "com.adobe.pdf")
+            attachment.name = "Cyclone Assembly Presentation.pdf"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+    }
+
+    func testShopDrawingOverallTolerancesValidateAndKeepUntouchedUnitConversions() throws {
+        typealias Settings = ShopDrawingSettings
+        let old = try Settings(bodyID: CADID())
+        let oldData = try JSONEncoder().encode(old)
+        let oldWire = try XCTUnwrap(JSONSerialization.jsonObject(with: oldData) as? [String: Any])
+        XCTAssertNil(oldWire["overallTolerances"])
+        XCTAssertTrue(try JSONDecoder().decode(Settings.self, from: oldData).overallTolerances.isEmpty)
+
+        let saved = try Settings.OverallTolerances(x: .init(upper: 0.1, lower: 0.1), z: .init(upper: 0, lower: 0.2))
+        let layout = try Settings(bodyID: old.bodyID, overallTolerances: saved)
+        let encoded = try JSONEncoder().encode(layout)
+        XCTAssertEqual(try JSONDecoder().decode(Settings.self, from: encoded), layout)
+        let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        let fields = try XCTUnwrap(wire["overallTolerances"] as? [String: [String: Double]])
+        XCTAssertEqual(fields, ["x": ["upper": 0.1, "lower": 0.1], "z": ["upper": 0, "lower": 0.2]])
+        let badFields: [[String: Any]] = [
+            ["x": ["upper": -0.1, "lower": 0.1]], ["x": ["upper": 100_001, "lower": 0]],
+            ["x": ["upper": 0.1]], ["x": NSNull()], ["other": ["upper": 1, "lower": 1]]
+        ]
+        for invalid in badFields {
+            var malformed = oldWire
+            malformed["overallTolerances"] = invalid
+            let data = try JSONSerialization.data(withJSONObject: malformed)
+            XCTAssertThrowsError(try JSONDecoder().decode(Settings.self, from: data))
+        }
+        XCTAssertThrowsError(try Settings.DimensionTolerance(upper: .infinity, lower: 0))
+
+        var input = ShopDrawingToleranceInput(saved, unit: .inch)
+        XCTAssertEqual(try input.applying(to: saved), saved)
+        input[.x].upper = "0.005 in"
+        input[.y].lower = "0.25 mm"
+        input[.z] = .init()
+        let edited = try input.applying(to: saved)
+        XCTAssertEqual(try XCTUnwrap(edited.x).upper, 0.127, accuracy: 1e-12)
+        XCTAssertEqual(edited.x?.lower, 0.1, "An unchanged field must keep the original millimeter value.")
+        XCTAssertEqual(edited.y, try .init(upper: 0, lower: 0.25))
+        XCTAssertNil(edited.z)
+        input[.x].upper = "-1 mm"
+        XCTAssertThrowsError(try input.applying(to: saved)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("X dimension"))
+        }
+    }
+
+    func testShopDrawingHoleToleranceWireAndAuthoredUnits() throws {
+        let center = ShopDrawingHoleCenter(featureID: CADID(), position: .seed)
+        let legacy = try ShopDrawingDimension(view: .top, kind: .fromLeft, first: center)
+        let legacyData = try JSONEncoder().encode(legacy)
+        let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: legacyData) as? [String: Any])
+        XCTAssertNil(wire["tolerance"])
+        XCTAssertEqual(try JSONDecoder().decode(ShopDrawingDimension.self, from: legacyData), legacy)
+        let invalidTolerances: [Any] = [NSNull(), ["upper": -1, "lower": 0], ["upper": 1]]
+        for invalid in invalidTolerances {
+            var malformed = wire
+            malformed["tolerance"] = invalid
+            XCTAssertThrowsError(try JSONDecoder().decode(ShopDrawingDimension.self,
+                                                          from: JSONSerialization.data(withJSONObject: malformed)))
+        }
+
+        let original = try ShopDrawingSettings.DimensionTolerance(upper: 0.1, lower: 0.2)
+        var fields = ShopDrawingToleranceInput.Fields(original, unit: .inch)
+        XCTAssertEqual(try fields.resolved(in: .inch, original: original, preserving: original), original)
+        fields.upper = "0.005"
+        let tolerance = try XCTUnwrap(fields.resolved(in: .inch, original: original, preserving: original))
+        XCTAssertEqual(tolerance.upper, 0.127, accuracy: 1e-12)
+        XCTAssertEqual(tolerance.lower, 0.2, "An unchanged deviation keeps its exact millimeter value.")
+        let evaluated = try ShopDrawingDimension(id: legacy.id, view: .top, kind: .fromLeft, first: center, tolerance: tolerance)
+        XCTAssertEqual(try JSONDecoder().decode(ShopDrawingDimension.self, from: JSONEncoder().encode(evaluated)), evaluated)
+        fields.upper = "-0.005"
+        XCTAssertThrowsError(try fields.resolved(in: .inch, original: original, preserving: original))
+        fields = .init()
+        XCTAssertNil(try fields.resolved(in: .inch, original: original, preserving: original))
+    }
+
+    @MainActor func testShopDrawingOverallTolerancesFollowTheBodyThroughUnitsRebuildAndReopen() async throws {
+        let service = geometry
+        let (history, stock, extrusion) = try await makeStockHistory(thickness: 8, geometry: service)
+        let (_, otherExtrusion) = try await makeStock(in: history, size: Point2(20, 16), origin: Point2(80, 0), thickness: 4)
+        let other = try bodyFor(otherExtrusion.id, in: history)
+        let otherLayout = try ShopDrawingSettings(bodyID: other.id, overallTolerances: .init(y: .init(upper: 1, lower: 1)))
+        XCTAssertTrue(try history.saveShopDrawing(otherLayout))
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        defer { document.cancelOperations() }
+        var draft = ShopDrawingLayoutDraft(layout: nil)
+        draft.paperSize = .a4
+        draft.overallTolerances = try .init(x: .init(upper: 0.1, lower: 0.1), y: .init(upper: 0.3, lower: 0.1),
+                                            z: .init(upper: 0, lower: 0.2))
+        let layout = try draft.settings(for: stock.id)
+        XCTAssertTrue(document.saveShopDrawing(layout))
+        XCTAssertTrue(document.canUndo)
+        document.undo()
+        XCTAssertEqual(document.part.package.manifest.shopDrawings, [otherLayout])
+        XCTAssertFalse(document.canUndo)
+        document.redo()
+        XCTAssertEqual(document.part.package.manifest.shopDrawings.first { $0.bodyID == stock.id }, layout)
+
+        func checkDrawing(_ part: PartEvaluation, z: Double, unit: LengthUnit, paper: ShopDrawingSettings.PaperSize,
+                          expectedX: String, expectedY: String, expectedZ: String) async throws {
+            let saved = try XCTUnwrap(part.package.manifest.shopDrawings.first { $0.bodyID == stock.id })
+            XCTAssertEqual(saved, layout)
+            XCTAssertEqual(part.package.manifest.shopDrawings.first { $0.bodyID == other.id }, otherLayout)
+            XCTAssertEqual(part.active[stock.id], stock.version)
+            let body = try XCTUnwrap(part.versions[stock.version])
+            let sheet = try await ShopDrawingSheet.prepare(for: body, sectionPosition: saved.sectionPosition,
+                                                           in: part, geometry: service)
+            XCTAssertEqual(sheet.source.bodyID, stock.id)
+            XCTAssertEqual(sheet.size.z, z, accuracy: 1e-7)
+            XCTAssertEqual(sheet.unit, unit)
+            XCTAssertEqual(sheet.overallDimensionLabel(for: .x, tolerance: saved.overallTolerances.x), expectedX)
+            XCTAssertEqual(sheet.overallDimensionLabel(for: .y, tolerance: saved.overallTolerances.y), expectedY)
+            XCTAssertEqual(sheet.overallDimensionLabel(for: .z, tolerance: saved.overallTolerances.z), expectedZ)
+            let rendered = try ShopDrawingPDF.render(sheet, paperSize: paper, overallTolerances: saved.overallTolerances)
+            XCTAssertTrue(rendered.issues.isEmpty, rendered.issues.joined(separator: "\n"))
+            let pdf = try XCTUnwrap(PDFDocument(data: rendered.data))
+            XCTAssertEqual(pdf.pageCount, 1)
+            let text = try XCTUnwrap(pdf.page(at: 0)?.string)
+            for label in [expectedX, expectedY, expectedZ] { XCTAssertTrue(text.contains(label), "Missing dimension \(label) in \(text)") }
+        }
+        try await checkDrawing(document.part, z: 8, unit: .mm, paper: .a4,
+                               expectedX: "60 ±0.1 mm", expectedY: "40 +0.3/−0.1 mm", expectedZ: "8 +0/−0.2 mm")
+        document.setUnits(.inch)
+        await document.waitUntilIdle()
+        try await checkDrawing(document.part, z: 8, unit: .inch, paper: .letter,
+                               expectedX: "2.362205 ±0.003937 in", expectedY: "1.574803 +0.011811/−0.003937 in",
+                               expectedZ: "0.314961 +0/−0.007874 in")
+        document.undo()
+        document.editFeature(extrusion.id)
+        await document.applyCommand { $0.amount = "12 mm" }
+        try await checkDrawing(document.part, z: 12, unit: .mm, paper: .a3,
+                               expectedX: "60 ±0.1 mm", expectedY: "40 +0.3/−0.1 mm", expectedZ: "12 +0/−0.2 mm")
+        let reopened = try await saveAndReopenDocument(document, named: "Overall Tolerances.maccad").document
+        defer { reopened.cancelOperations() }
+        try await checkDrawing(reopened.part, z: 12, unit: .mm, paper: .a4,
+                               expectedX: "60 ±0.1 mm", expectedY: "40 +0.3/−0.1 mm", expectedZ: "12 +0/−0.2 mm")
+    }
+
     @MainActor func testShopDrawingTitleBlockPersistsPerBodyAndRejectsMalformedData() async throws {
         let (history, stock, _) = try await makeStockHistory(thickness: 8)
         let (_, secondExtrusion) = try await makeStock(in: history, origin: Point2(80, 0), thickness: 8)
@@ -4994,6 +5649,122 @@ final class CutWorkflowTests: XCTestCase {
                 XCTAssertEqual(try drawingHasHiddenDash(on: page), enabled)
             }
             XCTAssertTrue(try XCTUnwrap(page.string).contains("4 mm deep"))
+        }
+    }
+
+    @MainActor func testShopDrawingDetailClipsVectorsAndKeepsPhysicalMagnificationOnAllPaperSizes() async throws {
+        let service = geometry
+        func plate(width: Double, depth: Double) async throws -> ShopDrawingSheet {
+            let (history, stock, _) = try await makeStockHistory(size: Point2(width, depth), thickness: 8, geometry: service)
+            return try await ShopDrawingSheet.prepare(for: stock, named: "Detail Test Plate", sectionFraction: 0.5,
+                                                       in: history.current, geometry: service)
+        }
+        let full = try await plate(width: 56, depth: 40), small = try await plate(width: 48, depth: 36)
+        let millimeter = 72.0 / 25.4
+        let rendered = try ShopDrawingPDF.render(full, printScale: .actualSize)
+        XCTAssertTrue(rendered.issues.isEmpty)
+        XCTAssertFalse(try XCTUnwrap(PDFDocument(data: rendered.data)?.page(at: 0)?.string).contains("Detail B"))
+
+        for paper in ShopDrawingSettings.PaperSize.allCases {
+            let compact = paper == .a4 || paper == .letter
+            let sheet = compact ? small : full
+            let windowWidth = Double(compact ? 230 : 305) - 24
+            for magnification in ShopDrawingSettings.DetailView.Magnification.allCases {
+                let detail = try ShopDrawingSettings.DetailView(view: .front, centerX: 0.525, centerY: 0.625,
+                                                                magnification: magnification)
+                let rendered = try ShopDrawingPDF.render(sheet, paperSize: paper, printScale: .actualSize, detailView: detail)
+                XCTAssertTrue(rendered.issues.isEmpty, rendered.issues.joined(separator: " "))
+                let pdf = try XCTUnwrap(PDFDocument(data: rendered.data))
+                XCTAssertEqual(pdf.pageCount, 1)
+                let page = try XCTUnwrap(pdf.page(at: 0)), media = page.bounds(for: .mediaBox)
+                let caption = "Detail B · Front · \(magnification.rawValue)×"
+                let text = try XCTUnwrap(page.string).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                XCTAssertTrue(text.contains(caption), text)
+                XCTAssertTrue(text.contains("Scale 1:1 at full size"), text)
+                let paths = try drawingVectorSpans(on: page)
+                let notesX = media.maxX - Double(compact ? 254 : 339)
+                let factor = Double(magnification.rawValue)
+                func horizontal(_ length: Double) -> [(CGPoint, CGPoint)] {
+                    paths.filter { start, end in
+                        abs(start.y - end.y) < 0.01 && abs(abs(start.x - end.x) - length) < 0.015
+                    }
+                }
+                let base = horizontal(sheet.size.x * millimeter).filter { $0.0.y < media.midY && $0.0.x < notesX }
+                XCTAssertEqual(base.count, 2, "The Front view keeps its two uncut full-scale horizontal edges.")
+                let crop = horizontal(windowWidth / factor).filter { $0.0.y < media.midY && $0.0.x < notesX }
+                XCTAssertEqual(crop.count, 2, "The B rectangle must be on Front and exactly 1/\(factor) of the inset window width.")
+                let baseCenter = (base.map { $0.0.y }.reduce(0, +)) / 2
+                let cropCenter = (crop.map { $0.0.y }.reduce(0, +)) / 2
+                XCTAssertEqual(cropCenter - baseCenter, millimeter, accuracy: 0.015, "The normalized Y coordinate increases upward.")
+                let baseEdge = try XCTUnwrap(base.first), cropEdge = try XCTUnwrap(crop.first)
+                let baseMidX = baseEdge.0.x + baseEdge.1.x, cropMidX = cropEdge.0.x + cropEdge.1.x
+                XCTAssertEqual((cropMidX - baseMidX) / 2, 0.025 * sheet.size.x * millimeter, accuracy: 0.015)
+                let detailEdges = horizontal(windowWidth).filter { min($0.0.x, $0.1.x) > notesX + 11 }
+                XCTAssertEqual(detailEdges.count, 2, "Both original endpoints are outside the crop, so only the clipped interval should remain.")
+                let ys = detailEdges.map { $0.0.y }.sorted()
+                XCTAssertEqual(try XCTUnwrap(ys.last) - XCTUnwrap(ys.first), 8 * millimeter * factor, accuracy: 0.015)
+            }
+        }
+    }
+
+    @MainActor func testShopDrawingDetailReportsEmptyAndCrowdedCropsAndCoexistsWithNotes() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(size: Point2(56, 40), thickness: 8, geometry: service)
+        let top = try await Self.topFace(of: stock, at: 8, geometry: service)
+        let hole = try HoleParameters(frame: top.frame, center: Point2(28, 31), diameter: 4, depth: .throughAll)
+        let feature = try await add(.hole(hole), inputs: [.target(stock.version), .face(stock.version, top.key)], to: history)
+        let center = ShopDrawingHoleCenter(featureID: feature.id, position: .seed)
+        let dimension = try ShopDrawingDimension(view: .top, kind: .fromBottom, first: center)
+        let title = try ShopDrawingSettings.TitleBlock(partNumber: "DETAIL-56", drawingRevision: "", material: "")
+        let body = try firstBody(in: history)
+        let sheet = try await ShopDrawingSheet.prepare(for: body, named: "Detail Plate", sectionFraction: 0.5,
+                                                       includesIsometricView: true, in: history.current, geometry: service)
+        let opening = try XCTUnwrap(sheet.centers(for: .top).first)
+        let projected = ShopDrawingSheet.View.top.project(opening.world - sheet.origin)
+        let aroundHole = try ShopDrawingSettings.DetailView(view: .top, centerX: 0.5 + projected.x / sheet.size.x,
+                                                            centerY: 0.5 + projected.y / sheet.size.y, magnification: .four)
+        let blank = try ShopDrawingSettings.DetailView(view: .top, centerX: 0.5, centerY: 0.2, magnification: .four)
+        let enlarged = try ShopDrawingPDF.render(sheet, dimensions: [dimension], centerMarks: true, isometricView: true,
+                                                  printScale: .actualSize, titleBlock: title, detailView: aroundHole)
+        XCTAssertTrue(enlarged.issues.isEmpty, enlarged.issues.joined(separator: " "))
+        let enlargedPDF = try XCTUnwrap(PDFDocument(data: enlarged.data))
+        let page = try XCTUnwrap(enlargedPDF.page(at: 0))
+        let text = try XCTUnwrap(page.string).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        for label in ["Overall dimensions", "Hole callouts", "Hole dimensions", "DETAIL-56", "Isometric (NTS)", "Detail B · Top · 4×"] {
+            XCTAssertTrue(text.contains(label), text)
+        }
+        let notesX = page.bounds(for: .mediaBox).maxX - 339
+        func insetCrosses(_ page: PDFPage) throws -> Int {
+            try drawingVectorSpans(on: page).filter { start, end in
+                min(start.x, end.x) > notesX && abs(start.y - end.y) < 0.01 && abs(abs(end.x - start.x) - 6.5) < 0.01
+            }.count
+        }
+        let plain = try ShopDrawingPDF.render(sheet, dimensions: [dimension], isometricView: true,
+                                              printScale: .actualSize, titleBlock: title, detailView: aroundHole)
+        let plainPDF = try XCTUnwrap(PDFDocument(data: plain.data))
+        XCTAssertEqual(try insetCrosses(page), try insetCrosses(XCTUnwrap(plainPDF.page(at: 0))) + 1)
+
+        let empty = try ShopDrawingPDF.render(sheet, dimensions: [dimension], isometricView: true,
+                                              printScale: .actualSize, titleBlock: title, detailView: blank)
+        XCTAssertEqual(empty.issues.count, 1, empty.issues.joined(separator: " "))
+        XCTAssertTrue(empty.issues.first?.contains("Detail B has no visible outline") == true)
+        let emptyText = try XCTUnwrap(PDFDocument(data: empty.data)?.page(at: 0)?.string)
+        XCTAssertTrue(emptyText.contains("No visible outline"), emptyText)
+        XCTAssertTrue(emptyText.contains("Export unavailable"), emptyText)
+        XCTAssertTrue(emptyText.contains("Isometric (NTS)"), emptyText)
+
+        let crowded = try (0..<7).map { _ in try ShopDrawingDimension(view: .top, kind: .fromBottom, first: center) }
+        for paper in [ShopDrawingSettings.PaperSize.a4, .letter] {
+            for isometric in [false, true] {
+                let limited = try ShopDrawingPDF.render(sheet, dimensions: crowded, isometricView: isometric,
+                                                        paperSize: paper, printScale: .halfSize, detailView: aroundHole)
+                XCTAssertTrue(limited.issues.contains { $0.contains("Detail B does not fit on the \(paper.rawValue) sheet") },
+                              limited.issues.joined(separator: " "))
+                let limitedText = try XCTUnwrap(PDFDocument(data: limited.data)?.page(at: 0)?.string)
+                XCTAssertTrue(limitedText.contains("D7"), limitedText)
+                XCTAssertFalse(limitedText.contains("Detail B · Top"), limitedText)
+                XCTAssertTrue(limitedText.contains("Export unavailable"), limitedText)
+            }
         }
     }
 
@@ -5356,6 +6127,86 @@ final class CutWorkflowTests: XCTestCase {
                 abs(start.x - start.y - centerOffset) < leg / 2 && start.y < top && end.y > top - leg
             }, "A clipped hatch stroke should cross the interior of each small section face.")
         }
+    }
+
+    private struct DrawingRaster {
+        struct Pixel {
+            let red: UInt8, green: UInt8, blue: UInt8, alpha: UInt8
+
+            var navy: Bool {
+                alpha > 240 && red < 55 && blue < 100 && Int(green) > Int(red) + 4 && Int(blue) > Int(green) + 5
+            }
+            var white: Bool { alpha > 240 && red > 245 && green > 245 && blue > 245 }
+            var amber: Bool {
+                alpha > 220 && red > 100 && green > 45 && Int(red) > Int(green) + 24 && Int(green) > Int(blue) + 12
+            }
+            var cyan: Bool {
+                alpha > 220 && green > 78 && blue > 95 && Int(red) * 100 < Int(min(green, blue)) * 68
+            }
+            private var luminance: Double {
+                func linear(_ value: UInt8) -> Double {
+                    let component = Double(value) / 255
+                    return component <= 0.04045 ? component / 12.92 : pow((component + 0.055) / 1.055, 2.4)
+                }
+                return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+            }
+            func contrast(against background: Pixel) -> Double {
+                let foreground = luminance, paper = background.luminance
+                return (max(foreground, paper) + 0.05) / (min(foreground, paper) + 0.05)
+            }
+        }
+
+        let sample: [Pixel]
+        var pixelCount: Int { sample.count }
+
+        init(image: CGImage) throws {
+            let bounds = CGRect(x: 0, y: 0, width: Double(image.width), height: Double(image.height))
+            try self.init(region: bounds, maxDimension: 700) { $0.draw(image, in: bounds) }
+        }
+
+        init(page: CGPDFPage, region: CGRect, maxDimension: Int) throws {
+            try self.init(region: region, maxDimension: maxDimension) { $0.drawPDFPage(page) }
+        }
+
+        private init(region: CGRect, maxDimension: Int, draw: (CGContext) -> Void) throws {
+            let scale = Double(maxDimension) / max(region.width, region.height)
+            let width = max(1, Int((region.width * scale).rounded())), height = max(1, Int((region.height * scale).rounded()))
+            let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+            let format = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+            var bytes = [UInt8](repeating: 0, count: width * height * 4)
+            try bytes.withUnsafeMutableBytes { buffer in
+                let bitmap = try XCTUnwrap(CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                                     bytesPerRow: width * 4, space: space, bitmapInfo: format))
+                bitmap.scaleBy(x: Double(width) / region.width, y: Double(height) / region.height)
+                bitmap.translateBy(x: -region.minX, y: -region.minY)
+                draw(bitmap)
+            }
+            sample = stride(from: 0, to: bytes.count, by: 4).map {
+                Pixel(red: bytes[$0], green: bytes[$0 + 1], blue: bytes[$0 + 2], alpha: bytes[$0 + 3])
+            }
+        }
+
+        func number(where predicate: (Pixel) -> Bool) -> Int {
+            sample.reduce(into: 0) { count, pixel in if predicate(pixel) { count += 1 } }
+        }
+    }
+
+    private func drawingRasterImageCount(on page: PDFPage) throws -> Int {
+        final class Counter { var images = 0 }
+        let pageRef = try XCTUnwrap(page.pageRef)
+        let dictionary = try XCTUnwrap(pageRef.dictionary)
+        var resources: CGPDFDictionaryRef?, objects: CGPDFDictionaryRef?
+        guard CGPDFDictionaryGetDictionary(dictionary, "Resources", &resources), let resources,
+              CGPDFDictionaryGetDictionary(resources, "XObject", &objects), let objects else { return 0 }
+        let count = Counter()
+        CGPDFDictionaryApplyFunction(objects, { _, object, info in
+            var stream: CGPDFStreamRef?, subtype: UnsafePointer<CChar>?
+            guard let info, CGPDFObjectGetValue(object, .stream, &stream), let stream,
+                  let properties = CGPDFStreamGetDictionary(stream), CGPDFDictionaryGetName(properties, "Subtype", &subtype),
+                  let subtype, String(cString: subtype) == "Image" else { return }
+            Unmanaged<Counter>.fromOpaque(info).takeUnretainedValue().images += 1
+        }, Unmanaged.passUnretained(count).toOpaque())
+        return count.images
     }
 
     private func assertDrawingHasHorizontalVectorSpan(_ expected: CGFloat, on page: PDFPage,
@@ -7246,9 +8097,12 @@ final class CutWorkflowTests: XCTestCase {
         let first = center(1), omitted = center(2), third = center(3)
         let left = try ShopDrawingDimension(view: .top, kind: .fromLeft, first: third)
         let bottom = try ShopDrawingDimension(view: .top, kind: .fromBottom, first: third)
-        let right = try ShopDrawingDimension(view: .top, kind: .fromRight, first: third)
+        let rightTolerance = try ShopDrawingSettings.DimensionTolerance(upper: 0.127, lower: 0.127)
+        let right = try ShopDrawingDimension(view: .top, kind: .fromRight, first: third, tolerance: rightTolerance)
         let top = try ShopDrawingDimension(view: .top, kind: .fromTop, first: third)
-        let spacing = try ShopDrawingDimension(view: .top, kind: .centerSpacing, first: first, second: third)
+        let spacingTolerance = try ShopDrawingSettings.DimensionTolerance(upper: 0.254, lower: 0.127)
+        let spacing = try ShopDrawingDimension(view: .top, kind: .centerSpacing, first: first, second: third,
+                                               tolerance: spacingTolerance)
         let missing = try ShopDrawingDimension(view: .top, kind: .centerSpacing, first: first, second: omitted)
         let wrongView = try ShopDrawingDimension(view: .front, kind: .fromLeft, first: first)
 
@@ -7278,6 +8132,8 @@ final class CutWorkflowTests: XCTestCase {
         assertDistance(try XCTUnwrap(initial.resolve(right).bound), Point2(30, -11), accuracy: 1e-7)
         assertDistance(try XCTUnwrap(initial.resolve(top).bound), Point2(10, 20), accuracy: 1e-7)
         XCTAssertEqual(try XCTUnwrap(initial.resolve(spacing).value), 32, accuracy: 1e-7)
+        XCTAssertEqual(initial.dimensionLabel(try XCTUnwrap(initial.resolve(right).value), tolerance: right.tolerance),
+                       "20 ±0.127 mm")
         XCTAssertNil(initial.resolve(spacing).bound)
         for dimension in [missing, wrongView] {
             let resolved = initial.resolve(dimension)
@@ -7314,14 +8170,19 @@ final class CutWorkflowTests: XCTestCase {
         assertDistance(try XCTUnwrap(rebuilt.resolve(right).bound), Point2(30, -11), accuracy: 1e-7)
         assertDistance(try XCTUnwrap(rebuilt.resolve(top).bound), Point2(20, 20), accuracy: 1e-7)
         XCTAssertEqual(try XCTUnwrap(rebuilt.resolve(spacing).value), 42, accuracy: 1e-7)
-        let currentPDF = try ShopDrawingPDF.render(rebuilt, dimensions: [spacing])
+        let currentPDF = try ShopDrawingPDF.render(rebuilt, dimensions: [spacing], holeDimensionGuides: true)
         XCTAssertTrue(currentPDF.issues.isEmpty)
-        let currentText = try XCTUnwrap(PDFDocument(data: currentPDF.data)?.page(at: 0)?.string)
-        XCTAssertTrue(currentText.contains("42 mm"))
+        let current = try XCTUnwrap(PDFDocument(data: currentPDF.data))
+        let currentPage = try XCTUnwrap(current.page(at: 0))
+        let currentText = try XCTUnwrap(currentPage.string)
+        XCTAssertTrue(currentText.contains("42 +0.254/−0.127 mm"), currentText)
+        XCTAssertTrue(current.findString("42 +0.254/−0.127 mm", withOptions: []).contains {
+            $0.bounds(for: currentPage).midX < currentPage.bounds(for: .mediaBox).midX
+        }, "The guide should show its tolerance when it fits in Top view.\n\(currentText)")
         let missingPDF = try ShopDrawingPDF.render(rebuilt, dimensions: [missing])
         XCTAssertFalse(missingPDF.issues.isEmpty)
         let missingText = try XCTUnwrap(PDFDocument(data: missingPDF.data)?.page(at: 0)?.string)
-        XCTAssertFalse(missingText.contains("42 mm"))
+        XCTAssertFalse(missingText.contains("42 +0.254/−0.127 mm"))
 
         let markedPDF = try ShopDrawingPDF.render(rebuilt, dimensions: [left], centerMarks: true)
         XCTAssertTrue(markedPDF.issues.isEmpty)
@@ -7329,7 +8190,7 @@ final class CutWorkflowTests: XCTestCase {
         let boundPDF = try ShopDrawingPDF.render(rebuilt, dimensions: layout.dimensions)
         XCTAssertTrue(boundPDF.issues.isEmpty, boundPDF.issues.joined(separator: "\n"))
         let boundText = try XCTUnwrap(PDFDocument(data: boundPDF.data)?.page(at: 0)?.string)
-        for text in ["P1 from right", "10 mm", "P1 from top", "31 mm"] {
+        for text in ["P1 from right", "10 ±0.127 mm", "P1 from top", "31 mm"] {
             XCTAssertTrue(boundText.contains(text), boundText)
         }
         func verifyDimensionLabels(in drawing: ShopDrawingPDF, guides: Bool,
@@ -7355,6 +8216,17 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertTrue(guidedPDF.issues.isEmpty, guidedPDF.issues.joined(separator: "\n"))
         try verifyDimensionLabels(in: guidedPDF, guides: true)
 
+        package = history.current.package
+        package.manifest.displayLengthUnit = .inch
+        try history.commit(try await history.prepare(package))
+        let inchSheet = try await prepare()
+        let inchPDF = try ShopDrawingPDF.render(inchSheet, dimensions: [right, spacing])
+        let inchText = try XCTUnwrap(PDFDocument(data: inchPDF.data)?.page(at: 0)?.string)
+        XCTAssertTrue(inchText.contains("0.393701 ±0.005 in"), inchText)
+        XCTAssertTrue(inchText.contains("1.653543 +0.01/−0.005 in"), inchText)
+        XCTAssertEqual(history.current.package.manifest.shopDrawings, [layout])
+        history.undo()
+
         try await editFeature(holeFeature.id, in: history) {
             $0.parameters = .hole(try HoleParameters(frame: hole.frame, center: hole.center, diameter: hole.diameter,
                                                        depth: hole.depth, pattern: hole.pattern,
@@ -7375,11 +8247,13 @@ final class CutWorkflowTests: XCTestCase {
         let omittedPDF = try ShopDrawingPDF.render(afterOmission, dimensions: layout.dimensions,
                                                   holeDimensionGuides: layout.holeDimensionGuides)
         XCTAssertEqual(omittedPDF.issues.filter { $0.contains("visible entry rim") }.count, 2)
+        XCTAssertFalse(try XCTUnwrap(PDFDocument(data: omittedPDF.data)?.page(at: 0)?.string).contains("±0.127"))
         try verifyDimensionLabels(in: omittedPDF, guides: false)
 
         var repair = ShopDrawingDimensionDraft(editing: right, available: [first])
         XCTAssertTrue(repair.pick(first))
         let repaired = try XCTUnwrap(repair.dimension())
+        XCTAssertEqual(repaired.tolerance, rightTolerance)
         var draft = ShopDrawingLayoutDraft(layout: layout)
         draft.dimensions[0] = repaired
         let partialLayout = try draft.settings(for: stock.id)
@@ -7399,7 +8273,7 @@ final class CutWorkflowTests: XCTestCase {
         let partialPDF = try ShopDrawingPDF.render(repairedSheet, dimensions: partialLayout.dimensions)
         XCTAssertEqual(partialPDF.issues.filter { $0.contains("visible entry rim") }.count, 1)
         let partialText = try XCTUnwrap(PDFDocument(data: partialPDF.data)?.page(at: 0)?.string)
-        XCTAssertTrue(partialText.contains("52 mm"))
+        XCTAssertTrue(partialText.contains("52 ±0.127 mm"))
         XCTAssertFalse(partialText.contains("31 mm"))
     }
 
@@ -7414,7 +8288,9 @@ final class CutWorkflowTests: XCTestCase {
                                                   to: history)
         let first = ShopDrawingHoleCenter(featureID: feature.id, position: .rectangular(row: 2, column: 2))
         let second = ShopDrawingHoleCenter(featureID: feature.id, position: .rectangular(row: 1, column: 1))
-        let top = try ShopDrawingDimension(view: .top, kind: .horizontalSpacing, first: first, second: second)
+        let tolerance = try ShopDrawingSettings.DimensionTolerance(upper: 0.2, lower: 0.1)
+        let top = try ShopDrawingDimension(view: .top, kind: .horizontalSpacing, first: first, second: second,
+                                           tolerance: tolerance)
         func sheet(for part: PartEvaluation) async throws -> ShopDrawingSheet {
             try await ShopDrawingSheet.prepare(for: firstBody(in: part), named: "Rotated Drilling Plate",
                                                sectionFraction: 0.5, in: part, geometry: service)
@@ -7451,6 +8327,7 @@ final class CutWorkflowTests: XCTestCase {
         let repaired = try XCTUnwrap(draft.dimension())
         XCTAssertEqual(repaired.id, top.id)
         XCTAssertEqual(repaired.kind, top.kind)
+        XCTAssertEqual(repaired.tolerance, tolerance)
         XCTAssertEqual(rotated.resolve(repaired).points.map(\.id), [first, second])
         XCTAssertEqual(try XCTUnwrap(rotated.resolve(repaired).value), 18, accuracy: 1e-7)
         XCTAssertTrue(try ShopDrawingPDF.render(rotated, dimensions: [repaired]).issues.isEmpty)
@@ -7460,7 +8337,7 @@ final class CutWorkflowTests: XCTestCase {
         let partialText = try XCTUnwrap(PDFDocument(data: incompletePDF.data)?.page(at: 0)?.string)
         XCTAssertTrue(partialText.contains("Section position unavailable"))
         XCTAssertTrue(partialText.contains("Right · P1 to P2 horizontal"))
-        XCTAssertTrue(partialText.contains("18 mm"))
+        XCTAssertTrue(partialText.contains("18 +0.2/−0.1 mm"))
         XCTAssertFalse(partialText.contains("Section plane · Z"))
         XCTAssertEqual(history.current.package.manifest.shopDrawings, [originalLayout])
         let revisedLayout = try ShopDrawingSettings(bodyID: drilled.id, dimensions: [repaired])
@@ -7473,6 +8350,7 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(try firstBody(in: reopened).version, BodyVersion(drilled.id, turn.id))
         let saved = try await sheet(for: reopened)
         XCTAssertEqual(try XCTUnwrap(saved.resolve(repaired).value), 18, accuracy: 1e-7)
+        XCTAssertEqual(reopened.package.manifest.shopDrawings.first?.dimensions.first?.tolerance, tolerance)
     }
 
     @MainActor func testShopDrawingFarBoundsUseTheSelectedSideViewAxes() async throws {
@@ -8241,6 +9119,10 @@ final class CutWorkflowTests: XCTestCase {
         var plateDraft = ShopDrawingLayoutDraft(layout: plateLayout)
         plateDraft.paperSize = .letter
         plateDraft.hiddenEdges = true
+        let center = ShopDrawingHoleCenter(featureID: CADID(), position: .seed)
+        let dimension = try ShopDrawingDimension(view: .top, kind: .fromLeft, first: center,
+                                                 tolerance: .init(upper: 0.1, lower: 0))
+        plateDraft.dimensions = [dimension]
         var blockDraft = ShopDrawingLayoutDraft(layout: blockLayout)
         blockDraft.isometricView = true
         let plateText = ShopDrawingDrafts.CoordinateInput(text: "height / ", unit: .inch)
@@ -8255,11 +9137,13 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(returned.layout.paperSize, .letter)
         XCTAssertTrue(returned.layout.hiddenEdges)
         XCTAssertTrue(returned.layout.centerMarks)
+        XCTAssertEqual(returned.layout.dimensions, [dimension])
         XCTAssertEqual(returned.layout.section.position, .coordinateFormula(renamed))
         XCTAssertEqual(returned.coordinate, plateText)
 
         let unchangedBlock = drafts.restore(blockSelection, displayUnit: .mm)
         XCTAssertEqual(unchangedBlock.layout, blockDraft)
+        XCTAssertTrue(unchangedBlock.layout.dimensions.isEmpty)
         XCTAssertEqual(unchangedBlock.coordinate, blockText)
         drafts.store(blockDraft, coordinate: blockText, for: blockSelection)
         let changedUnits = drafts.restore(blockSelection, displayUnit: .inch)

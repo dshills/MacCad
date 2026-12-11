@@ -1,5 +1,6 @@
 import Foundation
 import MacCadSketch
+import simd
 
 @MainActor
 public final class PartHistory {
@@ -42,6 +43,93 @@ public final class PartHistory {
         try await prepare(package, editing: nil, deletingOrSuppressing: nil, review: .edit, validatingParameterSketches: true)
     }
 
+    public func prepareIndependentInstance(_ instance: CADID) async throws -> Candidate {
+        let preparing = generation
+        let result = try await IndependentInstance(instance, in: current).replay(using: evaluator)
+        try Task.checkCancellation()
+        guard generation == preparing else {
+            throw SketchError.invalid("The document changed while preparing the independent body.")
+        }
+        return Candidate(generation: preparing, result: result, downstreamProblems: [], insertionContinuation: nil)
+    }
+
+    public func prepareNativeInsertion(_ source: PartEvaluation, selection: NativePartInsertion.Selection) async throws -> Candidate {
+        let preparing = generation, destination = current
+        let insertion = try NativePartInsertion(source: source, selection: selection, destination: destination)
+        let result = try await insertion.replay(using: evaluator)
+        try Task.checkCancellation()
+        var manifest = result.package.manifest
+        manifest.payloads.removeAll { $0.purpose == .derivedBRep }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        guard try encoder.encode(manifest).count <= PartManifest.maximumManifestBytes else {
+            throw SketchError.invalid("Inserting this model would exceed the 32 MiB native manifest limit.")
+        }
+        guard generation == preparing else { throw SketchError.invalid("The document changed while preparing the reusable part.") }
+        return Candidate(generation: preparing, result: result, downstreamProblems: [], insertionContinuation: nil)
+    }
+
+    public func prepareAssemblyJoints(_ joints: [AssemblyJoint]) async throws -> Candidate {
+        var package = current.package
+        try package.manifest.setAssemblyJoints(joints)
+        return try await prepareAssemblyChange(package)
+    }
+
+    /// Removes the mating relationship and retains its last verified world pose as an editable move.
+    public func prepareAssemblyDetach(_ id: CADID) async throws -> Candidate {
+        let before = current
+        let joints = before.package.manifest.assemblyJoints
+        guard let joint = joints.first(where: { $0.id == id }),
+              let placement = before.assembly.placements[joint.child.bodyID],
+              let target = before.active[joint.child.bodyID], let posed = before.assembledBody(target) else {
+            throw SketchError.invalid("Repair the joint before detaching at its current pose, or remove it to restore the authored position.")
+        }
+        let basis = simd_double3x3(placement.rotation)
+        let horizontal = hypot(basis.columns.0.x, basis.columns.0.y)
+        let pitch = atan2(-basis.columns.0.z, horizontal)
+        let yaw = horizontal > 1e-12 ? atan2(basis.columns.0.y, basis.columns.0.x) : atan2(-basis.columns.1.x, basis.columns.1.y)
+        let roll = horizontal > 1e-12 ? atan2(basis.columns.1.z, basis.columns.2.z) : 0
+        let transform = RigidTransform(rotation: SIMD3(roll, pitch, yaw), translation: placement.translation)
+        let move = Feature(.transform(transform), inputs: [.target(target)], name: "Detached Assembly Placement")
+        var package = before.package
+        package.manifest.features.append(move)
+        try package.manifest.setAssemblyJoints(joints.filter { $0.id != id })
+        let candidate = try await prepareAssemblyChange(package)
+        guard let after = candidate.result.assembledBodies.first(where: { $0.id == target.bodyId }),
+              candidate.result.states[move.id] == .valid else {
+            throw SketchError.invalid("The detached body could not keep its verified pose.")
+        }
+        let reference = posed.scene.properties, baked = after.scene.properties
+        let overlap = try await evaluator.geometry.overlapVolume(between: posed.scene.solid, and: after.scene.solid)
+        guard baked.solidCount == reference.solidCount,
+              simd_distance(baked.minimum, reference.minimum) <= 1e-6,
+              simd_distance(baked.maximum, reference.maximum) <= 1e-6,
+              abs(overlap - reference.volume) <= max(1e-9, reference.volume * 1e-9),
+              generation == candidate.generation else {
+            throw SketchError.invalid("The detached body could not keep its verified pose.")
+        }
+        return candidate
+    }
+
+    private func prepareAssemblyChange(_ package: PartPackage) async throws -> Candidate {
+        let before = current, preparing = generation
+        try package.manifest.validate()
+        let result = try await evaluator.evaluate(package, reusing: before)
+        try Task.checkCancellation()
+        guard generation == preparing else { throw SketchError.invalid("The assembly changed while preparing this preview.") }
+        for joint in package.manifest.assemblyJoints {
+            guard let diagnostic = result.assembly.diagnostics[joint.id] else { continue }
+            let existing = before.package.manifest.assemblyJoints.contains(joint)
+            if !existing || before.assembly.diagnostics[joint.id] != diagnostic {
+                throw SketchError.invalid(diagnostic)
+            }
+        }
+        for (id, diagnostic) in result.assembly.fittedDiagnostics where before.assembly.fittedDiagnostics[id] != diagnostic {
+            throw SketchError.invalid(diagnostic)
+        }
+        return Candidate(generation: preparing, result: result, downstreamProblems: [], insertionContinuation: nil)
+    }
+
     public func prepareMove(_ featureID: CADID, to index: Int) async throws -> Candidate {
         var package = current.package
         guard package.manifest.featureMoveBounds(for: featureID)?.currentIndex != index else {
@@ -60,22 +148,33 @@ public final class PartHistory {
             throw SketchError.invalid("An inserted feature needs a new identity.")
         }
         var continuation: CADID?
-        if continuingBody, feature.enabled, let version = insertionTarget(of: feature),
-           let consumer = current.consumer(of: version),
-           let index = package.manifest.features[boundary...].firstIndex(where: { $0.id == consumer }) {
+        if continuingBody, feature.enabled, let version = insertionTarget(of: feature) {
             let replacement = BodyVersion(version.bodyId, feature.id)
-            package.manifest.features[index].inputs = package.manifest.features[index].inputs.map { input in
-                switch input {
-                case .target(let s) where s == version: .target(replacement)
-                case .tool(let s) where s == version: .tool(replacement)
-                case .face(let s, let key) where s == version: .face(replacement, key)
-                case .edge(let s, let key) where s == version: .edge(replacement, key)
-                case .vertex(let s, let key) where s == version: .vertex(replacement, key)
-                case .projectedEdge(let s, let key, let id) where s == version: .projectedEdge(replacement, key, id)
-                default: input
+            // Nonconsuming readers follow the inserted version.
+            for index in package.manifest.features.indices.dropFirst(boundary) {
+                let reader = package.manifest.features[index]
+                switch reader.parameters {
+                case .bodyInstance, .fittedPart: break
+                default: continue
                 }
+                guard reader.inputs == [.target(version)] else { continue }
+                package.manifest.features[index].inputs = [.target(replacement)]
             }
-            continuation = consumer
+            if let consumer = current.consumer(of: version),
+               let index = package.manifest.features[boundary...].firstIndex(where: { $0.id == consumer }) {
+                package.manifest.features[index].inputs = package.manifest.features[index].inputs.map { input in
+                    switch input {
+                    case .target(let s) where s == version: .target(replacement)
+                    case .tool(let s) where s == version: .tool(replacement)
+                    case .face(let s, let key) where s == version: .face(replacement, key)
+                    case .edge(let s, let key) where s == version: .edge(replacement, key)
+                    case .vertex(let s, let key) where s == version: .vertex(replacement, key)
+                    case .projectedEdge(let s, let key, let id) where s == version: .projectedEdge(replacement, key, id)
+                    default: input
+                    }
+                }
+                continuation = consumer
+            }
         }
         package.manifest.features.insert(feature, at: boundary)
         for output in feature.outputs where output.disposition == .create {
@@ -124,6 +223,10 @@ public final class PartHistory {
             try await preserveReferences(in: &package, after: changed, basedOn: base)
         }
         let result = try await evaluator.evaluate(package, reusing: base, parametersResolved: true)
+        if let editing, case .fittedPart? = result.package.manifest.features.first(where: { $0.id == editing })?.parameters {
+            let links = result.fitFollowLinks.filter { result.active[$0.child.bodyId] != nil }
+            try AssemblyJoint.validate(result.package.manifest.assemblyJoints, fittedLinks: links)
+        }
         if let editing, let failure = result.geometryFailures[editing] { throw failure }
         if let editing, let message = result.states[editing]?.message { throw SketchError.invalid(message) }
         if validatingParameterSketches {
@@ -274,6 +377,15 @@ public final class PartHistory {
         guard !current.package.manifest.shopDrawings.contains(settings) else { return false }
         var result = current
         try result.setShopDrawing(settings)
+        try commit(Candidate(generation: generation, result: result, downstreamProblems: [], insertionContinuation: nil))
+        return true
+    }
+
+    /// Explosion layout edits reuse the assembled geometry and form one undo entry.
+    public func saveExplodedView(_ layout: ExplodedViewLayout?) throws -> Bool {
+        var result = current
+        result.setExplodedView(layout)
+        guard result.package.manifest.explodedView != current.package.manifest.explodedView else { return false }
         try commit(Candidate(generation: generation, result: result, downstreamProblems: [], insertionContinuation: nil))
         return true
     }

@@ -403,7 +403,8 @@ extension ShopDrawingSheet {
         return ShopDrawingDimension.View.allCases.filter { view in
             guard view != dimension.view,
                   let alternative = try? ShopDrawingDimension(id: dimension.id, view: view, kind: dimension.kind,
-                                                             first: dimension.first, second: dimension.second) else { return false }
+                                                             first: dimension.first, second: dimension.second,
+                                                             tolerance: dimension.tolerance) else { return false }
             return resolve(alternative).value != nil
         }
     }

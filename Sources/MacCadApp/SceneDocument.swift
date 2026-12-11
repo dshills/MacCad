@@ -119,6 +119,21 @@ final class SceneDocument: ObservableObject {
         }
     }
 
+    enum AssemblyMotionFaceRole: Equatable { case parent, child }
+
+    struct AssemblyMotionFaceSelection: Equatable {
+        let id = UUID()
+        let role: AssemblyMotionFaceRole
+        let jointID: CADID
+        let pick: Pick
+        var bodyID: CADID { pick.version.bodyId }
+        var faceKey: String { pick.key }
+    }
+
+    private struct AssemblyMotionFaceRequest {
+        let role: AssemblyMotionFaceRole, jointID: CADID, excludedBody: CADID?
+    }
+
     struct EdgeInspection {
         enum Reading { case working, measured(length: Double, centroid: SIMD3<Double>), failed(String) }
         let pick: Pick
@@ -136,6 +151,8 @@ final class SceneDocument: ObservableObject {
         case none, sketch(SketchSession), sketchPlane([ViewportDatum]), pathPlane(PathPlaneDraft)
         case midplane(MidplaneDraft), angledPlane(AngledPlaneDraft), vertexPlane(VertexPlaneDraft)
         case faceRepair(FaceReferenceRepair), command(ModelCommand), parameters, featureMove(FeatureMoveDraft)
+        case independentInstance(CADID)
+        case nativeInsertion(NativeInsertionDraft)
     }
 
     private enum SketchSubEditor {
@@ -184,6 +201,17 @@ final class SceneDocument: ObservableObject {
     let viewportCamera = ViewportCamera()
     @Published var blueprintSplit: Double?
     @Published var viewportSection: ViewportSection?
+    @Published private(set) var explodedEditorID: UUID?
+    @Published private(set) var isShowingExplodedView = false
+    @Published private var explodedDraftLayout: ExplodedViewLayout?
+    @Published private(set) var assemblyMotionEditorID: UUID?
+    @Published private var assemblyMotionCandidate: PartHistory.Candidate?
+    @Published private(set) var assemblyMotionInterference: AssemblyInterference.Report?
+    @Published private(set) var assemblyMotionTravel: [AssemblyInterference.Sample] = []
+    @Published private(set) var assemblyMotionFaceSelection: AssemblyMotionFaceSelection?
+    @Published private var assemblyMotionFaceRequest: AssemblyMotionFaceRequest?
+    private var assemblyMotionRequest: [AssemblyJoint]?
+    private var assembledCamera: Camera?
     var camera: Camera {
         get { viewportCamera.value }
         set { viewportCamera.value = newValue }
@@ -418,6 +446,20 @@ final class SceneDocument: ObservableObject {
         set { if let newValue { editingMode = .featureMove(newValue) } else if case .featureMove = editingMode { editingMode = .none } }
     }
 
+    var independentInstance: CADID? {
+        if case .independentInstance(let id) = editingMode { return id }
+        return nil
+    }
+
+    private(set) var nativeInsertion: NativeInsertionDraft? {
+        get { if case .nativeInsertion(let draft) = editingMode { draft } else { nil } }
+        set {
+            if let newValue { editingMode = .nativeInsertion(newValue) }
+            else if case .nativeInsertion = editingMode { editingMode = .none }
+        }
+    }
+    private var pendingNativeInsertionPicker = false
+
     private(set) var sketchEdgeProjection: SketchEdgeProjectionDraft? {
         get { if case .projection(let v) = sketchSubEditor { v } else { nil } }
         set { if let newValue { sketchSubEditor = .projection(newValue) } else if case .projection = sketchSubEditor { sketchSubEditor = nil } }
@@ -490,10 +532,14 @@ final class SceneDocument: ObservableObject {
     var authoringPart: PartEvaluation { featureInsertion?.prefix ?? part }
     var hasNavigatorEntries: Bool { !authoringPart.package.manifest.features.isEmpty || !authoringPart.active.isEmpty }
     var canStartFeature: Bool {
-        if case .none = editingMode { return !isWorking && confirmation == nil && pendingImport == nil && !fileFinalizing }
+        if case .none = editingMode {
+            return !isWorking && confirmation == nil && pendingImport == nil && !fileFinalizing
+                && explodedEditorID == nil && !isShowingExplodedView && assemblyMotionEditorID == nil
+        }
         return false
     }
     var editing: Bool { featureInsertion != nil || !canStartFeature }
+    var hasCloseableDraft: Bool { editing && (explodedEditorID != nil || !isShowingExplodedView) }
     private var canTraverseSketchHistory: Bool {
         showsSketchCanvas && !isWorking && !fileFinalizing && !commandSearch && solveDraft == nil && !hasSketchPreviewCommand
     }
@@ -507,7 +553,9 @@ final class SceneDocument: ObservableObject {
             && (command?.kind != .thread || (command?.threadWall != nil && command?.threadRim != nil))
     }
     var canPickInViewport: Bool {
-        !isEditingParameters && featureMove == nil && confirmation == nil
+        if assemblyMotionEditorID != nil { return assemblyMotionFaceRequest != nil && !isWorking }
+        return !isShowingExplodedView && explodedEditorID == nil && !isEditingParameters && featureMove == nil
+            && independentInstance == nil && nativeInsertion == nil && confirmation == nil
             && (faceRepair != nil || (!isWorking && preview == nil && (sketch == nil || sketchEdgeProjection != nil)))
     }
     var unit: LengthUnit { part.package.manifest.displayLengthUnit }
@@ -713,6 +761,7 @@ final class SceneDocument: ObservableObject {
     }
 
     var viewportSubshapePicks: [Pick] {
+        if let pick = assemblyMotionFaceSelection?.pick { return [pick] }
         guard showsModelInputs, !isChoosingSketchPlane, !isEditingParameters else { return [] }
         if let projection = sketchEdgeProjection { return [projection.source].compactMap { $0 } }
         switch editingMode {
@@ -764,9 +813,12 @@ final class SceneDocument: ObservableObject {
     }
 
     var showsUncommittedGeometry: Bool {
-        confirmation != nil || isEditingParameters ? reviewView == .proposed && (confirmation != nil || preview != nil) : preview != nil
+        if assemblyMotionCandidate != nil || nativeInsertion?.candidate != nil { return true }
+        return confirmation != nil || isEditingParameters ? reviewView == .proposed && (confirmation != nil || preview != nil) : preview != nil
     }
     var displayPart: PartEvaluation {
+        if let assemblyMotionCandidate { return assemblyMotionCandidate.result }
+        if let candidate = nativeInsertion?.candidate { return candidate.result }
         if let confirmation { return reviewView == .proposed ? confirmation.result : part }
         return showsUncommittedGeometry ? preview?.result ?? authoringPart : authoringPart
     }
@@ -782,17 +834,17 @@ final class SceneDocument: ObservableObject {
 
     var focusedBodies: [EvaluatedBody] {
         let evaluation = authoringPart
-        if let selectedBody, let version = evaluation.active[selectedBody], let body = evaluation.versions[version] { return [body] }
+        if let selectedBody, let version = evaluation.active[selectedBody], let body = evaluation.assembledBody(version) { return [body] }
         guard let feature = selectedRecord else { return [] }
-        return outputBodies(of: feature, in: evaluation).compactMap { evaluation.active[$0.id].flatMap { evaluation.versions[$0] } }
+        return outputBodies(of: feature, in: evaluation).compactMap { evaluation.active[$0.id].flatMap(evaluation.assembledBody) }
     }
     var focusedBody: EvaluatedBody? { let bodies = focusedBodies; return bodies.count == 1 ? bodies.first : nil }
     var inspectedBodies: [EvaluatedBody] {
         guard selectedFeature == nil && selectedBody == nil else { return focusedBodies }
-        return showsBodyIsolation ? visibleGeometry : authoringPart.bodies
+        return showsBodyIsolation ? visibleGeometry : authoringPart.assembledBodies
     }
     var blueprintDimensionBodies: [EvaluatedBody] {
-        let visible = visibleGeometry
+        let visible = visibleGeometry.filter { displayPart.assembly.bodies[$0.id] == nil }
         if let selectedBody { return visible.filter { $0.id == selectedBody } }
         if let feature = selectedRecord, !feature.outputs.isEmpty {
             let outputs = Set(feature.outputs.map(\.bodyId))
@@ -817,7 +869,7 @@ final class SceneDocument: ObservableObject {
     }
 
     var showsBodyIsolation: Bool {
-        guard bodyIsolation != nil, confirmation == nil else { return false }
+        guard bodyIsolation != nil, confirmation == nil, !isShowingExplodedView else { return false }
         switch editingMode { case .none, .pathPlane, .featureMove: return true; default: return false }
     }
     private var bodySelectionForIsolation: Set<CADID> { Set(picks.isEmpty ? focusedBodies.map(\.id) : picks.map(\.version.bodyId)) }
@@ -895,6 +947,12 @@ final class SceneDocument: ObservableObject {
         default: break
         }
         let displayed = displayPart
+        if nativeInsertion?.candidate != nil {
+            return displayed.bodies.compactMap { body in
+                guard part.active[body.id] == nil || visible.contains(body.id) else { return nil }
+                return displayed.assembledBody(body.version)
+            }
+        }
         if confirmation == nil, let command, preview != nil {
             let outputs = Set(previewBodies.map(\.id))
             // Use the displayed feature so an invalid operand edit keeps the settled preview isolated.
@@ -906,16 +964,18 @@ final class SceneDocument: ObservableObject {
                 return displayed.versions[version]
             }
         }
-        let bodies = displayed.visibleBodies
+        let bodies = featureInsertion == nil && (assemblyMotionEditorID != nil || command == nil && sketch == nil)
+            ? displayed.visibleAssembledBodies : displayed.visibleBodies
         guard showsBodyIsolation, let ids = bodyIsolation?.ids else { return bodies }
         return bodies.filter { ids.contains($0.id) }
     }
 
     func changedBodyIndices(in bodies: [EvaluatedBody]) -> IndexSet {
         guard showsUncommittedGeometry else { return IndexSet() }
+        if nativeInsertion?.candidate != nil { return IndexSet(bodies.indices.filter { part.active[bodies[$0].id] == nil }) }
         return IndexSet(bodies.indices.filter { index in
             let body = bodies[index]
-            guard part.active[body.id] == body.version, let original = part.versions[body.version] else { return true }
+            guard part.active[body.id] == body.version, let original = part.assembledBody(body.version) else { return true }
             return body.scene.solid !== original.scene.solid
         })
     }
@@ -1110,6 +1170,106 @@ final class SceneDocument: ObservableObject {
 
     var canChooseExport: Bool { entry != nil && !editing && !isExporting && exportRequest == nil && !commandSearch }
 
+    var canInsertReusablePart: Bool {
+        !editing && !saving && !waitingForInitialContents && !isExporting && exportRequest == nil
+    }
+
+    func requestNativeInsertionPicker() {
+        if canInsertReusablePart { pendingNativeInsertionPicker = true }
+    }
+
+    func takeNativeInsertionPickerRequest() -> Bool {
+        defer { pendingNativeInsertionPicker = false }
+        return pendingNativeInsertionPicker && canInsertReusablePart
+    }
+
+    @discardableResult
+    func beginNativeInsertion(from url: URL) -> Task<Void, Never>? {
+        guard canInsertReusablePart, !commandSearch else { return nil }
+        guard url.isFileURL, url.pathExtension.lowercased() == "maccad" else {
+            report(SketchError.invalid("Choose a local MacCad package."))
+            return nil
+        }
+        finishMeasurement()
+        saveViewForEditing()
+        let draft = NativeInsertionDraft(sourceName: url.lastPathComponent)
+        nativeInsertion = draft
+        picks = []
+        viewportGeneration = UUID()
+        return run { document in
+            let package = try await NativePackage.open(url)
+            try Task.checkCancellation()
+            let source = try await document.history.prepareOpen(package)
+            try Task.checkCancellation()
+            guard document.nativeInsertion?.id == draft.id else { return }
+            guard !source.bodies.isEmpty else {
+                throw SketchError.invalid("The source part has no active solid bodies.")
+            }
+            document.nativeInsertion?.source = source
+        }
+    }
+
+    func setNativeInsertionSelection(_ selection: NativePartInsertion.Selection) {
+        guard var draft = nativeInsertion, let source = draft.source, draft.selection != selection else { return }
+        if case .body(let id) = selection, source.active[id] == nil { return }
+        if isWorking { cancelLoad() }
+        draft.selection = selection
+        draft.candidate = nil
+        nativeInsertion = draft
+        error = nil
+        viewportGeneration = UUID()
+    }
+
+    var canPreviewNativeInsertion: Bool { nativeInsertion?.source != nil && !isWorking && !fileFinalizing }
+    var canApplyNativeInsertion: Bool { nativeInsertion?.candidate != nil && !isWorking && !saving && !fileFinalizing }
+
+    var nativeInsertionPreviewBodies: [EvaluatedBody] {
+        guard let result = nativeInsertion?.candidate?.result else { return [] }
+        return result.bodies.compactMap { part.active[$0.id] == nil ? result.assembledBody($0.version) : nil }
+    }
+
+    @discardableResult
+    func previewNativeInsertion() -> Task<Void, Never>? {
+        guard canPreviewNativeInsertion, let draft = nativeInsertion, let source = draft.source else { return nil }
+        nativeInsertion?.candidate = nil
+        viewportGeneration = UUID()
+        return run(previewing: true) { document in
+            let candidate = try await document.history.prepareNativeInsertion(source, selection: draft.selection)
+            try Task.checkCancellation()
+            guard let current = document.nativeInsertion, current.id == draft.id, current.selection == draft.selection else { return }
+            document.nativeInsertion?.candidate = candidate
+            document.viewportGeneration = UUID()
+        }
+    }
+
+    func fitNativeInsertionPreview() {
+        var bounds = ViewBounds()
+        for body in nativeInsertionPreviewBodies { bounds.include(body.scene.properties) }
+        guard let minimum = bounds.minimum, let maximum = bounds.maximum else { return }
+        stopCameraAnimations()
+        camera.fit(minimum: minimum, maximum: maximum)
+        viewportGeneration = UUID()
+    }
+
+    func applyNativeInsertion() {
+        guard canApplyNativeInsertion, let candidate = nativeInsertion?.candidate else { return }
+        let savedCamera = previousView?.camera ?? camera
+        do {
+            try accept(candidate)
+            stopCameraAnimations()
+            camera = savedCamera
+            viewportGeneration = UUID()
+        } catch {
+            nativeInsertion?.candidate = nil
+            report(error)
+            viewportGeneration = UUID()
+        }
+    }
+
+    func cancelNativeInsertion() {
+        if nativeInsertion != nil { cancelEditing() }
+    }
+
     @discardableResult
     func openSTEP(_ url: URL, asNewDocument: Bool = false) -> Task<Void, Never> {
         guard !fileFinalizing else { return Task {} }
@@ -1164,7 +1324,7 @@ final class SceneDocument: ObservableObject {
         let assemblyPaths = assemblyNavigator.breadcrumbsByBody
         let isolated = showsBodyIsolation ? (bodyIsolation?.ids ?? []) : []
         var bodies = manifest.bodies.compactMap { record -> ExportScope.Body? in
-            guard let version = part.active[record.id], let body = part.versions[version] else { return nil }
+            guard let version = part.active[record.id], let body = part.assembledBody(version) else { return nil }
             return ExportScope.Body(id: record.id, label: names.label(for: record.id),
                                     assemblyPath: assemblyPaths[record.id] ?? [], visible: record.visible,
                                     item: .init(solid: body.scene.solid, name: record.name, rgba: body.rgba),
@@ -1178,6 +1338,8 @@ final class SceneDocument: ObservableObject {
                            isolatedBodyIDs: isolated, problems: manifest.features.compactMap {
                                guard let state = part.states[$0.id], state.message != nil else { return nil }
                                return "\($0.name) · \(state.title)"
+                           } + assemblyMotionJoints.compactMap { joint in
+                               part.assembly.diagnostics[joint.id].map { "\(joint.name) · \($0)" }
                            })
     }
 
@@ -1194,18 +1356,24 @@ final class SceneDocument: ObservableObject {
     @discardableResult
     func exportGeometry(_ bodies: [GeometryService.ExchangeBody], format: ExchangeFormat, to url: URL,
                         afterReplacement: (@Sendable () async -> Void)? = nil) -> Task<Void, Never>? {
-        guard !bodies.isEmpty, !isExporting else { return nil }
+        guard !bodies.isEmpty else { return nil }
         let geometry = geometry
+        return writeExchange(to: url, afterReplacement: afterReplacement) { stagedFile in
+            switch format {
+            case .step: try await geometry.writeSTEP(bodies, to: stagedFile)
+            case .stl: try await geometry.writeSTL(bodies, to: stagedFile)
+            }
+        }
+    }
+
+    private func writeExchange(to url: URL, afterReplacement: (@Sendable () async -> Void)? = nil,
+                               using writer: @escaping @Sendable (URL) async throws -> Void) -> Task<Void, Never>? {
+        guard !isExporting else { return nil }
         exportProgress = .writing; error = nil; exportedName = nil
         let operation = Task { [weak self] in
             defer { self?.export = nil; self?.exportProgress = nil }
             do {
-                try await STEPDestination.write(to: url, afterReplacement: afterReplacement) { stagedFile in
-                    switch format {
-                    case .step: try await geometry.writeSTEP(bodies, to: stagedFile)
-                    case .stl: try await geometry.writeSTL(bodies, to: stagedFile)
-                    }
-                }
+                try await STEPDestination.write(to: url, afterReplacement: afterReplacement, using: writer)
                 self?.exportedName = url.path
             } catch is CancellationError { self?.exportedName = nil }
             catch { self?.error = error.localizedDescription }
@@ -1345,6 +1513,16 @@ final class SceneDocument: ObservableObject {
         stopCameraTurn()
         if showsSketchCanvas { sketchFitRequest = .all(UUID()); return }
         var bounds = ViewBounds()
+        if isShowingExplodedView {
+            let offsets = explodedPreviewOffsets
+            for body in visibleGeometry {
+                let offset = offsets[body.id] ?? .zero, geometry = body.scene.properties
+                bounds.include(geometry.minimum + offset)
+                bounds.include(geometry.maximum + offset)
+            }
+            camera.fit(minimum: bounds.minimum, maximum: bounds.maximum)
+            return
+        }
         let bodies = visibleGeometry, section = bodies.isEmpty ? nil : solidViewport?.fittingSection, caps = fittingCaps
         for body in bodies { bounds.include(body, in: section, caps: caps[body.version] ?? []) }
         if let scene = legacyViewportScene { bounds.include(scene.properties) }
@@ -1381,7 +1559,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func sectionAligned(to pick: Pick) async throws -> ViewportSection? {
-        guard sectionAlignmentPick == pick, let body = part.versions[pick.version] else { return nil }
+        guard sectionAlignmentPick == pick, let body = part.assembledBody(pick.version) else { return nil }
         let plane = try await geometry.plane(ofFace: pick.key, on: body.scene.solid, meshOrdinal: pick.meshOrdinal)
         try Task.checkCancellation()
         guard sectionAlignmentPick == pick else { return nil }
@@ -1430,6 +1608,7 @@ final class SceneDocument: ObservableObject {
     }
 
     var canFitSelection: Bool {
+        guard !isShowingExplodedView else { return false }
         if showsSketchCanvas { return sketchSelectionBounds != nil }
         guard !isChoosingSketchPlane else { return false }
         let picks = viewportSubshapePicks
@@ -1515,6 +1694,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func fitSelection() {
+        guard !isShowingExplodedView else { return }
         if showsSketchCanvas { if let bounds = sketchSelectionBounds { sketchFitRequest = .selection(bounds, UUID()) }; return }
         guard !isChoosingSketchPlane else { return }
         fitSelection(viewportSubshapePicks)
@@ -1660,7 +1840,9 @@ final class SceneDocument: ObservableObject {
                     let restorePreview = self.confirmation == nil && (self.isPreviewing || self.preview != nil)
                     if let copiedID {
                         if self.isPreviewing { self.cancelLoad() }
-                        self.confirmation = self.history.reidentify(copiedID, preserving: self.confirmation)
+                        let candidate = self.history.reidentify(copiedID, preserving: self.nativeInsertion?.candidate ?? self.confirmation)
+                        if self.nativeInsertion != nil { self.nativeInsertion?.candidate = candidate }
+                        else { self.confirmation = candidate }
                         self.parameterPreviewManifest?.reidentify(copiedID)
                         self.settledPreview = nil
                     }
@@ -2426,6 +2608,73 @@ final class SceneDocument: ObservableObject {
             beginSketch(on: pick, in: body)
         } else {
             showSketch(SketchSession(name: availableFeatureName("Sketch"), frame: SketchFrame(plane), support: .datum(plane)))
+        }
+    }
+
+    var canImportSketchDXF: Bool { canStartFeature && !editing && !commandSearch }
+
+    @discardableResult
+    func importSketchDXF(_ url: URL, plane: DatumPlane, unit: SketchDXF.Unit? = nil) -> Task<Void, Never>? {
+        guard canImportSketchDXF else { return nil }
+        return run { document in
+            let draft = try await document.runDetached {
+                let values = try url.resourceValues(forKeys: [.isRegularFileKey])
+                guard values.isRegularFile == true else { throw SketchError.invalid("Choose a regular DXF file.") }
+                let file = try FileHandle(forReadingFrom: url)
+                defer { try? file.close() }
+                let data = try file.read(upToCount: SketchDXF.maximumFileSize + 1) ?? Data()
+                return try SketchDXF.decode(data, unit: unit)
+            }
+            let solution = try await document.runSketchSolver(draft)
+            try Task.checkCancellation()
+            guard solution.status.accepted else { throw SketchError.invalid("The imported curves could not be solved as a sketch.") }
+            let fileName = url.deletingPathExtension().lastPathComponent
+            let cleaned = fileName.components(separatedBy: .controlCharacters).joined(separator: " ")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let base = cleaned.isEmpty ? "DXF Sketch" : String(cleaned.unicodeScalars.prefix(100))
+            document.sketchDatum = plane
+            document.showSketch(SketchSession(name: document.availableFeatureName(base), frame: SketchFrame(plane),
+                                              support: .datum(plane), draft: solution.sketch,
+                                              status: solution.status, degreesOfFreedom: solution.degreesOfFreedom))
+        }
+    }
+
+    private var sketchDXFSource: (name: String, draft: SketchDraft)? {
+        guard !commandSearch, !isExporting, exportRequest == nil else { return nil }
+        if let sketch, canChooseSketchTool, !isSolvingSketchDraft, sketchEditFeedback.summary == nil {
+            let selected = selectedSketchCurveIDs
+            let editable = sketch.draft.entities.filter { !$0.construction && (selected.isEmpty || selected.contains($0.id)) }
+            return (sketch.name, SketchDraft(entities: editable))
+        }
+        guard !editing, let id = selectedFeature, let feature = part.package.manifest.features.first(where: { $0.id == id }),
+              let solution = part.sketches[id]?.solution, solution.status.accepted else { return nil }
+        return (feature.name, SketchDraft(entities: solution.sketch.entities.filter { !$0.construction }))
+    }
+
+    var sketchDXFExportName: String? {
+        guard let source = sketchDXFSource, !source.draft.entities.isEmpty else { return nil }
+        return source.name
+    }
+
+    @discardableResult
+    func exportSketchDXF(to url: URL, unit: SketchDXF.Unit) -> Task<Void, Never>? {
+        guard let source = sketchDXFSource, !source.draft.entities.isEmpty else { return nil }
+        let draft = source.draft
+        guard draft.entities.count <= SketchDXF.maximumCurveCount else {
+            report(SketchError.invalid("Select up to \(SketchDXF.maximumCurveCount) curves to export."))
+            return nil
+        }
+        guard ProfileContour.closed(in: draft).reduce(0, { $0 + $1.entities.count }) == draft.entities.count else {
+            report(SketchError.invalid("DXF export requires closed contours. Select complete outlines or mark open guides as construction."))
+            return nil
+        }
+        let geometry = geometry
+        return writeExchange(to: url) { stagedFile in
+            let data = try SketchDXF.encode(draft.entities.map(\.curve), unit: unit)
+            // Use the same exact intersection and nesting checks as a solid profile.
+            _ = try await geometry.extrude(draft, frame: SketchFrame(.xy), distance: 1)
+            try Task.checkCancellation()
+            try data.write(to: stagedFile)
         }
     }
 
@@ -3667,7 +3916,8 @@ final class SceneDocument: ObservableObject {
         case .thread: return authoringPart.bodies.contains { !threadWallChoices(on: $0.version).isEmpty }
         case .shell: return authoringPart.bodies.contains { canShell($0.version) }
         case .boolean: return authoringPart.bodies.count >= 2
-        case .chamfer, .fillet, .transform, .bodyScale, .bodyPattern, .bodyMirror, .bodySplit, .draft: return !authoringPart.bodies.isEmpty
+        case .chamfer, .fillet, .transform, .bodyScale, .bodyPattern, .bodyMirror, .bodySplit, .bodyInstance, .fittedPart, .draft:
+            return !authoringPart.bodies.isEmpty
         }
     }
 
@@ -3938,6 +4188,7 @@ final class SceneDocument: ObservableObject {
         var draft = ModelCommand(kind: kind, profile: profile?.id, target: target, amount: amount, storedAmount: splitOffset,
                                  axis: axes(in: profile?.id).first?.id, booleanTools: tools).usingParameters(parameterValues)
         draft.loadPattern(nil, unit: unit)
+        if kind == .fittedPart { draft.loadFittedPart(nil, unit: unit) }
         if kind == .bodyScale { draft.transformPivot = .centroid }
         if kind == .thread {
             draft.loadThreadDimensions(nil, unit: unit)
@@ -3964,12 +4215,50 @@ final class SceneDocument: ObservableObject {
                 draft.columnSpacing = Dimensions.format(min(100_000, width + max(width * 0.15, 1)), unit: unit)
             }
         }
+        if kind == .bodyInstance, let target, let bounds = authoringPart.versions[target]?.scene.properties {
+            draft.translation = linkedInstanceStartingOffset(for: bounds).map { Dimensions.format($0, unit: unit) }
+        }
         if let target {
             if kind == .cut && support == target { draft.direction = .reverse }
             if kind.usesEdges { draft.edges = picks.filter { $0.version == target && $0.kind == .edge && !$0.key.isEmpty }.map(\.key) }
         }
         command = draft; error = nil; viewportGeneration = UUID()
         if kind == .draft, let face = planarSupport, face.version == target { setDraftNeutral(face.key) }
+    }
+
+    func setFittedPartFollowsSource(_ follows: Bool) {
+        guard let command, command.kind == .fittedPart, follows != command.fittedPartFollowsSource else { return }
+        let fixedPlacement: FittedPartPlacement?
+        if follows {
+            fixedPlacement = nil
+        } else {
+            guard let pose = authoringPart.fittedPartPlacement(for: command.id) ?? command.target.flatMap({ source in
+                authoringPart.versions[source] == nil ? nil : authoringPart.resolvedPlacement(for: source)
+            }) else {
+                reportInputIssue("Choose an available source body before fixing the fitted part position.", field: .target)
+                return
+            }
+            fixedPlacement = FittedPartPlacement(pose)
+        }
+        changeCommand {
+            $0.fittedPartFollowsSource = follows
+            $0.fittedPartFixedPlacement = fixedPlacement
+        }
+    }
+
+    private func linkedInstanceStartingOffset(for bounds: SolidProperties) -> [Double] {
+        let limit = SketchCoordinateSpace.worldLimit
+        for axis in 0..<3 {
+            let size = bounds.maximum[axis] - bounds.minimum[axis]
+            let offset = size + max(size * 0.15, 1)
+            guard offset <= limit else { continue }
+            if bounds.maximum[axis] + offset <= limit || bounds.minimum[axis] - offset >= -limit {
+                var offsets = [0.0, 0, 0]
+                offsets[axis] = bounds.maximum[axis] + offset <= limit ? offset : -offset
+                return offsets
+            }
+        }
+        return [0, 0, 0]
     }
 
     private var planarSupport: Pick? {
@@ -4573,8 +4862,9 @@ final class SceneDocument: ObservableObject {
         case .boolean(let operation, let keepTool):
             var draft = editor(.boolean); draft.operation = operation; draft.keepBooleanTool = keepTool; draft.booleanTools = feature.booleanTools
             return ready(draft)
-        case .transform(let t):
-            var draft = editor(.transform); draft.storedTransform = t
+        case .transform(let t), .bodyInstance(let t):
+            let kind: ModelCommand.Kind = if case .bodyInstance = feature.parameters { .bodyInstance } else { .transform }
+            var draft = editor(kind); draft.storedTransform = t
             draft.rotation = (0..<3).map { ModelCommand.angleText(t.rotation[$0]) }
             draft.translation = (0..<3).map { Dimensions.format(t.translation[$0], unit: unit) }
             draft.loadTransformPivot(t.pivot, unit: unit)
@@ -4584,6 +4874,10 @@ final class SceneDocument: ObservableObject {
                 draft.alignmentGap = Dimensions.format(a.gap, unit: unit); draft.alignmentTwist = ModelCommand.angleText(a.twist)
                 draft.alignmentNormalRelation = a.normalRelation
             }
+            return ready(draft)
+        case .fittedPart(let parameters):
+            var draft = editor(.fittedPart)
+            draft.loadFittedPart(parameters, unit: unit)
             return ready(draft)
         case .bodyScale(let parameters):
             var draft = editor(.bodyScale, amount: ModelCommand.numberText(parameters.factor))
@@ -5725,7 +6019,7 @@ final class SceneDocument: ObservableObject {
                 if command.usesHoleSketchCenters { throw ModelInputError("Choose an available layout sketch.", fields: .profile) }
                 throw ModelInputError("Select an available sketch profile.", fields: .profile)
             case .target(let target) where !available.contains(where: { $0.version == target }):
-                throw ModelInputError("Select an available target body.", fields: .target)
+                throw ModelInputError("Select an available \(command.bodyRoleTitle(.target).lowercased()) body.", fields: .target)
             case .tool(let tool) where !available.contains(where: { $0.version == tool }):
                 throw ModelInputError("Replace Tool \(index), \(bodyDisplayNames.label(for: tool.bodyId)), or remove it from the Boolean.",
                                       fields: [.tool], subshapeKey: tool.bodyId.description)
@@ -5901,9 +6195,94 @@ final class SceneDocument: ObservableObject {
 
     func beginFeatureInsertion() {
         guard canInsertBeforeSelectedFeature, let anchor = selectedFeature, let prefix = part.historyPrefix(before: anchor) else { return }
+        beginFeatureInsertion(before: anchor, using: prefix)
+    }
+
+    private func beginFeatureInsertion(before anchor: CADID, using prefix: PartEvaluation) {
         finishMeasurement(); exitBodyIsolation(); saveViewForEditing()
         featureInsertion = FeatureInsertionDraft(anchor: anchor, prefix: prefix)
         picks = []; selectedFeature = nil; selectedBody = nil; error = nil; fit(); viewportGeneration = UUID()
+    }
+
+    private func firstLinkedInstance(of source: CADID) -> Feature? {
+        part.package.manifest.features.first { feature in
+            guard case .bodyInstance = feature.parameters, case .target(let target)? = feature.inputs.first else { return false }
+            return target.bodyId == source
+        }
+    }
+
+    private func linkedInstanceFeature(of instance: CADID) -> Feature? {
+        authoringPart.package.manifest.features.first { feature in
+            guard case .bodyInstance = feature.parameters else { return false }
+            return feature.outputs.contains { $0.disposition == .create && $0.bodyId == instance }
+        }
+    }
+
+    func linkedInstanceFeatureID(for body: CADID) -> CADID? {
+        linkedInstanceFeature(of: body)?.id
+    }
+
+    func linkedSource(of instance: CADID) -> BodyVersion? {
+        guard case .target(let source)? = linkedInstanceFeature(of: instance)?.inputs.first else { return nil }
+        return source
+    }
+
+    func linkedInstanceBodies(for featureID: CADID) -> (source: CADID, instance: CADID)? {
+        guard let feature = part.package.manifest.features.first(where: { $0.id == featureID }),
+              case .bodyInstance = feature.parameters, case .target(let source)? = feature.inputs.first,
+              let instance = feature.outputs.first(where: { $0.disposition == .create }) else { return nil }
+        return (source.bodyId, instance.bodyId)
+    }
+
+    private var selectedLinkedInstance: CADID? {
+        if let feature = selectedRecord, case .bodyInstance = feature.parameters { return feature.id }
+        return selectedBody.flatMap { linkedInstanceFeatureID(for: $0) }
+    }
+
+    var canMakeInstanceIndependent: Bool {
+        selectedLinkedInstance.map(canMakeInstanceIndependent(_:)) ?? false
+    }
+
+    func canMakeInstanceIndependent(_ featureID: CADID) -> Bool {
+        !editing && part.states[featureID] == .valid && linkedInstanceBodies(for: featureID) != nil
+    }
+
+    func beginMakeInstanceIndependent() {
+        guard let instance = selectedLinkedInstance else { return }
+        beginMakeInstanceIndependent(instance)
+    }
+
+    func beginMakeInstanceIndependent(_ featureID: CADID) {
+        guard canMakeInstanceIndependent(featureID) else { return }
+        finishMeasurement()
+        saveViewForEditing()
+        selectFeature(featureID)
+        editingMode = .independentInstance(featureID)
+        previewIndependentInstance()
+    }
+
+    func previewIndependentInstance() {
+        guard let instance = independentInstance, !isWorking, confirmation == nil else { return }
+        run(previewing: true) { document in
+            let candidate = try await document.history.prepareIndependentInstance(instance)
+            try Task.checkCancellation()
+            guard document.independentInstance == instance else { return }
+            document.review(candidate)
+        }
+    }
+
+    func canEditSourceBeforeInstances(_ source: CADID) -> Bool {
+        !editing && !commandSearch && firstLinkedInstance(of: source) != nil
+    }
+
+    func editSourceBeforeInstances(_ source: CADID) {
+        guard canEditSourceBeforeInstances(source), let anchor = firstLinkedInstance(of: source) else { return }
+        guard let prefix = part.historyPrefix(before: anchor.id), prefix.active[source] != nil else {
+            report(SketchError.invalid("The source body is unavailable before the first linked instance. Repair its earlier features first."))
+            return
+        }
+        beginFeatureInsertion(before: anchor.id, using: prefix)
+        selectBody(source)
     }
 
     func setInsertionContinuesBody(_ enabled: Bool) { if canStartFeature { featureInsertion?.continuingBody = enabled } }
@@ -6052,6 +6431,9 @@ final class SceneDocument: ObservableObject {
 
     func cancelCommand() {
         guard !fileFinalizing else { return }
+        if assemblyMotionFaceRequest != nil { assemblyMotionFaceRequest = nil; viewportGeneration = UUID(); return }
+        if explodedEditorID != nil { closeExplodedEditor(); return }
+        if isShowingExplodedView { showExplodedView(false); return }
         if confirmation != nil { cancelSketchEditing(); return }
         if !commandSearch {
             switch sketchSubEditor {
@@ -6109,11 +6491,15 @@ final class SceneDocument: ObservableObject {
     func cancelEditing() {
         guard !fileFinalizing else { return }
         if commandSearch { commandSearch = false; return }
+        if assemblyMotionEditorID != nil { cancelAssemblyMotion(); return }
         if !editing, measurementMode != nil { finishMeasurement(); return }
         if !editing { picks = []; selectedBody = nil; selectedFeature = nil }
         resolveImport(accept: false); cancelLoad(); restoreReviewCamera()
         let restoreSelection: Bool = featureInsertion != nil || {
-            switch editingMode { case .sketch, .sketchPlane, .pathPlane, .midplane, .angledPlane, .vertexPlane: true; default: false }
+            switch editingMode {
+            case .sketch, .sketchPlane, .pathPlane, .midplane, .angledPlane, .vertexPlane, .independentInstance, .nativeInsertion: true
+            default: false
+            }
         }()
         let framingOrigin = commandFraming?.reframed == true ? commandFraming?.original : nil
         closeEditor(restoringSketchSelection: restoreSelection)
@@ -6141,6 +6527,277 @@ final class SceneDocument: ObservableObject {
     }
 
     func setUnits(_ unit: LengthUnit) { mutate { $0.manifest.displayLengthUnit = unit } }
+
+    var canEditAssemblyMotion: Bool {
+        canStartFeature && !saving && !commandSearch && (part.active.count >= 2 || !assemblyMotionJoints.isEmpty)
+    }
+
+    var assemblyMotionJoints: [AssemblyJoint] { part.package.manifest.assemblyJoints }
+    var assemblyMotionDiagnostics: [CADID: String] { displayPart.assembly.diagnostics }
+    var assemblyMotionFaceRole: AssemblyMotionFaceRole? { assemblyMotionFaceRequest?.role }
+    var assemblyMotionExcludedBody: CADID? { assemblyMotionFaceRequest?.excludedBody }
+
+    func pickAssemblyMotionFace(_ role: AssemblyMotionFaceRole, jointID: CADID, excluding body: CADID?) {
+        guard assemblyMotionEditorID != nil, !isWorking else { return }
+        if assemblyMotionFaceRequest?.role == role, assemblyMotionFaceRequest?.jointID == jointID {
+            assemblyMotionFaceRequest = nil
+        } else {
+            assemblyMotionFaceRequest = .init(role: role, jointID: jointID, excludedBody: body)
+        }
+        assemblyMotionFaceSelection = nil
+        error = nil
+        viewportGeneration = UUID()
+    }
+
+    private func selectAssemblyMotionFace(_ pick: Pick?) {
+        guard let request = assemblyMotionFaceRequest else { return }
+        guard let pick, pick.kind == .face, !pick.key.isEmpty, pick.version.bodyId != request.excludedBody,
+              part.active[pick.version.bodyId] == pick.version,
+              part.versions[pick.version]?.scene.mesh.hasPersistentPlanarFace(for: pick.key) == true else {
+            error = "Choose a visible planar face on a different body."
+            return
+        }
+        assemblyMotionFaceRequest = nil
+        assemblyMotionFaceSelection = .init(role: request.role, jointID: request.jointID, pick: pick)
+        error = nil
+        viewportGeneration = UUID()
+    }
+
+    func assemblyMotionAxis(for joint: CADID) -> SIMD3<Double>? {
+        displayPart.assembly.axisByJoint[joint]?.direction
+    }
+
+    func beginAssemblyMotion() {
+        guard canEditAssemblyMotion else { return }
+        finishMeasurement()
+        assemblyMotionEditorID = UUID()
+        picks = []
+        error = nil
+        if !assemblyMotionJoints.isEmpty { checkCurrentAssemblyInterference() }
+    }
+
+    func assemblyMotionDraftChanged() {
+        guard assemblyMotionEditorID != nil else { return }
+        if isWorking { cancelLoad() }
+        clearAssemblyMotionPreview()
+        error = nil
+    }
+
+    private func clearAssemblyMotionPreview() {
+        assemblyMotionRequest = nil
+        assemblyMotionCandidate = nil
+        assemblyMotionInterference = nil
+        assemblyMotionTravel = []
+        viewportGeneration = UUID()
+    }
+
+    func canApplyAssemblyMotion(_ joints: [AssemblyJoint]) -> Bool {
+        assemblyMotionEditorID != nil && !isWorking && !saving && !fileFinalizing
+            && joints != assemblyMotionJoints && joints == assemblyMotionRequest && assemblyMotionCandidate != nil
+    }
+
+    private func capturingAssemblyClocking(_ joints: [AssemblyJoint]) async throws -> [AssemblyJoint] {
+        let saved = Dictionary(uniqueKeysWithValues: assemblyMotionJoints.map { ($0.id, $0) })
+        let authored = part
+        func capture(_ anchor: AssemblyJoint.Anchor, prior: AssemblyJoint.Anchor?) async throws -> AssemblyJoint.Anchor {
+            guard anchor != prior else { return anchor }
+            guard let version = authored.active[anchor.bodyID], let body = authored.versions[version] else {
+                throw SketchError.invalid("Choose a face on an available body.")
+            }
+            return try await anchor.capturingClocking(for: body, using: geometry)
+        }
+        var prepared: [AssemblyJoint] = []
+        for joint in joints {
+            try Task.checkCancellation()
+            let before = saved[joint.id]
+            let parent = try await capture(joint.parent, prior: before?.parent)
+            let child = try await capture(joint.child, prior: before?.child)
+            prepared.append(try AssemblyJoint(id: joint.id, name: joint.name, kind: joint.kind, parent: parent, child: child,
+                                              position: joint.position, minimum: joint.minimum, maximum: joint.maximum))
+        }
+        return prepared
+    }
+
+    private func checkCurrentAssemblyInterference() {
+        guard let editor = assemblyMotionEditorID else { return }
+        run(previewing: true) { document in
+            let report = try await document.interferenceReport(for: document.part)
+            try Task.checkCancellation()
+            guard document.assemblyMotionEditorID == editor else { return }
+            document.assemblyMotionInterference = report
+            document.viewportGeneration = UUID()
+        }
+    }
+
+    private func interferenceReport(for evaluation: PartEvaluation) async throws -> AssemblyInterference.Report {
+        let report = try await AssemblyInterference.check(bodies: evaluation.assembledBodies,
+                                                         moving: Set(evaluation.active.keys), using: geometry)
+        let pose = evaluation.assembly
+        let placementIssues = Array(pose.diagnostics.values) + Array(pose.fittedDiagnostics.values)
+        return .init(overlaps: report.overlaps, issues: report.issues + placementIssues.sorted().map { .poseUnavailable($0) })
+    }
+
+    func previewAssemblyMotion(_ joints: [AssemblyJoint]) {
+        guard let editor = assemblyMotionEditorID, !saving, !fileFinalizing else { return }
+        assemblyMotionFaceRequest = nil
+        assemblyMotionFaceSelection = nil
+        clearAssemblyMotionPreview()
+        run(previewing: true) { document in
+            let prepared = try await document.capturingAssemblyClocking(joints)
+            let candidate = try await document.history.prepareAssemblyJoints(prepared)
+            let report = try await document.interferenceReport(for: candidate.result)
+            try Task.checkCancellation()
+            guard document.assemblyMotionEditorID == editor else { return }
+            document.assemblyMotionRequest = joints
+            document.assemblyMotionInterference = report
+            document.assemblyMotionCandidate = candidate
+            document.viewportGeneration = UUID()
+        }
+    }
+
+    func applyAssemblyMotion() {
+        guard let request = assemblyMotionRequest, canApplyAssemblyMotion(request), let candidate = assemblyMotionCandidate else { return }
+        do { try accept(candidate) } catch { report(error) }
+    }
+
+    func detachAssemblyJoint(_ id: CADID) {
+        guard assemblyMotionEditorID != nil, !isWorking, !saving, !fileFinalizing else { return }
+        run { document in
+            let candidate = try await document.history.prepareAssemblyDetach(id)
+            try Task.checkCancellation()
+            try document.accept(candidate)
+        }
+    }
+
+    func checkAssemblyTravel(_ id: CADID, joints: [AssemblyJoint]) {
+        guard let editor = assemblyMotionEditorID, !isWorking, !saving, !fileFinalizing else { return }
+        assemblyMotionTravel = []
+        run(previewing: true) { document in
+            let prepared = try await document.capturingAssemblyClocking(joints)
+            guard let index = prepared.firstIndex(where: { $0.id == id }), prepared[index].kind != .fixed else {
+                throw SketchError.invalid("Choose a hinge or slider to check travel.")
+            }
+            let joint = prepared[index], before = document.part
+            let saved = document.assemblyMotionJoints.first(where: { $0.id == id })?.position ?? 0
+            let start = min(joint.maximum, max(joint.minimum, saved))
+            let moving = AssemblyJoint.movingBodies(from: joint.child.bodyID, with: prepared, in: before)
+            let samples = try await AssemblyInterference.checkTravel(from: start, to: joint.position, moving: moving,
+                                                                    using: document.geometry) { value in
+                var configuration = prepared
+                configuration[index] = try joint.withPosition(value)
+                let result = try await AssemblyJoint.solve(configuration, in: before, using: document.geometry)
+                let placementIssues = Array(result.diagnostics.values) + Array(result.fittedDiagnostics.values)
+                if let failure = placementIssues.min() { throw SketchError.invalid(failure) }
+                return before.bodies.map { result.bodies[$0.id] ?? $0 }
+            }
+            try Task.checkCancellation()
+            guard document.assemblyMotionEditorID == editor else { return }
+            document.assemblyMotionTravel = samples
+        }
+    }
+
+    func cancelAssemblyMotion() {
+        guard assemblyMotionEditorID != nil else { return }
+        cancelLoad()
+        assemblyMotionEditorID = nil
+        assemblyMotionFaceRequest = nil
+        assemblyMotionFaceSelection = nil
+        clearAssemblyMotionPreview()
+        error = nil
+    }
+
+    var canEditExplodedView: Bool {
+        guard case .none = editingMode else { return false }
+        return explodedEditorID == nil && assemblyMotionEditorID == nil && featureInsertion == nil && !isWorking && !saving
+            && !fileFinalizing && !commandSearch && confirmation == nil && pendingImport == nil && !part.bodies.isEmpty
+    }
+
+    var canToggleExplodedView: Bool {
+        isShowingExplodedView || explodedEditorID != nil || (canEditExplodedView && part.package.manifest.explodedView != nil)
+    }
+
+    var canShowExplodedDrawing: Bool {
+        part.package.manifest.explodedView != nil && !part.bodies.isEmpty && !fileFinalizing && !isWorking
+            && (!editing || explodedEditorID != nil || isShowingExplodedView)
+    }
+
+    var explodedPreviewOffsets: [CADID: SIMD3<Double>] {
+        guard isShowingExplodedView else { return [:] }
+        let layout = explodedEditorID == nil ? part.package.manifest.explodedView : explodedDraftLayout
+        return layout?.offsets ?? [:]
+    }
+
+    func beginExplodedView() {
+        guard canEditExplodedView else { return }
+        explodedDraftLayout = part.package.manifest.explodedView
+        explodedEditorID = UUID()
+        error = nil
+        showExplodedView(true)
+    }
+
+    func updateExplodedDraft(_ layout: ExplodedViewLayout?) {
+        guard explodedEditorID != nil, explodedDraftLayout != layout else { return }
+        explodedDraftLayout = layout
+    }
+
+    func validateExplodedPlacement(_ layout: ExplodedViewLayout?) throws {
+        guard let offsets = layout?.offsets else { return }
+        let range = -SketchCoordinateSpace.worldLimit...SketchCoordinateSpace.worldLimit
+        for body in part.assembledBodies {
+            guard let offset = offsets[body.id] else { continue }
+            let bounds = body.scene.properties
+            for axis in 0..<3 where !range.contains(bounds.minimum[axis] + offset[axis])
+                || !range.contains(bounds.maximum[axis] + offset[axis]) {
+                let name = bodyDisplayNames.label(for: body.id)
+                throw SketchError.invalid("The offset would move \(name) outside the drawing coordinate limits.")
+            }
+        }
+    }
+
+    @discardableResult
+    func saveExplodedView(_ layout: ExplodedViewLayout?) -> Bool {
+        guard explodedEditorID != nil, !isWorking, !saving, !fileFinalizing else { return false }
+        do {
+            try validateExplodedPlacement(layout)
+            if try history.saveExplodedView(layout) { refresh(retainingVisiblePicks: true) }
+            updateExplodedDraft(layout)
+            error = nil
+            return true
+        } catch {
+            report(error)
+            return false
+        }
+    }
+
+    func toggleSavedExplodedView() {
+        if isShowingExplodedView { showExplodedView(false) }
+        else if canEditExplodedView, part.package.manifest.explodedView != nil { showExplodedView(true) }
+        else if explodedEditorID != nil { showExplodedView(true) }
+    }
+
+    func showExplodedView(_ shown: Bool) {
+        guard isShowingExplodedView != shown, !shown || canToggleExplodedView else { return }
+        stopCameraAnimations()
+        if shown {
+            finishMeasurement()
+            assembledCamera = camera
+            isShowingExplodedView = true
+            orient(.isometric, animated: false)
+            fit()
+        } else {
+            isShowingExplodedView = false
+            if let assembledCamera { camera = assembledCamera }
+            assembledCamera = nil
+        }
+        viewportGeneration = UUID()
+    }
+
+    func closeExplodedEditor() {
+        showExplodedView(false)
+        explodedEditorID = nil
+        explodedDraftLayout = nil
+        error = nil
+    }
 
     func saveShopDrawing(_ settings: ShopDrawingSettings) -> Bool {
         guard !editing, !saving else {
@@ -6550,6 +7207,7 @@ final class SceneDocument: ObservableObject {
 
     func select(_ pick: Pick?, additive: Bool, generation: UUID) {
         guard generation == viewportGeneration, pick != nil || !additive else { return }
+        if assemblyMotionFaceRequest != nil, canPickInViewport { selectAssemblyMotionFace(pick); return }
         if let repair = faceRepair {
             if let pick, pick.kind == .face, pick.version == repair.body?.version { selectReplacementFace(pick.key) }
             else if pick == nil { selectReplacementFace(nil) }
@@ -6769,7 +7427,7 @@ final class SceneDocument: ObservableObject {
 
     private func matchesMeasurementGeometry(_ pick: Pick) -> Bool {
         guard part.active[pick.version.bodyId] == pick.version,
-              let mesh = part.versions[pick.version]?.scene.mesh else { return false }
+              let mesh = part.assembledBody(pick.version)?.scene.mesh else { return false }
         guard let filter = measurementAnalyticFilter else { return true }
         switch pick.kind {
         case .face:
@@ -6964,12 +7622,12 @@ final class SceneDocument: ObservableObject {
     }
 
     private func clearanceSolid(_ id: CADID, in evaluation: PartEvaluation) -> Solid? {
-        evaluation.active[id].flatMap { evaluation.versions[$0]?.scene.solid }
+        evaluation.active[id].flatMap { evaluation.assembledBody($0)?.scene.solid }
     }
 
     private func measurementSolid(for pick: Pick) throws -> Solid {
         guard !pick.key.isEmpty || pick.meshOrdinal != nil, part.active[pick.version.bodyId] == pick.version,
-              let solid = part.versions[pick.version]?.scene.solid else {
+              let solid = part.assembledBody(pick.version)?.scene.solid else {
             throw SketchError.invalid("The selection is missing or ambiguous.")
         }
         return solid
@@ -7144,7 +7802,7 @@ final class SceneDocument: ObservableObject {
     }
 
     private func commit(_ candidate: PartHistory.Candidate) {
-        do { try accept(candidate, selection: sketch?.id ?? command?.id ?? featureMove?.featureID) }
+        do { try accept(candidate, selection: sketch?.id ?? command?.id ?? featureMove?.featureID ?? independentInstance) }
         catch { self.error = error.localizedDescription }
     }
 
@@ -7180,6 +7838,8 @@ final class SceneDocument: ObservableObject {
     }
 
     private func closeEditor(restoringSketchSelection: Bool = false) {
+        if assemblyMotionEditorID != nil { cancelAssemblyMotion() }
+        if explodedEditorID != nil || isShowingExplodedView { closeExplodedEditor() }
         clearEdgeInspection(); retireSketchSolves()
         canceledSketchGestures.removeAll()
         sketchHistory = SketchDraftHistory()
@@ -7230,7 +7890,7 @@ final class SceneDocument: ObservableObject {
     private func retainsPickGeometry(_ version: BodyVersion, from previous: PartEvaluation) -> Bool {
         guard previous.package.manifest.documentId == part.package.manifest.documentId,
               part.active[version.bodyId] == version,
-              let prior = previous.versions[version]?.scene, let current = part.versions[version]?.scene else { return false }
+              let prior = previous.assembledBody(version)?.scene, let current = part.assembledBody(version)?.scene else { return false }
         return current.solid === prior.solid && current.mesh.id == prior.mesh.id
     }
 

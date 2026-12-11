@@ -10,6 +10,311 @@ import simd
 @testable import MacCad
 
 final class PhaseTwoTests: XCTestCase {
+    func testShopDrawingDetailDraftReconcilesSavedChangesWithoutDroppingLocalEdits() throws {
+        let documentID = CADID(), bodyID = CADID()
+        func selection(_ detail: ShopDrawingSettings.DetailView?, body: CADID) throws -> ShopDrawingLayoutDraft.SavedSelection {
+            try .init(documentID: documentID, bodyID: body, layout: .init(bodyID: body, detailView: detail))
+        }
+        let original = try selection(nil, body: bodyID)
+        let saved = try ShopDrawingSettings.DetailView(view: .right, centerX: 0.7, centerY: 0.25, magnification: .four)
+        let updated = try selection(saved, body: bodyID)
+        var draft = ShopDrawingLayoutDraft(layout: original.layout)
+        XCTAssertNil(draft.detail.setting)
+        draft.reconcile(from: original, to: updated, displayUnit: .inch)
+        XCTAssertEqual(draft.detail.setting, saved)
+
+        draft.detail.centerX = 0.15
+        draft.detail.isEnabled = false
+        XCTAssertNil(try draft.settings(for: bodyID).detailView)
+        draft.detail.isEnabled = true
+        draft.reconcile(from: updated, to: original, displayUnit: .mm)
+        let changed = try XCTUnwrap(draft.settings(for: bodyID).detailView)
+        XCTAssertEqual(changed.centerX, 0.15)
+        XCTAssertEqual(changed.centerY, saved.centerY)
+        XCTAssertEqual(changed.view, saved.view)
+        XCTAssertEqual(changed.magnification, saved.magnification)
+
+        let otherBodyID = CADID()
+        let other = try selection(nil, body: otherBodyID)
+        draft.reconcile(from: original, to: other, displayUnit: .mm)
+        XCTAssertNil(try draft.settings(for: otherBodyID).detailView)
+    }
+
+    @MainActor func testExplodedViewEditorSavesPresentationAndRestoresAssembledCamera() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(10, 10), thickness: 4)
+        let profile = try Feature.rectSketch(Point2(25, 0), Point2(37, 12))
+        let extrusion = Feature.extrude(profile.id, distance: 6)
+        try await append([profile, extrusion], to: history)
+        let offsetBody = try bodyFor(extrusion.id, in: history)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        let assembled = document.part
+        let originalCamera = document.camera
+        document.selectBody(stock.id)
+
+        XCTAssertEqual(CommandSearch.Command.matching("Exploded View", in: document).first, .explodedView)
+        CommandSearch.Command.explodedView.run(in: document)
+        XCTAssertNotNil(document.explodedEditorID)
+        XCTAssertTrue(document.isShowingExplodedView)
+        XCTAssertTrue(document.hasCloseableDraft)
+        XCTAssertFalse(document.canPickInViewport)
+        XCTAssertFalse(document.canFitSelection)
+        XCTAssertFalse(document.canStartFeature)
+
+        let group = try ExplodedViewLayout.Group(name: "Cover", bodyIDs: [offsetBody.id], direction: SIMD3(0, 0, 1), distance: 75)
+        let layout = try ExplodedViewLayout(groups: [group])
+        document.updateExplodedDraft(layout)
+        XCTAssertEqual(document.explodedPreviewOffsets, [offsetBody.id: SIMD3(0, 0, 75)])
+        XCTAssertNil(document.part.package.manifest.explodedView)
+        XCTAssertTrue(document.saveExplodedView(layout), document.error ?? "")
+        XCTAssertTrue(document.canShowExplodedDrawing)
+        XCTAssertEqual(document.part.package.manifest.features, assembled.package.manifest.features)
+        XCTAssertEqual(document.part.active, assembled.active)
+        XCTAssertEqual(document.part.bodies.map { $0.scene.mesh.id }, assembled.bodies.map { $0.scene.mesh.id })
+
+        document.closeExplodedEditor()
+        XCTAssertEqual(document.camera, originalCamera)
+        XCTAssertTrue(document.explodedPreviewOffsets.isEmpty)
+        XCTAssertTrue(document.canPickInViewport)
+        document.undo()
+        XCTAssertNil(document.part.package.manifest.explodedView)
+        document.redo()
+        let (reopened, _) = try await saveAndReopenDocument(document, named: "Exploded Fixture.maccad")
+        defer { reopened.cancelOperations() }
+        let reopenedCamera = reopened.camera
+        reopened.toggleSavedExplodedView()
+        XCTAssertFalse(reopened.hasCloseableDraft)
+        XCTAssertEqual(reopened.part.package.manifest.explodedView, layout)
+        XCTAssertEqual(reopened.explodedPreviewOffsets, layout.offsets)
+        reopened.toggleSavedExplodedView()
+        XCTAssertEqual(reopened.camera, reopenedCamera)
+        let restored = try XCTUnwrap(reopened.part.bodies.first { $0.id == offsetBody.id })
+        assertDistance(restored.scene.properties.minimum, offsetBody.scene.properties.minimum, accuracy: 1e-7)
+        assertDistance(restored.scene.properties.maximum, offsetBody.scene.properties.maximum, accuracy: 1e-7)
+    }
+
+    @MainActor func testLinkedInstanceCommandPlacesCopiesAndEditsTheirSharedSource() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(size: Point2(40, 30), thickness: 8, geometry: service)
+        let spacing = try DocumentParameter(name: "fixture_spacing", kind: .length, formula: .init("55 mm", unit: .mm))
+        try await setParameters([spacing], in: history)
+        let support = try await stock.planarFace(normal: SIMD3(0, 0, 1), offset: 8, geometry: service)
+        let frame = try await service.frame(of: support, on: stock.scene.solid)
+        let delta = SIMD3<Double>(20, 15, 8) - frame.origin
+        let hole = try HoleParameters(frame: frame, center: Point2(simd_dot(delta, frame.xDirection), simd_dot(delta, frame.yDirection)),
+                                      diameter: 4, depth: .throughAll)
+        let drill = try await add(.hole(hole), inputs: [.target(stock.version), .face(stock.version, support)], to: history)
+        let source = try firstBody(in: history)
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        defer { document.cancelOperations() }
+        let original = document.part.package.manifest
+
+        document.selectBody(stock.id)
+        XCTAssertEqual(CommandSearch.Command.matching("Linked Instance", in: document).first, .modeling(.bodyInstance))
+        document.beginCommand(.bodyInstance)
+        XCTAssertEqual(document.command?.target, source.version)
+        XCTAssertEqual(document.command?.bodyRoleTitle(.target), "Source")
+        XCTAssertNotEqual(document.command?.translation, ["0", "0", "0"])
+        await document.previewCommand { $0.translation = ["fixture_spacing", "0", "0"] }
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        XCTAssertEqual(document.part.package.manifest, original)
+        let first = try document.firstPreviewBody()
+        XCTAssertNotEqual(first.id, stock.id)
+        assertDistance(first.scene.properties.minimum, SIMD3(55, 0, 0), accuracy: 1e-7)
+        document.applyPreview()
+        XCTAssertEqual(document.linkedSource(of: first.id), source.version)
+
+        document.selectBody(stock.id)
+        document.beginCommand(.bodyInstance)
+        await document.applyCommand { $0.translation = ["2 * fixture_spacing", "0", "0"] }
+        let second = try XCTUnwrap(document.part.bodies.first { $0.id != stock.id && $0.id != first.id })
+        let instanceIDs = Set([first.id, second.id])
+        XCTAssertEqual(document.part.active[stock.id], source.version)
+
+        document.editFeature(first.version.featureId)
+        XCTAssertEqual(document.command?.kind, .bodyInstance)
+        XCTAssertEqual(document.command?.translation[0], "fixture_spacing")
+        await document.applyCommand { $0.translation = ["fixture_spacing", "3 mm", "0"] }
+        let beforeEdit = document.part
+        let placed = try XCTUnwrap(beforeEdit.bodies.first { $0.id == first.id })
+        assertDistance(placed.scene.properties.minimum, SIMD3(55, 3, 0), accuracy: 1e-7)
+
+        XCTAssertTrue(document.canEditSourceBeforeInstances(stock.id))
+        document.editSourceBeforeInstances(stock.id)
+        XCTAssertEqual(document.featureInsertion?.anchor, first.version.featureId)
+        XCTAssertEqual(document.selectedBody, stock.id)
+        document.beginCommand(.bodyScale)
+        await document.applyCommand { $0.amount = "1.25" }
+        let proposed = try XCTUnwrap(document.confirmation)
+        XCTAssertTrue(proposed.downstreamProblems.isEmpty)
+        XCTAssertEqual(document.part.package.manifest, beforeEdit.package.manifest)
+        document.keepChange()
+        let scaled = try XCTUnwrap(document.part.active[stock.id])
+        XCTAssertNotEqual(scaled, source.version)
+        let placedCopies = document.part.bodies.filter { instanceIDs.contains($0.id) }
+        XCTAssertEqual(Set(placedCopies.map(\.id)), instanceIDs)
+        for copy in placedCopies {
+            XCTAssertEqual(document.linkedSource(of: copy.id), scaled)
+            XCTAssertEqual(copy.scene.properties.volume, source.scene.properties.volume * pow(1.25, 3), accuracy: 1e-6)
+        }
+        document.undo()
+        XCTAssertEqual(document.part.package.manifest.features, beforeEdit.package.manifest.features)
+        XCTAssertEqual(document.part.package.manifest.bodies, beforeEdit.package.manifest.bodies)
+        XCTAssertEqual(document.part.active, beforeEdit.active)
+        document.redo()
+        let (reopened, _) = try await saveAndReopenDocument(document, named: "Linked Fixture.maccad", geometry: service)
+        defer { reopened.cancelOperations() }
+        let reopenedFirst = try XCTUnwrap(reopened.part.bodies.first { $0.id == first.id })
+        assertDistance(reopenedFirst.scene.properties.minimum, SIMD3(50, -0.75, -1), accuracy: 1e-7)
+        XCTAssertEqual(reopened.linkedSource(of: reopenedFirst.id), scaled)
+        let drawing = try await ShopDrawingSheet.prepare(for: reopenedFirst, sectionPosition: .fraction(0.5),
+                                                         in: reopened.part, geometry: service)
+        let callout = try XCTUnwrap(drawing.holes.first)
+        XCTAssertEqual(callout.id, drill.id)
+        XCTAssertNil(callout.issue)
+        XCTAssertEqual(callout.centers.count, 1)
+        XCTAssertFalse(drawing.visibleEntries[.top, default: [:]].isEmpty)
+    }
+
+    @MainActor func testMakeInstanceIndependentCommandPreviewsCancelsAndCommitsOneEdit() async throws {
+        let service = geometry
+        let (history, stock, stockFeature) = try await makeStockHistory(size: Point2(40, 30), thickness: 8, geometry: service)
+        let support = try await stock.topFace(at: 8, geometry: service)
+        let worldCenter = SIMD3<Double>(20, 15, 8) - support.frame.origin
+        let center = Point2(simd_dot(worldCenter, support.frame.xDirection), simd_dot(worldCenter, support.frame.yDirection))
+        let hole = try await add(.hole(.init(frame: support.frame, center: center, diameter: 6, depth: .throughAll)),
+                                 inputs: [.target(stock.version), .face(stock.version, support.key)], to: history)
+        let drilled = BodyVersion(stock.id, hole.id)
+        let link = try await add(.bodyInstance(.init(translation: SIMD3(58, 0, 0))), inputs: [.target(drilled)], to: history)
+        let placed = try bodyFor(link.id, in: history)
+        let annotation = try ShopDrawingDimension(view: .top, kind: .fromLeft,
+                                                  first: .init(featureID: hole.id, position: .seed))
+        XCTAssertTrue(try history.saveShopDrawing(.init(bodyID: placed.id, dimensions: [annotation])))
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        defer { document.cancelOperations() }
+        let original = document.part.package.manifest
+
+        document.selectBody(stock.id)
+        XCTAssertFalse(document.canMakeInstanceIndependent)
+        document.selectBody(placed.id)
+        XCTAssertTrue(document.canMakeInstanceIndependent)
+        let action = try XCTUnwrap(CommandSearch.Command.matching("Make Independent", in: document).first)
+        action.run(in: document)
+        try await waitUntil(iterations: 400) { document.confirmation != nil || document.error != nil }
+        XCTAssertNil(document.error)
+        XCTAssertNotNil(document.confirmation)
+        XCTAssertEqual(document.independentInstance, link.id)
+        XCTAssertEqual(document.part.package.manifest, original)
+        document.setReviewView(.current)
+        document.setReviewView(.proposed)
+        document.cancelEditing()
+        XCTAssertNil(document.confirmation)
+        XCTAssertNil(document.independentInstance)
+        XCTAssertEqual(document.part.package.manifest, original)
+
+        document.selectFeature(link.id)
+        document.beginMakeInstanceIndependent()
+        try await waitUntil(iterations: 400) { document.confirmation != nil || document.error != nil }
+        XCTAssertNil(document.error)
+        XCTAssertNotNil(document.confirmation)
+        document.keepChange()
+        XCTAssertEqual(document.part.package.manifest.revision, original.revision + 1)
+        XCTAssertEqual(document.part.active[placed.id], placed.version)
+        XCTAssertNil(document.linkedSource(of: placed.id))
+        XCTAssertFalse(document.canMakeInstanceIndependent)
+        XCTAssertEqual(document.selectedFeature, link.id)
+        let originalStock = try XCTUnwrap(document.part.package.manifest.features.first { $0.id == stockFeature.id })
+        XCTAssertEqual(originalStock, original.features.first { $0.id == stockFeature.id })
+        let newFeatures = document.part.package.manifest.features.filter { feature in
+            !original.features.contains { $0.id == feature.id }
+        }
+        let independentExtrusion = try XCTUnwrap(newFeatures.first { $0.parameters.title == "Extrude" })
+        let independentHole = try XCTUnwrap(newFeatures.first { $0.parameters.title == "Hole" })
+        document.undo()
+        XCTAssertEqual(document.part.package.manifest.features, original.features)
+        XCTAssertEqual(document.linkedSource(of: placed.id), drilled)
+        document.redo()
+        await document.editFeatureAndApply(independentExtrusion.id) { $0.amount = "12 mm" }
+        let rebuilt = try XCTUnwrap(document.part.versions[placed.version])
+        XCTAssertEqual(rebuilt.scene.properties.maximum.z, 12, accuracy: 1e-7)
+        XCTAssertEqual(try XCTUnwrap(document.part.versions[stock.version]).scene.properties.maximum.z, 8, accuracy: 1e-7)
+        let (reopened, _) = try await saveAndReopenDocument(document, named: "Independent Instance.maccad", geometry: service)
+        defer { reopened.cancelOperations() }
+        XCTAssertEqual(reopened.part.active, document.part.active)
+        XCTAssertNil(reopened.linkedSource(of: placed.id))
+        let settings = try XCTUnwrap(reopened.part.package.manifest.shopDrawings.first)
+        let migrated = try XCTUnwrap(settings.dimensions.first)
+        XCTAssertEqual(migrated.id, annotation.id)
+        XCTAssertEqual(migrated.first.featureID, independentHole.id)
+        let body = try XCTUnwrap(reopened.part.versions[placed.version])
+        let sheet = try await ShopDrawingSheet.prepare(for: body, sectionPosition: settings.sectionPosition,
+                                                       in: reopened.part, geometry: service)
+        XCTAssertTrue(try ShopDrawingPDF.render(sheet, dimensions: settings.dimensions).issues.isEmpty)
+    }
+
+    @MainActor func testEditableSketchDXFRoundTripPreservesScaleAndMachinableOpenings() async throws {
+        let directory = try temporaryFolder()
+        let source = directory.appendingPathComponent("Plate Profile.dxf")
+        let destination = directory.appendingPathComponent("Plate Export.dxf")
+        let center = Point2(25.4, 12.7)
+        var profile = try SketchDraft.rectangle(.zero, Point2(50.8, 25.4))
+        profile.entities.append(.init(.circle(center: center, radius: 6.35)))
+        try SketchDXF.encode(profile.entities.map(\.curve), unit: .inch).write(to: source)
+
+        let document = try makeDocument(recoveryRoot: directory)
+        defer { document.cancelOperations() }
+        let original = document.part.package.manifest
+        let importOperation = try XCTUnwrap(document.importSketchDXF(source, plane: .xz))
+        await importOperation.value
+        XCTAssertNil(document.error)
+        let imported = try XCTUnwrap(document.sketch)
+        XCTAssertEqual(imported.frame, SketchFrame(.xz))
+        XCTAssertEqual(imported.name, "Plate Profile")
+        XCTAssertEqual(imported.draft.entities.count, 5)
+        XCTAssertEqual(document.part.package.manifest, original, "The file opens as a draft until Finish Sketch.")
+
+        let circle = try XCTUnwrap(imported.draft.entities.first { $0.curve.kind == .circle })
+        document.editSketch { draft in
+            let index = try XCTUnwrap(draft.entities.firstIndex { $0.id == circle.id })
+            draft.entities[index].curve = .circle(center: center, radius: 5)
+        }
+        try await waitUntil { !document.isSolvingSketchDraft }
+        await document.finishSketchAndWait()
+        XCTAssertNil(document.error)
+        XCTAssertEqual(document.selectedFeature, imported.id)
+        document.undo()
+        XCTAssertTrue(document.part.package.manifest.features.isEmpty)
+        document.redo()
+        XCTAssertNotNil(document.part.sketches[imported.id])
+
+        let (reopened, _) = try await saveAndReopenDocument(document, in: directory)
+        defer { reopened.cancelOperations() }
+        reopened.selectFeature(imported.id)
+        let committed = reopened.part.package.manifest
+        let exportOperation = try XCTUnwrap(reopened.exportSketchDXF(to: destination, unit: .cm))
+        await exportOperation.value
+        XCTAssertNil(reopened.error)
+        XCTAssertEqual(reopened.part.package.manifest, committed)
+        let bytes = try Data(contentsOf: destination)
+        XCTAssertEqual(try SketchDXF.declaredUnit(in: bytes), .cm)
+        let replayed = try SketchDXF.decode(bytes)
+        let inside = try XCTUnwrap(replayed.entities.first { $0.curve.kind == .circle })
+        XCTAssertEqual(try XCTUnwrap(inside.curve.radius), 5, accuracy: 1e-8)
+        assertDistance(try XCTUnwrap(inside.curve.point(.center)), center, accuracy: 1e-8)
+
+        reopened.editFeature(imported.id)
+        reopened.editSketch { $0.entities.append(.init(.line(Point2(70, 0), Point2(70, 10)))) }
+        try await waitUntil { !reopened.isSolvingSketchDraft }
+        XCTAssertNil(reopened.exportSketchDXF(to: destination, unit: .mm))
+        XCTAssertTrue(reopened.error?.contains("closed contours") == true)
+        XCTAssertEqual(try Data(contentsOf: destination), bytes)
+        reopened.cancelSketchEditing()
+        reopened.selectFeature(imported.id)
+        reopened.beginCommand(.extrude) { $0.amount = "4 mm" }
+        await reopened.previewAndAssert()
+        XCTAssertEqual(try reopened.firstPreviewBody().scene.properties.volume, 4 * (50.8 * 25.4 - 25 * .pi), accuracy: 1e-6)
+    }
+
     @MainActor func testCutKeepsTheLastValidPreviewWhenPickingADisjointTarget() async throws {
         let (history, stock, _) = try await makeStockHistory(size: Point2(40, 30), thickness: 8)
         let (_, otherExtrusion) = try await makeStock(in: history, size: Point2(40, 30), origin: Point2(60, 0), thickness: 8)

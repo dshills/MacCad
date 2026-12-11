@@ -423,6 +423,8 @@ typedef struct {
 // are returned in operand order for a gap or contact. Release a returned overlap shape.
 MCGStatus mcg_clearance(const MCGShape *first, const MCGShape *second,
                         MCGClearance *out, MCGShape **overlap);
+// Returns shared solid volume in cubic millimeters. A warning or failed proof is an error.
+MCGStatus mcg_overlap_volume(const MCGShape *first, const MCGShape *second, double *volume);
 // A mesh ordinal addresses the subshape in the mesh of this exact shape handle.
 // Persistent feature references use provenance keys.
 MCGStatus mcg_measure(const MCGShape *shape, MCGSubshape kind, const char *key, uint32_t meshOrdinal,
@@ -513,6 +515,19 @@ typedef struct {
     size_t hiddenSpanCount;
     int32_t usesFacetedVisibility;
 } MCGDrawingView;
+typedef struct {
+    MCGPoint start, end;
+    int32_t visibleEndOn;
+} MCGPocketFloorEdge;
+typedef struct {
+    MCGPoint entryCenter, floorCenter;
+    MCGPocketFloorEdge floorEdges[4];
+    int32_t found, intactEntry;
+} MCGRectangularPocketWitness;
+// Corners are four corresponding points in consecutive boundary order. A missing floor sets found to zero.
+// Entry center is verified only when intactEntry is set. Edge visibility looks from the entry toward the floor.
+MCGStatus mcg_rectangular_pocket_witness(const MCGShape *shape, const MCGPoint entryCorners[4],
+                                        const MCGPoint floorCorners[4], MCGRectangularPocketWitness *out);
 // Visible orthographic linework in millimeters relative to origin. Up is towardViewer crossed with right.
 // Circular sharp-edge fragments carry their world-space circle and one point inside the visible arc.
 // If requested, hidden sharp edges and outlines use separate projected spans.
@@ -520,6 +535,11 @@ typedef struct {
 // The view borrows the drawing handle.
 MCGStatus mcg_drawing_lines(const MCGShape *shape, MCGPoint origin, MCGPoint right,
                             MCGPoint towardViewer, int32_t includesHiddenEdges, int32_t usesFacetedVisibility, MCGDrawing **out);
+// Sampled assembly linework with visibility resolved across all translated bodies. Each visible
+// anchor lies on its body's linework; an unrepresented body's anchor is set to NaN.
+MCGStatus mcg_assembly_drawing_lines(const MCGShape *const *shapes, const MCGPoint *offsets, size_t count,
+                                     MCGPoint origin, MCGPoint right, MCGPoint towardViewer,
+                                     MCGPoint2 *visibleAnchors, MCGDrawing **out);
 MCGDrawingView mcg_drawing_view(const MCGDrawing *drawing);
 void mcg_release_drawing(MCGDrawing *drawing);
 typedef struct { float x, y, z; } MCGSTLPoint;

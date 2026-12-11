@@ -10,7 +10,8 @@ struct CommandSearch: View {
         case tangentEdges, projectEdge, sketchMirror, sketchMove, sketchRotate, sketchScale, sketchOutline, sketchFillet, sketchChamfer, featureMove, featureInsert
         case alignFaces, alignCircularEdges
         case thinExtrude, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
-        case vertexPlaneSketch
+        case vertexPlaneSketch, explodedView, assemblyMotion
+        case makeInstanceIndependent, insertReusablePart
         case sketchPattern, sketchCircularPattern, dimensionedRectangle, dimensionedSlot, regularPolygon, roundedRectangle
 
         private struct Spec {
@@ -36,6 +37,8 @@ struct CommandSearch: View {
             case .bodyScale: ("resize shrink enlarge solid imported STEP uniform factor pivot", solid)
             case .bodyPattern: ("rectangular circular polar array duplicate repeat solid join connected tile", solid)
             case .bodyMirror: ("reflect opposite handed duplicate solid plane symmetric join half merge", solid)
+            case .bodyInstance: ("linked component instance source copy associative repeat placement", solid)
+            case .fittedPart: ("enclosure bracket sleeve fit clearance wall thickness linked source", solid)
             case .bodySplit: ("slice partition divide separate solid plane halves", solid)
             case .shell: ("hollow enclosure housing wall thickness floor cavity cap", "Create or import a solid with a planar face")
             case .draft: ("taper mold mould casting neutral face pull", solid)
@@ -86,6 +89,12 @@ struct CommandSearch: View {
             case .massProperties: Spec("Mass Properties", "measure center centre centroid gravity balance weight density inertia surface area volume", needSolid) { $0.measureMassProperties() }
             case .clearance: Spec("Check Interference", "overlap collision clash clearance minimum gap", { $0.part.bodies.count >= 2 ? nil : "Create or import two bodies" }) { $0.measure(); $0.setMeasurementMode(.clearance) }
             case .fit: Spec("Fit All", "zoom view all") { $0.fit() }
+            case .explodedView: Spec("Exploded View", "assembly separate bodies presentation grouping", {
+                $0.part.bodies.isEmpty ? "Create or import a solid first" : nil
+            }) { $0.beginExplodedView() }
+            case .assemblyMotion: Spec("Assembly Motion", "joint mate fixed hinge slider drive travel interference", {
+                $0.part.active.count >= 2 || !$0.assemblyMotionJoints.isEmpty ? nil : "Create or import two bodies"
+            }) { $0.beginAssemblyMotion() }
             case .fitSelection: Spec("Fit Selection", "zoom selected detail focus", { $0.canFitSelection ? nil : "Select a visible sketch, body, or subshape" }) { $0.fitSelection() }
             case .tangentEdges: Spec("Toggle Tangent Edges", "show hide smooth joins viewport") { $0.toggleTangentEdges() }
             case .projectEdge: Spec("Project Edge", "linked profile construction reference solid spline", { $0.canProjectSketchEdge ? nil : "Finish the current interaction and choose an earlier solid with a projectable edge" }) { $0.beginSketchProjection() }
@@ -111,6 +120,12 @@ struct CommandSearch: View {
                 guard $0.selectedRecord != nil else { return "Select a feature" }
                 return $0.canInsertBeforeSelectedFeature ? nil : "Choose where to insert a feature in history"
             }) { $0.beginFeatureInsertion() }
+            case .makeInstanceIndependent: Spec("Make Independent", "detach linked body occurrence instance editable local history", {
+                $0.canMakeInstanceIndependent ? nil : "Select a valid linked instance or its body"
+            }) { $0.beginMakeInstanceIndependent() }
+            case .insertReusablePart: Spec("Insert Reusable Part", "import native maccad file editable body package copy component", {
+                $0.canInsertReusablePart ? nil : "Finish the active operation before inserting a part"
+            }) { $0.requestNativeInsertionPicker() }
             case .alignFaces: Spec("Align Faces", "position move rotate mating planar faces contact gap centroids", { $0.canBeginAlignment(.faces) ? nil : "Create two active bodies with planar faces" }) { $0.beginAlignment(.faces) }
             case .alignCircularEdges: Spec("Align Circular Edges", "position move rotate coaxial axis shaft bore hole rim concentric center offset twist", { $0.canBeginAlignment(.circularEdges) ? nil : "Create two active bodies with circular edges" }) { $0.beginAlignment(.circularEdges) }
             case .thinExtrude: Spec("Thin Extrude", "thin wall rib open path sketch profile thickness extrusion", { $0.canBegin(.extrude) ? nil : "Finish a sketch to use as the wall path" }) { $0.beginThinExtrude() }
@@ -159,9 +174,11 @@ struct CommandSearch: View {
                 ]
             } else if document.canStartFeature {
                 let historyAndInspection: [Self] = document.featureInsertion == nil
-                    ? [.edit, .featureMove, .featureInsert, .measure, .measureAngle, .measureFaceDistance, .measureEdgeDistance,
+                    ? [.edit, .featureMove, .featureInsert, .makeInstanceIndependent, .insertReusablePart, .measure,
+                       .measureAngle, .measureFaceDistance, .measureEdgeDistance,
                        .measureEdgeFaceDistance, .measureVertexFaceDistance, .measureVertexEdgeDistance,
-                       .measureCenterDistance, .measurePitchCircle, .measureWallThickness, .massProperties, .clearance] : []
+                       .measureCenterDistance, .measurePitchCircle, .measureWallThickness, .massProperties, .clearance, .explodedView,
+                       .assemblyMotion] : []
                 entries = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch, .vertexPlaneSketch]
                     + ModelCommand.Kind.allCases.map(Self.modeling) + historyAndInspection
                     + [.thinExtrude, .alignFaces, .alignCircularEdges, .fit, .fitSelection, .tangentEdges]

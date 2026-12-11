@@ -110,6 +110,45 @@ When you replace a reference edge after Preview, the picker shows the input geom
 
 With **New Bodies**, changing the **Source** or switching between **Rectangular** and **Circular** creates separate copies. Restore the earlier source and layout to recover each matching copy’s saved name and visibility.
 
+## Place a linked instance
+
+Select a source solid and choose **Create Linked Instance…** in its inspector or **Model → Linked Instance…**. Each feature creates one placed copy. Enter its rotation, pivot, and signed displacement, using named parameters if needed. Choose **Preview** and **Fit Source and Instance**, then **Apply**. Each instance has its own body name, visibility, and placement. Select its **Linked Instance** feature to change its placement or find the source in **References**.
+
+Edit an upstream source feature to rebuild all instances that depend on it. To add machining shared by the instances, choose **Edit Source Before Instances…** from the source body or a Linked Instance feature. MacCad opens feature insertion with the source selected. Add the source operation, preview the downstream rebuild, and keep the change. With **Continue Body History** enabled, the linked copies take the revised source shape and keep their placement. Apply later features directly to a placed body for changes specific to that instance.
+
+### Make a placed instance independent
+
+1. Select the placed body or its **Linked Instance** feature and choose **Make Independent…**. You can also find it with Command-K.
+2. Compare **Current** and **Proposed**. Choose **Make Independent** to keep the copy or **Cancel** to keep the link.
+3. Edit the copied sketch, extrusion, machining, or placement in Features. In **Parameters**, MacCad adds `_copy` to the copied parameter names and updates the formulas that use them. The placed body keeps its name and appearance, and its dimensions follow the copied history after you save and reopen.
+
+Use this workflow for a standalone distance extrusion, its local Cuts, Holes, Fillets, Chamfers, and rigid moves, or a standalone STEP body. If the source uses another body's geometry, or a required reference cannot be verified on the copy, MacCad reports the issue and keeps the link.
+
+## Build a fitted part
+
+1. Select a source solid and choose **Model → Build Fitted Part…**, or search for **Build Fitted Part** with Command-K. Choose **Open Enclosure**, **L Bracket**, or **Adapter Sleeve**. The enclosure opens along the source's local +Z, the bracket has a base and a back on local −Y, and the sleeve is open at both local Z ends.
+2. Enter **Clearance** and **Wall thickness**. Both fields accept named length expressions. The fit uses the source's rectangular bounds in its local axes. Use **Preview** and **Fit Source and Part** to check the result, then **Apply** to add a separate body. **Cancel** keeps the current model.
+3. To change the shape, dimensions, or source, use **Edit Feature** on the **Fitted Part** row. To add or remove material on the source, choose **Insert Before…** on the fitted feature and keep **Continue Body History** enabled. The fit rebuilds from that source version.
+
+With **Follow Source Position** on, the part follows both rigid source moves and the source's applied assembly pose. Turn it off to hold the current pose while the fit still rebuilds from source dimensions. You can then move it independently, make it the moving body of a joint, or link its edges into a sketch. To reuse a saved fit together with its source, use **Insert Reusable Part → All Bodies**.
+
+## Connect bodies and check motion
+
+1. Open **Model → Assembly Motion…** or search for **Assembly Motion** with Command-K. Choose **Add Joint**, then **Fixed**, **Hinge**, or **Slider**.
+2. Choose a fixed body and planar face, then a moving body and planar face. Use the pick button beside each face to select it in the viewport, or choose it from the list. At zero the faces meet with opposed normals. The fixed face's centroid is the pivot, its outward normal is the positive axis, and a persistent outer boundary sets how the faces turn in their planes.
+3. For a hinge, enter the signed angle and travel limits. For a slider, enter signed distance and limits in the document's units. Drag the slider or enter an exact value and choose **Preview**. Bodies connected downstream follow the movement. Overlapping solids are highlighted, and the inspector lists each verified pair and its shared volume.
+4. Use **Check Travel** to check five positions from the saved position to the proposed one, including both endpoints. Hidden bodies participate. A check can be incomplete when a pose or native overlap cannot be verified. The results apply to those sampled positions. Choose **Apply** to save the pose or **Cancel** to discard it.
+
+Reopen **Assembly Motion** to edit a joint. Use **Detach at Current Pose** to keep its verified placement as a Move / Rotate feature, or **Remove Joint** and **Apply** to return the moving branch to its authored placement. To repair a missing anchor, select a current planar face and preview the joint. STEP and STL use the applied assembly positions. Feature and sketch editing use the authored positions, and linked solid-edge sketch projections require independent curves before joints can be added.
+
+## Insert a reusable part
+
+1. In the destination document, choose **File → Insert Reusable Part…** or search for **Insert Reusable Part** with Command-K. Choose a saved `.maccad` file.
+2. Choose **All Bodies** to bring in the entire model and any saved assembly joints, or choose one active body. A body that uses other bodies or participates in a joint needs **All Bodies**.
+3. Choose **Preview** to rebuild the source history with fresh identities. Use **Fit Preview** to frame the inserted geometry. The copy starts at the source coordinates, so existing bodies can overlap it. Choose **Apply** to append the copy, or **Cancel** to discard the preview.
+
+The copy has its own editable sketches, features, and named parameters. MacCad adds a numeric suffix when an incoming parameter name is already in use. The open document keeps its own units and camera. Use **Move / Rotate** or **Assembly Motion** to position the copy, and **Undo** to remove the entire insertion in one step.
+
 ## Mirror a solid
 
 1. Select a body and choose **Model → Mirror Body**. Choose **XY**, **XZ**, or **YZ**, or pick a planar face from the model.

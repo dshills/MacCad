@@ -63,6 +63,8 @@ struct MacCadMCP {
              requiring: ["revision", "action"]),
         tool("import_step", "Import a STEP file as native editable body references. A partial import leaves the document unchanged.",
              ["revision": integer, "path": string], requiring: ["revision", "path"]),
+        tool("insert_reusable_part", "Preview or insert an editable local MacCad model. Omit body to copy the full model and its assembly joints.",
+             ["revision": integer, "path": string, "body": string, "preview": boolean], requiring: ["revision", "path"]),
         tool("export_model", "Export visible or specified active bodies to STEP or STL. Set overwrite explicitly to replace a file.",
              ["format": choice(["step", "stl"]), "path": string, "bodies": strings, "overwrite": boolean], requiring: ["format", "path"]),
         tool("measure", "Measure exact B-rep mass properties, edge length, face area, vertex position, or body clearance. Results use millimeters.",
@@ -76,7 +78,7 @@ struct MacCadMCP {
               "blueprintSplit": ["type": ["number", "null"], "minimum": 0.05, "maximum": 0.95],
               "section": ["type": ["object", "null"], "properties": ["axis": choice(["x", "y", "z"]), "offset": number, "keepPositive": boolean],
                           "required": ["axis", "offset"], "additionalProperties": false]]),
-        tool("shop_drawing", "Show, save, or export a body-specific shop drawing using its native layout settings. PDF export uses the same renderer as the app.",
+        tool("shop_drawing", "Show, save, or export a body-specific shop drawing using its native layout settings. Choose PDF, SVG, or DXF with the export path extension.",
              ["body": string, "action": choice(["show", "saveLayout", "export"]), "settings": object,
               "revision": integer, "path": string, "overwrite": boolean], requiring: ["body", "action"])
     ]
@@ -117,6 +119,7 @@ struct MacCadMCP {
             return try ["document": summary(window), "manifest": json(doc.part.package.manifest), "featureStates": features]
         case "maccad_get_topology": return try topology(args, of: activeBody(args, in: doc), in: doc.part)
         case "maccad_edit_feature": return try await editFeature(args, in: doc)
+        case "maccad_insert_reusable_part": return try await insertReusablePart(args, into: doc)
         case "maccad_create_sketch": return try await append(sketch(args), args: args, in: doc)
         case "maccad_extrude": return try await append(extrusion(args, in: doc), args: args, in: doc)
         case "maccad_set_parameters", "maccad_set_body", "maccad_set_sketch_visibility", "maccad_set_units":
@@ -154,7 +157,7 @@ struct MacCadMCP {
         let doc = window.sceneDocument, manifest = doc.part.package.manifest
         return ["id": window.automationID, "documentID": manifest.documentId.description, "revision": manifest.revision,
                 "path": doc.url.map { $0.path as Any } ?? NSNull(), "dirty": doc.dirty, "canUndo": doc.canUndo, "canRedo": doc.canRedo,
-                "bodies": doc.part.bodies.map(bodySummary), "selectedFeature": doc.selectedFeature.map { $0.description as Any } ?? NSNull(),
+                "bodies": doc.part.assembledBodies.map(bodySummary), "selectedFeature": doc.selectedFeature.map { $0.description as Any } ?? NSNull(),
                 "selectedBody": doc.selectedBody.map { $0.description as Any } ?? NSNull()]
     }
 
@@ -164,9 +167,9 @@ struct MacCadMCP {
                 "minimumMM": vector(p.minimum), "maximumMM": vector(p.maximum)]
     }
 
-    private func activeBody(_ args: Arguments, _ key: String = "body", in doc: SceneDocument) throws -> EvaluatedBody {
+    private func activeBody(_ args: Arguments, _ key: String = "body", in doc: SceneDocument, authored: Bool = false) throws -> EvaluatedBody {
         let id: CADID = try args.required(key)
-        guard let version = doc.part.active[id], let body = doc.part.versions[version] else {
+        guard let version = doc.part.active[id], let body = authored ? doc.part.versions[version] : doc.part.assembledBody(version) else {
             throw MCPFailure("There is no active body with ID \(id). Read the current model.")
         }
         return body
@@ -242,7 +245,7 @@ struct MacCadMCP {
             }
         }
         return ["feature": id.description, "revision": doc.part.package.manifest.revision,
-                "preview": preview, "bodies": result.bodies.map(bodySummary)]
+                "preview": preview, "bodies": result.assembledBodies.map(bodySummary)]
     }
 
     private func feature(_ args: Arguments, replacing prior: Feature? = nil) throws -> Feature {
@@ -271,7 +274,7 @@ struct MacCadMCP {
             try await $0.prepare(package, editing: feature.id)
         }
         return try ["feature": json(result.package.manifest.features.last ?? feature), "revision": doc.part.package.manifest.revision,
-                    "preview": preview, "bodies": result.bodies.map(bodySummary)]
+                    "preview": preview, "bodies": result.assembledBodies.map(bodySummary)]
     }
 
     private func sketch(_ args: Arguments) throws -> Feature {
@@ -361,6 +364,23 @@ struct MacCadMCP {
         return ["path": url.path, "bodies": bodies.count]
     }
 
+    private func insertReusablePart(_ args: Arguments, into doc: SceneDocument) async throws -> Object {
+        try requireRevision(args, in: doc)
+        let revision: UInt64 = try args.required("revision")
+        let body: CADID? = try args.optional("body")
+        let selection = body.map(NativePartInsertion.Selection.body) ?? .all
+        let preview: Bool = try args.optional("preview") ?? false
+        let package = try await NativePackage.open(args.path(extensions: ["maccad"]))
+        try Task.checkCancellation()
+        let existing = Set(doc.part.active.keys)
+        let result = try await doc.evaluateMCPModel(at: revision, preview: preview) { history in
+            let source = try await history.prepareOpen(package)
+            return try await history.prepareNativeInsertion(source, selection: selection)
+        }
+        return ["revision": result.package.manifest.revision, "preview": preview,
+                "insertedBodies": result.assembledBodies.filter { !existing.contains($0.id) }.map(bodySummary)]
+    }
+
     private func measure(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
         let body = try activeBody(args, in: doc), solid = body.scene.solid, geometry = doc.geometry
         let kind: String = try args.required("kind")
@@ -435,7 +455,7 @@ struct MacCadMCP {
     }
 
     private func drawing(_ args: Arguments, in window: DocumentWindow) async throws -> Object {
-        let doc = window.sceneDocument, body = try activeBody(args, in: doc), part = doc.part
+        let doc = window.sceneDocument, body = try activeBody(args, in: doc, authored: true), part = doc.part
         let action: String = try args.required("action")
         let specified: ShopDrawingSettings? = try args.optional("settings")
         let saved = part.package.manifest.shopDrawings.first(where: { $0.bodyID == body.id })
@@ -454,7 +474,10 @@ struct MacCadMCP {
         case "export":
             guard !doc.editing else { throw MCPFailure("Finish the current operation before exporting a drawing.") }
             guard let modelWindow = window.window else { throw MCPFailure("The document window is closed.") }
-            let url = try args.path(extensions: ["pdf"])
+            let url = try args.path(extensions: ShopDrawingExportFormat.allCases.map(\.rawValue))
+            guard let format = ShopDrawingExportFormat(rawValue: url.pathExtension.lowercased()) else {
+                throw MCPFailure("Choose a PDF, SVG, or DXF drawing destination.")
+            }
             let overwrite = try args.optional("overwrite") ?? false
             let ticket = ShopDrawingExportTicket()
             let partChange = doc.$part.dropFirst().sink { _ in ticket.stop(.drawingChanged) }
@@ -477,19 +500,22 @@ struct MacCadMCP {
                                                                sectionAxis: settings.sectionAxis, sectionReversed: settings.sectionReversed,
                                                                includesHiddenEdges: settings.hiddenEdges, includesIsometricView: settings.isometricView,
                                                                in: part, geometry: geometry)
-                let pdf = try await ShopDrawingPDF.renderPreview {
+                let drawing = try await ShopDrawingPDF.renderPreview {
                     try validate()
                     return try ShopDrawingPDF.render(sheet, dimensions: settings.dimensions, centerMarks: settings.centerMarks,
                                                      boltCircles: settings.boltCircles, holeDimensionGuides: settings.holeDimensionGuides,
                                                      hiddenEdges: settings.hiddenEdges, isometricView: settings.isometricView,
                                                      paperSize: settings.paperSize, printScale: settings.printScale,
-                                                     titleBlock: settings.titleBlock)
+                                                     titleBlock: settings.titleBlock, overallTolerances: settings.overallTolerances,
+                                                     detailView: settings.detailView, pocketDimensions: settings.pocketDimensions,
+                                                     captureVectors: format != .pdf)
                 }
                 try validate()
-                guard pdf.issues.isEmpty else { throw MCPFailure(pdf.issues.joined(separator: " ")) }
+                let data = try format.encode(drawing)
                 let isEditing = await doc.editing
                 guard !isEditing else { throw MCPFailure("The document changed while the drawing was being prepared.") }
-                try pdf.data.write(to: staged)
+                try validate()
+                try data.write(to: staged)
             }
             return ["path": url.path, "revision": part.package.manifest.revision]
         default: throw MCPFailure("Unknown shop drawing action.")

@@ -61,6 +61,8 @@ fragment float4 viewportFragment(Varying v [[stage_in]], constant SurfaceStyle &
     float3 reflectance = mix(float3(0.055), color, metallic);
     float3 shaded = color * (0.42 + mix(0.55, 0.34, metallic) * diffuse)
         + reflectance * (0.55 * highlight + 0.20 * grazing * grazing);
+    // Presentation captures add a broad camera-facing fill to the fixed viewport key light.
+    shaded += style.response.z * color * (0.35 + 0.65 * saturate(dot(normal, towardEye)));
     return float4(saturate(shaded), v.color.a);
 }
 

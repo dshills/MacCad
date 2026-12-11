@@ -620,6 +620,37 @@ public final class GeometryService: Sendable {
                                     usesFacetedVisibility: usesFacetedVisibility).lines
     }
 
+    public struct RectangularPocketWitness: Sendable {
+        public struct FloorEdge: Sendable {
+            public let start, end: SIMD3<Double>
+            /// A visible interval viewed from the entry toward the pocket floor.
+            public let isVisibleEndOn: Bool
+        }
+
+        public let floorEdges: [FloorEdge]
+        /// The entry center is verified only when `hasIntactEntry` is true.
+        public let entryCenter, floorCenter: SIMD3<Double>
+        public let hasIntactEntry: Bool
+    }
+
+    /// Returns exact finite floor edges in the order of four corresponding consecutive corner pairs.
+    public func rectangularPocketWitness(of solid: Solid, entryCorners: [SIMD3<Double>],
+                                         floorCorners: [SIMD3<Double>]) async throws -> RectangularPocketWitness? {
+        guard entryCorners.count == 4, floorCorners.count == 4 else { return nil }
+        return try await run {
+            let entry = entryCorners.map { MCGPoint($0) }, floor = floorCorners.map { MCGPoint($0) }
+            var witness = MCGRectangularPocketWitness()
+            try Self.check(mcg_rectangular_pocket_witness(solid.pointer, entry, floor, &witness))
+            guard witness.found != 0 else { return nil }
+            let sides = witness.floorEdges
+            let edges = [sides.0, sides.1, sides.2, sides.3].map {
+                RectangularPocketWitness.FloorEdge(start: $0.start.vector, end: $0.end.vector, isVisibleEndOn: $0.visibleEndOn != 0)
+            }
+            return RectangularPocketWitness(floorEdges: edges, entryCenter: witness.entryCenter.vector,
+                                            floorCenter: witness.floorCenter.vector, hasIntactEntry: witness.intactEntry != 0)
+        }
+    }
+
     public struct DrawingCircularArc: Sendable {
         /// Supporting circle and an interior point of the visible fragment, in world coordinates.
         public let center: SIMD3<Double>, normal: SIMD3<Double>, radius: Double, point: SIMD3<Double>
@@ -645,20 +676,57 @@ public final class GeometryService: Sendable {
             defer { mcg_release_drawing(output) }
             try checkCancellation()
             let drawing = mcg_drawing_view(output)
-            func lines(points: UnsafeBufferPointer<MCGPoint2>, spans: UnsafeBufferPointer<MCGDrawingSpan>) -> [[SIMD2<Double>]] {
-                spans.map { span in
-                    points[span.first..<(span.first + span.count)].map { SIMD2($0.x, $0.y) }
-                }
-            }
-            let visible = lines(points: .init(start: drawing.points, count: drawing.pointCount),
-                                spans: .init(start: drawing.spans, count: drawing.spanCount))
-            let hidden = lines(points: .init(start: drawing.hiddenPoints, count: drawing.hiddenPointCount),
-                               spans: .init(start: drawing.hiddenSpans, count: drawing.hiddenSpanCount))
+            let visible = Self.drawingSpans(points: .init(start: drawing.points, count: drawing.pointCount),
+                                            spans: .init(start: drawing.spans, count: drawing.spanCount))
+            let hidden = Self.drawingSpans(points: .init(start: drawing.hiddenPoints, count: drawing.hiddenPointCount),
+                                           spans: .init(start: drawing.hiddenSpans, count: drawing.hiddenSpanCount))
             let arcs = UnsafeBufferPointer(start: drawing.visibleCircularArcs, count: drawing.visibleCircularArcCount).map {
                 DrawingCircularArc(center: $0.center.vector, normal: $0.normal.vector, radius: $0.radius, point: $0.point.vector)
             }
             return DrawingProjection(lines: visible, hiddenLines: hidden, visibleCircularArcs: arcs,
                                      usesFacetedVisibility: drawing.usesFacetedVisibility != 0)
+        }
+    }
+
+    public struct AssemblyDrawingProjection: Sendable {
+        public let lines: [[SIMD2<Double>]]
+        /// A point on each body's outward visible linework, in input order.
+        public let visibleAnchors: [SIMD2<Double>?]
+    }
+
+    /// Occlusion-aware sampled linework for an assembly with transient display offsets in millimeters.
+    public func assemblyDrawingProjection(of bodies: [(solid: Solid, offset: SIMD3<Double>)], origin: SIMD3<Double>,
+                                          right: SIMD3<Double>, towardViewer: SIMD3<Double>) async throws -> AssemblyDrawingProjection {
+        try await runCancellable { checkCancellation in
+            var output: OpaquePointer?
+            let pointers: [OpaquePointer?] = bodies.map(\.solid.pointer)
+            let offsets = bodies.map { MCGPoint($0.offset) }
+            var anchors = Array(repeating: MCGPoint2(x: .nan, y: .nan), count: bodies.count)
+            try pointers.withUnsafeBufferPointer { shapes in
+                try offsets.withUnsafeBufferPointer { offsets in
+                    try anchors.withUnsafeMutableBufferPointer { anchors in
+                        try Self.check(mcg_assembly_drawing_lines(shapes.baseAddress, offsets.baseAddress, shapes.count,
+                                                                  MCGPoint(origin), MCGPoint(right), MCGPoint(towardViewer),
+                                                                  anchors.baseAddress, &output))
+                    }
+                }
+            }
+            guard let output else { throw GeometryFailure(.kernel, "OCCT returned no assembly drawing linework.") }
+            defer { mcg_release_drawing(output) }
+            try checkCancellation()
+            let drawing = mcg_drawing_view(output)
+            let lines = Self.drawingSpans(points: .init(start: drawing.points, count: drawing.pointCount),
+                                          spans: .init(start: drawing.spans, count: drawing.spanCount))
+            return AssemblyDrawingProjection(lines: lines, visibleAnchors: anchors.map {
+                $0.x.isFinite && $0.y.isFinite ? SIMD2($0.x, $0.y) : nil
+            })
+        }
+    }
+
+    private static func drawingSpans(points: UnsafeBufferPointer<MCGPoint2>,
+                                     spans: UnsafeBufferPointer<MCGDrawingSpan>) -> [[SIMD2<Double>]] {
+        spans.map { span in
+            points[span.first..<(span.first + span.count)].map { SIMD2($0.x, $0.y) }
         }
     }
 
@@ -1441,6 +1509,14 @@ public final class GeometryService: Sendable {
             }
             return BodyClearance(distance: result.distance, overlapVolume: result.overlapVolume,
                                  firstPoint: result.first.vector, secondPoint: result.second.vector, overlapMesh: overlapMesh)
+        }
+    }
+
+    func overlapVolume(between first: Solid, and second: Solid) async throws -> Double {
+        try await run {
+            var volume = 0.0
+            try Self.check(mcg_overlap_volume(first.pointer, second.pointer, &volume))
+            return volume
         }
     }
 

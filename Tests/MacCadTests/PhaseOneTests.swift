@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Metal
 import simd
@@ -862,6 +863,65 @@ final class PhaseOneTests: XCTestCase {
         XCTAssertTrue(section.mesh.faceReferences.isEmpty)
         let miss = try await geometry.section(of: solid, origin: SIMD3(0, 0, 10), normal: SIMD3(0, 0, 1))
         XCTAssertNil(miss)
+    }
+
+    func testRectangularPocketWitnessUsesNativeFloorEdgesEntryAndOcclusion() async throws {
+        let service = geometry
+        let stock = try await service.box(width: 40, depth: 30, height: 12)
+        let profile = try SketchDraft.rectangle(Point2(9, 8), Point2(22, 18))
+        let cutter = try await service.extrude(profile, frame: SketchFrame(.xy), start: 7, distance: 8)
+        let open = try await service.cut(stock, with: cutter.map(\.solid))
+        let corners: [Point2] = [Point2(22, 18), Point2(22, 8), Point2(9, 8), Point2(9, 18)]
+        let floor = corners.map { SIMD3($0.x, $0.y, 7.0) }
+        let entry = floor.map { $0 + SIMD3(0, 0, 5) }
+        func inspect(_ solid: Solid) async throws -> GeometryService.RectangularPocketWitness? {
+            try await service.rectangularPocketWitness(of: solid, entryCorners: entry, floorCorners: floor)
+        }
+        let original = try await inspect(open)
+        let witness = try XCTUnwrap(original)
+        XCTAssertTrue(witness.hasIntactEntry)
+        assertDistance(witness.entryCenter, SIMD3(15.5, 13, 12), accuracy: 1e-8)
+        assertDistance(witness.floorCenter, SIMD3(15.5, 13, 7), accuracy: 1e-8)
+        XCTAssertEqual(witness.floorEdges.count, 4)
+        for (index, edge) in witness.floorEdges.enumerated() {
+            assertDistance(edge.start, floor[index], accuracy: 1e-8)
+            assertDistance(edge.end, floor[(index + 1) % floor.count], accuracy: 1e-8)
+            XCTAssertTrue(edge.isVisibleEndOn, "Expected the exact floor side at index \(index).")
+        }
+        let blank = try await inspect(stock)
+        XCTAssertNil(blank)
+
+        func drill(_ solid: Solid, from center: SIMD3<Double>) async throws -> Solid {
+            let frame = SketchFrame(origin: center, xDirection: SIMD3(1, 0, 0), yDirection: SIMD3(0, 1, 0))
+            let parameters = try HoleParameters(frame: frame, center: .zero, diameter: 4, depth: .blind(2))
+            let tool = try await service.holeTool(parameters, frame: frame, length: 2, id: CADID())
+            return try await service.cut(solid, with: [tool])
+        }
+        let notched = try await inspect(drill(open, from: SIMD3(9, 13, 12)))
+        let notchedFloor = try XCTUnwrap(notched)
+        XCTAssertFalse(notchedFloor.hasIntactEntry, "The original mouth wire now crosses the shallow Hole.")
+        XCTAssertTrue(notchedFloor.floorEdges.allSatisfy(\.isVisibleEndOn))
+        let damaged = try await inspect(drill(open, from: SIMD3(15.5, 13, 7)))
+        XCTAssertNil(damaged, "A floor with a second inner wire is not the finite rectangular floor.")
+
+        let plate = try await service.box(width: 40, depth: 30, height: 2)
+        let lid = try await service.transform(plate, by: .init(translation: SIMD3(0, 0, 11)))
+        let covered = try await service.cut(open, with: [lid], joining: true)
+        let evidence = try await inspect(covered)
+        let hidden = try XCTUnwrap(evidence)
+        XCTAssertFalse(hidden.hasIntactEntry)
+        XCTAssertTrue(hidden.floorEdges.allSatisfy { !$0.isVisibleEndOn })
+
+        let rotation = simd_quatd(angle: 0.37, axis: SIMD3(0, 0, 1)), offset = SIMD3(90_000.0, -90_000, 200)
+        let moved = try await service.transform(open, by: .init(rotation: SIMD3(0, 0, 0.37), translation: offset))
+        let movedEntry = entry.reversed().map { rotation.act($0) + offset }
+        let movedFloor = floor.reversed().map { rotation.act($0) + offset }
+        let movedWitness = try await service.rectangularPocketWitness(of: moved, entryCorners: movedEntry, floorCorners: movedFloor)
+        let movedSide = try XCTUnwrap(movedWitness?.floorEdges.first)
+        XCTAssertTrue(movedWitness?.hasIntactEntry == true)
+        XCTAssertTrue(movedSide.isVisibleEndOn)
+        assertDistance(movedSide.start, movedFloor[0], accuracy: 1e-7)
+        assertDistance(movedSide.end, movedFloor[1], accuracy: 1e-7)
     }
 
     func testSectionDistinguishesCounterboreStepsCloserThanBooleanTolerance() async throws {
@@ -1901,6 +1961,131 @@ final class PhaseOneTests: XCTestCase {
             viewport.update(increasedContrast: false, light: false)
             XCTAssertEqual(viewport.meshUploadCount, uploads)
         }
+    }
+
+    @MainActor func testExplodedBodyOffsetsDrawSurfacesAndEdgesFromSharedMeshOrigins() async throws {
+        let service = geometry
+        let solid = try await service.box(width: 8, depth: 5, height: 4)
+        let placed = try await service.transform(solid, by: .init(translation: SIMD3(90_000, -90_000, 0)))
+        let scene = try await service.scene(for: placed)
+        let offsets: [SIMD3<Double>] = [SIMD3(-15, 4, 0), SIMD3(15, -4, 0)]
+        let colors: [SIMD3<Float>?] = [SIMD3(0.75, 0.22, 0.24), SIMD3(0.20, 0.68, 0.85)]
+        let renderer = try ViewportRenderer()
+        // Two occurrences can share vertex and edge data while using different world origins.
+        try renderer.setMeshes([scene.mesh, scene.mesh], colors: colors)
+        let target = try ViewportPixelTarget(device: renderer.device, size: 320)
+        var camera = Camera()
+        camera.fit(minimum: scene.properties.minimum - SIMD3(20, 10, 0),
+                   maximum: scene.properties.maximum + SIMD3(20, 10, 0))
+        camera.angles = Camera.Orientation.isometric.angles
+        let assembled = try await target.render(renderer, camera: camera)
+        renderer.setBodyOffsets(offsets)
+        let exploded = try await target.render(renderer, camera: camera)
+        XCTAssertTrue(exploded != assembled, "The two offsets must visibly separate the coincident bodies.")
+        renderer.setBodyOffsets([])
+        let restored = try await target.render(renderer, camera: camera)
+        XCTAssertTrue(restored == assembled)
+
+        var referenceMeshes: [DisplayMesh] = []
+        for offset in offsets {
+            let moved = try await service.transform(placed, by: .init(translation: offset))
+            referenceMeshes.append(try await service.scene(for: moved).mesh)
+        }
+        try renderer.setMeshes(referenceMeshes, colors: colors)
+        let reference = try await target.render(renderer, camera: camera)
+        XCTAssertTrue(exploded == reference, "Translated cached surfaces and edges must match the Metal image at their actual coordinates.")
+    }
+
+    @MainActor func testPresentationCaptureProjectsColoredVisibleAnchorsWithDepthAndAlpha() async throws {
+        let service = geometry
+        let stock = try await service.box(width: 8, depth: 5, height: 4)
+        let placed = try await service.transform(stock, by: .init(translation: SIMD3(90_000, -90_000, 400)))
+        let scene = try await service.scene(for: placed)
+        let origin = (scene.properties.minimum + scene.properties.maximum) / 2
+        let orientation = ShopDrawingSheet.View.isometric
+        let frontOffset = 14 * orientation.towardViewer
+        let exploded = SIMD2<Double>(-11, 10)
+        let explodedOffset = frontOffset + exploded.x * orientation.right + exploded.y * orientation.up
+        let view = ViewportRenderer.PresentationView(origin: origin, right: orientation.right, towardViewer: orientation.towardViewer,
+                                                     bounds: CGRect(x: -24, y: -20, width: 48, height: 40),
+                                                     depth: -6...20, width: 385, height: 320)
+        let renderer = try ViewportRenderer()
+        func capture(placing front: SIMD3<Double>, anchors: Bool = true) async throws -> ViewportRenderer.PresentationImage {
+            try await renderer.capturePresentation([
+                .init(mesh: scene.mesh, offset: front, color: SIMD3(0.88, 0.27, 0.15)),
+                .init(mesh: scene.mesh, offset: .zero, color: SIMD3(0.14, 0.62, 0.85)),
+            ], view: view, includesAnchors: anchors)
+        }
+        // Submit the distant occurrence last. It must lose the depth test where the two projections coincide.
+        let overlapping = try await capture(placing: frontOffset)
+        XCTAssertNotNil(overlapping.visibleAnchors[0])
+        XCTAssertNil(overlapping.visibleAnchors[1])
+        let separated = try await capture(placing: explodedOffset)
+        XCTAssertEqual(separated.image.width, 385)
+        XCTAssertEqual(separated.image.height, 320)
+        XCTAssertEqual(separated.bounds.width / 385, separated.bounds.height / 320, accuracy: 1e-12)
+
+        func pixel(in capture: ViewportRenderer.PresentationImage, at point: SIMD2<Double>) throws -> SIMD4<UInt8> {
+            let image = capture.image, bounds = capture.bounds
+            let x = Int((point.x - Double(bounds.minX)) / Double(bounds.width) * Double(image.width))
+            let y = Int((Double(bounds.maxY) - point.y) / Double(bounds.height) * Double(image.height))
+            XCTAssertTrue((0..<image.width).contains(x) && (0..<image.height).contains(y))
+            let data = try XCTUnwrap(image.dataProvider?.data) as Data
+            let base = y * image.bytesPerRow + x * 4
+            return SIMD4(data[base + 2], data[base + 1], data[base], data[base + 3])
+        }
+        let front = try pixel(in: separated, at: exploded), back = try pixel(in: separated, at: .zero)
+        XCTAssertGreaterThan(front.x, front.z)
+        XCTAssertGreaterThan(back.z, back.x)
+        XCTAssertEqual(front.w, 255)
+        XCTAssertEqual(back.w, 255)
+        XCTAssertEqual(try pixel(in: separated, at: SIMD2(23, -19)), .zero)
+        let frontAnchor = try XCTUnwrap(separated.visibleAnchors[0]), backAnchor = try XCTUnwrap(separated.visibleAnchors[1])
+        XCTAssertGreaterThan(frontAnchor.x, exploded.x)
+        XCTAssertGreaterThan(frontAnchor.y, backAnchor.y + 5)
+        let frontEdge = try pixel(in: separated, at: frontAnchor), backEdge = try pixel(in: separated, at: backAnchor)
+        XCTAssertGreaterThan(frontEdge.x, frontEdge.z)
+        XCTAssertGreaterThan(backEdge.z, backEdge.x)
+
+        let repeated = try await capture(placing: explodedOffset, anchors: false)
+        XCTAssertEqual(repeated.visibleAnchors, [nil, nil])
+        XCTAssertEqual(try XCTUnwrap(repeated.image.dataProvider?.data) as Data,
+                       try XCTUnwrap(separated.image.dataProvider?.data) as Data)
+    }
+
+    @MainActor func testExplodedViewportRetainsItsBuffersAndDisablesSectionAtZeroOffset() async throws {
+        let (history, body, _) = try await makeStockHistory(size: Point2(8, 5), thickness: 4)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        let viewport = try DrawableViewport(document: document)
+        let section = ViewportSection(axis: .y, offset: 2)
+        let assembledCamera = document.camera
+        let manifest = document.part.package.manifest
+        let meshID = try XCTUnwrap(document.visibleGeometry.first).scene.mesh.id
+        viewport.update(increasedContrast: false, light: false, section: section)
+        let uploads = viewport.meshUploadCount
+        XCTAssertGreaterThan(uploads, 0)
+        XCTAssertEqual(viewport.fittingSection, section)
+
+        document.beginExplodedView()
+        XCTAssertTrue(document.isShowingExplodedView)
+        XCTAssertTrue(document.explodedPreviewOffsets.isEmpty)
+        viewport.update(increasedContrast: false, light: false, section: section)
+        XCTAssertNil(viewport.fittingSection, "Section uses assembled B-rep coordinates even when the current preview offset is zero.")
+        for distance in [15.0, 35.0, 0.0] {
+            let group = try ExplodedViewLayout.Group(name: "Plate", bodyIDs: [body.id], direction: SIMD3(1, 0, 0), distance: distance)
+            document.updateExplodedDraft(try .init(groups: [group]))
+            document.camera.orbit(horizontal: 10, vertical: -4)
+            viewport.update(increasedContrast: false, light: false, section: section)
+            XCTAssertEqual(viewport.meshUploadCount, uploads)
+            XCTAssertEqual(document.part.package.manifest, manifest)
+            XCTAssertEqual(document.visibleGeometry.first?.scene.mesh.id, meshID)
+        }
+        document.closeExplodedEditor()
+        XCTAssertEqual(document.camera, assembledCamera)
+        viewport.update(increasedContrast: false, light: false, section: section)
+        XCTAssertEqual(viewport.fittingSection, section)
+        XCTAssertEqual(viewport.meshUploadCount, uploads)
     }
 
     func testBlueprintViewportControlsKeepLabelsAndLeadersClear() throws {

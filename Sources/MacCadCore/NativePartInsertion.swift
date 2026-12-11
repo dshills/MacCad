@@ -1,0 +1,511 @@
+import Foundation
+import MacCadSketch
+import simd
+
+/// Replays a saved model as independently editable history in an existing document.
+public struct NativePartInsertion: Sendable {
+    public enum Selection: Hashable, Sendable {
+        case all
+        case body(CADID)
+    }
+
+    private let source: PartEvaluation
+    private let destination: PartEvaluation
+    private let features: [Feature]
+    private let joints: [AssemblyJoint]
+    private let featureIDs: [CADID: CADID]
+    private let bodyIDs: [CADID: CADID]
+    private let jointIDs: [CADID: CADID]
+
+    init(source: PartEvaluation, selection: Selection, destination: PartEvaluation) throws {
+        self.source = source
+        self.destination = destination
+        features = try Self.select(selection, from: source)
+        guard !features.isEmpty else { throw Self.invalid("The source document has no editable features to insert.") }
+        joints = selection == .all ? source.package.manifest.assemblyJoints : []
+        guard destination.package.manifest.assemblyJoints.count + joints.count <= AssemblyJoint.maximumCount else {
+            throw Self.invalid("Inserting this model would exceed the assembly joint limit.")
+        }
+
+        // Give unavailable producers fresh identities too, so an unresolved
+        // reference cannot attach to a body or feature in the receiving file.
+        let referencedFeatures = Set(features.flatMap { $0.inputs.compactMap(\.producer) })
+        let referencedBodies = Set(features.flatMap { $0.inputs.compactMap { $0.bodyVersion?.bodyId } })
+        let outputs = Set(features.flatMap { $0.outputs.map(\.bodyId) })
+        var occupied = Self.identities(in: source.package.manifest).union(Self.identities(in: destination.package.manifest))
+        featureIDs = try Self.freshIDs(Set(features.map(\.id)).union(referencedFeatures), occupied: &occupied)
+        bodyIDs = try Self.freshIDs(outputs.union(referencedBodies), occupied: &occupied)
+        jointIDs = try Self.freshIDs(Set(joints.map(\.id)), occupied: &occupied)
+    }
+
+    func replay(using evaluator: PartEvaluator) async throws -> PartEvaluation {
+        let resources = try NativeInsertionResources(source: source.package, destination: destination.package,
+                                                     selectedFeatures: features)
+        let sketches = try NativeInsertionSketches(features: features)
+        var package = destination.package
+        package.manifest.setParameters(resources.definitions)
+        package.manifest.payloads = resources.payloads
+        package.geometry = resources.geometry
+        package.manifest.bodies += copiedBodyRecords()
+        for feature in features {
+            if let shown = source.package.manifest.sketchVisibility[feature.id.description] {
+                package.manifest.sketchVisibility[featureIDs[feature.id]!.description] = shown
+            }
+        }
+
+        var previous = destination
+        for original in features {
+            try Task.checkCancellation()
+            var copy = try await copy(original, into: previous, sketches: sketches, resources: resources, using: evaluator)
+            if original.hasProfileBodyOutputs {
+                copy.outputs = try await profileOutputs(of: original, copiedAs: copy, in: package,
+                                                        reusing: previous, using: evaluator)
+            }
+            package.manifest.features.append(copy)
+            let next = try await evaluator.evaluate(package, reusing: previous, includingAssembly: false)
+            try await verify(original, copiedAs: copy, in: next, sketches: sketches, using: evaluator.geometry)
+            previous = next
+            package = next.package
+        }
+
+        let copiedJoints = try await copyJoints(into: previous, using: evaluator.geometry)
+        try package.manifest.setAssemblyJoints(destination.package.manifest.assemblyJoints + copiedJoints)
+        try package.manifest.validateResolved()
+        let candidate = try await evaluator.evaluate(package, reusing: previous)
+        try await verifyFinal(candidate, copiedJoints: copiedJoints, using: evaluator.geometry)
+        return candidate
+    }
+
+    private static func select(_ selection: Selection, from source: PartEvaluation) throws -> [Feature] {
+        let manifest = source.package.manifest
+        guard case .body(let body) = selection else { return manifest.features }
+        guard let final = source.active[body], source.versions[final] != nil else {
+            throw invalid("Choose an active solid from the source document.")
+        }
+        guard !manifest.assemblyJoints.contains(where: { $0.parent.bodyID == body || $0.child.bodyID == body }) else {
+            throw invalid("The selected solid participates in an assembly joint. Insert the entire model to keep the relationship.")
+        }
+        let byID = Dictionary(uniqueKeysWithValues: manifest.features.map { ($0.id, $0) })
+        var closure: Set<CADID> = [], pending = [final.featureId]
+        while let id = pending.popLast() {
+            try Task.checkCancellation()
+            guard closure.insert(id).inserted else { continue }
+            guard let feature = byID[id] else {
+                throw invalid("Repair the selected solid’s missing feature before inserting it.")
+            }
+            let sharedOutputs = feature.outputs.contains { $0.bodyId != body }
+            let sharedInputs = feature.inputs.contains { $0.bodyVersion.map { $0.bodyId != body } ?? false }
+            guard !sharedInputs, !sharedOutputs || feature.isNativeImport else {
+                throw invalid("‘\(feature.name)’ depends on other solids. Insert the entire model to keep that history.")
+            }
+            pending.append(contentsOf: feature.inputs.compactMap(\.producer))
+        }
+        return manifest.features.filter { closure.contains($0.id) }.map { feature in
+            guard case .importSTEP(let name, let parts) = feature.parameters else { return feature }
+            // Each occurrence in a STEP row has its own immutable solids and no
+            // feature dependencies, so a single occurrence remains editable.
+            var selected = feature
+            selected.parameters = .importSTEP(name, parts.filter { $0.bodyId == body })
+            selected.outputs = feature.outputs.filter { $0.bodyId == body }
+            return selected
+        }
+    }
+
+    private static func identities(in manifest: PartManifest) -> Set<CADID> {
+        var identities: Set<CADID> = [manifest.documentId]
+        identities.formUnion(manifest.bodies.map(\.id))
+        identities.formUnion(manifest.shopDrawings.map(\.bodyID))
+        identities.formUnion(manifest.explodedView?.groups.flatMap(\.bodyIDs) ?? [])
+        for joint in manifest.assemblyJoints {
+            identities.formUnion([joint.id, joint.parent.bodyID, joint.child.bodyID])
+        }
+        for feature in manifest.features {
+            identities.insert(feature.id)
+            identities.formUnion(feature.inputs.compactMap(\.producer))
+            identities.formUnion(feature.inputs.compactMap { $0.bodyVersion?.bodyId })
+            if case .sketch(let sketch) = feature.parameters {
+                identities.formUnion(sketch.entities.map(\.id))
+                identities.formUnion(sketch.constraints.map(\.id))
+                identities.formUnion(sketch.outlineOffsets.map(\.id))
+                identities.formUnion(sketch.rectangularPatterns.map(\.id))
+                identities.formUnion(sketch.circularPatterns.map(\.id))
+                identities.formUnion(sketch.mirrorLinks.map(\.id))
+                if sketch.hasLinkedCopies { identities.formUnion(sketch.draft.linkedCopyEntities) }
+            }
+        }
+        return identities
+    }
+
+    private static func freshIDs(_ ids: Set<CADID>, occupied: inout Set<CADID>) throws -> [CADID: CADID] {
+        var generated: [CADID] = []
+        generated.reserveCapacity(ids.count)
+        for _ in ids {
+            try Task.checkCancellation()
+            guard let copy = (0..<16).lazy.map({ _ in CADID() }).first(where: { occupied.insert($0).inserted }) else {
+                throw invalid("Could not allocate an independent model identity.")
+            }
+            generated.append(copy)
+        }
+        // Mixed-profile loft resolves station clocking by lexical feature ID.
+        // Preserve the relative source order while allocating unrelated IDs.
+        return Dictionary(uniqueKeysWithValues: zip(ids.sorted(), generated.sorted()))
+    }
+
+    private func copiedBodyRecords() -> [BodyRecord] {
+        let selectedBodies = Set(features.flatMap { $0.outputs.map(\.bodyId) })
+        var names = Set(destination.package.manifest.bodies.map(\.name))
+        return source.package.manifest.bodies.compactMap { original in
+            guard selectedBodies.contains(original.id), let id = bodyIDs[original.id] else { return nil }
+            var name = original.name
+            var copy = 2
+            while !names.insert(name).inserted {
+                let suffix = " \(copy)"
+                name = String(original.name.unicodeScalars.prefix(128 - suffix.unicodeScalars.count)) + suffix
+                copy += 1
+            }
+            return BodyRecord(id: id, name: name, visible: original.visible, appearance: original.appearance)
+        }
+    }
+
+    private func copy(_ original: Feature, into current: PartEvaluation, sketches: NativeInsertionSketches,
+                      resources: NativeInsertionResources, using evaluator: PartEvaluator) async throws -> Feature {
+        let id = featureIDs[original.id]!
+        var parameters = try sketches.parameters(for: original)
+        if case .importSTEP(let name, let parts) = parameters {
+            parameters = .importSTEP(name, try parts.map { try resources.importedPart($0, newBodyID: bodyIDs[$0.bodyId]!) })
+        }
+        let expressions = try original.expressions.map { expression in
+            FeatureExpression(field: try sketches.field(expression.field, of: original.id),
+                              formula: try resources.formula(expression.formula))
+        }
+        var inputs: [FeatureInput] = []
+        for input in original.inputs {
+            inputs.append(try await copy(input, for: original, into: current, sketches: sketches, using: evaluator))
+        }
+        let outputs = original.outputs.map { output in
+            FeatureOutput(bodyIDs[output.bodyId]!, output.disposition, remappedOutputKey(output.provenanceKey),
+                          sweepCaps: output.sweepCaps)
+        }
+        var result = Feature(parameters, inputs: inputs, name: original.name, id: id,
+                             enabled: original.enabled, outputs: outputs, expressions: expressions)
+        result.copyTangentEdgeBehavior(from: original)
+        return result
+    }
+
+    private func copy(_ input: FeatureInput, for feature: Feature, into current: PartEvaluation,
+                      sketches: NativeInsertionSketches, using evaluator: PartEvaluator) async throws -> FeatureInput {
+        switch input {
+        case .datum: return input
+        case .profile(let id): return .profile(featureIDs[id]!)
+        case .pathNormal(let id, let curve, let endpoint):
+            return .pathNormal(featureIDs[id]!, try sketches.entity(curve, in: id), endpoint)
+        default: break
+        }
+
+        let old = input.bodyVersion!, new = mapped(old)
+        if case .target = input { return .target(new) }
+        if case .tool = input { return .tool(new) }
+        let (kind, key) = input.reference!
+        let match: String
+        if let (body, replacement) = try await referenceBodies(old, and: new, for: feature, in: current, using: evaluator) {
+            do {
+                if case .thread = feature.parameters, kind == .face,
+                   let rim = feature.inputs.compactMap(\.reference).first(where: { $0.0 == .edge })?.1 {
+                    match = try await IndependentReference.matchingThreadWall(key, rim: rim, from: body.scene,
+                                                                              to: replacement.scene, using: evaluator.geometry)
+                } else {
+                    match = try await IndependentReference.matching(kind, key: key, from: body.scene,
+                                                                   to: replacement.scene, using: evaluator.geometry)
+                }
+            } catch is CancellationError { throw CancellationError() }
+            catch { throw cannotReplay(feature, "A saved \(kind.rawValue) could not be matched uniquely to the copied solid.") }
+        } else {
+            guard current.versions[new] == nil else { throw cannotReplay(feature, "An unavailable reference became active.") }
+            match = key
+        }
+        switch input {
+        case .face: return .face(new, match)
+        case .edge: return .edge(new, match)
+        case .vertex: return .vertex(new, match)
+        case .projectedEdge(_, _, let curve): return .projectedEdge(new, match, try sketches.entity(curve, in: feature.id))
+        default: preconditionFailure("A subshape reference must contain a face, edge, vertex or projected edge.")
+        }
+    }
+
+    private func referenceBodies(_ old: BodyVersion, and new: BodyVersion, for feature: Feature, in current: PartEvaluation,
+                                 using evaluator: PartEvaluator) async throws -> (EvaluatedBody, EvaluatedBody)? {
+        if let before = source.versions[old], let after = current.versions[new] { return (before, after) }
+        guard source.versions[old] == nil, current.versions[new] == nil else {
+            throw cannotReplay(feature, "An earlier solid changed availability.")
+        }
+        // A reference to a deleted producer remains unresolved under a fresh
+        // feature ID. A saved reference to a dormant producer must still work
+        // if it is later re-enabled, so verify it in the necessary ancestry.
+        guard source.package.manifest.features.contains(where: { producer in
+            producer.id == old.featureId && producer.outputs.contains { $0.bodyId == old.bodyId }
+        }) else { return nil }
+        let oldTrial = Self.enablingAncestors(of: old.featureId, in: source.package)
+        let newTrial = Self.enablingAncestors(of: new.featureId, in: current.package)
+        let before = try await evaluator.evaluate(oldTrial, reusing: source, includingAssembly: false)
+        let after = try await evaluator.evaluate(newTrial, reusing: current, includingAssembly: false)
+        guard let earlier = before.versions[old], let copied = after.versions[new],
+              try await Self.sameSolid(earlier, copied, using: evaluator.geometry) else {
+            throw cannotReplay(feature, "A saved reference to a dormant solid cannot be verified. Restore or repair its producer before inserting.")
+        }
+        return (earlier, copied)
+    }
+
+    private static func enablingAncestors(of producer: CADID, in package: PartPackage) -> PartPackage {
+        var trial = package
+        let indices = Dictionary(uniqueKeysWithValues: package.manifest.features.enumerated().map { ($0.element.id, $0.offset) })
+        guard let last = indices[producer] else { return package }
+        trial.manifest.features = Array(trial.manifest.features.prefix(last + 1))
+        var pending = [producer], visited: Set<CADID> = []
+        while let id = pending.popLast() {
+            guard visited.insert(id).inserted, let index = indices[id], index <= last else { continue }
+            trial.manifest.features[index].enabled = true
+            pending.append(contentsOf: trial.manifest.features[index].inputs.compactMap(\.producer))
+        }
+        return trial
+    }
+
+    private func mapped(_ version: BodyVersion) -> BodyVersion {
+        BodyVersion(bodyIDs[version.bodyId]!, featureIDs[version.featureId]!)
+    }
+
+    private func remappedOutputKey(_ key: String) -> String {
+        let segments = key.split(separator: "/", omittingEmptySubsequences: false)
+        guard segments.count > 1 else { return key }
+        let identity = String(segments[1])
+        let replacement: CADID?
+        switch segments[0] {
+        case "loft", "sweep", "fit": replacement = featureIDs.first { $0.key.description == identity }?.value
+        case "target", "instance", "mirror", "split", "pattern": replacement = bodyIDs.first { $0.key.description == identity }?.value
+        default: return key
+        }
+        guard let replacement else { return key }
+        return ([String(segments[0]), replacement.description] + segments.dropFirst(2).map(String.init)).joined(separator: "/")
+    }
+
+    /// Profile output keys hash the outer sketch curve IDs. A replay with new
+    /// IDs produces new hashes, so bind its keys to the reserved bodies by the
+    /// replayed exact solid at each contour. Old inactive slots stay reserved.
+    private func profileOutputs(of original: Feature, copiedAs copy: Feature, in base: PartPackage,
+                                reusing previous: PartEvaluation, using evaluator: PartEvaluator) async throws -> [FeatureOutput] {
+        var originalResult = source
+        let dormant = source.states[original.id] != .valid
+        if dormant {
+            let oldTrial = Self.enablingAncestors(of: original.id, in: source.package)
+            originalResult = try await evaluator.evaluate(oldTrial, reusing: source, includingAssembly: false)
+        }
+        guard originalResult.states[original.id] == .valid else { return copy.outputs }
+
+        var trial = base, trialFeature = copy
+        trialFeature.enabled = true
+        trialFeature.outputs.removeAll { $0.disposition == .create }
+        trial.manifest.features.append(trialFeature)
+        if dormant { trial = Self.enablingAncestors(of: copy.id, in: trial) }
+        let result = try await evaluator.evaluate(trial, reusing: previous, includingAssembly: false)
+        guard let evaluated = result.package.manifest.features.last, result.states[copy.id] == .valid else {
+            throw cannotReplay(original, result.states[copy.id]?.message ?? "The copied profiles did not produce editable solids.")
+        }
+        var unused = evaluated.outputs.filter { $0.disposition == .create }
+        var replacements: [FeatureOutput] = []
+        for (old, proposed) in zip(original.outputs, copy.outputs) {
+            let version = BodyVersion(old.bodyId, original.id)
+            guard old.disposition == .create, let body = originalResult.versions[version] else {
+                replacements.append(proposed)
+                continue
+            }
+            var matches: [Int] = []
+            for index in unused.indices {
+                let output = unused[index], newVersion = BodyVersion(output.bodyId, copy.id)
+                if let candidate = result.versions[newVersion], try await Self.sameSolid(body, candidate, using: evaluator.geometry) {
+                    matches.append(index)
+                    if matches.count > 1 { break }
+                }
+            }
+            guard matches.count == 1, let index = matches.first else {
+                throw cannotReplay(original, "A profile solid could not be matched uniquely to its original contour.")
+            }
+            let output = unused.remove(at: index)
+            replacements.append(FeatureOutput(proposed.bodyId, .create, output.provenanceKey, sweepCaps: output.sweepCaps))
+        }
+        // A suppressed row can have a newly added contour only visible in the
+        // trial. Publish it normally if the row is later re-enabled.
+        guard dormant || unused.isEmpty else {
+            throw cannotReplay(original, "The copied profiles produced a different set of solids.")
+        }
+        return replacements
+    }
+
+    private func copyJoints(into current: PartEvaluation, using geometry: GeometryService) async throws -> [AssemblyJoint] {
+        var copies: [AssemblyJoint] = []
+        for joint in joints {
+            try Task.checkCancellation()
+            guard source.assembly.diagnostics[joint.id] == nil else {
+                throw Self.invalid("Repair the source joint ‘\(joint.name)’ before inserting the assembly.")
+            }
+            let parent = try await copy(joint.parent, for: joint, into: current, using: geometry)
+            let child = try await copy(joint.child, for: joint, into: current, using: geometry)
+            copies.append(try AssemblyJoint(id: jointIDs[joint.id]!, name: joint.name, kind: joint.kind, parent: parent, child: child,
+                                            position: joint.position, minimum: joint.minimum, maximum: joint.maximum))
+        }
+        return copies
+    }
+
+    private func copy(_ anchor: AssemblyJoint.Anchor, for joint: AssemblyJoint, into current: PartEvaluation,
+                      using geometry: GeometryService) async throws -> AssemblyJoint.Anchor {
+        guard let version = source.active[anchor.bodyID], let old = source.versions[version],
+              let new = current.versions[mapped(version)] else {
+            throw Self.invalid("An anchor of assembly joint ‘\(joint.name)’ is unavailable.")
+        }
+        do {
+            let origin = try await anchor.capturingClocking(for: old, using: geometry)
+            let face = try await IndependentReference.matching(.face, key: origin.faceKey, from: old.scene, to: new.scene, using: geometry)
+            var edge: String?
+            if let clocking = origin.clockingEdgeKey {
+                edge = try await IndependentReference.matching(.edge, key: clocking, from: old.scene, to: new.scene, using: geometry)
+            }
+            return try AssemblyJoint.Anchor(bodyID: new.id, faceKey: face, clockingEdgeKey: edge)
+        } catch is CancellationError { throw CancellationError() }
+        catch { throw Self.invalid("Could not verify a face or clocking edge of assembly joint ‘\(joint.name)’.") }
+    }
+
+    private func verify(_ original: Feature, copiedAs copy: Feature, in current: PartEvaluation,
+                        sketches: NativeInsertionSketches, using geometry: GeometryService) async throws {
+        guard let oldState = source.states[original.id], let newState = current.states[copy.id],
+              oldState.title == newState.title else {
+            throw cannotReplay(original, current.states[copy.id]?.message ?? "The copied feature changed evaluation state.")
+        }
+        guard oldState == .valid else { return }
+        if let old = source.sketches[original.id] {
+            guard let new = current.sketches[copy.id], Self.sameFrame(old.frame, new.frame),
+                  Self.sameFrame(old.supportFrame, new.supportFrame),
+                  old.solution.status == new.solution.status, old.solution.degreesOfFreedom == new.solution.degreesOfFreedom else {
+                throw cannotReplay(original, "The copied sketch changed plane, position, or constraint status.")
+            }
+            let oldEntities = old.solution.sketch.entities
+            let newEntities = Dictionary(uniqueKeysWithValues: new.solution.sketch.entities.map { ($0.id, $0) })
+            guard oldEntities.count == newEntities.count else { throw cannotReplay(original, "The copied sketch changed its curve set.") }
+            for entity in oldEntities {
+                guard let other = newEntities[try sketches.entity(entity.id, in: original.id)],
+                      entity.construction == other.construction, Self.sameCurve(entity.curve, other.curve) else {
+                    throw cannotReplay(original, "A copied sketch curve changed its position or dimensions.")
+                }
+            }
+        }
+        let expected = Set(original.outputs.compactMap { output -> BodyVersion? in
+            let version = BodyVersion(output.bodyId, original.id)
+            return source.versions[version] == nil ? nil : mapped(version)
+        })
+        let actual = Set(current.versions.keys.filter { $0.featureId == copy.id })
+        guard expected == actual else { throw cannotReplay(original, "The copied feature changed its produced body set.") }
+        for output in original.outputs {
+            let version = BodyVersion(output.bodyId, original.id)
+            if let old = source.versions[version], let new = current.versions[mapped(version)],
+               try await !Self.sameSolid(old, new, using: geometry) {
+                throw cannotReplay(original, "A copied solid changed its shape or placement.")
+            }
+        }
+    }
+
+    private func verifyFinal(_ current: PartEvaluation, copiedJoints: [AssemblyJoint], using geometry: GeometryService) async throws {
+        let originals = Set(features.flatMap { $0.outputs.map(\.bodyId) })
+        var expected = destination.active
+        for id in originals {
+            guard let version = source.active[id] else { continue }
+            expected[bodyIDs[id]!] = mapped(version)
+        }
+        guard expected == current.active,
+              current.package.manifest.features.prefix(destination.package.manifest.features.count).elementsEqual(destination.package.manifest.features),
+              current.package.manifest.bodies.prefix(destination.package.manifest.bodies.count).elementsEqual(destination.package.manifest.bodies) else {
+            throw Self.invalid("The insertion changed the document’s existing history or the active solid set.")
+        }
+        for (original, copy) in zip(joints, copiedJoints) {
+            guard current.assembly.diagnostics[copy.id] == nil,
+                  let before = source.assembly.placements[original.child.bodyID],
+                  let after = current.assembly.placements[copy.child.bodyID],
+                  IndependentReference.near(before.translation, after.translation),
+                  1 - abs(simd_dot(before.rotation.vector, after.rotation.vector)) < 1e-10,
+                  let state = source.active[original.child.bodyID],
+                  let old = source.assembledBody(state), let new = current.assembledBody(mapped(state)),
+                  try await Self.sameSolid(old, new, using: geometry) else {
+                throw Self.invalid("Could not preserve the saved pose of assembly joint ‘\(original.name)’.")
+            }
+        }
+        for link in source.fitFollowLinks where originals.contains(link.child.bodyId) {
+            guard let state = source.active[link.child.bodyId] else { continue }
+            guard let featureID = featureIDs[link.featureID], current.assembly.fittedDiagnostics[featureID] == nil,
+                  let old = source.assembledBody(state), let new = current.assembledBody(mapped(state)),
+                  try await Self.sameSolid(old, new, using: geometry) else {
+                throw Self.invalid("Could not preserve the saved placement of a fitted part.")
+            }
+        }
+        for (id, state) in destination.states where current.states[id] != state {
+            throw Self.invalid("The insertion changed the state of an existing feature.")
+        }
+        guard destination.assembly.diagnostics.allSatisfy({ current.assembly.diagnostics[$0.key] == $0.value }),
+              current.assembly.diagnostics.count == destination.assembly.diagnostics.count,
+              current.assembly.fittedDiagnostics == destination.assembly.fittedDiagnostics else {
+            throw Self.invalid("The insertion changed existing assembly placement diagnostics.")
+        }
+    }
+
+    private static func sameFrame(_ first: SketchFrame, _ second: SketchFrame) -> Bool {
+        IndependentReference.near(first.origin, second.origin) &&
+        IndependentReference.near(first.xDirection, second.xDirection) &&
+        IndependentReference.near(first.yDirection, second.yDirection)
+    }
+
+    private static func sameCurve(_ first: Curve, _ second: Curve) -> Bool {
+        let point: (Point2, Point2) -> Bool = { simd_distance($0, $1) <= SketchSolver.linearTolerance }
+        switch (first, second) {
+        case (.line(let a, let b), .line(let c, let d)):
+            return point(a, c) && point(b, d)
+        case (.circle(let a, let r), .circle(let b, let s)):
+            return point(a, b) && abs(r - s) <= SketchSolver.linearTolerance
+        case (.arc(let a, let r, let start, let sweep), .arc(let b, let s, let otherStart, let otherSweep)):
+            return point(a, b) && abs(r - s) <= SketchSolver.linearTolerance &&
+                abs((start - otherStart).remainder(dividingBy: 2 * .pi)) <= SketchSolver.angularTolerance &&
+                abs(sweep - otherSweep) <= SketchSolver.angularTolerance
+        case (.spline(let a, let b, let c, let d), .spline(let e, let f, let g, let h)):
+            return point(a, e) && point(b, f) && point(c, g) && point(d, h)
+        default: return false
+        }
+    }
+
+    private static func sameSolid(_ first: EvaluatedBody, _ second: EvaluatedBody, using geometry: GeometryService) async throws -> Bool {
+        let a = first.scene.properties, b = second.scene.properties
+        let tolerance = max(1e-10, a.volume * 1e-9)
+        guard a.solidCount == 1, b.solidCount == 1, first.rgba == second.rgba,
+              abs(a.volume - b.volume) <= tolerance,
+              IndependentReference.near(a.minimum, b.minimum), IndependentReference.near(a.maximum, b.maximum) else { return false }
+        if first.scene.solid === second.scene.solid { return true }
+        let common = try await geometry.overlapVolume(between: first.scene.solid, and: second.scene.solid)
+        return abs(common - a.volume) <= tolerance
+    }
+
+    private static func invalid(_ message: String) -> SketchError { .invalid(message) }
+
+    private func cannotReplay(_ feature: Feature, _ detail: String) -> SketchError {
+        Self.invalid("Cannot insert the source feature ‘\(feature.name)’. \(detail)")
+    }
+}
+
+private extension Feature {
+    var isNativeImport: Bool {
+        if case .importSTEP = parameters { return true }
+        return false
+    }
+
+    var hasProfileBodyOutputs: Bool {
+        let makesProfileBodies: Bool
+        switch parameters {
+        case .extrude(let parameters): makesProfileBodies = parameters.mode == .newBody
+        case .revolve(let parameters): makesProfileBodies = parameters.mode == .newBody
+        default: makesProfileBodies = false
+        }
+        return makesProfileBodies && outputs.contains { $0.disposition == .create }
+    }
+}

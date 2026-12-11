@@ -8567,6 +8567,40 @@ MCGStatus mcg_clearance(const MCGShape *first, const MCGShape *second, MCGCleara
     });
 }
 
+MCGStatus mcg_overlap_volume(const MCGShape *first, const MCGShape *second, double *volume) {
+    if (!volume) { return status(MCG_INVALID_INPUT, "An overlap volume output is required."); }
+    *volume = 0;
+    if (!first || !second) { return status(MCG_MISSING_INPUT, "Select two solid bodies to check interference."); }
+    return guarded([&] {
+        MCGProperties a{}, b{};
+        if (const auto check = oneValidSolid(first->solid, a); check.code != MCG_OK) { return check; }
+        if (const auto check = oneValidSolid(second->solid, b); check.code != MCG_OK) { return check; }
+        if (a.maximum.x <= b.minimum.x || b.maximum.x <= a.minimum.x
+            || a.maximum.y <= b.minimum.y || b.maximum.y <= a.minimum.y
+            || a.maximum.z <= b.minimum.z || b.maximum.z <= a.minimum.z) { return status(); }
+
+        const MCGPoint lo{std::min(a.minimum.x, b.minimum.x), std::min(a.minimum.y, b.minimum.y), std::min(a.minimum.z, b.minimum.z)};
+        const MCGPoint hi{std::max(a.maximum.x, b.maximum.x), std::max(a.maximum.y, b.maximum.y), std::max(a.maximum.z, b.maximum.z)};
+        const auto local = localCenterLocation(roundedCenter(lo, hi));
+        const auto left = BRepBuilderAPI_Copy(first->solid.Moved(local), false, false).Shape();
+        const auto right = BRepBuilderAPI_Copy(second->solid.Moved(local), false, false).Shape();
+        BRepAlgoAPI_Common common;
+        if (!runBoolean(common, left, right) || common.Shape().IsNull()) {
+            return status(MCG_KERNEL_ERROR, "OCCT could not compute the shared volume.");
+        }
+        if (common.HasWarnings()) {
+            return status(MCG_KERNEL_ERROR, "OCCT reported warnings while computing the shared volume.");
+        }
+        const auto solids = mapShapes(common.Shape(), TopAbs_SOLID);
+        if (solids.IsEmpty()) { return status(); }
+        const auto region = solids.Extent() > 1 ? TopoDS_Shape(makeCompound(solids)) : solids(1);
+        MCGProperties shared{};
+        if (const auto check = properties(region, shared, 2 * kEnvelopeLimit); check.code != MCG_OK) { return check; }
+        *volume = shared.volume;
+        return status();
+    });
+}
+
 namespace {
 std::optional<gp_Circ> analyticEdgeCircle(const TopoDS_Edge &edge) {
     if (!isGeometricEdge(edge)) { return std::nullopt; }

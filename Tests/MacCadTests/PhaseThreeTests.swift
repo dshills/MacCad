@@ -12,6 +12,117 @@ import simd
 import XCTest
 
 final class PhaseThreeTests: XCTestCase {
+    func testExplodedViewLayoutWireValidationAndLegacyManifest() throws {
+        typealias Group = ExplodedViewLayout.Group
+        var manifest = PartManifest(occt: geometry.version)
+        let oldData = try JSONEncoder().encode(manifest)
+        XCTAssertNil(try JSONDecoder().decode(PartManifest.self, from: oldData).explodedView)
+        let first = CADID(), second = CADID()
+        let group = try Group(name: "  Carrier  ", bodyIDs: [first, second],
+                              direction: SIMD3(-3, 4, 0), distance: 50)
+        let layout = try ExplodedViewLayout(groups: [group])
+        manifest.explodedView = layout
+        XCTAssertEqual(group.name, "Carrier")
+        XCTAssertEqual(layout.offsets, [first: SIMD3(-30, 40, 0), second: SIMD3(-30, 40, 0)])
+
+        let encoded = try JSONEncoder().encode(manifest)
+        let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        let exploded = try XCTUnwrap(wire["explodedView"] as? [String: Any])
+        let groups = try XCTUnwrap(exploded["groups"] as? [[String: Any]])
+        XCTAssertEqual(groups[0]["bodyIds"] as? [String], [first.description, second.description])
+        XCTAssertEqual(groups[0]["direction"] as? [Double], [-3, 4, 0])
+        XCTAssertEqual(try JSONDecoder().decode(PartManifest.self, from: encoded), manifest)
+
+        func decodeReplacing(_ key: String, with value: Any) throws -> PartManifest {
+            var invalid = wire, record = groups[0]
+            record[key] = value
+            invalid["explodedView"] = ["groups": [record]]
+            return try JSONDecoder().decode(PartManifest.self, from: JSONSerialization.data(withJSONObject: invalid))
+        }
+        XCTAssertThrowsError(try decodeReplacing("direction", with: [0, 1]))
+        XCTAssertThrowsError(try decodeReplacing("direction", with: [0, 0, 0]))
+        XCTAssertThrowsError(try decodeReplacing("distance", with: -1))
+        XCTAssertThrowsError(try decodeReplacing("name", with: "Bad\nName"))
+        XCTAssertThrowsError(try decodeReplacing("bodyIds", with: [first.description, first.description]))
+        XCTAssertThrowsError(try decodeReplacing("bodyIds", with: [manifest.documentId.description]))
+        let duplicateMember = try Group(name: "Duplicate member", bodyIDs: [second], direction: SIMD3(1, 0, 0), distance: 1)
+        XCTAssertThrowsError(try ExplodedViewLayout(groups: [group, duplicateMember]))
+        let duplicateID = try Group(id: group.id, name: "Duplicate ID", bodyIDs: [CADID()],
+                                    direction: SIMD3(1, 0, 0), distance: 0)
+        XCTAssertThrowsError(try ExplodedViewLayout(groups: [group, duplicateID]))
+        XCTAssertThrowsError(try Group(name: "Blank direction", bodyIDs: [first], direction: SIMD3(.infinity, 0, 0), distance: 1))
+        XCTAssertThrowsError(try Group(name: "Bad distance", bodyIDs: [first], direction: SIMD3(0, 1, 0), distance: .nan))
+        let large = try Group(name: "Large direction", bodyIDs: [first],
+                              direction: SIMD3(.greatestFiniteMagnitude, .greatestFiniteMagnitude, 0), distance: 10)
+        XCTAssertEqual(simd_length(large.offset), 10, accuracy: 1e-12)
+        let small = try Group(name: "Small direction", bodyIDs: [second],
+                              direction: SIMD3(0, .leastNonzeroMagnitude, 0), distance: 10)
+        XCTAssertEqual(small.offset, SIMD3(0, 10, 0))
+        manifest.explodedView = try ExplodedViewLayout(groups: [])
+        XCTAssertNil(manifest.explodedView)
+        let cleared = try JSONSerialization.jsonObject(with: JSONEncoder().encode(manifest)) as? [String: Any]
+        XCTAssertNil(cleared?["explodedView"])
+    }
+
+    @MainActor func testExplodedViewLayoutReopensAndUndoesWithoutChangingAssembledGeometry() async throws {
+        let (history, first, _) = try await makeStockHistory(size: Point2(20, 15), thickness: 5)
+        let (_, extrusion) = try await makeStock(in: history, size: Point2(15, 8), origin: Point2(27, 2), thickness: 3)
+        let second = try bodyFor(extrusion.id, in: history)
+        let baseline = history.current, missing = CADID()
+        let fixed = try ExplodedViewLayout.Group(name: "Housing", bodyIDs: [first.id], direction: SIMD3(0, 0, 1), distance: 0)
+        let moved = try ExplodedViewLayout.Group(name: "Carrier", bodyIDs: [second.id, missing],
+                                                 direction: SIMD3(0, -2, 0), distance: 50)
+        let layout = try ExplodedViewLayout(groups: [fixed, moved])
+        let clearance = try await geometry.clearance(between: first.scene.solid, and: second.scene.solid)
+        XCTAssertEqual(clearance.distance, 7, accuracy: 1e-8)
+
+        XCTAssertTrue(try history.saveExplodedView(layout))
+        XCTAssertFalse(try history.saveExplodedView(layout))
+        XCTAssertEqual(history.current.package.manifest.revision, baseline.package.manifest.revision + 1)
+        XCTAssertEqual(history.current.package.manifest.features, baseline.package.manifest.features)
+        XCTAssertEqual(history.current.package.manifest.bodies, baseline.package.manifest.bodies)
+        XCTAssertEqual(history.current.package.geometry, baseline.package.geometry)
+        XCTAssertEqual(history.current.active, baseline.active)
+        XCTAssertTrue(history.current.versions[first.version]?.scene.solid === first.scene.solid)
+        XCTAssertTrue(history.current.versions[second.version]?.scene.solid === second.scene.solid)
+        XCTAssertEqual(history.current.versions[second.version]?.scene.mesh.id, second.scene.mesh.id)
+
+        history.undo()
+        XCTAssertNil(history.current.package.manifest.explodedView)
+        history.redo()
+        XCTAssertEqual(history.current.package.manifest.explodedView, layout)
+        XCTAssertEqual(history.current.package.manifest.explodedView?.offsets[second.id], SIMD3(0, -50, 0))
+        XCTAssertEqual(history.current.package.manifest.explodedView?.offsets[first.id], .zero)
+
+        let reopened = try await roundTrip(history, named: "Exploded Assembly.maccad")
+        XCTAssertEqual(reopened.package.manifest.explodedView, layout)
+        XCTAssertEqual(reopened.package.manifest.features, baseline.package.manifest.features)
+        XCTAssertEqual(reopened.active, baseline.active)
+        let reopenedFirst = try XCTUnwrap(reopened.versions[first.version])
+        let reopenedSecond = try XCTUnwrap(reopened.versions[second.version])
+        let reopenedClearance = try await geometry.clearance(between: reopenedFirst.scene.solid, and: reopenedSecond.scene.solid)
+        XCTAssertEqual(reopenedClearance.distance, clearance.distance, accuracy: 1e-8)
+        XCTAssertEqual(reopenedFirst.scene.properties.volume, first.scene.properties.volume, accuracy: 1e-8)
+        XCTAssertEqual(reopenedSecond.scene.properties.minimum, second.scene.properties.minimum)
+        XCTAssertEqual(reopenedSecond.scene.properties.maximum, second.scene.properties.maximum)
+
+        history.open(reopened)
+        let suppression = try await prepareFeatureEdit(extrusion.id, in: history, deletingOrSuppressing: extrusion.id) {
+            $0.enabled = false
+        }
+        try history.commit(suppression)
+        XCTAssertNil(history.current.active[second.id])
+        XCTAssertEqual(history.current.package.manifest.explodedView, layout)
+        let suppressed = try await roundTrip(history, named: "Suppressed Assembly.maccad")
+        XCTAssertNil(suppressed.active[second.id])
+        XCTAssertEqual(suppressed.package.manifest.explodedView?.groups[1].bodyIDs, [second.id, missing])
+        history.undo()
+        XCTAssertEqual(history.current.active[second.id], second.version)
+        XCTAssertTrue(try history.saveExplodedView(nil))
+        XCTAssertFalse(try history.saveExplodedView(ExplodedViewLayout(groups: [])))
+        XCTAssertNil(history.current.package.manifest.explodedView)
+    }
+
     func testShopDrawingManifestPreservesMissingBodiesAndRejectsInvalidLayouts() throws {
         let manifest = PartManifest(occt: geometry.version)
         let encoded = try JSONEncoder().encode(manifest)
@@ -86,6 +197,204 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertThrowsError(try decode([record(missing), record(missing)]))
         XCTAssertThrowsError(try decode([record(manifest.documentId)]))
         XCTAssertThrowsError(try decode((0...ShopDrawingSettings.maximumCount).map { _ in record(CADID()) }))
+    }
+
+    func testShopDrawingPocketDimensionWireAndValidation() throws {
+        typealias Pocket = ShopDrawingPocketDimension
+        let body = CADID(), cut = CADID(), edge = CADID()
+        let legacy = try ShopDrawingSettings(bodyID: body)
+        let encoder = JSONEncoder(), decoder = JSONDecoder()
+        let legacyData = try encoder.encode(legacy)
+        let legacyWire = try XCTUnwrap(JSONSerialization.jsonObject(with: legacyData) as? [String: Any])
+        XCTAssertNil(legacyWire["pocketDimensions"])
+        XCTAssertTrue(try decoder.decode(ShopDrawingSettings.self, from: legacyData).pocketDimensions.isEmpty)
+
+        let tolerance = try ShopDrawingSettings.DimensionTolerance(upper: 0.12, lower: 0.05)
+        let width = try Pocket(view: .top, kind: .width, cutID: cut, edgeID: edge, tolerance: tolerance)
+        let depth = try Pocket(view: .right, kind: .depth, cutID: cut)
+        let settings = try ShopDrawingSettings(bodyID: body, pocketDimensions: [width, depth])
+        let encoded = try encoder.encode(settings)
+        let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        let definitions = try XCTUnwrap(wire["pocketDimensions"] as? [[String: Any]])
+        XCTAssertEqual(Set(definitions[0].keys), ["id", "view", "kind", "cutId", "edgeId", "tolerance"])
+        XCTAssertEqual(definitions[0]["cutId"] as? String, cut.description)
+        XCTAssertEqual(definitions[0]["edgeId"] as? String, edge.description)
+        XCTAssertEqual(definitions[0]["tolerance"] as? [String: Double], ["upper": 0.12, "lower": 0.05])
+        XCTAssertEqual(Set(definitions[1].keys), ["id", "view", "kind", "cutId"])
+        XCTAssertEqual(try decoder.decode(ShopDrawingSettings.self, from: encoded), settings)
+
+        func decode(_ definitions: Any) throws -> ShopDrawingSettings {
+            var wire = legacyWire
+            wire["pocketDimensions"] = definitions
+            return try decoder.decode(ShopDrawingSettings.self, from: JSONSerialization.data(withJSONObject: wire))
+        }
+        var missingEdge = definitions[0]
+        missingEdge.removeValue(forKey: "edgeId")
+        XCTAssertThrowsError(try decode([missingEdge]))
+        var depthWithEdge = definitions[1]
+        depthWithEdge["edgeId"] = edge.description
+        XCTAssertThrowsError(try decode([depthWithEdge]))
+        depthWithEdge["edgeId"] = NSNull()
+        XCTAssertThrowsError(try decode([depthWithEdge]))
+        for (key, value): (String, Any) in [("cutId", "invalid"), ("view", "section"), ("kind", "length"),
+                                             ("tolerance", ["upper": -0.5, "lower": 0.5]), ("extra", true)] {
+            var invalid = definitions[0]
+            invalid[key] = value
+            XCTAssertThrowsError(try decode([invalid]), key)
+        }
+        XCTAssertThrowsError(try decode(NSNull()))
+        XCTAssertThrowsError(try decode([definitions[0], definitions[0]]))
+        let empty = try decode([] as [[String: Any]])
+        XCTAssertEqual(empty, legacy)
+        let emptyWire = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(empty)) as? [String: Any])
+        XCTAssertNil(emptyWire["pocketDimensions"])
+
+        let oversized = try (0...ShopDrawingSettings.maximumPocketDimensionCount).map { _ in
+            try Pocket(view: .front, kind: .depth, cutID: cut)
+        }
+        XCTAssertThrowsError(try ShopDrawingSettings(bodyID: body, pocketDimensions: oversized))
+        let hole = try ShopDrawingDimension(id: width.id, view: .top, kind: .fromLeft,
+                                             first: ShopDrawingHoleCenter(featureID: CADID(), position: .seed))
+        XCTAssertThrowsError(try ShopDrawingSettings(bodyID: body, dimensions: [hole], pocketDimensions: [width]))
+    }
+
+    @MainActor func testShopDrawingPocketDimensionsReopenWithStableReferencesAndUndo() async throws {
+        let (history, first, _) = try await makeStockHistory(size: Point2(30, 24), thickness: 10)
+        let (_, secondExtrusion) = try await makeStock(in: history, origin: Point2(40, 0), thickness: 6)
+        let second = try bodyFor(secondExtrusion.id, in: history)
+        var draft = SketchDraft()
+        let edges = try draft.rectangle(Point2(6, 5), Point2(16, 12))
+        let edge = try XCTUnwrap(edges.sorted().first)
+        let profile = Feature.sketch(draft, offset: 10, name: "Pocket Profile")
+        let cut = Feature.extrude(profile.id, distance: 3, direction: .reverse, mode: .cut,
+                                  extraInputs: [.target(first.version)], name: "Blind Pocket")
+        try await append([profile, cut], to: history)
+        assertValid(history.current, cut.id)
+        let pocketBody = try bodyFor(cut.id, in: history)
+        XCTAssertEqual(pocketBody.id, first.id)
+        XCTAssertEqual(pocketBody.scene.properties.volume, 6990, accuracy: 1e-7)
+
+        let width = try ShopDrawingPocketDimension(view: .top, kind: .width, cutID: cut.id, edgeID: edge,
+                                                   tolerance: .init(upper: 0.08, lower: 0.04))
+        let depth = try ShopDrawingPocketDimension(view: .front, kind: .depth, cutID: cut.id)
+        let other = try ShopDrawingSettings(bodyID: second.id, sectionFraction: 0.25)
+        let measured = try ShopDrawingSettings(bodyID: first.id, sectionFraction: 0.7, pocketDimensions: [width, depth])
+        XCTAssertTrue(try history.saveShopDrawing(other))
+        let revision = history.current.package.manifest.revision
+        XCTAssertTrue(try history.saveShopDrawing(measured))
+        XCTAssertFalse(try history.saveShopDrawing(measured))
+        XCTAssertEqual(history.current.package.manifest.revision, revision + 1)
+        XCTAssertTrue(try bodyFor(cut.id, in: history).scene.solid === pocketBody.scene.solid)
+        history.undo()
+        XCTAssertEqual(history.current.package.manifest.shopDrawings, [other])
+        history.redo()
+        XCTAssertEqual(history.current.package.manifest.shopDrawings, [other, measured])
+
+        let suppression = try await prepareFeatureEdit(cut.id, in: history, deletingOrSuppressing: cut.id) { $0.enabled = false }
+        try history.commit(suppression)
+        let reopened = try await roundTrip(history, named: "Saved Pocket Drawing.maccad")
+        XCTAssertEqual(reopened.active[first.id], first.version)
+        XCTAssertNotNil(reopened.active[second.id])
+        XCTAssertEqual(reopened.package.manifest.shopDrawings, [other, measured])
+        history.open(reopened)
+        try await editFeature(cut.id, in: history) { $0.enabled = true }
+        assertValid(history.current, cut.id)
+        XCTAssertEqual(history.current.active[first.id], pocketBody.version)
+        let retained = try XCTUnwrap(history.current.package.manifest.shopDrawings.first { $0.bodyID == first.id })
+        XCTAssertEqual(retained.pocketDimensions, [width, depth])
+    }
+
+    func testShopDrawingDetailWireValidationAndLegacyDefault() throws {
+        typealias Detail = ShopDrawingSettings.DetailView
+        let body = CADID()
+        let encoder = JSONEncoder(), decoder = JSONDecoder()
+        let legacy = try ShopDrawingSettings(bodyID: body)
+        let legacyData = try encoder.encode(legacy)
+        let legacyRecord = try XCTUnwrap(JSONSerialization.jsonObject(with: legacyData) as? [String: Any])
+        XCTAssertNil(legacyRecord["detailView"])
+        XCTAssertNil(try decoder.decode(ShopDrawingSettings.self, from: legacyData).detailView)
+
+        for (view, magnification) in zip(ShopDrawingDimension.View.allCases, Detail.Magnification.allCases) {
+            let detail = try Detail(view: view, centerX: 0, centerY: 1, magnification: magnification)
+            let settings = try ShopDrawingSettings(bodyID: body, detailView: detail)
+            let encoded = try encoder.encode(settings)
+            let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+            let record = try XCTUnwrap(wire["detailView"] as? [String: Any])
+            XCTAssertEqual(Set(record.keys), ["view", "centerX", "centerY", "magnification"])
+            XCTAssertEqual(record["view"] as? String, view.rawValue)
+            XCTAssertEqual(record["centerX"] as? Double, 0)
+            XCTAssertEqual(record["centerY"] as? Double, 1)
+            XCTAssertEqual(record["magnification"] as? Int, magnification.rawValue)
+            XCTAssertEqual(try decoder.decode(ShopDrawingSettings.self, from: encoded), settings)
+        }
+
+        let record: [String: Any] = ["view": "front", "centerX": 0.25, "centerY": 0.8, "magnification": 3]
+        func decode(detail: Any) throws -> ShopDrawingSettings {
+            var wire = legacyRecord
+            wire["detailView"] = detail
+            return try decoder.decode(ShopDrawingSettings.self, from: JSONSerialization.data(withJSONObject: wire))
+        }
+        XCTAssertThrowsError(try decode(detail: NSNull()))
+        XCTAssertThrowsError(try decode(detail: ["view": "front", "centerX": 0.5, "magnification": 3]))
+        for (key, value): (String, Any) in [("view", "section"), ("centerX", -0.01), ("centerY", 1.01),
+                                             ("centerY", "0.8"), ("magnification", 5), ("extra", true)] {
+            var invalid = record
+            invalid[key] = value
+            XCTAssertThrowsError(try decode(detail: invalid), key)
+        }
+        for invalid in [Double.nan, .infinity, -.infinity] {
+            XCTAssertThrowsError(try Detail(view: .right, centerX: invalid, centerY: 0.5, magnification: .two))
+            XCTAssertThrowsError(try Detail(view: .right, centerX: 0.5, centerY: invalid, magnification: .two))
+        }
+    }
+
+    @MainActor func testShopDrawingDetailReopensAndUndoesByBodyIdentity() async throws {
+        typealias Detail = ShopDrawingSettings.DetailView
+        let (history, first, firstExtrusion) = try await makeStockHistory(size: Point2(30, 20), thickness: 12)
+        let (_, secondExtrusion) = try await makeStock(in: history, origin: Point2(40, 10), thickness: 5)
+        let second = try bodyFor(secondExtrusion.id, in: history)
+        let height = try DocumentParameter(name: "stock_height", kind: .length,
+                                           formula: ParameterFormula("12 mm", unit: .mm))
+        try await setParameters([height], in: history)
+
+        let baseline = history.current
+        let firstDetail = try Detail(view: .top, centerX: 0.35, centerY: 0.9, magnification: .three)
+        let secondDetail = try Detail(view: .right, centerX: 0.8, centerY: 0.1, magnification: .four)
+        let section = try ParameterFormula("stock_height / 2", unit: .mm)
+        let firstLayout = try ShopDrawingSettings(bodyID: first.id, sectionPosition: .coordinateFormula(section),
+                                                 detailView: firstDetail)
+        let secondLayout = try ShopDrawingSettings(bodyID: second.id, sectionFraction: 0.3, detailView: secondDetail)
+        XCTAssertTrue(try history.saveShopDrawing(firstLayout))
+        XCTAssertTrue(try history.saveShopDrawing(secondLayout))
+        XCTAssertFalse(try history.saveShopDrawing(secondLayout))
+        XCTAssertEqual(history.current.package.manifest.revision, baseline.package.manifest.revision + 2)
+        XCTAssertEqual(history.current.active, baseline.active)
+        XCTAssertTrue(history.current.versions[first.version]?.scene.solid === baseline.versions[first.version]?.scene.solid)
+        XCTAssertEqual(history.current.package.manifest.shopDrawings, [firstLayout, secondLayout])
+
+        history.undo()
+        XCTAssertEqual(history.current.package.manifest.shopDrawings, [firstLayout])
+        history.redo()
+        XCTAssertEqual(history.current.package.manifest.shopDrawings, [firstLayout, secondLayout])
+
+        try await edit(history) { try $0.manifest.renameParameter("stock_height", to: "plate_height") }
+        let renamed = try XCTUnwrap(history.current.package.manifest.shopDrawings.first)
+        XCTAssertEqual(renamed.bodyID, first.id)
+        XCTAssertEqual(renamed.detailView, firstDetail)
+        XCTAssertEqual(renamed.sectionPosition, .coordinateFormula(try ParameterFormula("plate_height / 2", unit: .mm)))
+
+        let suppression = try await prepareFeatureEdit(firstExtrusion.id, in: history, deletingOrSuppressing: firstExtrusion.id) {
+            $0.enabled = false
+        }
+        try history.commit(suppression)
+        let reopened = try await roundTrip(history, named: "Saved Detail Views.maccad")
+        XCTAssertEqual(reopened.package.manifest.shopDrawings, [renamed, secondLayout])
+        XCTAssertNil(reopened.active[first.id])
+        XCTAssertNotNil(reopened.active[second.id])
+        history.open(reopened)
+        try await editFeature(firstExtrusion.id, in: history) { $0.enabled = true }
+        XCTAssertEqual(history.current.active[first.id], first.version)
+        XCTAssertEqual(history.current.package.manifest.shopDrawings, [renamed, secondLayout])
     }
 
     func testShopDrawingHoleDimensionWirePreservesAuthoredPositions() throws {
@@ -2054,6 +2363,294 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(result.id, body.id)
         XCTAssertEqual(result.version.featureId, cut.id)
         XCTAssertEqual(result.scene.properties.volume, 17_760, accuracy: 1e-7)
+    }
+
+    @MainActor func testLinkedInstanceRebuildsNamedSourceAndPlacementThroughUndoAndReopen() async throws {
+        let service = geometry
+        let (history, source, stock) = try await makeStockHistory(size: Point2(8, 6), thickness: 4, geometry: service)
+        func parameters(depth: Int, offset: Int) throws -> [DocumentParameter] {
+            [
+                .init(name: "blank_depth", kind: .length, formula: try .init("\(depth) mm", unit: .mm)),
+                .init(name: "link_offset", kind: .length, formula: try .init("\(offset) mm", unit: .mm)),
+                .init(name: "link_turn", kind: .angle, formula: try .init("90 deg", unit: .mm))
+            ]
+        }
+        try await setParameters(parameters(depth: 4, offset: 30), in: history)
+        try await editFeature(stock.id, in: history) {
+            $0.expressions = [.init(field: .amount, formula: try .init("blank_depth", unit: .mm))]
+        }
+        XCTAssertTrue(try history.setBodyAppearance(.aluminum, for: source.id))
+        let link = try await add(.bodyInstance(.init(rotation: SIMD3(0, 0, .pi / 2), translation: SIMD3(30, 10, 3),
+                                                     pivot: .bodyCentroid)),
+                                 inputs: [.target(source.version)], name: "Placed Blank",
+                                 expressions: [
+                                    .init(field: .translation(0), formula: try .init("link_offset", unit: .mm)),
+                                    .init(field: .rotation(2), formula: try .init("link_turn", unit: .mm))
+                                 ], to: history)
+        let copy = try bodyFor(link.id, in: history)
+        XCTAssertNotEqual(copy.id, source.id)
+        XCTAssertEqual(history.current.package.manifest.bodies.first { $0.id == copy.id }?.appearance, .aluminum)
+        XCTAssertTrue(try history.setBodyAppearance(.steel, for: copy.id))
+        let face = try await copy.planarFace(normal: SIMD3(0, 0, 1), offset: 7, geometry: service)
+        let initialSupport = try await service.frame(of: face, on: copy.scene.solid)
+        let attachment = try await add(.sketch(.init(frame: initialSupport, draft: try .rectangle(.zero, Point2(2, 1)))),
+                                       inputs: [.face(copy.version, face)], name: "Sketch on Instance", to: history)
+
+        func check(_ part: PartEvaluation, depth: Double, offset: Double) throws {
+            XCTAssertEqual(part.active, [source.id: source.version, copy.id: copy.version])
+            XCTAssertNil(part.consumer(of: source.version))
+            let stock = try XCTUnwrap(part.versions[source.version])
+            let placed = try XCTUnwrap(part.versions[copy.version])
+            XCTAssertEqual(stock.scene.properties.volume, 48 * depth, accuracy: 1e-7)
+            XCTAssertEqual(placed.scene.properties.volume, stock.scene.properties.volume, accuracy: 1e-7)
+            assertDistance(placed.scene.properties.minimum, SIMD3(offset + 1, 9, 3), accuracy: 1e-7)
+            assertDistance(placed.scene.properties.maximum, SIMD3(offset + 7, 17, 3 + depth), accuracy: 1e-7)
+            let feature = try XCTUnwrap(part.package.manifest.features.first { $0.id == link.id })
+            XCTAssertEqual(feature.outputs, [.init(copy.id, .create, Feature.bodyInstanceOutputKey(for: source.id))])
+            XCTAssertEqual(feature.inputs, [.target(source.version)])
+            let ancestry = try XCTUnwrap(part.independentBodyCopy(copy.version, producedBy: feature))
+            XCTAssertEqual(ancestry.source, source.version)
+            guard case .move(let rotation, let translation) = ancestry.placement else {
+                return XCTFail("Expected the evaluated rigid placement.")
+            }
+            assertDistance(rotation.act(SIMD3(4, 3, depth)) + translation, SIMD3(offset + 4, 13, depth + 3), accuracy: 1e-7)
+            XCTAssertEqual(part.states[attachment.id], .valid)
+            let frame = try XCTUnwrap(part.sketches[attachment.id]?.supportFrame)
+            assertDistance(frame.normal, initialSupport.normal, accuracy: 1e-7)
+            XCTAssertEqual(frame.origin.z, depth + 3, accuracy: 1e-7)
+            XCTAssertEqual(part.package.manifest.bodies.first { $0.id == source.id }?.appearance, .aluminum)
+            XCTAssertEqual(part.package.manifest.bodies.first { $0.id == copy.id }?.appearance, .steel)
+        }
+        try check(history.current, depth: 4, offset: 30)
+        try await setParameters(parameters(depth: 9, offset: 50), in: history, checkDownstream: true)
+        try check(history.current, depth: 9, offset: 50)
+        history.undo()
+        try check(history.current, depth: 4, offset: 30)
+        history.redo()
+        try check(history.current, depth: 9, offset: 50)
+        try await check(roundTrip(history, named: "Linked Instance.maccad"), depth: 9, offset: 50)
+    }
+
+    @MainActor func testMakeInstanceIndependentCopiesMachiningAndKeepsDownstreamReferences() async throws {
+        let service = geometry
+        let history = makeHistory(geometry: service)
+        let parameters = try [
+            DocumentParameter(name: "sheet_thickness", kind: .length, formula: .init("6 mm", unit: .mm)),
+            DocumentParameter(name: "blank_depth", kind: .length, formula: .init("sheet_thickness + 2 mm", unit: .mm)),
+            DocumentParameter(name: "bore_diameter", kind: .length, formula: .init("6 mm", unit: .mm)),
+            DocumentParameter(name: "placement_x", kind: .length, formula: .init("65 mm", unit: .mm))
+        ]
+        try await setParameters(parameters, in: history)
+        let profile = try await add(Feature.rectSketch(.zero, Point2(40, 30), dimensioned: true), to: history)
+        var extrusion = Feature.extrude(profile.id, distance: 8)
+        extrusion.expressions = [.init(field: .amount, formula: try .init("blank_depth", unit: .mm))]
+        try await append(extrusion, to: history)
+        let stock = try firstBody(in: history)
+        let support = try await stock.topFace(at: 8, geometry: service)
+        let point = SIMD3<Double>(20, 15, 8) - support.frame.origin
+        let center = Point2(simd_dot(point, support.frame.xDirection), simd_dot(point, support.frame.yDirection))
+        let hole = try await add(.hole(.init(frame: support.frame, center: center, diameter: 6, depth: .throughAll)),
+                                 inputs: [.target(stock.version), .face(stock.version, support.key)],
+                                 expressions: [.init(field: .diameter, formula: .init("bore_diameter", unit: .mm))], to: history)
+        let drilled = try firstBody(in: history)
+        let rim = try drilled.holeRim(center: Point2(20, 15), height: 8, radius: 3)
+        let finish = try await add(.fillet(0.4), inputs: [.target(drilled.version), .edge(drilled.version, rim)], to: history)
+        let source = try bodyFor(finish.id, in: history)
+        let turn = RigidTransform(rotation: SIMD3(0, 0, .pi / 2), translation: SIMD3(65, 0, 4), pivot: .bodyCentroid)
+        let instance = try await add(.bodyInstance(turn), inputs: [.target(source.version)], name: "Local plate",
+                                     expressions: [.init(field: .translation(0), formula: .init("placement_x", unit: .mm))], to: history)
+        let detached = try bodyFor(instance.id, in: history)
+        XCTAssertTrue(try history.setBodyAppearance(.steel, for: detached.id))
+        let attached = try await detached.topFace(at: 12, geometry: service)
+        let witness = try await add(.sketch(.init(frame: attached.frame, draft: .rectangle(.zero, Point2(3, 3)))),
+                                    inputs: [.face(detached.version, attached.key)], name: "Existing face sketch", to: history)
+        let follower = try await add(.bodyInstance(.init(translation: SIMD3(0, 60, 0))), inputs: [.target(detached.version)], to: history)
+        let followerBody = try bodyFor(follower.id, in: history)
+        let followerRim = try followerBody.holeRim(center: Point2(85, 75), height: 4, radius: 3)
+        let followerFinish = try await add(.fillet(0.25), inputs: [.target(followerBody.version), .edge(followerBody.version, followerRim)], to: history)
+        let before = history.current
+
+        let candidate = try await history.prepareIndependentInstance(instance.id)
+        XCTAssertEqual(history.current.package.manifest, before.package.manifest, "Preparation publishes no edits.")
+        XCTAssertTrue(candidate.downstreamProblems.isEmpty)
+        let proposed = candidate.result
+        let oldIDs = Set(before.package.manifest.features.map(\.id))
+        let cloned = proposed.package.manifest.features.filter { !oldIDs.contains($0.id) }
+        XCTAssertEqual(cloned.map { $0.parameters.title }, [profile, extrusion, hole, finish].map { $0.parameters.title })
+        let oldFeatures = [profile, extrusion, hole, finish, witness, follower, followerFinish]
+        for feature in oldFeatures {
+            XCTAssertEqual(proposed.states[feature.id], .valid, "\(feature.name) must survive the independent copy.")
+        }
+        for feature in cloned { XCTAssertEqual(proposed.states[feature.id], .valid, feature.name) }
+        let moved = try XCTUnwrap(proposed.package.manifest.features.first { $0.id == instance.id })
+        guard case .transform = moved.parameters else { return XCTFail("The original occurrence should retain an editable placement.") }
+        XCTAssertEqual(proposed.active, before.active)
+        XCTAssertEqual(proposed.package.manifest.bodies, before.package.manifest.bodies)
+        let placed = try XCTUnwrap(proposed.versions[detached.version])
+        let placedBounds = placed.scene.properties
+        XCTAssertEqual(placedBounds.volume, detached.scene.properties.volume, accuracy: 1e-6)
+        assertDistance(placedBounds.minimum, detached.scene.properties.minimum, accuracy: 1e-7)
+        assertDistance(placedBounds.maximum, detached.scene.properties.maximum, accuracy: 1e-7)
+        let retainedSketch = try XCTUnwrap(proposed.package.manifest.features.first { $0.id == witness.id })
+        guard case .face(let supportVersion, let supportKey)? = retainedSketch.inputs.first else {
+            return XCTFail("The existing sketch should keep its planar support.")
+        }
+        XCTAssertEqual(supportVersion, detached.version)
+        let unchangedReference = try await service.frame(of: supportKey, on: placed.scene.solid)
+        assertDistance(unchangedReference.origin, attached.frame.origin, accuracy: 1e-7)
+
+        try history.commit(candidate)
+        history.undo()
+        XCTAssertEqual(history.current.package.manifest.features, before.package.manifest.features)
+        XCTAssertEqual(history.current.package.manifest.parameters, before.package.manifest.parameters)
+        history.redo()
+        XCTAssertEqual(history.current.package.manifest.features, proposed.package.manifest.features)
+        let clonedDefinitions = (proposed.package.manifest.parameters ?? []).filter { definition in
+            !parameters.contains { $0.name == definition.name }
+        }
+        XCTAssertEqual(clonedDefinitions.count, parameters.count)
+        let copiedExtrusion = try XCTUnwrap(cloned.first { $0.parameters.title == "Extrude" })
+        let copiedDepthName = try XCTUnwrap(copiedExtrusion.expressions.first?.formula.references().first)
+        let copiedDepth = try XCTUnwrap(clonedDefinitions.first { $0.name == copiedDepthName })
+        let copiedThickness = try XCTUnwrap(copiedDepth.formula.references().first)
+        XCTAssertTrue(clonedDefinitions.contains { $0.name == copiedThickness })
+        func setLengths(_ edits: [String: String]) async throws {
+            let full = try XCTUnwrap(history.current.package.manifest.parameters)
+            let revised = try full.map { value in
+                guard let edit = edits[value.name] else { return value }
+                return try DocumentParameter(name: value.name, kind: value.kind, formula: .init(edit, unit: .mm))
+            }
+            try await setParameters(revised, in: history, checkDownstream: true)
+        }
+
+        try await setLengths(["sheet_thickness": "10 mm", "bore_diameter": "8 mm", "placement_x": "75 mm"])
+        let sourceEdited = try XCTUnwrap(history.current.versions[source.version]).scene.properties
+        XCTAssertEqual(sourceEdited.maximum.z, 12, accuracy: 1e-7)
+        let copyUnchanged = try XCTUnwrap(history.current.versions[detached.version]).scene.properties
+        assertDistance(copyUnchanged.maximum, placedBounds.maximum, accuracy: 1e-7)
+        XCTAssertEqual(copyUnchanged.volume, placedBounds.volume, accuracy: 1e-6)
+
+        try await setLengths([copiedThickness: "7 mm"])
+        let reopened = try await roundTrip(history, named: "Independent Plate.maccad")
+        let modified = try XCTUnwrap(reopened.versions[detached.version]).scene.properties
+        XCTAssertEqual(modified.maximum.z, 13, accuracy: 1e-7)
+        XCTAssertGreaterThan(modified.volume, placedBounds.volume)
+        XCTAssertEqual(try XCTUnwrap(reopened.versions[source.version]).scene.properties.volume, sourceEdited.volume, accuracy: 1e-6)
+        XCTAssertEqual(reopened.states[witness.id], .valid)
+        XCTAssertEqual(reopened.states[followerFinish.id], .valid)
+        XCTAssertEqual(try XCTUnwrap(reopened.versions[followerBody.version]).scene.properties.volume, modified.volume, accuracy: 1e-6)
+    }
+
+    @MainActor func testMakeStepInstanceIndependentKeepsImportedStockAfterTheSourceIsSuppressed() async throws {
+        let service = geometry
+        let document = try makeDocument(geometry: service)
+        defer { document.cancelOperations() }
+        await document.openSTEP(fixtures.appendingPathComponent("Exchange/inch-plate.step")).value
+        XCTAssertNil(document.error)
+        let imported = try firstBody(in: document.part)
+        let source = imported.version
+        let history = makeHistory(geometry: service)
+        history.open(document.part)
+        let originalImport = try XCTUnwrap(document.part.package.manifest.features.first { $0.id == source.featureId })
+        guard case .importSTEP(_, let originalParts) = originalImport.parameters else { return XCTFail("Expected native STEP stock.") }
+        let transform = RigidTransform(rotation: SIMD3(0, 0, .pi / 2), translation: SIMD3(50, 4, 6))
+        let link = try await add(.bodyInstance(transform), inputs: [.target(source)], to: history)
+        let initial = try bodyFor(link.id, in: history)
+        let candidate = try await history.prepareIndependentInstance(link.id)
+        XCTAssertTrue(candidate.downstreamProblems.isEmpty)
+        try history.commit(candidate)
+        try await edit(history, deletingOrSuppressing: originalImport.id, checkDownstream: true) { package in
+            let index = try XCTUnwrap(package.manifest.features.firstIndex { $0.id == originalImport.id })
+            package.manifest.features[index].enabled = false
+        }
+        let reopened = try await roundTrip(history, named: "Independent STEP.maccad")
+        XCTAssertNil(reopened.active[source.bodyId])
+        XCTAssertEqual(reopened.active[initial.id], initial.version)
+        let independent = try XCTUnwrap(reopened.versions[initial.version])
+        XCTAssertEqual(independent.scene.properties.volume, initial.scene.properties.volume, accuracy: 1e-6)
+        assertDistance(independent.scene.properties.minimum, initial.scene.properties.minimum, accuracy: 1e-7)
+        assertDistance(independent.scene.properties.maximum, initial.scene.properties.maximum, accuracy: 1e-7)
+        XCTAssertEqual(independent.rgba, initial.rgba)
+        let copy = try XCTUnwrap(reopened.package.manifest.features.first { $0.enabled && $0.parameters.title == "Import STEP" })
+        guard case .importSTEP(_, let copiedParts) = copy.parameters else { return XCTFail("Expected an independent STEP import.") }
+        let originalPart = try XCTUnwrap(originalParts.first), copiedPart = try XCTUnwrap(copiedParts.first)
+        XCTAssertEqual(copiedPart.payloadPath, originalPart.payloadPath)
+        XCTAssertEqual(copiedPart.sourceUnit, originalPart.sourceUnit)
+        XCTAssertEqual(copiedPart.millimetersPerSourceUnit, 25.4, accuracy: 1e-8)
+    }
+
+    @MainActor func testMakeInstanceIndependentRejectsSharedCutterWithoutChangingTheDocument() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(40, 30), thickness: 8)
+        let (_, toolFeature) = try await makeStock(in: history, size: Point2(5, 5), origin: Point2(10, 10), thickness: 10)
+        let tool = try bodyFor(toolFeature.id, in: history)
+        let cut = try await add(.boolean(.cut, keepTool: true), inputs: [.target(stock.version), .tool(tool.version)],
+                                name: "Shared cutter", to: history)
+        let version = BodyVersion(stock.id, cut.id)
+        let link = try await add(.bodyInstance(.init(translation: SIMD3(60, 0, 0))), inputs: [.target(version)], to: history)
+        let current = history.current
+        do {
+            _ = try await history.prepareIndependentInstance(link.id)
+            XCTFail("An independent copy cannot use the original shared cutter.")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("Shared cutter"), error.localizedDescription)
+        }
+        XCTAssertEqual(history.current.package.manifest, current.package.manifest)
+        XCTAssertEqual(history.current.active, current.active)
+    }
+
+    @MainActor func testLinkedInstanceInsertionRedirectsLaterReadersAndTheOriginalConsumer() async throws {
+        let (history, source, _) = try await makeStockHistory(size: Point2(8, 6), thickness: 4)
+        let (_, otherStock) = try await makeStock(in: history, size: Point2(2, 2), origin: Point2(-20, 0), thickness: 2)
+        let other = try bodyFor(otherStock.id, in: history)
+        func addLink(_ source: BodyVersion, x: Double) async throws -> (Feature, BodyVersion) {
+            let feature = try await add(.bodyInstance(.init(translation: SIMD3(x, 0, 0))),
+                                        inputs: [.target(source)], to: history)
+            return (feature, try bodyFor(feature.id, in: history).version)
+        }
+        let earlier = try await addLink(source.version, x: 25)
+        let firstAfter = try await addLink(source.version, x: 55)
+        let unrelated = try await addLink(other.version, x: -25)
+        let secondAfter = try await addLink(source.version, x: 85)
+        let consumer = try await add(.transform(.init(translation: SIMD3(0, 0, 4))), inputs: [.target(source.version)], to: history)
+        let advancedSource = BodyVersion(source.id, consumer.id)
+        let downstream = try await addLink(advancedSource, x: 115)
+        let inserted = Feature(.bodyScale(try .init(factor: 2)), inputs: [.target(source.version)])
+        let updatedSource = BodyVersion(source.id, inserted.id)
+        let strict = try await history.prepareInsertion(inserted, before: firstAfter.0.id, continuingBody: false)
+        XCTAssertEqual(Set(strict.downstreamProblems.map(\.id)), [firstAfter.0.id, secondAfter.0.id, consumer.id, downstream.0.id])
+        let continuation = try await history.prepareInsertion(inserted, before: firstAfter.0.id, continuingBody: true)
+        XCTAssertEqual(continuation.insertionContinuation, consumer.id)
+        XCTAssertTrue(continuation.downstreamProblems.isEmpty)
+        try history.commit(continuation)
+
+        func check(_ part: PartEvaluation) throws {
+            func readTarget(_ feature: Feature) -> [FeatureInput]? {
+                part.package.manifest.features.first { $0.id == feature.id }?.inputs
+            }
+            XCTAssertEqual(readTarget(earlier.0), [.target(source.version)])
+            XCTAssertEqual(readTarget(unrelated.0), [.target(other.version)])
+            XCTAssertEqual(readTarget(firstAfter.0), [.target(updatedSource)])
+            XCTAssertEqual(readTarget(secondAfter.0), [.target(updatedSource)])
+            XCTAssertEqual(readTarget(consumer), [.target(updatedSource)])
+            XCTAssertEqual(readTarget(downstream.0), [.target(advancedSource)])
+            XCTAssertEqual(part.active[source.id], advancedSource)
+            for (feature, version, volume) in [
+                (earlier.0, earlier.1, 192.0), (unrelated.0, unrelated.1, 8.0),
+                (firstAfter.0, firstAfter.1, 1536.0), (secondAfter.0, secondAfter.1, 1536.0),
+                (downstream.0, downstream.1, 1536.0)
+            ] {
+                XCTAssertEqual(part.states[feature.id], .valid)
+                XCTAssertEqual(part.active[version.bodyId], version)
+                XCTAssertEqual(try XCTUnwrap(part.versions[version]).scene.properties.volume, volume, accuracy: 1e-7)
+            }
+        }
+        try check(history.current)
+        history.undo()
+        XCTAssertEqual(history.current.active[firstAfter.1.bodyId], firstAfter.1)
+        XCTAssertEqual(try XCTUnwrap(history.current.versions[firstAfter.1]).scene.properties.volume, 192, accuracy: 1e-7)
+        history.redo()
+        try check(history.current)
+        try await check(roundTrip(history, named: "Edited Instance Source.maccad"))
     }
 
     @MainActor func testBodyPatternKeepsSourceAndRestoresNamedCopyAfterCountChanges() async throws {
