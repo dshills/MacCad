@@ -2405,6 +2405,14 @@ Seven focused hosted tests passed. A real read-only folder checked that failed f
 
 The full hosted Xcode suite took 161.56 seconds with 769 passes, three opt-in skips, and zero failures. All test instances closed. Project scratch, `/private/tmp`, and recovery returned to their pre-test inventories. The system temporary `.LINKS` directory continued to gain empty entries after the suite exited and was left in place.
 
+## Verify counterbore callouts after Boolean Intersect
+
+Intersect trimmed 4 mm from the 80 mm mounting plate, removing 2,200 mm³ while preserving all four bores. In the native app, Blueprint showed the four Ø5.2 mm through holes and the Ø10 mm counterbores at 3 mm deep. The exported single-page A3 drawing retained the callout and the saved 8 mm rim-center dimension from the new right edge.
+
+Moving the named clipping boundary to bisect the right bores reduced the plate width to 68 mm. The native drawing identified the changed cavity, omitted its machining note, marked the saved hole dimension unavailable, and disabled PDF export. Undo restored the four-hole callout and the saved dimension. Three focused hosted tests passed, including exact rim picking, save and reopen, and the adjacent Join and Split workflows.
+
+The isolated drawing and angle test builds overlapped with separate DerivedData paths. The integrated full hosted Xcode suite took 222.32 seconds with 771 passes, three opt-in skips, and zero failures. All test instances closed and the project scratch, system temporary, and recovery directories returned to their pre-test inventories.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

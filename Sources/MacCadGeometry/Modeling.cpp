@@ -3894,6 +3894,23 @@ bool moveHoleInspectionTools(std::vector<TopoDS_Shape> &tools, const MCGHoleFace
     return true;
 }
 
+bool coincidentCavityTrim(const TopoDS_Shape &before, const TopoDS_Shape &after) {
+    if (before.IsEqual(after)) { return true; }
+    if (!isOriented(before) || before.Orientation() != after.Orientation()) { return false; }
+    TopLoc_Location beforeLocation, afterLocation;
+    const auto &surface = BRep_Tool::Surface(TopoDS::Face(before), beforeLocation);
+    if (surface.IsNull() || surface != BRep_Tool::Surface(TopoDS::Face(after), afterLocation)
+        || beforeLocation != afterLocation) { return false; }
+
+    const double area = surfaceArea(before), afterArea = surfaceArea(after);
+    const double threshold = std::max(Precision::SquareConfusion(), area * 1e-9);
+    if (!std::isfinite(area) || area <= 0 || !std::isfinite(afterArea)
+        || std::abs(afterArea - area) > threshold) { return false; }
+    BRepAlgoAPI_Common common;
+    if (!runBoolean(common, before, after) || common.HasWarnings() || common.Shape().IsNull()) { return false; }
+    return std::abs(surfaceArea(common.Shape()) - area) <= threshold;
+}
+
 MCGStatus checkHoleFaces(const MCGShape *stock, const MCGShape *drilled, const MCGPoint *centers, size_t centerCount,
                          MCGPoint outward, MCGHoleTool tool, double pointDepth, const MCGPlane *endPlane,
                          const MCGHoleFaceStep *steps, size_t count, int32_t *unchanged, bool selectedOnly) {
@@ -3997,13 +4014,14 @@ MCGStatus checkHoleFaces(const MCGShape *stock, const MCGShape *drilled, const M
             const bool moved = step.kind == MCG_HOLE_FACE_MOVE;
             const bool scaled = step.kind == MCG_HOLE_FACE_SCALE;
             const bool reflected = step.kind == MCG_HOLE_FACE_REFLECT;
+            const bool intersected = step.kind == MCG_HOLE_FACE_INTERSECTION;
             gp_Trsf placement;
             if (const auto placed = holeInspectionPlacement(step, placement); placed.code != MCG_OK) { return placed; }
             auto nextFaces = mapShapes(next->solid, TopAbs_FACE);
             std::set<int> seen;
             for (auto &face : witnesses) {
                 int ordinal = 0;
-                if (moved || scaled || reflected) {
+                if (moved || scaled || reflected || (intersected && !nextFaces.Contains(face))) {
                     const auto prior = currentFaces.FindIndex(face);
                     const auto *key = prior ? mcg_subshape_key(current, MCG_FACE, static_cast<uint32_t>(prior)) : nullptr;
                     const char *following = nullptr;
@@ -4011,6 +4029,7 @@ MCGStatus checkHoleFaces(const MCGShape *stock, const MCGShape *drilled, const M
                     if (const auto mapped = mcg_follow_face(next, key, &following); mapped.code != MCG_OK) { return mapped; }
                     const auto *candidate = following ? resolve(next, TopAbs_FACE, following) : nullptr;
                     ordinal = candidate ? nextFaces.FindIndex(*candidate) : 0;
+                    if (ordinal && intersected && !coincidentCavityTrim(face, nextFaces(ordinal))) { return status(); }
                 } else {
                     // Only the exact same oriented trim guarantees the bore did not change.
                     ordinal = nextFaces.FindIndex(face);

@@ -5804,6 +5804,85 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertTrue(suppressed.isEmpty)
     }
 
+    @MainActor func testCounterboreCalloutsSurviveADisjointBooleanIntersectionButRejectABisectedBore() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        let examples = fixtures.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Examples")
+        let fixture = examples.appendingPathComponent("02 Counterbored Mounting Plate.maccad")
+        let original = try await NativePackage.open(fixture)
+        history.open(try await history.prepareOpen(original))
+        let drilled = try firstBody(in: history)
+        let holeRecord = try XCTUnwrap(original.manifest.features.last)
+        guard case .hole(let hole) = holeRecord.parameters else { return XCTFail("Expected the mounting plate counterbores.") }
+
+        let outline = try await add(Feature.rectSketch(.zero, Point2(80, 55)), to: history)
+        let tool = try await add(Feature.extrude(outline.id, distance: 10, name: "Clipping Solid"), to: history)
+        let clip = try bodyFor(tool.id, in: history)
+        func parameters(trim: Int) throws -> [DocumentParameter] {
+            let shift = try DocumentParameter(name: "trim_x", kind: .length, formula: .init("\(trim) mm", unit: .mm))
+            return (original.manifest.parameters ?? []) + [shift]
+        }
+        try await setParameters(parameters(trim: -4), in: history)
+        let move = try await add(.transform(.init(translation: SIMD3(-4, 0, 0))), inputs: [.target(clip.version)],
+                                 name: "Set Clipping Boundary",
+                                 expressions: [.init(field: .translation(0), formula: .init("trim_x", unit: .mm))], to: history)
+        let placed = BodyVersion(clip.id, move.id)
+        let intersection = try await add(.boolean(.intersect), inputs: [.target(drilled.version), .tool(placed)],
+                                         name: "Trim Mounting Plate", to: history)
+        let result = BodyVersion(drilled.id, intersection.id)
+        let rightBore = ShopDrawingHoleCenter(featureID: holeRecord.id, position: .rectangular(row: 1, column: 2))
+        let dimension = try ShopDrawingDimension(view: .top, kind: .fromRight, first: rightBore)
+        let layout = try ShopDrawingSettings(bodyID: drilled.id, sectionAxis: .y, centerMarks: true, dimensions: [dimension])
+        XCTAssertTrue(try history.saveShopDrawing(layout))
+
+        func check(_ part: PartEvaluation, expectsIntact: Bool) async throws {
+            XCTAssertEqual(part.active, [drilled.id: result])
+            let trimmed = try XCTUnwrap(part.versions[result])
+            let drawing = try await ShopDrawingSheet.prepare(for: trimmed, named: "Trimmed Mounting Plate",
+                                                              sectionFraction: 0.5, sectionAxis: .y, in: part, geometry: service)
+            let note = try XCTUnwrap(drawing.holes.first)
+            let pdf = try ShopDrawingPDF.render(drawing, dimensions: [dimension], centerMarks: true)
+            let page = try XCTUnwrap(PDFDocument(data: pdf.data)?.page(at: 0)?.string)
+            let source = try XCTUnwrap(BlueprintHoleCallout.Source(hole: hole, from: drilled.version, bodies: [trimmed], in: part))
+            let callout = try await source.verify(using: service)
+            if expectsIntact {
+                XCTAssertEqual(trimmed.scene.properties.volume, drilled.scene.properties.volume - 2_200, accuracy: 1e-6)
+                XCTAssertNil(note.issue)
+                XCTAssertEqual(drawing.centers(for: .top).count, 4)
+                XCTAssertEqual(try XCTUnwrap(drawing.resolve(dimension).value), 8, accuracy: 1e-7)
+                XCTAssertTrue(pdf.issues.isEmpty)
+                XCTAssertTrue(page.contains("4× Ø5.2 mm · Through All"))
+                XCTAssertTrue(page.contains("Counterbore Ø10 mm · 3 mm deep"))
+                var camera = Camera()
+                camera.fit(minimum: trimmed.scene.properties.minimum, maximum: trimmed.scene.properties.maximum)
+                camera.angles = Camera.Orientation.top.angles
+                let projection = try XCTUnwrap(BlueprintProjection(camera: camera, split: 0.05,
+                                                                    size: CGSize(width: 900, height: 600), displayScale: 2))
+                let label = try XCTUnwrap(callout?.label(in: projection, bodies: [trimmed], unit: .mm))
+                XCTAssertTrue(label.lines.contains("4× Ø5.2 mm · Through All"))
+                let edge = try XCTUnwrap(projection.pick(at: label.point, kind: .edge, in: [trimmed], radius: 0.05))
+                let rim = try XCTUnwrap(trimmed.scene.mesh.circularEdges.first { $0.key == edge.meshOrdinal })
+                XCTAssertEqual(rim.radius, 5, accuracy: 1e-7)
+            } else {
+                XCTAssertEqual(trimmed.scene.properties.maximum.x, 68, accuracy: 1e-7)
+                XCTAssertEqual(note.issue, "Later modeling changed the Hole cavity.")
+                XCTAssertTrue(note.lines.isEmpty)
+                XCTAssertNil(drawing.resolve(dimension).value)
+                XCTAssertTrue(pdf.issues.contains { $0.contains("changed the Hole cavity") })
+                XCTAssertFalse(page.contains("Counterbore Ø10 mm"))
+                XCTAssertNil(callout)
+            }
+        }
+
+        try await check(history.current, expectsIntact: true)
+        try await setParameters(parameters(trim: -12), in: history, checkDownstream: true)
+        try await check(history.current, expectsIntact: false)
+        history.undo()
+        try await check(history.current, expectsIntact: true)
+        let reopened = try await roundTrip(history, named: "Trimmed Counterbored Plate.maccad")
+        try await check(reopened, expectsIntact: true)
+        XCTAssertEqual(reopened.package.manifest.shopDrawings.first { $0.bodyID == drilled.id }, layout)
+    }
+
     @MainActor func testShopDrawingThreadCalloutSurvivesPlacementAndDisjointCutButRejectsTrim() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         let profile = try Feature.sketch(.circle(center: .zero, radius: 5, positioned: true))

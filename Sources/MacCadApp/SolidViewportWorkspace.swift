@@ -1034,6 +1034,9 @@ struct BlueprintHolePath: Sendable {
             } else if let split = step.splitSide {
                 requiresEvidence = true
                 operation = .split(origin: split.origin, inward: split.inward)
+            } else if case .boolean(.intersect, _) = step.feature.parameters {
+                requiresEvidence = true
+                operation = .intersection
             } else {
                 guard Self.canInspectCavityAfter(step.feature.parameters) else { return nil }
                 requiresEvidence = true
@@ -1096,13 +1099,12 @@ struct BlueprintHolePath: Sendable {
 
     private static func canInspectCavityAfter(_ parameters: Feature.Parameters) -> Bool {
         switch parameters {
-        case .hole, .thread, .boolean(.cut, _), .fillet, .variableFillet,
+        case .hole, .thread, .boolean(.cut, _), .boolean(.union, _), .fillet, .variableFillet,
              .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: true
         case .extrude(let e): e.mode != .newBody
         case .revolve(let r): r.mode != .newBody
         case .sweep(let s): s.mode != .newBody
         case .loftOnBody: true
-        case .boolean(.union, _): true
         default: false
         }
     }
