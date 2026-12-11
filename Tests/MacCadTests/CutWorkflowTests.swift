@@ -3912,6 +3912,41 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertNil(BlueprintCalloutPlacement.resolve(anchor: anchor, boxSize: size, in: pane, avoiding: [pane]))
     }
 
+    func testBlueprintPinnedLeaderReroutesAroundTheSelectionLeader() throws {
+        let pane = CGRect(x: 0, y: 0, width: 320, height: 240)
+        let selected = CGPoint(x: 120, y: 80), pinned = CGPoint(x: 122, y: 79)
+        let size = CGSize(width: 80, height: 40)
+        let anchors = [selected, pinned]
+        let first = try XCTUnwrap(BlueprintCalloutPlacement.resolve(anchor: selected, boxSize: size, in: pane,
+                                                                   leavingVisible: anchors))
+        XCTAssertEqual(first.contact, CGPoint(x: 136, y: 60))
+        let unguarded = try XCTUnwrap(BlueprintCalloutPlacement.resolve(anchor: pinned, boxSize: size, in: pane,
+                                                                       avoiding: [first.box], leavingVisible: anchors))
+        XCTAssertEqual(unguarded.contact, CGPoint(x: 106, y: 59)) // Crosses the selected leader beside its anchor.
+        let rerouted = try XCTUnwrap(BlueprintCalloutPlacement.resolve(anchor: pinned, boxSize: size, in: pane,
+                                                                      avoiding: [first.box], leavingVisible: anchors,
+                                                                      leavingLeadersVisible: [(selected, first.contact)]))
+        XCTAssertEqual(rerouted.contact, CGPoint(x: 138, y: 99))
+        XCTAssertFalse(rerouted.box.intersects(first.box))
+    }
+
+    func testBlueprintLeadersCanBranchAtAnExactSharedAnchor() throws {
+        let pane = CGRect(x: 0, y: 0, width: 320, height: 240)
+        let anchor = CGPoint(x: 120, y: 80), size = CGSize(width: 80, height: 40)
+        let preferred = CGPoint(x: 136, y: 60), oppositeSide = CGPoint(x: 104, y: 60)
+        func place(after start: CGPoint, to end: CGPoint) -> BlueprintCalloutPlacement? {
+            BlueprintCalloutPlacement.resolve(anchor: anchor, boxSize: size, in: pane,
+                                              leavingLeadersVisible: [(start, end)])
+        }
+
+        XCTAssertEqual(place(after: anchor, to: CGPoint(x: 110, y: 80))?.contact, preferred)
+        XCTAssertEqual(place(after: anchor, to: CGPoint(x: 112, y: 90))?.contact, preferred)
+        XCTAssertEqual(place(after: CGPoint(x: 112, y: 90), to: CGPoint(x: 104, y: 100))?.contact, preferred)
+        XCTAssertEqual(place(after: anchor, to: CGPoint(x: 128, y: 70))?.contact, oppositeSide)
+        XCTAssertEqual(place(after: CGPoint(x: 124, y: 75), to: CGPoint(x: 128, y: 70))?.contact, oppositeSide)
+        XCTAssertNil(place(after: CGPoint(x: 110, y: 80), to: anchor))
+    }
+
     @MainActor func testBlueprintHoleLeaderFollowsAVisiblePatternRim() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         var draft = SketchDraft()

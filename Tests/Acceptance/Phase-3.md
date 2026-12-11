@@ -2729,6 +2729,12 @@ In the native app, **Sketch Normal to Path → From End** on a parabolic spline 
 
 Six focused hosted checks passed. They verified the exact limit and signed tangents for arcs and splines in both travel directions, rejection below the limit, the saved Sweep volume and body identity, and neighboring straight and curved path workflows. The integrated Xcode suite took 269.30 seconds with 808 passes, three opt-in skips, and zero failures. All curved Sweep test instances exited.
 
+## Keep pinned Blueprint leaders clear of the active selection
+
+In native Top Blueprint, the pinned six-hole callout stayed visible beside an active Ø4 mm diameter on the seed hole. Selecting the concentric Ø8 mm countersink rim kept both callouts legible with separated leaders on the same opening. A viewport drag rotated the flange and both leaders followed their rims without crossing. **Clear Callout Pins** removed the pattern note and kept the active Ø8 mm diameter. Undo stayed disabled and the disposable package manifest matched the original bytes.
+
+Seven focused hosted checks passed, including a reproducible leader crossing near two close anchors. The active leader kept its preferred placement and the pin found a clear route. The tests also covered collinear overlap and branching from an exact shared anchor. The integrated Xcode suite took 269.30 seconds with 808 passes, three opt-in skips, and zero failures. All test instances exited. Disposable models, isolated builds, test window state, Xcode results, and retired Interface Builder pipes were removed. Project scratch was empty and MacCad added no recovery entries.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

@@ -1905,6 +1905,25 @@ struct BlueprintCalloutPlacement {
         }
     }
 
+    private static func leadersIntersect(from anchor: CGPoint, to contact: CGPoint,
+                                         other: (anchor: CGPoint, contact: CGPoint)) -> Bool {
+        func point(_ value: CGPoint) -> SIMD2<Double> { SIMD2(Double(value.x), Double(value.y)) }
+        func cross(_ first: SIMD2<Double>, _ second: SIMD2<Double>) -> Double { first.x * second.y - first.y * second.x }
+        func straddles(_ first: Double, _ second: Double) -> Bool { min(first, second) <= 0 && max(first, second) >= 0 }
+
+        let a = point(anchor), b = point(contact), c = point(other.anchor), d = point(other.contact)
+        let direction = b - a, otherDirection = d - c
+        if a == c {
+            // Shared anchors can branch, but two leaders along the same ray overlap.
+            return cross(direction, otherDirection) == 0 && simd_dot(direction, otherDirection) > 0
+        }
+        let lower = simd_max(simd_min(a, b), simd_min(c, d))
+        let upper = simd_min(simd_max(a, b), simd_max(c, d))
+        guard lower.x <= upper.x, lower.y <= upper.y else { return false }
+        return straddles(cross(direction, c - a), cross(direction, d - a))
+            && straddles(cross(otherDirection, a - c), cross(otherDirection, b - c))
+    }
+
     static func resolve(anchor: CGPoint, boxSize: CGSize, in pane: CGRect,
                         avoiding boxes: [CGRect] = [], leavingVisible anchors: [CGPoint] = [],
                         leavingLeadersVisible leaders: [(anchor: CGPoint, contact: CGPoint)] = []) -> Self? {
@@ -1949,6 +1968,8 @@ struct BlueprintCalloutPlacement {
             let leaderEnd = SIMD4(Double(contact.x), Double(contact.y), 0, 1)
             guard !leaderObstructions.contains(where: {
                 ViewportClip.segment(leaderStart, leaderEnd, against: $0) != nil
+            }), !leaders.contains(where: {
+                leadersIntersect(from: anchor, to: contact, other: $0)
             }) else { return nil }
             return Self(box: box, contact: contact)
         }
