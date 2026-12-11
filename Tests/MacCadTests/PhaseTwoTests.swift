@@ -729,6 +729,15 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertEqual(preview.session.draft.constraints.first { $0.id == anchor.id }?.value, .point(Point2(11, 8)))
         XCTAssertEqual(document.part.package.manifest, baseline)
 
+        document.toggleSketchPivotPicking()
+        XCTAssertTrue(document.sketchMove?.pickingPivot == true)
+        XCTAssertNil(document.sketchGeometryPreview, "The pivot picker snaps to the input sketch and must display it.")
+        XCTAssertEqual(document.sketchMove?.preview?.session.draft, preview.session.draft)
+        XCTAssertFalse(document.canApplySketchMove)
+        document.cancelCommand()
+        XCTAssertEqual(document.sketchGeometryPreview?.session.draft, preview.session.draft)
+        XCTAssertTrue(document.canApplySketchMove, "Canceling a pivot pick restores the ready preview.")
+
         document.setSketchTransformAmount("45")
         document.previewSketchMove()
         await document.waitUntilIdle()
@@ -873,6 +882,25 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertEqual(preview.session.draft.constraints.first { $0.id == anchor.id }?.value, .point(Point2(9.5, 4.5)))
         XCTAssertEqual(preview.session.draft.constraints.first { $0.id == length.id }?.value, .scalar(18))
         XCTAssertEqual(document.part.package.manifest, baseline)
+
+        document.toggleSketchPivotPicking()
+        XCTAssertNil(document.sketchGeometryPreview)
+        let inputAnchor = try XCTUnwrap(before.draft.point(SketchRef(firstLine, .start)))
+        document.setSketchTransformPivot(inputAnchor)
+        XCTAssertEqual(document.sketchTransformPivot, inputAnchor)
+        XCTAssertEqual(document.sketchGeometryPreview?.session.draft, preview.session.draft)
+        XCTAssertFalse(document.canApplySketchMove, "A different pivot makes the restored preview stale.")
+        document.previewSketchMove()
+        await document.waitUntilIdle()
+        XCTAssertTrue(document.canApplySketchMove, document.error ?? "")
+        assertDistance(try XCTUnwrap(document.sketchGeometryPreview?.session.draft.point(SketchRef(firstLine, .start))),
+                       inputAnchor, accuracy: SketchSolver.linearTolerance)
+
+        document.toggleSketchPivotPicking()
+        document.setSketchTransformPivot(Point2(2, 3))
+        document.previewSketchMove()
+        await document.waitUntilIdle()
+        XCTAssertTrue(document.canApplySketchMove, document.error ?? "")
 
         document.setSketchTransformAmount("0")
         document.previewSketchMove()

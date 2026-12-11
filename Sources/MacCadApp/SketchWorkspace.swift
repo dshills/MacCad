@@ -453,7 +453,7 @@ struct SketchMoveInspector: View {
             }
             Text(transformHint)
                 .font(.caption).foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
-            if let preview = move.preview {
+            if let preview = move.presentedPreview {
                 HStack(spacing: 14) {
                     legend("Current", color: style.secondary.opacity(0.65), dashed: false)
                     legend(move.previewIsCurrent ? "Proposed" : "Previous preview", color: style.linear.opacity(move.previewIsCurrent ? 1 : 0.65), dashed: true)
@@ -464,7 +464,7 @@ struct SketchMoveInspector: View {
                         .font(.caption).foregroundStyle(style.secondary)
                 }
             }
-            if !move.volumeChanges.isEmpty {
+            if move.presentedPreview != nil, !move.volumeChanges.isEmpty {
                 Label("Solid volume changes", systemImage: "cube").font(.caption.weight(.semibold)).foregroundStyle(style.count)
                 ViewThatFits(in: .vertical) {
                     volumeChanges.fixedSize(horizontal: false, vertical: true)
@@ -482,7 +482,7 @@ struct SketchMoveInspector: View {
     }
 
     private var transformHint: String {
-        if move.pickingPivot { return "Click a point on the sketch to set the pivot." }
+        if move.pickingPivot { return "Click a point on the original sketch to set the pivot." }
         switch move.mode {
         case .translate: return "Positive distances move right and up."
         case .rotate: return "Positive angles turn counterclockwise."
@@ -1270,7 +1270,7 @@ struct SketchCanvas: View {
         let emphasized = Set(selection + related + [tools.highlightedReference, hoveredHandle].compactMap { $0 })
         let relatedEntities = Set(related.compactMap(\.entityId)), projected = session.projectedEntities, linked = session.linkedEntities
         let mirror = document.sketchMirror, outline = document.sketchOutline, corner = document.sketchFillet
-        let paste = document.sketchPaste, pasted = paste?.preview, move = document.sketchMove, movePreview = move?.preview
+        let paste = document.sketchPaste, pasted = paste?.preview, move = document.sketchMove, movePreview = move?.presentedPreview
         let pivot = document.sketchTransformPivot
         let cornerLines = corner?.lines ?? [], cornerReview = corner?.review, patternPreview = document.sketchPattern?.preview
         let circular = circularPatternPreview
@@ -1557,7 +1557,7 @@ struct SketchCanvas: View {
     }
 
     private var movedCurveBounds: Paper.Bounds? {
-        guard let preview = document.sketchMove?.preview else { return nil }
+        guard let preview = document.sketchMove?.presentedPreview else { return nil }
         return Paper.Bounds(draft: preview.session.draft, selection: preview.source.map { SketchRef($0, .entity) })
     }
 

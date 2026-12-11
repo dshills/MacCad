@@ -190,6 +190,7 @@ struct SketchMoveDraft {
     var pickingPivot = false
     var preview: SketchGeometryPreview?, previewIsCurrent = false
     var volumeChanges: [SketchMoveVolumeChange] = []
+    var presentedPreview: SketchGeometryPreview? { pickingPivot ? nil : preview }
 
     init(selection: Set<CADID>, mode: Mode) {
         self.selection = selection; self.mode = mode

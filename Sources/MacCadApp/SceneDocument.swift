@@ -2672,7 +2672,7 @@ final class SceneDocument: ObservableObject {
     var sketchGeometryPreview: SketchGeometryPreview? {
         switch sketchSubEditor {
         case .mirror(let d): d.preview; case .outline(let d): d.preview; case .fillet(let d): d.review?.preview
-        case .paste(let d): d.preview; case .move(let d): d.preview; case .pattern(let d): d.preview
+        case .paste(let d): d.preview; case .move(let d): d.presentedPreview; case .pattern(let d): d.preview
         default: nil
         }
     }

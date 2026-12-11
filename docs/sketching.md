@@ -135,6 +135,8 @@ A circular pattern rejects a coincident copy, including a half-turn of a line ce
 
 In Sketch Select, select whole curves and choose **Scale Sketch Curves**. Enter a factor and pivot coordinates or click **Pick Pivot**. A factor of 0.5 halves the selected lengths and radii. **Preview** compares the original and scaled geometry and shows any change to downstream solid volume. **Apply Scale** updates the sketch, including compatible driving dimensions and their named formulas. Linked offsets and patterns rebuild using their authored distances. Finish the sketch to rebuild its solids.
 
+In Rotate or Scale, **Pick Pivot** shows the original sketch so you can snap to its points. Press Escape to restore the preview, or pick a new pivot and run **Preview** again.
+
 ## Project geometry from an earlier solid
 
 Choose **Project Edge** in the Sketch toolbar to link a straight edge, circle, arc, or supported single-span spline from an earlier solid. Circular edges must lie in a plane parallel to the sketch. Click the edge in Solid or select it by name, then use **Look at Projection** to inspect it face-on. Choose **Construction** for guides or **Profile** for geometry you plan to extrude or cut. **Add Linked Edge** preserves access to the projected endpoints, centers, control points, and line midpoints. Use **Projected Edges** to replace the source with the same curve kind or make the curve independent at its current coordinates.
