@@ -18663,6 +18663,7 @@ final class PhaseThreeTests: XCTestCase {
         var checklist = ExportBodyChecklist(scope: request.scope)
         checklist.query = "hidden B"
         XCTAssertEqual(checklist.matching.map(\.id), [second.id])
+        XCTAssertEqual(checklist.selectedCountOutside(Set(checklist.matching.map(\.id))), 1)
         checklist.setSelection(Set(checklist.matching.map(\.id)), included: true)
         checklist.query = "reference"
         let references = Set(checklist.matching.map(\.id))
@@ -18672,8 +18673,12 @@ final class PhaseThreeTests: XCTestCase {
         checklist.selectedOnly = true
         XCTAssertTrue(checklist.matching.isEmpty)
         XCTAssertEqual(checklist.selected, [first.id, second.id])
-        checklist.query = ""
+        XCTAssertEqual(checklist.selectedCountOutside(Set(checklist.matching.map(\.id))), 2)
+        checklist.reviewSelection()
+        XCTAssertEqual(checklist.query, "")
+        XCTAssertTrue(checklist.selectedOnly)
         XCTAssertEqual(checklist.matching.map(\.label), ["Hidden A", "Hidden B"])
+        XCTAssertEqual(checklist.selectedCountOutside(Set(checklist.matching.map(\.id))), 0)
         XCTAssertEqual(checklist.chosen.reduce(0) { $0 + $1.properties.volume }, 120, accuracy: 1e-6)
         let frozen = checklist.chosen.map(\.item)
         XCTAssertEqual(Set(frozen.map(\.name)), ["Hidden A", "Hidden B"])

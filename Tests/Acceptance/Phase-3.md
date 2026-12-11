@@ -2241,6 +2241,14 @@ In a second fixture, turning one rectangle edge into construction made that edge
 
 The saved plate reopened in a fresh native process with both contours checked and the Valid 18,571.681 mm³ solid. The full hosted Xcode suite ran on an isolated snapshot of `e047239` with the repair changes, excluding concurrent onboarding edits. It finished in 159.34 seconds with 761 passes, three opt-in skips, and zero failures. All test app instances closed. Project scratch was empty, and cleanup left no new entries in the system temporary or recovery directories.
 
+## Review selected export bodies outside a filter
+
+In the native 100-plate assembly, **Choose Bodies** started with Plate-r0-c0 checked. Filtering for Plate-r0-c1 and using **Select Shown** displayed one row and reported one selected body outside the filter. **Review Selection** cleared search, showed both plates checked, and kept the 400 mm³ total. Unchecking Plate-r0-c0 exported only Plate-r0-c1 to STEP. The exported file opened as one named 10 × 10 × 2 mm solid at 200 mm³.
+
+The same review in STL kept both plates checked. The binary file contained 24 outward triangles, with 200 mm³ per plate and X spans of 0–10 mm and 15–25 mm. The source still selected Plate-r0-c0 and had Undo disabled. Four focused hosted tests passed, covering review without changing body IDs, hidden and isolated bodies, native package assembly paths, and frozen selections through STEP and STL export.
+
+The full hosted Xcode suite ran on an isolated snapshot of `614d327` with the checklist changes, excluding concurrent onboarding edits. It finished in 160.32 seconds with 761 passes, three opt-in skips, and zero failures. All test app instances closed. Project scratch was empty, and cleanup left no new entries in the system temporary or recovery directories.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

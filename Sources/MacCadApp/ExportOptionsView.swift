@@ -26,6 +26,13 @@ struct ExportBodyChecklist {
 
     var chosen: [SceneDocument.ExportScope.Body] { scope.selectedBodies(selected) }
 
+    func selectedCountOutside(_ shown: Set<CADID>) -> Int { selected.subtracting(shown).count }
+
+    mutating func reviewSelection() {
+        query = ""
+        selectedOnly = true
+    }
+
     mutating func setSelection(_ ids: Set<CADID>, included: Bool) {
         if included { selected.formUnion(ids) } else { selected.subtract(ids) }
     }
@@ -98,6 +105,7 @@ struct ExportOptionsView: View {
 
     private var bodyList: some View {
         let matches = checklist.matching, matchingIDs = Set(matches.map(\.id))
+        let outside = checklist.selectedCountOutside(matchingIDs)
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 TextField("Filter bodies", text: $checklist.query, prompt: Text("Filter bodies"))
@@ -119,6 +127,13 @@ struct ExportOptionsView: View {
                     .disabled(matchingIDs.isDisjoint(with: checklist.selected))
             }
             .font(.caption)
+            if outside > 0 {
+                HStack {
+                    Text("\(outside) selected outside the filter").foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Review Selection") { filtering = false; checklist.reviewSelection() }
+                }.font(.caption)
+            }
             Group {
                 if matches.isEmpty {
                     Text(checklist.selectedOnly && checklist.selected.isEmpty ? "No selected bodies." : "No bodies match the filter.")
