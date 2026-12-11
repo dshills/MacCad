@@ -376,7 +376,7 @@ struct SolidViewportWorkspace: View {
 
         var meshes: [UUID] {
             switch self {
-            case .hole(let source): [source.body.scene.mesh.id]
+            case .hole(let source): source.meshes
             case .face(let source): source.meshes
             case .diameter(let selection): [selection.body.scene.mesh.id]
             }
@@ -418,14 +418,9 @@ struct SolidViewportWorkspace: View {
               let feature = part.package.manifest.features.first(where: { $0.id == id }) else { return nil }
         if case .hole(let parameters) = feature.parameters {
             guard let output = feature.outputs.first else { return nil }
-            let source = BodyVersion(output.bodyId, id)
-            let sourceBody = bodies.first { $0.id == source.bodyId }
-            let candidates = sourceBody.map { [$0] } ?? bodies
-            for body in candidates {
-                guard let callout = BlueprintHoleCallout.Source(hole: parameters, from: source, to: body, in: part) else { continue }
-                return BlueprintAnnotation(source: .feature(id), feature: .hole(callout))
-            }
-            return nil
+            let version = BodyVersion(output.bodyId, id)
+            guard let source = BlueprintHoleCallout.Source(hole: parameters, from: version, bodies: bodies, in: part) else { return nil }
+            return BlueprintAnnotation(source: .feature(id), feature: .hole(source))
         }
         guard let source = BlueprintFaceCallout.Source(feature: feature, bodies: bodies, in: part) else { return nil }
         return BlueprintAnnotation(source: .feature(id), feature: .face(source))
@@ -1419,57 +1414,77 @@ struct BlueprintDiameterCallout: Sendable {
 
 struct BlueprintHoleCallout: Sendable {
     struct Source: Sendable {
-        let body: EvaluatedBody
+        private let bodies: [EvaluatedBody]
         private let hole: HoleParameters
         private let part: PartEvaluation
         private let version: BodyVersion
-        private let history: BodyFeatureHistory
 
-        init?(hole: HoleParameters, from version: BodyVersion, to body: EvaluatedBody, in part: PartEvaluation) {
-            let history = BodyFeatureHistory(of: body, in: part)
-            guard BlueprintHolePath(from: version, to: body, in: part, history: history) != nil else { return nil }
-            self.body = body
+        var meshes: [UUID] { bodies.map { $0.scene.mesh.id } }
+
+        init?(hole: HoleParameters, from version: BodyVersion, bodies: [EvaluatedBody], in part: PartEvaluation) {
+            guard !bodies.isEmpty, part.versions[version] != nil else { return nil }
+            if let index = bodies.firstIndex(where: { $0.id == version.bodyId }), index > 0 {
+                var ordered = bodies
+                let original = ordered.remove(at: index)
+                ordered.insert(original, at: 0)
+                self.bodies = ordered
+            } else {
+                self.bodies = bodies
+            }
             self.hole = hole
             self.part = part
             self.version = version
-            self.history = history
         }
 
         func verify(using geometry: GeometryService) async throws -> BlueprintHoleCallout? {
-            let paths = try BlueprintHolePath.resolve(from: version, to: body, in: part, history: history)
             let diagnostics = part.patternCutDiagnostics[version.featureId]
             var openings: [Opening] = []
-            for path in paths {
+            for body in bodies {
                 try Task.checkCancellation()
-                do {
-                    guard try await path.retainsCavity(using: geometry) else { continue }
-                } catch is CancellationError {
-                    throw CancellationError()
-                } catch {
-                    continue
+                let history = BodyFeatureHistory(of: body, in: part, followingSplitOutputs: true)
+                guard history.steps.contains(where: { $0.body.version == version }),
+                      let paths = try? BlueprintHolePath.resolve(from: version, to: body, in: part, history: history) else { continue }
+                for path in paths {
+                    let retainedOffsets: Set<Int>?
+                    do {
+                        try Task.checkCancellation()
+                        if let split = try await path.positionsAfterSplit(using: geometry) {
+                            guard !split.retained.isEmpty else { continue }
+                            retainedOffsets = split.retained
+                        } else {
+                            guard try await path.retainsCavity(using: geometry) else { continue }
+                            retainedOffsets = nil
+                        }
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
+                        continue
+                    }
+                    let anchors = BlueprintHoleAnchors(parameters: hole, frame: path.frame, mesh: body.scene.mesh,
+                                                       sketchCenters: path.sketchCenters, diagnostics: diagnostics,
+                                                       lengthScale: path.lengthScale, retainedOffsets: retainedOffsets)
+                    guard !anchors.isEmpty else { continue }
+                    openings.append(Opening(version: body.version, anchors: anchors, outward: path.outward,
+                                            lengthScale: path.lengthScale, angularSense: path.angularSense,
+                                            copyLabels: path.copyLabels, retainedCount: retainedOffsets?.count))
                 }
-                let anchors = BlueprintHoleAnchors(parameters: hole, frame: path.frame, mesh: body.scene.mesh,
-                                                  sketchCenters: path.sketchCenters, diagnostics: diagnostics,
-                                                  lengthScale: path.lengthScale)
-                guard !anchors.isEmpty else { continue }
-                openings.append(Opening(anchors: anchors, outward: path.outward, lengthScale: path.lengthScale,
-                                        angularSense: path.angularSense, copyLabels: path.copyLabels))
             }
             try Task.checkCancellation()
             guard !openings.isEmpty else { return nil }
-            return BlueprintHoleCallout(version: body.version, hole: hole, diagnostics: diagnostics, openings: openings)
+            return BlueprintHoleCallout(hole: hole, diagnostics: diagnostics, openings: openings)
         }
     }
 
     private struct Opening: Sendable {
+        let version: BodyVersion
         let anchors: BlueprintHoleAnchors
         let outward: SIMD3<Double>
         let lengthScale: Double
         let angularSense: Double
         let copyLabels: [String]
+        let retainedCount: Int?
     }
 
-    private let version: BodyVersion
     private let hole: HoleParameters
     private let diagnostics: CutPatternDiagnostics?
     private let openings: [Opening]
@@ -1477,9 +1492,10 @@ struct BlueprintHoleCallout: Sendable {
     func label(in projection: BlueprintProjection, bodies: [EvaluatedBody], unit: LengthUnit) -> (point: CGPoint, lines: [String])? {
         let eye = SIMD3<Double>(projection.camera.eyeDirection)
         for opening in openings where simd_dot(opening.outward, eye) > 0.05 {
-            guard let point = opening.anchors.visiblePoint(in: projection, on: version, bodies: bodies) else { continue }
+            guard let point = opening.anchors.visiblePoint(in: projection, on: opening.version, bodies: bodies) else { continue }
             let annotation = BlueprintHoleAnnotation(hole: hole, unit: unit, diagnostics: diagnostics,
-                                                     lengthScale: opening.lengthScale, angularSense: opening.angularSense)
+                                                     lengthScale: opening.lengthScale, angularSense: opening.angularSense,
+                                                     retainedCount: opening.retainedCount)
             let lines = opening.copyLabels.isEmpty ? annotation.lines
                 : [opening.copyLabels.joined(separator: " · ")] + annotation.lines
             return (point, lines)
@@ -1493,10 +1509,13 @@ struct BlueprintHoleAnchors: Sendable {
     var isEmpty: Bool { anchors.edges.isEmpty }
 
     init(parameters: HoleParameters, frame: SketchFrame, mesh: DisplayMesh, sketchCenters: [Point2]? = nil,
-         diagnostics: CutPatternDiagnostics? = nil, lengthScale: Double = 1) {
+         diagnostics: CutPatternDiagnostics? = nil, lengthScale: Double = 1, retainedOffsets: Set<Int>? = nil) {
         let guide = HolePlacementGuide(parameters: parameters, frame: frame, sketchCenters: sketchCenters)
         let positions = BlueprintHolePositions(hole: parameters, diagnostics: diagnostics)
-        let centers = positions.centers(in: guide).map { frame.world($0 * lengthScale) - mesh.origin }
+        let active = if let retainedOffsets {
+            guide.centers.indices.filter(retainedOffsets.contains).map { guide.centers[$0] }
+        } else { positions.centers(in: guide) }
+        let centers = active.map { frame.world($0 * lengthScale) - mesh.origin }
         let radius = (guide.radii.last ?? parameters.diameter / 2) * lengthScale
         let edges = Dictionary(uniqueKeysWithValues: mesh.edges.map { ($0.key, $0) })
         let matching = mesh.circularEdges.compactMap { circle -> (index: Int, edge: DisplayMesh.Edge)? in

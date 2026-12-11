@@ -5482,7 +5482,7 @@ final class CutWorkflowTests: XCTestCase {
             let body = try firstBody(in: part)
             let resolved = try XCTUnwrap(part.package.manifest.features.first { $0.id == hole.id })
             guard case .hole(let currentHole) = resolved.parameters else { return XCTFail("Expected the evaluated Hole.") }
-            let source = try XCTUnwrap(BlueprintHoleCallout.Source(hole: currentHole, from: drilled.version, to: body, in: part))
+            let source = try XCTUnwrap(BlueprintHoleCallout.Source(hole: currentHole, from: drilled.version, bodies: [body], in: part))
             let verified = try await source.verify(using: service)
             let callout = try XCTUnwrap(verified)
             var camera = Camera()
@@ -5529,6 +5529,111 @@ final class CutWorkflowTests: XCTestCase {
         try await add(.extrude(.init(distance: 2, direction: .reverse, mode: .cut)),
                       inputs: [.profile(outline.id), .target(joined.version)], name: "Cut Into Original Rim", to: history)
         try await check(history.current, diameter: 5, expectedSource: false)
+    }
+
+    @MainActor func testBlueprintHoleCalloutUsesIntactRimsOnEitherSplitHalf() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(size: Point2(80, 30), thickness: 8, geometry: service)
+        let top = try await Self.topFace(of: stock, at: 8, geometry: service)
+        let grid = try RectangularCutPattern(columns: 4, rows: 1, columnSpacing: 20, rowSpacing: 0)
+        let parameters = try HoleParameters(frame: SketchFrame(.xy).offsetAlongNormal(by: 8), center: Point2(10, 15),
+                                            diameter: 4, depth: .throughAll, entrance: .counterbore(diameter: 8, depth: 1),
+                                            pattern: .rectangular(grid))
+        let (drilled, hole) = try await addBody(.hole(parameters), inputs: [.target(stock.version), .face(stock.version, top.key)],
+                                              name: "Mounting Holes", to: history)
+        func offset(_ value: Int) throws -> DocumentParameter {
+            try .init(name: "parting_line", kind: .length, formula: .init("\(value) mm", unit: .mm))
+        }
+        try await setParameters([offset(40)], in: history)
+        let split = try await add(.bodySplit(.init(offset: 40)), inputs: [.target(drilled.version), .datum(.yz)], name: "Split Plate",
+                                  expressions: [.init(field: .amount, formula: .init("parting_line", unit: .mm))], to: history)
+        let leftID = stock.id
+        let rightID = try XCTUnwrap(history.current.bodies.first { $0.id != leftID }).id
+        let names = [leftID: "Left Plate Half", rightID: "Right Plate Half"]
+        try await edit(history) { package in
+            for index in package.manifest.bodies.indices {
+                if let name = names[package.manifest.bodies[index].id] { package.manifest.bodies[index].name = name }
+            }
+        }
+
+        let size = CGSize(width: 900, height: 600)
+        var camera = Camera()
+        camera.fit(minimum: stock.scene.properties.minimum, maximum: stock.scene.properties.maximum)
+        camera.angles = Camera.Orientation.top.angles
+        let wide = try XCTUnwrap(BlueprintProjection(camera: camera, split: 0.05, size: size, displayScale: 2))
+        let rightPane = try XCTUnwrap(BlueprintProjection(camera: camera, split: 0.5, size: size, displayScale: 2))
+        for x in [10.0, 30] {
+            let rightmostRimPoint = try XCTUnwrap(rightPane.projectedPoint(SIMD3(x + 4, 15, 8)))
+            XCTAssertLessThan(rightmostRimPoint.x, rightPane.pane.minX)
+        }
+
+        func prepare(_ part: PartEvaluation) async throws -> BlueprintHoleCallout {
+            let source = try XCTUnwrap(BlueprintHoleCallout.Source(hole: parameters, from: drilled.version, bodies: part.bodies, in: part))
+            let verified = try await source.verify(using: service)
+            return try XCTUnwrap(verified)
+        }
+
+        func verifyRim(_ callout: BlueprintHoleCallout, in projection: BlueprintProjection, bodies: [EvaluatedBody],
+                       expectedBody: CADID, centers: [Double], count: Int) throws {
+            let label = try XCTUnwrap(callout.label(in: projection, bodies: bodies, unit: .mm))
+            let hit = try XCTUnwrap(projection.pick(at: label.point, kind: .edge, in: bodies, radius: 0.05))
+            XCTAssertEqual(hit.version.bodyId, expectedBody)
+            let mesh = try XCTUnwrap(bodies.first { $0.version == hit.version }).scene.mesh
+            let rim = try XCTUnwrap(mesh.circularEdges.first { $0.key == hit.meshOrdinal })
+            XCTAssertEqual(rim.radius, 4, accuracy: 1e-6)
+            let center = mesh.worldPoint(rim.center)
+            XCTAssertEqual(center.z, 8, accuracy: 1e-6)
+            XCTAssertEqual(center.y, 15, accuracy: 1e-6)
+            XCTAssertTrue(centers.contains { abs($0 - center.x) < 1e-6 })
+            XCTAssertTrue(label.lines.contains("\(count)× Ø4 mm · Through All"))
+            XCTAssertTrue(label.lines.contains("Counterbore Ø8 mm · 1 mm deep"))
+            XCTAssertTrue(label.lines.contains("Source grid 4×1"))
+            XCTAssertTrue(label.lines.contains("X +20 mm"))
+            XCTAssertTrue(label.lines.contains("\(count) of 4 cut positions verified on this body"))
+        }
+
+        func checkSeparated(_ part: PartEvaluation) async throws {
+            XCTAssertEqual(part.states[split.id], .valid)
+            XCTAssertEqual(Set(part.bodies.map(\.id)), [leftID, rightID])
+            let callout = try await prepare(part)
+            try verifyRim(callout, in: wide, bodies: part.bodies, expectedBody: leftID, centers: [10, 30], count: 2)
+            try verifyRim(callout, in: rightPane, bodies: part.bodies, expectedBody: rightID, centers: [50, 70], count: 2)
+        }
+
+        func checkBisected(_ part: PartEvaluation) async throws {
+            XCTAssertEqual(part.states[split.id], .valid)
+            let callout = try await prepare(part)
+            try verifyRim(callout, in: rightPane, bodies: part.bodies, expectedBody: rightID, centers: [70], count: 1)
+
+            var detailCamera = Camera()
+            detailCamera.fit(minimum: SIMD3(46, 11, 7), maximum: SIMD3(54, 19, 9))
+            detailCamera.angles = Camera.Orientation.top.angles
+            let detail = try XCTUnwrap(BlueprintProjection(camera: detailCamera, split: 0.5, size: size, displayScale: 2))
+            let right = try XCTUnwrap(part.bodies.first { $0.id == rightID })
+            let mesh = right.scene.mesh
+            let damagedRim = try XCTUnwrap(mesh.circularEdges.first {
+                abs($0.radius - 4) < 1e-6 && simd_distance(mesh.worldPoint($0.center), SIMD3(50, 15, 8)) < 1e-6
+            })
+            let edge = try XCTUnwrap(mesh.edges.first { $0.key == damagedRim.key })
+            var hasVisibleDamagedRim = false
+            mesh.forEachDisplaySegment(of: edge) { start, end in
+                if let midpoint = detail.clippedMidpoint(from: start, to: end, relativeTo: mesh.origin),
+                   let hit = detail.pick(at: midpoint, kind: .edge, in: part.bodies, radius: 0.05),
+                   hit.version == right.version, hit.meshOrdinal == damagedRim.key {
+                    hasVisibleDamagedRim = true
+                }
+            }
+            XCTAssertTrue(hasVisibleDamagedRim)
+            XCTAssertNil(callout.label(in: detail, bodies: part.bodies, unit: .mm))
+        }
+
+        try await checkSeparated(history.current)
+        try await setParameters([offset(51)], in: history, checkDownstream: true)
+        try await checkBisected(history.current)
+        history.undo()
+        try await checkSeparated(history.current)
+        history.redo()
+        try await checkBisected(history.current)
     }
 
     @MainActor func testScaledBoltCircleRemainsVerifiedInDrawingAndPDF() async throws {

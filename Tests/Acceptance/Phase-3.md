@@ -2119,6 +2119,14 @@ The hosted regression checks that a split past column 3 removes the cavity warni
 
 The full hosted Xcode suite ran on an isolated snapshot of `1471b51` with this milestone during separate onboarding work. It finished in 175.20 seconds with 749 passes, three opt-in skips, and zero failures. Test app instances exited and project scratch was empty. The system temporary and recovery inventories matched their baselines after the disposable models, PDFs, rendered sheets, source snapshot, and test results were removed.
 
+## Blueprint hole callouts after Split Body
+
+In the native Top view, Blueprint showed two verified holes on the right half of an 80 × 30 × 8 mm plate split at X 40 mm. The callout showed Ø4 mm through holes, Ø8 mm counterbores 1 mm deep, and the original 20 mm grid spacing. After pinning the callout and clearing the feature selection, dragging the divider moved its leader to a visible hole on the left half. Moving `parting_line` to 51 mm and returning the divider to the center reduced the right half's verified count to one. Undo restored the two-hole callout.
+
+Five focused hosted tests passed. The close-up regression found the visible arc of the bisected counterbore and verified that the callout anchored only to the intact hole on that half. The same regression checked both halves at the original split and verified Undo and Redo.
+
+The full hosted Xcode suite ran on an isolated snapshot of `77b0daf` with this milestone during separate onboarding work. It finished in 174.32 seconds with 750 passes, three opt-in skips, and zero failures. The native and hosted test instances exited, test scratch was empty, and the system temporary and recovery inventories had no new entries after cleanup.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.
