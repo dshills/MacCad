@@ -2285,6 +2285,14 @@ Four focused hosted checks passed. They covered failed and blocked center select
 
 The full hosted Xcode suite ran on an isolated snapshot of `9112b1c` with the Hole repair changes, excluding concurrent onboarding edits. It finished in 159.22 seconds with 764 passes, three opt-in skips, and zero failures. All test app instances closed. Project scratch was empty, and cleanup left no new entries in the system temporary or recovery directories.
 
+## Repair a drawing dimension after a part rotation
+
+In a disposable mounting plate rotated 90° about Y, the saved Top dimension D1 reported an unavailable rim and blocked PDF export. **Hole Dimensions → Repair** named the original row 2, column 2 and row 1, column 1 centers. **Use Right View** displayed the same ordered endpoints with a 31 mm horizontal spacing. Cancel left D1 on Top. Repeating the repair and choosing **Update Dimension** restored PDF export. D1’s saved record changed its view and kept its ID, kind, and ordered center references.
+
+The exported and rendered A3 landscape PDF showed D1 in the Right view with P1 and P2 at the chosen rims and a matching 31 mm note. A fresh app process reopened the saved layout and displayed the same drawing. Four focused hosted checks passed. They exercised the exact-view suggestion, the retained references while trying an unavailable view, refusal to substitute for a missing center, Undo and Redo of layout changes, and the print eligibility of the repaired dimension.
+
+The full hosted Xcode suite ran on an isolated snapshot of `87be40b` with the view repair changes, excluding concurrent onboarding edits. It finished in 159.16 seconds with 765 passes, three opt-in skips, and zero failures. All test app instances closed. Project scratch was empty, and cleanup left no new entries in the system temporary or recovery directories.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

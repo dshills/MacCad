@@ -116,7 +116,7 @@ struct ShopDrawingDimensionDraft {
 
     let id: CADID
     let isEditing: Bool
-    var view: ShopDrawingDimension.View
+    private(set) var view: ShopDrawingDimension.View
     var kind: ShopDrawingDimension.Kind
     var first: ShopDrawingHoleCenter?
     var second: ShopDrawingHoleCenter?
@@ -143,6 +143,12 @@ struct ShopDrawingDimensionDraft {
         guard let first, !kind.requiresSecondCenter || second != nil else { return nil }
         return try ShopDrawingDimension(id: id, view: view, kind: kind, first: first,
                                         second: kind.requiresSecondCenter ? second : nil)
+    }
+
+    mutating func chooseView(_ view: ShopDrawingDimension.View, available: Set<ShopDrawingHoleCenter>) {
+        guard self.view != view else { return }
+        self.view = view
+        chooseEndpoint(available: available)
     }
 
     mutating func chooseEndpoint(available: Set<ShopDrawingHoleCenter>) {
@@ -187,9 +193,10 @@ private struct ShopDrawingDimensionForm: View {
     var body: some View {
         let allCenters = centers
         let resolved = (try? draft.dimension()).map { sheet.resolve($0) }
+        let repairViews = resolved.map { sheet.repairViews(for: $0.definition) } ?? []
         VStack(alignment: .leading, spacing: 16) {
             Form {
-                Picker("View", selection: $draft.view) {
+                Picker("View", selection: Binding(get: { draft.view }, set: chooseView)) {
                     ForEach(ShopDrawingDimension.View.allCases, id: \.self) { view in
                         Text(view.editorTitle).tag(view)
                     }
@@ -223,6 +230,10 @@ private struct ShopDrawingDimensionForm: View {
                 LabeledContent("Measured value", value: sheet.length(value))
                     .monospacedDigit()
             }
+            ForEach(repairViews, id: \.self) { view in
+                Button("Use \(view.editorTitle) View", systemImage: "arrow.triangle.swap") { chooseView(view) }
+                    .help("Keep the same hole references and measure them in the \(view.editorTitle) view.")
+            }
             HStack {
                 Spacer()
                 Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
@@ -233,13 +244,6 @@ private struct ShopDrawingDimensionForm: View {
                 .keyboardShortcut(.defaultAction)
                 .disabled(resolved?.issue != nil || resolved?.value == nil)
             }
-        }
-        .onChange(of: draft.view) { _, _ in
-            let available = Set(centers.map(\.id))
-            if let first = draft.first, !available.contains(first) { draft.first = nil }
-            if let second = draft.second, !available.contains(second) { draft.second = nil }
-            draft.chooseEndpoint(available: available)
-            canvasNotice = nil
         }
         .onChange(of: draft.kind) { _, _ in
             draft.chooseEndpoint(available: Set(centers.map(\.id)))
@@ -255,6 +259,11 @@ private struct ShopDrawingDimensionForm: View {
             canvasNotice = nil
         }
         .onChange(of: draft.second) { _, _ in canvasNotice = nil }
+    }
+
+    private func chooseView(_ view: ShopDrawingDimension.View) {
+        draft.chooseView(view, available: Set(sheet.centers(for: view).map(\.id)))
+        canvasNotice = nil
     }
 
     private func centerPreview(_ centers: [ShopDrawingCenter], guide: ShopDrawingResolvedDimension.Guide?) -> some View {
@@ -357,7 +366,9 @@ private struct ShopDrawingDimensionForm: View {
         Picker(label, selection: selection) {
             Text("Choose a center").tag(nil as ShopDrawingHoleCenter?)
             if let chosen = selection.wrappedValue, !options.contains(where: { $0.id == chosen }) {
-                Text("Unavailable center").tag(Optional(chosen)).disabled(true)
+                let name = sheet.holes.lazy.flatMap(\.centers).first { $0.id == chosen }?.label
+                Text(name.map { "\($0) · Unavailable in this view" } ?? "Unavailable center")
+                    .tag(Optional(chosen)).disabled(true)
             }
             ForEach(options) { center in
                 Text(center.label).tag(Optional(center.id))

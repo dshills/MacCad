@@ -298,6 +298,16 @@ extension ShopDrawingSheet {
         return circles
     }
 
+    func repairViews(for dimension: ShopDrawingDimension) -> [ShopDrawingDimension.View] {
+        guard resolve(dimension).issue != nil else { return [] }
+        return ShopDrawingDimension.View.allCases.filter { view in
+            guard view != dimension.view,
+                  let alternative = try? ShopDrawingDimension(id: dimension.id, view: view, kind: dimension.kind,
+                                                             first: dimension.first, second: dimension.second) else { return false }
+            return resolve(alternative).value != nil
+        }
+    }
+
     func resolve(_ dimension: ShopDrawingDimension) -> ShopDrawingResolvedDimension {
         func unavailable(_ issue: String) -> ShopDrawingResolvedDimension {
             ShopDrawingResolvedDimension(definition: dimension, value: nil, points: [], bound: nil, issue: issue)

@@ -6340,6 +6340,62 @@ final class CutWorkflowTests: XCTestCase {
         try verifyDimensionLabels(in: omittedPDF, guides: false)
     }
 
+    @MainActor func testShopDrawingRepairsAViewUsingTheOriginalOrderedCenters() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(thickness: 10, geometry: service)
+        let support = try await Self.topFace(of: stock, at: 10, geometry: service)
+        let pattern = try RectangularCutPattern(columns: 2, rows: 2, columnSpacing: 16, rowSpacing: 18)
+        let hole = try HoleParameters(frame: SketchFrame(.xy).offsetAlongNormal(by: 10), center: Point2(12, 9),
+                                      diameter: 4, depth: .throughAll, pattern: .rectangular(pattern))
+        let (drilled, feature) = try await addBody(.hole(hole), inputs: [.target(stock.version), .face(stock.version, support.key)],
+                                                  to: history)
+        let first = ShopDrawingHoleCenter(featureID: feature.id, position: .rectangular(row: 2, column: 2))
+        let second = ShopDrawingHoleCenter(featureID: feature.id, position: .rectangular(row: 1, column: 1))
+        let top = try ShopDrawingDimension(view: .top, kind: .horizontalSpacing, first: first, second: second)
+        func sheet(for part: PartEvaluation) async throws -> ShopDrawingSheet {
+            try await ShopDrawingSheet.prepare(for: firstBody(in: part), named: "Rotated Drilling Plate",
+                                               sectionFraction: 0.5, in: part, geometry: service)
+        }
+        let initial = try await sheet(for: history.current)
+        XCTAssertEqual(try XCTUnwrap(initial.resolve(top).value), 16, accuracy: 1e-7)
+        XCTAssertTrue(initial.repairViews(for: top).isEmpty)
+        let originalLayout = try ShopDrawingSettings(bodyID: drilled.id, dimensions: [top])
+        XCTAssertTrue(try history.saveShopDrawing(originalLayout))
+        let move = RigidTransform(rotation: SIMD3(0, .pi / 2, 0), translation: SIMD3(0, 0, 60))
+        let turn = try await add(.transform(move), inputs: [.target(drilled.version)], to: history)
+        let rotated = try await sheet(for: history.current)
+        XCTAssertEqual(rotated.repairViews(for: top), [.right])
+        XCTAssertNil(rotated.resolve(top).value)
+        XCTAssertFalse(try ShopDrawingPDF.render(rotated, dimensions: [top]).issues.isEmpty)
+
+        let absent = ShopDrawingHoleCenter(featureID: CADID(), position: .seed)
+        let missing = try ShopDrawingDimension(view: .top, kind: .horizontalSpacing, first: first, second: absent)
+        XCTAssertTrue(rotated.repairViews(for: missing).isEmpty, "Another view must resolve the exact original pair.")
+        var draft = ShopDrawingDimensionDraft(editing: top, available: rotated.centers(for: .top).map(\.id))
+        draft.chooseView(.front, available: Set(rotated.centers(for: .front).map(\.id)))
+        XCTAssertEqual(draft.first, first)
+        XCTAssertEqual(draft.second, second)
+        XCTAssertNil(rotated.resolve(try XCTUnwrap(draft.dimension())).value)
+        draft.chooseView(.right, available: Set(rotated.centers(for: .right).map(\.id)))
+        let repaired = try XCTUnwrap(draft.dimension())
+        XCTAssertEqual(repaired.id, top.id)
+        XCTAssertEqual(repaired.kind, top.kind)
+        XCTAssertEqual(rotated.resolve(repaired).points.map(\.id), [first, second])
+        XCTAssertEqual(try XCTUnwrap(rotated.resolve(repaired).value), 18, accuracy: 1e-7)
+        XCTAssertTrue(try ShopDrawingPDF.render(rotated, dimensions: [repaired]).issues.isEmpty)
+        XCTAssertEqual(history.current.package.manifest.shopDrawings, [originalLayout])
+        let revisedLayout = try ShopDrawingSettings(bodyID: drilled.id, dimensions: [repaired])
+        XCTAssertTrue(try history.saveShopDrawing(revisedLayout))
+        history.undo()
+        XCTAssertEqual(history.current.package.manifest.shopDrawings, [originalLayout])
+        history.redo()
+        let reopened = try await roundTrip(history, named: "Repaired Right View.maccad")
+        XCTAssertEqual(reopened.package.manifest.shopDrawings, [revisedLayout])
+        XCTAssertEqual(try firstBody(in: reopened).version, BodyVersion(drilled.id, turn.id))
+        let saved = try await sheet(for: reopened)
+        XCTAssertEqual(try XCTUnwrap(saved.resolve(repaired).value), 18, accuracy: 1e-7)
+    }
+
     @MainActor func testShopDrawingFarBoundsUseTheSelectedSideViewAxes() async throws {
         let service = geometry
         let (history, stock, _) = try await makeStockHistory(origin: Point2(-15, 7), thickness: 10, geometry: service)
