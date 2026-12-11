@@ -6180,6 +6180,7 @@ final class SceneDocument: ObservableObject {
     func selectBody(_ id: CADID) {
         guard authoringPart.active[id] != nil else { return }
         if measurementMode == .clearance { setClearanceBodies(ClearanceBodyPair(first: id)); return }
+        if measurementMode != nil, focusedBody?.id != id { viewportGeneration = UUID() }
         if !browsesMeasurementSubshapes { picks = [] }
         selectedFeature = nil; selectedBody = id
     }
@@ -6632,7 +6633,7 @@ final class SceneDocument: ObservableObject {
 
     func measure() {
         guard !editing else { return }
-        if measurementMode == nil { measurementMode = .automatic }
+        if measurementMode == nil { measurementMode = .automatic; viewportGeneration = UUID() }
         queueMeasurement()
     }
 
@@ -6674,7 +6675,6 @@ final class SceneDocument: ObservableObject {
     }
 
     var measuresCircleCenters: Bool { measurementMode == .distance && distanceSource == .circleCenters }
-    var measuresCircularEdgesOnly: Bool { measuresCircleCenters || measurementMode == .pitchCircle }
     private var measuresMixedDistance: Bool { measurementMode == .distance && distanceSource.partner != nil }
     private var browsesMeasurementSubshapes: Bool {
         measurementMode == .distance || measurementMode == .angle || measurementMode == .pitchCircle
@@ -6683,46 +6683,66 @@ final class SceneDocument: ObservableObject {
     private func acceptsMeasurementPick(_ pick: Pick) -> Bool {
         if measuresMixedDistance { return distanceSource.supports(pick.kind) }
         if let kind = measurementPickKind, pick.kind != kind { return false }
-        guard measuresCircularEdgesOnly else { return true }
-        guard let mesh = part.versions[pick.version]?.scene.mesh else { return false }
-        if let ordinal = pick.meshOrdinal { return mesh.edges.contains { $0.key == ordinal && $0.isCircular } }
-        let key = mesh.preferredEdgeReference(pick.key)
-        return mesh.edges.contains { $0.isCircular && mesh.edgeReferences[$0.key] == key }
+        return !(measuresCircleCenters || measurementMode == .pitchCircle) || matchesMeasurementGeometry(pick)
     }
 
     private func compatibleMeasurementPicks() -> [Pick] {
-        let accepted = picks.filter { acceptsMeasurementPick($0) && (measurementMode != .angle || isAnglePreselection($0)) }
+        let accepted = picks.filter { acceptsMeasurementPick($0) && matchesMeasurementGeometry($0) }
+        if measurementMode == .diameter { return Array(accepted.suffix(1)) }
         guard measuresMixedDistance else { return accepted }
         var kinds = Set<Pick.Kind>()
         return accepted.filter { kinds.insert($0.kind).inserted }
     }
 
-    private func isAnglePreselection(_ pick: Pick) -> Bool {
+    private func matchesMeasurementGeometry(_ pick: Pick) -> Bool {
         guard part.active[pick.version.bodyId] == pick.version,
               let mesh = part.versions[pick.version]?.scene.mesh else { return false }
-        switch angleSource {
-        case .faces:
+        guard let filter = measurementAnalyticFilter else { return true }
+        switch pick.kind {
+        case .face:
             guard let ordinal = mesh.faceOrdinal(for: mesh.preferredFaceReference(pick.key), hint: pick.meshOrdinal) else { return false }
-            return mesh.planarFaceKeys.contains(ordinal)
-        case .edges:
-            guard let ordinal = mesh.edgeOrdinal(for: mesh.preferredEdgeReference(pick.key), hint: pick.meshOrdinal) else { return false }
-            return mesh.edges.contains { $0.key == ordinal && $0.isStraight }
+            return filter.accepts(face: ordinal, in: mesh)
+        case .edge:
+            guard let ordinal = mesh.edgeOrdinal(for: mesh.preferredEdgeReference(pick.key), hint: pick.meshOrdinal),
+                  let edge = mesh.edges.first(where: { $0.key == ordinal }), edge.role != .seam else { return false }
+            return filter.accepts(edge)
+        default:
+            return false
         }
+    }
+
+    private func selectedSubshape(matching pick: Pick) -> Pick? {
+        picks.first {
+            $0 == pick || ($0.kind == pick.kind && $0.version == pick.version && $0.meshOrdinal != nil
+                && $0.meshOrdinal == pick.meshOrdinal)
+        }
+    }
+
+    func isNamedSubshapeSelected(_ pick: Pick) -> Bool { selectedSubshape(matching: pick) != nil }
+
+    func selectNamedSubshape(_ pick: Pick, additive: Bool, generation: UUID) {
+        guard generation == viewportGeneration else { return }
+        if measurementMode != nil {
+            guard acceptsMeasurementPick(pick), matchesMeasurementGeometry(pick) else { return }
+        }
+        let addsToSelection = additive && measurementMode != .diameter
+        let selection = addsToSelection ? selectedSubshape(matching: pick) ?? pick : pick
+        select(selection, additive: addsToSelection, generation: generation)
     }
 
     func setMeasurementMode(_ mode: MeasurementMode) {
         guard let previous = measurementMode, previous != mode, !editing else { return }
         let first = focusedBody?.id
-        measurementMode = mode
+        measurementMode = mode; viewportGeneration = UUID()
         if mode == .clearance {
-            picks = []; clearanceBodies = ClearanceBodyPair(first: first); viewportGeneration = UUID()
+            picks = []; clearanceBodies = ClearanceBodyPair(first: first)
         } else {
             if mode == .wallThickness {
                 picks = Array(picks.filter { $0.kind == .face && $0.location != nil }.suffix(1))
             } else if measurementPickKind != nil {
                 picks = compatibleMeasurementPicks()
             }
-            if previous == .clearance { clearanceBodies = ClearanceBodyPair(); viewportGeneration = UUID() }
+            if previous == .clearance { clearanceBodies = ClearanceBodyPair() }
         }
         queueMeasurement()
     }
@@ -6799,7 +6819,7 @@ final class SceneDocument: ObservableObject {
 
     func setDiameterSource(_ source: GeometryService.DiameterSource) {
         guard measurementMode == .diameter, source != diameterSource else { return }
-        diameterSource = source; picks = picks.filter { $0.kind == source.pickKind }; queueMeasurement()
+        diameterSource = source; viewportGeneration = UUID(); picks = compatibleMeasurementPicks(); queueMeasurement()
     }
 
     func setDistanceSource(_ source: DistanceMeasurementSource) {
@@ -6809,7 +6829,7 @@ final class SceneDocument: ObservableObject {
 
     func setAngleSource(_ source: AngleMeasurementSource) {
         guard measurementMode == .angle, source != angleSource else { return }
-        angleSource = source; picks = compatibleMeasurementPicks(); queueMeasurement()
+        angleSource = source; viewportGeneration = UUID(); picks = compatibleMeasurementPicks(); queueMeasurement()
     }
 
     func clearMeasurementSelection() {
@@ -6819,8 +6839,8 @@ final class SceneDocument: ObservableObject {
     func finishMeasurement() {
         guard measurementMode != nil else { return }
         measurementTask?.cancel(); measurementTask = nil
-        if measurementMode == .clearance { clearanceBodies = ClearanceBodyPair(); viewportGeneration = UUID() }
-        measurementMode = nil; measurement = .ready
+        if measurementMode == .clearance { clearanceBodies = ClearanceBodyPair() }
+        measurementMode = nil; measurement = .ready; viewportGeneration = UUID()
     }
 
     private func queueMeasurement() {

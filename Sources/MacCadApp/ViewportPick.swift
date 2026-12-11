@@ -248,7 +248,27 @@ struct ViewportPlaneGuide: Equatable {
 }
 
 enum ViewportPick {
-    enum AnalyticFilter: Equatable { case straightEdge, circularEdge, planarFace, cylindricalFace, wallThicknessFace }
+    enum AnalyticFilter: Equatable {
+        case straightEdge, circularEdge, planarFace, cylindricalFace, wallThicknessFace
+
+        func accepts(_ edge: DisplayMesh.Edge) -> Bool {
+            switch self {
+            case .straightEdge: edge.isStraight
+            case .circularEdge: edge.isCircular
+            default: true
+            }
+        }
+
+        func accepts(face ordinal: UInt32, in mesh: DisplayMesh) -> Bool {
+            switch self {
+            case .planarFace: mesh.planarFaceKeys.contains(ordinal)
+            case .cylindricalFace: mesh.cylindricalFaceKeys.contains(ordinal)
+            case .wallThicknessFace: mesh.planarFaceKeys.contains(ordinal) || mesh.cylindricalFaceKeys.contains(ordinal)
+                || mesh.conicalFaceKeys.contains(ordinal)
+            default: true
+            }
+        }
+    }
     enum Selection: Equatable { case solid(SceneDocument.Pick), sketch(ViewportSketchPath.Reference), datum(DatumPlane) }
     private enum Entity: Hashable { case solid(BodyVersion, SceneDocument.Pick.Kind, Int), sketch(ViewportSketchPath.Reference), datum(DatumPlane) }
 
@@ -514,12 +534,7 @@ enum ViewportPick {
             let key = surfaceKind == .body ? "" : mesh.faceReferences[ordinal] ?? ""
             if persistentFacesOnly, surfaceKind == .face, key.isEmpty { return nil }
             if planarFacesOnly && (key.isEmpty || !mesh.planarFaceKeys.contains(ordinal)) { return nil }
-            if analyticFilter == .planarFace && !mesh.planarFaceKeys.contains(ordinal) { return nil }
-            if analyticFilter == .cylindricalFace && !mesh.cylindricalFaceKeys.contains(ordinal) { return nil }
-            if analyticFilter == .wallThicknessFace,
-               !mesh.planarFaceKeys.contains(ordinal) && !mesh.cylindricalFaceKeys.contains(ordinal) && !mesh.conicalFaceKeys.contains(ordinal) {
-                return nil
-            }
+            if analyticFilter?.accepts(face: ordinal, in: mesh) == false { return nil }
             if let allowedFaceKeys, surfaceKind == .face, !allowedFaceKeys.contains(key) { return nil }
             return (ordinal, key)
         }
@@ -656,8 +671,8 @@ enum ViewportPick {
             mesh.pickIndex.edges.forEach(overlapping: boundsPlanes) { index in
                 let edge = mesh.edges[index], key = mesh.edgeReferences[edge.key] ?? ""
                 guard !persistentEdgesOnly || !key.isEmpty, !projectableEdgesOnly || edge.isProjectable,
-                      !(circularEdgesOnly || analyticFilter == .circularEdge) || edge.isCircular,
-                      analyticFilter != .straightEdge || edge.isStraight,
+                      !circularEdgesOnly || edge.isCircular,
+                      analyticFilter?.accepts(edge) ?? true,
                       allowedEdgeKeys?.contains(key) ?? true, edge.role != .seam,
                       allowedEdges?.contains(.init(body: body.version, key: key)) ?? true,
                       edge.role == .feature || kind != nil || showsTangentEdges else { return }

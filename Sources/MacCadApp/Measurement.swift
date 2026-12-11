@@ -149,9 +149,33 @@ extension SceneDocument {
         switch measurementMode {
         case .angle: angleSource == .edges ? .straightEdge : .planarFace
         case .diameter: diameterSource == .edge ? .circularEdge : .cylindricalFace
+        case .distance where measuresCircleCenters, .pitchCircle: .circularEdge
         case .wallThickness: .wallThicknessFace
         default: nil
         }
+    }
+
+    func namedSubshapePicks(on body: EvaluatedBody, kind: Pick.Kind) -> [Pick] {
+        let mesh = body.scene.mesh, filter = measurementAnalyticFilter
+        let references: [UInt32: String], ordinals: [UInt32]
+        switch kind {
+        case .edge:
+            references = mesh.edgeReferences
+            ordinals = mesh.edges.compactMap { edge in
+                guard measurementMode == nil || edge.role != .seam,
+                      filter?.accepts(edge) ?? true else { return nil }
+                return edge.key
+            }.sorted()
+        case .face:
+            references = mesh.faceReferences
+            ordinals = Set(mesh.faceKeys).filter { filter?.accepts(face: $0, in: mesh) ?? true }.sorted()
+        case .vertex:
+            references = mesh.vertexReferences
+            ordinals = mesh.corners.indices.map { UInt32($0 + 1) }
+        case .body:
+            return []
+        }
+        return ordinals.map { Pick(kind: kind, version: body.version, key: references[$0] ?? "", meshOrdinal: $0) }
     }
 }
 

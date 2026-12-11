@@ -503,7 +503,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 || (modelPlane && circularEdges == nil) || finishFace || projectFace || command?.hole != nil,
             persistentEdgesOnly: projectEdge || command?.kind.usesEdges == true || circularEdges != nil || revolveEdges != nil || threadRims != nil,
             projectableEdgesOnly: projectEdge,
-            circularEdgesOnly: document.measuresCircularEdgesOnly || circularEdges != nil || threadRims != nil,
+            circularEdgesOnly: circularEdges != nil || threadRims != nil,
             persistentVerticesOnly: vertexPlane,
             persistentFacesOnly: midplane || angled != nil || draftWalls || finishFace || projectFace || threadReference == .wall
                 || document.alignmentReferencePick != nil

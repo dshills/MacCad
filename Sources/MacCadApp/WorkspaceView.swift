@@ -1750,35 +1750,35 @@ struct WorkspaceView: View {
                                    showsType: Bool = true, addsByDefault: Bool = false) -> some View {
         DisclosureGroup("Subshape Selection", isExpanded: $showsSubshapes) {
             if showsSubshapes {
-                let mesh = body.scene.mesh
-                let (items, ordinals): ([UInt32: String], [UInt32]) = {
-                    switch kind {
-                    case .edge: return (mesh.edgeReferences, mesh.edges.lazy.filter { !document.measuresCircularEdgesOnly || $0.isCircular }.map(\.key).sorted())
-                    case .face: return (mesh.faceReferences, Set(mesh.faceKeys).sorted())
-                    case .vertex: return (mesh.vertexReferences, mesh.corners.indices.map { UInt32($0 + 1) })
-                    case .body: return ([:], [])
-                    }
-                }()
+                let rows = document.namedSubshapePicks(on: body, kind: kind)
+                let generation = document.viewportGeneration
+                let allowsAdd = document.measurementMode != .diameter
                 if showsType {
                     Picker("Type", selection: $subshape) {
                         ForEach(SceneDocument.Pick.Kind.subshapes, id: \.self) { Text($0.rawValue).tag($0) }
                     }
                 }
-                if !addsByDefault { Toggle("Add to selection", isOn: $addSelection) }
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 6) {
-                        ForEach(ordinals, id: \.self) { index in
-                            let pick = SceneDocument.Pick(kind: kind, version: body.version, key: items[index] ?? "", meshOrdinal: index)
-                            Button { document.select(pick, additive: addsByDefault || addSelection, generation: document.viewportGeneration) } label: {
-                                Label("\(kind.rawValue) \(index)", systemImage: document.picks.contains(pick) ? "checkmark.square" : "square")
-                                    .frame(maxWidth: .infinity, alignment: .leading)
+                if allowsAdd && !addsByDefault { Toggle("Add to selection", isOn: $addSelection) }
+                if rows.isEmpty {
+                    Text("No subshapes match this selection mode.").font(.caption).foregroundStyle(style.secondary)
+                } else {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 6) {
+                            ForEach(rows, id: \.meshOrdinal) { pick in
+                                Button {
+                                    document.selectNamedSubshape(pick, additive: allowsAdd && (addsByDefault || addSelection), generation: generation)
+                                } label: {
+                                    Label("\(kind.rawValue) \(pick.meshOrdinal ?? 0)",
+                                          systemImage: document.isNamedSubshapeSelected(pick) ? "checkmark.square" : "square")
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                .buttonStyle(.borderless).disabled(!document.isWithinBodyIsolation(body.id))
+                                .help(pick.key.isEmpty ? "Inspect this subshape. Modeling features require a persistent reference." : "")
+                                .accessibilityAddTraits(document.isNamedSubshapeSelected(pick) ? .isSelected : [])
                             }
-                            .buttonStyle(.borderless).disabled(!document.isWithinBodyIsolation(body.id))
-                            .help(pick.key.isEmpty ? "Inspect this subshape. Modeling features require a persistent reference." : "")
-                            .accessibilityAddTraits(document.picks.contains(pick) ? .isSelected : [])
                         }
-                    }
-                }.frame(maxHeight: 140)
+                    }.frame(maxHeight: 140)
+                }
             }
         }
     }

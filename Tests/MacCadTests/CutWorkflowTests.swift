@@ -6949,6 +6949,114 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(topBound.y, 30, accuracy: 1e-7)
     }
 
+    @MainActor func testDiameterRetainsOnlyCompatiblePreselectionForEachSource() async throws {
+        let service = geometry, folder = try temporaryFolder()
+        var profile = try SketchDraft.rectangle(.zero, Point2(56, 32))
+        profile.entities.append(SketchEntity(.circle(center: Point2(28, 16), radius: 4)))
+        let solids = try await service.extrude(profile, frame: SketchFrame(.xy), distance: 8)
+        let solid = try XCTUnwrap(solids.first?.solid)
+        let step = folder.appendingPathComponent("Diameter Preselection.step")
+        try await service.writeSTEP(solid, to: step)
+        let document = try makeDocument(geometry: service, recoveryRoot: folder)
+        defer { document.cancelOperations() }
+        await document.openSTEP(step).value
+        let body = try document.firstBody(), mesh = body.scene.mesh
+        let before = document.part.package.manifest, couldUndo = document.canUndo
+
+        func topCap() async throws -> UInt32 {
+            for ordinal in mesh.planarFaceKeys.sorted() {
+                let plane = try await service.plane(ofFace: "", on: body.scene.solid, meshOrdinal: ordinal)
+                if plane.normal.z > 0.999 && abs(plane.origin.z - 8) < 1e-7 { return ordinal }
+            }
+            return try XCTUnwrap(nil, "Expected a planar top cap on the STEP plate.")
+        }
+        let cap = SceneDocument.Pick(kind: .face, version: body.version, key: "", meshOrdinal: try await topCap())
+        let wall = SceneDocument.Pick(kind: .face, version: body.version, key: "",
+                                      meshOrdinal: try XCTUnwrap(mesh.cylindricalFaceKeys.first))
+        let straight = SceneDocument.Pick(kind: .edge, version: body.version, key: "",
+                                          meshOrdinal: try XCTUnwrap(mesh.edges.first { $0.isStraight && $0.role != .seam }?.key))
+        let rim = SceneDocument.Pick(kind: .edge, version: body.version, key: "",
+                                     meshOrdinal: try XCTUnwrap(mesh.circularEdges.first {
+                                         abs($0.radius - 4) < 1e-7 && abs(mesh.worldPoint($0.center).z - 8) < 1e-7
+                                     }?.key))
+        func enterDiameter(preselecting picks: [SceneDocument.Pick]) {
+            document.finishMeasurement()
+            for (index, pick) in picks.enumerated() { document.selectCurrent(pick, additive: index > 0) }
+            XCTAssertEqual(document.picks, picks)
+            document.measure()
+            document.setMeasurementMode(.diameter)
+        }
+        func expectDiameter() async throws {
+            try await waitUntil { document.measurement != .ready && document.measurement != .working }
+            guard case .reading(let reading) = document.measurement else {
+                return XCTFail("Expected a diameter reading, got \(document.measurement).")
+            }
+            XCTAssertEqual(reading.mode, .diameter)
+            XCTAssertEqual(reading.magnitude, 8, accuracy: 1e-7)
+        }
+
+        document.measure()
+        document.setMeasurementMode(.diameter)
+        document.setDiameterSource(.face)
+        enterDiameter(preselecting: [cap])
+        XCTAssertEqual(document.diameterSource, .face)
+        XCTAssertTrue(document.picks.isEmpty)
+        XCTAssertEqual(document.measurement, .ready)
+        enterDiameter(preselecting: [cap, wall])
+        XCTAssertEqual(document.picks, [wall])
+        try await expectDiameter()
+        let cylindricalRows = document.namedSubshapePicks(on: body, kind: .face)
+        XCTAssertEqual(cylindricalRows.compactMap(\.meshOrdinal), mesh.cylindricalFaceKeys.sorted())
+        XCTAssertTrue(document.isNamedSubshapeSelected(try XCTUnwrap(cylindricalRows.first)))
+        document.selectNamedSubshape(cap, additive: false, generation: document.viewportGeneration)
+        XCTAssertEqual(document.picks, [wall])
+        try await expectDiameter()
+
+        document.setDiameterSource(.edge)
+        enterDiameter(preselecting: [straight])
+        XCTAssertEqual(document.diameterSource, .edge)
+        XCTAssertTrue(document.picks.isEmpty)
+        XCTAssertEqual(document.measurement, .ready)
+        enterDiameter(preselecting: [straight, rim])
+        XCTAssertEqual(document.picks, [rim])
+        try await expectDiameter()
+        let circularRows = document.namedSubshapePicks(on: body, kind: .edge)
+        XCTAssertEqual(circularRows.compactMap(\.meshOrdinal), mesh.edges.filter { $0.isCircular && $0.role != .seam }.map(\.key).sorted())
+        XCTAssertTrue(document.isNamedSubshapeSelected(try XCTUnwrap(circularRows.first { $0.meshOrdinal == rim.meshOrdinal })))
+        document.selectNamedSubshape(straight, additive: false, generation: document.viewportGeneration)
+        XCTAssertEqual(document.picks, [rim])
+        try await expectDiameter()
+
+        document.setMeasurementMode(.angle)
+        let planarRows = document.namedSubshapePicks(on: body, kind: .face)
+        XCTAssertEqual(planarRows.compactMap(\.meshOrdinal), mesh.planarFaceKeys.sorted())
+        document.selectNamedSubshape(cap, additive: true, generation: document.viewportGeneration)
+        document.selectNamedSubshape(wall, additive: true, generation: document.viewportGeneration)
+        XCTAssertEqual(document.picks, [cap])
+        document.setAngleSource(.edges)
+        let straightRows = document.namedSubshapePicks(on: body, kind: .edge)
+        XCTAssertEqual(straightRows.compactMap(\.meshOrdinal), mesh.edges.filter { $0.isStraight && $0.role != .seam }.map(\.key).sorted())
+        document.selectNamedSubshape(straight, additive: true, generation: document.viewportGeneration)
+        document.selectNamedSubshape(rim, additive: true, generation: document.viewportGeneration)
+        XCTAssertEqual(document.picks, [straight])
+        let selectedRow = try XCTUnwrap(straightRows.first { $0.meshOrdinal == straight.meshOrdinal })
+        XCTAssertTrue(document.isNamedSubshapeSelected(selectedRow))
+        document.selectNamedSubshape(selectedRow, additive: true, generation: document.viewportGeneration)
+        XCTAssertTrue(document.picks.isEmpty)
+
+        document.measureEdgeDistance()
+        let distanceGeneration = document.viewportGeneration
+        document.setMeasurementMode(.length)
+        document.selectNamedSubshape(selectedRow, additive: true, generation: distanceGeneration)
+        XCTAssertTrue(document.picks.isEmpty)
+        let lengthGeneration = document.viewportGeneration
+        document.finishMeasurement()
+        document.selectNamedSubshape(selectedRow, additive: false, generation: lengthGeneration)
+        XCTAssertTrue(document.picks.isEmpty)
+        XCTAssertEqual(document.part.package.manifest, before)
+        XCTAssertEqual(document.canUndo, couldUndo)
+    }
+
     @MainActor func testShopDrawingMeasuresAndReplaysSpacingAlongEachViewAxis() async throws {
         let service = geometry
         let (history, stock, _) = try await makeStockHistory(thickness: 10, geometry: service)

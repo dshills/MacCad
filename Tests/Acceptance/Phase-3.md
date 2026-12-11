@@ -2489,6 +2489,14 @@ Hosted tests check that a rejected edit retains a valid review, an accepted edit
 
 The full hosted Xcode suite took 225.31 seconds with 780 passes, three opt-in skips, and zero failures. All test instances exited and the disposable models, screenshots, source snapshot, and Xcode results were removed. Project scratch was empty and the temporary and recovery directories had no new entries.
 
+## Use matching geometry filters in Measure’s named subshape list
+
+In the native app, a 56 × 32 × 8 mm STEP plate with an Ø8 mm bore offered only Face 5 in **Diameter → Face** and only Edges 13 and 15 in **Diameter → Edge**. Selecting the named wall and then the named top rim each reported 8 mm. **Angle → Planar Faces** omitted Face 5. Selecting Face 1 and Face 2 gave 90° and a 90° supplementary angle. **Straight Edges** offered straight perimeter edges.
+
+On the committed baseline, entering Diameter retained a selected planar cap or straight edge. The hosted regression now verifies that those picks clear, a compatible current STEP ordinal supplies the exact reading, and invoking an ineligible or obsolete row leaves the selection intact. It also checks named Angle rows, selected state across persistent keys and current ordinals, and unchanged document revision and Undo availability.
+
+The full hosted Xcode suite took 195.59 seconds with 781 passes, three opt-in skips, and zero failures. All test instances exited. The disposable STEP part, screenshots, source snapshot, and Xcode results were removed. Project scratch was empty and the temporary and recovery directories had no new entries.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.
