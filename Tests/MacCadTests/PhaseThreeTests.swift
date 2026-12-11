@@ -4362,6 +4362,96 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertFalse(moved.expressions.contains { $0.field == .pitchDiameter || $0.field == .seedAngle })
     }
 
+    @MainActor func testHolePatternDraftRetainsOmissionsByKindAndSavesOnlyActiveAddresses() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(thickness: 10, geometry: service)
+        let top = try await stock.topFace(at: 10, geometry: service)
+        let corner = HolePatternPosition.rectangular(row: 2, column: 2)
+        let grid = try RectangularCutPattern(columns: 2, rows: 2, columnSpacing: 20, rowSpacing: 15)
+        let parameters = try HoleParameters(frame: top.frame, center: Point2(32, 20), diameter: 4, depth: .throughAll,
+                                            entrance: .counterbore(diameter: 8, depth: 3),
+                                            pattern: .rectangular(grid), omittedPositions: [corner])
+        let hole = try await add(.hole(parameters), inputs: [.target(stock.version), .face(stock.version, top.key)],
+                                 name: "Counterbore Omission Round Trips", to: history)
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        defer { document.cancelOperations() }
+        let beforeEditing = document.part.package.manifest
+        document.editFeature(hole.id)
+        await document.waitUntilIdle()
+        XCTAssertEqual(document.command?.hole?.omittedPositions, [corner])
+
+        func checkPreview(_ kind: ModelCommand.PatternKind, omissions: Set<HolePatternPosition>, cuts: Int, indices: Set<Int>?,
+                          file: StaticString = #filePath, line: UInt = #line) throws {
+            XCTAssertTrue(document.canApplyPreview, document.error ?? "Expected a valid Hole preview.", file: file, line: line)
+            let command = try XCTUnwrap(document.command, file: file, line: line)
+            XCTAssertEqual(command.patternKind, kind, file: file, line: line)
+            XCTAssertEqual(command.hole?.omittedPositions, omissions, file: file, line: line)
+            XCTAssertEqual(document.currentHolePatternCuts?.omitted, indices, file: file, line: line)
+            let body = try document.firstPreviewBody(file: file, line: line)
+            let boreVolume = 76 * Double.pi
+            XCTAssertEqual(body.id, stock.id, file: file, line: line)
+            XCTAssertEqual(body.scene.properties.volume, stock.scene.properties.volume - Double(cuts) * boreVolume,
+                           accuracy: 1e-6, file: file, line: line)
+        }
+
+        func switchPattern(_ kind: ModelCommand.PatternKind) async {
+            await document.previewCommand { $0.setPatternKind(kind, unit: .mm) }
+        }
+
+        await switchPattern(.none)
+        try checkPreview(.none, omissions: [], cuts: 1, indices: nil)
+        await switchPattern(.rectangular)
+        try checkPreview(.rectangular, omissions: [corner], cuts: 3, indices: [4])
+
+        await document.previewCommand {
+            $0.setPatternKind(.circular, unit: .mm)
+            $0.circularCount = "4"; $0.circularCenterX = "20 mm"; $0.circularCenterY = "20 mm"
+        }
+        try checkPreview(.circular, omissions: [], cuts: 4, indices: [])
+        let spoke = HolePatternPosition.circular(instance: 2)
+        document.toggleHolePatternPosition(spoke)
+        await document.previewAndWait()
+        try checkPreview(.circular, omissions: [spoke], cuts: 3, indices: [2])
+        await switchPattern(.rectangular)
+        try checkPreview(.rectangular, omissions: [corner], cuts: 3, indices: [4])
+        await switchPattern(.circular)
+        try checkPreview(.circular, omissions: [spoke], cuts: 3, indices: [2])
+
+        document.restoreHolePatternPositions()
+        await document.previewAndWait()
+        try checkPreview(.circular, omissions: [], cuts: 4, indices: [])
+        await switchPattern(.rectangular)
+        try checkPreview(.rectangular, omissions: [corner], cuts: 3, indices: [4])
+        await switchPattern(.circular)
+        try checkPreview(.circular, omissions: [], cuts: 4, indices: [])
+        let active = HolePatternPosition.circular(instance: 4)
+        document.toggleHolePatternPosition(active)
+        await document.previewAndWait()
+        try checkPreview(.circular, omissions: [active], cuts: 3, indices: [4])
+        XCTAssertEqual(document.part.package.manifest, beforeEditing)
+
+        document.applyPreview()
+        func checkSaved(_ part: PartEvaluation) throws {
+            guard case .hole(let saved)? = part.package.manifest.features.first(where: { $0.id == hole.id })?.parameters,
+                  case .circular(let orbit)? = saved.pattern else { return XCTFail("Expected the applied circular Hole.") }
+            XCTAssertEqual(orbit.count, 4)
+            XCTAssertEqual(saved.omittedPositions, [active])
+            XCTAssertEqual(part.patternCutDiagnostics[hole.id]?.omittedPositions, [4])
+            let body = try XCTUnwrap(part.bodies.first)
+            XCTAssertEqual(body.version, BodyVersion(stock.id, hole.id))
+            XCTAssertEqual(body.scene.properties.volume, stock.scene.properties.volume - 228 * .pi, accuracy: 1e-6)
+        }
+        try checkSaved(document.part)
+        let (reopened, _) = try await saveAndReopenDocument(document, named: "Active Hole Pattern Omissions.maccad")
+        defer { reopened.cancelOperations() }
+        try checkSaved(reopened.part)
+        reopened.editFeature(hole.id)
+        await reopened.waitUntilIdle()
+        XCTAssertEqual(reopened.command?.hole?.omittedPositions, [active])
+        reopened.changeCommand { $0.setPatternKind(.rectangular, unit: .mm) }
+        XCTAssertEqual(reopened.command?.hole?.omittedPositions, [])
+    }
+
     @MainActor func testPickingHolePatternLocationsRetainsLastValidPreview() async throws {
         let (history, stock, _) = try await makeStockHistory(thickness: 10)
         let top = try await stock.topFace(at: 10, geometry: geometry)

@@ -2563,6 +2563,14 @@ Hosted checks verified distinct callout numbers for the original, reflected, pat
 
 The full hosted Xcode suite took 173.62 seconds with 788 passes, three opt-in skips, and zero failures. All test instances exited. The disposable model, screenshots, source copies, and Xcode results were removed. Project scratch was empty, and the temporary and recovery inventories matched their baselines.
 
+## Preserve hole omissions when switching pattern modes
+
+In the native counterbored mounting plate, **Pick Positions** omitted Row 2, column 2 of a 2 × 2 rectangular grid. The prior build included the fourth hole after switching to Circular and back. With the fix, returning from either **None** or **Circular** restored the omission. The preview removed 1,152.839 mm³ for three counterbores. After Apply and Save, the package contained only the rectangular Row 2, column 2 address, and a fresh process displayed three holes at 42,847.161 mm³.
+
+Hosted coverage starts with a saved rectangular omission and verifies each mode's independent addresses and exact cut volumes. It checks that **Restore All** clears the circular omissions while preserving the rectangular omission for the current edit. Applying in Circular saves only that mode's address and restores it after reopening.
+
+The full hosted Xcode suite took 176.01 seconds with 789 passes, three opt-in skips, and zero failures. All test instances exited. The disposable model, screenshots, source snapshot, and Xcode results were removed. Project scratch was empty, and the temporary and recovery inventories matched their baselines.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

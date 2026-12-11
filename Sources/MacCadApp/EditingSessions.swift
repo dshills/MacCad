@@ -843,7 +843,7 @@ struct ModelCommand: Equatable {
         }
     }
 
-    enum PatternKind: String, CaseIterable { case none = "None", rectangular = "Rectangular", circular = "Circular" }
+    enum PatternKind: String, CaseIterable, Hashable { case none = "None", rectangular = "Rectangular", circular = "Circular" }
     enum ChamferMethod: String, CaseIterable { case symmetric = "Symmetric", twoDistances = "Two Distances", distanceAngle = "Distance and Angle" }
     enum BodyRole: String { case target = "Target", tool = "Tool" }
     enum ThreadReference: Hashable { case wall, rim }
@@ -911,6 +911,7 @@ struct ModelCommand: Equatable {
     var usesTransformPivot: Bool { kind == .bodyScale || (kind == .transform && !alignsReferences) }
     var alignmentNormalRelation = RigidTransform.FaceAlignment.NormalRelation.opposed
     var hole: HoleCommandDraft?, shellOpening: String?, hasIndependentShellFloor = false
+    private var inactiveHoleOmissions: [PatternKind: Set<HolePatternPosition>] = [:]
     var threadWall: String?, threadRim: String?
     var draftNeutral: String?, draftWalls: [String] = [], draftWallChoices: [String] = []
     var solidPlane: FeatureInput = .datum(.yz), mirrorResult = BodyCopyResult.newBody
@@ -1458,8 +1459,12 @@ struct ModelCommand: Equatable {
     }
 
     mutating func setPatternKind(_ pattern: PatternKind, unit: LengthUnit) {
+        guard patternKind != pattern else { return }
         if usesPitchCircle, pattern != .circular { setHoleSeedPlacement(.cartesian, unit: unit) }
-        if patternKind != pattern { hole?.omittedPositions = [] }
+        if let omissions = hole?.omittedPositions {
+            if patternKind != .none { inactiveHoleOmissions[patternKind] = omissions.isEmpty ? nil : omissions }
+            hole?.omittedPositions = inactiveHoleOmissions.removeValue(forKey: pattern) ?? []
+        }
         patternKind = pattern
     }
 
