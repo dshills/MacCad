@@ -29,6 +29,17 @@ The owner column names a responsibility. One implementer can carry several respo
 
 The first integration path is P01 → P02 → P04 → P05 → P06 → P08. P03 and P07 can finish while the sketch or modeling work proceeds. After P08, keep P09 and P10 independently testable. P11 starts after both are accepted because export uses the coordinated replacement path delivered by P10. P14 measures the optimized build and P16 repeats the required timing and correctness gates on the exact signed candidate before release.
 
+## PlainCAD workflow parity
+
+Use the current PlainCAD workflows as the functional baseline. Verify each MacCad increment through the native application, model replay, and the full hosted suite. Keep MacCad's existing solid-modeling, exact inspection, and repair workflows available.
+
+| Priority | MacCad milestone | Acceptance |
+| --- | --- | --- |
+| 1 | Editable sketch DXF and drawing tolerances. Begin with full-scale planar ASCII sketch exchange and saved overall tolerances, then add placed hole and pocket dimensions, detail crops, and drawing SVG/DXF. | Import an inch profile with openings, edit it, build a solid, and export the corrected profile at full scale. Rebuild a part and confirm its symmetric and asymmetric tolerances remain on the PDF. |
+| 2 | Component definitions and linked instances, then rigid, hinge, and slider joints. Add reusable assemblies and screw-drive motion after rigid placement and repair are stable. | Edit one source part and verify each instance rebuilds at its own pose. Reopen a moving fixture, drive a joint, and check current and sampled interference. |
+| 3 | Named configurations and fabrication packages. | Compare parameter variants without changing the active design. Export one selected variant as an editable part, STEP, per-body STL, drawing, and parts list. |
+| 4 | Fastener and hole presets, expanded thread series and handedness, and lead screws with matching nuts. | Check the stock and tool geometry, verify compatible threads and clearances, and retain the machining callouts through replay and export. |
+
 ## Completed core CAD milestones
 
 This batch followed the Letter and Tabloid shop drawing milestone.

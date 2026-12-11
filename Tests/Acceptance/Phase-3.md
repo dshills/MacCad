@@ -2771,6 +2771,12 @@ The native drawing of a tilted mounting plate displayed a leader on the visible 
 
 Nine focused drawing tests passed. The oblique blind-hole fixture verified the exact PDF leader anchor and a depth-matched sampled anchor. Joining a roof above the cavity left the note eligible for export and removed the hidden rim's leader. A tilted M10 × 1.5 thread showed its numbered note and matching leader from a verified sampled rim. Center marks and hole dimensions still require an end-on view. Sampled verification prioritizes directly facing rims and retains the 192-ray budget. The combined Xcode suite ran 819 tests in 209.28 seconds, with 816 passes, three opt-in skips, and zero failures. The disposable builds, documents, Xcode results, and PDF were removed. No test app or managed scratch remained.
 
+## Exchange an editable profile through sketch DXF
+
+The native import opened an inch profile as an editable XY sketch. Finish Sketch committed it, and exporting in millimeters produced four lines measuring 50.8 × 25.4 mm and one Ø12.7 mm circular opening. The hosted app check used the XZ datum, edited the hole, exercised Undo and Redo, saved and reopened the part, and extruded the edited profile. An open contour was rejected and the existing DXF stayed intact.
+
+Four focused codec tests passed. OpenSCAD independently imported the analytic line and arc outline with its circular opening and extruded it to 25 × 10 × 3 mm. Its measured mesh volume was 590.577015 mm³ against an analytic 590.575222 mm³. The integrated suite ran 826 tests in 256.81 seconds, with 823 passes, three opt-in skips, and zero failures. The test app exited and the disposable files and scratch were cleared.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

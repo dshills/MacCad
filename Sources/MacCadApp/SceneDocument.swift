@@ -1194,18 +1194,24 @@ final class SceneDocument: ObservableObject {
     @discardableResult
     func exportGeometry(_ bodies: [GeometryService.ExchangeBody], format: ExchangeFormat, to url: URL,
                         afterReplacement: (@Sendable () async -> Void)? = nil) -> Task<Void, Never>? {
-        guard !bodies.isEmpty, !isExporting else { return nil }
+        guard !bodies.isEmpty else { return nil }
         let geometry = geometry
+        return writeExchange(to: url, afterReplacement: afterReplacement) { stagedFile in
+            switch format {
+            case .step: try await geometry.writeSTEP(bodies, to: stagedFile)
+            case .stl: try await geometry.writeSTL(bodies, to: stagedFile)
+            }
+        }
+    }
+
+    private func writeExchange(to url: URL, afterReplacement: (@Sendable () async -> Void)? = nil,
+                               using writer: @escaping @Sendable (URL) async throws -> Void) -> Task<Void, Never>? {
+        guard !isExporting else { return nil }
         exportProgress = .writing; error = nil; exportedName = nil
         let operation = Task { [weak self] in
             defer { self?.export = nil; self?.exportProgress = nil }
             do {
-                try await STEPDestination.write(to: url, afterReplacement: afterReplacement) { stagedFile in
-                    switch format {
-                    case .step: try await geometry.writeSTEP(bodies, to: stagedFile)
-                    case .stl: try await geometry.writeSTL(bodies, to: stagedFile)
-                    }
-                }
+                try await STEPDestination.write(to: url, afterReplacement: afterReplacement, using: writer)
                 self?.exportedName = url.path
             } catch is CancellationError { self?.exportedName = nil }
             catch { self?.error = error.localizedDescription }
@@ -2426,6 +2432,73 @@ final class SceneDocument: ObservableObject {
             beginSketch(on: pick, in: body)
         } else {
             showSketch(SketchSession(name: availableFeatureName("Sketch"), frame: SketchFrame(plane), support: .datum(plane)))
+        }
+    }
+
+    var canImportSketchDXF: Bool { canStartFeature && !editing && !commandSearch }
+
+    @discardableResult
+    func importSketchDXF(_ url: URL, plane: DatumPlane, unit: SketchDXF.Unit? = nil) -> Task<Void, Never>? {
+        guard canImportSketchDXF else { return nil }
+        return run { document in
+            let draft = try await document.runDetached {
+                let values = try url.resourceValues(forKeys: [.isRegularFileKey])
+                guard values.isRegularFile == true else { throw SketchError.invalid("Choose a regular DXF file.") }
+                let file = try FileHandle(forReadingFrom: url)
+                defer { try? file.close() }
+                let data = try file.read(upToCount: SketchDXF.maximumFileSize + 1) ?? Data()
+                return try SketchDXF.decode(data, unit: unit)
+            }
+            let solution = try await document.runSketchSolver(draft)
+            try Task.checkCancellation()
+            guard solution.status.accepted else { throw SketchError.invalid("The imported curves could not be solved as a sketch.") }
+            let fileName = url.deletingPathExtension().lastPathComponent
+            let cleaned = fileName.components(separatedBy: .controlCharacters).joined(separator: " ")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let base = cleaned.isEmpty ? "DXF Sketch" : String(cleaned.unicodeScalars.prefix(100))
+            document.sketchDatum = plane
+            document.showSketch(SketchSession(name: document.availableFeatureName(base), frame: SketchFrame(plane),
+                                              support: .datum(plane), draft: solution.sketch,
+                                              status: solution.status, degreesOfFreedom: solution.degreesOfFreedom))
+        }
+    }
+
+    private var sketchDXFSource: (name: String, draft: SketchDraft)? {
+        guard !commandSearch, !isExporting, exportRequest == nil else { return nil }
+        if let sketch, canChooseSketchTool, !isSolvingSketchDraft, sketchEditFeedback.summary == nil {
+            let selected = selectedSketchCurveIDs
+            let editable = sketch.draft.entities.filter { !$0.construction && (selected.isEmpty || selected.contains($0.id)) }
+            return (sketch.name, SketchDraft(entities: editable))
+        }
+        guard !editing, let id = selectedFeature, let feature = part.package.manifest.features.first(where: { $0.id == id }),
+              let solution = part.sketches[id]?.solution, solution.status.accepted else { return nil }
+        return (feature.name, SketchDraft(entities: solution.sketch.entities.filter { !$0.construction }))
+    }
+
+    var sketchDXFExportName: String? {
+        guard let source = sketchDXFSource, !source.draft.entities.isEmpty else { return nil }
+        return source.name
+    }
+
+    @discardableResult
+    func exportSketchDXF(to url: URL, unit: SketchDXF.Unit) -> Task<Void, Never>? {
+        guard let source = sketchDXFSource, !source.draft.entities.isEmpty else { return nil }
+        let draft = source.draft
+        guard draft.entities.count <= SketchDXF.maximumCurveCount else {
+            report(SketchError.invalid("Select up to \(SketchDXF.maximumCurveCount) curves to export."))
+            return nil
+        }
+        guard ProfileContour.closed(in: draft).reduce(0, { $0 + $1.entities.count }) == draft.entities.count else {
+            report(SketchError.invalid("DXF export requires closed contours. Select complete outlines or mark open guides as construction."))
+            return nil
+        }
+        let geometry = geometry
+        return writeExchange(to: url) { stagedFile in
+            let data = try SketchDXF.encode(draft.entities.map(\.curve), unit: unit)
+            // Use the same exact intersection and nesting checks as a solid profile.
+            _ = try await geometry.extrude(draft, frame: SketchFrame(.xy), distance: 1)
+            try Task.checkCancellation()
+            try data.write(to: stagedFile)
         }
     }
 

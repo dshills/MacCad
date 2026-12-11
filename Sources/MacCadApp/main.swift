@@ -567,6 +567,65 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let document { document.openSTEP(url) } else { openFile(at: url) }
     }
 
+    private var sketchDXFType: UTType { UTType(filenameExtension: "dxf") ?? .data }
+
+    @objc private func importSketchDXF() {
+        guard let current, let window = current.window, window.attachedSheet == nil,
+              current.sceneDocument.canImportSketchDXF else { return }
+        let document = current.sceneDocument
+        let planes = DatumPlane.allCases
+        let plane = NSPopUpButton()
+        plane.addItems(withTitles: planes.map(\.rawValue))
+        plane.selectItem(withTitle: document.sketchDatum.rawValue)
+        let units = SketchDXF.Unit.allCases
+        let unit = NSPopUpButton()
+        unit.addItems(withTitles: ["Use File Units"] + units.map(\.rawValue))
+        let panel = NSOpenPanel()
+        panel.title = "Import Sketch DXF"
+        panel.prompt = "Open Sketch"
+        panel.allowedContentTypes = [sketchDXFType]
+        panel.allowsMultipleSelection = false
+        panel.accessoryView = sketchDXFOptions([("Sketch plane", plane), ("Source units", unit)])
+        panel.isAccessoryViewDisclosed = true
+        panel.beginSheetModal(for: window) { [weak document] response in
+            guard response == .OK, let url = panel.url, planes.indices.contains(plane.indexOfSelectedItem) else { return }
+            let index = unit.indexOfSelectedItem - 1
+            document?.importSketchDXF(url, plane: planes[plane.indexOfSelectedItem],
+                                      unit: units.indices.contains(index) ? units[index] : nil)
+        }
+    }
+
+    @objc private func exportSketchDXF() {
+        guard let current, let window = current.window, window.attachedSheet == nil,
+              let name = current.sceneDocument.sketchDXFExportName else { return }
+        let document = current.sceneDocument
+        let units = SketchDXF.Unit.allCases
+        let unit = NSPopUpButton()
+        unit.addItems(withTitles: units.map(\.rawValue))
+        unit.selectItem(withTitle: document.unit.rawValue)
+        let panel = NSSavePanel()
+        panel.title = "Export Sketch DXF"
+        panel.allowedContentTypes = [sketchDXFType]
+        panel.nameFieldStringValue = name + ".dxf"
+        panel.accessoryView = sketchDXFOptions([("Output units", unit)])
+        panel.beginSheetModal(for: window) { [weak document] response in
+            guard response == .OK, let url = panel.url, units.indices.contains(unit.indexOfSelectedItem) else { return }
+            document?.exportSketchDXF(to: url, unit: units[unit.indexOfSelectedItem])
+        }
+    }
+
+    private func sketchDXFOptions(_ rows: [(String, NSPopUpButton)]) -> NSView {
+        let grid = NSGridView(views: rows.map { title, control in
+            control.setAccessibilityLabel(title)
+            return [NSTextField(labelWithString: title), control]
+        })
+        grid.column(at: 0).xPlacement = .trailing
+        grid.columnSpacing = 12
+        grid.rowSpacing = 7
+        grid.frame.size = grid.fittingSize
+        return grid
+    }
+
     @objc private func exportCurrent() { chooseExport(.step) }
     @objc private func exportSTL() { chooseExport(.stl) }
     @objc private func showShopDrawing() { current?.showShopDrawing() }
@@ -646,6 +705,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(revert): return doc.map { $0.url != nil && !$0.editing && !$0.saving } ?? false
         case #selector(duplicate): return doc?.canDuplicate == true
         case #selector(importSTEP), #selector(measure): return doc?.editing == false
+        case #selector(importSketchDXF):
+            return current?.window?.attachedSheet == nil && doc?.canImportSketchDXF == true
+        case #selector(exportSketchDXF):
+            return current?.window?.attachedSheet == nil && doc?.sketchDXFExportName != nil
         case #selector(undo), #selector(redo):
             let isUndo = menuItem.action == #selector(undo), editor = textUndoEditor
             menuItem.title = (isUndo ? "Undo" : "Redo") + (editor == nil && doc?.showsSketchCanvas == true ? " Sketch Edit" : "")
@@ -731,6 +794,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                   ("Recover Unsaved Documents…", #selector(recovery), ""), nil,
                   ("Open STEP…", #selector(openSTEP), ""), ("Import STEP…", #selector(importSTEP), ""),
                   ("Export STEP…", #selector(exportCurrent), "e"), ("Export STL…", #selector(exportSTL), ""),
+                  ("Import Sketch DXF…", #selector(importSketchDXF), ""), ("Export Sketch DXF…", #selector(exportSketchDXF), ""),
                   ("Shop Drawing…", #selector(showShopDrawing), ""), nil,
                   ("Close", #selector(closeDocument), "w")], to: menu("File"))
 

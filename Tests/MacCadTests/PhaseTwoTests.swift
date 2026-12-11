@@ -10,6 +10,69 @@ import simd
 @testable import MacCad
 
 final class PhaseTwoTests: XCTestCase {
+    @MainActor func testEditableSketchDXFRoundTripPreservesScaleAndMachinableOpenings() async throws {
+        let directory = try temporaryFolder()
+        let source = directory.appendingPathComponent("Plate Profile.dxf")
+        let destination = directory.appendingPathComponent("Plate Export.dxf")
+        let center = Point2(25.4, 12.7)
+        var profile = try SketchDraft.rectangle(.zero, Point2(50.8, 25.4))
+        profile.entities.append(.init(.circle(center: center, radius: 6.35)))
+        try SketchDXF.encode(profile.entities.map(\.curve), unit: .inch).write(to: source)
+
+        let document = try makeDocument(recoveryRoot: directory)
+        defer { document.cancelOperations() }
+        let original = document.part.package.manifest
+        let importOperation = try XCTUnwrap(document.importSketchDXF(source, plane: .xz))
+        await importOperation.value
+        XCTAssertNil(document.error)
+        let imported = try XCTUnwrap(document.sketch)
+        XCTAssertEqual(imported.frame, SketchFrame(.xz))
+        XCTAssertEqual(imported.name, "Plate Profile")
+        XCTAssertEqual(imported.draft.entities.count, 5)
+        XCTAssertEqual(document.part.package.manifest, original, "The file opens as a draft until Finish Sketch.")
+
+        let circle = try XCTUnwrap(imported.draft.entities.first { $0.curve.kind == .circle })
+        document.editSketch { draft in
+            let index = try XCTUnwrap(draft.entities.firstIndex { $0.id == circle.id })
+            draft.entities[index].curve = .circle(center: center, radius: 5)
+        }
+        try await waitUntil { !document.isSolvingSketchDraft }
+        await document.finishSketchAndWait()
+        XCTAssertNil(document.error)
+        XCTAssertEqual(document.selectedFeature, imported.id)
+        document.undo()
+        XCTAssertTrue(document.part.package.manifest.features.isEmpty)
+        document.redo()
+        XCTAssertNotNil(document.part.sketches[imported.id])
+
+        let (reopened, _) = try await saveAndReopenDocument(document, in: directory)
+        defer { reopened.cancelOperations() }
+        reopened.selectFeature(imported.id)
+        let committed = reopened.part.package.manifest
+        let exportOperation = try XCTUnwrap(reopened.exportSketchDXF(to: destination, unit: .cm))
+        await exportOperation.value
+        XCTAssertNil(reopened.error)
+        XCTAssertEqual(reopened.part.package.manifest, committed)
+        let bytes = try Data(contentsOf: destination)
+        XCTAssertEqual(try SketchDXF.declaredUnit(in: bytes), .cm)
+        let replayed = try SketchDXF.decode(bytes)
+        let inside = try XCTUnwrap(replayed.entities.first { $0.curve.kind == .circle })
+        XCTAssertEqual(try XCTUnwrap(inside.curve.radius), 5, accuracy: 1e-8)
+        assertDistance(try XCTUnwrap(inside.curve.point(.center)), center, accuracy: 1e-8)
+
+        reopened.editFeature(imported.id)
+        reopened.editSketch { $0.entities.append(.init(.line(Point2(70, 0), Point2(70, 10)))) }
+        try await waitUntil { !reopened.isSolvingSketchDraft }
+        XCTAssertNil(reopened.exportSketchDXF(to: destination, unit: .mm))
+        XCTAssertTrue(reopened.error?.contains("closed contours") == true)
+        XCTAssertEqual(try Data(contentsOf: destination), bytes)
+        reopened.cancelSketchEditing()
+        reopened.selectFeature(imported.id)
+        reopened.beginCommand(.extrude) { $0.amount = "4 mm" }
+        await reopened.previewAndAssert()
+        XCTAssertEqual(try reopened.firstPreviewBody().scene.properties.volume, 4 * (50.8 * 25.4 - 25 * .pi), accuracy: 1e-6)
+    }
+
     @MainActor func testCutKeepsTheLastValidPreviewWhenPickingADisjointTarget() async throws {
         let (history, stock, _) = try await makeStockHistory(size: Point2(40, 30), thickness: 8)
         let (_, otherExtrusion) = try await makeStock(in: history, size: Point2(40, 30), origin: Point2(60, 0), thickness: 8)

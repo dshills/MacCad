@@ -31,6 +31,7 @@
 		69BEBD8049312BDC5130618A /* SceneDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = 176DD78C1EC6B9370E8E7C20 /* SceneDocument.swift */; };
 		6AE1D7E9F3727167EBC9F20F /* SketchAnnotations.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDE0E560956063CCB285C03C /* SketchAnnotations.swift */; };
 		6AF787B588440C12D8FF3965 /* CutWorkflowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B57A8C742542DE0B35FD6B6C /* CutWorkflowTests.swift */; };
+		24CA7702F9EA46A19A4D1031 /* SketchDXFTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24CA7702F9EA46A19A4D1032 /* SketchDXFTests.swift */; };
 		6E1CAB40072410854381CAB8 /* TestScratch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93A9143ADFE388E777C62DC3 /* TestScratch.swift */; };
 		6EEB335E7EFADD26854F900A /* MetalViewport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93FA5783924A479ACA34C1F4 /* MetalViewport.swift */; };
 		775AB6EBFFCB485819294159 /* libMacCadCore.a in Frameworks */ = {isa = PBXBuildFile; fileRef = AA7122F14D36FC58E995A40E /* libMacCadCore.a */; };
@@ -46,6 +47,7 @@
 		85D13E6477413A22303B041A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 216D19A265F795E00E801C03 /* Assets.xcassets */; };
 		86DA3A0E62828990E8939959 /* Camera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15EBFE741B6BC72B225F4610 /* Camera.swift */; };
 		8CC6B61B9ECA5718CD46B2F7 /* Sketch.swift in Sources */ = {isa = PBXBuildFile; fileRef = D24DE108EE4F1E2D5F68410B /* Sketch.swift */; };
+		24CA7702F9EA46A19A4D1033 /* SketchDXF.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24CA7702F9EA46A19A4D1034 /* SketchDXF.swift */; };
 		8FBED736178683A8DB9591FE /* libMacCadSketch.a in Frameworks */ = {isa = PBXBuildFile; fileRef = B67E4D13D0DAD62204C9CF45 /* libMacCadSketch.a */; };
 		9692D13D823160CF07B348BE /* NativePackage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4258C90A793F7FEA5F57C9A8 /* NativePackage.swift */; };
 		9BAE3E6D8C4A0464AECB98E1 /* ViewportPick.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAF898E92637ACF01AE1FD6E /* ViewportPick.swift */; };
@@ -175,6 +177,7 @@
 		AA7122F14D36FC58E995A40E /* libMacCadCore.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libMacCadCore.a; sourceTree = BUILT_PRODUCTS_DIR; };
 		AF22E469967FA7C84FF78FC1 /* MacCad.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MacCad.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B57A8C742542DE0B35FD6B6C /* CutWorkflowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CutWorkflowTests.swift; sourceTree = "<group>"; };
+		24CA7702F9EA46A19A4D1032 /* SketchDXFTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchDXFTests.swift; sourceTree = "<group>"; };
 		B67E4D13D0DAD62204C9CF45 /* libMacCadSketch.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libMacCadSketch.a; sourceTree = BUILT_PRODUCTS_DIR; };
 		B76FBCAD7A1611C83C15170F /* SketchTrim.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchTrim.swift; sourceTree = "<group>"; };
 		BE471D6666660C22ED7169D4 /* ShopDrawingSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopDrawingSheet.swift; sourceTree = "<group>"; };
@@ -187,6 +190,7 @@
 		CD05ECBF05977B9A27CF5BEE /* ModelDimensionField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelDimensionField.swift; sourceTree = "<group>"; };
 		D16727EEAFD5E220A0C2CDF5 /* ShopDrawingHoles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopDrawingHoles.swift; sourceTree = "<group>"; };
 		D24DE108EE4F1E2D5F68410B /* Sketch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sketch.swift; sourceTree = "<group>"; };
+		24CA7702F9EA46A19A4D1034 /* SketchDXF.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchDXF.swift; sourceTree = "<group>"; };
 		D47AC6EFCE1FFAC3D6AC076B /* DimensionScrubber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DimensionScrubber.swift; sourceTree = "<group>"; };
 		DAF898E92637ACF01AE1FD6E /* ViewportPick.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewportPick.swift; sourceTree = "<group>"; };
 		DDE0E560956063CCB285C03C /* SketchAnnotations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchAnnotations.swift; sourceTree = "<group>"; };
@@ -242,6 +246,7 @@
 				36248757049640418BBED964 /* TutorialTests.swift */,
 				7A10E8DB59F8B386F635B23D /* PhaseThreeTests.swift */,
 				E32523AC333078061FF09FBA /* PhaseTwoTests.swift */,
+				24CA7702F9EA46A19A4D1032 /* SketchDXFTests.swift */,
 				93A9143ADFE388E777C62DC3 /* TestScratch.swift */,
 				0F3F6D3B21BADC3A21797C9F /* TestSupport.swift */,
 			);
@@ -360,6 +365,7 @@
 			isa = PBXGroup;
 			children = (
 				D24DE108EE4F1E2D5F68410B /* Sketch.swift */,
+				24CA7702F9EA46A19A4D1034 /* SketchDXF.swift */,
 				19EEC064F8C7C909971E87EB /* SketchRectangularPattern.swift */,
 				A8BC85E029907FDAB5A5CBCB /* SketchSolver.swift */,
 				B76FBCAD7A1611C83C15170F /* SketchTrim.swift */,
@@ -705,6 +711,7 @@
 				6EFFD6E9E33F408B92316F14 /* TutorialTests.swift in Sources */,
 				5C702451172634A7983827F5 /* PhaseThreeTests.swift in Sources */,
 				0E032160288DB2FF3A2D0D3C /* PhaseTwoTests.swift in Sources */,
+				24CA7702F9EA46A19A4D1031 /* SketchDXFTests.swift in Sources */,
 				6E1CAB40072410854381CAB8 /* TestScratch.swift in Sources */,
 				56ADE062953374A307981954 /* TestSupport.swift in Sources */,
 			);
@@ -715,6 +722,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				8CC6B61B9ECA5718CD46B2F7 /* Sketch.swift in Sources */,
+				24CA7702F9EA46A19A4D1033 /* SketchDXF.swift in Sources */,
 				F42BA5D3D9DC4E02E67B547F /* SketchRectangularPattern.swift in Sources */,
 				FCC2E124EE18574642B97401 /* SketchSolver.swift in Sources */,
 				C65FB9A05E1ECD8B5C9DEE69 /* SketchTrim.swift in Sources */,

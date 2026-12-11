@@ -12,12 +12,12 @@ MacCad is an offline, native macOS application for creating and editing precise 
 | PLAT-02 | Creating, editing, saving, recovering, importing, and exporting documents shall work without a network connection, account, or server. MacCad shall send no document content, telemetry, or crash reports to a service. |
 | PLAT-03 | The initial distribution shall be a Developer ID–signed and notarized direct download with embedded dependencies. A clean supported Mac shall launch the app without Homebrew, developer tools, or a separate OCCT installation. The release shall include third-party notices and a documented, verified redistribution route for the pinned OCCT build and bundled libraries. |
 | SCOPE-01 | A document shall contain an ordered parametric feature history and zero or more named solid bodies. Support multiple independent bodies per document and explicit references to earlier active bodies. |
-| SCOPE-02 | The import formats shall be native MacCad and STEP. Export solids as STEP and binary STL, and export single-body shop drawings as PDF. |
+| SCOPE-02 | Open native MacCad packages. Exchange solids as STEP, export binary STL, and export single-body shop drawings as PDF. Import and export planar sketch geometry as bounded ASCII DXF. |
 | SCOPE-03 | Offer opt-in local Model Context Protocol (MCP) control of native document windows, parametric modeling, inspection, viewport presentation, and exchange. The client shall start MacCad with `--mcp` and communicate through standard input and output. |
 
 ### Out of scope
 
-Assembly mates, linked external parts, multi-body and multi-page drawings, drawing tolerances and custom dimension placement, sheet metal, tapered, left-hand, multi-start, and nonmetric threads, tolerance-class certification, animation, simulation, scripting, plugins, collaboration, cloud storage, and specialized surface modeling are deferred. Imported STEP assembly instances become bodies in a part document. DWG, DXF, IGES, Parasolid, 3MF, and STL import are deferred.
+Assembly mates, linked external parts, multi-body and multi-page drawings, drawing tolerances and custom dimension placement, sheet metal, tapered, left-hand, multi-start, and nonmetric threads, tolerance-class certification, animation, simulation, scripting, plugins, collaboration, cloud storage, and specialized surface modeling are deferred. Imported STEP assembly instances become bodies in a part document. Drawing DXF, DWG, IGES, Parasolid, 3MF, and STL import are deferred.
 
 The reference workload and response targets in Section 11 define the 1.0 size envelope for interactive performance.
 
@@ -326,6 +326,10 @@ A `spline` stores `start`, `control1`, `control2`, and `end` as two-component lo
 **XCHG-05.** Binary STL shall use the same scope and revision rules. Tessellate B-rep with 0.1 mm linear deflection and 0.25 rad angular deflection. Emit triangle coordinates numerically in millimeters, and label millimeters in the export dialog because STL itself does not carry a units contract. Apply world transforms and emit outward-oriented triangles. If conversion to STL's 32-bit coordinates would collapse or reverse a valid triangle, report the precision limit and preserve any existing destination under XCHG-06. Export of multiple bodies shall concatenate their triangles and shall not union them.
 
 **XCHG-06.** Exports shall stage a complete file before a coordinated replacement and show the resulting path on success. A failed or canceled export before replacement shall leave an existing destination untouched. If the replacement has completed, report success even if cancellation arrives afterward. Accidental overwrite shall be prevented by the native save panel's confirmation. Import and export shall present a cancel action and acknowledge it within 250 ms.
+
+**XCHG-07.** Import Sketch DXF shall read planar ASCII LINE, ARC, CIRCLE, and zero-width LWPOLYLINE entities, including signed bulge arcs, from model space. Bound input to 512 KiB and 180 resulting curves. Honor declared insertion units or an explicit mm, cm, m, inch, or foot override. An absent, ambiguous, or unsupported declaration requires an override. Preserve local coordinates and physical size on the chosen XY, XZ, or YZ datum. Report unsupported or invalid geometry. Import opens a normal editable sketch draft. Finish Sketch commits it in one Undo step.
+
+**XCHG-08.** Export Sketch DXF shall write a selected current sketch or complete curves selected within a live sketch as full-size model-space LINE, ARC, and CIRCLE geometry. Preserve closed outlines and included openings, omit construction geometry, write the chosen insertion units, and validate the profiles against the same geometry rules used by solid features. Unsupported or invalid profiles shall leave the destination file intact.
 
 ### Associative shop drawings
 
