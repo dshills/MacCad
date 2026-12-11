@@ -467,9 +467,10 @@ struct WorkspaceView: View {
                 Divider()
             }
             GeometryReader { geometry in
-                let ledgerWidth = document.isEditingParameters
+                let isWideEditor = document.isEditingParameters || document.productConfigurationEditorID != nil
+                let ledgerWidth = isWideEditor
                     ? max(300, min(460, geometry.size.width - 365)) : max(300, geometry.size.width * 0.32)
-                let idealWidth = document.isEditingParameters ? ledgerWidth : max(300, geometry.size.width * 0.31)
+                let idealWidth = isWideEditor ? ledgerWidth : max(300, geometry.size.width * 0.31)
                 HSplitView {
                     ledger.frame(minWidth: 300, idealWidth: idealWidth, maxWidth: ledgerWidth)
                     viewport.frame(minWidth: 365, maxWidth: .infinity, maxHeight: .infinity)
@@ -533,7 +534,7 @@ struct WorkspaceView: View {
             || document.midplane != nil || document.angledPlane != nil || document.vertexPlane != nil
             || (document.command != nil && !isInlineScrubbing) || document.faceRepair != nil
             || document.confirmation != nil || document.isEditingParameters || document.featureMove != nil
-            || document.independentInstance != nil || document.nativeInsertion != nil
+            || document.independentInstance != nil || document.nativeInsertion != nil || document.productConfigurationEditorID != nil
             || document.explodedEditorID != nil || document.assemblyMotionEditorID != nil || !document.importIssues.isEmpty
         return VStack(spacing: 0) {
             if dedicatedInspector {
@@ -556,6 +557,10 @@ struct WorkspaceView: View {
     }
 
     private var currentLedgerStatus: (title: String, icon: String, color: Color)? {
+        if document.productConfigurationEditorID != nil {
+            if document.isPreviewing { return ("Comparing Configurations", "arrow.clockwise", style.count) }
+            if document.showsUncommittedGeometry { return ("Configuration Preview · Uncommitted", "eye", style.count) }
+        }
         if document.confirmation != nil {
             return (document.showsUncommittedGeometry ? "Proposed · Uncommitted" : "Current geometry",
                     "eye", document.showsUncommittedGeometry ? style.count : style.secondary)
@@ -681,6 +686,7 @@ struct WorkspaceView: View {
                 Menu("Model") {
                     Button("Find Command…", action: document.showCommandSearch).disabled(!document.canFindCommand)
                     Button("Parameters…", action: document.beginParameterEditing).disabled(!document.canEditParameters)
+                    Button("Product Configurations…", action: document.beginProductConfigurations).disabled(!document.canEditProductConfigurations)
                     Button("Assembly Motion…", action: document.beginAssemblyMotion).disabled(!document.canEditAssemblyMotion)
                     Button("Exploded View…", action: document.beginExplodedView).disabled(!document.canEditExplodedView)
                     Button("Make Independent…", action: document.beginMakeInstanceIndependent)
@@ -719,6 +725,8 @@ struct WorkspaceView: View {
     @ViewBuilder private var inspector: some View {
         if let insertion = document.nativeInsertion {
             NativeInsertionEditor(document: document, draft: insertion).id(insertion.id)
+        } else if let configurationEditorID = document.productConfigurationEditorID {
+            ProductConfigurationsEditor(document: document).id(configurationEditorID)
         } else if let motionEditorID = document.assemblyMotionEditorID {
             AssemblyMotionEditor(document: document).id(motionEditorID)
         } else if let explodedEditorID = document.explodedEditorID {

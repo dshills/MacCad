@@ -351,6 +351,22 @@ public struct DisplayMesh: Sendable {
     /// Spatial index in the same local coordinates as the mesh geometry.
     public let pickIndex: MeshPickIndex
 
+    /// Render buffers, picking hierarchy, and conservative lookup storage.
+    var retainedStorageBytes: Int {
+        func buffer<Element>(_ values: [Element]) -> Int { values.count * MemoryLayout<Element>.stride }
+        func lookup<Key: Hashable>(_ values: [Key: String]) -> Int {
+            values.count * 2 * MemoryLayout<(Key, String)>.stride + values.values.reduce(0) { $0 + $1.utf8.count }
+        }
+        let faceSets = [planarFaceKeys, cylindricalFaceKeys, conicalFaceKeys, filletFaceKeys, chamferFaceKeys, taperWallFaceKeys]
+        let classificationBytes = faceSets.reduce(0) { $0 + $1.count * 2 * MemoryLayout<UInt32>.stride }
+        let buffers = buffer(vertices) + buffer(indices) + buffer(faceKeys) + buffer(edgePoints) + buffer(edgeDisplayIndices)
+            + buffer(edges) + buffer(circularEdges) + buffer(corners) + buffer(cornerRoles)
+        let references = lookup(faceReferences) + lookup(edgeReferences) + lookup(vertexReferences)
+            + lookup(legacyFaceReferences) + lookup(legacyEdgeReferences)
+            + legacyFaceReferences.keys.reduce(0) { $0 + $1.utf8.count } + legacyEdgeReferences.keys.reduce(0) { $0 + $1.utf8.count }
+        return buffers + references + classificationBytes + pickIndex.storageBytes
+    }
+
     public func worldPoint(_ local: SIMD3<Double>) -> SIMD3<Double> { origin + local }
 
     /// Visits the local-coordinate segments used for rendering and Blueprint edge picking and callouts.

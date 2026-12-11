@@ -25,6 +25,15 @@
 - Use **Filter parameters** to find a parameter by name. For example, searching for `stock width` shows `stock_width`. Change or clear the filter as you edit different parameters. Preview and Apply evaluate all draft edits together. A parameter link in the **Uses** list scrolls to that parameter and clears the filter if needed. **Add Parameter** remains available above the list.
 - Click a parameter name to rename it. **Apply** updates its references throughout the document in one undo step. Click the link count beside a parameter to see dependent parameters, features with linked formulas, and later features that use their results.
 
+### Compare product configurations
+
+1. Define the part's dimensions in **Parameters**. Use the lock control on parameters that should keep their current definitions across variants.
+2. Open **Product Configurations** with Command-K. Choose **Capture Current** to save the unlocked formulas under a name. Select a saved configuration to edit its name and formulas or recapture it from the current model.
+3. Select up to eight saved configurations and choose **Compare**. Each row shows its rebuilt bodies, sizes, and volumes or reports what needs repair. Select a successful row and choose **Preview** to inspect it in the viewport.
+4. Choose **Apply** to switch to the previewed variant in one undoable edit, or **Cancel** to close comparison. Save the document to keep the configuration list.
+
+Parameter renames carry through to saved formulas. Newly added parameters keep their current values when a variant is recalled. After removing a captured parameter or locking it, recapture any affected configuration you want to reuse. A document can store up to 16 configurations.
+
 ## Solid appearance
 
 Select a body and use **Appearance** in its inspector to choose **Plastic**, **Steel**, or **Aluminum**. **Default** restores the original model or imported color. The shaded finish stays with the body after geometry edits and reopening. Use Mass Properties to enter a density separately.

@@ -725,6 +725,10 @@ public struct PartManifest: Codable, Equatable, Sendable {
     public var displayLengthUnit: LengthUnit
     public var features: [Feature]
     public private(set) var parameters: [DocumentParameter]?
+    private var savedParameterIdentities: [String: CADID]?
+    private var savedLockedParameterIDs: [CADID]?
+    private var savedConfigurations: [ModelConfiguration]?
+    public var configurations: [ModelConfiguration] { savedConfigurations ?? [] }
     public var bodies: [BodyRecord]
     public var sketchVisibility: [String: Bool]
     public var payloads: [PayloadRecord]
@@ -749,11 +753,15 @@ public struct PartManifest: Codable, Equatable, Sendable {
         case explodedLayout = "explodedView"
         case savedAssemblyJoints = "assemblyJoints"
         case savedScrewDrives = "screwDrives"
+        case savedParameterIdentities = "parameterIdentities"
+        case savedLockedParameterIDs = "lockedParameterIds"
+        case savedConfigurations = "configurations"
     }
 
     public init(occt: String, documentId: CADID = CADID()) {
         self.documentId = documentId; revision = 0; displayLengthUnit = .mm
         features = []; parameters = nil; bodies = []; sketchVisibility = [:]; payloads = []; writtenWithOCCT = occt
+        savedParameterIdentities = nil; savedLockedParameterIDs = nil; savedConfigurations = nil
         drawingLayouts = nil; explodedLayout = nil; savedAssemblyJoints = nil; savedScrewDrives = nil
     }
 
@@ -793,11 +801,18 @@ public struct PartManifest: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: ["schemaVersion", "documentId", "revision", "displayLengthUnit", "features",
                                                            "bodies", "sketchVisibility", "payloads", "writtenWithOCCT", "parameters",
-                                                           "shopDrawings", "explodedView", "assemblyJoints", "screwDrives"])
+                                                           "shopDrawings", "explodedView", "assemblyJoints", "screwDrives",
+                                                           "parameterIdentities", "lockedParameterIds", "configurations"])
         guard try object.get("schemaVersion") as Int == 1 else { throw SketchError.invalid("This MacCad package version is unsupported.") }
         documentId = try object.get("documentId"); revision = try object.get("revision")
         displayLengthUnit = try object.get("displayLengthUnit"); features = try object.get("features")
         parameters = try object.getIfPresent("parameters"); bodies = try object.get("bodies")
+        let identities: [String: CADID]? = try object.getPresent("parameterIdentities")
+        savedParameterIdentities = identities?.isEmpty == false ? identities : nil
+        let locked: [CADID]? = try object.getPresent("lockedParameterIds")
+        savedLockedParameterIDs = locked?.isEmpty == false ? locked?.sorted() : nil
+        let variants: [ModelConfiguration]? = try object.getPresent("configurations")
+        savedConfigurations = variants?.isEmpty == false ? variants : nil
         sketchVisibility = try object.get("sketchVisibility"); payloads = try object.get("payloads")
         writtenWithOCCT = try object.get("writtenWithOCCT")
         let drawings: [ShopDrawingSettings]? = try object.getPresent("shopDrawings")
@@ -816,8 +831,188 @@ public struct PartManifest: Codable, Equatable, Sendable {
         var resolved = self; try resolved.resolveParameters(); try resolved.validateResolved()
     }
 
-    public mutating func setParameters(_ values: [DocumentParameter]) { parameters = values.isEmpty ? nil : values }
+    public mutating func setParameters(_ values: [DocumentParameter]) {
+        if savedParameterIdentities != nil || savedConfigurations != nil {
+            let names = Set(values.map(\.name))
+            let newNames = names.subtracting((parameters ?? []).map(\.name))
+            var identities = (savedParameterIdentities ?? [:]).filter { names.contains($0.key) }
+            if !newNames.isEmpty {
+                var occupied = configurationIdentityReservations()
+                for name in newNames.sorted() {
+                    identities[name] = Self.allocateConfigurationIdentity(reserving: &occupied)
+                }
+            }
+            savedParameterIdentities = identities.isEmpty ? nil : identities
+            let liveIDs = Set(identities.values)
+            let locks = (savedLockedParameterIDs ?? []).filter(liveIDs.contains)
+            savedLockedParameterIDs = locks.isEmpty ? nil : locks
+        }
+        parameters = values.isEmpty ? nil : values
+    }
+
     public func parameterValues() throws -> [String: ParameterValue] { try DocumentParameter.values(of: parameters ?? []) }
+
+    public func parameterIdentity(named name: String) -> CADID? { savedParameterIdentities?[name] }
+
+    func isOnlyConfigurationMetadataDifferent(from base: PartManifest) -> Bool {
+        var candidate = self
+        candidate.savedParameterIdentities = base.savedParameterIdentities
+        candidate.savedLockedParameterIDs = base.savedLockedParameterIDs
+        candidate.savedConfigurations = base.savedConfigurations
+        return candidate == base
+    }
+
+    public func parameterName(for id: CADID) -> String? {
+        savedParameterIdentities?.first(where: { $0.value == id })?.key
+    }
+
+    public func isParameterLocked(_ name: String) -> Bool {
+        guard let id = parameterIdentity(named: name) else { return false }
+        return savedLockedParameterIDs?.contains(id) == true
+    }
+
+    public mutating func setParameterLocked(_ name: String, locked: Bool) throws {
+        let names = Set((parameters ?? []).map(\.name))
+        guard names.contains(name) else {
+            throw SketchError.invalid("Unknown parameter “\(name)”.")
+        }
+        if locked { ensureParameterIdentities(for: names) }
+        guard let id = parameterIdentity(named: name) else { return }
+        var locks = Set(savedLockedParameterIDs ?? [])
+        if locked { locks.insert(id) } else { locks.remove(id) }
+        savedLockedParameterIDs = locks.isEmpty ? nil : locks.sorted()
+    }
+
+    @discardableResult
+    public mutating func captureConfiguration(name: String, replacing id: CADID? = nil) throws -> ModelConfiguration {
+        let name = try checkedConfigurationName(name, excluding: id)
+        let index: Int?
+        if let id { index = try configurationIndex(id) }
+        else {
+            guard configurations.count < ModelConfiguration.maximumCount else {
+                throw SketchError.invalid("A document can store up to \(ModelConfiguration.maximumCount) configurations.")
+            }
+            index = nil
+        }
+        let definitions = parameters ?? []
+        let editable = definitions.filter { !isParameterLocked($0.name) }
+        guard !editable.isEmpty else { throw SketchError.invalid("Add an unlocked parameter before saving a configuration.") }
+        _ = try DocumentParameter.values(of: definitions)
+
+        var staged = self
+        staged.ensureParameterIdentities(for: Set(definitions.map(\.name)))
+        var occupied = staged.configurationIdentityReservations()
+        let captured = try ModelConfiguration(id: id ?? Self.allocateConfigurationIdentity(reserving: &occupied), name: name,
+                                              overrides: editable.map { try .init(parameter: $0, formula: $0.formula, in: staged) })
+        var variants = configurations
+        if let index { variants[index] = captured }
+        else { variants.append(captured) }
+        staged.savedConfigurations = variants
+        self = staged
+        return captured
+    }
+
+    public mutating func editConfiguration(_ id: CADID, name: String, overriding edits: [CADID: ParameterFormula]) throws {
+        let index = try configurationIndex(id)
+        let name = try checkedConfigurationName(name, excluding: id)
+        var variants = configurations
+        let original = variants[index]
+        guard Set(edits.keys).isSubset(of: original.overrides.map(\.parameterID)) else {
+            throw SketchError.invalid("Recapture the configuration to add parameters.")
+        }
+        var staged = self
+        let definitions = parameters ?? []
+        if !edits.isEmpty { staged.ensureParameterIdentities(for: Set(definitions.map(\.name))) }
+        let revised = try original.overrides.map { entry in
+            guard let formula = edits[entry.parameterID], formula != entry.formula,
+                  formula != (try? entry.resolvedFormula(in: self)) else { return entry }
+            guard let current = parameterName(for: entry.parameterID), !isParameterLocked(current),
+                  let definition = definitions.first(where: { $0.name == current }) else {
+                throw SketchError.invalid("Recapture the configuration to replace a deleted or locked parameter.")
+            }
+            return try ModelConfiguration.Override(parameter: definition, formula: formula, in: staged)
+        }
+        variants[index] = try ModelConfiguration(id: id, name: name, overrides: revised)
+        staged.savedConfigurations = variants
+        self = staged
+    }
+
+    public mutating func removeConfiguration(_ id: CADID) throws {
+        let index = try configurationIndex(id)
+        var variants = configurations
+        variants.remove(at: index)
+        savedConfigurations = variants.isEmpty ? nil : variants
+    }
+
+    public mutating func applyConfiguration(_ id: CADID) throws {
+        let variant = configurations[try configurationIndex(id)]
+        var overrides: [String: ParameterFormula] = [:]
+        for entry in variant.overrides {
+            guard let name = parameterName(for: entry.parameterID) else {
+                throw SketchError.invalid("Configuration “\(variant.name)” references the deleted parameter “\(entry.parameterName)”. Recapture this configuration.")
+            }
+            guard !isParameterLocked(name) else {
+                throw SketchError.invalid("Parameter “\(name)” is now locked. Recapture configuration “\(variant.name)”.")
+            }
+            overrides[name] = try entry.resolvedFormula(in: self)
+        }
+        let updated = (parameters ?? []).map { definition in
+            guard let formula = overrides[definition.name] else { return definition }
+            return DocumentParameter(name: definition.name, kind: definition.kind, formula: formula)
+        }
+        _ = try DocumentParameter.values(of: updated)
+        setParameters(updated)
+    }
+
+    private func configurationIndex(_ id: CADID) throws -> Int {
+        guard let index = configurations.firstIndex(where: { $0.id == id }) else {
+            throw SketchError.invalid("The configuration no longer exists.")
+        }
+        return index
+    }
+
+    private func checkedConfigurationName(_ name: String, excluding id: CADID?) throws -> String {
+        let name = ModelConfiguration.normalizedName(name)
+        guard ModelConfiguration.isValidName(name) else {
+            throw SketchError.invalid("Enter a configuration name from 1 to \(ModelConfiguration.maximumNameLength) characters.")
+        }
+        let key = ModelConfiguration.nameKey(name)
+        guard !configurations.contains(where: { $0.id != id && ModelConfiguration.nameKey($0.name) == key }) else {
+            throw SketchError.invalid("A configuration named “\(name)” already exists.")
+        }
+        return name
+    }
+
+    private mutating func ensureParameterIdentities(for names: Set<String>) {
+        var identities = savedParameterIdentities ?? [:]
+        let missing = names.subtracting(identities.keys)
+        guard !missing.isEmpty else { return }
+        var occupied = configurationIdentityReservations()
+        for name in missing.sorted() {
+            identities[name] = Self.allocateConfigurationIdentity(reserving: &occupied)
+        }
+        savedParameterIdentities = identities
+    }
+
+    private func configurationIdentityReservations() -> Set<CADID> {
+        var ids: Set<CADID> = [documentId]
+        ids.formUnion(features.map(\.id))
+        ids.formUnion(bodies.map(\.id))
+        ids.formUnion(assemblyJoints.map(\.id))
+        ids.formUnion(screwDrives.map(\.id))
+        if let identities = savedParameterIdentities { ids.formUnion(identities.values) }
+        for configuration in configurations {
+            ids.insert(configuration.id)
+            for entry in configuration.overrides { ids.formUnion(entry.referencedParameterIDs) }
+        }
+        return ids
+    }
+
+    private static func allocateConfigurationIdentity(reserving occupied: inout Set<CADID>) -> CADID {
+        var id = CADID()
+        while !occupied.insert(id).inserted { id = CADID() }
+        return id
+    }
 
     public mutating func setAssemblyJoints(_ joints: [AssemblyJoint]) throws {
         try setAssemblyConfiguration(.init(joints: joints, drives: screwDrives))
@@ -865,7 +1060,10 @@ public struct PartManifest: Codable, Equatable, Sendable {
             }
             return layout
         }
-        setParameters(renamedDefinitions)
+        if let identity = savedParameterIdentities?.removeValue(forKey: oldName) {
+            savedParameterIdentities?[newName] = identity
+        }
+        parameters = renamedDefinitions
         features = renamedFeatures
         drawingLayouts = renamedDrawings
     }
@@ -1128,6 +1326,25 @@ public struct PartManifest: Codable, Equatable, Sendable {
             try define(joint.id)
         }
         for drive in screwDrives { try define(drive.id) }
+        let parameterIdentities = savedParameterIdentities ?? [:]
+        let parameterIDs = Set(parameterIdentities.values)
+        let parameterNames = Set((parameters ?? []).map(\.name))
+        let lockedIDs = Set(savedLockedParameterIDs ?? [])
+        guard Set(parameterIdentities.keys).isSubset(of: parameterNames), parameterIDs.count == parameterIdentities.count,
+              lockedIDs.count == (savedLockedParameterIDs?.count ?? 0), lockedIDs.isSubset(of: parameterIDs) else {
+            throw SketchError.invalid("Invalid parameter identities or locks.")
+        }
+        guard configurations.count <= ModelConfiguration.maximumCount,
+              Set(configurations.map { ModelConfiguration.nameKey($0.name) }).count == configurations.count else {
+            throw SketchError.invalid("A document can store up to \(ModelConfiguration.maximumCount) configurations with distinct names.")
+        }
+        for id in parameterIDs { try define(id) }
+        for configuration in configurations { try define(configuration.id) }
+        // Retired parameters may remain in inactive variants for repair.
+        let configuredIDs = Set(configurations.flatMap { $0.overrides.flatMap(\.referencedParameterIDs) })
+        guard configuredIDs.intersection(identities).isSubset(of: parameterIDs) else {
+            throw SketchError.invalid("A configuration references an identity that is not a parameter.")
+        }
         let jointBodyIDs = Set(assemblyJoints.flatMap { [$0.parent.bodyID, $0.child.bodyID] }
                                + screwDrives.flatMap { [$0.shaft.bodyID, $0.nut.bodyID] })
         guard jointBodyIDs.intersection(identities).isSubset(of: bodyIds) else {

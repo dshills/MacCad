@@ -2913,6 +2913,18 @@ The MacCad executable opened a disposable saved +90° drive and measured the nut
 
 The hosted native editor found Screw Drive through Command-K, previewed and canceled a neutral placement, then applied only the current +90° draft. Check Travel sampled 0°, 22.5°, 45°, 67.5°, and 90°. All 17 focused cases passed, and the full Xcode suite reported 875 passes, three opt-in skips, and zero failures in 263.68 seconds. Source hashes matched. All test instances exited, the temporary and recovery inventories returned to baseline, and managed test scratch was empty.
 
+## Named product configurations
+
+Compared a 10 × 6 × 4 mm plate and two-body pattern with a saved 0.25 in depth and three-body pattern. OCCT reported depths of 4 and 6.35 mm and volumes of 240 and 381 mm³ per body. The first two body IDs survived both variants. The third body's comparison ID survived Apply, Undo/Redo, and native save/reopen. A reusable copy kept the destination's existing configuration library.
+
+The hosted app found Product Configurations through Command-K, captured and edited variants, previewed the thicker plate, canceled back to the current geometry, then compared and applied the chosen row in one edit. Capture and metadata edits retained the live native evaluation. Renaming a target and a formula dependency preserved their bindings. Removing and recreating a name left old bindings retired, and locked or invalid variants reported their own errors.
+
+One comparison shortened a shaft from 7 to 6 mm while a +60° screw drive was saved. The variant reported the drive's invalid travel, another row succeeded, and the live nut kept its pose and native body. Invalidating that comparison retired its Apply token.
+
+The MacCad executable reopened a native document with a quarter-inch variant and a second variant whose dependency was retired. It rejected a direct edit to a locked parameter, then rebuilt the unlocked depth from 4 to 6.35 mm while preserving the body ID. Save and reopen retained both variant records, their stable parameter IDs, the lock, and the original authoring unit.
+
+All 12 focused tests passed. The full Xcode suite reported 880 passes, three opt-in skips, and zero failures in 267.91 seconds. The source hashes matched before and after testing. All test instances exited, managed scratch was empty, and temporary and recovery inventories matched their starting values.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

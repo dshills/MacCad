@@ -100,6 +100,10 @@ struct DocumentParametersView: View {
             if let error = evaluation.error ?? scrubError ?? document.error { ErrorBanner(message: error) }
             HStack {
                 Button("Cancel", action: document.cancelEditing).keyboardShortcut(.cancelAction)
+                Button("Configurations…") {
+                    document.cancelEditing(); document.beginProductConfigurations()
+                }.disabled(hasChanges || document.isWorking || document.saving || document.featureInsertion != nil
+                           || document.documentParameters.isEmpty && document.productConfigurations.isEmpty)
                 Spacer(minLength: 8)
                 if document.isPreviewing { ProgressView().controlSize(.small) }
                 Button(canApply ? "Apply" : "Preview") { submitDraft(applying: canApply) }
@@ -178,10 +182,20 @@ struct DocumentParametersView: View {
     private func parameterRow(_ item: Binding<Draft>, value: ParameterValue?, usage: ParameterUsage?) -> some View {
         let draft = item.wrappedValue
         let count = (usage?.parameters.count ?? 0) + (usage?.features.count ?? 0) + (usage?.drawings.count ?? 0)
+        let locked = staged.isParameterLocked(draft.name)
+        let live = document.part.package.manifest
+        let liveName = staged.parameterIdentity(named: draft.name).flatMap(live.parameterName(for:)) ?? draft.name
+        let needsAppliedUnlock = live.isParameterLocked(liveName)
         return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 8) {
                 nameButton(draft)
-                parameterScrubber(draft, value: value?.value).layoutPriority(1)
+                parameterScrubber(draft, value: value?.value, locked: locked).layoutPriority(1)
+                Button { toggleLock(draft) } label: {
+                    Image(systemName: locked ? "lock.fill" : "lock.open").frame(width: 13)
+                }
+                .buttonStyle(.borderless).disabled(document.isWorking && !document.isPreviewing)
+                .help(locked ? "Unlock \(draft.name) to edit its expression" : "Lock \(draft.name) to protect its expression")
+                .accessibilityLabel(locked ? "Unlock \(draft.name)" : "Lock \(draft.name)")
                 Button { inspectedUses = inspectedUses == draft.id ? nil : draft.id } label: {
                     Label(usage == nil ? "—" : count.formatted(), systemImage: "link").font(.caption.monospacedDigit())
                 }
@@ -192,8 +206,9 @@ struct DocumentParametersView: View {
                 Button {
                     clearScrubPreviewSource(); items.removeAll { $0.id == draft.id }
                 } label: { Image(systemName: "minus.circle") }
-                    .buttonStyle(.borderless).disabled(usage == nil || count > 0)
-                    .help(usage == nil ? "Finish editing the expressions to check for links"
+                    .buttonStyle(.borderless).disabled(locked || needsAppliedUnlock || usage == nil || count > 0)
+                    .help(locked || needsAppliedUnlock ? "Apply an unlock before deleting this parameter"
+                          : usage == nil ? "Finish editing the expressions to check for links"
                           : count > 0 ? "Remove the links before deleting this parameter" : "Remove parameter")
                     .accessibilityLabel("Remove \(draft.name)")
             }
@@ -201,10 +216,11 @@ struct DocumentParametersView: View {
                 Picker("Type", selection: editingBinding(item, \.kind)) {
                     ForEach(ParameterKind.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
                 }
-                .labelsHidden().fixedSize()
+                .labelsHidden().fixedSize().disabled(locked)
                 TextField("Expression", text: editingBinding(item, \.text))
                     .accessibilityLabel("Expression for \(draft.name)")
                     .focused($focusedExpression, equals: draft.id)
+                    .disabled(locked)
                     .onSubmit {
                         Task { @MainActor in
                             // Read the binding after the field has submitted its final text.
@@ -216,13 +232,13 @@ struct DocumentParametersView: View {
         }
     }
 
-    private func parameterScrubber(_ draft: Draft, value: Double?) -> some View {
+    private func parameterScrubber(_ draft: Draft, value: Double?, locked: Bool) -> some View {
         let style = WorkspaceStyle(light: colorScheme == .light), amount = value ?? draft.scrub?.lastValue
         return DimensionScrubber(label: draft.name, value: amount ?? 0, step: draft.kind == .angle ? .pi / 180 : 1,
                                  bounds: -Double.greatestFiniteMagnitude...Double.greatestFiniteMagnitude,
                                  color: draft.kind == .length ? style.linear : style.count,
-                                 displayValue: valueText(amount, kind: draft.kind), canScrub: amount != nil,
-                                 activate: { focusedExpression = draft.id }) { amount, gesture in
+                                 displayValue: valueText(amount, kind: draft.kind), canScrub: amount != nil && !locked,
+                                 activate: { if !locked { focusedExpression = draft.id } }) { amount, gesture in
             scrubParameter(draft.id, from: value, to: amount, gesture: gesture)
         }
     }
@@ -238,7 +254,7 @@ struct DocumentParametersView: View {
     }
 
     private func scrubParameter(_ id: UUID, from currentValue: Double?, to value: Double, gesture: UUID?) {
-        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        guard let index = items.firstIndex(where: { $0.id == id }), !staged.isParameterLocked(items[index].name) else { return }
         var updated = items[index]
         guard let anchor = currentValue ?? updated.scrub?.lastValue else { return }
         do {
@@ -265,6 +281,17 @@ struct DocumentParametersView: View {
     }
 
     private func clearScrubPreviewSource() { scrubbedManifest = nil; scrubError = nil }
+
+    private func toggleLock(_ item: Draft) {
+        do {
+            var manifest = staged
+            if !(manifest.parameters ?? []).contains(where: { $0.name == item.name }) { manifest = try draftManifest() }
+            let locks = !manifest.isParameterLocked(item.name)
+            try manifest.setParameterLocked(item.name, locked: locks)
+            if locks, focusedExpression == item.id { focusedExpression = nil }
+            clearScrubPreviewSource(); staged = manifest
+        } catch { scrubError = error.localizedDescription }
+    }
 
     private var comparison: some View {
         let bodies = document.visibleGeometry
@@ -402,6 +429,12 @@ struct DocumentParametersView: View {
         var index = 1
         while used.contains("parameter_\(index)") { index += 1 }
         let item = Draft(name: "parameter_\(index)", kind: .length, text: "0")
+        // Allocate a configuration parameter identity once, before evaluating repeated previews of this draft.
+        if let parameter = try? item.parameter(in: document.unit) {
+            var manifest = staged
+            manifest.setParameters((manifest.parameters ?? []).filter { $0.name != parameter.name } + [parameter])
+            staged = manifest
+        }
         clearScrubPreviewSource()
         filterText = ""
         items.append(item)

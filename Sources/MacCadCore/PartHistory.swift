@@ -25,6 +25,7 @@ public final class PartHistory {
     private var future: [PartEvaluation] = []
     private let evaluator: PartEvaluator
     private var generation = UUID()
+    private var configurationComparisonRequest: UUID?
 
     public init(evaluator: PartEvaluator) {
         self.evaluator = evaluator
@@ -40,7 +41,116 @@ public final class PartHistory {
     }
 
     public func prepareParameterEdit(_ package: PartPackage) async throws -> Candidate {
-        try await prepare(package, editing: nil, deletingOrSuppressing: nil, review: .edit, validatingParameterSketches: true)
+        try validateLockedParameters(in: package.manifest)
+        if package.manifest.isOnlyConfigurationMetadataDifferent(from: current.package.manifest), package.geometry == current.package.geometry {
+            try package.manifest.validateResolved()
+            if package.manifest.configurations != current.package.manifest.configurations {
+                try Self.checkSaveSize(package.manifest, overLimit: "These configurations would exceed the 32 MiB native manifest limit.")
+            }
+            var result = current
+            result.setParameterMetadata(package.manifest)
+            return Candidate(generation: generation, result: result, downstreamProblems: [], insertionContinuation: nil)
+        }
+        return try await prepare(package, editing: nil, deletingOrSuppressing: nil, review: .edit, validatingParameterSketches: true)
+    }
+
+    private func validateLockedParameters(in manifest: PartManifest) throws {
+        let currentManifest = current.package.manifest
+        let definitions = currentManifest.parameters ?? []
+        let locked = definitions.filter { currentManifest.isParameterLocked($0.name) }
+        guard !locked.isEmpty else { return }
+        let proposed = manifest.parameters ?? []
+        let renamed = Dictionary(uniqueKeysWithValues: definitions.compactMap { parameter -> (String, String)? in
+            guard let identity = currentManifest.parameterIdentity(named: parameter.name),
+                  let name = manifest.parameterName(for: identity), name != parameter.name else { return nil }
+            return (parameter.name, name)
+        })
+        for parameter in locked {
+            guard let identity = currentManifest.parameterIdentity(named: parameter.name),
+                  let name = manifest.parameterName(for: identity), let next = proposed.first(where: { $0.name == name }) else {
+                throw SketchError.invalid("Unlock “\(parameter.name)” before deleting it.")
+            }
+            guard manifest.isParameterLocked(name) else { continue }
+            guard parameter.kind == next.kind, try parameter.formula.remappingReferences(renamed) == next.formula else {
+                throw SketchError.invalid("Unlock “\(name)” before editing its formula or dimension.")
+            }
+        }
+    }
+
+    public func compareConfigurations(_ ids: [CADID]) async throws -> ConfigurationComparison {
+        guard (1...ConfigurationComparison.maximumVariants).contains(ids.count), Set(ids).count == ids.count else {
+            throw SketchError.invalid("Choose one to eight distinct configurations to compare.")
+        }
+        let base = current, preparing = generation
+        let saved = Dictionary(uniqueKeysWithValues: base.package.manifest.configurations.map { ($0.id, $0) })
+        let selections = try ids.map { id in
+            guard let configuration = saved[id] else { throw SketchError.invalid("A selected configuration is no longer available.") }
+            return configuration
+        }
+        let request = UUID()
+        configurationComparisonRequest = request
+        var rows: [ConfigurationComparison.Row] = []
+        var budget = ConfigurationMeshBudget()
+        for selection in selections {
+            try checkConfigurationComparison(request: request, generation: preparing)
+            do {
+                var package = base.package
+                try package.manifest.applyConfiguration(selection.id)
+                let candidate = try await prepareParameterEdit(package)
+                try checkConfigurationComparison(request: request, generation: preparing)
+                try validateConfigurationResult(candidate.result)
+                try budget.retain(candidate.result)
+                let names = Dictionary(uniqueKeysWithValues: candidate.result.package.manifest.bodies.map { ($0.id, $0.name) })
+                let bodies = candidate.result.assembledBodies.map { ConfigurationBody(body: $0, name: names[$0.id] ?? "Body") }
+                rows.append(.init(id: selection.id, name: selection.name, bodies: bodies, error: nil, candidate: candidate))
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                try checkConfigurationComparison(request: request, generation: preparing)
+                rows.append(.init(id: selection.id, name: selection.name, bodies: [], error: error.localizedDescription, candidate: nil))
+            }
+        }
+        try checkConfigurationComparison(request: request, generation: preparing)
+        return ConfigurationComparison(request: request, generation: preparing, rows: rows)
+    }
+
+    public func configurationComparisonIsCurrent(_ comparison: ConfigurationComparison) -> Bool {
+        comparison.generation == generation && configurationComparisonRequest == comparison.request
+    }
+
+    public func invalidateConfigurationComparison() { configurationComparisonRequest = nil }
+
+    public func prepareConfigurationApply(_ comparison: ConfigurationComparison, configurationID: CADID) throws -> Candidate {
+        guard configurationComparisonIsCurrent(comparison) else {
+            throw SketchError.invalid("This comparison expired. Compare the configurations again before applying one.")
+        }
+        guard let candidate = comparison.rows.first(where: { $0.id == configurationID })?.candidate else {
+            throw SketchError.invalid("Choose a configuration with a successful native comparison.")
+        }
+        return candidate
+    }
+
+    private func checkConfigurationComparison(request: UUID, generation preparing: UUID) throws {
+        try Task.checkCancellation()
+        guard generation == preparing, configurationComparisonRequest == request else { throw CancellationError() }
+    }
+
+    private func validateConfigurationResult(_ result: PartEvaluation) throws {
+        for feature in result.package.manifest.features {
+            if let failure = result.states[feature.id]?.message {
+                throw SketchError.invalid("\(feature.name): \(failure)")
+            }
+        }
+        for joint in result.package.manifest.assemblyJoints {
+            if let failure = result.assembly.diagnostics[joint.id] {
+                throw SketchError.invalid("\(joint.name): \(failure)")
+            }
+        }
+        for drive in result.package.manifest.screwDrives {
+            if let failure = result.assembly.screwDriveDiagnostics[drive.id] {
+                throw SketchError.invalid("\(drive.name): \(failure)")
+            }
+        }
     }
 
     public func prepareIndependentInstance(_ instance: CADID) async throws -> Candidate {
@@ -58,15 +168,19 @@ public final class PartHistory {
         let insertion = try NativePartInsertion(source: source, selection: selection, destination: destination)
         let result = try await insertion.replay(using: evaluator)
         try Task.checkCancellation()
-        var manifest = result.package.manifest
+        try Self.checkSaveSize(result.package.manifest, overLimit: "Inserting this model would exceed the 32 MiB native manifest limit.")
+        guard generation == preparing else { throw SketchError.invalid("The document changed while preparing the reusable part.") }
+        return Candidate(generation: preparing, result: result, downstreamProblems: [], insertionContinuation: nil)
+    }
+
+    private static func checkSaveSize(_ snapshot: PartManifest, overLimit: String) throws {
+        var manifest = snapshot
         manifest.payloads.removeAll { $0.purpose == .derivedBRep }
         let encoder = JSONEncoder()
         encoder.outputFormatting = .withoutEscapingSlashes
         guard try encoder.encode(manifest).count <= PartManifest.maximumManifestBytes else {
-            throw SketchError.invalid("Inserting this model would exceed the 32 MiB native manifest limit.")
+            throw SketchError.invalid(overLimit)
         }
-        guard generation == preparing else { throw SketchError.invalid("The document changed while preparing the reusable part.") }
-        return Candidate(generation: preparing, result: result, downstreamProblems: [], insertionContinuation: nil)
     }
 
     public func prepareAssemblyJoints(_ joints: [AssemblyJoint]) async throws -> Candidate {
@@ -394,7 +508,10 @@ public final class PartHistory {
         try await evaluator.evaluate(package, reusing: nil, validatingRequiredImports: true)
     }
 
-    public func open(_ loaded: PartEvaluation) { current = loaded; past.removeAll(); future.removeAll(); generation = UUID() }
+    public func open(_ loaded: PartEvaluation) {
+        current = loaded; past.removeAll(); future.removeAll(); generation = UUID()
+        invalidateConfigurationComparison()
+    }
 
     public func reopen(_ loaded: PartEvaluation) throws {
         let floor = max(current.package.manifest.revision, loaded.package.manifest.revision)
@@ -409,6 +526,7 @@ public final class PartHistory {
         for index in past.indices { past[index].reidentify(id) }
         for index in future.indices { future[index].reidentify(id) }
         generation = UUID()
+        invalidateConfigurationComparison()
         guard let candidate, candidate.generation == previousGeneration else { return nil }
         var result = candidate.result; result.reidentify(id)
         return Candidate(generation: generation, result: result, downstreamProblems: candidate.downstreamProblems,
@@ -478,6 +596,7 @@ public final class PartHistory {
     private func advance(to result: PartEvaluation) {
         let revision = current.package.manifest.revision + 1
         current = result; current.setRevision(revision); generation = UUID()
+        invalidateConfigurationComparison()
     }
 }
 

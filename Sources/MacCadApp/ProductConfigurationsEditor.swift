@@ -1,0 +1,306 @@
+import MacCadCore
+import MacCadSketch
+import SwiftUI
+import simd
+
+struct ProductConfigurationsEditor: View {
+    private struct OverrideDraft: Identifiable, Equatable {
+        let id: CADID
+        let name: String
+        let kind: ParameterKind?
+        let original: ParameterFormula
+        let locked: Bool
+        var text: String
+
+        var canEdit: Bool { kind != nil && !locked }
+
+        func formula(unit: LengthUnit) throws -> ParameterFormula {
+            if text == original.localized() { return original }
+            do { return try ParameterFormula(text, unit: unit) }
+            catch { throw ModelInputError("\(name): \(error.localizedDescription)") }
+        }
+    }
+
+    private struct Draft: Equatable {
+        let id: CADID?
+        var name: String
+        var overrides: [OverrideDraft]
+
+        init(name: String) {
+            id = nil
+            self.name = name
+            overrides = []
+        }
+
+        init(_ configuration: ModelConfiguration, manifest: PartManifest) {
+            id = configuration.id
+            name = configuration.name
+            let current = Dictionary(uniqueKeysWithValues: (manifest.parameters ?? []).map { ($0.name, $0) })
+            overrides = configuration.overrides.map { override in
+                let parameter = manifest.parameterName(for: override.parameterID).flatMap { current[$0] }
+                let formula = (try? override.resolvedFormula(in: manifest)) ?? override.formula
+                return OverrideDraft(id: override.parameterID, name: parameter?.name ?? override.parameterName,
+                                     kind: parameter?.kind, original: formula,
+                                     locked: parameter.map { manifest.isParameterLocked($0.name) } ?? false,
+                                     text: formula.localized())
+            }
+        }
+    }
+
+    private enum PendingAction {
+        case recapture(ModelConfiguration), delete(ModelConfiguration)
+
+        var title: String {
+            switch self {
+            case .recapture(let configuration): "Replace “\(configuration.name)” with the current expressions?"
+            case .delete(let configuration): "Delete “\(configuration.name)”?"
+            }
+        }
+    }
+
+    @ObservedObject var document: SceneDocument
+    @State private var selected: Set<CADID> = []
+    @State private var draft: Draft?
+    @State private var originalDraft: Draft?
+    @State private var draftError: String?
+    @State private var pendingAction: PendingAction?
+    @FocusState private var nameFocused: Bool
+
+    private var configurations: [ModelConfiguration] { document.productConfigurations }
+    private var unit: LengthUnit { document.unit }
+    private var limit: Int { ConfigurationComparison.maximumVariants }
+    private var isBusy: Bool { document.isWorking || document.saving || document.fileFinalizing }
+    private var hasUnlockedParameters: Bool {
+        let manifest = document.part.package.manifest
+        return document.documentParameters.contains { !manifest.isParameterLocked($0.name) }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Product Configurations").font(.headline).accessibilityAddTraits(.isHeader)
+            if let binding = Binding($draft) {
+                editForm(binding)
+            } else {
+                comparisonControls
+                comparisonList
+                if let id = document.productConfigurationPreviewID, let configuration = configurations.first(where: { $0.id == id }) {
+                    HStack {
+                        Label(configuration.name, systemImage: "eye").lineLimit(1)
+                        Spacer(minLength: 4)
+                        Button("Show Current", action: document.showCurrentProductGeometry)
+                    }.font(.caption).controlSize(.small)
+                }
+                if let error = document.error { ErrorBanner(message: error) }
+                footer
+            }
+        }
+        .padding(14)
+        .onChange(of: configurations) { old, updated in
+            selected.formIntersection(updated.map(\.id))
+            let oldIDs = Set(old.map(\.id))
+            for added in updated where !oldIDs.contains(added.id) && selected.count < limit {
+                selected.insert(added.id)
+            }
+            closeDraft()
+        }
+        .confirmationDialog(pendingAction?.title ?? "Product Configurations", isPresented: Binding(get: { pendingAction != nil },
+                            set: { if !$0 { pendingAction = nil } }), titleVisibility: .visible, presenting: pendingAction) { action in
+            switch action {
+            case .recapture(let configuration):
+                Button("Recapture Current") { document.captureProductConfiguration(name: configuration.name, replacing: configuration.id) }
+            case .delete(let configuration):
+                Button("Delete", role: .destructive) { document.removeProductConfiguration(configuration.id) }
+            }
+        }
+    }
+
+    private var comparisonControls: some View {
+        HStack(spacing: 8) {
+            Button("Save Current…", systemImage: "plus") { openDraft(Draft(name: availableName())) }
+                .disabled(isBusy || !hasUnlockedParameters || configurations.count >= ModelConfiguration.maximumCount)
+                .help("Capture the current document parameter expressions")
+            Spacer(minLength: 4)
+            if !configurations.isEmpty {
+                Text("\(selected.count) of \(limit)").font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                Button("Compare") { document.compareProductConfigurations(configurations.map(\.id).filter { selected.contains($0) }) }
+                    .disabled(isBusy || selected.isEmpty)
+            }
+        }.controlSize(.small)
+    }
+
+    private var comparisonList: some View {
+        let rows = document.productConfigurationComparison?.rows ?? []
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 9) {
+                if configurations.isEmpty {
+                    Text(hasUnlockedParameters ? "Save the current parameter expressions to create your first configuration."
+                         : "Add or unlock a document parameter to save a configuration.")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                ForEach(configurations) { configuration in
+                    configurationRow(configuration, result: rows.first { $0.id == configuration.id })
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func configurationRow(_ configuration: ModelConfiguration, result: ConfigurationComparison.Row?) -> some View {
+        let isPreviewed = document.productConfigurationPreviewID == configuration.id
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 7) {
+                Toggle(configuration.name, isOn: Binding(get: { selected.contains(configuration.id) }, set: { value in
+                    if value && selected.count < limit { selected.insert(configuration.id) }
+                    if !value { selected.remove(configuration.id) }
+                    document.clearProductConfigurationComparison()
+                }))
+                .toggleStyle(.checkbox).lineLimit(2).disabled(isBusy || !selected.contains(configuration.id) && selected.count >= limit)
+                .help("Include \(configuration.name) in the comparison")
+                Spacer(minLength: 3)
+                if let result, result.result != nil, result.error == nil {
+                    Button(isPreviewed ? "Previewing" : "Preview") { document.previewProductConfiguration(configuration.id) }
+                        .disabled(isPreviewed || isBusy).controlSize(.small)
+                }
+                Menu {
+                    Button("Edit…") { openDraft(Draft(configuration, manifest: document.part.package.manifest)) }
+                    Button("Recapture Current…") {
+                        document.showCurrentProductGeometry(); pendingAction = .recapture(configuration)
+                    }
+                        .disabled(!hasUnlockedParameters)
+                    Divider()
+                    Button("Delete…", role: .destructive) { pendingAction = .delete(configuration) }
+                } label: {
+                    Image(systemName: "ellipsis.circle").accessibilityLabel("Actions for \(configuration.name)")
+                }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().disabled(isBusy)
+            }
+            if let result {
+                if let message = result.error {
+                    Label(message, systemImage: "exclamationmark.triangle")
+                        .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    let bodies = result.bodies
+                    Text("\(bodies.count) \(bodies.count == 1 ? "body" : "bodies") · \(unit.formatVolume(bodies.reduce(0.0) { $0 + $1.volume }))")
+                        .font(.caption).monospacedDigit()
+                    if let size = boundsSize(bodies) {
+                        LabeledContent("Overall Size", value: dimensions(size)).font(.caption).monospacedDigit()
+                    }
+                    if !bodies.isEmpty {
+                        DisclosureGroup("Body Details") {
+                            ForEach(bodies, id: \.id) { body in
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(body.name).fontWeight(.medium)
+                                    Text("\(dimensions(body.maximum - body.minimum)) · \(unit.formatVolume(body.volume))")
+                                        .foregroundStyle(.secondary).monospacedDigit()
+                                }.padding(.vertical, 2).frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }.font(.caption)
+                    }
+                }
+            }
+            Divider()
+        }
+    }
+
+    private var footer: some View {
+        HStack {
+            Button("Cancel", action: document.cancelProductConfigurations).keyboardShortcut(.cancelAction)
+            Spacer(minLength: 5)
+            if isBusy { ProgressView().controlSize(.small) }
+            Button("Apply", action: document.applyProductConfiguration)
+                .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(!document.canApplyProductConfiguration)
+        }.controlSize(.small)
+    }
+
+    private func editForm(_ binding: Binding<Draft>) -> some View {
+        let item = binding.wrappedValue
+        return VStack(alignment: .leading, spacing: 9) {
+            Text(item.id == nil ? "Save Current Configuration" : "Edit Configuration").font(.subheadline.weight(.medium))
+            LabeledContent("Name") {
+                TextField("Configuration name", text: binding.name).focused($nameFocused)
+                    .onSubmit { submitDraft(binding.wrappedValue) }
+            }.defaultFocus($nameFocused, true)
+            if item.id != nil {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 9) {
+                        Text("Parameter Overrides").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        ForEach(binding.overrides) { override in overrideRow(override) }
+                        if item.overrides.contains(where: { !$0.canEdit }) {
+                            Text("Recapture from the current model to replace locked or unavailable overrides.")
+                                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else { Spacer(minLength: 0) }
+            if let error = draftError ?? document.error { ErrorBanner(message: error) }
+            HStack {
+                Button("Cancel", action: closeDraft).keyboardShortcut(.cancelAction).disabled(isBusy)
+                Spacer(minLength: 5)
+                if isBusy { ProgressView().controlSize(.small) }
+                Button(item.id == nil ? "Save" : "Save Changes") { submitDraft(item) }
+                    .buttonStyle(.borderedProminent).disabled(isBusy || item.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        || item.id != nil && item == originalDraft)
+            }.controlSize(.small)
+        }.onChange(of: item) { draftError = nil }
+    }
+
+    private func overrideRow(_ binding: Binding<OverrideDraft>) -> some View {
+        let row = binding.wrappedValue
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 5) {
+                Text(row.name).fontWeight(.medium)
+                if let kind = row.kind { Text(kind.rawValue.capitalized).foregroundStyle(.secondary) }
+                if row.locked { Image(systemName: "lock").accessibilityLabel("Locked") }
+                if row.kind == nil { Text("Unavailable").foregroundStyle(.secondary) }
+            }
+            TextField("Override expression", text: binding.text)
+                .disabled(isBusy || !row.canEdit).accessibilityLabel("Override expression for \(row.name)")
+            Divider()
+        }
+    }
+
+    private func openDraft(_ draft: Draft) {
+        document.showCurrentProductGeometry()
+        self.draft = draft; originalDraft = draft; draftError = nil
+    }
+
+    private func closeDraft() {
+        draft = nil; originalDraft = nil; draftError = nil
+    }
+
+    private func submitDraft(_ item: Draft) {
+        guard !isBusy else { return }
+        let name = item.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        if let id = item.id {
+            guard item != originalDraft else { return }
+            do {
+                var overrides: [CADID: ParameterFormula] = [:]
+                for row in item.overrides where row.canEdit && row.text != row.original.localized() {
+                    let formula = try row.formula(unit: unit)
+                    if formula != row.original { overrides[row.id] = formula }
+                }
+                if overrides.isEmpty, name == originalDraft?.name { closeDraft(); return }
+                document.editProductConfiguration(id, name: name, overriding: overrides)
+            } catch { draftError = error.localizedDescription }
+        } else {
+            document.captureProductConfiguration(name: name)
+        }
+    }
+
+    private func availableName() -> String {
+        let names = Set(configurations.map { $0.name.lowercased() })
+        var index = 1
+        while names.contains("configuration \(index)") { index += 1 }
+        return "Configuration \(index)"
+    }
+
+    private func boundsSize(_ bodies: [ConfigurationBody]) -> SIMD3<Double>? {
+        guard let first = bodies.first else { return nil }
+        let minimum = bodies.dropFirst().reduce(first.minimum) { simd_min($0, $1.minimum) }
+        let maximum = bodies.dropFirst().reduce(first.maximum) { simd_max($0, $1.maximum) }
+        return maximum - minimum
+    }
+
+    private func dimensions(_ size: SIMD3<Double>) -> String {
+        [size.x, size.y, size.z].map { Dimensions.format($0, unit: unit) }.joined(separator: " × ") + " " + unit.rawValue
+    }
+}

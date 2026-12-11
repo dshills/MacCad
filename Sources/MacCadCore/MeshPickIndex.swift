@@ -48,6 +48,9 @@ public struct MeshPickIndex: Sendable {
         static let empty = Primitives(nodes: [], order: [], bounds: Bounds())
         private let nodes: [Node]
         private let order: [Int]
+        fileprivate var storageBytes: Int {
+            nodes.count * MemoryLayout<Node>.stride + order.count * MemoryLayout<Int>.stride
+        }
         fileprivate let bounds: Bounds
 
         private init(nodes: [Node], order: [Int], bounds: Bounds) {
@@ -134,6 +137,7 @@ public struct MeshPickIndex: Sendable {
     public let triangles: Primitives
     public let edges: Primitives
     public let vertices: Primitives
+    var storageBytes: Int { triangles.storageBytes + edges.storageBytes + vertices.storageBytes }
 
     private init(bounds: Bounds, triangles: Primitives, edges: Primitives, vertices: Primitives) {
         self.bounds = bounds; self.triangles = triangles; self.edges = edges; self.vertices = vertices

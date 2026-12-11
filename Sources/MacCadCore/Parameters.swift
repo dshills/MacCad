@@ -87,15 +87,22 @@ public struct ParameterFormula: Codable, Equatable, Sendable {
     }
 
     func renamingReference(_ oldName: String, to newName: String) throws -> Self {
-        guard text.contains(oldName) else { return self }
-        let matches = try Dimensions.parameterReferences(in: text, locale: Self.wireLocale).filter { text[$0] == oldName }
-        guard !matches.isEmpty else { return self }
+        try remappingReferences([oldName: newName])
+    }
+
+    /// Replaces symbols in the original token ranges so swaps and overlapping
+    /// names are resolved together.
+    func remappingReferences(_ names: [String: String]) throws -> Self {
+        let changes = names.filter { $0.key != $0.value }
+        guard changes.keys.contains(where: text.contains) else { return self }
         var rewritten = "", start = text.startIndex
-        for range in matches {
+        for range in try Dimensions.parameterReferences(in: text, locale: Self.wireLocale) {
+            guard let replacement = changes[String(text[range])] else { continue }
             rewritten.append(contentsOf: text[start..<range.lowerBound])
-            rewritten.append(newName)
+            rewritten.append(replacement)
             start = range.upperBound
         }
+        guard start != text.startIndex else { return self }
         rewritten.append(contentsOf: text[start...])
         return try Self(rewritten, unit: lengthUnit, locale: Self.wireLocale)
     }
