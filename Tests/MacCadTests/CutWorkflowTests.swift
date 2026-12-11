@@ -6111,6 +6111,111 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertTrue(try ShopDrawingPDF.render(copySheet).issues.isEmpty)
     }
 
+    @MainActor func testShopDrawingVerifiesThreadOnConsumedUnionToolAndWithholdsAFilledGroove() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        let profile = try await add(Feature.sketch(.circle(center: .zero, radius: 5, positioned: true)), to: history)
+        let (shaft, _) = try await addBody(.extrude(.init(distance: 8)), inputs: [.profile(profile.id)],
+                                           name: "Threaded Shaft", to: history)
+        let mesh = shaft.scene.mesh
+        let wall = try XCTUnwrap(mesh.cylindricalFaceKeys.sorted().first.flatMap { mesh.faceReferences[$0] })
+        let rims = Set(try await service.threadRims(shaft.scene.solid, wall: wall))
+        let top = try XCTUnwrap(mesh.circularEdges.first {
+            rims.contains($0.key) && abs(mesh.worldPoint($0.center).z - 8) < 1e-7
+        })
+        let rim = try XCTUnwrap(mesh.edgeReferences[top.key])
+        let (threaded, thread) = try await addBody(.thread(.init(nominalDiameter: 10, pitch: 1.5, length: 6)),
+                                                   inputs: [.target(shaft.version), .face(shaft.version, wall), .edge(shaft.version, rim)],
+                                                   name: "Shaft Thread", to: history)
+
+        func padHeight(_ millimeters: Int) throws -> DocumentParameter {
+            try .init(name: "mount_height", kind: .length, formula: .init("\(millimeters) mm", unit: .mm))
+        }
+        try await setParameters([padHeight(3)], in: history)
+        let padProfile = try await add(Feature.rectSketch(Point2(-7, -7), Point2(7, 7), offset: -2), to: history)
+        let padExtrude = try await add(.extrude(.init(distance: 3)), inputs: [.profile(padProfile.id)], name: "Thread Mount",
+                                       expressions: [.init(field: .amount, formula: .init("mount_height", unit: .mm))], to: history)
+        let pad = try bodyFor(padExtrude.id, in: history)
+        let beforeUnion = history.current
+        let union = try await add(.boolean(.union), inputs: [.target(pad.version), .tool(threaded.version)],
+                                  name: "Join Shaft to Mount", to: history)
+        let result = BodyVersion(pad.id, union.id)
+        let layout = try ShopDrawingSettings(bodyID: pad.id, sectionAxis: .x)
+        XCTAssertTrue(try history.saveShopDrawing(layout))
+
+        let start = SIMD3<Double>(0, 0, 8)
+        let designation = "M10 × 1.5 · External · Right-hand"
+        let length = "Threaded length 6 mm"
+        let coordinates = "Start X 0 mm · Y 0 mm · Z 8 mm"
+        func verifyNote(_ note: ShopDrawingThread) throws {
+            XCTAssertNil(note.issue)
+            XCTAssertEqual(note.lines, [designation, length, coordinates])
+            let entry = try XCTUnwrap(note.entry)
+            assertDistance(entry.center, start, accuracy: 1e-7)
+            assertDistance(entry.outward, SIMD3(0, 0, 1), accuracy: 1e-7)
+            XCTAssertEqual(entry.radius, 5, accuracy: 1e-7)
+        }
+        func check(_ part: PartEvaluation, intact: Bool) async throws -> Double {
+            XCTAssertEqual(part.active, [pad.id: result])
+            XCTAssertEqual(part.package.manifest.shopDrawings, [layout])
+            XCTAssertEqual(part.states[union.id], .valid)
+            let currentPad = try XCTUnwrap(part.versions[pad.version])
+            XCTAssertEqual(currentPad.scene.properties.minimum.z, -2, accuracy: 1e-7)
+            XCTAssertEqual(currentPad.scene.properties.maximum.z, intact ? 1 : 4, accuracy: 1e-7)
+            let body = try XCTUnwrap(part.versions[result])
+            // The fused body's bounds may include OCCT's trim tolerance at the shaft cap.
+            XCTAssertEqual(body.scene.properties.maximum.z, start.z, accuracy: 1e-6)
+            let resultMesh = body.scene.mesh
+            XCTAssertTrue(resultMesh.circularEdges.contains {
+                simd_distance(resultMesh.worldPoint($0.center), start) < 1e-7 && abs($0.radius - 5) < 1e-7
+            }, "The shaft's upper rim stays exposed when the pad fills the lower grooves.")
+
+            let sheet = try await ShopDrawingSheet.prepare(for: body, named: "Thread Mount",
+                                                           sectionFraction: 0.5, sectionAxis: layout.sectionAxis,
+                                                           in: part, geometry: service)
+            XCTAssertEqual(sheet.source.bodyID, pad.id)
+            XCTAssertEqual(sheet.threads.map(\.id), [thread.id])
+            let note = try XCTUnwrap(sheet.threads.first)
+            let pdf = try ShopDrawingPDF.render(sheet)
+            let page = try XCTUnwrap(PDFDocument(data: pdf.data)?.page(at: 0)?.string)
+            if intact {
+                try verifyNote(note)
+                XCTAssertTrue(pdf.issues.isEmpty, pdf.issues.joined(separator: "\n"))
+                for line in [designation, length, coordinates] { XCTAssertTrue(page.contains(line), line) }
+            } else {
+                XCTAssertNotNil(note.issue)
+                XCTAssertTrue(note.lines.isEmpty)
+                XCTAssertNil(note.entry)
+                XCTAssertNil(sheet.visibleThreadEntries[.top]?[0])
+                XCTAssertTrue(pdf.issues.contains { $0.contains("Shaft Thread") })
+                for line in ["M10 × 1.5", length, coordinates] { XCTAssertFalse(page.contains(line), line) }
+            }
+            return body.scene.properties.volume
+        }
+
+        let intactVolume = try await check(history.current, intact: true)
+        try await setParameters([padHeight(6)], in: history, checkDownstream: true)
+        let damagedVolume = try await check(history.current, intact: false)
+        // The increase exceeds the material added outside a plain Ø10 shaft over three millimeters.
+        XCTAssertGreaterThan(damagedVolume - intactVolume, 3 * (14 * 14 - .pi * 25) + 1e-6)
+        history.undo()
+        _ = try await check(history.current, intact: true)
+        history.redo()
+        _ = try await check(history.current, intact: false)
+        let reopened = try await roundTrip(history, named: "Mount with Filled Thread.maccad")
+        _ = try await check(reopened, intact: false)
+        history.undo()
+        let restored = try await roundTrip(history, named: "Mount with Verified Thread.maccad")
+        _ = try await check(restored, intact: true)
+
+        history.open(beforeUnion)
+        let (threadTarget, reversedUnion) = try await addBody(.boolean(.union), inputs: [.target(threaded.version), .tool(pad.version)],
+                                                              name: "Join Mount to Shaft", to: history)
+        XCTAssertEqual(threadTarget.version, BodyVersion(shaft.id, reversedUnion.id))
+        let targetNotes = try await ShopDrawingThread.resolve(for: threadTarget, in: history.current, using: service)
+        XCTAssertEqual(targetNotes.map(\.id), [thread.id])
+        try verifyNote(XCTUnwrap(targetNotes.first))
+    }
+
     @MainActor func testShopDrawingVerifiesJoinedThreadCopiesAndTheirHandedness() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         var outline = try SketchDraft.rectangle(.zero, Point2(20, 16))

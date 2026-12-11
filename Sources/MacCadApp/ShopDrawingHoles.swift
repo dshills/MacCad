@@ -72,19 +72,18 @@ struct ShopDrawingThread: Sendable {
     }
 
     @MainActor
-    static func resolve(for body: EvaluatedBody, in part: PartEvaluation,
+    static func resolve(for body: EvaluatedBody, in part: PartEvaluation, history: BodyFeatureGraph? = nil,
                         using geometry: GeometryService) async throws -> [Self] {
         let unit = part.package.manifest.displayLengthUnit
         func length(_ value: Double) -> String { "\(Dimensions.format(value, unit: unit)) \(unit.rawValue)" }
-        let history = BodyFeatureHistory(of: body, in: part, followingSplitOutputs: true)
-        let indices = Dictionary(uniqueKeysWithValues: history.steps.enumerated().map { ($0.element.body.version, $0.offset) })
+        let history = history ?? BodyFeatureGraph(of: body, in: part)
+        let bodyNames = BodyDisplayNames(part.package.manifest.bodies)
         var threads: [Self] = []
         for feature in part.package.manifest.features {
             guard feature.enabled, case .thread(let parameters) = feature.parameters,
                   case .target(let target)? = feature.inputs.first else { continue }
             let source = BodyVersion(target.bodyId, feature.id)
-            let sourceIndex = indices[source]
-            guard target.bodyId == body.id || sourceIndex != nil else { continue }
+            guard target.bodyId == body.id || history.contains(source) else { continue }
             try Task.checkCancellation()
             func unavailable(_ issue: String, title: String? = nil) -> Self {
                 Self(id: feature.id, title: title ?? feature.name, lines: [], entry: nil, issue: issue)
@@ -93,24 +92,27 @@ struct ShopDrawingThread: Sendable {
                 threads.append(unavailable(part.states[feature.id]?.message ?? "The Thread result is unavailable."))
                 continue
             }
-            guard let stock = part.versions[target], let sourceIndex else {
+            guard let stock = part.versions[target], history.contains(source) else {
                 threads.append(unavailable("The authored thread cannot be verified on the current body."))
                 continue
             }
-            guard let selections = history.joinedSelections(after: sourceIndex, in: part) else {
-                threads.append(unavailable("The Thread has too many joined copies to verify."))
-                continue
-            }
             do {
+                let occurrences = try history.occurrences(from: source, in: part)
+                guard !occurrences.isEmpty else {
+                    threads.append(unavailable("The authored thread cannot be verified on the current body."))
+                    continue
+                }
                 let input = try feature.validatedThreadInputs()
                 let support = try await geometry.threadSupport(stock.scene.solid, wall: input.wall, start: input.rim)
                 let original = Placement(center: support.startCenter, inward: support.inward)
-                let steps = history.steps[..<sourceIndex].reversed()
-                for selection in selections {
-                    let title = ([feature.name] + steps.compactMap { selection[$0.feature.id]?.label }).joined(separator: " · ")
+                for occurrence in occurrences {
+                    let steps = occurrence.subsequentSteps
+                    let labels = steps.compactMap { occurrence.joinedCopies[$0.feature.id]?.label ?? $0.unionToolLabel(using: bodyNames) }
+                    let title = ([feature.name] + labels).joined(separator: " · ")
                     do {
                         let result = try await retention(of: original, stock: stock.scene.solid, threaded: threaded.scene.solid,
-                                                         input: input, parameters: parameters, steps: steps, selection: selection,
+                                                         input: input, parameters: parameters, steps: steps,
+                                                         selection: occurrence.joinedCopies,
                                                          part: part, geometry: geometry)
                         let placement: Placement
                         switch result {
@@ -191,6 +193,19 @@ struct ShopDrawingThread: Sendable {
                     }
                 }
                 var otherOperands = part.joinedBodyCopies[step.feature.id]?.map(\.solid) ?? []
+                if case .boolean(.union, _) = step.feature.parameters, issue == nil {
+                    guard case .target(let target)? = step.feature.inputs.first else {
+                        return .changed("The Union target could not be verified.")
+                    }
+                    let incoming = step.unionTool ?? target
+                    let operands = [target] + step.feature.booleanTools
+                    let otherVersions = operands.filter { $0 != incoming }
+                    otherOperands = otherVersions.compactMap { part.versions[$0]?.scene.solid }
+                    guard operands.contains(incoming), part.versions[incoming]?.scene.solid === previous,
+                          otherOperands.count == otherVersions.count else {
+                        return .changed("The Union operands could not be verified.")
+                    }
+                }
                 if let copy = selection[step.feature.id] {
                     otherOperands.removeAll { $0 === copy.solid }
                     otherOperands.append(previous)
@@ -359,14 +374,14 @@ extension ShopDrawingSheet {
 
 @MainActor
 enum ShopDrawingHoles {
-    static func resolve(for body: EvaluatedBody, in part: PartEvaluation,
+    static func resolve(for body: EvaluatedBody, in part: PartEvaluation, history: BodyFeatureGraph? = nil,
                         using geometry: GeometryService) async throws -> [ShopDrawingHole] {
         guard part.active[body.id] == body.version, part.versions[body.version]?.scene.mesh.id == body.scene.mesh.id else {
             throw ModelInputError("The drawing body has changed. Regenerate the drawing.", fields: .target)
         }
         var drawings: [ShopDrawingHole] = []
         let unit = part.package.manifest.displayLengthUnit
-        let history = HoleFeatureHistory(of: body, in: part)
+        let history = history ?? BodyFeatureGraph(of: body, in: part)
         for feature in part.package.manifest.features {
             guard feature.enabled, case .hole(let hole) = feature.parameters,
                   case .target(let target)? = feature.inputs.first else { continue }

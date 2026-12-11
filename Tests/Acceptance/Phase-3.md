@@ -2429,6 +2429,16 @@ The focused hosted checks covered the exact joined and partially filled volumes,
 
 The full hosted Xcode suite took 161.60 seconds with 772 passes, three opt-in skips, and zero failures. All test instances closed and the project scratch, system temporary, and recovery directories returned to their pre-test inventories.
 
+## Keep a consumed Union tool’s verified thread callout
+
+In the native app, a Boolean Union consumed the threaded shaft into its mount. The drawing for the resulting body and the exported single-page PDF showed the M10 × 1.5 external right-hand thread, 6 mm threaded length, and a start 8 mm above the world XY plane. The T1 leader pointed to the visible start rim. The PDF identified the sampled view linework.
+
+Raising the named mount height from 3 mm to 6 mm filled part of the grooves while leaving the start rim visible. The drawing named the affected Thread, withheld its machining specification, and made PDF export unavailable. Undo restored the specification. Saving and reopening preserved it and restored the export control.
+
+The hosted regression also checked the actual fused volume, Redo, replay of the changed cavity after reopening, and the healthy result with the shaft and mount exchanged as Union target and tool.
+
+The full hosted Xcode run took 186.23 seconds with 773 passes, three opt-in skips, and zero failures. The native walkthrough and hosted test processes exited. The repository scratch directory was empty and the system temporary and recovery directories had no new entries after cleanup.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

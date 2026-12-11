@@ -891,6 +891,10 @@ struct BodyFeatureHistory: Sendable {
         let copy: BodyCopyPlacement?
         let splitSide: (origin: SIMD3<Double>, inward: SIMD3<Double>)?
         var unionTool: BodyVersion? = nil
+
+        func unionToolLabel(using names: BodyDisplayNames) -> String? {
+            unionTool.map { "Tool \(names.label(for: $0.bodyId))" }
+        }
     }
 
     /// Newest first so a copied body can continue along its source's history at the time it was copied.
@@ -942,7 +946,14 @@ struct BodyFeatureHistory: Sendable {
     }
 }
 
-struct HoleFeatureHistory: Sendable {
+struct BodyFeatureGraph: Sendable {
+    struct Occurrence: Sendable {
+        let history: BodyFeatureHistory
+        let joinedCopies: [CADID: JoinedBodyCopy]
+
+        var subsequentSteps: ReversedCollection<ArraySlice<BodyFeatureHistory.Step>> { history.steps.dropLast().reversed() }
+    }
+
     private struct Node: Sendable {
         let step: BodyFeatureHistory.Step
         let target: BodyVersion?
@@ -974,7 +985,7 @@ struct HoleFeatureHistory: Sendable {
             guard nodes[current.version] == nil, let feature = features[current.version.featureId],
                   let (step, target) = BodyFeatureHistory.step(of: current, producedBy: feature, in: part,
                                                               followingSplitOutputs: true) else { continue }
-            // Only Union can carry a tool's existing cavity into the result.
+            // Only Union can carry a tool's existing machining features into the result.
             let tools: [BodyVersion] = if case .boolean(.union, _) = feature.parameters {
                 feature.booleanTools.sorted { $0.bodyId.description < $1.bodyId.description }
             } else { [] }
@@ -991,9 +1002,21 @@ struct HoleFeatureHistory: Sendable {
 
     func contains(_ version: BodyVersion) -> Bool { nodes[version] != nil }
 
-    fileprivate func routes(from source: BodyVersion) throws -> [BodyFeatureHistory] {
+    func occurrences(from source: BodyVersion, in part: PartEvaluation) throws -> [Occurrence] {
+        var occurrences: [Occurrence] = []
+        for route in try routes(from: source) {
+            guard let selections = route.joinedSelections(after: route.steps.count - 1, in: part),
+                  selections.count <= CutPattern.maximumInstances - occurrences.count else {
+                throw ModelInputError("There are too many joined copies to verify this feature.", fields: .target)
+            }
+            occurrences += selections.map { Occurrence(history: route, joinedCopies: $0) }
+        }
+        return occurrences
+    }
+
+    private func routes(from source: BodyVersion) throws -> [BodyFeatureHistory] {
         guard contains(source) else { return [] }
-        // Exclude branches that cannot contribute this hole before enumerating its occurrences.
+        // Exclude branches that cannot contribute this feature before enumerating its occurrences.
         var descendants: Set<BodyVersion> = [], remaining = [source]
         while let version = remaining.popLast() {
             if descendants.insert(version).inserted { remaining += successors[version] ?? [] }
@@ -1010,7 +1033,7 @@ struct HoleFeatureHistory: Sendable {
                   let node = nodes[version] else { continue }
             if version == source {
                 guard routes.count < CutPattern.maximumInstances else {
-                    throw ModelInputError("The Hole has too many Union paths to verify.", fields: .target)
+                    throw ModelInputError("There are too many Union paths to verify this feature.", fields: .target)
                 }
                 var steps = [node.step], next = downstream
                 while let index = next {
@@ -1053,25 +1076,17 @@ struct BlueprintHolePath: Sendable {
     private let evidence: CavityEvidence?
 
     static func resolve(from source: BodyVersion, to body: EvaluatedBody, in part: PartEvaluation,
-                        history: HoleFeatureHistory? = nil) throws -> [Self] {
-        let history = history ?? HoleFeatureHistory(of: body, in: part)
+                        history: BodyFeatureGraph? = nil) throws -> [Self] {
+        let history = history ?? BodyFeatureGraph(of: body, in: part)
         let unavailable = ModelInputError("The Hole cannot be verified on the current body.", fields: .target)
-        let routes = try history.routes(from: source)
-        guard !routes.isEmpty else { throw unavailable }
-        var paths: [Self] = []
-        for route in routes {
-            guard let selections = route.joinedSelections(after: route.steps.count - 1, in: part),
-                  selections.count <= CutPattern.maximumInstances - paths.count else {
-                throw ModelInputError("The Hole has too many joined copies to verify.", fields: .target)
-            }
-            for selection in selections {
-                try Task.checkCancellation()
-                guard let path = Self(from: source, to: body, in: part, history: route, joinedSelections: selection)
-                else { throw unavailable }
-                paths.append(path)
-            }
+        let occurrences = try history.occurrences(from: source, in: part)
+        guard !occurrences.isEmpty else { throw unavailable }
+        return try occurrences.map { occurrence in
+            try Task.checkCancellation()
+            guard let path = Self(from: source, to: body, in: part, history: occurrence.history,
+                                  joinedSelections: occurrence.joinedCopies) else { throw unavailable }
+            return path
         }
-        return paths
     }
 
     init?(from source: BodyVersion, to body: EvaluatedBody, in part: PartEvaluation, history: BodyFeatureHistory? = nil,
@@ -1095,6 +1110,7 @@ struct BlueprintHolePath: Sendable {
         var requiresEvidence = false
         var transitions: [GeometryService.HoleFaceTransition] = []
         var copies: [ShopDrawingHoleCenter.Copy] = [], copyLabels: [String] = []
+        let bodyNames = BodyDisplayNames(part.package.manifest.bodies)
         func place(_ copy: BodyCopyPlacement, on solid: Solid) {
             requiresEvidence = true
             switch copy {
@@ -1141,10 +1157,9 @@ struct BlueprintHolePath: Sendable {
                 requiresEvidence = true
                 operation = .split(origin: split.origin, inward: split.inward)
             } else if case .boolean(.union, _) = step.feature.parameters {
-                if let tool = step.unionTool {
+                if let tool = step.unionTool, let label = step.unionToolLabel(using: bodyNames) {
                     copies.append(.init(featureID: step.feature.id, key: "tool/\(tool.bodyId.description)"))
-                    let name = BodyDisplayNames(part.package.manifest.bodies).label(for: tool.bodyId)
-                    copyLabels.append("Tool \(name)")
+                    copyLabels.append(label)
                 }
                 requiresEvidence = true
                 operation = .union
@@ -1573,7 +1588,7 @@ struct BlueprintHoleCallout: Sendable {
             var openings: [Opening] = []
             for body in bodies {
                 try Task.checkCancellation()
-                let history = HoleFeatureHistory(of: body, in: part)
+                let history = BodyFeatureGraph(of: body, in: part)
                 guard history.contains(version),
                       let paths = try? BlueprintHolePath.resolve(from: version, to: body, in: part, history: history) else { continue }
                 for path in paths {
