@@ -679,6 +679,12 @@ struct SweepCommandDraft: Equatable {
     enum Picking: String, CaseIterable { case section = "Section", path = "Path" }
     var pathSketch: CADID?, pathEntities: [CADID] = [], closesAtStation = false
     var route = Route.single, picking = Picking.section, hollow = false, routeIssue: ModelInputError?
+
+    func replacementOptions(from segments: [SketchEntity]) -> [SketchEntity] {
+        guard route == .connected else { return [] }
+        let selected = Set(pathEntities)
+        return segments.filter { $0.curve.kind != .circle && !selected.contains($0.id) }
+    }
 }
 
 struct ProfileContour: Identifiable {

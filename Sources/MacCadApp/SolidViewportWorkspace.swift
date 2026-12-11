@@ -288,6 +288,9 @@ struct SolidViewportWorkspace: View {
         if let plane = document.vertexPlane, !plane.ready { return (plane.focus.prompt, "scope", style.count) }
         if document.isPickingProfileContour { return ("Click an outline to toggle its contour. Choose Done Picking to finish.", "cursorarrow", style.linear) }
         if document.isPickingRevolveAxisEdge { return ("Click a straight edge in the profile plane.", "cursorarrow", style.count) }
+        if let index = document.sweepPathReplacementIndex {
+            return ("Click an unused path curve to replace route segment \(index + 1).", "cursorarrow", style.count)
+        }
         if let reference = document.threadReferencePick {
             let prompt = reference == .wall ? "Click a cylindrical shaft or bore wall." : "Click a circular end rim of the selected wall."
             return (prompt, "cursorarrow", style.count)

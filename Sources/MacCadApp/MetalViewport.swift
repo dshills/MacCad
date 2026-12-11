@@ -343,11 +343,11 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         if let segment = document.viewportPathPlaneSegment { selectedPath.insert(segment) }
         selectedPath.formUnion(document.viewportSketchProjections.map(\.reference))
         let diagnostic = document.viewportProfileDiagnostic
+        let pickableCurves = document.viewportPickableProfileContours.union(document.viewportSweepPathReplacements ?? [])
         try renderer.setSketchPaths(paths, profile: document.viewportHighlightedProfile,
                                     axis: document.viewportRevolveAxis, invalid: diagnostic.curves, invalidSketch: diagnostic.sketch,
                                     sweepPath: selectedPath,
-                                    selectedContours: document.viewportSelectedProfileContours,
-                                    pickableContours: document.viewportPickableProfileContours,
+                                    selectedContours: document.viewportSelectedProfileContours, pickableContours: pickableCurves,
                                     layout: layout, light: light)
         sketchPaths = paths
         sketchCurvesCulled = paths.contains(where: \.hasCulledSpans)
@@ -474,6 +474,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let selectableSketches: [ViewportSketchPath]
         if choosingContours {
             let refs = document.viewportPickableProfileContours
+            selectableSketches = sketchPaths.filter { refs.contains($0.reference) }
+        } else if let refs = document.viewportSweepPathReplacements {
             selectableSketches = sketchPaths.filter { refs.contains($0.reference) }
         } else if let pathPlane {
             selectableSketches = sweepSegments(in: document.pathPlaneOptions(before: pathPlane.sketchToReplace).map(\.id))

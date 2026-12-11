@@ -148,6 +148,7 @@ final class SceneDocument: ObservableObject {
         case booleanTools([BodyVersion], previewCommand: ModelCommand?)
         case holeOmissions(Set<HolePatternPosition>), patternCenter
         case modelPlaneFace(ModelCommand.AlignmentRole? = nil), revolveAxisEdge
+        case sweepPathSegment(Int)
         case profileContours([CADID]), finishFaceEdges(GeometryService.FaceBoundaryScope)
         case draftWalls([String], previewCommand: ModelCommand?)
         case threadReference(ModelCommand.ThreadReference)
@@ -331,7 +332,8 @@ final class SceneDocument: ObservableObject {
     var selectedBodyName: String? { part.package.manifest.bodies.first { $0.id == selectedBody }?.name }
     var preview: PartHistory.Candidate? {
         let pickingPattern = isPickingPatternCenter || holePatternPick != nil || isPickingHoleOmissions
-        let pickingModelReference = isPickingModelPlaneFace || isPickingRevolveAxisEdge || isPickingDraftWalls || finishFaceEdgeScope != nil
+        let pickingModelReference = isPickingModelPlaneFace || isPickingRevolveAxisEdge || isPickingDraftWalls
+            || finishFaceEdgeScope != nil || sweepPathReplacementIndex != nil
         let pickingBody = bodyPickRole != nil || isPickingBooleanTools
         let repairingEdge = command?.replacingEdgeIndex != nil
         return isPickingProfileContour || pickingPattern || pickingModelReference || pickingBody || threadReferencePick != nil || repairingEdge
@@ -449,6 +451,7 @@ final class SceneDocument: ObservableObject {
     var isPickingModelPlaneFace: Bool { if case .modelPlaneFace = modelPlacement { true } else { false } }
     var alignmentReferencePick: ModelCommand.AlignmentRole? { if case .modelPlaneFace(let r) = modelPlacement { r } else { nil } }
     var isPickingRevolveAxisEdge: Bool { modelPlacement == .revolveAxisEdge }
+    var sweepPathReplacementIndex: Int? { if case .sweepPathSegment(let index) = modelPlacement { index } else { nil } }
     var threadReferencePick: ModelCommand.ThreadReference? {
         if case .threadReference(let reference) = modelPlacement { reference } else { nil }
     }
@@ -4366,6 +4369,9 @@ final class SceneDocument: ObservableObject {
                       issue.fields.contains(where: { [.profile, .path, .axis, .target, .tool, .support, .faces, .endFace].contains($0) }) {
                 if draft.kind == .loft, let source = part.blockingReference(for: feature.id)?.featureID, draft.loftProfiles.contains(source) {
                     inputIssue = ModelInputError(issue.message, fields: issue.fields, subshapeKey: source.description)
+                } else if draft.kind == .sweep, issue.fields.contains(.path),
+                          let index = part.blockedInputIndex(for: feature.id), draft.sweep.pathEntities.indices.contains(index) {
+                    inputIssue = ModelInputError(issue.message, fields: issue.fields, subshapeKey: draft.sweep.pathEntities[index].description)
                 } else if draft.kind == .boolean, issue.fields.contains(.tool),
                           let index = part.blockedInputIndex(for: feature.id), draft.booleanTools.indices.contains(index) {
                     inputIssue = ModelInputError(issue.message, fields: issue.fields, subshapeKey: draft.booleanTools[index].bodyId.description)
@@ -4608,6 +4614,7 @@ final class SceneDocument: ObservableObject {
             || (isPickingModelPlaneFace && value.kind == .chamfer && (previous.target != value.target || previous.edgeSlots != value.edgeSlots))
             || (isPickingModelPlaneFace && !value.picksModelFace)
             || (isPickingProfileContour && (previous.profile != value.profile || value.profileCurveIDs == nil || !value.acceptsSelectedContours))
+            || (sweepPathReplacementIndex != nil && (previous.profile != value.profile || previous.sweep != value.sweep))
             || (isPickingHoleOmissions && (value.hole == nil || previous.patternKind != value.patternKind))
             || (finishFaceEdgeScope != nil && (previous.target != value.target || value.variableFillet || value.replacingEdgeIndex != nil))
             || (holePatternPick.map { !$0.isAvailable(in: value) } ?? false)
@@ -4782,6 +4789,36 @@ final class SceneDocument: ObservableObject {
         sketch.flatMap { authoringPart.sketches[$0]?.solution.sketch.entities.filter(SweepParameters.isPathSegment) } ?? []
     }
 
+    func sweepPathReplacementOptions(for draft: SweepCommandDraft, at index: Int) -> [SketchEntity] {
+        guard draft.pathEntities.indices.contains(index) else { return [] }
+        return draft.replacementOptions(from: sweepPathSegments(in: draft.pathSketch))
+    }
+
+    var viewportSweepPathReplacements: Set<ViewportSketchPath.Reference>? {
+        guard let index = sweepPathReplacementIndex, let draft = command?.sweep, let path = draft.pathSketch else { return nil }
+        return Set(sweepPathReplacementOptions(for: draft, at: index).map { .init(profile: path, entity: $0.id, isAxis: false) })
+    }
+
+    func toggleSweepPathReplacement(at index: Int) {
+        if sweepPathReplacementIndex == index {
+            if stopModelPlacement(), !canApplyPreview { previewCommand() }
+        } else if let command, command.kind == .sweep, !isWorking || isPreviewing, confirmation == nil,
+                  !sweepPathReplacementOptions(for: command.sweep, at: index).isEmpty {
+            beginModelPlacement(.sweepPathSegment(index), includingAutomatic: true)
+            reframeCommandIfOffscreen()
+        }
+    }
+
+    func replaceSweepPathSegment(at index: Int, with replacement: CADID) {
+        guard let command, command.kind == .sweep, !isWorking || isPreviewing, confirmation == nil,
+              sweepPathReplacementOptions(for: command.sweep, at: index).contains(where: { $0.id == replacement }) else { return }
+        commitPlacementChange {
+            $0.sweep.pathEntities[index] = replacement
+            $0.sweep.picking = .path
+            $0.sweep.routeIssue = nil
+        }
+    }
+
     func sweepSketchAvailable(_ id: CADID, as role: SweepCommandDraft.Picking, in command: ModelCommand) -> Bool {
         guard authoringPart.package.manifest.features.prefix(while: { $0.id != command.id }).contains(where: { $0.id == id }) else { return false }
         return role == .section ? id != command.sweep.pathSketch && sweepSectionCenter(for: id) != nil
@@ -4789,7 +4826,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func focusSweepReference(_ picking: SweepCommandDraft.Picking) {
-        guard command?.kind == .sweep, !isWorking, confirmation == nil else { return }
+        guard command?.kind == .sweep, !isWorking, confirmation == nil, sweepPathReplacementIndex == nil else { return }
         command?.sweep.picking = picking; viewportGeneration = UUID()
     }
 
@@ -5798,6 +5835,7 @@ final class SceneDocument: ObservableObject {
             case .finishFaceEdges:
                 stopFinishFaceEdgePicking(); return
             case .threadReference(let reference): toggleThreadReferencePicking(reference); return
+            case .sweepPathSegment(let index): toggleSweepPathReplacement(at: index); return
             case .patternCenter: togglePatternCenterPicking(); return
             case .modelPlaneFace, .revolveAxisEdge:
                 if isPickingModelPlaneFace, command?.kind == .bodyPattern || command?.kind == .draft, isWorking, !isPreviewing {
@@ -6224,6 +6262,10 @@ final class SceneDocument: ObservableObject {
               bodyPickRole == nil else { return }
         let id = reference.profile
         if let command {
+            if let index = sweepPathReplacementIndex {
+                guard id == command.sweep.pathSketch, !reference.isAxis else { return }
+                replaceSweepPathSegment(at: index, with: reference.entity); return
+            }
             if isPickingProfileContour {
                 guard id == command.profile, !reference.isAxis,
                       let contour = profileContourOptions.first(where: { $0.entities.contains(reference.entity) }) else { return }
@@ -6265,6 +6307,7 @@ final class SceneDocument: ObservableObject {
             return
         }
         guard canPickInViewport else { return }
+        if sweepPathReplacementIndex != nil { return }
         if let pick, !isWithinBodyIsolation(pick.version.bodyId) { return }
         if isPickingRevolveAxisEdge {
             if let pick, pick.kind == .edge { setRevolveAxisEdge(pick.version, key: pick.key) }; return

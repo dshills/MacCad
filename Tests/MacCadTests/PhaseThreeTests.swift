@@ -10017,7 +10017,8 @@ final class PhaseThreeTests: XCTestCase {
         var updated = history.current.package
         let pathIndex = try XCTUnwrap(updated.manifest.features.firstIndex { $0.id == path.id })
         let replacement = SketchEntity(segments[1].curve), replacementRoute = [segments[0], replacement, segments[2]]
-        updated.manifest.features[pathIndex].parameters = sweepPath(replacementRoute).parameters
+        let branch = SketchEntity(.line(Point2(12, 0), Point2(17, 0)))
+        updated.manifest.features[pathIndex].parameters = sweepPath(replacementRoute + [branch]).parameters
         let blocked = try await history.prepare(updated, editing: path.id)
         XCTAssertEqual(blocked.downstreamProblems.map(\.id), [sweep.id])
         assertBlocked(blocked.result, feature: sweep.id, fields: [.path])
@@ -10027,15 +10028,60 @@ final class PhaseThreeTests: XCTestCase {
         let reopened = try await roundTrip(history, named: "Blocked Sweep.maccad")
         XCTAssertEqual(reopened.states[sweep.id], blocked.result.states[sweep.id])
         XCTAssertEqual(reopened.package.manifest.features.first { $0.id == sweep.id }?.parameters, .sweep(parameters))
+        XCTAssertEqual(reopened.blockedInputIndex(for: sweep.id), 1)
+        let document = try await openDocument(copyOf: reopened.package), baseline = document.part.package.manifest
+        document.editFeature(sweep.id)
+        XCTAssertEqual(document.inputIssue?.subshapeKey, segments[1].id.description)
+        let draft = try XCTUnwrap(document.command?.sweep)
+        XCTAssertEqual(document.sweepPathReplacementOptions(for: draft, at: 1).map(\.id), [replacement.id, branch.id])
+        document.setSweepStart(segments[0].id)
+        XCTAssertTrue(document.command?.sweep.routeIssue?.message.contains("branches") == true)
+        document.cancelEditing()
+        XCTAssertEqual(document.part.package.manifest, baseline)
+
+        document.editFeature(sweep.id)
+        document.toggleSweepPathReplacement(at: 1)
+        let reference = ViewportSketchPath.Reference(profile: path.id, entity: replacement.id, isAxis: false)
+        let branchReference = ViewportSketchPath.Reference(profile: path.id, entity: branch.id, isAxis: false)
+        XCTAssertEqual(document.viewportSweepPathReplacements, [reference, branchReference])
+        XCTAssertFalse(document.canPreviewCommand)
+        document.selectSketchPath(.init(profile: path.id, entity: segments[0].id, isAxis: false),
+                                  additive: false, generation: document.viewportGeneration)
+        XCTAssertEqual(document.command?.sweep.pathEntities, parameters.pathEntityIds)
+        document.cancelCommand()
+        XCTAssertNil(document.sweepPathReplacementIndex)
+        XCTAssertEqual(document.command?.sweep.pathEntities, parameters.pathEntityIds)
+
+        document.replaceSweepPathSegment(at: 1, with: branch.id)
+        await document.previewAndWait()
+        XCTAssertFalse(document.canApplyPreview, "The branch does not reach the last segment.")
+        XCTAssertEqual(document.inputIssue?.fields, [.path])
+        XCTAssertEqual(document.part.package.manifest, baseline)
+
+        document.toggleSweepPathReplacement(at: 1)
+        XCTAssertEqual(document.viewportSweepPathReplacements, [reference])
+        document.selectSketchPath(reference, additive: false, generation: document.viewportGeneration)
+        await document.waitUntilIdle()
+        XCTAssertNil(document.sweepPathReplacementIndex)
+        XCTAssertEqual(document.command?.sweep.pathEntities, replacementRoute.map(\.id))
+        if !document.canApplyPreview { await document.previewAndAssert() }
+        document.applyPreview()
+
         let restored = try SweepParameters(pathEntityIds: replacementRoute.map(\.id))
-        try await editFeature(sweep.id, in: history) { $0.parameters = .sweep(restored) }
-        let repaired = try firstBody(in: history)
+        XCTAssertEqual(document.part.package.manifest.features.first { $0.id == sweep.id }?.parameters, .sweep(restored))
+        let repaired = try firstBody(in: document.part)
         XCTAssertEqual(repaired.version, original.version)
         XCTAssertEqual(repaired.scene.properties.volume, original.scene.properties.volume, accuracy: 1e-7)
-        history.undo()
-        XCTAssertEqual(history.current.blockedInput(for: sweep.id)?.fields, [.path])
-        history.redo()
-        XCTAssertEqual(history.current.active[original.id], original.version)
+        document.undo()
+        XCTAssertEqual(document.part.blockedInputIndex(for: sweep.id), 1)
+        document.redo()
+        XCTAssertEqual(document.part.active[original.id], original.version)
+
+        let file = try temporaryFolder().appendingPathComponent("Repaired Sweep.maccad")
+        _ = try await NativePackage.save(document.part.package, to: file)
+        let saved = try await openDocument(at: file)
+        XCTAssertEqual(saved.part.package.manifest.features.first { $0.id == sweep.id }?.parameters, .sweep(restored))
+        XCTAssertEqual(saved.part.active[original.id], original.version)
     }
 
     func testConnectedSweepDiscoversPathOrderAndRejectsBranches() throws {

@@ -2319,6 +2319,16 @@ Four focused hosted tests passed. They checked clipped lines, circles, signed ar
 
 The full hosted Xcode suite took 158.61 seconds on an isolated snapshot of the committed app and these sketch changes. It passed 766 tests with three opt-in skips and zero failures. The test app closed, project scratch was empty, and cleanup restored both system temporary directories and the recovery directory to their pre-test inventories.
 
+## Replace one segment in a connected Sweep
+
+A disposable Hollow Tube Elbow had a redrawn middle arc and an extra branch at the first joint. **Replace Reference** highlighted route position 2. Choosing the branch from that row's menu failed Preview with a tangent-join error. The row's **Pick in Viewport** option highlighted the unused arc. Selecting it rebuilt the 3,862.105 mm³ elbow with the original first and last segments. Apply kept the body identity and the named 1.5 mm `tube_wall` thickness.
+
+Undo returned to the blocked route. Redo restored the solid. Saving and opening the document in a fresh process reproduced the repaired elbow. The saved records retained the body ID, section, other route positions, and wall formula.
+
+Three focused hosted tests passed. They covered ambiguous retracing, a preview rejected for a wrong replacement, cancellation of a viewport pick, exact route order, volume, Undo, Redo, and reopening.
+
+The full hosted Xcode suite took 159.55 seconds on an isolated snapshot of the committed app and this Sweep repair. It passed 766 tests with three opt-in skips and zero failures. All test instances closed, project scratch was empty, and cleanup left no new entries in the system temporary or recovery directories.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

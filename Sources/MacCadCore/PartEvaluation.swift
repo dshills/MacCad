@@ -338,7 +338,7 @@ public struct PartEvaluation: Sendable {
               station.segment == first else { return route }
         guard let index = route.entities.firstIndex(where: { $0.id == first && SweepParameters.isPathSegment($0) }) else {
             throw GeometryFailure.unavailableInput("The first sweep segment is unavailable. Choose another segment.",
-                                                   producer: path, field: .path)
+                                                   producer: path, field: .path, inputIndex: 0)
         }
         route.entities[index].curve = try SketchFrame.pathSegment(route.entities[index].curve, at: station.position,
                                                                  distance: station.distance)
@@ -871,7 +871,7 @@ public struct PartEvaluator: Sendable {
             let path = try parameters.pathEntityIds.enumerated().map { index, id in
                 guard let entity = byId[id] else {
                     throw GeometryFailure(.reference, "Sweep path segment \(index + 1) is unavailable. Choose a replacement segment.",
-                                          fields: .path,
+                                          fields: .path, sketchEntity: id, inputIndex: index,
                                           blockingReference: .init(featureID: inputs.path, field: .path, reason: .missingReference))
                 }
                 return entity

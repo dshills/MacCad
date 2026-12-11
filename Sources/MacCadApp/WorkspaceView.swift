@@ -2017,6 +2017,7 @@ private struct ModelingInspectorView: View {
     @ObservedObject var document: SceneDocument
     let command: ModelCommand, style: WorkspaceStyle, modelFocus: ModelFocus?
     @State private var showsHolePatternPositions = false
+    @State private var showsSweepRoute = false
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -2530,8 +2531,10 @@ private struct ModelingInspectorView: View {
             HStack(alignment: .center) {
                 enumPicker("Focus", selection: Binding(get: { command.sweep.picking }, set: { document.focusSweepReference($0) }))
                     .pickerStyle(.segmented).labelsHidden().help("Choose which sketch to edit or select in the viewport")
+                    .disabled(document.sweepPathReplacementIndex != nil)
                 Button("Edit Sketch", systemImage: "square.and.pencil", action: document.editCommandProfile)
-                    .disabled(!document.canEditCommandProfile || document.isWorking || document.fileFinalizing)
+                    .disabled(!document.canEditCommandProfile || document.isWorking || document.fileFinalizing
+                              || document.sweepPathReplacementIndex != nil)
             }
         }
     }
@@ -2544,6 +2547,10 @@ private struct ModelingInspectorView: View {
         else if count == 1 { "1 segment in route" }
         else { "\(count) segments in route" }
         let labels = Dictionary(uniqueKeysWithValues: options.enumerated().map { ($1.id, "Segment \($0 + 1) · \($1.curve.kind.rawValue.capitalized)") })
+        let unavailable = draft.pathEntities.filter { labels[$0] == nil }
+        let replacements = draft.replacementOptions(from: options).compactMap { candidate in
+            labels[candidate.id].map { (id: candidate.id, label: $0) }
+        }
         return VStack(alignment: .leading, spacing: 9) {
             Picker("Path sketch", selection: Binding(get: { draft.pathSketch }, set: { document.setSweepPath($0) })) {
                 Text("Select a path sketch").tag(nil as CADID?); profileOptions(sweepRole: .path)
@@ -2570,11 +2577,11 @@ private struct ModelingInspectorView: View {
                 if isCircle {
                     Text(closed ? "Closed loop · Circle" : "Center the section on the circular path.").font(.caption).foregroundStyle(.secondary)
                 } else if draft.route == .connected, let start = draft.pathEntities.first {
-                    HStack {
-                        DisclosureGroup(routeTitle) {
+                    HStack(alignment: .top) {
+                        DisclosureGroup(routeTitle, isExpanded: $showsSweepRoute) {
                             ForEach(Array(draft.pathEntities.enumerated()), id: \.element) { index, id in
-                                let invalid = labels[id] == nil || document.inputIssue?.subshapeKey == id.description
-                                Text("\(index + 1). \(labels[id] ?? "Missing segment")").foregroundStyle(invalid ? style.invalid : .secondary)
+                                sweepRouteRow(index: index, label: labels[id], flagged: document.inputIssue?.subshapeKey == id.description,
+                                              replacements: replacements)
                             }
                         }.font(.caption)
                         Button("Retrace", systemImage: "arrow.clockwise") { document.setSweepStart(start) }
@@ -2583,6 +2590,32 @@ private struct ModelingInspectorView: View {
                 }
             }
         }.modelInput(.path, issue: document.inputIssue, tint: style.invalid)
+            .onChange(of: unavailable, initial: true) { _, missing in
+                if !missing.isEmpty { showsSweepRoute = true }
+            }
+    }
+
+    private func sweepRouteRow(index: Int, label: String?, flagged: Bool, replacements: [(id: CADID, label: String)]) -> some View {
+        let active = document.sweepPathReplacementIndex == index
+        return HStack {
+            Text("\(index + 1). \(label ?? "Unavailable")").foregroundStyle(label == nil || flagged ? style.invalid : .secondary)
+            Spacer(minLength: 0)
+            if !replacements.isEmpty {
+                Menu(active ? "Picking…" : "Replace") {
+                    Button(active ? "Cancel Picking" : "Pick in Viewport", systemImage: "cursorarrow") {
+                        document.toggleSweepPathReplacement(at: index)
+                    }
+                    Divider()
+                    ForEach(replacements, id: \.id) { candidate in
+                        Button(candidate.label) {
+                            document.replaceSweepPathSegment(at: index, with: candidate.id)
+                        }
+                    }
+                }.controlSize(.small).fixedSize()
+                    .accessibilityLabel(active ? "Picking replacement for route segment \(index + 1)" : "Replace route segment \(index + 1)")
+                    .disabled(document.isWorking && !document.isPreviewing)
+            }
+        }
     }
 
     private func profileOptions(section: Int? = nil, sweepRole: SweepCommandDraft.Picking? = nil) -> some View {
