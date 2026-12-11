@@ -15560,6 +15560,10 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertFalse(rejected)
         XCTAssertTrue(first.saveConflict)
         XCTAssertTrue(first.dirty)
+        let sameLocationCopy = await first.savePart(to: native, asCopy: true).value
+        XCTAssertFalse(sameLocationCopy)
+        XCTAssertFalse(first.saveConflict)
+        XCTAssertTrue(first.error?.contains("different location") == true)
         await first.saveAndAssert(to: copy, asCopy: true)
         XCTAssertFalse(first.dirty)
         XCTAssertEqual(first.url, copy)
@@ -16978,6 +16982,73 @@ final class PhaseThreeTests: XCTestCase {
         close.target = application
         XCTAssertFalse(application.validateMenuItem(close))
         application.closeDocument()
+    }
+
+    @MainActor func testFirstSaveAndCopyPermissionFailuresPreserveTheWorkingDocument() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 8)
+        let directory = try temporaryFolder(), locked = directory.appendingPathComponent("Read Only")
+        let manager = FileManager.default
+        try manager.createDirectory(at: locked, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o500])
+        defer { try? manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: locked.path) }
+        let document = try await openDocument(copyOf: history.current.package, recoveryRoot: directory)
+        defer { document.cancelOperations() }
+        document.setUnits(.cm)
+        await document.waitUntilIdle()
+        document.selectBody(stock.id)
+        document.beginCommand(.transform)
+        await document.previewCommand { $0.translation = ["1 cm", "0", "0"] }
+        let committed = document.part.package.manifest
+        let previewSolid = try document.firstPreviewBody().scene.solid
+        let rejectedURL = locked.appendingPathComponent("Rejected.maccad")
+        let failedFirst = await document.savePart(to: rejectedURL).value
+        XCTAssertFalse(failedFirst)
+        XCTAssertEqual(document.saveLocationFailure, "MacCad can’t write to this folder.")
+        XCTAssertNil(document.url)
+        XCTAssertTrue(document.dirty)
+        XCTAssertTrue(document.canApplyPreview)
+        XCTAssertTrue(try document.firstPreviewBody().scene.solid === previewSolid)
+        XCTAssertEqual(document.part.package.manifest, committed)
+
+        let first = directory.appendingPathComponent("First.maccad")
+        await document.saveAndAssert(to: first)
+        let savedFirst = try await NativePackage.load(first)
+        XCTAssertEqual(savedFirst.package.manifest, committed)
+        XCTAssertTrue(document.canApplyPreview)
+        document.cancelEditing()
+        document.setUnits(.inch)
+        await document.waitUntilIdle()
+        document.selectBody(stock.id)
+        document.beginCommand(.transform)
+        await document.previewCommand { $0.translation = ["1 cm", "0", "0"] }
+        let revised = document.part.package.manifest
+        let failedCopy = await document.savePart(to: rejectedURL, asCopy: true).value
+        XCTAssertFalse(failedCopy)
+        XCTAssertEqual(document.saveLocationFailure, "MacCad can’t write to this folder.")
+        XCTAssertEqual(document.url, first)
+        XCTAssertEqual(document.part.package.manifest, revised)
+        XCTAssertTrue(document.dirty)
+        XCTAssertTrue(document.canApplyPreview)
+        XCTAssertFalse(manager.fileExists(atPath: rejectedURL.path))
+        let unchangedFirst = try await NativePackage.load(first)
+        XCTAssertEqual(unchangedFirst.generation, savedFirst.generation)
+
+        let sameLocation = await document.savePart(to: first, asCopy: true).value
+        XCTAssertFalse(sameLocation)
+        XCTAssertNil(document.saveLocationFailure)
+        XCTAssertTrue(document.error?.contains("different location") == true)
+        let copy = directory.appendingPathComponent("Retry.maccad")
+        await document.saveAndAssert(to: copy, asCopy: true)
+        await document.waitUntilIdle()
+        XCTAssertNotEqual(document.part.package.manifest.documentId, committed.documentId)
+        XCTAssertEqual(document.url, copy)
+        XCTAssertTrue(document.canApplyPreview)
+        let savedCopy = try await NativePackage.open(copy)
+        XCTAssertEqual(savedCopy.manifest, document.part.package.manifest)
+        XCTAssertEqual(savedCopy.manifest.features, committed.features)
+        document.cancelEditing()
+        XCTAssertTrue(document.canUndo)
+        document.undo()
+        XCTAssertEqual(document.unit, .cm)
     }
 
     @MainActor func testSaveWithActivePreviewAndFailedReload() async throws {

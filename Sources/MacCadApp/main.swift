@@ -513,29 +513,37 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func save(_ document: SceneDocument, asCopy: Bool = false) -> Task<Bool, Never>? {
-        guard document.canSave else { return nil }
-        if let url = document.url, !asCopy {
-            let operation = document.savePart(to: url)
-            return Task { [weak self, weak document] in
-                if await operation.value { return true }
-                guard let self, let document else { return false }
+        guard document.canSave, let destination = saveDestination(for: document, asCopy: asCopy) else { return nil }
+        let initial = document.savePart(to: destination, asCopy: asCopy)
+        return Task { [weak self, weak document] in
+            var attempt = initial
+            while !(await attempt.value) {
+                guard let self, let document, document.canSave else { return false }
                 if let message = document.saveLocationFailure {
                     let alert = NSAlert.configured("The document couldn’t be saved.", info: message + " Your changes are still open.",
                                                    buttons: [.init("Cancel", key: "\u{1b}"), .init("Save a Copy…")])
                     guard alert.runModal() == .alertSecondButtonReturn else { return false }
-                    return await self.save(document, asCopy: true)?.value ?? false
+                } else if document.saveConflict, let source = document.url {
+                    let alert = NSAlert.configured("The saved document changed.", info: "Save your changes to a copy, or reload the current file.",
+                                                   buttons: [.init("Cancel"), .init("Save a Copy…"), .init("Reload…")])
+                    switch alert.runModal() {
+                    case .alertSecondButtonReturn: break
+                    case .alertThirdButtonReturn:
+                        return await self.reload(document, from: source, label: "Reload")?.value != nil && !document.dirty
+                    default: return false
+                    }
+                } else {
+                    return false
                 }
-                guard document.saveConflict else { return false }
-                let alert = NSAlert.configured("The saved document changed.", info: "Save your changes to a copy, or reload the current file.",
-                                               buttons: [.init("Cancel"), .init("Save a Copy…"), .init("Reload…")])
-                switch alert.runModal() {
-                case .alertSecondButtonReturn: return await self.save(document, asCopy: true)?.value ?? false
-                case .alertThirdButtonReturn:
-                    return await self.reload(document, from: url, label: "Reload")?.value != nil && !document.dirty
-                default: return false
-                }
+                guard let copy = self.saveDestination(for: document, asCopy: true) else { return false }
+                attempt = document.savePart(to: copy, asCopy: true)
             }
+            return true
         }
+    }
+
+    private func saveDestination(for document: SceneDocument, asCopy: Bool) -> URL? {
+        if let url = document.url, !asCopy { return url }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.macCadPart]
         let base = document.url?.deletingPathExtension().lastPathComponent ?? document.recoveryTitle ?? "Untitled"
@@ -546,7 +554,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             document.report(SketchError.invalid("That document is already open. Choose another destination."))
             return nil
         }
-        return document.savePart(to: canonical, asCopy: asCopy)
+        return canonical
     }
 
     @objc private func openSTEP() { chooseSTEP(addingTo: nil) }

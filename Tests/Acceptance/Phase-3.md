@@ -2395,6 +2395,16 @@ Four focused hosted tests passed. They covered body-qualified rim choices, exact
 
 The full hosted Xcode suite took 195.02 seconds with 768 passes, three opt-in skips, and zero failures. All test instances closed and the project scratch, system temporary, and recovery directories returned to their pre-test state.
 
+## Recover from a failed first save or failed copy
+
+In an untitled duplicate of First Plate, changing `plate_thickness` from 8 mm to 12 mm increased the committed volume from 19,200 mm³ to 28,800 mm³. An injected out-of-space error after confirming the first Save panel offered **Save a Copy** and **Cancel**. Cancel left the plate open, and Undo and Redo returned to the 8 mm and 12 mm solids.
+
+The next first-save attempt hit an injected permission error. **Save a Copy** reopened the destination panel. A second failed destination offered the same recovery choices, and retrying to a writable location saved the 12 mm plate. A separate, explicit **Save a Copy** permission failure also offered both choices. Cancel preserved the saved package byte for byte. Neither rejected destination was created, and the original example was intact. A fresh process reopened the saved 28,800 mm³ plate.
+
+Seven focused hosted tests passed. A real read-only folder checked that failed first saves and copies preserve the committed revision, preview, original file binding, and Undo. Other checks exercised conflict handling, same-location rejection, save destination claims, an interrupted staged write, and Reload. The injected native failures were limited to two disposable paths and removed before full verification.
+
+The full hosted Xcode suite took 161.56 seconds with 769 passes, three opt-in skips, and zero failures. All test instances closed. Project scratch, `/private/tmp`, and recovery returned to their pre-test inventories. The system temporary `.LINKS` directory continued to gain empty entries after the suite exited and was left in place.
+
 ## Development performance observation
 
 Before the OCCT adaptor patch, one hosted run stopped in the assembly and dense-solid picking benchmark after OCCT classified a plane as a rectangular trimmed surface and dereferenced the failed cast during bounds calculation. What caused the original descriptor discrepancy remains unknown. Two fresh full-suite runs passed 252 tests each with three opt-in skips. The benchmark also passed 20 hosted repetitions and 112 headless assembly-and-sphere repetitions, including 12 with allocator scribbling enabled.

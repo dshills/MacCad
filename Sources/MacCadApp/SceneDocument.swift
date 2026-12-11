@@ -1593,6 +1593,7 @@ final class SceneDocument: ObservableObject {
     @discardableResult
     func savePart(to url: URL, asCopy: Bool = false, replacingExisting: Bool = true) -> Task<Bool, Never> {
         guard canSave else { return Task { false } }
+        saveConflict = false; saveLocationFailure = nil
         let original = self.url, originalGeneration = fileGeneration
         let sameLocation = original == url || original.map {
             $0.standardizedFileURL.resolvingSymlinksInPath().path == url.standardizedFileURL.resolvingSymlinksInPath().path
@@ -1604,7 +1605,7 @@ final class SceneDocument: ObservableObject {
         if let copiedID { captured.manifest.reidentify(copiedID) }
         let expected = sameLocation ? originalGeneration : nil, replacement = replacementToken, request = UUID()
         saveRequest = request; saveDestination = NativeDocumentLocation(url)
-        saveConflict = false; saveLocationFailure = nil; saving = true; error = nil
+        saving = true; error = nil
         return Task { [weak self] in
             defer { if let self, self.saveRequest == request { self.saving = false; self.saveRequest = nil; self.saveDestination = nil } }
             var savingToSource = sameLocation
