@@ -59,6 +59,8 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     let sceneDocument: SceneDocument
     var didClose: (() -> Void)?
     private let save: () -> Task<Bool, Never>?
+    private let saveCopy: () -> Void
+    private let openPartLibrary: (Bool) -> Void
     private var observations: Set<AnyCancellable> = []
     private var closeApproved = false
     private var checkingClose = false
@@ -76,9 +78,12 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
          openPartLibrary: @escaping (Bool) -> Void = { _ in },
          openModelingWorkflows: @escaping () -> Void = {},
          dropLibraryPart: @escaping (UUID, SIMD3<Double>) -> Bool = { _, _ in false },
-         save: @escaping () -> Task<Bool, Never>?, startsTutorial: Bool = false) {
+         save: @escaping () -> Task<Bool, Never>?, saveCopy: @escaping () -> Void = {},
+         startsTutorial: Bool = false) {
         self.sceneDocument = document
         self.save = save
+        self.saveCopy = saveCopy
+        self.openPartLibrary = openPartLibrary
         let visible = NSScreen.main?.visibleFrame.size ?? NSSize(width: 1090, height: 750)
         let startingSize = NSSize(width: min(1050, visible.width - 40), height: min(690, visible.height - 60))
         let window = MacCadWindow(contentRect: NSRect(origin: .zero, size: startingSize),
@@ -95,6 +100,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
                           openExplodedDrawing: { [weak self] in self?.showExplodedDrawing() },
                           openPartsList: { [weak self] in self?.showPartsList() }, openModelingWorkflows: openModelingWorkflows,
                           chooseImageExport: { [weak self] in self?.chooseImageExport($0) },
+                          completeSaveOrExport: { [weak self] in self?.completeSaveOrExport($0, request: $1) },
                           openReusablePart: { [weak self] in self?.chooseReusablePart() },
                           openPartLibrary: openPartLibrary, dropLibraryPart: dropLibraryPart,
                           chooseConfigurationSTLArchive: { [weak self] in self?.chooseConfigurationSTLArchive($0) },
@@ -114,6 +120,32 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    var canShowSaveOrExport: Bool {
+        window?.attachedSheet == nil && activeDocumentPanel?.attachedSheet == nil && sceneDocument.canShowSaveOrExport
+    }
+
+    func showSaveOrExport() {
+        guard let window, canShowSaveOrExport else { return }
+        window.makeKeyAndOrderFront(nil)
+        sceneDocument.showSaveOrExport()
+    }
+
+    func completeSaveOrExport(_ choice: SceneDocument.FileOutput, request: SceneDocument.SaveOrExportRequest) {
+        guard let window, window.isVisible, window.attachedSheet == nil else { return }
+        guard sceneDocument.canContinueSaveOrExport(choice, from: request) else {
+            sceneDocument.report(SketchError.invalid("The document or selection changed. Open Save or Export again."))
+            return
+        }
+        switch choice {
+        case .save: _ = save()
+        case .saveCopy: saveCopy()
+        case .step: sceneDocument.chooseExport(.step)
+        case .stl: sceneDocument.chooseExport(.stl)
+        case .image(let subject): chooseImageExport(subject)
+        case .library: openPartLibrary(false)
+        }
+    }
 
     func chooseReusablePart() {
         guard let window, window.attachedSheet == nil, sceneDocument.canInsertReusablePart else { return }
@@ -499,6 +531,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return self.dropLibraryPart(id, into: document, at: origin)
         }, save: { [weak self, weak document] in
             document.flatMap { self?.save($0) }
+        }, saveCopy: { [weak self, weak document] in
+            if let document { _ = self?.save(document, asCopy: true) }
         }, startsTutorial: startsTutorial)
         controller.didClose = { [weak self, weak controller] in
             guard let self, let controller else { return }
@@ -520,8 +554,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func duplicate() {
         if !quitting, let source = current?.sceneDocument, source.canDuplicate { createWindow().sceneDocument.openCopy(source.part.package) }
     }
-    @objc private func saveCopy() { if let document = current?.sceneDocument { _ = save(document, asCopy: true) } }
-    @objc private func saveCurrent() { if let document = current?.sceneDocument { _ = save(document) } }
+    @objc private func saveCopy() { if let current, current.window?.attachedSheet == nil { _ = save(current.sceneDocument, asCopy: true) } }
+    @objc private func saveCurrent() { if let current, current.window?.attachedSheet == nil { _ = save(current.sceneDocument) } }
+    @objc private func showSaveOrExport() { current?.showSaveOrExport() }
     @objc private func recovery() { Task { await presentRecovery(automatically: false) } }
     @objc private func revert() {
         if let doc = current?.sceneDocument, let url = doc.url, !doc.editing, !doc.saving { _ = reload(doc, from: url, label: "Revert") }
@@ -970,7 +1005,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if libraryHasFocus { return partLibraryWindow.canClose }
             if let panel = current?.activeDocumentPanel { return panel.attachedSheet == nil }
             return closeTarget?.canRequestClose == true
-        case #selector(saveCopy), #selector(saveCurrent): return doc?.canSave == true
+        case #selector(saveCopy), #selector(saveCurrent): return doc?.canSave == true && current?.window?.attachedSheet == nil
+        case #selector(showSaveOrExport): return current?.canShowSaveOrExport == true
         case #selector(revert): return doc.map { $0.url != nil && !$0.editing && !$0.saving } ?? false
         case #selector(duplicate): return doc?.canDuplicate == true
         case #selector(importSTEP), #selector(measure): return doc?.editing == false
@@ -1087,6 +1123,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         addItems([("New", #selector(newWindow), "n"), ("Open…", #selector(openFilePanel), "o"),
                   ("Save", #selector(saveCurrent), "s"), ("Save a Copy…", #selector(saveCopy), ""),
+                  ("Save or Export…", #selector(showSaveOrExport), ""),
                   ("Duplicate", #selector(duplicate), ""), ("Revert to Saved…", #selector(revert), ""),
                   ("Recover Unsaved Documents…", #selector(recovery), ""), nil,
                   ("Insert Reusable Part…", #selector(insertReusablePart), ""),

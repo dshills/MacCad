@@ -12,7 +12,7 @@ struct CommandSearch: View {
         case thinExtrude, sketchPlaneHole, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
         case vertexPlaneSketch, explodedView, assemblyMotion, screwDrive
         case makeInstanceIndependent, insertReusablePart, partLibrary, saveBodyToLibrary, partsList
-        case savedViews, studio, imageExport(SceneDocument.ImageExportSubject)
+        case savedViews, studio, saveOrExport, imageExport(SceneDocument.ImageExportSubject)
         case productConfigurations, manufacturingChecks, modelingWorkflows
         case sketchPattern, sketchCircularPattern, dimensionedRectangle, dimensionedSlot, regularPolygon, roundedRectangle
 
@@ -159,6 +159,9 @@ struct CommandSearch: View {
             case .studio: Spec("Photo Studio", "render lighting background finish exposure move to model", {
                 $0.canSwitchStudio || $0.showsStudio ? nil : "Show a solid in the viewport"
             }) { $0.toggleStudio() }
+            case .saveOrExport: Spec("Save or Export", "editable file copy step stl png printing image library backup", {
+                $0.canRequestSaveOrExport ? nil : "Finish the current operation"
+            }) { $0.requestSaveOrExport() }
             case .imageExport(let subject): Spec(subject.menuTitle, "image picture screenshot presentation render", {
                 guard !$0.canExportImage(subject) else { return nil }
                 switch subject {
@@ -221,7 +224,7 @@ struct CommandSearch: View {
                        .measureEdgeFaceDistance, .measureVertexFaceDistance, .measureVertexEdgeDistance,
                        .measureCenterDistance, .measurePitchCircle, .measureWallThickness, .massProperties, .clearance, .explodedView,
                        .assemblyMotion, .screwDrive, .productConfigurations, .manufacturingChecks, .modelingWorkflows, .savedViews, .studio,
-                       .imageExport(.viewport), .imageExport(.selectedPart), .imageExport(.sketch), .imageExport(.studio)] : []
+                       .saveOrExport, .imageExport(.viewport), .imageExport(.selectedPart), .imageExport(.sketch), .imageExport(.studio)] : []
                 entries = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch, .vertexPlaneSketch]
                     + ModelCommand.Kind.allCases.map(Self.modeling) + historyAndInspection
                     + [.thinExtrude, .sketchPlaneHole, .alignFaces, .alignCircularEdges, .fit, .fitSelection, .tangentEdges]
@@ -252,6 +255,11 @@ struct CommandSearch: View {
         @MainActor func run(in document: SceneDocument) {
             let spec = self.spec
             guard spec.prerequisite(document) == nil else { return }
+            if self == .saveOrExport {
+                spec.run(document)
+                document.commandSearch = false
+                return
+            }
             document.commandSearch = false
             spec.run(document)
         }

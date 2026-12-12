@@ -3,6 +3,95 @@ import MacCadPersistence
 import MacCadSketch
 import SwiftUI
 
+struct SaveOrExportPanel: View {
+    let request: SceneDocument.SaveOrExportRequest
+    let choose: (SceneDocument.FileOutput?) -> Void
+    @State private var imageSource: SceneDocument.ImageExportSubject
+    @Environment(\.colorScheme) private var colorScheme
+
+    init(request: SceneDocument.SaveOrExportRequest, choose: @escaping (SceneDocument.FileOutput?) -> Void) {
+        self.request = request
+        self.choose = choose
+        _imageSource = State(initialValue: request.preferredImage)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Save or Export").font(.title2.weight(.semibold))
+                Text(request.documentName).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            }
+            Divider()
+            outputRow("Editable MacCad Document", icon: "doc.badge.gearshape",
+                      detail: "Keep sketches, dimensions, and feature history.") {
+                if request.hasSavedLocation {
+                    Button("Save a Copy…") { choose(.saveCopy) }
+                }
+                Button(request.hasSavedLocation ? "Save" : "Save…") { choose(.save) }
+                    .accessibilityIdentifier("file-output-save")
+            }
+            Divider()
+            outputRow("Other CAD", icon: "cube.transparent",
+                      detail: request.exchangeUnavailable ?? "Choose bodies and verify exact STEP geometry.") {
+                Button("STEP…") { choose(.step) }
+                    .disabled(!request.allows(.step)).accessibilityIdentifier("file-output-step")
+            }
+            Divider()
+            outputRow("3D Printing", icon: "printer",
+                      detail: request.exchangeUnavailable ?? "Choose separate STL files, shells, or a union.") {
+                Button("STL…") { choose(.stl) }
+                    .disabled(!request.allows(.stl)).accessibilityIdentifier("file-output-stl")
+            }
+            if request.includesRebuildIssues {
+                Label("STEP and STL options list the bodies available to export and any rebuild issues.",
+                      systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Divider()
+            outputRow("Image", icon: "photo.on.rectangle.angled",
+                      detail: request.imageOptions.first { $0.id == imageSource }?.detail ?? "") {
+                Picker("Image Source", selection: $imageSource) {
+                    ForEach(request.imageOptions) { option in Text(option.title).tag(option.id) }
+                }
+                .labelsHidden().fixedSize().accessibilityIdentifier("file-output-image-source")
+                Button("PNG…") { choose(.image(imageSource)) }
+                    .disabled(!request.allows(.image(imageSource))).accessibilityIdentifier("file-output-png")
+            }
+            Divider()
+            outputRow("Part Library Backup", icon: "books.vertical",
+                      detail: "Review and export all saved library parts as a .maccadlib pack.") {
+                Button("Open Library") { choose(.library) }.accessibilityIdentifier("file-output-library")
+            }
+            Divider()
+            HStack {
+                Spacer()
+                Button("Cancel") { choose(nil) }.keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(22)
+        .frame(width: 570)
+    }
+
+    private func outputRow<Actions: View>(_ name: String, icon: String, detail: String,
+                                           @ViewBuilder actions: () -> Actions) -> some View {
+        let style = WorkspaceStyle(light: colorScheme == .light)
+        return HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(style.linear)
+                .frame(width: 33, height: 33)
+                .background(style.linear.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name).font(.headline)
+                Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            actions()
+        }
+    }
+}
+
 struct ExportBodyChecklist {
     let scope: SceneDocument.ExportScope
     var query = ""

@@ -88,6 +88,12 @@ Turn on **Ambient Occlusion** to give recesses and nearby surfaces more definiti
 
 Choose **Export Studio PNG…** for the current render at viewport pixels, 1920 × 1080, or 3840 × 2160. **Transparent PNG** removes the exported backdrop while keeping it in the Studio preview. The PNG uses the same lighting, finishes, camera, and section as the preview. When enabled, the ground shadow stays partially transparent in the PNG.
 
+## Save or Export
+
+Choose **File → Save or Export…** or find **Save or Export** with Command-K. Use **Save** to keep an editable `.maccad` document, **STEP** for other CAD applications, or **STL** to prepare bodies for printing. **Image Source** lets you choose the viewport, a selected part, a solved sketch, or Photo Studio for a PNG. **Open Library** takes you to the Part Library, where **Export Library Pack** backs up all saved library parts.
+
+Each choice opens its usual options or save panel. If MacCad reports that the document or selection changed, reopen **Save or Export** to use the current model.
+
 ## Open, export, and recover files
 
 - **File → Open** (**Command-O**) accepts both `.maccad` packages and STEP files. **File → Open STEP** and Finder **Open With → MacCad** also open STEP in a new untitled document. **Import STEP** adds solids to the current document as one undoable feature. **Cancel Import** stops a pending import. Partial imports require confirmation and name the skipped items, including external references and unresolved solids within a product. For a repeated part, use the assembly path in the list to locate the affected placement.

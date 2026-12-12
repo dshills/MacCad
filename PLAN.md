@@ -39,6 +39,8 @@ For selectable sketch regions, split lines, circles, and arcs at their analytic 
 
 For sketch-to-solid handoff, finish an unused sketch directly into a native thickness preview, or choose one bounded region from the source sketch. On a supported face, choose the material operation against that body. Verify canceled and applied previews, open-outline repair, and native replay. [Finish & Model guide](docs/sketching.md#open-and-finish-a-sketch)
 
+For the unified file-output workflow, open Save or Export from File or Command Search. Verify that it hands off to native Save, verified STEP, printing STL, scoped PNG, and Part Library backup. Reject document and selection changes before the handoff. [Save or Export guide](docs/inspection-and-exchange.md#save-or-export)
+
 | Priority | MacCad milestone | Acceptance |
 | --- | --- | --- |
 | 1 | Editable sketch DXF and drawing tolerances. Begin with full-scale planar ASCII sketch exchange and saved overall tolerances, then add placed hole and pocket dimensions, detail crops, and drawing SVG/DXF. | Import an inch profile with openings, edit it, build a solid, and export the corrected profile at full scale. Rebuild a part and confirm its symmetric and asymmetric tolerances remain on the PDF. |
@@ -472,6 +474,7 @@ The Lathe guide informs the Sketch and Solid workspaces within the part-modeling
 | MOD-01, MOD-02, MOD-03, MOD-04, MOD-05, MOD-06, MOD-07, MOD-08, MOD-09, MOD-10, MOD-11, MOD-12, MOD-13, MOD-14, MOD-15, MOD-16, MOD-17, MOD-18, MOD-19, MOD-20, MOD-21, MOD-22, MOD-23, MOD-24, MOD-25, MOD-26 | P02, P06, P09, P11 | Command modes and failure threshold fixtures, blind and through holes with counterbores and countersinks, centroid-based hole offsets, patterned hole and body replay, editable hole omissions, hole termination to face, mirrored and split solids, shell and end-face sweep replay, lofts and circular sweeps, draft angle and neutral face replay, associative rigid positioning by faces and rims, thin-wall and offset extrusion and cut replay, AT-01, AT-02, AT-03, AT-05, AT-06 |
 | HIST-01, HIST-02, HIST-03, HIST-04, HIST-05, HIST-06, HIST-07, HIST-08, HIST-09 | P04, P06, P07, P08, P09, P12 | Candidate and identity tests, key replay, history movement, worker publication and cancellation, AT-01, AT-02, AT-08, AT-13 |
 | FILE-01, FILE-02, FILE-03, FILE-04, FILE-05, FILE-06, FILE-07, FILE-08 | P07, P10, P13 | Manifest and integrity cases, recovery across runs, native limits, AT-01, AT-07, AT-13, AT-14 |
+| FILE-09 | P10, P11 | [Native file-output handoff](Tests/Acceptance/Phase-3.md#save-or-export) |
 | XCHG-01, XCHG-02, XCHG-03, XCHG-04, XCHG-05, XCHG-06 | P02, P11, P12 | XDE and binary STL fixtures, cancellation, AT-05, AT-06, AT-09, AT-11 |
 | ARCH-01, ARCH-02, ARCH-03, ARCH-04, ARCH-05, ARCH-06 | P01, P02, P04, P06, P07, P11, P13, P15, P16 | Build inventory, worker ownership tests, driver and pinned reference replay, default diagnostic fields and privacy assertions, AT-02, AT-08, AT-11, AT-14 |
 

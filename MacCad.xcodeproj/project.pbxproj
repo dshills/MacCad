@@ -112,6 +112,7 @@
 		C65FB9A05E1ECD8B5C9DEE69 /* SketchTrim.swift in Sources */ = {isa = PBXBuildFile; fileRef = B76FBCAD7A1611C83C15170F /* SketchTrim.swift */; };
 		51A74C170000000000000322 /* SketchRegions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000321 /* SketchRegions.swift */; };
 		51A74C170000000000000332 /* SketchRegionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000331 /* SketchRegionTests.swift */; };
+		51A74C170000000000000334 /* SaveOrExportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000333 /* SaveOrExportTests.swift */; };
 		C7643B1179EBCC924608F0B8 /* SketchWorkspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DA8496FF7E1A43E94C8F503 /* SketchWorkspace.swift */; };
 		DA78400514D0167667A63A72 /* ViewportRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FBBD2A88680BE0E44B60436 /* ViewportRenderer.swift */; };
 		E3F1C228A3E06BBE46A86430 /* WorkspaceStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F43CA890FC4D1DE157B93EC /* WorkspaceStyle.swift */; };
@@ -327,6 +328,7 @@
 		B76FBCAD7A1611C83C15170F /* SketchTrim.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchTrim.swift; sourceTree = "<group>"; };
 		51A74C170000000000000321 /* SketchRegions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchRegions.swift; sourceTree = "<group>"; };
 		51A74C170000000000000331 /* SketchRegionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchRegionTests.swift; sourceTree = "<group>"; };
+		51A74C170000000000000333 /* SaveOrExportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaveOrExportTests.swift; sourceTree = "<group>"; };
 		BE471D6666660C22ED7169D4 /* ShopDrawingSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopDrawingSheet.swift; sourceTree = "<group>"; };
 		BE6A1FC2607C7560DA7D9558 /* MacCadTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MacCadTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		C877157438F6D57AA925211B /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
@@ -474,6 +476,7 @@
 				51A74C1700000000000002D1 /* ModelingPlanTests.swift */,
 				51A74C170000000000000311 /* ModelingWorkflowTests.swift */,
 				51A74C170000000000000331 /* SketchRegionTests.swift */,
+				51A74C170000000000000333 /* SaveOrExportTests.swift */,
 				70BAB1783D4539E44CF7C154 /* PhaseOneTests.swift */,
 				36248757049640418BBED964 /* TutorialTests.swift */,
 				B47E677002ED48838DB20501 /* AssemblyMotionTests.swift */,
@@ -1091,6 +1094,7 @@
 				51A74C1700000000000002D2 /* ModelingPlanTests.swift in Sources */,
 				51A74C170000000000000312 /* ModelingWorkflowTests.swift in Sources */,
 				51A74C170000000000000332 /* SketchRegionTests.swift in Sources */,
+				51A74C170000000000000334 /* SaveOrExportTests.swift in Sources */,
 				2BB513DD50F81EAB4CD7E2B4 /* PhaseOneTests.swift in Sources */,
 				6EFFD6E9E33F408B92316F14 /* TutorialTests.swift in Sources */,
 				B47E677002ED48838DB20502 /* AssemblyMotionTests.swift in Sources */,

@@ -607,6 +607,8 @@ final class SceneDocument: ObservableObject {
     private var pendingModelingWorkflows = false
     private var pendingCameraViews = false
     private var pendingImageExport: ImageExportSubject?
+    private var pendingSaveOrExport = false
+    @Published var saveOrExportRequest: SaveOrExportRequest?
     @Published var showsSavedCameraViews = false
 
     private(set) var sketchEdgeProjection: SketchEdgeProjectionDraft? {
@@ -1211,7 +1213,7 @@ final class SceneDocument: ObservableObject {
                                       detachedPatterns: detachedPatterns, detachedMirrors: detachedMirrors)
     }
 
-    var canFindCommand: Bool { !commandSearch && (canStartFeature || canChooseSketchTool) }
+    var canFindCommand: Bool { !commandSearch && saveOrExportRequest == nil && (canStartFeature || canChooseSketchTool) }
     var canFindInNavigator: Bool { hasNavigatorEntries && canStartFeature && !commandSearch && exportRequest == nil }
     func findInNavigator() { if canFindInNavigator { navigatorSearchRequest = UUID() } }
     func showCommandSearch() { if canFindCommand { commandSearch = true } }
@@ -1822,6 +1824,126 @@ final class SceneDocument: ObservableObject {
     }
 
     var canChooseExport: Bool { entry != nil && !editing && !isExporting && exportRequest == nil && !commandSearch }
+
+    enum FileOutput: Equatable {
+        case save, saveCopy, step, stl, image(ImageExportSubject), library
+    }
+
+    struct SaveOrExportRequest: Identifiable {
+        struct ImageOption: Identifiable {
+            let id: ImageExportSubject
+            let title: String
+            let detail: String
+            let available: Bool
+        }
+
+        let id = UUID()
+        let documentName: String
+        let hasSavedLocation: Bool
+        let exchangeUnavailable: String?
+        let includesRebuildIssues: Bool
+        let imageOptions: [ImageOption]
+        let preferredImage: ImageExportSubject
+        fileprivate let context: FileOutputContext
+        fileprivate let imageContext: FileOutputImageContext
+
+        func allows(_ choice: FileOutput) -> Bool {
+            switch choice {
+            case .save, .library: return true
+            case .saveCopy: return hasSavedLocation
+            case .step, .stl: return exchangeUnavailable == nil
+            case .image(let subject): return imageOptions.contains { $0.id == subject && $0.available }
+            }
+        }
+    }
+
+    fileprivate struct FileOutputContext: Equatable {
+        let documentID: CADID, evaluationID: UUID, modelRevision: UInt64, entryID: UUID?
+        let url: URL?
+        let selectionGeneration: UUID
+        let picks: [Pick]
+    }
+
+    fileprivate struct FileOutputImageContext: Equatable {
+        let camera: Camera
+        let section: ViewportSection?
+        let split: Double?
+        let studio: StudioSettings?
+    }
+
+    private var fileOutputContext: FileOutputContext {
+        .init(documentID: part.package.manifest.documentId, evaluationID: part.evaluationID,
+              modelRevision: part.package.manifest.revision, entryID: entry?.id,
+              url: url, selectionGeneration: viewportGeneration, picks: picks)
+    }
+
+    private var fileOutputImageContext: FileOutputImageContext {
+        .init(camera: camera, section: viewportSection, split: blueprintSplit, studio: effectiveStudioSettings)
+    }
+
+    var canRequestSaveOrExport: Bool {
+        !editing && !saving && !isExporting && !waitingForInitialContents && exportRequest == nil
+            && saveOrExportRequest == nil
+    }
+    var canShowSaveOrExport: Bool { canRequestSaveOrExport && !commandSearch }
+
+    func requestSaveOrExport() { if canRequestSaveOrExport { pendingSaveOrExport = true } }
+
+    func takeSaveOrExportRequest() -> Bool {
+        defer { pendingSaveOrExport = false }
+        return pendingSaveOrExport && canShowSaveOrExport
+    }
+
+    func showSaveOrExport() {
+        guard canShowSaveOrExport else { return }
+        let scope = exportScope()
+        let options = fileOutputImageOptions(hasRebuildIssues: !scope.problems.isEmpty)
+        let preferred = [ImageExportSubject.sketch, .selectedPart, .studio].first { subject in
+            options.contains { $0.id == subject && $0.available }
+        } ?? .viewport
+        saveOrExportRequest = SaveOrExportRequest(
+            documentName: url?.deletingPathExtension().lastPathComponent ?? recoveryTitle ?? entry?.name ?? "Untitled",
+            hasSavedLocation: url != nil,
+            exchangeUnavailable: canChooseExport && !scope.bodies.isEmpty ? nil : "Create or import a valid solid first.",
+            includesRebuildIssues: !scope.problems.isEmpty, imageOptions: options, preferredImage: preferred,
+            context: fileOutputContext, imageContext: fileOutputImageContext)
+    }
+
+    private func fileOutputImageOptions(hasRebuildIssues: Bool) -> [SaveOrExportRequest.ImageOption] {
+        let selectedPart = focusedBody.map { bodyDisplayNames.label(for: $0.id) }
+        let sketchName = sketchImageSource?.name
+        let choices: [(ImageExportSubject, String, String, String)] = [
+            (.viewport, "Viewport", "Capture the visible solids and current camera.", "Show a valid solid in the Solid workspace."),
+            (.selectedPart, "Selected Part", selectedPart.map { "Capture only \($0)." } ?? "",
+             "Select one part in the Solid workspace."),
+            (.sketch, "Selected Sketch", sketchName.map { "Capture \($0) with its dimensions." } ?? "",
+             "Select a solved sketch with geometry in the feature list."),
+            (.studio, "Photo Studio", "Capture the current Studio lighting and backdrop.", "Open Photo Studio with a visible solid.")
+        ]
+        return choices.map { subject, title, detail, unavailable in
+            let needsRebuild = subject != .sketch && hasRebuildIssues
+            let available = !needsRebuild && canExportImage(subject)
+            return .init(id: subject, title: title, detail: available ? detail
+                         : needsRebuild ? "Resolve the model’s rebuild issues before capturing a solid image." : unavailable,
+                         available: available)
+        }
+    }
+
+    func matchesSaveOrExport(_ choice: FileOutput, from request: SaveOrExportRequest) -> Bool {
+        guard request.context == fileOutputContext, request.allows(choice) else { return false }
+        if case .image(let subject) = choice, subject != .sketch { return request.imageContext == fileOutputImageContext }
+        return true
+    }
+
+    func canContinueSaveOrExport(_ choice: FileOutput, from request: SaveOrExportRequest) -> Bool {
+        guard canShowSaveOrExport, matchesSaveOrExport(choice, from: request) else { return false }
+        switch choice {
+        case .save, .saveCopy: return canSave
+        case .step, .stl: return canChooseExport
+        case .image(let subject): return canExportImage(subject)
+        case .library: return true
+        }
+    }
 
     var canInsertReusablePart: Bool {
         !editing && !saving && !waitingForInitialContents && !isExporting && exportRequest == nil
@@ -2760,6 +2882,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func cancelOperations() {
+        saveOrExportRequest = nil; pendingSaveOrExport = false
         cancelEditing(); finishMeasurement(); stopCameraTurn(); cancelProjectionTransition()
         cancelExport(); recoveryTask?.cancel()
     }

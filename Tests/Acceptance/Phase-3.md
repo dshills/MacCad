@@ -3187,6 +3187,14 @@ The face test waited for an explicit material operation. **Add Material** joined
 
 All 15 focused checks and the live MCP regression passed. The full Xcode suite passed 1,081 tests with three opt-in skips and zero failures in 285.81 seconds of testing. Source hashes matched. Test instances exited, managed test scratch was empty, and recovery and MacCad `/tmp` matched their baselines.
 
+## Save or Export
+
+Opened **Save or Export** from native Command Search and canceled without changing the document. On a 24 × 16 × 5 mm plate, the editable save and copy retained the feature IDs. The copy opened with its own document identity. The STEP route retained the selected body, verified its exact geometry, and reimported at 1,920 mm³. The STL route retained the printing selection, and the selected-sketch PNG decoded successfully.
+
+Changed the selection, camera, and document state in separate checks. A stale handoff opened no destination workflow. A repairable model could still be saved and offered the valid solids for STEP, with a rebuild message for solid images. The hosted native pointer also clicked **Open Library** and verified the callback ran after its sheet closed.
+
+All five focused checks and the live MCP regression passed. The full Xcode suite passed 1,086 tests with three opt-in skips and zero failures in 284.65 seconds of testing. Source hashes matched. Test instances exited, managed test scratch was empty, and recovery and MacCad `/tmp` matched their baselines.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

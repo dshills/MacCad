@@ -456,6 +456,7 @@ struct WorkspaceView: View {
     let openPartsList: () -> Void
     let openModelingWorkflows: () -> Void
     let chooseImageExport: (SceneDocument.ImageExportSubject) -> Void
+    let completeSaveOrExport: (SceneDocument.FileOutput, SceneDocument.SaveOrExportRequest) -> Void
     let openReusablePart: () -> Void
     let openPartLibrary: (Bool) -> Void
     let dropLibraryPart: (UUID, SIMD3<Double>) -> Bool
@@ -476,6 +477,7 @@ struct WorkspaceView: View {
     @State private var inlineScrub: CADID?
     @State private var modelFocus: ModelFocus?
     @State private var pendingExport: SceneDocument.ExchangeSaveJob?
+    @State private var pendingFileOutput: (SceneDocument.FileOutput, SceneDocument.SaveOrExportRequest)?
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -523,6 +525,17 @@ struct WorkspaceView: View {
             }
         }
         .sheet(isPresented: $document.commandSearch, onDismiss: openRequestedPartCommand) { CommandSearch(document: document) }
+        .sheet(item: $document.saveOrExportRequest, onDismiss: openFileOutput) { request in
+            SaveOrExportPanel(request: request) { choice in
+                guard document.saveOrExportRequest?.id == request.id else { return }
+                if let choice, document.matchesSaveOrExport(choice, from: request) {
+                    pendingFileOutput = (choice, request)
+                } else if choice != nil {
+                    document.report(SketchError.invalid("The document or selection changed. Open Save or Export again."))
+                }
+                document.saveOrExportRequest = nil
+            }
+        }
         .sheet(item: $document.exportRequest, onDismiss: openExportSavePanel) { request in
             ExportOptionsView(request: request, inspect: { try await document.inspectExportShells(request, bodyIDs: $0) },
                               verifySTEP: { try await document.prepareSTEPExport(request, bodyIDs: $0) }) { job in
@@ -555,8 +568,18 @@ struct WorkspaceView: View {
         pendingExport = nil; exportToFile(job)
     }
 
+    private func openFileOutput() {
+        guard let (choice, request) = pendingFileOutput else { return }
+        pendingFileOutput = nil
+        Task { @MainActor in
+            await Task.yield()
+            completeSaveOrExport(choice, request)
+        }
+    }
+
     private func openRequestedPartCommand() {
-        if let capturing = document.takePartLibraryRequest() { openPartLibrary(capturing) }
+        if document.takeSaveOrExportRequest() { document.showSaveOrExport() }
+        else if let capturing = document.takePartLibraryRequest() { openPartLibrary(capturing) }
         else if document.takePartsListRequest() { openPartsList() }
         else if document.takeModelingWorkflowsRequest() { openModelingWorkflows() }
         else if document.takeSavedCameraViewsRequest() { document.showSavedCameraViews() }
