@@ -18161,7 +18161,7 @@ final class PhaseThreeTests: XCTestCase {
         let otherSessionID = CADID()
         weak var closedWindow: SceneDocument?
         do {
-            let document = try makeDocument(recoveryRoot: recovery)
+            let document = SceneDocument(geometry: geometry, recoveryRoot: recovery, recoveryDelay: .milliseconds(50))
             closedWindow = document
             await document.openPart(native).value
             XCTAssertFalse(document.dirty)
@@ -18175,20 +18175,20 @@ final class PhaseThreeTests: XCTestCase {
             let discarded = document.part.package
             XCTAssertGreaterThan(discarded.manifest.revision, committed.manifest.revision)
             XCTAssertEqual(try firstBody(in: document.part).scene.properties.volume, 720, accuracy: 1e-6)
-            let clock = ContinuousClock(), deadline = clock.now.advanced(by: .seconds(40))
-            while document.recoveryStatus != "Recovery snapshot saved", clock.now < deadline {
-                try await Task.sleep(for: .milliseconds(100))
+            try await waitUntil(iterations: 500, interval: .milliseconds(20)) {
+                document.recoveryStatus == "Recovery snapshot saved"
             }
             guard document.recoveryStatus == "Recovery snapshot saved" else {
                 return XCTFail(document.recoveryStatus ?? "The dirty window did not write its recovery snapshot.")
             }
+            let index = try await waitForRecoveryIndex(in: recovery, matching: discarded.manifest)
+            let session = index.deletingLastPathComponent()
             // The live window holds its session lease, so the recovery picker
             // will not offer this snapshot until the window releases it.
             let activeOffers = await RecoveryStore.offers(in: recovery)
             XCTAssertTrue(activeOffers.isEmpty)
             let sessions = try FileManager.default.contentsOfDirectory(at: recovery, includingPropertiesForKeys: nil)
             XCTAssertEqual(sessions.count, 1)
-            let session = try XCTUnwrap(sessions.first), index = session.appendingPathComponent("entry.json")
             let entry = try JSONDecoder().decode(RecoveryStore.Entry.self, from: Data(contentsOf: index))
             XCTAssertEqual(entry.documentId, committed.manifest.documentId)
             XCTAssertEqual(entry.source, native)
@@ -18405,7 +18405,7 @@ final class PhaseThreeTests: XCTestCase {
             let offers = await RecoveryStore.offers(in: recovery)
             let claim = try RecoveryStore.claim(XCTUnwrap(offers.first), in: recovery)
             let originalIndex = recovery.appendingPathComponent(originalID.description).appendingPathComponent("entry.json")
-            let document = SceneDocument(geometry: geometry, recoveryRoot: recovery, recoveryDelay: .seconds(1))
+            let document = SceneDocument(geometry: geometry, recoveryRoot: recovery, recoveryDelay: .milliseconds(50))
             await document.openCopy(original, claim: claim).value
             let liveIndex = try await waitForRecoveryIndex(in: recovery, matching: document.part.package.manifest)
             try files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: recovery.path)

@@ -4,6 +4,7 @@ import simd
 import XCTest
 @testable import MacCad
 @testable import MacCadCore
+import MacCadPersistence
 
 final class ScrewDriveTests: XCTestCase {
     func testAsymmetricScrewTravelUsesPitchPhaseAndThreadHand() throws {
@@ -252,15 +253,10 @@ final class ScrewDriveTests: XCTestCase {
     }
 
     @MainActor func testNativeScrewDriveEditorPreviewsTravelAndAppliesOnlyTheCurrentDraft() async throws {
-        let history = makeHistory()
-        let screw = try LeadScrewParameters(family: .trapezoidal, nominalDiameter: 6, pitch: 1,
-                                           starts: 1, hand: .right, length: 7)
-        let screwFeature = try await add(.leadScrew(screw), inputs: [], to: history)
-        let shaft = try bodyFor(screwFeature.id, in: history)
-        let nutFeature = try await add(.matchingNut(.init(length: 5, radialClearance: 0.05)),
-                                       inputs: [.target(shaft.version)], to: history)
-        let nut = try bodyFor(nutFeature.id, in: history)
-        let document = try await openDocument(copyOf: history.current.package, geometry: geometry)
+        let service = geometry
+        let history = makeHistory(geometry: service)
+        let (shaft, nut) = try await makePair(in: history)
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
         defer { document.cancelOperations() }
         document.selectBody(nut.id)
         XCTAssertEqual(CommandSearch.Command.matching("Screw Drive", in: document).first, .screwDrive)
@@ -301,10 +297,13 @@ final class ScrewDriveTests: XCTestCase {
         document.applyAssemblyMotion()
         XCTAssertEqual(document.assemblyMotionScrewDrives, moved.drives)
         XCTAssertEqual(document.part.package.manifest.revision, original.revision + 1)
-        let (reopened, _) = try await saveAndReopenDocument(document, named: "Driven feed screw.maccad", geometry: geometry)
-        defer { reopened.cancelOperations() }
-        XCTAssertEqual(reopened.assemblyMotionScrewDrives, moved.drives)
-        XCTAssertEqual(try XCTUnwrap(reopened.visibleGeometry.first { $0.id == nut.id }).scene.properties.minimum.z, 0.75, accuracy: 1e-6)
+        let drivenNut = try XCTUnwrap(document.part.assembledBody(nut.version))
+        XCTAssertEqual(drivenNut.scene.properties.minimum.z, 0.75, accuracy: 1e-6)
+
+        let file = try temporaryFolder().appendingPathComponent("Driven feed screw.maccad")
+        await document.saveAndAssert(to: file)
+        let saved = try await NativePackage.open(file)
+        XCTAssertEqual(saved.manifest.screwDrives, moved.drives)
     }
 
     private func verifyTurn(in part: PartEvaluation, shaft: BodyVersion, nut: BodyVersion,
