@@ -328,10 +328,10 @@ Save the native document to retain the drive. Use **Insert Reusable Part → All
 ## Insert a reusable part
 
 1. In the destination document, choose **File → Insert Reusable Part…** or search for **Insert Reusable Part** with Command-K. Choose a saved `.maccad` file.
-2. Choose **All Bodies** to bring in the full model, or choose **Selected Bodies** and tick the solids you need. Include any active body required by the selected solids’ modeling history and both ends of any joint or screw drive they use. MacCad identifies a missing member during Preview so you can adjust the selection.
+2. Choose **All Bodies** for the full model, **Selected Bodies** for individual solids, or **Component** and a source name for a complete component. Component includes its unmodeled sketches, even if it has no solids. If its history or an assembly relationship requires another component, Preview identifies the dependency. Choose **All Bodies**, or **Full Model** for a sketch-only source, to keep the complete history.
 3. Choose **Preview** to rebuild the source history with fresh identities. Use **Fit Preview** to frame the inserted geometry. The copy starts at the source coordinates, so existing bodies can overlap it. Choose **Apply** to append the copy, or **Cancel** to discard the preview.
 
-The copy has its own editable sketches, features, and named parameters. MacCad adds a numeric suffix when an incoming parameter name is already in use. The open document keeps its own units and camera. Use **Move / Rotate** or **Assembly Motion** to position the copy, and **Undo** to remove the entire insertion in one step.
+The copy has its own editable sketches, features, and named parameters. Component insertion keeps the source's saved position and orientation under a new component that you can place with **Move Component**. MacCad adds a numeric suffix when an incoming component or parameter name is already in use. The open document keeps its own units and camera. **Undo** removes the entire insertion in one step.
 
 ## Keep a reusable Part Library
 

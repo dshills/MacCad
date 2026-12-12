@@ -2963,6 +2963,14 @@ The first full run exposed an intermittent split-duct rejection. Preserving the 
 
 The final full hosted Xcode suite took 197.34 seconds with 860 passes, three opt-in skips, and zero failures. Source hashes matched before and after the run. All test instances exited. The disposable files and retired test state were cleared, managed scratch was empty, and temporary and recovery inventories matched their original baselines.
 
+### Copy a complete component
+
+The hosted native editor opened **Fixture Library**, chose **Component → Mounting Plate**, and previewed one solid with two sketches. The source component's 90° Z rotation and (55, 18, 4) mm position carried through. The spare sketch appeared at X = 46–51 mm, Y = 46–66 mm, Z = 4 mm. Apply created **Mounting Plate 2**, and one Undo removed the copy. Redo and native reopening retained the spare sketch and the 1,080 mm³ solid. Editing the copied depth from 6 to 8 mm produced 1,440 mm³, while the destination's original depth kept its 12 mm value.
+
+A source with only an implicit Root sketch opened in Component scope. **Fit Preview** framed its exact outline, and switching to **Full Model** cleared the previous candidate. Cancel restored the camera. Applying the Root copy created one independently editable sketch in a fresh component. The local MCP transport also passed sketch-only Component preview, apply, Undo, Redo, and save. A component that linked to a solid in Root required All Bodies, which successfully copied both ends of the link.
+
+The full hosted Xcode suite passed 1,205 tests with three opt-in skips and zero failures in 313.03 seconds of testing. The test host exited. Build-input and recovery inventories matched, managed scratch and MacCad entries in `/tmp` were empty, and the temporary AppKit window state was removed.
+
 ## Linked fitted parts
 
 Built an Open Enclosure, L Bracket, and Adapter Sleeve from a 20 × 10 × 5 mm source with 2 mm clearance and 2 mm stock. OCCT returned one solid per fit with volumes of 2,520, 1,400, and 1,512 mm³. Each had 2 mm minimum source clearance and zero shared volume. Increasing the named source depth to 8 mm rebuilt the three solids to 3,024, 1,568, and 2,016 mm³ with the same body IDs.

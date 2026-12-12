@@ -2858,16 +2858,18 @@ final class SceneDocument: ObservableObject {
         return part.active.keys.filter { remaining[$0] == nil }.count
     }
 
-    private var visibleSketches: [(id: CADID, sketch: EvaluatedSketch)] {
+    private var visibleSketches: [(id: CADID, owner: CADID?, sketch: EvaluatedSketch, showingCopy: Bool)] {
         let displayed = displayPart, inputCommand = showsModelInputs ? command : nil
         if faceRepair != nil || (showsBodyIsolation && !showsComponentIsolation && inputCommand?.sketchHandoff == nil) { return [] }
         let diagnosed = visibleInvalidProfile?.sketch, inspectedSection = viewportLoftSectionOutline?.sketch
+        let imported = nativeInsertionPreviewSketchIDs
         let filteredComponents = !hiddenComponentIDs.isEmpty || showsComponentIsolation
         return displayed.package.manifest.features.prefix { $0.id != inputCommand?.id }.compactMap { feature in
             let id = feature.id
             let source = id == inspectedSection ? authoringPart : displayed
             if let inputCommand, inputCommand.sketchHandoff != nil, id != inputCommand.profile { return nil }
-            let required = diagnosed == id || inspectedSection == id || inputCommand?.editingProfile == id ||
+            let showingCopy = imported.contains(id)
+            let required = showingCopy || diagnosed == id || inspectedSection == id || inputCommand?.editingProfile == id ||
                   pathPlane?.path == id || inputCommand?.profile == id || inputCommand?.sweep.pathSketch == id ||
                   (inputCommand?.isSketchPlaneHole == true && inputCommand?.hole?.layoutSketch == id) ||
                   inputCommand?.loftProfiles.contains(Optional(id)) == true
@@ -2876,7 +2878,7 @@ final class SceneDocument: ObservableObject {
                 let owner = componentOwner(ofFeature: id)
                 guard componentIsVisible(owner), !showsComponentIsolation || bodyIsolation?.scope == .component(owner) else { return nil }
             }
-            return (id, sketch)
+            return (id, feature.componentID, sketch, showingCopy)
         }
     }
 
@@ -2885,12 +2887,13 @@ final class SceneDocument: ObservableObject {
         let draft = inspectingSolidDuringSketch && confirmation == nil ? sketch : nil
         let boundaries = handoffRegionBoundaries
         let manifest = displayPart.package.manifest, hasPlacement = manifest.components.contains { $0.placement != nil }
-        var geometry: [ViewportSketch] = visibleSketches.filter { $0.id != draft?.id }.flatMap { id, sketch in
+        var geometry: [ViewportSketch] = visibleSketches.filter { $0.id != draft?.id }.flatMap { id, owner, sketch, showingCopy in
             let entities = boundaries.isEmpty ? sketch.solution.sketch.entities : boundaries
-            let frame = hasPlacement ? viewportFrame(sketch.frame, feature: id, manifest: manifest) : sketch.frame
+            let frame = hasPlacement ? viewportFrame(sketch.frame, owner: owner, manifest: manifest) : sketch.frame
             return entities.compactMap { entity -> ViewportSketch? in
                 if entity.construction {
-                    guard showsModelInputs, command?.kind == .revolve, command?.profile == id, case .line = entity.curve else { return nil }
+                    let revolveAxis = showsModelInputs && command?.kind == .revolve && command?.profile == id && entity.curve.kind == .line
+                    guard showingCopy || revolveAxis else { return nil }
                 }
                 return ViewportSketch(reference: .init(profile: id, entity: entity.id, isAxis: entity.construction),
                                       curve: entity.curve, frame: frame)
@@ -2918,8 +2921,8 @@ final class SceneDocument: ObservableObject {
         return geometry + projections
     }
 
-    private func viewportFrame(_ frame: SketchFrame, feature: CADID, manifest: PartManifest) -> SketchFrame {
-        let pose = manifest.componentPlacement(componentOwner(ofFeature: feature)).rigidPose
+    private func viewportFrame(_ frame: SketchFrame, owner: CADID?, manifest: PartManifest) -> SketchFrame {
+        let pose = manifest.componentPlacement(owner).rigidPose
         let transform = componentViewport.map { $0.pose.inverse.composed(with: pose) } ?? pose
         if transform.isIdentity { return frame }
         return SketchFrame(origin: transform.point(frame.origin), xDirection: transform.rotation.act(frame.xDirection),
@@ -3456,11 +3459,16 @@ final class SceneDocument: ObservableObject {
             try Task.checkCancellation()
             let source = try await document.history.prepareOpen(package)
             try Task.checkCancellation()
-            guard document.nativeInsertion?.id == draft.id else { return }
-            guard !source.bodies.isEmpty else {
-                throw SketchError.invalid("The source part has no active solid bodies.")
+            guard var loaded = document.nativeInsertion, loaded.id == draft.id else { return }
+            if source.bodies.isEmpty {
+                guard !source.sketches.isEmpty,
+                      let first = NativePartInsertion.reusableComponents(in: source.package.manifest).first else {
+                    throw SketchError.invalid("The source part has no active solid bodies or editable sketches.")
+                }
+                loaded.selection = .component(first.id)
             }
-            document.nativeInsertion?.source = source
+            loaded.source = source
+            document.nativeInsertion = loaded
         }
     }
 
@@ -3494,6 +3502,8 @@ final class SceneDocument: ObservableObject {
         case .all: break
         case .body(let id): guard source.active[id] != nil else { return }
         case .bodies(let ids): guard ids.allSatisfy({ source.active[$0] != nil }) else { return }
+        case .component(let id):
+            guard NativePartInsertion.reusableComponents(in: source.package.manifest).contains(where: { $0.id == id }) else { return }
         }
         if isWorking { cancelLoad() }
         draft.selection = selection
@@ -3515,6 +3525,27 @@ final class SceneDocument: ObservableObject {
         return result.bodies.compactMap { part.active[$0.id] == nil ? result.assembledBody($0.version) : nil }
     }
 
+    private var nativeInsertionPreviewSketchIDs: Set<CADID> {
+        guard let insertion = nativeInsertion, let result = insertion.candidate?.result else { return [] }
+        switch insertion.selection {
+        case .component: break
+        case .all where insertion.source?.bodies.isEmpty == true: break
+        default: return []
+        }
+        return Set(result.package.manifest.features.dropFirst(part.package.manifest.features.count).compactMap { feature in
+            if case .sketch = feature.parameters { return feature.id }
+            return nil
+        })
+    }
+
+    var nativeInsertionPreviewSketchCount: Int { nativeInsertionPreviewSketchIDs.count }
+
+    var canFitNativeInsertionPreview: Bool {
+        if !nativeInsertionPreviewBodies.isEmpty { return true }
+        let sketches = nativeInsertionPreviewSketchIDs
+        return !sketches.isEmpty && viewportSketches.contains { sketches.contains($0.reference.profile) }
+    }
+
     @discardableResult
     func previewNativeInsertion() -> Task<Void, Never>? {
         guard canPreviewNativeInsertion, let draft = nativeInsertion, let source = draft.source else { return nil }
@@ -3534,6 +3565,12 @@ final class SceneDocument: ObservableObject {
     func fitNativeInsertionPreview() {
         var bounds = ViewBounds()
         for body in nativeInsertionPreviewBodies { bounds.include(body.scene.properties) }
+        let sketches = nativeInsertionPreviewSketchIDs
+        if !sketches.isEmpty {
+            for sketch in viewportSketches where sketches.contains(sketch.reference.profile) {
+                for point in sketch.extentPoints { bounds.include(point) }
+            }
+        }
         guard let minimum = bounds.minimum, let maximum = bounds.maximum else { return }
         stopCameraAnimations()
         camera.fit(minimum: minimum, maximum: maximum)
@@ -7219,11 +7256,11 @@ final class SceneDocument: ObservableObject {
     var solidOperationProfiles: [SolidOperationDrop.Profile] {
         if let solidOperationProfileCache { return solidOperationProfileCache }
         let manifest = authoringPart.package.manifest
-        let profiles: [SolidOperationDrop.Profile] = visibleSketches.compactMap { id, sketch in
+        let profiles: [SolidOperationDrop.Profile] = visibleSketches.compactMap { id, owner, sketch, _ in
             guard belongsToActiveComponent(feature: id), authoringPart.sketchVisible(id),
                   let feature = authoringPart.package.manifest.features.first(where: { $0.id == id }),
                   let regions = try? profileRegions(for: id).get(), !regions.isEmpty else { return nil }
-            return .init(sketch: id, name: feature.name, frame: viewportFrame(sketch.frame, feature: id, manifest: manifest), regions: regions)
+            return .init(sketch: id, name: feature.name, frame: viewportFrame(sketch.frame, owner: owner, manifest: manifest), regions: regions)
         }
         solidOperationProfileCache = profiles
         return profiles

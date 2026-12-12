@@ -217,6 +217,15 @@ final class NativeComponentTests: XCTestCase {
         let destination = makeHistory()
         let (existing, destinationComponent) = try await destination.prepareCreateComponent(name: "Bracket")
         try destination.commit(existing)
+        let initial = destination.current.package.manifest
+        do {
+            _ = try await destination.prepareNativeInsertion(source.current, selection: .component(sourceComponent))
+            XCTFail("The component's linked instance requires its source in Root.")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("another component"))
+            XCTAssertTrue(error.localizedDescription.contains("All Bodies"))
+        }
+        XCTAssertEqual(destination.current.package.manifest, initial)
         let insertion = try await destination.prepareNativeInsertion(source.current, selection: .all,
                                                                      componentID: destinationComponent)
         try destination.commit(insertion)
@@ -242,6 +251,146 @@ final class NativeComponentTests: XCTestCase {
         let newBody = try XCTUnwrap(final.bodies.first { project.active[$0.id] == nil })
         XCTAssertEqual(final.package.manifest.componentOwner(ofBody: newBody.id), destinationComponent)
         check(newBody, volume: 240, minimum: .zero, maximum: SIMD3(10, 6, 4))
+    }
+
+    @MainActor func testNamedComponentInsertionPreviewsPlacedSolidAndSpareSketch() async throws {
+        let (source, _, _) = try await makeStockHistory(size: Point2(8, 8), origin: Point2(-90, 0), thickness: 3)
+        let (create, sourceID) = try await source.prepareCreateComponent(name: "Mounting Plate")
+        try source.commit(create)
+        let sourceDepth = DocumentParameter(name: "plate_depth", kind: .length, formula: try .init("6 mm", unit: .mm))
+        try await setParameters([sourceDepth], in: source)
+        var profile = try Feature.rectSketch(Point2(3, 2), Point2(21, 12), name: "Plate Outline")
+        profile.componentID = sourceID
+        var extrude = Feature.extrude(profile.id, distance: 6)
+        extrude.componentID = sourceID
+        extrude.expressions = [.init(field: .amount, formula: try ParameterFormula("plate_depth", unit: .mm))]
+        var spare = try Feature.rectSketch(Point2(28, 4), Point2(48, 9), name: "Spare Outline")
+        spare.componentID = sourceID
+        try await append([profile, extrude, spare], to: source)
+        let pose = ComponentPlacement(translation: SIMD3(55, 18, 4), rotation: SIMD3(0, 0, .pi / 2))
+        try source.commit(await source.prepareComponentPlacement(sourceID, placement: pose))
+        let original = source.current.package.manifest
+        let folder = try temporaryFolder(), url = folder.appendingPathComponent("Fixture Library.maccad")
+        try await NativePackage.save(source.current.package, to: url)
+
+        let (destination, _, _) = try await makeStockHistory(size: Point2(15, 9), origin: Point2(15, 34), thickness: 4)
+        try destination.commit(await destination.prepareCreateComponent(name: "Mounting Plate").0)
+        let destinationDepth = DocumentParameter(name: "plate_depth", kind: .length, formula: try .init("12 mm", unit: .mm))
+        try await setParameters([destinationDepth], in: destination)
+        let document = try await openDocument(copyOf: destination.current.package)
+        defer { document.cancelOperations() }
+        let baseline = document.part.package.manifest, camera = document.camera
+        func prepare(_ document: SceneDocument) async throws {
+            await (try XCTUnwrap(document.beginNativeInsertion(from: url))).value
+            document.setNativeInsertionSelection(.component(sourceID))
+            await (try XCTUnwrap(document.previewNativeInsertion())).value
+            XCTAssertTrue(document.canApplyNativeInsertion, document.error ?? "")
+        }
+        try await prepare(document)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertEqual(document.nativeInsertionPreviewBodies.count, 1)
+        XCTAssertEqual(document.nativeInsertionPreviewSketchCount, 2)
+        let body = try XCTUnwrap(document.nativeInsertionPreviewBodies.first)
+        check(body, volume: 1080, minimum: SIMD3(43, 21, 4), maximum: SIMD3(53, 39, 10))
+        let candidate = try XCTUnwrap(document.nativeInsertion?.candidate?.result)
+        let copy = try XCTUnwrap(candidate.package.manifest.features.first { $0.name == spare.name })
+        let displayed = document.viewportSketches.filter { $0.reference.profile == copy.id }
+        XCTAssertEqual(displayed.count, 4)
+        let points = displayed.flatMap(\.extentPoints)
+        let first = try XCTUnwrap(points.first)
+        assertDistance(points.reduce(first, simd_min), SIMD3<Double>(46, 46, 4))
+        assertDistance(points.reduce(first, simd_max), SIMD3<Double>(51, 66, 4))
+        document.fitNativeInsertionPreview()
+        document.applyNativeInsertion()
+        XCTAssertEqual(document.camera, camera)
+        let final = document.part.package.manifest
+        let owner = try XCTUnwrap(final.components.last)
+        XCTAssertEqual(owner.name, "Mounting Plate 2")
+        XCTAssertEqual(owner.placement, pose)
+        XCTAssertNotEqual(owner.id, sourceID)
+        XCTAssertEqual(final.componentOwner(ofFeature: copy.id), owner.id)
+        XCTAssertEqual(try final.parameterValues()["plate_depth"]?.value, 12)
+        let copiedExtrude = try XCTUnwrap(final.features.first { $0.id == body.version.featureId })
+        let name = try XCTUnwrap(copiedExtrude.expressions.first?.formula.text)
+        XCTAssertNotEqual(name, "plate_depth")
+        XCTAssertEqual(try final.parameterValues()[name]?.value, 6)
+        document.undo()
+        XCTAssertNil(document.part.sketches[copy.id])
+        document.redo()
+        let reopen = try await saveAndReopenDocument(document, named: "Copied Mounting Plate.maccad").document
+        defer { reopen.cancelOperations() }
+        XCTAssertNotNil(reopen.part.sketches[copy.id])
+        check(try XCTUnwrap(reopen.part.assembledBody(body.version)), volume: 1080,
+              minimum: SIMD3(43, 21, 4), maximum: SIMD3(53, 39, 10))
+        let edited = makeHistory()
+        edited.open(reopen.part)
+        let newDepth = DocumentParameter(name: name, kind: .length, formula: try .init("8 mm", unit: .mm))
+        try await setParameters([destinationDepth, newDepth], in: edited, checkDownstream: true)
+        check(try XCTUnwrap(edited.current.assembledBody(body.version)), volume: 1440,
+              minimum: SIMD3(43, 21, 4), maximum: SIMD3(53, 39, 12))
+        XCTAssertEqual(try edited.current.package.manifest.parameterValues()["plate_depth"]?.value, 12)
+        XCTAssertEqual(source.current.package.manifest, original)
+
+        let screenshot = "MACCAD_COMPONENT_INSERTION_SCREENSHOT"
+        if ProcessInfo.processInfo.environment[screenshot] != nil {
+            let walkthrough = try await openDocument(copyOf: destination.current.package)
+            defer { walkthrough.cancelOperations() }
+            try await prepare(walkthrough)
+            try await captureIfRequested(walkthrough, environmentKey: screenshot, includeSketches: true)
+        }
+    }
+
+    @MainActor func testSketchOnlyReusableComponentFitsItsPreviewAndCopiesLegacyRoot() async throws {
+        let source = makeHistory()
+        let sketch = try Feature.rectSketch(Point2(30, 20), Point2(62, 36), name: "Spare Outline")
+        try await append([sketch], to: source)
+        let manifest = source.current.package.manifest
+        XCTAssertTrue(manifest.components.isEmpty)
+        let folder = try temporaryFolder()
+        let url = folder.appendingPathComponent("Reusable Sketch.maccad")
+        try await NativePackage.save(source.current.package, to: url)
+        let dest = try makeDocument()
+        defer { dest.cancelOperations() }
+        let initial = dest.part.package.manifest, camera = dest.camera
+
+        await (try XCTUnwrap(dest.beginNativeInsertion(from: url))).value
+        XCTAssertEqual(dest.nativeInsertion?.selection, .component(manifest.documentId))
+        await (try XCTUnwrap(dest.previewNativeInsertion())).value
+        XCTAssertTrue(dest.canApplyNativeInsertion, dest.error ?? "")
+        XCTAssertEqual(dest.nativeInsertionPreviewSketchCount, 1)
+        XCTAssertTrue(dest.nativeInsertionPreviewBodies.isEmpty)
+        XCTAssertEqual(dest.viewportSketches.count, 4)
+        XCTAssertTrue(dest.canFitNativeInsertionPreview)
+        dest.fitNativeInsertionPreview()
+        assertDistance(dest.camera.center, SIMD3<Double>(46, 28, 0))
+        XCTAssertEqual(dest.part.package.manifest, initial)
+
+        dest.setNativeInsertionSelection(.all)
+        XCTAssertFalse(dest.canApplyNativeInsertion)
+        await (try XCTUnwrap(dest.previewNativeInsertion())).value
+        XCTAssertTrue(dest.canApplyNativeInsertion, dest.error ?? "")
+        XCTAssertEqual(dest.nativeInsertionPreviewSketchCount, 1)
+        XCTAssertTrue(dest.canFitNativeInsertionPreview)
+        dest.cancelNativeInsertion()
+        XCTAssertEqual(dest.camera, camera)
+        XCTAssertEqual(dest.part.package.manifest, initial)
+
+        await (try XCTUnwrap(dest.beginNativeInsertion(from: url))).value
+        await (try XCTUnwrap(dest.previewNativeInsertion())).value
+        dest.applyNativeInsertion()
+        let copy = try XCTUnwrap(dest.part.package.manifest.features.first)
+        let owner = try XCTUnwrap(dest.componentOwner(ofFeature: copy.id))
+        XCTAssertEqual(dest.part.package.manifest.features.count, 1)
+        XCTAssertEqual(dest.part.sketches.count, 1)
+        XCTAssertEqual(copy.name, sketch.name)
+        XCTAssertNotEqual(copy.id, sketch.id)
+        XCTAssertNotEqual(owner, manifest.documentId)
+        XCTAssertTrue(dest.part.assembledBodies.isEmpty)
+        dest.undo()
+        XCTAssertTrue(dest.part.sketches.isEmpty)
+        XCTAssertFalse(dest.canUndo)
+        dest.redo()
+        XCTAssertNotNil(dest.part.sketches[copy.id])
     }
 
     @MainActor func testComponentVisibilityAndIsolationOnlyChangeViewportFraming() async throws {
@@ -1024,7 +1173,8 @@ final class NativeComponentTests: XCTestCase {
         return (history, component, sketch.id, try bodyFor(extrude.id, in: history), neighbor)
     }
 
-    @MainActor private func captureIfRequested(_ document: SceneDocument, environmentKey: String = "MACCAD_COMPONENT_SCREENSHOT") async throws {
+    @MainActor private func captureIfRequested(_ document: SceneDocument, environmentKey: String = "MACCAD_COMPONENT_SCREENSHOT",
+                                               includeSketches: Bool = false) async throws {
         guard let path = ProcessInfo.processInfo.environment[environmentKey] else { return }
         let controller = DocumentWindow(document: document, openSTEP: {}, exportToFile: { _ in }, save: { nil })
         let window = try XCTUnwrap(controller.window)
@@ -1038,7 +1188,22 @@ final class NativeComponentTests: XCTestCase {
         content.layoutSubtreeIfNeeded()
         let viewport = try XCTUnwrap(document.solidViewport)
         viewport.update(increasedContrast: false, light: false)
-        let model = try await ViewportPNG.image(viewport.pngSnapshot(), resolution: .viewport)
+        let model: CGImage
+        if includeSketches {
+            // Capture the preview overlays through the same Metal renderer as the live canvas.
+            let renderer = try ViewportRenderer()
+            let bodies = document.visibleGeometry, size = viewport.drawableSize
+            try renderer.setMeshes(bodies.map(\.scene.mesh))
+            renderer.bodyAppearance = .init(changedBodies: document.changedBodyIndices(in: bodies))
+            let projection = ViewportSketchProjection(camera: document.camera, size: viewport.bounds.size,
+                                                      aspect: Float(size.width / size.height), comparesBlueprint: false)
+            try renderer.setSketchPaths(document.viewportSketches.map { $0.tessellated(in: projection) })
+            model = try await renderer.captureViewport(width: Int(size.width), height: Int(size.height),
+                                                       camera: document.camera, framing: nil, blueprintSplit: nil,
+                                                       section: nil, clearColor: ViewportRenderer.background, contourWidth: 1)
+        } else {
+            model = try await ViewportPNG.image(viewport.pngSnapshot(), resolution: .viewport)
+        }
         let slot = try XCTUnwrap(viewport.superview)
         let modelFrame = NSImageView(frame: viewport.frame)
         modelFrame.imageScaling = .scaleAxesIndependently

@@ -111,8 +111,9 @@ struct MacCadMCP {
              requiring: ["revision", "action"]),
         tool("import_step", "Import a STEP file as native editable body references. A partial import leaves the document unchanged.",
              ["revision": integer, "path": string], requiring: ["revision", "path"]),
-        tool("insert_reusable_part", "Preview or insert editable history from a local MacCad model. Select a self-contained group with bodies, a single part with body, or omit both for the full model.",
-             ["revision": integer, "path": string, "body": string, "bodies": strings, "preview": boolean], requiring: ["revision", "path"]),
+        tool("insert_reusable_part", "Preview or insert editable history from a local MacCad model. Use sourceComponent for one complete component, bodies for an active solid group, or body for one solid. Omit selection to copy the full model.",
+             ["revision": integer, "path": string, "sourceComponent": string, "body": string, "bodies": strings, "preview": boolean],
+             requiring: ["revision", "path"]),
         tool("export_model", "Export visible or specified active bodies to STEP or STL. Set overwrite explicitly to replace a file.",
              ["format": choice(["step", "stl"]), "path": string, "bodies": strings, "overwrite": boolean], requiring: ["format", "path"]),
         tool("measure", "Measure exact B-rep mass properties, edge length, face area, vertex position, or body clearance. Results use millimeters.",
@@ -790,8 +791,12 @@ struct MacCadMCP {
         let revision: UInt64 = try args.required("revision")
         let body: CADID? = try args.optional("body")
         let bodies: [CADID]? = try args.optional("bodies")
+        let component: CADID? = try args.optional("sourceComponent")
         let selection: NativePartInsertion.Selection
-        if let bodies {
+        if let component {
+            guard body == nil, bodies == nil else { throw MCPFailure("Specify only one of sourceComponent, body, or bodies.") }
+            selection = .component(component)
+        } else if let bodies {
             let ids = Set(bodies)
             guard body == nil, !ids.isEmpty, ids.count == bodies.count else {
                 throw MCPFailure("Use a nonempty list of distinct source bodies, or specify one source body separately.")
@@ -804,12 +809,26 @@ struct MacCadMCP {
         let package = try await NativePackage.open(args.path(extensions: ["maccad"]))
         try Task.checkCancellation()
         let existing = Set(doc.part.active.keys)
+        let previous = doc.part.package.manifest
         let result = try await doc.evaluateMCPModel(at: revision, preview: preview) { history in
             let source = try await history.prepareOpen(package)
             return try await history.prepareNativeInsertion(source, selection: selection)
         }
-        return ["revision": result.package.manifest.revision, "preview": preview,
-                "insertedBodies": result.assembledBodies.filter { !existing.contains($0.id) }.map(bodySummary)]
+        let manifest = result.package.manifest
+        var response: Object = ["revision": manifest.revision, "preview": preview,
+                                "insertedBodies": result.assembledBodies.filter { !existing.contains($0.id) }.map(bodySummary)]
+        if component != nil {
+            let existingOwners = Set(previous.components.map(\.id))
+            response["insertedComponents"] = manifest.components.filter {
+                !existingOwners.contains($0.id) && $0.id != manifest.components.first?.id
+            }.map { component in ["id": component.id.description, "name": component.name] }
+            response["insertedSketches"] = manifest.features.dropFirst(previous.features.count).compactMap { feature -> Object? in
+                guard case .sketch = feature.parameters else { return nil }
+                return ["id": feature.id.description, "name": feature.name,
+                        "componentId": feature.componentID.map { $0.description as Any } ?? NSNull()]
+            }
+        }
+        return response
     }
 
     private func measure(_ args: Arguments, in doc: SceneDocument) async throws -> Object {

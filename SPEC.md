@@ -336,6 +336,8 @@ Move Component shall guide selection of a persistent planar face, straight edge,
 
 New projected sketch links shall record their entity IDs in the optional `worldProjectedEdgeIDs` array of sketch parameters. Replay shall transform those references into the destination component's coordinates. Existing design links without an entry shall replay in authored coordinates.
 
+**HIST-17.** Insert Reusable Part shall copy one complete source component, including unmodeled sketches and sketch-only components, with its saved position and orientation. Give the copy a new component identity and independent editable history and parameters. Show its solids and sketches in Preview. Require explicit Apply for one Undo step, and identify cross-component dependencies that require the complete model.
+
 ## 7. Native file format, saving, and recovery
 
 **FILE-01.** Use a macOS file package with extension `.maccad`. Its required root entry is `manifest.json`, UTF-8 JSON. Package-relative OCCT shape payloads shall be listed by path, byte length, and SHA-256 digest. Imported geometry requires matching payloads to reopen. Computed geometry and tessellation are disposable caches. Editability comes from the parametric manifest and required imported payloads.

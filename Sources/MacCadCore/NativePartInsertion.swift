@@ -8,6 +8,15 @@ public struct NativePartInsertion: Sendable {
         case all
         case body(CADID)
         case bodies(Set<CADID>)
+        case component(CADID)
+    }
+
+    /// Source components with editable history, including the implicit root of a legacy package.
+    public static func reusableComponents(in manifest: PartManifest) -> [PartComponent] {
+        let records = manifest.components.isEmpty
+            ? [PartComponent(id: manifest.documentId, name: PartComponent.rootName)] : manifest.components
+        let owners = Set(manifest.features.map { manifest.normalizedComponentOwner($0.componentID) })
+        return records.filter { owners.contains($0.id == records.first?.id ? nil : $0.id) }
     }
 
     private let source: PartEvaluation
@@ -31,10 +40,23 @@ public struct NativePartInsertion: Sendable {
         self.source = source
         self.destination = destination
         let active = Set(source.active.keys)
+        let sourceManifest = source.package.manifest
+        let componentBodies: Set<CADID>?
+        if case .component(let id) = selection {
+            guard Self.reusableComponents(in: sourceManifest).contains(where: { $0.id == id }) else {
+                throw Self.invalid("Choose a source component with editable history.")
+            }
+            let owner = Self.sourceOwner(for: id, in: sourceManifest)
+            let sourceOwnerByBody = sourceManifest.componentOwnership.bodies
+            componentBodies = Set(sourceManifest.bodies.lazy.map(\.id).filter { sourceOwnerByBody[$0] == owner })
+        } else {
+            componentBodies = nil
+        }
         let selected: Set<CADID> = switch selection {
         case .all: active
         case .body(let body): [body]
         case .bodies(let bodies): bodies
+        case .component: active.intersection(componentBodies ?? [])
         }
         let scope: Selection
         if let libraryOrigin {
@@ -56,7 +78,7 @@ public struct NativePartInsertion: Sendable {
         features = try Self.select(scope, from: source)
         if case .bodies = scope { usesSelectedParameters = true } else { usesSelectedParameters = false }
         guard !features.isEmpty else { throw Self.invalid("The source document has no editable features to insert.") }
-        let relations = try Self.selectAssembly(scope, bodies: selected, from: source.package.manifest)
+        let relations = try Self.selectAssembly(scope, bodies: componentBodies ?? selected, from: sourceManifest)
         joints = relations.joints
         drives = relations.drives
         threadedBodies = Set(features.filter(\.buildsThreadedGeometry).flatMap { $0.outputs.map(\.bodyId) })
@@ -70,7 +92,7 @@ public struct NativePartInsertion: Sendable {
         let referencedFeatures = Set(features.flatMap { $0.inputs.compactMap(\.producer) })
         let referencedBodies = Set(features.flatMap { $0.inputs.compactMap { $0.bodyVersion?.bodyId } })
         let outputs = Set(features.flatMap { $0.outputs.map(\.bodyId) })
-        let sourceManifest = source.package.manifest, destinationManifest = destination.package.manifest
+        let destinationManifest = destination.package.manifest
         var occupied = Self.identities(in: sourceManifest).union(Self.identities(in: destinationManifest))
         let components = try Self.copyComponents(from: sourceManifest, to: destinationManifest, scope: scope,
                                                  features: features, destination: componentID, occupied: &occupied)
@@ -191,6 +213,7 @@ public struct NativePartInsertion: Sendable {
 
     private static func select(_ selection: Selection, from source: PartEvaluation) throws -> [Feature] {
         let manifest = source.package.manifest
+        if case .component(let id) = selection { return try selectComponent(id, from: source) }
         if case .bodies(let bodies) = selection { return try selectBodies(bodies, from: source) }
         guard case .body(let body) = selection else { return manifest.features }
         guard let final = source.active[body], source.versions[final] != nil else {
@@ -226,6 +249,34 @@ public struct NativePartInsertion: Sendable {
             selected.outputs = feature.outputs.filter { $0.bodyId == body }
             return selected
         }
+    }
+
+    private static func sourceOwner(for id: CADID, in manifest: PartManifest) -> CADID? {
+        id == (manifest.components.first?.id ?? manifest.documentId) ? nil : id
+    }
+
+    private static func selectComponent(_ id: CADID, from source: PartEvaluation) throws -> [Feature] {
+        let manifest = source.package.manifest
+        let owner = sourceOwner(for: id, in: manifest), ownership = manifest.componentOwnership
+        let selected = manifest.features.filter { ownership.features[$0.id] == owner }
+        let selectedIDs = Set(selected.map(\.id))
+        let featureIDs = Set(manifest.features.map(\.id)), bodyIDs = Set(manifest.bodies.map(\.id))
+        let fullModelScope = source.active.isEmpty ? "Full Model" : "All Bodies"
+        for feature in selected {
+            try Task.checkCancellation()
+            let hasOutsideInput = feature.inputs.contains { input in
+                if let producer = input.producer, featureIDs.contains(producer), !selectedIDs.contains(producer) { return true }
+                if let body = input.bodyVersion?.bodyId, bodyIDs.contains(body), ownership.bodies[body] != owner { return true }
+                return false
+            }
+            let hasOutsideConsumer = feature.outputs.contains { output in
+                source.consumer(of: BodyVersion(output.bodyId, feature.id)).map { !selectedIDs.contains($0) } ?? false
+            }
+            if hasOutsideInput || hasOutsideConsumer {
+                throw invalid("‘\(feature.name)’ shares history with another component. Choose \(fullModelScope) to keep those references.")
+            }
+        }
+        return selected
     }
 
     private static func selectBodies(_ bodies: Set<CADID>, from source: PartEvaluation) throws -> [Feature] {
@@ -283,10 +334,18 @@ public struct NativePartInsertion: Sendable {
     private static func selectAssembly(_ selection: Selection, bodies: Set<CADID>, from manifest: PartManifest) throws
         -> (joints: [AssemblyJoint], drives: [ScrewDrive]) {
         if selection == .all { return (manifest.assemblyJoints, manifest.screwDrives) }
-        guard case .bodies = selection else { return ([], []) }
+        let componentSelection: Bool
+        switch selection {
+        case .component: componentSelection = true
+        case .bodies: componentSelection = false
+        default: return ([], [])
+        }
         func includes(_ first: CADID, _ second: CADID, kind: String, name: String) throws -> Bool {
             let includesFirst = bodies.contains(first)
             guard includesFirst == bodies.contains(second) else {
+                if componentSelection {
+                    throw invalid("The \(kind) ‘\(name)’ connects to another component. Choose All Bodies to keep the relationship.")
+                }
                 throw invalid("Include both bodies of \(kind) ‘\(name)’ to keep its relationship.")
             }
             return includesFirst
@@ -342,10 +401,15 @@ public struct NativePartInsertion: Sendable {
         let root = source.components.first ?? PartComponent(id: source.documentId, name: PartComponent.rootName)
         let destinationPlacement = manifest.componentPlacement(destination)
         let owners = Set(features.map { source.normalizedComponentOwner($0.componentID) })
-        var originals = source.components.dropFirst().filter {
-            scope == .all || (owners.contains($0.id) && source.componentPlacement($0.id) != destinationPlacement)
+        var originals: [PartComponent]
+        if case .component(let id) = scope {
+            originals = id == root.id ? [root] : source.components.filter { $0.id == id }
+        } else {
+            originals = source.components.dropFirst().filter {
+                scope == .all || (owners.contains($0.id) && source.componentPlacement($0.id) != destinationPlacement)
+            }
+            if owners.contains(nil), source.componentPlacement(nil) != destinationPlacement { originals.insert(root, at: 0) }
         }
-        if owners.contains(nil), source.componentPlacement(nil) != destinationPlacement { originals.insert(root, at: 0) }
         guard !originals.isEmpty else { return (records, [:]) }
         let rootSlot = records.isEmpty ? 1 : 0
         guard originals.count + records.count + rootSlot <= PartComponent.maximumCount else {

@@ -12,7 +12,17 @@ struct NativeInsertionDraft {
 }
 
 struct NativeInsertionEditor: View {
-    private enum Scope: String, CaseIterable { case all = "All Bodies", selected = "Selected Bodies" }
+    private enum Scope: String, CaseIterable {
+        case all = "All Bodies", selected = "Selected Bodies", component = "Component"
+    }
+
+    private struct ComponentChoice: Identifiable {
+        let id: CADID
+        let name: String
+        let bodies: Int
+        let sketches: Int
+    }
+
     @ObservedObject var document: SceneDocument
     let draft: NativeInsertionDraft
 
@@ -41,42 +51,112 @@ struct NativeInsertionEditor: View {
 
     private func sourceSelection(_ source: PartEvaluation) -> some View {
         let names = BodyDisplayNames(source.package.manifest.bodies)
-        let choices = source.bodies.map { ReusableBodiesPicker.Choice(id: $0.id, name: names.label(for: $0.id, includingVisibility: true)) }
+        let bodies = source.bodies.map { ReusableBodiesPicker.Choice(id: $0.id, name: names.label(for: $0.id, includingVisibility: true)) }
+        let components = componentChoices(in: source)
+        let scopes: [Scope] = bodies.isEmpty ? [.all, .component] : (components.isEmpty ? [.all, .selected] : Scope.allCases)
         return VStack(alignment: .leading, spacing: 8) {
-            Picker("Insert", selection: Binding(get: { draft.selection == .all ? Scope.all : .selected }, set: { value in
-                document.setNativeInsertionSelection(value == .all ? .all : .bodies([]))
-            })) {
-                ForEach(Scope.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            Picker("Insert Scope", selection: Binding(get: { scope }, set: { setScope($0, firstComponent: components.first?.id) })) {
+                ForEach(scopes, id: \.self) { choice in
+                    Text(choice == .all && bodies.isEmpty ? "Full Model" : choice.rawValue).tag(choice)
+                }
             }
-            .pickerStyle(.segmented)
-            if draft.selection == .all {
-                LabeledContent("Bodies", value: choices.count.formatted())
-            } else {
-                ReusableBodiesPicker(choices: choices, selected: Binding(get: { selectedBodies }, set: {
+            .pickerStyle(.segmented).labelsHidden().controlSize(.small)
+            .accessibilityLabel("Insert Scope")
+            .accessibilityIdentifier("native-insertion-scope")
+            switch draft.selection {
+            case .all:
+                if bodies.isEmpty {
+                    LabeledContent("Sketches", value: components.reduce(0) { $0 + $1.sketches }.formatted())
+                } else {
+                    LabeledContent("Bodies", value: bodies.count.formatted())
+                }
+            case .body, .bodies:
+                ReusableBodiesPicker(choices: bodies, selected: Binding(get: { selectedBodies }, set: {
                     document.setNativeInsertionSelection(.bodies($0))
                 }))
+            case .component(let id):
+                componentPicker(components, selected: id)
+            }
+        }
+    }
+
+    private var scope: Scope {
+        switch draft.selection {
+        case .all: .all
+        case .body, .bodies: .selected
+        case .component: .component
+        }
+    }
+
+    private func setScope(_ scope: Scope, firstComponent: CADID?) {
+        switch scope {
+        case .all: document.setNativeInsertionSelection(.all)
+        case .selected: document.setNativeInsertionSelection(.bodies([]))
+        case .component:
+            if let firstComponent { document.setNativeInsertionSelection(.component(firstComponent)) }
+        }
+    }
+
+    private func componentChoices(in source: PartEvaluation) -> [ComponentChoice] {
+        let manifest = source.package.manifest
+        let choices = NativePartInsertion.reusableComponents(in: manifest)
+        guard !choices.isEmpty else { return [] }
+        let root = manifest.components.first?.id ?? manifest.documentId
+        let ownership = manifest.componentOwnership
+        let features = Dictionary(grouping: manifest.features) { ownership.features[$0.id] ?? root }
+        let bodyCounts = source.active.keys.reduce(into: [CADID: Int]()) { counts, id in
+            counts[ownership.bodies[id] ?? root, default: 0] += 1
+        }
+        return choices.map { component in
+            let sketches = features[component.id, default: []].count { feature in
+                if case .sketch = feature.parameters { return true }
+                return false
+            }
+            return ComponentChoice(id: component.id, name: component.name, bodies: bodyCounts[component.id] ?? 0, sketches: sketches)
+        }
+    }
+
+    private func componentPicker(_ choices: [ComponentChoice], selected id: CADID) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Picker("Source Component", selection: Binding(get: { id }, set: {
+                document.setNativeInsertionSelection(.component($0))
+            })) {
+                ForEach(choices) { choice in Text(choice.name).lineLimit(1).tag(choice.id) }
+            }
+            .pickerStyle(.menu).accessibilityIdentifier("native-insertion-source-component")
+            if draft.candidate == nil, let choice = choices.first(where: { $0.id == id }) {
+                Text(selectionSummary(bodies: choice.bodies, sketches: choice.sketches))
+                    .font(.caption).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("native-insertion-component-counts")
             }
         }
     }
 
     private var selectedBodies: Set<CADID> {
         switch draft.selection {
-        case .all: []
+        case .all, .component: []
         case .body(let id): [id]
         case .bodies(let ids): ids
         }
     }
 
     private var previewSummary: some View {
-        let bodies = document.nativeInsertionPreviewBodies
+        let bodies = document.nativeInsertionPreviewBodies.count
+        let includesSketchCount = scope == .component || draft.source?.bodies.isEmpty == true
+        let summary = selectionSummary(bodies: bodies, sketches: includesSketchCount ? document.nativeInsertionPreviewSketchCount : nil)
         return VStack(alignment: .leading, spacing: 7) {
-            let count = bodies.count
-            Label("Preview · \(count) \(count == 1 ? "body" : "bodies")", systemImage: "eye")
+            Label("Preview · \(summary)", systemImage: "eye")
                 .font(.caption.weight(.medium))
             Button("Fit Preview", systemImage: "viewfinder", action: document.fitNativeInsertionPreview)
                 .buttonStyle(.borderless).controlSize(.small)
-                .disabled(bodies.isEmpty)
+                .disabled(!document.canFitNativeInsertionPreview)
         }
+    }
+
+    private func selectionSummary(bodies: Int, sketches: Int?) -> String {
+        let solids = "\(bodies.formatted()) \(bodies == 1 ? "body" : "bodies")"
+        guard let sketches else { return solids }
+        return "\(solids) · \(sketches.formatted()) \(sketches == 1 ? "sketch" : "sketches")"
     }
 
     private var footer: some View {
@@ -85,9 +165,11 @@ struct NativeInsertionEditor: View {
             Spacer(minLength: 4)
             Button("Preview") { document.previewNativeInsertion() }
                 .disabled(!document.canPreviewNativeInsertion)
+                .accessibilityIdentifier("native-insertion-preview")
             Button("Apply", action: document.applyNativeInsertion)
                 .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                 .disabled(!document.canApplyNativeInsertion)
+                .accessibilityIdentifier("native-insertion-apply")
         }
         .controlSize(.small)
     }

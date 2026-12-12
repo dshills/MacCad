@@ -147,7 +147,41 @@ def check(client, scratch):
     check_face_modeling(client, scratch)
     check_sketch_region(client, scratch)
     check_curved_sketch_region(client, scratch)
+    check_component_insertion(client, scratch)
     assert client.call("list_documents") == {"documents": []}
+
+
+def check_component_insertion(client, scratch):
+    source = client.call("new_document")["id"]
+    sketch = client.call("create_sketch", document=source, revision=0, plane="XY",
+                         shape="circle", radius=5)["feature"]
+    source_path = scratch / "MCP Reusable Sketch.maccad"
+    client.call("save_document", document=source, path=str(source_path))
+    manifest = client.call("get_model", document=source)["manifest"]
+    owners = manifest.get("components") or []
+    source_component = owners[0]["id"] if owners else manifest["documentId"]
+    client.call("close_document", document=source)
+
+    dest = client.call("new_document")["id"]
+    request = dict(document=dest, revision=0, path=str(source_path), sourceComponent=source_component)
+    assert "only one" in client.call("insert_reusable_part", error=True, **request, body=sketch["id"])
+    proposal = client.call("insert_reusable_part", **request, preview=True)
+    assert proposal["preview"] and not proposal["insertedBodies"]
+    assert len(proposal["insertedSketches"]) == 1 and len(proposal["insertedComponents"]) == 1
+    assert client.call("get_model", document=dest)["manifest"]["features"] == []
+
+    inserted = client.call("insert_reusable_part", **request)
+    (component,) = inserted["insertedComponents"]
+    (copy,) = inserted["insertedSketches"]
+    assert copy["componentId"] == component["id"]
+    assert copy["id"] != sketch["id"] and component["id"] != source_component
+    assert inserted["revision"] == 1
+    undone = client.call("history", document=dest, revision=inserted["revision"], action="undo")
+    assert client.call("get_model", document=dest)["manifest"]["features"] == []
+    client.call("history", document=dest, revision=undone["revision"], action="redo")
+    assert client.call("get_model", document=dest)["manifest"]["features"][0]["id"] == copy["id"]
+    client.call("save_document", document=dest, path=str(scratch / "MCP Copied Sketch.maccad"))
+    client.call("close_document", document=dest)
 
 
 def wait_for_plan(client, document, preview, expected):
@@ -569,4 +603,4 @@ if __name__ == "__main__":
             client.process.wait()
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
-    print("MacCad MCP verified: straight and curved sketch regions, face sketch, pocket, scoped and associative modeling, workflow replay, native save, STEP, PDF, SVG and DXF")
+    print("MacCad MCP verified: sketch regions, face sketch, pocket, scoped and associative modeling, component insertion, workflow replay, native save, STEP, PDF, SVG and DXF")
