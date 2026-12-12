@@ -70,6 +70,23 @@ Use **Current** and **Proposed** to compare the model in the native viewport. Cl
 
 Plans allow the sketch, extrusion, feature, parameter, body metadata, sketch visibility, component, joint, assembly motion, product configuration, and units tools. Put named result aliases in `as` and refer to earlier IDs with `$outline`, or specify a named field such as `$plate.bodyID`. Use `{"$result":{"step":1,"path":["bodies",0,"id"]}}` to reference a typed value by zero-based step number and field path. The preview owns the document, revision, and commit settings for every step. MacCad stops on the first invalid edit. A plan can use up to 256 KiB of JSON, 100 total steps, and 16 edits while active solids exist. Preview preparation has a 90-second deadline.
 
+### Insert before an existing feature
+
+Use `beforeFeatureID` on a step of `maccad_preview_plan` to insert a new feature into history. Put the ID next to `command` and `arguments`. Each step sees the model immediately before that feature, including any steps just inserted at the same point. You can also use the ID on topology, planar face and sketch region discovery steps. Historical topology uses authored coordinates.
+
+On a fresh copy of [Pulsar](../Examples/README.md#machine-all-six-sleeves-at-once), substitute the feature ID of **Contact sleeve 2** and the body ID of **Contact sleeve** in this `steps` array.
+
+~~~json
+[
+  {"command":"maccad_create_sketch","as":"register","beforeFeatureID":"<first link>",
+   "arguments":{"plane":"XY","offset":15,"shape":"circle","origin":[-44,-21],"radius":6}},
+  {"command":"maccad_extrude","beforeFeatureID":"<first link>","continueBodyHistory":true,
+   "arguments":{"mode":"cut","target":"<sleeve body>","sketch":"$register","distance":5}}
+]
+~~~
+
+The default `continueBodyHistory: true` redirects linked instances, fitted parts and the next consuming operation to updated stock where supported. The receipt names that consumer as `continuedFeatureID` when present. Setting this option to false keeps later references unchanged. If this leaves a missing stock version, the plan fails without changing the document. Review the rebuilt bodies before applying. Undo removes the inserted steps together.
+
 ### Find geometry created earlier in a plan
 
 Run `maccad_get_sketch_regions`, `maccad_get_topology`, `maccad_get_planar_face`, `maccad_list_components`, `maccad_list_joints`, `maccad_list_screw_drives`, `maccad_list_motions`, `maccad_list_configurations`, `maccad_compare_configurations` and `maccad_measure_geometry` as read-only plan steps. They see the successful steps before them. A normal tool call reads the committed document. Discovery steps count toward the total step limit and take no edit or Undo slot. Use `expectedCount` on a region or topology query to fail the plan if the full match count differs, even when `limit` only returns the first page.

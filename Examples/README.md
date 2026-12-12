@@ -213,6 +213,18 @@ The completed carousel has 49 solids and nine saved groups. Each roller moves ou
 
 [![The sixth socket has a raised copper locating pin while five sleeves stay open](screenshots/29-pulsar-locating-pin.png)](screenshots/29-pulsar-locating-pin.png)
 
+#### Machine all six sleeves at once
+
+[Edit source before instances](../docs/solid-modeling.md#place-a-linked-instance) · [Insert through MCP](../docs/mcp.md#insert-before-an-existing-feature)
+
+1. On a fresh copy, select the original **Contact sleeve** and choose **Edit Source Before Instances…**. The first link is **Contact sleeve 2**.
+2. Create a circle on **XY** at offset **15 mm**, centered on **(−44, −21) mm** with radius **6 mm**. Finish the sketch. Choose **Insert Before…** on **Contact sleeve 2** and use the new circle to cut **5 mm** along +Z into **Contact sleeve** with **Continue Body History** enabled.
+3. Check the six **12 mm** counterbores. Each seat is **4 mm** deep because the sleeve ends at Z = 19 mm. Use **Front** and a **Y** section at **−21 mm** to see three at once.
+
+| Original 9 mm bores | After the shared cut |
+| --- | --- |
+| [![Section through three straight copper sleeves](screenshots/29-pulsar-plain-bores.png)](screenshots/29-pulsar-plain-bores.png) | [![The top 4 mm of all three visible sleeves has a wider seat](screenshots/29-pulsar-shared-bores.png)](screenshots/29-pulsar-shared-bores.png) |
+
 ### 30 Eclipse Aperture Stack
 
 [Editable model](30%20Eclipse%20Aperture%20Stack.maccad) · [Repair a linked boundary](../docs/sketching.md#replace-or-detach-a-linked-boundary) · [Edit through MCP](../docs/mcp.md#project-and-repair-a-face-boundary)

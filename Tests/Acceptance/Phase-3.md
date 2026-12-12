@@ -3718,3 +3718,9 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 - Run `check_linked_instances` through stdio. Verify named translation and centroid rotation, replacement around a custom pivot, source rebuild and stale-source rejection. Check that clearing existing formulas requires an explicit choice.
 - Preview a separate history, cancel and compare the manifest. Apply, undo and redo. Edit source and copied heights independently and verify retained identities, dimensions and parts grouping after reopening.
 - On [Pulsar](../../Examples/README.md#turn-one-sleeve-into-a-locating-pin), keep the original bore and raise the copied extrusion to 31 mm. Verify the 12 mm closed tip, five remaining sleeves and unchanged bounds and volumes of the other 25 bodies after reopening.
+
+## Local MCP historical insertion
+
+- Run `check_historical_insertion` through stdio. Read the original end cap before a link, insert a face sketch and pocket at that point, and verify the native replay redirects both the link and the later local cut. The linked copy loses 18π mm³ and the source loses 22π mm³ in total.
+- Reject a future target, unsupported step and disconnected history. Check Cancel, one revision on Apply, Undo, Redo and reopen.
+- On [Pulsar](../../Examples/README.md#machine-all-six-sleeves-at-once), each of six sleeves loses 63π mm³. Verify the other 20 volumes and the reopened model.

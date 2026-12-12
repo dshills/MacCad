@@ -151,10 +151,10 @@ struct MacCadMCP {
              ["revision": integer, "sketch": string, "visible": boolean], requiring: ["revision", "sketch", "visible"]),
         tool("set_units", "Set the document display length unit.", ["revision": integer, "unit": choice(["mm", "cm", "m", "in"])],
              requiring: ["revision", "unit"]),
-        tool("preview_plan", "Start a cancellable native preview of 1–100 modeling or discovery steps. Each step uses a listed command, arguments, and an optional result alias.",
+        tool("preview_plan", "Start a cancellable native preview of 1–100 modeling or discovery steps. Steps use command, arguments and optional as. On new modeling features or topology, face and region queries set step-level beforeFeatureID to work earlier in history. Inserts continue body history by default.",
              ["revision": integer, "label": string, "steps": ["type": "array", "minItems": 1, "maxItems": MacCadModelingPlan.maximumSteps,
                 "items": ["type": "object", "properties": ["command": choice(MacCadModelingPlan.Command.allCases.map(\.rawValue)),
-                                   "arguments": object, "as": string], "required": ["command", "arguments"], "additionalProperties": false]]],
+                                   "arguments": object, "as": string, "beforeFeatureID": string, "continueBodyHistory": boolean], "required": ["command", "arguments"], "additionalProperties": false]]],
              requiring: ["revision", "steps"]),
         tool("plan_status", "Read the current modeling plan status, verified bodies and step results.", readOnly: true),
         tool("apply_plan", "Apply the matching ready modeling plan as one Undo action.", ["planId": string], requiring: ["planId"]),
@@ -613,6 +613,7 @@ struct MacCadMCP {
         var bodyID: CADID?
         var selection: CADID?
         var appended: Feature?
+        var verifyAppend: ((PartEvaluation) throws -> Void)?
         var movingBodyIDs: Set<CADID> = []
         let prepare: (PartHistory) async throws -> PartHistory.Candidate
     }
@@ -743,7 +744,7 @@ struct MacCadMCP {
                               verifying: ((PartEvaluation) throws -> Void)? = nil) -> NativeEdit {
         var package = part.package
         package.manifest.features.append(feature)
-        return NativeEdit(featureID: feature.id, selection: feature.id, appended: feature) { history in
+        return NativeEdit(featureID: feature.id, selection: feature.id, appended: feature, verifyAppend: verifying) { history in
             let candidate = try await history.prepare(package, editing: feature.id)
             try verifying?(candidate.result)
             return candidate
@@ -1109,8 +1110,27 @@ struct MacCadMCP {
                       tool.accepts(arguments, excluding: MacCadModelingPlan.planOwnedArguments) else {
                     throw MCPFailure("The arguments do not match the command's schema.")
                 }
-                let args = Arguments(values: arguments), part = history.current
-                if !tool.readOnly, !part.active.isEmpty {
+                let part: PartEvaluation, anchor: CADID?
+                var values = arguments
+                if let raw = try plan.resolvedAnchor(for: step, results: results, aliases: aliases) {
+                    let id: CADID = try Arguments(values: ["beforeFeatureID": raw]).required("beforeFeatureID")
+                    guard let prefix = history.current.historyPrefix(before: id) else {
+                        throw MCPFailure("The insertion point is unavailable in the current history.")
+                    }
+                    if step.command == .getTopology {
+                        guard values["space"] == nil || values["space"] as? String == "authored" else {
+                            throw MCPFailure("Use authored coordinates when inspecting earlier stock.")
+                        }
+                        values["space"] = "authored"
+                    }
+                    part = prefix
+                    anchor = id
+                } else {
+                    part = history.current
+                    anchor = nil
+                }
+                let args = Arguments(values: values)
+                if !tool.readOnly, !history.current.active.isEmpty {
                     modeledEdits += 1
                     guard modeledEdits <= MacCadModelingPlan.maximumModeledEdits else {
                         throw MCPFailure("A plan can make at most 16 edits while solids are present.")
@@ -1235,7 +1255,21 @@ struct MacCadMCP {
                     edit = try nativeMetadataEdit(step.command.rawValue, args: args, in: part)
                 }
                 if let edit {
-                    let candidate = try await edit.prepare(history)
+                    let candidate: PartHistory.Candidate
+                    if let anchor {
+                        guard let feature = edit.appended else { throw MCPFailure("Choose a new feature to insert.") }
+                        candidate = try await history.prepareInsertion(feature, before: anchor, continuingBody: step.continueBodyHistory)
+                        if let verify = edit.verifyAppend {
+                            guard let inserted = candidate.result.historyPrefix(before: anchor) else {
+                                throw MCPFailure("The inserted body is unavailable for verification.")
+                            }
+                            try verify(inserted)
+                        }
+                        result["continuedFeatureID"] = candidate.insertionContinuation?.description
+                        result["continueBodyHistory"] = step.continueBodyHistory
+                    } else {
+                        candidate = try await edit.prepare(history)
+                    }
                     try Task.checkCancellation()
                     try history.acceptModelingPlanStep(candidate)
                     result.merge(editReceipt(edit, command: step.command, in: history.current)) { _, native in native }
@@ -1244,6 +1278,7 @@ struct MacCadMCP {
                     result.removeValue(forKey: "revision")
                 }
                 try Task.checkCancellation()
+                result["beforeFeatureID"] = anchor?.description
                 result["command"] = step.command.rawValue
                 if let alias = step.alias { aliases[alias] = index; result["as"] = alias }
                 results.append(result)

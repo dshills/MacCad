@@ -185,6 +185,7 @@ def check(client, scratch):
     check_workflow(client, scratch)
     check_world_sketch_point_measurement(client, scratch)
     check_geometry_measurements(client, scratch)
+    check_historical_insertion(client, scratch)
     check_linked_instances(client, scratch)
     check_parts_list(client, scratch)
     check_manufacturing(client, scratch)
@@ -218,6 +219,72 @@ def check(client, scratch):
     check_midplane_reference_repair(client, scratch)
     check_angled_reference_repair(client, scratch)
     assert client.call("list_documents") == {"documents": []}
+
+
+def check_historical_insertion(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def edit(tool, **args):
+        return call(tool, revision=call("get_model")["document"]["revision"], **args)
+
+    def preview(steps, expected="ready"):
+        response = edit("preview_plan", steps=steps)
+        return wait_for_plan(client, doc, response, expected)
+
+    def step(tool, alias, **args):
+        return {"command": "maccad_" + tool, "arguments": args, "as": alias}
+
+    stock = preview([
+        step("create_sketch", "blank", shape="rectangle", plane="XY", width=40, height=20),
+        step("extrude", "plate", sketch="$blank", distance=8),
+        step("linked_instance", "copy", body="$plate.bodyID", translationMM=[50, 0, 0]),
+        step("create_sketch", "pilot", shape="circle", plane="XY", origin=[5, 5], radius=1),
+        step("extrude", "local", sketch="$pilot", target="$plate.bodyID", mode="cut", distance=4)])
+    _, plate, instance, _, cut = stock["results"]
+    anchor = instance["featureID"]
+    source = plate["bodyID"]
+    call("apply_plan", planId=stock["planId"])
+    baseline = call("get_model")["manifest"]
+
+    def insert(tool, alias, **args):
+        return dict(step(tool, alias, **args), beforeFeatureID=anchor)
+
+    steps = [insert("get_topology", "face", body=source, kind="face", filter=dict(extrusionCap="end"), expectedCount=1),
+             insert("create_face_sketch", "profile", support="$face.items.0.selector", shape="circle", radius=3),
+             insert("pocket", "shared", sketch="$profile", target=source, distance=2)]
+    preview([dict(steps[0], beforeFeatureID=plate["featureID"])], "failed")
+    preview(steps[:-1] + [dict(steps[-1], arguments=dict(sketch="$profile", target=instance["bodyID"], distance=2))], "failed")
+    refused = edit("preview_plan", steps=[dict(step("set_units", "unit", unit="mm"), beforeFeatureID=anchor)], error=True)
+    assert "historical insertion" in refused
+    preview(steps[:-1] + [dict(steps[-1], continueBodyHistory=False)], "failed")
+    assert call("get_model")["manifest"] == baseline
+    trial = preview(steps)
+    assert trial["results"][0]["featureID"] == plate["featureID"]
+    assert trial["results"][-1]["continuedFeatureID"] == cut["featureID"]
+    call("cancel_plan", planId=trial["planId"])
+    assert call("get_model")["manifest"] == baseline
+    ready = preview(steps)
+    shared = ready["results"][-1]["featureID"]
+    applied = call("apply_plan", planId=ready["planId"])
+    assert applied["revision"] == baseline["revision"] + 1
+    volumes = {b["id"]: b["volumeMM3"] for b in applied["bodies"]}
+    assert math.isclose(volumes[source], 6400 - 22 * math.pi)
+    assert math.isclose(volumes[instance["bodyID"]], 6400 - 18 * math.pi)
+    features = call("get_model")["manifest"]["features"]
+    assert [f["id"] for f in features[2:5]] == [ready["results"][1]["featureID"], shared, anchor]
+    assert features[4]["inputs"][0]["featureId"] == features[-1]["inputs"][1]["featureId"] == shared
+    edit("history", action="undo")
+    assert call("get_model")["manifest"]["features"] == baseline["features"]
+    edit("history", action="redo")
+    path = str(scratch / "Historical pocket.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    reopened = client.call("open_document", path=path)
+    assert reopened["bodies"] == applied["bodies"]
+    client.call("close_document", document=reopened["id"])
 
 
 def check_linked_instances(client, scratch):
@@ -3382,4 +3449,4 @@ if __name__ == "__main__":
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
     if not benchmark_only:
-        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")

@@ -128,6 +128,8 @@ struct MacCadModelingPlan {
         let command: Command
         let arguments: Object
         let alias: String?
+        let beforeFeatureID: String?
+        let continueBodyHistory: Bool
     }
 
     static let maximumBytes = 256 * 1024
@@ -150,7 +152,7 @@ struct MacCadModelingPlan {
         }
         var aliases: Set<String> = []
         steps = try objects.enumerated().map { index, value in
-            guard let object = value as? Object, Set(object.keys).isSubset(of: ["command", "arguments", "as"]),
+            guard let object = value as? Object, Set(object.keys).isSubset(of: ["command", "arguments", "as", "beforeFeatureID", "continueBodyHistory"]),
                   let name = object["command"] as? String, let command = Command(rawValue: name),
                   let arguments = object["arguments"] as? Object else {
                 throw MCPFailure("Step \(index + 1) needs a listed modeling command and an arguments object.")
@@ -166,13 +168,43 @@ struct MacCadModelingPlan {
                 }
                 alias = text
             }
-            return Step(command: command, arguments: arguments, alias: alias)
+            let anchor = object["beforeFeatureID"] as? String
+            if object["beforeFeatureID"] != nil {
+                guard let anchor, !anchor.isEmpty, arguments["beforeFeatureID"] == nil else {
+                    throw MCPFailure("Step \(index + 1) needs a single insertion point.")
+                }
+                switch command {
+                case .createSketch, .createFaceSketch, .createSketchGeometry, .importSketchDXF, .extrude,
+                     .revolve, .hole, .pocket, .fillet, .chamfer, .loft, .shell, .splitBody, .boolean,
+                     .bodyPattern, .repeatFeature, .linkedInstance, .sheetMetal, .leadScrew, .matchingNut:
+                    guard arguments["replace"] == nil else { throw MCPFailure("Insert a new feature, not a replacement.") }
+                case .getTopology, .getPlanarFace, .getSketchRegions:
+                    guard object["continueBodyHistory"] == nil else { throw MCPFailure("Discovery cannot continue body history.") }
+                default: throw MCPFailure("Step \(index + 1) does not support historical insertion.")
+                }
+            }
+            if let value = object["continueBodyHistory"] {
+                guard anchor != nil, CFGetTypeID(value as CFTypeRef) == CFBooleanGetTypeID() else {
+                    throw MCPFailure("Use continueBodyHistory only as a Boolean with beforeFeatureID.")
+                }
+            }
+            return Step(command: command, arguments: arguments, alias: alias, beforeFeatureID: anchor,
+                        continueBodyHistory: object["continueBodyHistory"] as? Bool ?? true)
         }
         self.label = label
     }
 
     static func describe(_ step: Step, at index: Int, error: Error) -> MCPFailure {
         MCPFailure("Step \(index + 1) (\(step.command.rawValue)) · \(error.localizedDescription)")
+    }
+
+    func resolvedAnchor(for step: Step, results: [Object], aliases: [String: Int]) throws -> String? {
+        guard let anchor = step.beforeFeatureID else { return nil }
+        var limit = Self.maximumBytes
+        guard let id = try Self.resolve(anchor, results: results, aliases: aliases, depth: 0, remaining: &limit) as? String else {
+            throw MCPFailure("Choose an earlier feature ID as the insertion point.")
+        }
+        return id
     }
 
     func resolvedArguments(for step: Step, results: [Object], aliases: [String: Int]) throws -> Object {
