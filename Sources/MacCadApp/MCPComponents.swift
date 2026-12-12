@@ -1,0 +1,83 @@
+import Foundation
+import MacCadCore
+import MacCadSketch
+import simd
+
+extension MacCadMCP {
+    static var placeComponentTool: Tool {
+        let xyz: Object = ["type": "array", "items": number, "minItems": 3, "maxItems": 3]
+        return tool("place_component", "Preview an absolute component placement. Rotate around the authored origin in X, Y, Z order, then translate in world millimeters. Supply one or both XYZ triples. An omitted triple stays unchanged. Apply or cancel the returned plan.",
+                    ["revision": integer, "componentID": string, "translationMM": xyz, "rotationDegrees": xyz],
+                    requiring: ["revision", "componentID"])
+    }
+
+    // The implicit root uses the same handle as native component insertion until it gets a saved ID.
+    private func componentRecords(_ manifest: PartManifest) -> [PartComponent] {
+        manifest.components.isEmpty ? [PartComponent(id: manifest.documentId, name: PartComponent.rootName)] : manifest.components
+    }
+
+    func componentOwner(_ args: Arguments, in part: PartEvaluation, fallback: CADID? = nil) throws -> CADID? {
+        guard args.values["componentID"] != nil else { return fallback }
+        let manifest = part.package.manifest
+        if args.values["componentID"] as? String == "root" { return nil }
+        let id: CADID = try args.required("componentID")
+        if id == (manifest.components.first?.id ?? manifest.documentId) { return nil }
+        guard manifest.components.contains(where: { $0.id == id }) else {
+            throw MCPFailure("Choose a component from maccad_list_components in this document.")
+        }
+        return id
+    }
+
+    private func componentSummary(_ record: PartComponent, root: Bool, bodies: [CADID]) -> Object {
+        let placement = record.placement ?? .identity
+        let t = placement.translation, r = placement.rotation * (180 / Double.pi)
+        return ["id": record.id.description, "name": record.name, "root": root,
+                "translationMM": [t.x, t.y, t.z], "rotationDegrees": [r.x, r.y, r.z],
+                "bodyIDs": bodies.sorted().map(\.description)]
+    }
+
+    func componentList(in part: PartEvaluation) -> Object {
+        let manifest = part.package.manifest
+        let ownership = manifest.componentOwnership.bodies
+        let groups = Dictionary(grouping: part.active.keys) { ownership[$0] }
+        let records = componentRecords(manifest).enumerated().map { index, component in
+            componentSummary(component, root: index == 0, bodies: groups[index == 0 ? nil : component.id] ?? [])
+        }
+        return ["revision": manifest.revision, "components": records]
+    }
+
+    func componentStep(_ command: MacCadModelingPlan.Command, args: Arguments, history: PartHistory) async throws -> Object {
+        let candidate: PartHistory.Candidate
+        let owner: CADID?
+        switch command {
+        case .createComponent:
+            let created = try await history.prepareCreateComponent(name: args.required("name"))
+            candidate = created.0
+            owner = created.1
+        case .renameComponent:
+            owner = try componentOwner(args, in: history.current)
+            candidate = try await history.prepareRenameComponent(owner, name: args.required("name"))
+        case .placeComponent:
+            owner = try componentOwner(args, in: history.current)
+            let previous = history.current.package.manifest.componentPlacement(owner)
+            let translation: SIMD3<Double>? = try args.optional("translationMM")
+            let degrees: SIMD3<Double>? = try args.optional("rotationDegrees")
+            guard translation != nil || degrees != nil else { throw MCPFailure("Supply translationMM or rotationDegrees.") }
+            let placement = ComponentPlacement(translation: translation ?? previous.translation,
+                                               rotation: degrees.map { $0 * (Double.pi / 180) } ?? previous.rotation)
+            candidate = try await history.prepareComponentPlacement(owner, placement: placement)
+        default: throw MCPFailure("Choose a component edit.")
+        }
+        try Task.checkCancellation()
+        try history.acceptModelingPlanStep(candidate)
+        let part = history.current, manifest = part.package.manifest
+        guard let record = manifest.components.first(where: { $0.id == (owner ?? manifest.components.first?.id) }) else {
+            throw MCPFailure("The component is unavailable after rebuilding the plan.")
+        }
+        let ownership = manifest.componentOwnership.bodies
+        let bodies = part.assembledBodies.filter { ownership[$0.id] == owner }
+        var result = componentSummary(record, root: owner == nil, bodies: bodies.map(\.id))
+        if command == .placeComponent { result["bodies"] = bodies.map(Self.bodySummary) }
+        return result
+    }
+}

@@ -92,15 +92,15 @@ struct MacCadMCP {
               "offset": ["type": "integer", "minimum": 0, "default": 0],
               "limit": ["type": "integer", "minimum": 1, "maximum": 100, "default": 50]], requiring: ["action"]),
         tool("create_sketch", "Create a dimensioned datum-plane rectangle or circle. Use create_sketch_geometry for general sketches and constraints.",
-             sketchArguments.merging(["plane": choice(["XY", "XZ", "YZ"]), "offset": number], uniquingKeysWith: { existing, _ in existing }),
+             sketchArguments.merging(["plane": choice(["XY", "XZ", "YZ"]), "offset": number, "componentID": string], uniquingKeysWith: { existing, _ in existing }),
              requiring: ["revision", "plane", "shape"]),
         tool("create_face_sketch", "Create a dimensioned rectangle or circle attached to a persistent planar face. Defaults to the face centroid; explicit origins use local millimeters.",
              sketchArguments.merging(["support": faceSelector], uniquingKeysWith: { existing, _ in existing }),
              requiring: ["revision", "support", "shape"]),
         sketchGeometryTool,
         sketchEditsTool,
-        tool("import_sketch_dxf", "Preview a local sketch DXF as an editable sketch in the active component. Omit units or use file to use declared units. Apply or cancel the returned modeling plan.",
-             ["revision": integer, "path": string, "plane": choice(DatumPlane.allCases.map(\.rawValue)),
+        tool("import_sketch_dxf", "Preview a local sketch DXF as an editable sketch in the specified or active component. Omit units or use file to use declared units. Apply or cancel the returned modeling plan.",
+             ["revision": integer, "path": string, "componentID": string, "plane": choice(DatumPlane.allCases.map(\.rawValue)),
               "units": choice(["file"] + sketchDXFUnits), "name": string], requiring: ["revision", "path", "plane"]),
         tool("loft", "Loft two to eight ordered, parallel sketch sections. For two circles, guideRail can name a sketch with a cubic spline joining matching rim points. Supply wallThickness in mm for an open duct.",
              ["revision": integer, "sections": ["type": "array", "items": string, "minItems": 2, "maxItems": 8, "uniqueItems": true],
@@ -205,6 +205,12 @@ struct MacCadMCP {
              ["subject": choice(["viewport", "studio", "selectedPart", "sketch"]),
               "resolution": choice(ViewportPNG.Resolution.allCases.map(\.rawValue)),
               "path": string, "overwrite": boolean], requiring: ["subject", "path"]),
+        tool("list_components", "List component IDs, names, active body IDs and absolute XYZ placements. Use an id or root as componentID. Refresh IDs after creating the first saved component.", readOnly: true),
+        tool("create_component", "Preview a named component. Use its result id as componentID on a datum sketch in the same plan. Apply or cancel the returned plan.",
+             ["revision": integer, "name": string], requiring: ["revision", "name"]),
+        tool("rename_component", "Preview renaming a component while retaining its bodies and placement. Apply or cancel the returned plan.",
+             ["revision": integer, "componentID": string, "name": string], requiring: ["revision", "componentID", "name"]),
+        placeComponentTool,
         tool("list_motions", "List saved hinges, sliders and screw drives with current positions, units, travel limits and any diagnostics.", readOnly: true),
         tool("set_motion", "Preview an absolute position on a saved motion from maccad_list_motions. Use mm for sliders and radians for hinges or screw drives. Check travel separately for collisions. Apply or cancel the returned plan.",
              ["motionID": string, "target": number, "revision": integer], requiring: ["motionID", "target", "revision"]),
@@ -280,7 +286,7 @@ struct MacCadMCP {
         case "maccad_edit_feature": return try await editFeature(args, in: doc)
         case "maccad_reference_repair": return try referenceRepair(args, in: doc)
         case "maccad_insert_reusable_part": return try await insertReusablePart(args, into: doc)
-        case "maccad_create_sketch": return try await append(sketch(args), args: args, in: doc)
+        case "maccad_create_sketch": return try await append(sketch(args, in: doc.part), args: args, in: doc)
         case "maccad_create_face_sketch":
             try requireRevision(args, in: doc)
             return try await append(faceSketch(args, in: doc.part, geometry: doc.geometry), args: args, in: doc)
@@ -383,6 +389,10 @@ struct MacCadMCP {
         case "maccad_studio": return try studio(args, in: doc)
         case "maccad_saved_view": return try savedView(args, in: doc)
         case "maccad_export_image": return try await exportImage(args, from: doc)
+        case "maccad_list_components": return componentList(in: doc.part)
+        case "maccad_create_component": return try previewSingleStep(.createComponent, args, in: doc)
+        case "maccad_rename_component": return try previewSingleStep(.renameComponent, args, in: doc)
+        case "maccad_place_component": return try previewSingleStep(.placeComponent, args, in: doc)
         case "maccad_list_motions": return motionList(in: doc.part)
         case "maccad_set_motion": return try previewSingleStep(.setMotion, args, in: doc)
         case "maccad_check_travel": return try await checkTravel(args, in: doc)
@@ -678,11 +688,11 @@ struct MacCadMCP {
         try await evaluate(nativeAppend(feature, in: doc.part), args: args, in: doc)
     }
 
-    private func sketch(_ args: Arguments) throws -> Feature {
+    private func sketch(_ args: Arguments, in part: PartEvaluation) throws -> Feature {
         let plane: DatumPlane = try args.required("plane")
         let draft = try sketchDraft(args, origin: sketchOrigin(args) ?? .zero)
         return try Feature(.sketch(.init(frame: SketchFrame(plane), draft: draft, planeOffset: args.optional("offset") ?? 0)),
-                           inputs: [.datum(plane)], name: args.optional("name"))
+                           inputs: [.datum(plane)], name: args.optional("name"), componentID: componentOwner(args, in: part))
     }
 
     private func previewSingleStep(_ command: MacCadModelingPlan.Command, _ args: Arguments, in document: SceneDocument) throws -> Object {
@@ -1016,6 +1026,9 @@ struct MacCadMCP {
                 var edit: NativeEdit? = nil
                 var result: Object = [:]
                 switch step.command {
+                case .listComponents: result = componentList(in: part)
+                case .createComponent, .renameComponent, .placeComponent:
+                    result = try await componentStep(step.command, args: args, history: history)
                 case .listMotions: result = motionList(in: part)
                 case .setMotion:
                     let move = try motionChange(args, in: part)
@@ -1026,7 +1039,7 @@ struct MacCadMCP {
                 case .getTopology: result = try await topology(args, in: part, geometry: geometry)
                 case .getPlanarFace: result = try await planarFaceSummary(args, in: part, geometry: geometry)
                 case .getSketchRegions: result = try await sketchRegions(args, in: part)
-                case .createSketch: edit = nativeAppend(try sketch(args), in: part)
+                case .createSketch: edit = nativeAppend(try sketch(args, in: part), in: part)
                 case .createFaceSketch: edit = try await nativeAppend(faceSketch(args, in: part, geometry: geometry), in: part)
                 case .createSketchGeometry:
                     let sketch = try await sketchGeometry(args, in: part, geometry: geometry, componentID: componentID)
@@ -1046,7 +1059,7 @@ struct MacCadMCP {
                              "mirrorIDs": deletion.mirrorIDs.sorted().map(\.description)]
                         }
                     }
-                case .importSketchDXF: edit = try await sketchDXFImport(args, in: part, componentID: componentID)
+                case .importSketchDXF: edit = try await sketchDXFImport(args, in: part, componentID: componentOwner(args, in: part, fallback: componentID))
                 case .sheetMetal:
                     let sheet = try sheetMetal(args)
                     edit = nativeAppend(try Feature(.sheetMetal(sheet), inputs: [], name: args.optional("name")), in: part)

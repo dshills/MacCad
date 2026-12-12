@@ -68,4 +68,18 @@ Solstice is a static study of a nine-cylinder radial engine. Its 116 features bu
 3. **Cut through the cylinders.** Choose **Return to Assembled**, switch to **Model**, then recall **11 · Cross section**. Choose **Views → Section**, select **XY** at **Z = 0 mm** and keep the negative Z side. Turn on **Views → Blueprint** and move the divider to the center to compare the intact engine with the cut.
 4. **Thicken all 18 pipes.** Close Section and Blueprint. In **Model → Parameters…**, change `tube_wall` from 1.4 to 1.8 mm. Preview and apply the change. A new **XY** section at **Z = −40 mm** cuts across the straight runs of all 18 pipes. Each bore shrinks from 13.2 to 12.4 mm while the outside diameter stays at 16 mm.
 
+### 21 Orion Index Table
+
+[Open the editable model](21%20Orion%20Index%20Table.maccad) · [Move a component](../docs/solid-modeling.md#move-a-component) · [Try it through MCP](../docs/mcp.md#create-and-place-components)
+
+| Starting position · 0° | Six stations later · 90° |
+| --- | --- |
+| [![Orion with the blue index arm and brass handle pointing toward the near edge](screenshots/21-orion-index-table.png)](screenshots/21-orion-index-table.png) | [![The same table with the handle rotated a quarter turn toward the far edge](screenshots/21-orion-quarter-turn.png)](screenshots/21-orion-quarter-turn.png) |
+
+The outer ring has 24 holes spaced 15° apart. Move the blue arm and its four handle parts as a group while the table and central pivot stay fixed.
+
+1. Open a copy, click **Index arm** in the navigator and choose **Model → Move Component…**.
+2. Under **Rotation**, set **Z** to **90°**. Leave **World Position** at **0, 0, 19 mm**. Choose **Preview** and compare **Current** with **Proposed**.
+3. The handle moves six holes around the dial. Choose **Apply Placement**, then **Undo** to return all five moving solids to their starting positions.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

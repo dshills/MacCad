@@ -62,11 +62,11 @@ Use `maccad_preview_plan` to evaluate a sequence of edits against the current do
 
 Use **Current** and **Proposed** to compare the model in the native viewport. Click **Apply Plan** or call `maccad_apply_plan` with the matching `document` and `planId`. One Undo reverses the whole plan. Use **Cancel**, Escape, or `maccad_cancel_plan` to discard it. Changes to the accepted model or selection invalidate the preview. Saving during review saves the accepted model.
 
-Plans allow the sketch, extrusion, feature, parameter, body metadata, sketch visibility, assembly motion, and units tools. Put named result aliases in `as` and refer to earlier IDs with `$outline`, or specify a named field such as `$plate.bodyID`. Use `{"$result":{"step":1,"path":["bodies",0,"id"]}}` to reference a typed value by zero-based step number and field path. The preview owns the document, revision, and commit settings for every step. MacCad stops on the first invalid edit. A plan can use up to 256 KiB of JSON, 100 total steps, and 16 edits while active solids exist. Preview preparation has a 90-second deadline.
+Plans allow the sketch, extrusion, feature, parameter, body metadata, sketch visibility, component, assembly motion, and units tools. Put named result aliases in `as` and refer to earlier IDs with `$outline`, or specify a named field such as `$plate.bodyID`. Use `{"$result":{"step":1,"path":["bodies",0,"id"]}}` to reference a typed value by zero-based step number and field path. The preview owns the document, revision, and commit settings for every step. MacCad stops on the first invalid edit. A plan can use up to 256 KiB of JSON, 100 total steps, and 16 edits while active solids exist. Preview preparation has a 90-second deadline.
 
 ### Find geometry created earlier in a plan
 
-Run `maccad_get_sketch_regions`, `maccad_get_topology`, `maccad_get_planar_face` and `maccad_list_motions` as read-only plan steps. They see the successful steps before them. A normal tool call reads the committed document. Discovery steps count toward the total step limit and take no edit or Undo slot. Use `expectedCount` on a region or topology query to fail the plan if the full match count differs, even when `limit` only returns the first page.
+Run `maccad_get_sketch_regions`, `maccad_get_topology`, `maccad_get_planar_face`, `maccad_list_components` and `maccad_list_motions` as read-only plan steps. They see the successful steps before them. A normal tool call reads the committed document. Discovery steps count toward the total step limit and take no edit or Undo slot. Use `expectedCount` on a region or topology query to fail the plan if the full match count differs, even when `limit` only returns the first page.
 
 For topology, pass the current body ID and optionally pin its producing `featureID`. Filter edges by `curve`, or faces by `surface` and `extrusionCap`. To match by position, give `nearPointMM: [x, y, z]` and a positive `withinMM`. The distance is to the exact edge or face centroid or vertex position. Coordinates default to the assembled model. Set `space: "authored"` to use the body’s component frame. A topology result exposes the ordered page of `references` and a `selector` with `body`, `featureID`, and `reference` for each item.
 
@@ -259,6 +259,29 @@ This tool call appends a 2 mm shell. Read the document revision and use the acti
 For a replacement, start with a feature from `maccad_get_model`, keep its IDs and references, and change the relevant values. Use the same native units as the manifest. Dimensions are millimeters and angles are radians in raw feature records. The convenience extrusion tool's `draftAngle` uses degrees. Set `preview: true` to evaluate the proposed geometry and read its body bounds and volumes before applying an edit. Downstream failures leave the model unchanged by default. Set `allowDownstreamProblems: true` for a feature edit when you intend to repair its dependents afterward.
 
 The native `loft` and `hollowLoft` feature records also accept regular polygons on parallel sketch planes. Keep the side count and orientation consistent across sections. Use 3–32 sides, with squares following the rectangle rules. See [Loft between sketches](solid-modeling.md#loft-between-sketches).
+
+### Create and place components
+
+Open a copy of [21 Orion Index Table](../Examples/README.md#21-orion-index-table) and call `maccad_list_components` with the document ID. Each entry gives an `id`, name, root flag, active `bodyIDs`, `translationMM` and `rotationDegrees`. Select **Index arm** by name and pass its `id` as `componentID`.
+
+1. Call `maccad_place_component` with `document`, the listed `revision`, `componentID` and `"rotationDegrees": [0, 0, 90]`. Omitting `translationMM` keeps the arm 19 mm above the origin.
+2. Poll `maccad_plan_status` until ready. Compare the five bodies in the step result with the complete assembly in the plan. The handle center moves from XY (54, 0) to (0, 54) mm. The eight solids in **Fixed table** stay put.
+3. Call `maccad_apply_plan` or `maccad_cancel_plan` with the document and matching `planId`. After Apply, use `maccad_save_document` to keep the placement on disk.
+
+Both triples are absolute. MacCad rotates around the authored origin in X, Y, Z order before translating in world coordinates. Supply at least one complete triple. For a component driven by a joint, use [assembly motion](#preview-and-save-an-assembly-position) to adjust that relationship.
+
+To build a component from scratch, use the following `steps` in `maccad_preview_plan`. Apply once to keep the entire bracket, or cancel to discard it.
+
+```json
+[
+  {"command":"maccad_create_component","as":"bracket","arguments":{"name":"Bracket"}},
+  {"command":"maccad_create_sketch","as":"pad","arguments":{"componentID":"$bracket","plane":"XY","shape":"rectangle","width":20,"height":6}},
+  {"command":"maccad_extrude","arguments":{"sketch":"$pad","distance":4}},
+  {"command":"maccad_place_component","arguments":{"componentID":"$bracket","translationMM":[30,0,8],"rotationDegrees":[0,0,90]}}
+]
+```
+
+Use `maccad_rename_component` with `componentID` and `name` to rename a component. The create, rename and placement tools also work individually with a document and revision. Each starts a reviewable plan. You can target `"root"` even before the root has a saved ID. Refresh the list after the first component edit. Datum sketches, including `maccad_create_sketch_geometry` and `maccad_import_sketch_dxf`, accept an explicit `componentID`. Face sketches inherit their support's component.
 
 ### Insert editable history from another model
 

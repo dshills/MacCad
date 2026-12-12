@@ -8,6 +8,39 @@ import XCTest
 @testable import MacCad
 
 final class NativeComponentTests: XCTestCase {
+    @MainActor func testMCPComponentPreviewKeepsLocalCoordinatesAndNeighborFixed() async throws {
+        let fixture = try await componentPlacementFixture()
+        let document = try await openDocument(copyOf: fixture.history.current.package)
+        defer { document.cancelOperations() }
+        let baseline = document.part.package.manifest
+        let steps: [MacCadMCP.Object] = [
+            ["command": "maccad_list_components", "as": "before", "arguments": MacCadMCP.Object()],
+            ["command": "maccad_place_component", "as": "moved", "arguments": [
+                "componentID": "$before.components.1.id", "translationMM": [40, 10, 3]]],
+            ["command": "maccad_place_component", "arguments": [
+                "componentID": "$moved", "rotationDegrees": [0, 0, 90]]]
+        ]
+        let plan = try MacCadModelingPlan(label: "Reposition bracket", objects: steps)
+        try MacCadMCP(application: Application()).beginPlan(plan, in: document, revision: baseline.revision)
+        try await waitUntil(iterations: 600) { document.modelingPlan?.phase != .preparing }
+        let ready = try XCTUnwrap(document.modelingPlan)
+        XCTAssertEqual(ready.phase, .ready, ready.issue ?? "")
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        document.setReviewView(.proposed)
+        let bracket = try XCTUnwrap(document.visibleGeometry.first { $0.id == fixture.bracket.id })
+        check(bracket, volume: 800, minimum: SIMD3(28, 13, 3), maximum: SIMD3(38, 33, 7))
+        let neighbor = try XCTUnwrap(document.visibleGeometry.first { $0.id == fixture.neighbor.id })
+        check(neighbor, volume: 576, minimum: SIMD3(43, 16, 0), maximum: SIMD3(55, 24, 6))
+        try document.applyModelingPlan(id: ready.id)
+        let local = try XCTUnwrap(document.part.versions[fixture.bracket.version])
+        check(local, volume: 800, minimum: SIMD3(3, 2, 0), maximum: SIMD3(23, 12, 4))
+        XCTAssertEqual(document.part.package.manifest.features, baseline.features)
+        XCTAssertEqual(document.part.package.manifest.revision, baseline.revision + 1)
+        document.undo()
+        XCTAssertEqual(document.part.package.manifest.components, baseline.components)
+        await document.discardRecovery()
+    }
+
     @MainActor func testComponentModelingScopesProfilesAndTargetsAndReopensWithSameOwnership() async throws {
         let document = try makeDocument()
         defer { document.cancelOperations() }

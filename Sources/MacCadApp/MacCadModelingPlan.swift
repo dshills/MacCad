@@ -5,6 +5,10 @@ struct MacCadModelingPlan {
     typealias Object = MCPServer.Object
 
     enum Command: String, CaseIterable {
+        case listComponents = "maccad_list_components"
+        case createComponent = "maccad_create_component"
+        case renameComponent = "maccad_rename_component"
+        case placeComponent = "maccad_place_component"
         case listMotions = "maccad_list_motions"
         case setMotion = "maccad_set_motion"
         case getTopology = "maccad_get_topology"
@@ -36,6 +40,10 @@ struct MacCadModelingPlan {
 
         var title: String {
             switch self {
+            case .listComponents: "List Components"
+            case .createComponent: "New Component"
+            case .renameComponent: "Rename Component"
+            case .placeComponent: "Move Component"
             case .listMotions: "List Assembly Motions"
             case .setMotion: "Set Assembly Position"
             case .getTopology: "Find Solid References"

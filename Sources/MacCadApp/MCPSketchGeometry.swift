@@ -17,7 +17,7 @@ extension MacCadMCP {
             "startAngleDegrees": number, "sweepDegrees": number, "control1": point, "control2": point
         ], requiring: ["id", "type"])
         return tool("create_sketch_geometry", "Stage a native sketch on one datum plane or persistent planar face. Supply local millimeter coordinates, angles in degrees, and ordered constraints by entity alias. The receipt maps aliases to stable IDs. Apply or cancel the returned modeling plan.",
-                    ["revision": integer, "name": string, "plane": choice(DatumPlane.allCases.map(\.rawValue)),
+                    ["revision": integer, "name": string, "componentID": string, "plane": choice(DatumPlane.allCases.map(\.rawValue)),
                      "support": faceSelector, "offset": number, "offsetFormula": string,
                      "entities": ["type": "array", "items": entity, "minItems": 1],
                      "constraints": ["type": "array", "items": sketchConstraintDefinition]], requiring: ["revision", "entities"])
@@ -41,8 +41,10 @@ extension MacCadMCP {
         let support: FeatureInput, frame: SketchFrame, space: SketchCoordinateSpace, owner: CADID?
         switch (plane, args.values["support"] != nil) {
         case (let plane?, false):
-            support = .datum(plane); frame = SketchFrame(plane); space = .datum; owner = componentID
+            support = .datum(plane); frame = SketchFrame(plane); space = .datum
+            owner = try componentOwner(args, in: part, fallback: componentID)
         case (nil, true):
+            guard args.values["componentID"] == nil else { throw MCPFailure("A face sketch inherits its supporting component.") }
             let face = try planarFace(Arguments(values: args.object("support")), in: part)
             support = face.input
             frame = try await geometry.frame(of: face.key, on: face.body.scene.solid)

@@ -3548,6 +3548,14 @@ The same plan applied a 3 mm top setback and a 1 mm front setback, preserving th
 
 All eight focused native Xcode tests and the live MCP harness passed. The full Xcode suite used two workers and passed 1,236 tests with three opt-in skips and zero failures in 149.82 seconds. Both test hosts exited. Managed scratch and MacCad entries in `/private/tmp` were clear. The release app remained open, all 48 recovery files matched the baseline, and AppKit window-restoration state matched after cleanup.
 
+## Local MCP component placement
+
+Run `NativeComponentTests` and `ModelingPlanTests`. Moving the bracket by (40, 10, 3) mm and then setting Z rotation to 90° must preserve its authored coordinates and its neighbor’s bounds. One Undo restores the original placement.
+
+Run the [MCP harness](../../docs/mcp.md#verify-a-build). Verify component creation, sketch ownership, placement, renaming, cancellation and save/reopen. Check that a bad component ID, malformed translation or out-of-range rotation rolls back all preceding steps.
+
+On a copy of [Orion Index Table](../../Examples/README.md#21-orion-index-table), rotate the index arm to 90° about Z. Its five bodies retain the 19 mm placement height. The handle insert’s center moves to XY (0, 54) mm. The eight fixed bodies and all 40 feature records stay unchanged.
+
 ## Local MCP assembly positions
 
 Run `AssemblyMotionTests` and `ModelingPlanTests`. A slider lifts the hinge on its runner by 12 mm before the arm swings 90°. The proposed arm starts at Z = 16 mm. Both moves apply in one revision, leave the feature list intact and undo together. An out-of-range second move must leave the slider at its original position.

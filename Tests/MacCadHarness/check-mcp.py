@@ -76,6 +76,7 @@ def check(client, scratch):
     assert any(tool["name"] == "maccad_edit_feature" for tool in tools)
     assert any(tool["name"] == "maccad_reference_repair" for tool in tools)
     assert {"maccad_studio", "maccad_saved_view", "maccad_export_image", "maccad_check_travel",
+            "maccad_list_components", "maccad_create_component", "maccad_rename_component", "maccad_place_component",
             "maccad_boolean", "maccad_split_body", "maccad_body_pattern", "maccad_list_motions", "maccad_set_motion",
             "maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole",
             "maccad_create_sketch_geometry", "maccad_edit_sketch_geometry", "maccad_fillet", "maccad_chamfer"} <= {
@@ -173,6 +174,7 @@ def check(client, scratch):
     check_sheet_metal(client, scratch)
     check_solid_operations(client, scratch)
     check_component_insertion(client, scratch)
+    check_component_placement(client, scratch)
     if os.environ.get("MACCAD_CHECK_MERIDIAN") == "1":
         check_assembly_travel(client, scratch)
         print("MacCad MCP verified Meridian adaptive travel, motion preview, Undo and reopen")
@@ -214,6 +216,62 @@ def check_component_insertion(client, scratch):
     assert client.call("get_model", document=dest)["manifest"]["features"][0]["id"] == copy["id"]
     client.call("save_document", document=dest, path=str(scratch / "MCP Copied Sketch.maccad"))
     client.call("close_document", document=dest)
+
+
+def check_component_placement(client, scratch):
+    document = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=document, **args)
+
+    def preview(tool, status="ready", **args):
+        response = call(tool, revision=0, **args)
+        return wait_for_plan(client, document, response, status)
+
+    original = call("list_components")
+    assert original["revision"] == 0 and len(original["components"]) == 1 and original["components"][0]["root"]
+    canceled = preview("create_component", name="Temporary")
+    call("cancel_plan", planId=canceled["planId"])
+    assert call("list_components") == original
+    steps = [
+        {"command": "maccad_create_component", "as": "arm", "arguments": {"name": "Arm"}},
+        {"command": "maccad_create_sketch", "as": "pad", "arguments": {
+            "componentID": "$arm", "plane": "XY", "shape": "rectangle", "width": 20, "height": 6}},
+        {"command": "maccad_extrude", "as": "bar", "arguments": {"sketch": "$pad", "distance": 4}},
+        {"command": "maccad_place_component", "arguments": {
+            "componentID": "$arm", "translationMM": [30, 0, 8], "rotationDegrees": [0, 0, 90]}},
+        {"command": "maccad_list_components", "arguments": {}},
+    ]
+    for invalid in ({"rotationDegrees": [0, 0, 361]}, {"translationMM": [1, 2]}, {"componentID": str(uuid4())}):
+        failed = preview("preview_plan", "failed", steps=steps[:3] + [
+            {"command": "maccad_place_component", "arguments": {"componentID": "$arm", "translationMM": [1, 0, 0], **invalid}}])
+        assert "Step 4" in failed["message"], failed
+        assert call("list_components") == original and not call("get_model")["manifest"]["features"]
+    ready = preview("preview_plan", steps=steps)
+    arm = ready["results"][-1]["components"][1]
+    assert arm["id"] == ready["results"][0]["id"] and arm["bodyIDs"] == [ready["results"][2]["bodyID"]]
+    assert_body_bounds(ready["results"][3]["bodies"][0], [24, 0, 8], [30, 20, 12])
+    assert call("list_components") == original
+    applied = call("apply_plan", planId=ready["planId"])
+    assert applied["revision"] == 1 and call("list_components")["components"][1] == arm
+    call("place_component", componentID=arm["id"], revision=0, translationMM=[0, 0, 0], error=True)
+    undone = call("history", revision=1, action="undo")
+    assert call("list_components")["components"] == original["components"]
+    redone = call("history", revision=undone["revision"], action="redo")
+    rename = call("rename_component", revision=redone["revision"], componentID=arm["id"], name="Index arm")
+    wait_for_plan(client, document, rename, "ready")
+    edited = call("apply_plan", planId=rename["planId"])
+    move = call("place_component", revision=edited["revision"], componentID=arm["id"], rotationDegrees=[0, 0, 0])
+    wait_for_plan(client, document, move, "ready")
+    call("apply_plan", planId=move["planId"])
+    path = str(scratch / "MCP Placement.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    reopened = client.call("open_document", path=path)
+    assert_body_bounds(reopened["bodies"][0], [30, 0, 8], [50, 6, 12])
+    components = client.call("list_components", document=reopened["id"])["components"]
+    assert components[1] == {**arm, "name": "Index arm", "rotationDegrees": [0, 0, 0]}
+    client.call("close_document", document=reopened["id"])
 
 
 def wait_for_reference_repair(repair, receipt, expected):
