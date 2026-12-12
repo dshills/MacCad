@@ -700,6 +700,8 @@ final class SketchTools: ObservableObject {
     @Published private(set) var marquee: Marquee?
     @Published var usesTangentSplineJoin = false
     @Published var usesTangentArcJoin = false
+    @Published var keepsLineSnapConstraints = true
+    @Published var snapsToGrid = false
     @Published private var pendingCurveSpan: PendingCurveSpan?
     var guideSnaps: [SketchSnap?] = []
     var placingCurveSpan: Bool { pendingCurveSpan != nil }
@@ -736,7 +738,10 @@ final class SketchTools: ObservableObject {
 
     func finishMarquee() { guard let marquee else { return }; replaceSelection(marquee.prospectiveSelection); cancelMarquee() }
     func cancelMarquee() { if marquee != nil { marquee = nil } }
-    func reset() { choose(.select); dimensionRequest = nil; clearSelection() }
+    func reset() {
+        choose(.select); dimensionRequest = nil; clearSelection()
+        keepsLineSnapConstraints = true; snapsToGrid = false
+    }
     func clearSelection() { replaceSelection([]) }
 
     func replaceSelection(_ references: [SketchRef]) {
@@ -832,10 +837,27 @@ final class SketchTools: ObservableObject {
     }
 
     func refreshCurveStart(in draft: SketchDraft) {
-        guard tool == .arc || (tool == .spline && usesTangentSplineJoin),
-              !placingCurveSpan, case .point(let start)? = guideSnaps.first ?? nil else { return }
-        guard let position = draft.point(start) else { resetDrawingPoints(); return }
+        guard tool == .line || tool == .arc || (tool == .spline && usesTangentSplineJoin),
+              !placingCurveSpan, let start = guideSnaps.first ?? nil, !guides.isEmpty else { return }
+        if tool != .line, case .midpoint = start { return }
+        guard let position = start.position(in: draft) else { resetDrawingPoints(); return }
         if guides[0] != position { guides[0] = position }
+    }
+
+    func placeLinePoint(_ inference: SketchDrawingInference, in document: SceneDocument) {
+        guard tool == .line, let session = document.sketch, document.canChooseSketchTool else { return }
+        let snap = inference.target?.attachment
+        if guides.isEmpty {
+            guides = [inference.point]; guideSnaps = [snap]
+            return
+        }
+        guard guides.count == 1, let start = guides.first else { return }
+        let points = [start, inference.point], snaps = [guideSnaps.first ?? nil, snap]
+        let axis: SketchLineAxis? = if case .alignment(let value)? = inference.target { value } else { nil }
+        let intent = LineSnapIntent(axis: axis, keepConstraints: keepsLineSnapConstraints,
+                                    projectedPoints: session.projectedEntities)
+        choose(.line)
+        document.editSketch { try Self.draw(.line, guides: points, snaps: snaps, in: &$0, lineIntent: intent) }
     }
 
     private static func projectSplineHandle(_ point: Point2, from join: (anchor: Point2, direction: Point2)) -> Point2 {
@@ -916,8 +938,20 @@ final class SketchTools: ObservableObject {
         }?.wholeReference
     }
 
+    struct LineSnapIntent {
+        var axis: SketchLineAxis? = nil
+        var keepConstraints = true
+        var projectedPoints: Set<CADID> = []
+
+        func attachment(_ snap: SketchSnap?) -> SketchSnap? {
+            guard keepConstraints else { return nil }
+            if case .point(let reference)? = snap, reference.entityId.map(projectedPoints.contains) == true { return nil }
+            return snap
+        }
+    }
+
     static func draw(_ tool: Tool, guides: [Point2], snaps: [SketchSnap?], in draft: inout SketchDraft,
-                     curveID: CADID = CADID(), tangentAtStart: Bool = false) throws {
+                     curveID: CADID = CADID(), tangentAtStart: Bool = false, lineIntent: LineSnapIntent = .init()) throws {
         guard tool.pointCount > 0, guides.count == tool.pointCount, guides.count == snaps.count else { return }
         let points = try zip(guides, snaps).map { point, snap in
             guard let snap else { return point }
@@ -935,7 +969,13 @@ final class SketchTools: ObservableObject {
         switch tool {
         case .select, .point, .trim, .extend: return
         case .rectangle: try draft.rectangle(first, second, attachingFirst: snaps[0], attachingOpposite: snaps[1])
-        case .line: add(.line(first, second), attachments: [(.start, snaps[0]), (.end, snaps[1])], to: &draft)
+        case .line:
+            let endpoint = lineIntent.axis?.aligning(second, to: first) ?? second
+            add(.line(first, endpoint), id: curveID,
+                attachments: [(.start, lineIntent.attachment(snaps[0])), (.end, lineIntent.attachment(snaps[1]))], to: &draft)
+            if lineIntent.keepConstraints, let axis = lineIntent.axis {
+                draft.constraints.append(SketchConstraint(axis.constraint, [SketchRef(curveID, .entity)]))
+            }
         case .circle: add(.circle(center: first, radius: simd_distance(first, second)), attachments: [(.center, snaps[0])], to: &draft)
         case .arc: add(try Curve.through(first, second, points[2]), id: curveID, attachments: [(.start, snaps[0]), (.end, snaps[2])], to: &draft)
         case .spline:
@@ -975,18 +1015,21 @@ private struct SketchHoverState {
     struct Extend { let draft: SketchDraft, reference: SketchRef, preview: Result<SketchExtend, Error> }
 
     var hover: SketchRef?, pastePointer: CGPoint?, patternCenterPointer: Point2?
-    var trim: Trim?, extend: Extend?, guidePoint: Point2?, snapHit: Paper.SnapHit?
+    var trim: Trim?, extend: Extend?, guidePoint: Point2?, inference: SketchDrawingInference?, drawingPointer: CGPoint?
+    var snapBypassed = false
     var canvasDrag: CanvasDrag?
 
     var hasHover: Bool {
         hover != nil || pastePointer != nil || patternCenterPointer != nil
-            || trim != nil || extend != nil || guidePoint != nil || snapHit != nil
+            || trim != nil || extend != nil || guidePoint != nil || drawingPointer != nil
     }
     mutating func clearHover() {
         hover = nil; pastePointer = nil; patternCenterPointer = nil
-        trim = nil; extend = nil; guidePoint = nil; snapHit = nil
+        trim = nil; extend = nil; guidePoint = nil; inference = nil; drawingPointer = nil; snapBypassed = false
     }
-    mutating func clearTransientPointers() { pastePointer = nil; hover = nil; guidePoint = nil; snapHit = nil }
+    mutating func clearTransientPointers() {
+        pastePointer = nil; hover = nil; guidePoint = nil; inference = nil; drawingPointer = nil; snapBypassed = false
+    }
 }
 
 @MainActor
@@ -1135,7 +1178,10 @@ struct SketchCanvas: View {
                                           deleteSelection: {
                                               guard document.canDeleteSketchSelection else { return false }
                                               document.deleteSelectedSketchCurves(); return true
-                                          }, sketchContextMenu: makeSelectionMenu).accessibilityHidden(true)
+                                          }, sketchContextMenu: makeSelectionMenu, optionChanged: { bypass in
+                                              guard let location = interaction.drawingPointer else { return }
+                                              updateDrawingInference(at: location, plane: plane, bypassing: bypass)
+                                          }).accessibilityHidden(true)
                 }
             }
             .overlay(alignment: .topLeading) {
@@ -1190,6 +1236,9 @@ struct SketchCanvas: View {
                             .onDisappear { selectionActionsFrame = .null }
                             .frame(maxWidth: max(44, proxy.size.width - (proxy.size.width < 800 ? 162 : 24)), alignment: .leading)
                     }
+                    if tools.tool.pointCount > 0, !document.hasSketchPreviewCommand {
+                        drawingSnapControls
+                    }
                 }.font(.caption.weight(.medium)).padding(12)
             }
             .overlay(alignment: .bottom) {
@@ -1216,6 +1265,14 @@ struct SketchCanvas: View {
                 .padding(10)
             }
             .coordinateSpace(name: "Sketch canvas")
+            .onChange(of: tools.snapsToGrid) {
+                guard let location = interaction.drawingPointer else { return }
+                updateDrawingInference(at: location, plane: plane, bypassing: interaction.snapBypassed)
+            }
+            .onChange(of: session.draft) {
+                guard let location = interaction.drawingPointer else { return }
+                updateDrawingInference(at: location, plane: plane, bypassing: interaction.snapBypassed)
+            }
             .onChange(of: document.sketchFitRequest) { _, request in
                 switch request {
                 case .all: fitAll()
@@ -1260,6 +1317,37 @@ struct SketchCanvas: View {
     }
 
     private var activeConstraint: CADID? { tools.highlightedConstraint ?? tools.focusedConstraint }
+
+    private var drawingSnapControls: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 10) {
+                if tools.tool == .line { Toggle("Keep snap constraints", isOn: $tools.keepsLineSnapConstraints) }
+                Toggle("Snap to grid", isOn: $tools.snapsToGrid)
+            }.toggleStyle(.checkbox).controlSize(.small)
+            if interaction.snapBypassed {
+                Text("Snaps off while holding Option").foregroundStyle(style.secondary)
+            } else if let inference = interaction.inference {
+                if let target = inference.target { Text(snapTitle(target)).foregroundStyle(style.linear) }
+                if inference.skippedDenseCurves {
+                    Text("Zoom in for intersections and tangents").foregroundStyle(style.secondary)
+                }
+            }
+        }
+    }
+
+    private func snapTitle(_ target: SketchDrawingTarget) -> String {
+        switch target {
+        case .point(let reference):
+            if tools.tool == .line, tools.keepsLineSnapConstraints,
+               reference.entityId.map(session.projectedEntities.contains) != true { return "Point · will add coincidence" }
+            return reference.role == .center ? "Center" : "Point"
+        case .midpoint: return "Midpoint"
+        case .intersection: return "Intersection"
+        case .tangent: return "Tangent"
+        case .alignment(let axis): return tools.keepsLineSnapConstraints ? "\(axis.title) · will constrain" : axis.title
+        case .grid: return "Grid"
+        }
+    }
     private var relationPreview: SketchGeometryPreview? {
         document.sketchRelationIsCurrent ? document.sketchRelation?.preview : nil
     }
@@ -1567,13 +1655,8 @@ struct SketchCanvas: View {
             } ?? handles
             for (ref, point) in markers where !emphasized.contains(ref) { drawHandle(ref, point, emphasized: false) }
             for (ref, point) in markers where emphasized.contains(ref) { drawHandle(ref, point, emphasized: true) }
-            if let snapHit = interaction.snapHit, case .midpoint = snapHit.anchor {
-                let c = plane.screen(snapHit.point)
-                let marker = Path {
-                    $0.move(to: CGPoint(x: c.x, y: c.y - 7)); $0.addLine(to: CGPoint(x: c.x + 7, y: c.y + 5))
-                    $0.addLine(to: CGPoint(x: c.x - 7, y: c.y + 5)); $0.closeSubpath()
-                }
-                context.fill(marker, with: .color(style.paper)); context.stroke(marker, with: .color(style.linear), lineWidth: 1.5)
+            if let inference = interaction.inference, let target = inference.target {
+                drawSnapMarker(target, at: inference.point, in: plane, context: context)
             }
             if tools.tool == .select && !document.hasSketchPreviewCommand {
                 for mark in marks {
@@ -1646,16 +1729,7 @@ struct SketchCanvas: View {
                 if tools.tool == .extend { if tools.pendingExtend == nil { hoverExtension(at: location, plane: plane, handles: handles) }; return }
                 if tools.tool == .select {
                     updateHover(plane.selectionHit(at: location, handles: handles, entities: session.draft.entities)?.reference)
-                } else {
-                    let world = plane.world(location)
-                    let projected = tools.constrainedSplineHandle(world, in: session.draft)
-                    let hit = projected == nil ? drawingSnap(at: location, plane: plane) : nil
-                    let nextHover: SketchRef? = if case .point(let ref)? = hit?.anchor { ref } else { nil }
-                    if interaction.snapHit?.anchor != hit?.anchor || interaction.snapHit?.point != hit?.point { interaction.snapHit = hit }
-                    updateHover(nextHover)
-                    let nextGuide: Point2? = tools.tool == .point || !tools.guides.isEmpty ? (projected ?? hit?.point ?? world) : nil
-                    if interaction.guidePoint != nextGuide { interaction.guidePoint = nextGuide }
-                }
+                } else { updateDrawingInference(at: location, plane: plane, bypassing: optionHeld) }
             case .ended:
                 if interaction.hasHover { interaction.clearHover() }
             }
@@ -1664,6 +1738,54 @@ struct SketchCanvas: View {
     }
 
     private func updateHover(_ next: SketchRef?) { if interaction.hover != next { interaction.hover = next } }
+
+    private var optionHeld: Bool {
+        ((NSApp.currentEvent?.modifierFlags ?? []).union(NSEvent.modifierFlags)).contains(.option)
+    }
+
+    private func updateDrawingInference(at location: CGPoint, plane: Paper, bypassing: Bool) {
+        guard tools.tool.pointCount > 0, !document.hasSketchPreviewCommand else { return }
+        let world = plane.world(location)
+        let projected = tools.constrainedSplineHandle(world, in: session.draft)
+        let inference = projected.map { SketchDrawingInference(point: $0) }
+            ?? primitiveDrawingSnap(at: location, plane: plane, bypassing: bypassing)
+        if interaction.drawingPointer != location { interaction.drawingPointer = location }
+        if interaction.snapBypassed != bypassing { interaction.snapBypassed = bypassing }
+        if interaction.inference != inference { interaction.inference = inference }
+        let nextHover: SketchRef? = if case .point(let ref)? = inference.target { ref } else { nil }
+        updateHover(nextHover)
+        let guide: Point2? = tools.tool == .point || !tools.guides.isEmpty ? inference.point : nil
+        if interaction.guidePoint != guide { interaction.guidePoint = guide }
+    }
+
+    private func drawSnapMarker(_ target: SketchDrawingTarget, at point: Point2, in plane: Paper, context: GraphicsContext) {
+        let p = plane.screen(point)
+        let marker: Path
+        switch target {
+        case .point: return
+        case .midpoint:
+            marker = Path {
+                $0.move(to: CGPoint(x: p.x, y: p.y - 7)); $0.addLine(to: CGPoint(x: p.x + 7, y: p.y + 5))
+                $0.addLine(to: CGPoint(x: p.x - 7, y: p.y + 5)); $0.closeSubpath()
+            }
+            context.fill(marker, with: .color(style.paper))
+        case .intersection:
+            marker = Path {
+                $0.move(to: CGPoint(x: p.x - 6, y: p.y - 6)); $0.addLine(to: CGPoint(x: p.x + 6, y: p.y + 6))
+                $0.move(to: CGPoint(x: p.x - 6, y: p.y + 6)); $0.addLine(to: CGPoint(x: p.x + 6, y: p.y - 6))
+            }
+        case .tangent:
+            marker = Path(ellipseIn: CGRect(x: p.x - 6, y: p.y - 6, width: 12, height: 12))
+        case .alignment:
+            guard let start = tools.drawingPreviewGuides(in: session.draft).first else { return }
+            marker = Path { $0.addLines([plane.screen(start), p]) }
+            context.stroke(marker, with: .color(style.linear), style: StrokeStyle(lineWidth: 1.5, dash: [2, 5]))
+            return
+        case .grid:
+            marker = Path(CGRect(x: p.x - 4, y: p.y - 4, width: 8, height: 8))
+        }
+        context.stroke(marker, with: .color(style.linear), lineWidth: 1.5)
+    }
 
     private func drawCircularPatternGuide(_ pattern: SketchCircularPattern, in draft: SketchDraft, plane: Paper, context: GraphicsContext) {
         let point = plane.screen(pattern.center), color = style.count.opacity(document.sketchPattern?.previewIsCurrent == true ? 0.8 : 0.4)
@@ -1790,6 +1912,16 @@ struct SketchCanvas: View {
         return plane.drawingSnap(at: location, handles: editableHandles, entities: editable, preferExistingPoint: tools.tool == .point)
     }
 
+    private func primitiveDrawingSnap(at location: CGPoint, plane: Paper, bypassing: Bool) -> SketchDrawingInference {
+        if bypassing { return .init(point: plane.world(location)) }
+        let editable = authoredSketchEntities
+        let handles = SketchCanvasCache.handles(in: editable, draft: session.draft, tool: tools.tool, selection: tools.selection,
+                                                activeConstraint: activeConstraint, hover: interaction.hover, highlighted: tools.highlightedReference)
+        return plane.inferDrawingSnap(at: location, handles: handles, entities: editable,
+                                      lineStart: tools.tool == .line ? tools.drawingPreviewGuides(in: session.draft).first : nil,
+                                      gridStep: tools.snapsToGrid ? plane.gridInterval : nil)
+    }
+
     private var movedCurveBounds: Paper.Bounds? {
         if let preview = relationPreview { return Paper.Bounds(draft: preview.session.draft) }
         guard let preview = document.sketchMove?.presentedPreview else { return nil }
@@ -1894,23 +2026,32 @@ struct SketchCanvas: View {
             return
         }
         if tools.tool == .select { select(at: location, plane: plane, handles: handles); return }
-        let nearest = drawingSnap(at: location, plane: plane)
+        placePrimitive(at: location, plane: plane, bypassingSnaps: optionHeld)
+    }
+
+    private func placePrimitive(at location: CGPoint, plane: Paper, bypassingSnaps: Bool) {
+        let inference = primitiveDrawingSnap(at: location, plane: plane, bypassing: bypassingSnaps)
+        let snap = inference.target?.attachment
         if tools.tool == .point {
-            tools.placePoint(at: nearest?.point ?? plane.world(location), snap: nearest?.anchor, in: document)
+            tools.placePoint(at: inference.point, snap: snap, in: document)
+            return
+        }
+        if tools.tool == .line {
+            tools.placeLinePoint(inference, in: document)
             return
         }
         if tools.tool == .spline {
             let world = plane.world(location)
-            let snap = tools.constrainedSplineHandle(world, in: session.draft) == nil ? nearest : nil
-            tools.placeSplinePoint(snap?.point ?? world, snap: snap?.anchor, in: document)
+            let constrained = tools.constrainedSplineHandle(world, in: session.draft) != nil
+            tools.placeSplinePoint(constrained ? world : inference.point, snap: constrained ? nil : snap, in: document)
             return
         }
         if tools.tool == .arc {
-            tools.placeArcPoint(nearest?.point ?? plane.world(location), snap: nearest?.anchor, in: document)
+            tools.placeArcPoint(inference.point, snap: snap, in: document)
             return
         }
-        tools.guides.append(nearest?.point ?? plane.world(location))
-        tools.guideSnaps.append(nearest?.anchor)
+        tools.guides.append(inference.point)
+        tools.guideSnaps.append(snap)
         let tool = tools.tool
         guard tools.guides.count == tool.pointCount else { return }
         let guides = tools.guides, snaps = tools.guideSnaps
@@ -1996,7 +2137,7 @@ struct SketchCanvas: View {
     }
 
     private func drawGrid(_ context: GraphicsContext, _ plane: Paper) {
-        let interval = pow(10, ceil(log10(12 / plane.scale)))
+        let interval = plane.gridInterval
         func grid(vertical: Bool) {
             let size = vertical ? plane.size.width : plane.size.height
             let origin = vertical ? plane.screen(.zero).x : plane.screen(.zero).y, step = interval * plane.scale

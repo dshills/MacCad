@@ -3251,6 +3251,14 @@ The focused checks also verified batch Horizontal in one undo step, line-to-circ
 
 All six focused tests passed. The full Xcode suite passed 1,110 tests with three opt-in skips and zero failures in 298.27 seconds of testing. Source hashes matched. All test instances exited, managed scratch was empty, and the recovery and MacCad `/tmp` inventories matched their baselines.
 
+## Analytic sketch snaps
+
+The hosted MacCad sketch showed the tangent marker and a line preview from an external anchor to the circle. The canvas drawing action placed its endpoint exactly on the tangent and left the sketch unconstrained. Bypassing snaps placed a separate guide at the raw pointer coordinates near the line and circle intersection. The hosted session did not deliver synthetic taps to SwiftUI. The placement check invoked the canvas drawing action, and a separate AppKit event check covered Option press and release.
+
+The geometry and drawing tests covered finite and reversed arc spans, intersections at two zooms, outside and on-circle tangent anchors, stable target priority, dense-curve fallback, grid and axis priority, and coordinate-only placement. One Sketch Undo removed a line together with its snapped coincidence and Horizontal constraint. A 36 mm width edit rebuilt the 30 × 14 × 6 mm fixture from 2,520 to 3,024 mm³ and preserved its body version and the new horizontal edge. Native reopening retained the constraint and final volume.
+
+The full Xcode suite passed 1,121 tests with three opt-in skips and zero failures in 298.26 seconds of testing. Source hashes matched. All test instances exited, managed scratch was empty, and the recovery and MacCad `/tmp` inventories matched their baselines.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

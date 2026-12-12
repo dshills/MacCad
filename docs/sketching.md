@@ -66,6 +66,14 @@ To reposition existing geometry, select whole curves and choose **Move**. Enter 
 2. Open **Constrain** and choose the matching relation. MacCad solves the proposal and shows changed curves over dashed originals. Check the remaining degrees of freedom. If the sketch drives a solid, use **Show Solid Preview** to inspect the rebuilt result.
 3. Choose **Apply Constraint** to accept one sketch edit, or **Cancel** to keep the original sketch. **Finish Sketch** commits the rebuild. If the relation conflicts with existing constraints, removes a closed profile, or breaks a dependent feature, read the diagnostic and choose a different relation or selection.
 
+### Snap while drawing
+
+Hover near a visible point, midpoint, center, or intersection. For a tangent, start a **Line** outside a circle or arc and hover near its tangent contact. The marker and label show what the next click will use. Intersections and tangents place exact coordinates. Choose **Constrain → Tangent** afterward if you want the contact to follow later edits.
+
+When the Line endpoint is nearly level with its start or directly above or below it, the canvas offers a **Horizontal** or **Vertical** guide. **Keep snap constraints** saves that relation and compatible point or midpoint attachments with the line in one Sketch Undo step. The option starts on for Line. Turn it off to place the same coordinates without saving those relations.
+
+Turn on **Snap to grid** to snap to the displayed grid. Hold **Option** while drawing to place at the raw pointer position. If the canvas reports too many nearby curves for intersection or tangent inference, zoom in to narrow the search.
+
 ## Export a sketch image
 
 Select a solved sketch feature in the navigator or keep a settled sketch open in the editor. Choose **File → Export Sketch PNG…** or find it with Command-K. The 1800 × 1320 image fits the sketch and includes construction geometry and dimension labels on a light background. Selection, live tool guides, and solver controls stay in the editor.

@@ -1322,6 +1322,59 @@ private enum SketchExtensionRay {
 }
 
 extension Curve {
+    public var supportsAnalyticSnap: Bool { analyticSnapSupport != nil }
+
+    /// Finds isolated intersections on the actual segments or signed circular spans.
+    public func finiteSnapIntersections(with other: Curve) -> [Point2] {
+        guard let a = analyticSnapSupport, let b = other.analyticSnapSupport else { return [] }
+        // Evaluating the same supports in the same order gives identical results
+        // when the caller's curve order changes.
+        let (first, second) = a.key <= b.key ? (a.curve, b.curve) : (b.curve, a.curve)
+        let points = (try? first.intersections(with: second)) ?? []
+        return Self.orderedSnapPoints(points.filter { containsSnapPoint($0) && other.containsSnapPoint($0) })
+    }
+
+    /// Returns contact points for straight lines from an external anchor to this circle or arc.
+    public func externalTangentSnapPoints(from anchor: Point2) -> [Point2] {
+        guard case .circle(let center, let radius)? = analyticSnapSupport?.curve,
+              SketchCoordinateSpace.planarFace.contains(anchor) else { return [] }
+        let outward = anchor - center
+        let distance = hypot(outward.x, outward.y)
+        guard distance - radius > 4 * max(distance.ulp, radius.ulp) else { return [] }
+        let direction = outward / distance, ratio = radius / distance
+        let foot = center + (radius * ratio) * direction
+        let offset = (radius * sqrt((1 - ratio) * (1 + ratio))) * perp(direction)
+        return Self.orderedSnapPoints([foot - offset, foot + offset].filter(containsSnapPoint))
+    }
+
+    private var analyticSnapSupport: (curve: TrimSupport, key: (Int, Double, Double, Double, Double))? {
+        guard isValid(in: .planarFace) else { return nil }
+        switch self {
+        case .line(let start, let end): return (.line(start, end - start), (0, start.x, start.y, end.x, end.y))
+        case .circle(let center, let radius), .arc(let center, let radius, _, _):
+            return (.circle(center, radius), (1, center.x, center.y, radius, 0))
+        case .point, .spline: return nil
+        }
+    }
+
+    private static func orderedSnapPoints(_ points: [Point2]) -> [Point2] {
+        let sorted = points.filter(SketchCoordinateSpace.planarFace.contains).sorted { ($0.x, $0.y) < ($1.x, $1.y) }
+        return sorted.reduce(into: []) { result, point in
+            if let prior = result.last, simd_distance(prior, point) <= SketchSolver.linearTolerance { return }
+            result.append(point)
+        }
+    }
+
+    private func containsSnapPoint(_ point: Point2) -> Bool {
+        if (0...1).contains(trimParameter(for: point)) { return true }
+        guard let start = self.point(.start), let end = self.point(.end) else { return false }
+        // The reconstructed root can round beyond an endpoint. Accept that
+        // roundoff without extending the finite curve by the sketch join tolerance.
+        let bounds = trimBounds
+        let scale = max(1, abs(bounds.low.x), abs(bounds.low.y), abs(bounds.high.x), abs(bounds.high.y))
+        return min(simd_distance(start, point), simd_distance(end, point)) <= 16 * scale.ulp
+    }
+
     fileprivate var trimLength: Double {
         switch self {
         case .point: 0

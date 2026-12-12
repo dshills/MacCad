@@ -19,12 +19,14 @@ struct SketchNavigationInput: NSViewRepresentable {
     var magnify: (Double, CGPoint) -> Void
     var deleteSelection: () -> Bool
     var sketchContextMenu: () -> NSMenu?
+    var optionChanged: (Bool) -> Void = { _ in }
 
     func makeNSView(context: Context) -> EventSurface { EventSurface() }
 
     func updateNSView(_ view: EventSurface, context: Context) {
         view.pan = pan; view.magnify = magnify; view.deleteSelection = deleteSelection
         view.sketchContextMenu = sketchContextMenu
+        view.optionChanged = optionChanged
     }
 
     static func dismantleNSView(_ view: EventSurface, coordinator: ()) { view.stopMonitoring() }
@@ -34,6 +36,7 @@ struct SketchNavigationInput: NSViewRepresentable {
         var magnify: ((Double, CGPoint) -> Void)?
         var deleteSelection: (() -> Bool)?
         var sketchContextMenu: (() -> NSMenu?)?
+        var optionChanged: ((Bool) -> Void)?
         var presentContextMenu: ((NSMenu, NSPoint) -> Void)?
         private var monitor: Any?
         private var rightPress: (location: NSPoint, didDrag: Bool, allowsMenu: Bool)?
@@ -48,7 +51,7 @@ struct SketchNavigationInput: NSViewRepresentable {
             super.viewWillMove(toWindow: newWindow)
             guard newWindow != nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: [
-                .scrollWheel, .magnify, .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseDragged, .rightMouseUp, .keyDown
+                .scrollWheel, .magnify, .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseDragged, .rightMouseUp, .keyDown, .flagsChanged
             ]) { [weak self] event in
                 guard let self else { return event }
                 return self.handleNavigation(event)
@@ -61,6 +64,12 @@ struct SketchNavigationInput: NSViewRepresentable {
         }
 
         func handleNavigation(_ event: NSEvent) -> NSEvent? {
+            if event.type == .flagsChanged {
+                if window?.isKeyWindow == true, event.window == nil || event.window === window {
+                    optionChanged?(event.modifierFlags.contains(.option))
+                }
+                return event
+            }
             if event.type == .leftMouseUp { leftPressInCanvas = false }
             if event.type == .rightMouseUp, event.window !== window || window?.isKeyWindow != true { rightPress = nil }
             guard event.window === window, window?.isKeyWindow == true else { return event }

@@ -7152,8 +7152,10 @@ final class PhaseTwoTests: XCTestCase {
 
         var pans: [CGSize] = []
         var deletes = 0
+        var optionStates: [Bool] = []
         canvas.pan = { pans.append($0) }
         canvas.deleteSelection = { deletes += 1; return true }
+        canvas.optionChanged = { optionStates.append($0) }
         let inside = CGPoint(x: 60, y: 60), outside = CGPoint(x: 260, y: 90)
         func pointer(_ kind: NSEvent.EventType, at point: CGPoint) throws {
             let event = try XCTUnwrap(NSEvent.mouseEvent(with: kind, location: point, modifierFlags: [], timestamp: 0,
@@ -7183,6 +7185,14 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertTrue(window.makeFirstResponder(editor))
         try deleteKey()
         XCTAssertEqual(deletes, 1)
+
+        for flags: NSEvent.ModifierFlags in [.option, []] {
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: .flagsChanged, location: inside, modifierFlags: flags,
+                                                      timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                                      characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 58))
+            NSApp.sendEvent(event)
+        }
+        XCTAssertEqual(optionStates, [true, false])
     }
 
     @MainActor func testNativeSketchCanvasMenuOpensOnClickOrFocusedKeyboardWithoutTakingAValueField() throws {
