@@ -233,6 +233,7 @@ final class SceneDocument: ObservableObject {
         case faceRepair(FaceReferenceRepair), command(ModelCommand), parameters, featureMove(FeatureMoveDraft)
         case independentInstance(CADID), productConfigurations(UUID), manufacturingChecks(UUID)
         case nativeInsertion(NativeInsertionDraft), inlineSolidDimension(InlineSolidDimensionDraft)
+        case componentPlacement(ComponentPlacementDraft)
     }
 
     private enum SketchSubEditor {
@@ -387,6 +388,7 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var part: PartEvaluation { didSet { manifestCache = ManifestCache() } }
     @Published private(set) var activeComponentID: CADID?
     @Published private(set) var componentCreationRequest: UUID?
+    @Published private(set) var componentPlacementRequest: UUID?
     @Published private var settledPreview: PartHistory.Candidate?
     @Published private var transientPreview: PartHistory.Candidate?
     @Published private(set) var confirmation: PartHistory.Candidate?
@@ -440,6 +442,7 @@ final class SceneDocument: ObservableObject {
                oldCommand?.id != newCommand?.id || oldCommand?.target != newCommand?.target {
                 resolveShellOpenings()
             }
+            updateComponentViewport()
         }
     }
     @Published private(set) var sketchDraftRestore = UUID()
@@ -575,6 +578,17 @@ final class SceneDocument: ObservableObject {
         let preview: PartHistory.Candidate?; let previewMatchesInputs: Bool; let automaticPreview: Bool
     }
     private struct EditingView { let camera: Camera; let picks: [Pick]; let selectedFeature: CADID?; let selectedBody: CADID? }
+    private struct ComponentViewport {
+        let owner: CADID?
+        let pose: AssemblyRigidPose
+        let worldCamera: Camera
+        let worldSection: ViewportSection?
+        var referenceBoundary: CADID?
+        var referenceRequest = UUID()
+    }
+    private var componentViewport: ComponentViewport?
+    private var componentViewportTask: Task<Void, Never>?
+    private var componentViewportReferences: [BodyVersion: (authored: Solid, placed: EvaluatedBody)] = [:]
     private struct SavedRecovery: Equatable { let revision: UInt64; let generation: NativePackage.Generation }
     private struct ConfigurationArchiveRequest: Sendable {
         let id = UUID()
@@ -748,7 +762,9 @@ final class SceneDocument: ObservableObject {
     private var pendingNativeInsertionPicker = false
     private var pendingBodyGroupMove = false
     private var pendingComponentCreation = false
+    private var pendingComponentPlacement = false
     @Published private(set) var isPreparingBodyGroupMove = false
+    @Published private(set) var isPreparingComponentPlacement = false
     private var pendingPartLibrary: Bool?
     private var pendingPartsList = false
     private var pendingModelingWorkflows = false
@@ -853,6 +869,61 @@ final class SceneDocument: ObservableObject {
         let name: String
     }
 
+    struct ComponentPlacementDraft {
+        let id = UUID()
+        let componentID: CADID?
+        let componentName: String
+        let placement: ComponentPlacement
+        let unit: LengthUnit
+        fileprivate let revision: UInt64
+    }
+
+    var componentPlacementDraft: ComponentPlacementDraft? {
+        if case .componentPlacement(let draft) = editingMode { draft } else { nil }
+    }
+
+    var hasComponentPlacementReview: Bool { componentPlacementDraft != nil && confirmation != nil }
+
+    func canBeginComponentPlacement(_ id: CADID?) -> Bool {
+        canManageComponents && workspace == .solid && !showsStudio && history.componentPlacementIssue(id) == nil
+    }
+
+    func requestComponentPlacement() {
+        guard canBeginComponentPlacement(activeComponentID) else { return }
+        if commandSearch { pendingComponentPlacement = true }
+        else { componentPlacementRequest = UUID() }
+    }
+
+    func takeComponentPlacementRequest() -> Bool {
+        defer { pendingComponentPlacement = false }
+        return pendingComponentPlacement && canBeginComponentPlacement(activeComponentID)
+    }
+
+    func beginComponentPlacement(_ id: CADID?) {
+        guard canBeginComponentPlacement(id), !commandSearch, let row = componentRows.first(where: { $0.id == id }) else { return }
+        finishMeasurement(); saveViewForEditing()
+        let manifest = part.package.manifest
+        editingMode = .componentPlacement(.init(componentID: id, componentName: row.name,
+                                                placement: manifest.componentPlacement(id), unit: unit, revision: manifest.revision))
+        picks = []; error = nil; viewportGeneration = UUID()
+    }
+
+    @discardableResult
+    func previewComponentPlacement(_ translation: SIMD3<Double>, rotation: SIMD3<Double>,
+                                   draftID: UUID) -> Task<Void, Never>? {
+        guard let draft = componentPlacementDraft, draft.id == draftID, !isWorking, !saving, confirmation == nil,
+              part.package.manifest.revision == draft.revision else { return nil }
+        let placement = ComponentPlacement(translation: translation, rotation: rotation)
+        let operation = run(previewing: true, then: { $0.isPreparingComponentPlacement = false }) { document in
+            let candidate = try await document.history.prepareComponentPlacement(draft.componentID, placement: placement)
+            try Task.checkCancellation()
+            guard document.componentPlacementDraft?.id == draftID else { return }
+            document.review(candidate, fitComparison: true)
+        }
+        isPreparingComponentPlacement = true
+        return operation
+    }
+
     var componentRows: [ComponentRow] {
         let components = part.package.manifest.components
         return [ComponentRow(id: nil, name: components.first?.name ?? PartComponent.rootName)]
@@ -942,6 +1013,11 @@ final class SceneDocument: ObservableObject {
 
     private func isBodyComponentVisible(_ id: CADID) -> Bool {
         hiddenComponentIDs.isEmpty || componentIsVisible(componentOwner(ofBody: id))
+    }
+
+    private func sameComponentPose(_ lhs: AssemblyRigidPose, _ rhs: AssemblyRigidPose) -> Bool {
+        lhs.translation == rhs.translation &&
+            (lhs.rotation.vector == rhs.rotation.vector || lhs.rotation.vector == -rhs.rotation.vector)
     }
 
     private func refreshComponentVisibility() {
@@ -1045,7 +1121,7 @@ final class SceneDocument: ObservableObject {
     var canPickInViewport: Bool {
         if assemblyMotionEditorID != nil { return assemblyMotionFaceRequest != nil && !isWorking }
         return extrusionDepthDrag == nil && !isDirectBodyPlacementActive && !isShowingExplodedView && explodedEditorID == nil && !isEditingParameters && featureMove == nil
-            && inlineSolidDimensionDraft == nil
+            && inlineSolidDimensionDraft == nil && componentPlacementDraft == nil
             && independentInstance == nil && nativeInsertion == nil && productConfigurationEditorID == nil && confirmation == nil
             && manufacturingChecksEditorID == nil && modelingPlan?.isActive != true
             && (faceRepair != nil || (!isWorking && preview == nil && (sketch == nil || sketchEdgeProjection != nil)))
@@ -2119,6 +2195,22 @@ final class SceneDocument: ObservableObject {
     }
 
     var visibleGeometry: [EvaluatedBody] {
+        guard componentViewport != nil, !isShowingSketchSolidPreview else { return viewportGeometry }
+        return viewportGeometry.compactMap(componentViewportBody)
+    }
+
+    private func componentViewportBody(_ body: EvaluatedBody) -> EvaluatedBody? {
+        guard let context = componentViewport else { return body }
+        let owner = componentOwner(ofBody: body.id)
+        if owner == context.owner || sameComponentPose(authoringPart.package.manifest.componentPlacement(owner).rigidPose, context.pose) {
+            return body
+        }
+        guard let reference = componentViewportReferences[body.version], reference.authored === body.scene.solid else { return nil }
+        return reference.placed
+    }
+
+    private var viewportGeometry: [EvaluatedBody] {
+        if let draft = componentPlacementDraft { return componentPlacementBodies(in: displayPart, for: draft.componentID) }
         if let visit = sketchProjectionVisit { return part.versions[visit.source.pick.version].map { [$0] } ?? [] }
         if isShowingSketchSolidPreview { return sketchGeometryPreview?.rebuiltBodies ?? [] }
         if let faceRepair { return faceRepair.body.map { [$0] } ?? [] }
@@ -2196,11 +2288,112 @@ final class SceneDocument: ObservableObject {
                 return displayed.versions[version]
             }
         }
-        let bodies = featureInsertion == nil && (assemblyMotionEditorID != nil || command == nil && sketch == nil)
+        let bodies = componentViewport == nil && featureInsertion == nil && (assemblyMotionEditorID != nil || command == nil && sketch == nil)
             ? displayed.visibleAssembledBodies : displayed.visibleBodies
         guard showsBodyIsolation || !temporarilyHiddenBodyIDs.isEmpty || !hiddenComponentIDs.isEmpty else { return bodies }
         return bodies.filter {
             !temporarilyHiddenBodyIDs.contains($0.id) && isBodyComponentVisible($0.id) && isWithinBodyIsolation($0.id)
+        }
+    }
+
+    private func componentPlacementBodies(in evaluation: PartEvaluation, for owner: CADID?) -> [EvaluatedBody] {
+        evaluation.package.manifest.bodies.compactMap { body in
+            let shown = body.visible && !temporarilyHiddenBodyIDs.contains(body.id) && isBodyComponentVisible(body.id)
+                && (bodyIsolation.map { isWithinIsolation(body.id, scope: $0.scope) } ?? true)
+            guard shown || componentOwner(ofBody: body.id) == owner else { return nil }
+            return evaluation.active[body.id].flatMap(evaluation.assembledBody)
+        }
+    }
+
+    private func updateComponentViewport() {
+        let boundary: CADID?
+        switch editingMode {
+        case .command(let command): boundary = command.id
+        case .sketch(let sketch): boundary = sketch.id
+        case .faceRepair: boundary = selectedFeature
+        case .pathPlane(let draft): boundary = draft.sketchToReplace
+        case .midplane(let draft): boundary = draft.sketchToReplace
+        case .angledPlane(let draft): boundary = draft.sketchToReplace
+        case .vertexPlane(let draft): boundary = draft.sketchToReplace
+        case .sketchPlane: boundary = nil
+        case .none where featureInsertion != nil: boundary = featureInsertion?.anchor
+        default:
+            restoreComponentViewport()
+            return
+        }
+        let manifest = authoringPart.package.manifest
+        guard manifest.components.contains(where: { $0.placement != nil }) else { return }
+        if componentViewport == nil {
+            stopCameraAnimations()
+            let pose = manifest.componentPlacement(activeComponentID).rigidPose
+            componentViewport = ComponentViewport(owner: activeComponentID, pose: pose, worldCamera: camera,
+                                                  worldSection: viewportSection)
+            if !pose.isIdentity {
+                let inverse = pose.inverse
+                camera.rebase(by: inverse)
+                if let section = viewportSection {
+                    let plane = ViewportSection.Plane.face(origin: inverse.point(section.plane.reference),
+                                                           inward: inverse.rotation.act(section.normal))
+                    viewportSection = ViewportSection(plane: plane, offset: section.offset, keepPositive: section.keepPositive)
+                }
+                picks = picks.map { pick in
+                    var local = pick
+                    local.location = pick.location.map(inverse.point)
+                    return local
+                }
+            }
+            prepareComponentReferences(before: boundary)
+        } else if componentViewport?.referenceBoundary != boundary {
+            prepareComponentReferences(before: boundary)
+        }
+    }
+
+    private func restoreComponentViewport() {
+        guard let context = componentViewport else { return }
+        componentViewportTask?.cancel(); componentViewportTask = nil
+        componentViewportReferences.removeAll()
+        componentViewport = nil
+        stopCameraAnimations(); camera = context.worldCamera; viewportSection = context.worldSection
+        if previousView == nil { picks = [] }
+    }
+
+    private func prepareComponentReferences(before boundary: CADID?) {
+        guard var context = componentViewport else { return }
+        componentViewportTask?.cancel()
+        context.referenceBoundary = boundary; context.referenceRequest = UUID()
+        componentViewport = context
+        let evaluation = authoringPart
+        let manifest = evaluation.package.manifest
+        var bodies = boundary.map { evaluation.bodies(before: $0) } ?? evaluation.bodies
+        if let feature = manifest.features.first(where: { $0.id == boundary }) {
+            var versions = Set(bodies.map(\.version))
+            for case .projectedEdge(let version, _, _) in feature.projectedEdgeInputs {
+                if versions.insert(version).inserted, let body = evaluation.versions[version] { bodies.append(body) }
+            }
+        }
+        let relative = context.pose.inverse
+        let inputs = bodies.compactMap { body -> (EvaluatedBody, AssemblyRigidPose)? in
+            let owner = componentOwner(ofBody: body.id)
+            guard owner != context.owner else { return nil }
+            let source = manifest.componentPlacement(owner).rigidPose
+            return sameComponentPose(source, context.pose) ? nil : (body, relative.composed(with: source))
+        }
+        let cached = componentViewportReferences
+        let request = context.referenceRequest
+        componentViewportTask = Task { [weak self, geometry] in
+            var placed: [BodyVersion: (authored: Solid, placed: EvaluatedBody)] = [:]
+            for (body, pose) in inputs {
+                guard !Task.isCancelled else { return }
+                if let entry = cached[body.version], entry.authored === body.scene.solid {
+                    placed[body.version] = entry
+                } else if let reference = try? await pose.placed(body, using: geometry) {
+                    placed[body.version] = (body.scene.solid, reference)
+                }
+            }
+            guard let self, !Task.isCancelled, self.componentViewport?.referenceRequest == request else { return }
+            self.componentViewportReferences = placed
+            self.componentViewportTask = nil
+            self.viewportGeneration = UUID()
         }
     }
 
@@ -2209,7 +2402,10 @@ final class SceneDocument: ObservableObject {
         if nativeInsertion?.candidate != nil { return IndexSet(bodies.indices.filter { part.active[bodies[$0].id] == nil }) }
         return IndexSet(bodies.indices.filter { index in
             let body = bodies[index]
-            guard part.active[body.id] == body.version, let original = part.assembledBody(body.version) else { return true }
+            guard part.active[body.id] == body.version else { return true }
+            let original = componentViewport != nil && !isShowingSketchSolidPreview
+                ? part.versions[body.version].flatMap(componentViewportBody) : part.assembledBody(body.version)
+            guard let original else { return true }
             return body.scene.solid !== original.scene.solid
         })
     }
@@ -2327,14 +2523,16 @@ final class SceneDocument: ObservableObject {
         if sketchProjectionVisit != nil || isShowingSketchSolidPreview { return [] }
         let draft = inspectingSolidDuringSketch && confirmation == nil ? sketch : nil
         let boundaries = handoffRegionBoundaries
+        let manifest = displayPart.package.manifest, hasPlacement = manifest.components.contains { $0.placement != nil }
         var geometry: [ViewportSketch] = visibleSketches.filter { $0.id != draft?.id }.flatMap { id, sketch in
             let entities = boundaries.isEmpty ? sketch.solution.sketch.entities : boundaries
+            let frame = hasPlacement ? viewportFrame(sketch.frame, feature: id, manifest: manifest) : sketch.frame
             return entities.compactMap { entity -> ViewportSketch? in
                 if entity.construction {
                     guard showsModelInputs, command?.kind == .revolve, command?.profile == id, case .line = entity.curve else { return nil }
                 }
                 return ViewportSketch(reference: .init(profile: id, entity: entity.id, isAxis: entity.construction),
-                                      curve: entity.curve, frame: sketch.frame)
+                                      curve: entity.curve, frame: frame)
             }
         }
         let projections = viewportSketchProjections
@@ -2357,6 +2555,14 @@ final class SceneDocument: ObservableObject {
             }
         }
         return geometry + projections
+    }
+
+    private func viewportFrame(_ frame: SketchFrame, feature: CADID, manifest: PartManifest) -> SketchFrame {
+        let pose = manifest.componentPlacement(componentOwner(ofFeature: feature)).rigidPose
+        let transform = componentViewport.map { $0.pose.inverse.composed(with: pose) } ?? pose
+        if transform.isIdentity { return frame }
+        return SketchFrame(origin: transform.point(frame.origin), xDirection: transform.rotation.act(frame.xDirection),
+                           yDirection: transform.rotation.act(frame.yDirection))
     }
 
     var viewportSketchProjections: [ViewportSketch] {
@@ -3745,6 +3951,7 @@ final class SceneDocument: ObservableObject {
         cancelHolePointPlacement()
         revision += 1; load?.cancel(); load = nil
         openingNativeFile = false; importingSTEP = false; pendingPreview = nil; isPreparingBodyGroupMove = false
+        isPreparingComponentPlacement = false
         if isPreviewing {
             transientPreview = nil
             if !keepingPreview { settledPreview = nil }
@@ -4645,6 +4852,7 @@ final class SceneDocument: ObservableObject {
             sketchDatum = plane; sketchSupportDatums = []; beginSketch(plane: plane)
         case .solid(let pick):
             guard pick.kind == .face, let body = visibleGeometry.first(where: { $0.version == pick.version }),
+                  componentViewport == nil || belongsToActiveComponent(body: body.id),
                   body.scene.mesh.hasPersistentPlanarFace(for: pick.key) else { return }
             beginSketch(on: pick, in: body)
         case .sketch: break
@@ -4730,9 +4938,10 @@ final class SceneDocument: ObservableObject {
 
     private func beginSketch(on pick: Pick, in body: EvaluatedBody) {
         updateComponentContext(componentOwner(ofBody: body.id))
+        guard let authored = authoringPart.versions[pick.version] else { return }
         let name = availableFeatureName("Sketch")
         run { document in
-            let frame = try await document.geometry.frame(of: pick.key, on: body.scene.solid)
+            let frame = try await document.geometry.frame(of: pick.key, on: authored.scene.solid)
             try Task.checkCancellation()
             document.showSketch(SketchSession(name: name, frame: frame, support: .face(pick.version, pick.key)))
         }
@@ -4844,7 +5053,7 @@ final class SceneDocument: ObservableObject {
 
     func showSketchProjectionSource(_ entity: CADID) {
         guard canVisitSketchProjectionSource, let sketch, let source = sketchProjectionSources(for: sketch)[entity],
-              let body = part.versions[source.pick.version] else { return }
+              let body = part.versions[source.pick.version].flatMap(componentViewportBody) else { return }
         stopCameraAnimations()
         let previous = camera, bounds = body.scene.properties
         var view = previous
@@ -4940,7 +5149,9 @@ final class SceneDocument: ObservableObject {
         projection.body = body.version; projection.source = pick; projection.solution = nil; projection.links = []
         sketchEdgeProjection = projection; viewportGeneration = UUID()
         run(previewing: true) { document in
-            let keys = try await document.sketchProjectionEdgeKeys(for: pick, on: body, in: frame)
+            let evaluation = document.authoringPart, owner = document.activeComponentID
+            let keys = try await document.sketchProjectionEdgeKeys(for: pick, on: body, in: frame, placement: evaluation,
+                                                                  destination: owner)
             let mesh = body.scene.mesh
             let existing = Set(sketch.projectedEdges.compactMap { input -> String? in
                 guard case .projectedEdge(let v, let k, let id) = input, v == pick.version, id != projection.entity else { return nil }
@@ -4957,7 +5168,8 @@ final class SceneDocument: ObservableObject {
             for (index, key) in keys.enumerated() {
                 try Task.checkCancellation()
                 let entity = index == 0 ? projection.entity : CADID()
-                let edge = try await document.geometry.projectionGeometry(ofEdge: key, on: body.scene.solid)
+                let edge = try await PartEvaluator(geometry: document.geometry).projectableEdge(key, on: body,
+                                                                                               destinationComponentID: owner, in: evaluation)
                 let curve = try SketchProjection.curve(edge, in: frame, coordinateSpace: draft.coordinateSpace)
                 if projection.faceBoundary {
                     guard !projectedCurves.contains(where: { $0.coincidesWithWholeCurve(curve) }) else {
@@ -4978,11 +5190,14 @@ final class SceneDocument: ObservableObject {
         }
     }
 
-    private func sketchProjectionEdgeKeys(for source: Pick, on body: EvaluatedBody, in frame: SketchFrame) async throws -> [String] {
+    private func sketchProjectionEdgeKeys(for source: Pick, on body: EvaluatedBody, in frame: SketchFrame,
+                                          placement: PartEvaluation, destination: CADID?) async throws -> [String] {
         let mesh = body.scene.mesh
         if source.kind == .edge { return [mesh.preferredEdgeReference(source.key)] }
         let plane = try await geometry.plane(ofFace: source.key, on: body.scene.solid)
-        guard simd_length(simd_cross(plane.normal, frame.normal)) <= sin(SketchSolver.angularTolerance) else {
+        let inverse = placement.package.manifest.componentPlacement(destination).rigidPose.inverse
+        let normal = inverse.rotation.act(placement.componentPlacement(for: body.version).rotation.act(plane.normal))
+        guard simd_length(simd_cross(normal, frame.normal)) <= sin(SketchSolver.angularTolerance) else {
             throw SketchError.invalid("Choose a planar face parallel to the sketch plane.")
         }
         let ordinals = try await geometry.projectionBoundaryEdges(ofFace: source.key, on: body.scene.solid)
@@ -5010,6 +5225,7 @@ final class SceneDocument: ObservableObject {
         } else { session.projectedEdges += projection.links }
         session.draft = result.sketch
         let ids = Set(projection.projectedEntities)
+        session.worldProjectedEdgeIDs.formUnion(ids)
         if !projection.replacing {
             for index in session.draft.entities.indices where ids.contains(session.draft.entities[index].id) {
                 session.draft.entities[index].construction = projection.construction
@@ -6201,6 +6417,7 @@ final class SceneDocument: ObservableObject {
                     sketchHistory.record(session, gesture: edit.gesture)
                 }
                 session.draft = solution.sketch; session.projectedEdges = projections; session.dimensionFormulas = formulas
+                session.worldProjectedEdgeIDs.formIntersection(session.projectedEntities)
                 session.status = solution.status; session.degreesOfFreedom = solution.degreesOfFreedom
                 sketch = session
                 if edit.selectAddedProfile {
@@ -6360,9 +6577,10 @@ final class SceneDocument: ObservableObject {
               saved.inputs == draft.inputs, saved.name == draft.name, saved.enabled == draft.enabled,
               saved.expressions.count == draft.expressions.count,
               saved.expressions.allSatisfy(draft.expressions.contains) else { return false }
-        let replayed = SketchParameters(frame: solved.supportFrame, draft: solved.solution.sketch,
+        var replayed = SketchParameters(frame: solved.supportFrame, draft: solved.solution.sketch,
                                         planeOffset: savedParameters.planeOffset, planeAngle: savedParameters.planeAngle,
                                         pathAngle: savedParameters.pathAngle, pathDistance: savedParameters.pathDistance)
+        replayed.worldProjectedEdgeIDs = savedParameters.worldProjectedEdgeIDs
         return draft.parameters == .sketch(replayed)
     }
 
@@ -6438,9 +6656,10 @@ final class SceneDocument: ObservableObject {
         if let formula = session.planeAngle?.formula { expressions.append(.init(field: .planeAngle, formula: formula)) }
         if let formula = session.pathAngle?.formula { expressions.append(.init(field: .pathAngle, formula: formula)) }
         if let formula = session.pathDistance?.formula { expressions.append(.init(field: .pathDistance, formula: formula)) }
-        let parameters = SketchParameters(frame: session.frame, draft: session.draft, planeOffset: session.planeOffset.value,
+        var parameters = SketchParameters(frame: session.frame, draft: session.draft, planeOffset: session.planeOffset.value,
                                           planeAngle: session.planeAngle?.value, pathAngle: session.pathAngle?.value,
                                           pathDistance: session.pathDistance?.value)
+        parameters.worldProjectedEdgeIDs = session.worldProjectedEdgeIDs.intersection(session.projectedEntities)
         return Feature(.sketch(parameters), inputs: session.supports + session.projectedEdges,
                        name: session.name, id: session.id, enabled: session.enabled, expressions: expressions)
     }
@@ -6523,11 +6742,12 @@ final class SceneDocument: ObservableObject {
 
     var solidOperationProfiles: [SolidOperationDrop.Profile] {
         if let solidOperationProfileCache { return solidOperationProfileCache }
+        let manifest = authoringPart.package.manifest
         let profiles: [SolidOperationDrop.Profile] = visibleSketches.compactMap { id, sketch in
             guard belongsToActiveComponent(feature: id), authoringPart.sketchVisible(id),
                   let feature = authoringPart.package.manifest.features.first(where: { $0.id == id }),
                   let regions = try? profileRegions(for: id).get(), !regions.isEmpty else { return nil }
-            return .init(sketch: id, name: feature.name, frame: sketch.frame, regions: regions)
+            return .init(sketch: id, name: feature.name, frame: viewportFrame(sketch.frame, feature: id, manifest: manifest), regions: regions)
         }
         solidOperationProfileCache = profiles
         return profiles
@@ -7131,7 +7351,8 @@ final class SceneDocument: ObservableObject {
                 reportInputIssue("Choose an available source body before fixing the fitted part position.", field: .target)
                 return
             }
-            fixedPlacement = FittedPartPlacement(pose)
+            let component = authoringPart.package.manifest.componentPlacement(activeComponentID).rigidPose
+            fixedPlacement = FittedPartPlacement(component.inverse.composed(with: pose))
         }
         changeCommand {
             $0.fittedPartFollowsSource = follows
@@ -7314,6 +7535,7 @@ final class SceneDocument: ObservableObject {
             beginSketchPlaneHole()
             return
         }
+        let hit = pick.location.map(part.placementFromComponentLocal(for: pick.version).inverse.point)
         run { document in
             let frame: SketchFrame
             do { frame = try await document.geometry.frame(of: pick.key, on: body.scene.solid) }
@@ -7321,7 +7543,7 @@ final class SceneDocument: ObservableObject {
                 throw SketchError.invalid("Select one planar face to place the hole.")
             }
             let location: SIMD3<Double>
-            if let hit = pick.location {
+            if let hit {
                 location = try await document.geometry.closestPoint(to: hit, onPlanarFace: pick.key, of: body.scene.solid)
             } else {
                 let (_, centroid) = try await document.geometry.measure(body.scene.solid, key: pick.key, kind: .area)
@@ -7957,7 +8179,8 @@ final class SceneDocument: ObservableObject {
         let session = SketchSession(id: feature.id, name: feature.name, frame: frame ?? solved?.supportFrame ?? parameters.frame,
                                     support: support, secondSupport: secondSupport ?? (hasSecond ? feature.inputs[1] : nil),
                                     thirdSupport: thirdSupport ?? (feature.isThreeVertexSketch ? feature.inputs[2] : nil),
-                                    projectedEdges: feature.projectedEdgeInputs, draft: solved?.solution.sketch ?? parameters.draft,
+                                    projectedEdges: feature.projectedEdgeInputs, worldProjectedEdgeIDs: parameters.worldProjectedEdgeIDs,
+                                    draft: solved?.solution.sketch ?? parameters.draft,
                                     status: solved?.solution.status, degreesOfFreedom: solved?.solution.degreesOfFreedom,
                                     enabled: feature.enabled, dimensionFormulas: formulas, planeOffset: offset, planeAngle: angle,
                                     pathAngle: stationAngle, pathDistance: stationDistance)
@@ -7972,7 +8195,9 @@ final class SceneDocument: ObservableObject {
             var linkFailure: GeometryFailure?
             do {
                 let draft = try await evaluator.projectedSketchDraft(refreshed.draft, links: session.projectedEdges,
-                                                                     onto: placed, in: document.authoringPart)
+                                                                     onto: placed, in: document.authoringPart,
+                                                                     destinationComponentID: document.componentOwner(ofFeature: session.id),
+                                                                     worldProjectedEdgeIDs: session.worldProjectedEdgeIDs)
                 let solution = try await document.runSketchSolver(draft)
                 guard solution.status.accepted else {
                     throw SketchError.invalid("The projected edges could not solve on the new plane. \(solution.status.rawValue)")
@@ -9568,7 +9793,12 @@ final class SceneDocument: ObservableObject {
         if fitComparison || (featureInsertion != nil && command != nil) {
             stopCameraTurn(); cancelProjectionTransition(); camera = saved
             var bounds = ViewBounds()
-            for body in part.visibleBodies + candidate.result.visibleBodies { bounds.include(body.scene.properties) }
+            let bodies = if let draft = componentPlacementDraft {
+                componentPlacementBodies(in: part, for: draft.componentID) + componentPlacementBodies(in: candidate.result, for: draft.componentID)
+            } else if fitComparison, componentViewport == nil {
+                part.visibleAssembledBodies + candidate.result.visibleAssembledBodies
+            } else { part.visibleBodies + candidate.result.visibleBodies }
+            for body in bodies { bounds.include(body.scene.properties) }
             if let minimum = bounds.minimum, let maximum = bounds.maximum { camera.fit(minimum: minimum, maximum: maximum) }
             else if fitComparison { fit() }
         }
@@ -9586,6 +9816,7 @@ final class SceneDocument: ObservableObject {
         finishMeasurement(); exitBodyIsolation(); saveViewForEditing()
         updateComponentContext(componentOwner(ofFeature: anchor))
         featureInsertion = FeatureInsertionDraft(anchor: anchor, prefix: prefix)
+        updateComponentViewport()
         picks = []; selectedFeature = nil; selectedBody = nil; error = nil; fit(); viewportGeneration = UUID()
     }
 
@@ -9697,7 +9928,8 @@ final class SceneDocument: ObservableObject {
     }
 
     var canReturnToEditorFromReview: Bool {
-        confirmation != nil && (sketch != nil || command != nil || isEditingParameters || featureMove != nil) && !fileFinalizing
+        confirmation != nil && (sketch != nil || command != nil || isEditingParameters || featureMove != nil || componentPlacementDraft != nil)
+            && !fileFinalizing
     }
 
     func returnToEditorFromReview() {
@@ -9710,7 +9942,7 @@ final class SceneDocument: ObservableObject {
                 profileIssues = issue.failure.affectedSketchEntities
                 error = issue.failure.message
             }
-        } else if featureMove == nil { previewMatchesInputs = true; settledPreview = candidate }
+        } else if featureMove == nil, componentPlacementDraft == nil { previewMatchesInputs = true; settledPreview = candidate }
         projectionSourceAfterReview = nil; confirmation = nil; viewportGeneration = UUID()
     }
 
@@ -9818,7 +10050,16 @@ final class SceneDocument: ObservableObject {
             guard plan.phase == .ready else { return }
             do { try applyModelingPlan(id: plan.id) }
             catch { self.error = error.localizedDescription }
-        } else if let confirmation { commit(confirmation) }
+        } else if let confirmation {
+            if let draft = componentPlacementDraft {
+                let framing = camera
+                do {
+                    try accept(confirmation)
+                    updateComponentContext(draft.componentID)
+                    camera = framing
+                } catch { report(error) }
+            } else { commit(confirmation) }
+        }
     }
 
     func cancelCommand() {
@@ -9903,7 +10144,8 @@ final class SceneDocument: ObservableObject {
         resolveImport(accept: false); cancelLoad(); restoreReviewCamera()
         let restoreSelection: Bool = featureInsertion != nil || {
             switch editingMode {
-            case .sketch, .sketchPlane, .pathPlane, .midplane, .angledPlane, .vertexPlane, .independentInstance, .nativeInsertion: true
+            case .sketch, .sketchPlane, .pathPlane, .midplane, .angledPlane, .vertexPlane, .independentInstance, .nativeInsertion,
+                 .componentPlacement: true
             default: false
             }
         }()
@@ -11799,6 +12041,7 @@ final class SceneDocument: ObservableObject {
         clearEdgeInspection(); retireSketchSolves()
         canceledSketchGestures.removeAll()
         sketchHistory = SketchDraftHistory()
+        restoreComponentViewport()
         if let previousView {
             stopCameraAnimations()
             camera = previousView.camera; picks = previousView.picks
@@ -11811,7 +12054,7 @@ final class SceneDocument: ObservableObject {
         linkedModelScrub = nil; inspectedLoftSection = nil
         sketchSupportScrub = nil
         if sketch != nil { sketchTools.reset() }
-        editingMode = .none; sketchSubEditor = nil; modelPlacement = nil; featureInsertion = nil
+        featureInsertion = nil; editingMode = .none; sketchSubEditor = nil; modelPlacement = nil
         sketchProjectionVisit = nil; projectionSourceAfterReview = nil
         inspectingSolidDuringSketch = false; resumesPreviewAfterPlacement = false
         parameterPreviewManifest = nil; automaticPreview = false; inputIssue = nil

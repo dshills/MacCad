@@ -886,18 +886,22 @@ struct MacCadMCP {
     }
 
     private func drawing(_ args: Arguments, in window: DocumentWindow) async throws -> Object {
-        let doc = window.sceneDocument, body = try activeBody(args, in: doc, authored: true), part = doc.part
+        let doc = window.sceneDocument, part = doc.part
+        let bodyID: CADID = try args.required("body")
+        guard ShopDrawingSheet.drawingBody(bodyID, in: part) != nil else {
+            throw MCPFailure("There is no active body with ID \(bodyID). Read the current model.")
+        }
         let action: String = try args.required("action")
         let specified: ShopDrawingSettings? = try args.optional("settings")
-        let saved = part.package.manifest.shopDrawings.first(where: { $0.bodyID == body.id })
-        let settings = try specified ?? saved ?? ShopDrawingSettings(bodyID: body.id)
-        guard settings.bodyID == body.id else { throw MCPFailure("The layout body must match the selected body.") }
+        let saved = part.package.manifest.shopDrawings.first(where: { $0.bodyID == bodyID })
+        let settings = try specified ?? saved ?? ShopDrawingSettings(bodyID: bodyID)
+        guard settings.bodyID == bodyID else { throw MCPFailure("The layout body must match the selected body.") }
         switch action {
         case "show":
             guard doc.canShowShopDrawing else { throw MCPFailure("Finish the current operation before opening the drawing.") }
-            doc.selectBody(body.id)
+            doc.selectBody(bodyID)
             window.showShopDrawing()
-            return ["body": body.id.description, "shown": true]
+            return ["body": bodyID.description, "shown": true]
         case "saveLayout":
             try requireRevision(args, in: doc)
             guard doc.saveShopDrawing(settings) else { throw MCPFailure(doc.error ?? "The drawing layout could not be saved.") }
@@ -927,7 +931,7 @@ struct MacCadMCP {
             let geometry = doc.geometry
             try await STEPDestination.write(to: url, replacingExisting: overwrite, beforeReplacement: validate) { staged in
                 try validate()
-                let sheet = try await ShopDrawingSheet.prepare(for: body, sectionPosition: settings.sectionPosition,
+                let sheet = try await ShopDrawingSheet.prepare(forBodyID: bodyID, sectionPosition: settings.sectionPosition,
                                                                sectionAxis: settings.sectionAxis, sectionReversed: settings.sectionReversed,
                                                                includesHiddenEdges: settings.hiddenEdges, includesIsometricView: settings.isometricView,
                                                                in: part, geometry: geometry)

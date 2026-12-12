@@ -146,13 +146,40 @@ struct ShopDrawingSheet: Sendable {
                           in: part, geometry: geometry)
     }
 
+    static func drawingBody(_ id: CADID, in part: PartEvaluation) -> EvaluatedBody? {
+        guard let version = part.active[id] else { return nil }
+        return usesComponentPlacement(of: id, in: part) ? part.assembledBody(version) : part.versions[version]
+    }
+
+    private static func usesComponentPlacement(of id: CADID, in part: PartEvaluation) -> Bool {
+        let manifest = part.package.manifest
+        guard manifest.components.contains(where: { $0.placement != nil }) else { return false }
+        let pose = manifest.componentPlacement(forBody: id).rigidPose
+        return pose.translation != .zero || pose.rotation.imag != .zero
+    }
+
+    @MainActor
+    static func prepare(forBodyID id: CADID, sectionPosition: SectionPosition,
+                        sectionAxis: SectionAxis = .z, sectionReversed: Bool = false, includesHiddenEdges: Bool = false,
+                        includesIsometricView: Bool = false, in part: PartEvaluation, geometry: GeometryService) async throws -> Self {
+        guard let body = drawingBody(id, in: part), let authored = part.versions[body.version] else {
+            throw ShopDrawingError.message("The drawing body is unavailable in the current model.")
+        }
+        let pose = usesComponentPlacement(of: id, in: part) ? part.placementFromComponentLocal(for: body.version) : nil
+        return try await prepare(for: body, annotationBody: authored, annotationPose: pose,
+                                 named: nil, sectionPosition: sectionPosition, sectionAxis: sectionAxis, sectionReversed: sectionReversed,
+                                 includesHiddenEdges: includesHiddenEdges, includesIsometricView: includesIsometricView,
+                                 includesPocketCandidates: true, in: part, geometry: geometry)
+    }
+
     static func fabricationDrawing(for body: EvaluatedBody, in part: PartEvaluation,
                                    geometry: GeometryService) async throws -> ConfigurationFabricationPackage.Drawing {
         guard part.active[body.id] == body.version, let authored = part.versions[body.version],
               part.assembledBody(body.version)?.scene.mesh.id == body.scene.mesh.id else {
             throw ShopDrawingError.message("The drawing body is unavailable in the verified fabrication replay.")
         }
-        let sheet = try await prepare(for: body, annotationBody: authored, annotationPose: part.assembly.placements[body.id],
+        let pose = part.placementFromComponentLocal(for: body.version)
+        let sheet = try await prepare(for: body, annotationBody: authored, annotationPose: pose,
                                       named: nil, sectionPosition: .fraction(0.5), sectionAxis: .z, sectionReversed: false,
                                       includesHiddenEdges: false, includesIsometricView: false, includesPocketCandidates: false,
                                       in: part, geometry: geometry)
@@ -203,7 +230,8 @@ struct ShopDrawingSheet: Sendable {
         let authoredHoles = try await ShopDrawingHoles.resolve(for: annotationBody, in: part, history: history, using: geometry)
         let holes = annotationPose.map { pose in authoredHoles.map { $0.placed(by: pose) } } ?? authoredHoles
         let pocketCandidates = includesPocketCandidates
-            ? try await ShopDrawingPocket.resolve(for: annotationBody, in: part, origin: origin, geometry: geometry) : []
+            ? try await ShopDrawingPocket.resolve(for: annotationBody, in: part, origin: origin, pose: annotationPose, geometry: geometry)
+            : []
         let visibleEntries = Dictionary(uniqueKeysWithValues: projections.map { view, projection in
             (view, ShopDrawingHoles.visibleEntries(of: holes, in: view, arcs: projection.visibleCircularArcs))
         })

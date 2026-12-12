@@ -74,7 +74,7 @@ enum ShopDrawingPocket {
         }
     }
 
-    static func resolve(for body: EvaluatedBody, in part: PartEvaluation, origin: SIMD3<Double>,
+    static func resolve(for body: EvaluatedBody, in part: PartEvaluation, origin: SIMD3<Double>, pose: AssemblyRigidPose? = nil,
                         geometry: GeometryService) async throws -> [ShopDrawingPocketCandidate] {
         guard part.active[body.id] == body.version else { return [] }
         let steps = BodyFeatureHistory(of: body, in: part).steps.prefix { step in
@@ -110,7 +110,8 @@ enum ShopDrawingPocket {
                 }
                 if floorRetained {
                     let title = labels[cut.feature.id] ?? cut.feature.name
-                    result += candidates(source, title: title, witness: pocket.witness, hasRetainedEntry: pocket.hasEntry, origin: origin)
+                    result += candidates(source, title: title, witness: pocket.witness, hasRetainedEntry: pocket.hasEntry,
+                                          origin: origin, pose: pose)
                 }
             } catch is VerificationBudget.Exhausted {
                 break
@@ -190,29 +191,33 @@ enum ShopDrawingPocket {
     }
 
     private static func candidates(_ source: Source, title: String, witness: GeometryService.RectangularPocketWitness,
-                                   hasRetainedEntry: Bool, origin: SIMD3<Double>) -> [ShopDrawingPocketCandidate] {
+                                   hasRetainedEntry: Bool, origin: SIMD3<Double>, pose: AssemblyRigidPose?) -> [ShopDrawingPocketCandidate] {
         guard witness.floorEdges.count == source.sides.count else { return [] }
+        let outward = pose?.rotation.act(source.outward) ?? source.outward
+        func projected(_ point: SIMD3<Double>, in view: ShopDrawingSheet.View) -> SIMD2<Double> {
+            view.project((pose?.point(point) ?? point) - origin)
+        }
         var candidates: [ShopDrawingPocketCandidate] = []
         for view in ShopDrawingDimension.View.allCases {
             let projection = ShopDrawingSheet.View(dimensionView: view)
-            let alignment = simd_dot(projection.towardViewer, source.outward)
-            if alignment > 0, simd_length(simd_cross(projection.towardViewer, source.outward)) <= angularTolerance {
+            let alignment = simd_dot(projection.towardViewer, outward)
+            if alignment > 0, simd_length(simd_cross(projection.towardViewer, outward)) <= angularTolerance {
                 for (index, side) in witness.floorEdges.enumerated() where side.isVisibleEndOn {
                     let length = simd_distance(side.start, side.end)
                     guard length.isFinite, length > linearTolerance else { continue }
                     candidates.append(ShopDrawingPocketCandidate(cutID: source.cut.id, edgeID: source.sides[index].id,
                                                                 kind: .width, view: view,
                                                                 title: "\(title) · Floor edge \(index + 1)", value: length,
-                                                                start: projection.project(side.start - origin),
-                                                                end: projection.project(side.end - origin)))
+                                                                start: projected(side.start, in: projection),
+                                                                end: projected(side.end, in: projection)))
                 }
             } else if hasRetainedEntry, abs(alignment) <= angularTolerance {
                 let depth = simd_dot(witness.entryCenter - witness.floorCenter, source.outward)
                 guard depth.isFinite, depth > linearTolerance else { continue }
                 candidates.append(ShopDrawingPocketCandidate(cutID: source.cut.id, edgeID: nil, kind: .depth, view: view,
                                                             title: "\(title) · Depth", value: depth,
-                                                            start: projection.project(witness.entryCenter - origin),
-                                                            end: projection.project(witness.floorCenter - origin)))
+                                                            start: projected(witness.entryCenter, in: projection),
+                                                            end: projected(witness.floorCenter, in: projection)))
             }
         }
         return candidates

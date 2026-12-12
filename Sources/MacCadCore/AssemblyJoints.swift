@@ -319,7 +319,7 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
 
     private func solve(in part: PartEvaluation, parentPose: AssemblyRigidPose, using geometry: GeometryService) async throws
         -> (body: EvaluatedBody, placement: AssemblyRigidPose, axis: AssemblyAxis) {
-        func body(_ id: CADID) -> EvaluatedBody? { part.active[id].flatMap { part.versions[$0] } }
+        func body(_ id: CADID) -> EvaluatedBody? { part.active[id].flatMap(part.componentBody) }
         guard let fixed = body(parent.bodyID), let moving = body(child.bodyID) else {
             let role = body(parent.bodyID) == nil ? "parent" : "moving"
             throw SketchError.invalid("The \(role) body is unavailable. Restore its solid or choose a replacement anchor.")
@@ -378,12 +378,16 @@ public struct AssemblyRigidPose: Sendable {
         return Self(rotation: inverseRotation, translation: inverseRotation.act(-translation))
     }
 
-    private var isIdentity: Bool {
+    public var isIdentity: Bool {
         rotation.imag == .zero && abs(rotation.real) == 1 && translation == .zero
     }
 
-    func placed(_ body: EvaluatedBody, using geometry: GeometryService,
-                volumeFailure: String = "The joint could not preserve the moving body's exact solid volume.") async throws -> EvaluatedBody {
+    func exactlyMatches(_ other: Self) -> Bool {
+        translation == other.translation && (rotation.vector == other.rotation.vector || rotation.vector == -other.rotation.vector)
+    }
+
+    public func placed(_ body: EvaluatedBody, using geometry: GeometryService,
+                       volumeFailure: String = "The joint could not preserve the moving body's exact solid volume.") async throws -> EvaluatedBody {
         if isIdentity { return body }
         let solid = try await geometry.transform(body.scene.solid, by: ResolvedFaceMove(rotation: rotation, translation: translation))
         let scene = try await geometry.scene(for: solid)
@@ -519,11 +523,11 @@ private extension FittedPartFollowLink {
             throw SketchError.invalid("The fitted part's source is unavailable. Restore the solid or choose a new source.")
         }
         guard part.versions[child] != nil, let activeChild = part.active[child.bodyId],
-              let body = part.versions[activeChild] else {
+              let body = part.componentBody(activeChild) else {
             throw SketchError.invalid("The fitted part's body is unavailable. Restore it before following the source.")
         }
 
-        let reference = part.authoredPlacement(for: source), current = part.authoredPlacement(for: activeSource)
+        let reference = part.worldAuthoredPlacement(for: source), current = part.worldAuthoredPlacement(for: activeSource)
         // The fitted solid is already authored along the source frame at its
         // feature row. Apply only the subsequent source motion.
         let placement = if reference.rotation.vector == current.rotation.vector && reference.translation == current.translation {

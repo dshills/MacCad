@@ -138,8 +138,21 @@ struct IndependentInstance {
         guard let id = featureIDs[source.featureId], case .bodyInstance(let transform) = link.parameters else {
             throw cannotReplay(link, "The independent branch has no terminal body.")
         }
+        var target = BodyVersion(occurrence.bodyId, id)
+        let relative = base.relativeComponentPlacement(from: source, to: link.componentID)
+        if !relative.isIdentity {
+            let transfer = Feature(.transform(relative.editableTransform), inputs: [.target(target)],
+                                   name: "Place Independent Source",
+                                   outputs: [FeatureOutput(occurrence.bodyId, .update, "target/\(occurrence.bodyId)")],
+                                   componentID: link.componentID)
+            package.manifest.features.append(transfer)
+            previous = try await evaluator.evaluate(package, reusing: previous, includingAssembly: false)
+            try requireValid(transfer, in: previous)
+            package = previous.package
+            target = BodyVersion(occurrence.bodyId, transfer.id)
+        }
         var placement = link
-        placement.inputs = [.target(BodyVersion(occurrence.bodyId, id))]
+        placement.inputs = [.target(target)]
         placement.parameters = .transform(transform)
         placement.expressions = try remap(link.expressions)
         placement.outputs = [FeatureOutput(occurrence.bodyId, .update, "target/\(occurrence.bodyId)")]

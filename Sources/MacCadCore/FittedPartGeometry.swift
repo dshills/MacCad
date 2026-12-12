@@ -5,10 +5,11 @@ import simd
 enum FittedPartGeometry {
     /// Fits the source's exact B-rep envelope in its unplaced axes. Only the generated solid gets the output pose.
     static func build(source: Solid, parameters: FittedPartParameters, sourcePlacement: AssemblyRigidPose,
+                      followedPlacement: AssemblyRigidPose,
                       featureID: CADID, using geometry: GeometryService) async throws -> SolidScene {
         try Task.checkCancellation()
         // FittedPartParameters requires exactly one placement mode when authored or decoded.
-        let placement = parameters.fixedPlacement?.pose ?? sourcePlacement
+        let placement = parameters.fixedPlacement?.pose ?? followedPlacement
 
         let bounds: SolidProperties
         do {

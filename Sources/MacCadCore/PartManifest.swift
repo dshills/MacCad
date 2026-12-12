@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import MacCadSketch
+import simd
 
 public struct PayloadRecord: Codable, Equatable, Sendable {
     public enum Purpose: String, Codable, Sendable { case importedBRep, derivedBRep }
@@ -717,19 +718,54 @@ public struct ExplodedViewLayout: Codable, Equatable, Sendable {
     }
 }
 
+public struct ComponentPlacement: Codable, Equatable, Sendable {
+    public let translation: SIMD3<Double>
+    public let rotation: SIMD3<Double>
+
+    public init(translation: SIMD3<Double> = .zero, rotation: SIMD3<Double> = .zero) {
+        self.translation = translation; self.rotation = rotation
+    }
+
+    public static let identity = Self()
+
+    public init(from decoder: Decoder) throws {
+        let object = try decoder.wireContainer(requiring: ["translation", "rotation"])
+        self.init(translation: try object.get("translation"), rotation: try object.get("rotation"))
+        try validate()
+    }
+
+    public func validate() throws {
+        for axis in 0..<3 {
+            try requireInRange(translation[axis], ModelLimits.signedOffset,
+                               "Enter a position from −100,000 to 100,000 mm.", fields: .translation(axis))
+            try requireInRange(rotation[axis], ModelLimits.signedFullTurn,
+                               "Enter a rotation from −360° to 360°.", fields: .rotation(axis))
+        }
+    }
+
+    public var rigidPose: AssemblyRigidPose {
+        let x = simd_quatd(angle: rotation.x.remainder(dividingBy: 2 * .pi), axis: SIMD3(1, 0, 0))
+        let y = simd_quatd(angle: rotation.y.remainder(dividingBy: 2 * .pi), axis: SIMD3(0, 1, 0))
+        let z = simd_quatd(angle: rotation.z.remainder(dividingBy: 2 * .pi), axis: SIMD3(0, 0, 1))
+        return AssemblyRigidPose(rotation: simd_normalize(z * y * x), translation: translation)
+    }
+}
+
 public struct PartComponent: Identifiable, Codable, Equatable, Sendable {
     public static let maximumCount = 100
     public static let rootName = "Root"
     public let id: CADID
     public var name: String
+    public var placement: ComponentPlacement?
 
-    public init(id: CADID = CADID(), name: String) {
-        self.id = id; self.name = name
+    public init(id: CADID = CADID(), name: String, placement: ComponentPlacement? = nil) {
+        self.id = id; self.name = name; self.placement = placement
     }
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["id", "name"])
+        let object = try decoder.wireContainer(requiring: ["id", "name", "placement"])
         id = try object.get("id"); name = try object.get("name")
+        placement = try object.getPresent("placement")
     }
 
     static func nameKey(_ name: String) -> String {
@@ -804,6 +840,19 @@ public struct PartManifest: Codable, Equatable, Sendable {
     }
 
     public mutating func reidentify(_ id: CADID) { documentId = id }
+
+    public func componentPlacement(_ componentID: CADID?) -> ComponentPlacement {
+        if let componentID { return components.first(where: { $0.id == componentID })?.placement ?? .identity }
+        return components.first?.placement ?? .identity
+    }
+
+    public func componentPlacement(forBody id: CADID) -> ComponentPlacement {
+        componentPlacement(componentOwner(ofBody: id))
+    }
+
+    public func componentPlacement(forFeature id: CADID) -> ComponentPlacement {
+        componentPlacement(componentOwner(ofFeature: id))
+    }
 
     public func componentOwner(ofFeature id: CADID) -> CADID? {
         normalizedComponentOwner(features.first(where: { $0.id == id })?.componentID)
@@ -1287,6 +1336,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         var componentNames: Set<String> = []
         for component in components {
             try define(component.id)
+            try component.placement?.validate()
             guard try PartComponent.validatedName(component.name) == component.name,
                   componentNames.insert(PartComponent.nameKey(component.name)).inserted else {
                 throw SketchError.invalid("Component names must be distinct and have no surrounding whitespace.")
@@ -1610,7 +1660,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
     private func validateSketchProjections(_ inputs: [FeatureInput], sketch: SketchParameters,
                                            expressions: [FeatureExpression]) throws {
         var unownedLocks = Set(sketch.constraints.lazy.filter { $0.kind == .lockCurve }.map(\.id))
-        guard !inputs.isEmpty || !unownedLocks.isEmpty else { return }
+        guard !inputs.isEmpty || !unownedLocks.isEmpty || !sketch.worldProjectedEdgeIDs.isEmpty else { return }
         let entities = Dictionary(uniqueKeysWithValues: sketch.entities.map { ($0.id, $0) })
         let fixed = Dictionary(grouping: sketch.constraints.filter { $0.kind == .fixPoint || $0.kind == .lockCurve }) {
             $0.refs.first?.entityId
@@ -1649,6 +1699,9 @@ public struct PartManifest: Codable, Equatable, Sendable {
         }
         guard unownedLocks.isEmpty else {
             throw SketchError.invalid("A curve lock must belong to a projected circle, arc, or spline.")
+        }
+        guard sketch.worldProjectedEdgeIDs.isSubset(of: projectedEntities) else {
+            throw SketchError.invalid("A world-space projection must identify an existing projected sketch curve.")
         }
     }
 

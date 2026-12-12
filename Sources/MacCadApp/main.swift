@@ -92,7 +92,8 @@ final class MacCadWindow: NSWindow, NSDraggingDestination {
            attachedSheet == nil, let document = sceneDocument {
             if document.canInspectTimelineChange, document.timelineBuildStory.dismiss() { return }
             if document.sketch != nil || document.command != nil || document.modelingPlan?.isActive == true
-                || document.isPreparingBodyGroupMove || (document.confirmation?.bodyGroupMoveCount ?? 0) > 0 {
+                || document.isPreparingBodyGroupMove || (document.confirmation?.bodyGroupMoveCount ?? 0) > 0
+                || document.componentPlacementDraft != nil {
                 if !event.isARepeat, document.isRebuildingSketch || !ModelDimensionField.cancelFocusedValue(in: self) {
                     document.cancelCommand()
                 }
@@ -1082,6 +1083,11 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         current.sceneDocument.requestComponentCreation()
     }
 
+    @objc private func moveComponent() {
+        guard let current, current.window?.attachedSheet == nil else { return }
+        current.sceneDocument.requestComponentPlacement()
+    }
+
     @objc private func selectBodyFromNavigator() {
         guard let controller = current, let window = controller.window else { return }
         let document = controller.sceneDocument
@@ -1218,6 +1224,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(findCommand): return doc?.canFindCommand == true
         case #selector(findInNavigator): return doc?.canFindInNavigator == true
         case #selector(addComponent): return current?.window?.attachedSheet == nil && doc?.canManageComponents == true
+        case #selector(moveComponent):
+            return current?.window?.attachedSheet == nil && (doc.map { $0.canBeginComponentPlacement($0.activeComponentID) } ?? false)
         case #selector(newSketch): return doc?.canStartFeature == true && doc?.commandSearch == false
         case #selector(model): return doc?.canBegin(ModelCommand.Kind.allCases[menuItem.tag]) == true
         case #selector(sketchPlaneHole):
@@ -1310,7 +1318,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         let modeling = menu("Model")
         addItems([("Find Command…", #selector(findCommand), "k"), ("Parameters…", #selector(editParameters), ""),
-                  ("Add Component…", #selector(addComponent), ""),
+                  ("Add Component…", #selector(addComponent), ""), ("Move Component…", #selector(moveComponent), ""),
                   ("Dependency Inspector…", #selector(showDependencyInspector), ""),
                   ("Modeling Workflows…", #selector(showModelingWorkflows), ""),
                   ("Product Configurations…", #selector(editProductConfigurations), ""),

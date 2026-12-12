@@ -628,6 +628,8 @@ public struct SketchParameters: Codable, Equatable, Sendable {
     public var planeAngle: Double?
     public var pathAngle: Double?
     public var pathDistance: Double?
+    /// Projected entities that use the relative placement of their source and destination components.
+    public var worldProjectedEdgeIDs: Set<CADID>
     var hasLinkedCopies: Bool { !rectangularPatterns.isEmpty || !circularPatterns.isEmpty || !mirrorLinks.isEmpty }
     public var draft: SketchDraft {
         SketchDraft(entities: entities, constraints: constraints, outlineOffsets: outlineOffsets,
@@ -635,7 +637,8 @@ public struct SketchParameters: Codable, Equatable, Sendable {
     }
 
     public init(frame: SketchFrame, draft: SketchDraft, planeOffset: Double = 0,
-                planeAngle: Double? = nil, pathAngle: Double? = nil, pathDistance: Double? = nil) {
+                planeAngle: Double? = nil, pathAngle: Double? = nil, pathDistance: Double? = nil,
+                worldProjectedEdgeIDs: Set<CADID> = []) {
         self.frame = frame
         // Linked copies are rebuilt from the solved source on every replay.
         let derived = draft.linkedCopyEntities
@@ -643,15 +646,21 @@ public struct SketchParameters: Codable, Equatable, Sendable {
         constraints = draft.constraints; outlineOffsets = draft.outlineOffsets
         rectangularPatterns = draft.rectangularPatterns; circularPatterns = draft.circularPatterns; mirrorLinks = draft.mirrorLinks
         self.planeOffset = planeOffset; self.planeAngle = planeAngle; self.pathAngle = pathAngle; self.pathDistance = pathDistance
+        self.worldProjectedEdgeIDs = worldProjectedEdgeIDs
     }
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: ["frame", "entities", "constraints", "outlineOffsets", "rectangularPatterns",
-                                                           "circularPatterns", "mirrorLinks", "planeOffset", "planeAngle", "pathAngle", "pathDistance"])
+                                                           "circularPatterns", "mirrorLinks", "planeOffset", "planeAngle", "pathAngle", "pathDistance",
+                                                           "worldProjectedEdgeIDs"])
         let entities: [SketchEntity] = try object.get("entities")
         let rectangular: [SketchRectangularPattern] = try object.getIfPresent("rectangularPatterns") ?? []
         let circular: [SketchCircularPattern] = try object.getIfPresent("circularPatterns") ?? []
         let mirrors: [SketchMirrorLink] = try object.getPresent("mirrorLinks") ?? []
+        let worldProjectedEdges: [CADID] = try object.getPresent("worldProjectedEdgeIDs") ?? []
+        guard Set(worldProjectedEdges).count == worldProjectedEdges.count else {
+            throw SketchError.invalid("A sketch contains duplicate placed projection identities.")
+        }
         let derived = Set(rectangular.flatMap(\.outputIDs)).union(circular.flatMap(\.outputIDs)).union(mirrors.flatMap(\.outputIDs))
         guard derived.isDisjoint(with: entities.lazy.map(\.id)) else {
             throw SketchError.invalid("A stored sketch must omit linked pattern and mirror copies.")
@@ -662,7 +671,7 @@ public struct SketchParameters: Codable, Equatable, Sendable {
                                      rectangularPatterns: rectangular, circularPatterns: circular, mirrorLinks: mirrors),
                   planeOffset: try object.getIfPresent("planeOffset") ?? 0,
                   planeAngle: try object.getIfPresent("planeAngle"), pathAngle: try object.getIfPresent("pathAngle"),
-                  pathDistance: try object.getIfPresent("pathDistance"))
+                  pathDistance: try object.getIfPresent("pathDistance"), worldProjectedEdgeIDs: Set(worldProjectedEdges))
         try Self.validatePlaneOffset(planeOffset)
         if let planeAngle { try Self.validatePlaneAngle(planeAngle) }
         if let pathAngle { try Self.validatePathAngle(pathAngle) }
@@ -679,6 +688,7 @@ public struct SketchParameters: Codable, Equatable, Sendable {
         if planeOffset != 0 { try object.encode(planeOffset, forKey: "planeOffset") }
         try object.encodeIfPresent(planeAngle, forKey: "planeAngle"); try object.encodeIfPresent(pathAngle, forKey: "pathAngle")
         try object.encodeIfPresent(pathDistance, forKey: "pathDistance")
+        if !worldProjectedEdgeIDs.isEmpty { try object.encode(worldProjectedEdgeIDs.sorted(), forKey: "worldProjectedEdgeIDs") }
     }
 
     static func validatePlaneOffset(_ distance: Double) throws {

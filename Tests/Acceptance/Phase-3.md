@@ -3305,6 +3305,16 @@ The visibility changes left the saved manifest identical. STL's All Visible scop
 
 The full Xcode suite finished in 312.88 seconds of testing with 1,191 passes, three opt-in skips, and zero failures. Build input and recovery hashes matched. Managed scratch and MacCad entries in `/tmp` were empty, and the hosted app had exited.
 
+### Component placement
+
+The hosted MacCad app compared **Current** and **Proposed** for Bracket at a common scale. Translating by (40, 10, 3) mm and rotating 90° about Z moved its 800 mm³ solid from world bounds (3, 2, 0)–(23, 12, 4) mm to (28, 13, 3)–(38, 33, 7) mm. The adjacent solid stayed 5 mm away. **Back to Placement** returned to the draft, Cancel discarded it, and Apply added one Undo step. Measure reported centroid (33, 23, 5) mm for the placed solid.
+
+Save and reopen preserved the local sketch coordinates and body and feature IDs. The bracket's local thickness edit from 4 to 7 mm rebuilt it at the same pose. Verified STEP and STL retained the world bounds. Native insertion gave the placed part independent identities and preserved its placement. An explicitly linked copy retained its verified shape when made independent, then stayed in place when the source moved.
+
+A placed projection followed its source by 12 mm in X and 5 mm in Y, and the earlier design link retained its authored coordinates. An oblique circular projection withheld Apply. The drawing retained an exact Z = 4 mm section, the rotated 10 × 20 × 5 mm envelope, and the transformed hole callout at (37, 26, 7) mm in the native PDF.
+
+All 12 focused placement, drawing, and projection tests passed. The first full run recorded one code-zero test-host exit during the existing downstream-review fixture. That fixture passed three targeted repetitions on the same build. The unchanged full rerun finished in 322.94 seconds of testing with 1,197 passes, three opt-in skips, and zero failures. Build input and recovery hashes matched. Managed scratch and MacCad entries in `/tmp` were empty, and the hosted app had exited.
+
 ## Compare a modeling feature
 
 The hosted Solid workspace opened **Four Counterbored Holes** on the Counterbored Mounting Plate while **10 mm Plate Blank** stayed selected. The comparison showed one solid in each frame. The updated cyan plate showed all four new counterbores. Stock volume decreased from 44,000 mm³ to 42,462.882 mm³. The exact difference matched −489.28π mm³. Both views used the same isometric framing.

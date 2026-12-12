@@ -16,6 +16,14 @@ Profile and stock pickers for ordinary modeling operations show choices from the
 
 The native document saves component names and ownership. Renaming a component or updating one of its bodies preserves the body's identity. Undo and Redo include component creation and renaming. Reopening starts in **Root**.
 
+### Move a component
+
+Choose **Model → Move Component…** or use the move control beside its name. Enter the absolute XYZ position and rotation about the component's authored origin. MacCad rotates X, Y, then Z before applying the world translation.
+
+Choose **Preview** to compare **Current** and **Proposed** at the same scale. **Back to Placement** returns to your entered values. **Apply Placement** saves the pose in one Undo step. An upstream feature edit rebuilds the solid in its authored coordinates and then applies the saved pose. Inspect, draw, and export the placed result from the project view.
+
+New linked sketch projections follow the relative pose of the source and destination components. Earlier design links replay in their authored coordinates. If a move makes a linked circle oblique to the sketch plane, Preview identifies the affected sketch.
+
 ## Preview and apply
 
 - Use **Model** to revolve a sketch around a construction line, combine active bodies, finish edges, or move and rotate a body. Choose the result mode and target in the inspector, then preview and apply. Drag across a numeric modeling value or its adjacent arrows to scrub it. Click the value to type. Option makes fine steps on dimensions and angles. Shift makes coarse steps on dimensions, angles, and counts. Once a preview is active, later edits update it automatically. Use **Show Inputs** in hole and edge commands to return to picking the original geometry.

@@ -121,6 +121,48 @@ public final class PartHistory {
         return Candidate(generation: generation, result: result, downstreamProblems: [], insertionContinuation: nil)
     }
 
+    public func componentPlacementIssue(_ id: CADID?) -> String? {
+        let manifest = current.package.manifest
+        if let id, !manifest.components.contains(where: { $0.id == id }) { return "Choose an existing component." }
+        let owner = manifest.normalizedComponentOwner(id), ownership = manifest.componentOwnership.bodies
+        let bodies = Set(current.active.keys.filter { ownership[$0] == owner })
+        guard !bodies.isEmpty else { return "Create a solid in this component before placing it." }
+        let driven = manifest.assemblyJoints.map(\.child.bodyID) + manifest.screwDrives.map(\.nut.bodyID)
+            + current.fitFollowLinks.map(\.child.bodyId)
+        if !bodies.isDisjoint(with: driven) {
+            return "Detach or edit the component’s assembly relationship to move its driven bodies."
+        }
+        return nil
+    }
+
+    public func prepareComponentPlacement(_ id: CADID?, placement: ComponentPlacement) async throws -> Candidate {
+        try placement.validate()
+        if let issue = componentPlacementIssue(id) { throw SketchError.invalid(issue) }
+        let before = current
+        var package = before.package
+        guard placement != package.manifest.componentPlacement(id) else {
+            throw SketchError.invalid("Enter a new component position or rotation.")
+        }
+        var components = package.manifest.components
+        if components.isEmpty { components = [PartComponent(name: PartComponent.rootName)] }
+        let index = id.flatMap { id in components.firstIndex { $0.id == id } } ?? 0
+        components[index].placement = placement == .identity ? nil : placement
+        package.manifest.components = components
+        try Self.checkSaveSize(package.manifest, overLimit: "The component placement would exceed the 32 MiB native manifest limit.")
+        let candidate = try await prepareAssemblyChange(package)
+        let result = candidate.result
+        for feature in before.package.manifest.features where before.states[feature.id] == .valid {
+            guard result.states[feature.id] == .valid else {
+                let reason = result.states[feature.id]?.message ?? "The feature is unavailable at the new placement."
+                throw SketchError.invalid("\(feature.name) — \(reason)")
+            }
+        }
+        guard result.active == before.active else {
+            throw SketchError.invalid("The new component placement changes which solids are available.")
+        }
+        return candidate
+    }
+
     /// Authors separate editable Move features while verifying and committing their common pose atomically.
     public func prepareBodyGroupMove(_ targets: [BodyVersion], transform: RigidTransform) async throws -> Candidate {
         let before = current
@@ -150,7 +192,7 @@ public final class PartHistory {
         let restricted = before.bodyGroupMoveRestrictedIDs
         var package = before.package
         var expected = before.active
-        var steps: [(source: BodyVersion, result: BodyVersion)] = []
+        var steps: [(source: BodyVersion, result: BodyVersion, localPose: AssemblyRigidPose)] = []
         for target in targets {
             guard before.active[target.bodyId] == target, before.versions[target] != nil else {
                 throw SketchError.invalid("A selected body changed. Choose its current version.")
@@ -158,11 +200,14 @@ public final class PartHistory {
             guard !restricted.contains(target.bodyId) else {
                 throw SketchError.invalid("A selected body is driven by or supports an assembly placement. Edit its placement relationship.")
             }
-            let move = Feature(.transform(transform), inputs: [.target(target)], name: "Move Body with Group")
+            let component = before.package.manifest.componentPlacement(forBody: target.bodyId).rigidPose
+            let local = component.inverse.composed(with: pose).composed(with: component)
+            let move = Feature(.transform(component.isIdentity ? transform : local.editableTransform),
+                               inputs: [.target(target)], name: "Move Body with Group")
             let result = BodyVersion(target.bodyId, move.id)
             package.manifest.features.append(move)
             expected[target.bodyId] = result
-            steps.append((target, result))
+            steps.append((target, result, local))
         }
         var candidate = try await prepare(package)
         try Task.checkCancellation()
@@ -185,7 +230,7 @@ public final class PartHistory {
             guard after.states[step.result.featureId] == .valid,
                   let source = before.versions[step.source], let moved = after.versions[step.result],
                   let native = after.resolvedAxisMoves[step.result.featureId],
-                  pose.matches(.init(rotation: native.rotation, translation: native.translation)),
+                  step.localPose.matches(.init(rotation: native.rotation, translation: native.translation)),
                   pose.composed(with: before.resolvedPlacement(for: step.source)).matches(after.resolvedPlacement(for: step.result)),
                   moved.rgba == source.rgba else {
                 throw SketchError.invalid("A selected body could not keep the common rigid placement.")
@@ -442,7 +487,9 @@ public final class PartHistory {
               let target = before.active[joint.child.bodyID], let posed = before.assembledBody(target) else {
             throw SketchError.invalid("Repair the joint before detaching at its current pose, or remove it to restore the authored position.")
         }
-        let move = Feature(.transform(placement.editableTransform), inputs: [.target(target)], name: "Detached Assembly Placement",
+        let component = before.package.manifest.componentPlacement(forBody: target.bodyId).rigidPose
+        let local = component.inverse.composed(with: placement).composed(with: component)
+        let move = Feature(.transform(local.editableTransform), inputs: [.target(target)], name: "Detached Assembly Placement",
                            componentID: before.package.manifest.componentOwner(ofBody: target.bodyId))
         var package = before.package
         package.manifest.features.append(move)
@@ -473,9 +520,11 @@ public final class PartHistory {
                   let authored = before.versions[version], let posed = before.assembly.bodies[bodyID] else {
                 throw SketchError.invalid(message)
             }
-            let move = Feature(.transform(placement.editableTransform), inputs: [.target(version)], name: "Detached Screw Drive Placement",
+            let component = before.package.manifest.componentPlacement(forBody: bodyID).rigidPose
+            let local = component.inverse.composed(with: placement).composed(with: component)
+            let move = Feature(.transform(local.editableTransform), inputs: [.target(version)], name: "Detached Screw Drive Placement",
                                componentID: before.package.manifest.componentOwner(ofBody: bodyID))
-            return (placement: placement, authored: authored, posed: posed, move: move)
+            return (placement: local, authored: authored, posed: posed, move: move)
         }
         var package = before.package
         package.manifest.features.append(contentsOf: members.map(\.move))
@@ -940,7 +989,7 @@ extension AssemblyRigidPose {
             min(simd_length(a - b), simd_length(a + b)) <= 1e-9
     }
 
-    fileprivate var editableTransform: RigidTransform {
+    var editableTransform: RigidTransform {
         let basis = simd_double3x3(rotation)
         let horizontal = hypot(basis.columns.0.x, basis.columns.0.y)
         let pitch = atan2(-basis.columns.0.z, horizontal)

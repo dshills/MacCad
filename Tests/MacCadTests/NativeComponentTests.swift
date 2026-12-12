@@ -365,6 +365,241 @@ final class NativeComponentTests: XCTestCase {
         XCTAssertEqual(document.visibleGeometry.map(\.id), [stock.id])
     }
 
+    @MainActor func testComponentPlacementPreviewsAndRebuildsInWorldSpaceWithoutChangingLocalHistory() async throws {
+        let fixture = try await componentPlacementFixture()
+        let document = try await openDocument(copyOf: fixture.history.current.package)
+        defer { document.cancelOperations() }
+        let bracket = fixture.bracket, neighbor = fixture.neighbor
+        let committed = document.part.package.manifest
+        let initialSketch = try XCTUnwrap(document.part.sketches[fixture.sketch])
+        let placement = ComponentPlacement(translation: SIMD3(40, 10, 3), rotation: SIMD3(0, 0, .pi / 2))
+
+        func checkLocal(_ part: PartEvaluation, thickness: Double = 4, file: StaticString = #filePath, line: UInt = #line) throws {
+            XCTAssertEqual(part.active[bracket.id], bracket.version, file: file, line: line)
+            let local = try XCTUnwrap(part.versions[bracket.version], file: file, line: line)
+            check(local, volume: 200 * thickness, minimum: SIMD3(3, 2, 0), maximum: SIMD3(23, 12, thickness), file: file, line: line)
+            let sketch = try XCTUnwrap(part.sketches[fixture.sketch], file: file, line: line)
+            XCTAssertEqual(sketch.frame, initialSketch.frame, file: file, line: line)
+            XCTAssertEqual(sketch.solution.sketch, initialSketch.solution.sketch, file: file, line: line)
+        }
+
+        func checkWorld(_ part: PartEvaluation, thickness: Double = 4, file: StaticString = #filePath, line: UInt = #line) throws {
+            let bracketWorld = try XCTUnwrap(part.assembledBody(bracket.version), file: file, line: line)
+            let neighborWorld = try XCTUnwrap(part.assembledBody(neighbor.version), file: file, line: line)
+            check(bracketWorld, volume: 200 * thickness, minimum: SIMD3(28, 13, 3), maximum: SIMD3(38, 33, 3 + thickness), file: file, line: line)
+            check(neighborWorld, volume: 576, minimum: SIMD3(43, 16, 0), maximum: SIMD3(55, 24, 6), file: file, line: line)
+        }
+
+        func preview(in document: SceneDocument) async throws {
+            XCTAssertTrue(document.canBeginComponentPlacement(fixture.component))
+            document.beginComponentPlacement(fixture.component)
+            let draft = try XCTUnwrap(document.componentPlacementDraft)
+            XCTAssertEqual(draft.componentID, fixture.component)
+            XCTAssertEqual(draft.componentName, "Bracket")
+            XCTAssertEqual(draft.placement, .identity)
+            let operation = try XCTUnwrap(document.previewComponentPlacement(placement.translation, rotation: placement.rotation,
+                                                                             draftID: draft.id))
+            await operation.value
+            XCTAssertFalse(document.isPreparingComponentPlacement)
+            XCTAssertTrue(document.hasComponentPlacementReview, document.error ?? "")
+            XCTAssertNotNil(document.confirmation)
+        }
+
+        try await preview(in: document)
+        XCTAssertEqual(document.part.package.manifest, committed)
+        XCTAssertFalse(document.canUndo)
+        try checkLocal(document.displayPart)
+        try checkWorld(document.displayPart)
+        let visibleBracket = try XCTUnwrap(document.visibleGeometry.first { $0.id == bracket.id })
+        check(visibleBracket, volume: 800, minimum: SIMD3(28, 13, 3), maximum: SIMD3(38, 33, 7))
+        document.setReviewView(.current)
+        let unplaced = try XCTUnwrap(document.visibleGeometry.first { $0.id == bracket.id })
+        check(unplaced, volume: 800, minimum: SIMD3(3, 2, 0), maximum: SIMD3(23, 12, 4))
+        document.returnToEditorFromReview()
+        XCTAssertNotNil(document.componentPlacementDraft)
+        XCTAssertNil(document.confirmation)
+        document.cancelCommand()
+        XCTAssertNil(document.componentPlacementDraft)
+        XCTAssertEqual(document.part.package.manifest, committed)
+        XCTAssertFalse(document.canUndo)
+
+        try await preview(in: document)
+        document.keepChange()
+        XCTAssertNil(document.componentPlacementDraft)
+        XCTAssertNil(document.confirmation)
+        XCTAssertEqual(document.part.package.manifest.componentPlacement(fixture.component), placement)
+        XCTAssertEqual(document.part.package.manifest.revision, committed.revision + 1)
+        XCTAssertEqual(document.part.package.manifest.features, committed.features)
+        XCTAssertEqual(document.part.active, fixture.history.current.active)
+        try checkLocal(document.part)
+        try checkWorld(document.part)
+        let placed = try XCTUnwrap(document.part.assembledBody(bracket.version))
+        let adjacent = try XCTUnwrap(document.part.assembledBody(neighbor.version))
+        let clearance = try await geometry.clearance(between: placed.scene.solid, and: adjacent.scene.solid)
+        XCTAssertEqual(clearance.distance, 5, accuracy: 1e-7)
+        XCTAssertEqual(clearance.overlapVolume, 0, accuracy: 1e-8)
+        let exact = try await geometry.massProperties(of: placed.scene.solid)
+        assertDistance(exact.centroid, SIMD3<Double>(33, 23, 5))
+        document.selectBody(bracket.id)
+        document.measureMassProperties()
+        XCTAssertEqual(document.measurementMode, .massProperties)
+        document.selectBody(bracket.id)
+        try await waitUntil(iterations: 400) {
+            switch document.measurement { case .massProperties, .failed: true; default: false }
+        }
+        if case .massProperties(let properties) = document.measurement {
+            XCTAssertEqual(properties.volume, 800, accuracy: 1e-7)
+            assertDistance(properties.centroid, SIMD3<Double>(33, 23, 5))
+        } else { XCTFail("The placed body's mass properties did not publish: \(document.measurement).") }
+        document.finishMeasurement()
+
+        document.undo()
+        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.part.package.manifest.componentPlacement(fixture.component), .identity)
+        let undone = try XCTUnwrap(document.part.assembledBody(bracket.version))
+        check(undone, volume: 800, minimum: SIMD3(3, 2, 0), maximum: SIMD3(23, 12, 4))
+        document.redo()
+        XCTAssertEqual(document.part.package.manifest.componentPlacement(fixture.component), placement)
+        try checkWorld(document.part)
+
+        let reopened = try await saveAndReopenDocument(document, named: "Placed Bracket.maccad").document
+        defer { reopened.cancelOperations() }
+        XCTAssertEqual(reopened.part.package.manifest.componentPlacement(fixture.component), placement)
+        XCTAssertEqual(reopened.part.package.manifest.features, committed.features)
+        try checkWorld(reopened.part)
+        await reopened.editFeatureAndApply(bracket.version.featureId) { $0.amount = "7 mm" }
+        XCTAssertEqual(reopened.componentOwner(ofFeature: fixture.sketch), fixture.component)
+        XCTAssertEqual(reopened.componentOwner(ofFeature: bracket.version.featureId), fixture.component)
+        XCTAssertEqual(reopened.componentOwner(ofBody: bracket.id), fixture.component)
+        XCTAssertEqual(reopened.part.package.manifest.componentPlacement(fixture.component), placement)
+        XCTAssertEqual(reopened.part.package.manifest.features.map(\.id), committed.features.map(\.id))
+        try checkLocal(reopened.part, thickness: 7)
+        try checkWorld(reopened.part, thickness: 7)
+        try await captureIfRequested(reopened, environmentKey: "MACCAD_COMPONENT_PLACEMENT_SCREENSHOT")
+
+        reopened.chooseExport(.stl)
+        let request = try XCTUnwrap(reopened.exportRequest)
+        let body = try XCTUnwrap(request.scope.selectedBodies([bracket.id]).first)
+        assertBounds(body.properties, min: SIMD3(28, 13, 3), max: SIMD3(38, 33, 10), accuracy: 1e-8)
+        let job = SceneDocument.ExchangeSaveJob(request: request, bodyIDs: [bracket.id], stlMode: .perBody,
+                                               review: nil, acknowledged: false)
+        reopened.exportRequest = nil
+        let folder = try temporaryFolder()
+        let output = folder.appendingPathComponent("Placed Bracket.stl")
+        let export = try XCTUnwrap(reopened.exportSelection(job, to: output), reopened.error ?? "")
+        await export.value
+        XCTAssertNil(reopened.error)
+        let mesh = try BinarySTL(contentsOf: output)
+        XCTAssertFalse(mesh.facets.isEmpty)
+        XCTAssertEqual(mesh.signedVolume, 1_400, accuracy: 1e-7)
+        assertDistance(mesh.bounds.minimum, SIMD3<Double>(28, 13, 3))
+        assertDistance(mesh.bounds.maximum, SIMD3<Double>(38, 33, 10))
+
+        reopened.chooseExport(.step)
+        let stepRequest = try XCTUnwrap(reopened.exportRequest)
+        let proof = try await reopened.prepareSTEPExport(stepRequest, bodyIDs: [bracket.id])
+        XCTAssertEqual(proof.occurrenceCount, 1)
+        let stepJob = SceneDocument.ExchangeSaveJob(request: stepRequest, bodyIDs: [bracket.id], stlMode: .perBody,
+                                                   review: nil, acknowledged: false, stepPreparation: proof)
+        reopened.exportRequest = nil
+        let stepFile = folder.appendingPathComponent("Placed Bracket.step")
+        let stepExport = try XCTUnwrap(reopened.exportSelection(stepJob, to: stepFile), reopened.error ?? "")
+        await stepExport.value
+        XCTAssertNil(reopened.error)
+        let stepSolid = try await geometry.readSTEP(stepFile)
+        let properties = try await geometry.properties(of: stepSolid)
+        XCTAssertEqual(properties.volume, 1_400, accuracy: 1e-7)
+        assertBounds(properties, min: SIMD3(28, 13, 3), max: SIMD3(38, 33, 10), accuracy: 1e-8)
+
+        let destination = makeHistory()
+        let insertion = try await destination.prepareNativeInsertion(reopened.part, selection: .body(bracket.id))
+        try destination.commit(insertion)
+        let inserted = try XCTUnwrap(destination.current.assembledBodies.first)
+        let insertedManifest = destination.current.package.manifest
+        let owner = try XCTUnwrap(insertedManifest.componentOwner(ofBody: inserted.id))
+        XCTAssertEqual(destination.current.assembledBodies.count, 1)
+        XCTAssertNotEqual(owner, fixture.component)
+        XCTAssertNotEqual(inserted.id, bracket.id)
+        XCTAssertNotEqual(inserted.version.featureId, bracket.version.featureId)
+        XCTAssertEqual(insertedManifest.componentPlacement(owner), placement)
+        check(inserted, volume: 1_400, minimum: SIMD3(28, 13, 3), maximum: SIMD3(38, 33, 10))
+
+        let reviewKey = "MACCAD_COMPONENT_PLACEMENT_REVIEW_SCREENSHOT"
+        if ProcessInfo.processInfo.environment[reviewKey] != nil {
+            let walkthrough = try await openDocument(copyOf: fixture.history.current.package)
+            defer { walkthrough.cancelOperations() }
+            try await preview(in: walkthrough)
+            try await captureIfRequested(walkthrough, environmentKey: reviewKey)
+        }
+    }
+
+    @MainActor func testPlacedLinkedCopyKeepsItsWorldPoseWhenMadeIndependent() async throws {
+        let fixture = try await componentPlacementFixture()
+        let history = fixture.history
+        try history.commit(await history.prepareComponentPlacement(fixture.component,
+                                                                    placement: .init(translation: SIMD3(40, 10, 3),
+                                                                                     rotation: SIMD3(0, 0, .pi / 2))))
+        let (create, copyOwner) = try await history.prepareCreateComponent(name: "Copy")
+        try history.commit(create)
+        let link = Feature(.bodyInstance(.init(translation: SIMD3(30, 0, 0))), inputs: [.target(fixture.bracket.version)],
+                           componentID: copyOwner)
+        try await append(link, to: history)
+        let copy = try bodyFor(link.id, in: history)
+        let minimum = SIMD3<Double>(58, 13, 3), maximum = SIMD3<Double>(68, 33, 7)
+        check(copy, volume: 800, minimum: minimum, maximum: maximum)
+
+        try history.commit(await history.prepareIndependentInstance(link.id))
+        let independent = try XCTUnwrap(history.current.assembledBody(copy.version))
+        check(independent, volume: 800, minimum: minimum, maximum: maximum)
+        XCTAssertEqual(history.current.package.manifest.componentOwner(ofBody: copy.id), copyOwner)
+
+        try history.commit(await history.prepareComponentPlacement(fixture.component, placement: .identity))
+        check(try XCTUnwrap(history.current.assembledBody(copy.version)), volume: 800, minimum: minimum, maximum: maximum)
+    }
+
+    @MainActor func testComponentPlacementRejectsInvalidDescendantBoundsAndStaleCandidates() async throws {
+        let fixture = try await componentPlacementFixture()
+        let history = fixture.history
+        let committed = history.current.package.manifest
+        let invalid: [ComponentPlacement] = [
+            .init(translation: SIMD3(.nan, 0, 0), rotation: .zero),
+            .init(translation: .zero, rotation: SIMD3(0, .infinity, 0)),
+            .init(translation: SIMD3(99_990, 0, 0), rotation: .zero)
+        ]
+        for placement in invalid {
+            do {
+                _ = try await history.prepareComponentPlacement(fixture.component, placement: placement)
+                XCTFail("An invalid component placement was accepted.")
+            } catch {
+                XCTAssertEqual(history.current.package.manifest, committed)
+            }
+        }
+
+        let first = ComponentPlacement(translation: SIMD3(5, 0, 0), rotation: .zero)
+        let second = ComponentPlacement(translation: SIMD3(12, 0, 0), rotation: .zero)
+        let stale = try await history.prepareComponentPlacement(fixture.component, placement: first)
+        let accepted = try await history.prepareComponentPlacement(fixture.component, placement: second)
+        XCTAssertEqual(history.current.package.manifest, committed)
+        try history.commit(accepted)
+        XCTAssertThrowsError(try history.commit(stale))
+        XCTAssertEqual(history.current.package.manifest.componentPlacement(fixture.component), second)
+        let body = try XCTUnwrap(history.current.assembledBody(fixture.bracket.version))
+        check(body, volume: 800, minimum: SIMD3(15, 2, 0), maximum: SIMD3(35, 12, 4))
+    }
+
+    @MainActor private func componentPlacementFixture() async throws
+        -> (history: PartHistory, component: CADID, sketch: CADID, bracket: EvaluatedBody, neighbor: EvaluatedBody) {
+        let (history, neighbor, _) = try await makeStockHistory(size: Point2(12, 8), origin: Point2(43, 16), thickness: 6)
+        let (create, component) = try await history.prepareCreateComponent(name: "Bracket")
+        try history.commit(create)
+        var sketch = try Feature.rectSketch(Point2(3, 2), Point2(23, 12), name: "Bracket Profile")
+        sketch.componentID = component
+        var extrude = Feature.extrude(sketch.id, distance: 4, name: "Bracket Thickness")
+        extrude.componentID = component
+        try await append([sketch, extrude], to: history)
+        return (history, component, sketch.id, try bodyFor(extrude.id, in: history), neighbor)
+    }
+
     @MainActor private func captureIfRequested(_ document: SceneDocument, environmentKey: String = "MACCAD_COMPONENT_SCREENSHOT") async throws {
         guard let path = ProcessInfo.processInfo.environment[environmentKey] else { return }
         let controller = DocumentWindow(document: document, openSTEP: {}, exportToFile: { _ in }, save: { nil })

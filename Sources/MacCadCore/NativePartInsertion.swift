@@ -21,7 +21,7 @@ public struct NativePartInsertion: Sendable {
     private let relationshipIDs: [CADID: CADID]
     private let destinationComponents: [PartComponent]
     private let destinationOwner: CADID?
-    private let copiedComponentIDs: [CADID: CADID]
+    private let copiedComponentIDs: [CADID?: CADID]
     private let libraryPlacement: (bodies: [CADID], origin: SIMD3<Double>)?
     private let usesSelectedParameters: Bool
 
@@ -73,7 +73,7 @@ public struct NativePartInsertion: Sendable {
         let sourceManifest = source.package.manifest, destinationManifest = destination.package.manifest
         var occupied = Self.identities(in: sourceManifest).union(Self.identities(in: destinationManifest))
         let components = try Self.copyComponents(from: sourceManifest, to: destinationManifest, scope: scope,
-                                                 destination: componentID, occupied: &occupied)
+                                                 features: features, destination: componentID, occupied: &occupied)
         destinationComponents = components.records
         destinationOwner = destinationManifest.normalizedComponentOwner(componentID)
         copiedComponentIDs = components.copies
@@ -153,7 +153,9 @@ public struct NativePartInsertion: Sendable {
         var expected = candidate.active
         var moves: [CADID] = []
         for member in bodies where !followers.contains(member.sourceID) {
-            let move = Feature(.transform(.init(translation: delta)), inputs: [.target(member.before.version)], name: "Place Library Part",
+            let pose = package.manifest.componentPlacement(forBody: member.before.id).rigidPose
+            let move = Feature(.transform(.init(translation: pose.inverse.rotation.act(delta))),
+                               inputs: [.target(member.before.version)], name: "Place Library Part",
                                componentID: package.manifest.componentOwner(ofBody: member.before.id))
             package.manifest.features.append(move)
             expected[member.before.id] = BodyVersion(member.before.id, move.id)
@@ -331,21 +333,27 @@ public struct NativePartInsertion: Sendable {
     }
 
     private static func copyComponents(from source: PartManifest, to manifest: PartManifest, scope: Selection,
-                                       destination: CADID?, occupied: inout Set<CADID>) throws
-        -> (records: [PartComponent], copies: [CADID: CADID]) {
+                                       features: [Feature], destination: CADID?, occupied: inout Set<CADID>) throws
+        -> (records: [PartComponent], copies: [CADID?: CADID]) {
         var records = manifest.components
         if let destination, !records.contains(where: { $0.id == destination }) {
             throw invalid("Choose an existing component to receive the part.")
         }
-        let originals = source.components.dropFirst()
-        guard scope == .all, !originals.isEmpty else { return (records, [:]) }
+        let root = source.components.first ?? PartComponent(id: source.documentId, name: PartComponent.rootName)
+        let destinationPlacement = manifest.componentPlacement(destination)
+        let owners = Set(features.map { source.normalizedComponentOwner($0.componentID) })
+        var originals = source.components.dropFirst().filter {
+            scope == .all || (owners.contains($0.id) && source.componentPlacement($0.id) != destinationPlacement)
+        }
+        if owners.contains(nil), source.componentPlacement(nil) != destinationPlacement { originals.insert(root, at: 0) }
+        guard !originals.isEmpty else { return (records, [:]) }
         let rootSlot = records.isEmpty ? 1 : 0
         guard originals.count + records.count + rootSlot <= PartComponent.maximumCount else {
             throw invalid("Inserting this model would exceed the \(PartComponent.maximumCount)-component limit, including Root.")
         }
         let copies = try freshIDs(Set(originals.map(\.id)), occupied: &occupied)
-        if records.isEmpty, let root = source.components.first {
-            let id = try freshIDs([root.id], occupied: &occupied)[root.id]!
+        if records.isEmpty {
+            let id = try freshIDs([manifest.documentId], occupied: &occupied)[manifest.documentId]!
             records.append(PartComponent(id: id, name: PartComponent.rootName))
         }
         var names = Set(records.map { PartComponent.nameKey($0.name) })
@@ -356,9 +364,9 @@ public struct NativePartInsertion: Sendable {
                 name = String(original.name.unicodeScalars.prefix(128 - suffix.unicodeScalars.count)) + suffix
                 number += 1
             }
-            records.append(PartComponent(id: copies[original.id]!, name: name))
+            records.append(PartComponent(id: copies[original.id]!, name: name, placement: original.placement))
         }
-        return (records, copies)
+        return (records, Dictionary(uniqueKeysWithValues: copies.map { ($0.key == root.id ? nil : $0.key, $0.value) }))
     }
 
     private static func freshIDs(_ ids: Set<CADID>, occupied: inout Set<CADID>) throws -> [CADID: CADID] {
@@ -411,7 +419,8 @@ public struct NativePartInsertion: Sendable {
             FeatureOutput(bodyIDs[output.bodyId]!, output.disposition, remappedOutputKey(output.provenanceKey),
                           sweepCaps: output.sweepCaps)
         }
-        let componentID = original.componentID.flatMap { copiedComponentIDs[$0] } ?? destinationOwner
+        let owner = source.package.manifest.normalizedComponentOwner(original.componentID)
+        let componentID = copiedComponentIDs[owner] ?? destinationOwner
         var result = Feature(parameters, inputs: inputs, name: original.name, id: id,
                              enabled: original.enabled, outputs: outputs, expressions: expressions, componentID: componentID)
         result.copyTangentEdgeBehavior(from: original)

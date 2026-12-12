@@ -166,6 +166,7 @@ public struct PartEvaluation: Sendable {
     public fileprivate(set) var versions: [BodyVersion: EvaluatedBody] = [:]
     public fileprivate(set) var assembly = AssemblyPose.empty
     private var authoredPlacements: [BodyVersion: AssemblyRigidPose] = [:]
+    private var componentWorldBodies: [BodyVersion: EvaluatedBody] = [:]
     private var fittedPartFeatures: [CADID] = []
     fileprivate(set) var geometryFailures: [CADID: GeometryFailure] = [:]
     private var consumers: [BodyVersion: CADID] = [:]
@@ -219,6 +220,62 @@ public struct PartEvaluation: Sendable {
         authoredPlacements[version] ?? .identity
     }
 
+    public func componentPlacement(for version: BodyVersion) -> AssemblyRigidPose {
+        package.manifest.componentPlacement(feature(id: version.featureId)?.componentID).rigidPose
+    }
+
+    func relativeComponentPlacement(from source: BodyVersion, to componentID: CADID?) -> AssemblyRigidPose {
+        let manifest = package.manifest
+        let sourceID = manifest.normalizedComponentOwner(feature(id: source.featureId)?.componentID)
+        let destinationID = manifest.normalizedComponentOwner(componentID)
+        guard sourceID != destinationID else { return .identity }
+        return manifest.componentPlacement(destinationID).rigidPose.inverse.composed(with: manifest.componentPlacement(sourceID).rigidPose)
+    }
+
+    public func worldAuthoredPlacement(for version: BodyVersion) -> AssemblyRigidPose {
+        componentPlacement(for: version).composed(with: authoredPlacement(for: version))
+    }
+
+    public func placementFromComponentLocal(for version: BodyVersion) -> AssemblyRigidPose {
+        let overlay = active[version.bodyId] == version ? assembly.placements[version.bodyId] : nil
+        return (overlay ?? .identity).composed(with: componentPlacement(for: version))
+    }
+
+    public func componentBody(_ version: BodyVersion) -> EvaluatedBody? {
+        componentWorldBodies[version] ?? versions[version]
+    }
+
+    fileprivate mutating func placeComponentBodies(reusing previous: PartEvaluation?, using geometry: GeometryService) async throws {
+        guard package.manifest.components.contains(where: { $0.placement != nil }) else { return }
+        for record in package.manifest.bodies {
+            try Task.checkCancellation()
+            guard let version = active[record.id], let body = versions[version] else { continue }
+            let placement = componentPlacement(for: version)
+            guard !placement.isIdentity else { continue }
+            if let previous, let placed = previous.componentWorldBodies[version],
+               previous.versions[version]?.scene.solid === body.scene.solid, placed.rgba == body.rgba,
+               placement.exactlyMatches(previous.componentPlacement(for: version)) {
+                componentWorldBodies[version] = placed
+            } else {
+                componentWorldBodies[version] = try await placement.placed(
+                    body, using: geometry, volumeFailure: "Moving the component could not preserve the exact solid volume.")
+            }
+        }
+    }
+
+    fileprivate func hasSameComponentOperands(as previous: PartEvaluation, for feature: Feature, old: Feature) -> Bool {
+        for (index, input) in feature.inputs.enumerated() where feature.permitsExternalComponentInput(input, at: index) {
+            if case .projectedEdge(_, _, let id) = input, case .sketch(let sketch) = feature.parameters,
+               !sketch.worldProjectedEdgeIDs.contains(id) { continue }
+            if case .fittedPart(let parameters) = feature.parameters, !parameters.followsSource { continue }
+            guard let source = input.bodyVersion else { continue }
+            let newPose = relativeComponentPlacement(from: source, to: feature.componentID)
+            let oldPose = previous.relativeComponentPlacement(from: source, to: old.componentID)
+            guard newPose.exactlyMatches(oldPose) else { return false }
+        }
+        return true
+    }
+
     public func leadScrewParameters(for version: BodyVersion) -> LeadScrewParameters? {
         guard versions[version] != nil, let row = feature(id: version.featureId), case .leadScrew(let parameters) = row.parameters
         else { return nil }
@@ -226,15 +283,15 @@ public struct PartEvaluation: Sendable {
     }
 
     public func resolvedPlacement(for version: BodyVersion) -> AssemblyRigidPose {
-        let overlay = active[version.bodyId] == version ? assembly.placements[version.bodyId] : nil
-        return (overlay ?? .identity).composed(with: authoredPlacement(for: version))
+        placementFromComponentLocal(for: version).composed(with: authoredPlacement(for: version))
     }
 
     public func fittedPartPlacement(for featureID: CADID) -> AssemblyRigidPose? {
         guard let feature = feature(id: featureID), case .fittedPart = feature.parameters,
               let id = feature.outputs.first?.bodyId, active[id] != nil,
               assembly.fittedDiagnostics[featureID] == nil else { return nil }
-        return (assembly.placements[id] ?? .identity).composed(with: authoredPlacement(for: BodyVersion(id, featureID)))
+        let version = BodyVersion(id, featureID)
+        return (assembly.placements[id] ?? .identity).composed(with: worldAuthoredPlacement(for: version))
     }
 
     public func fittedPartFollowsSource(_ bodyID: CADID) -> Bool {
@@ -261,7 +318,7 @@ public struct PartEvaluation: Sendable {
                 $0.child.bodyId == version.bodyId && assembly.fittedDiagnostics[$0.featureID] != nil
             }) { return nil }
         }
-        return versions[version]
+        return componentBody(version)
     }
 
     public var assembledBodies: [EvaluatedBody] {
@@ -512,6 +569,7 @@ public struct PartEvaluation: Sendable {
         result.states = states.filter { featureIDs.contains($0.key) }
         result.sketches = sketches.filter { featureIDs.contains($0.key) }
         result.versions = versions.filter { featureIDs.contains($0.key.featureId) }
+        result.componentWorldBodies = componentWorldBodies.filter { result.active[$0.key.bodyId] == $0.key }
         result.authoredPlacements = authoredPlacements.filter { featureIDs.contains($0.key.featureId) }
         result.fittedPartFeatures = fittedPartFeatures.filter(featureIDs.contains)
         result.holeLayoutFrames = holeLayoutFrames.filter { featureIDs.contains($0.key) }
@@ -828,10 +886,11 @@ public struct PartEvaluation: Sendable {
             let version = BodyVersion(output.bodyId, featureID)
             guard versions[version] != nil else { continue }
             if case .fittedPart(let fit) = feature.parameters, let input {
-                authoredPlacements[version] = fit.fixedPlacement?.pose ?? authoredPlacement(for: input)
+                authoredPlacements[version] = fit.fixedPlacement?.pose ?? relativeComponentPlacement(from: input, to: feature.componentID)
+                    .composed(with: authoredPlacement(for: input))
             } else if case .matchingNut = feature.parameters, let input, let screw = leadScrewParameters(for: input) {
-                authoredPlacements[version] = AssemblyRigidPose(rotation: AssemblyRigidPose.identity.rotation,
-                                                                translation: SIMD3(screw.nutRestOffset, 0, 0))
+                authoredPlacements[version] = relativeComponentPlacement(from: input, to: feature.componentID).composed(with:
+                    AssemblyRigidPose(rotation: AssemblyRigidPose.identity.rotation, translation: SIMD3(screw.nutRestOffset, 0, 0)))
             } else if case .transform = feature.parameters, let input {
                 let placement: AssemblyRigidPose
                 if let moved = resolvedAxisMoves[featureID] {
@@ -1096,6 +1155,7 @@ public struct PartEvaluator: Sendable {
                    old.requiresExplicitTangentEdges == feature.requiresExplicitTangentEdges,
                    old.inputs == feature.inputs, old.outputs == feature.outputs,
                    feature.inputs.compactMap(\.producer).allSatisfy(reused.contains),
+                   result.hasSameComponentOperands(as: previous, for: feature, old: old),
                    result.reuse(feature, from: previous) {
                     reused.insert(feature.id); continue
                 }
@@ -1119,6 +1179,9 @@ public struct PartEvaluator: Sendable {
                 ModelDiagnostics.failure(feature.command, .evaluate, .kernel)
                 result.states[feature.id] = .failed(error.localizedDescription)
             }
+        }
+        if includingAssembly {
+            try await result.placeComponentBodies(reusing: previous, using: geometry)
         }
         if includingAssembly, !package.manifest.assemblyJoints.isEmpty || !package.manifest.screwDrives.isEmpty || !result.fitFollowLinks.isEmpty {
             result.assembly = try await AssemblyJoint.solve(package.manifest.assemblyJoints, in: result, using: geometry)
@@ -1158,7 +1221,9 @@ public struct PartEvaluator: Sendable {
                 throw GeometryFailure(.invalidInput, issue.message, fields: .planeOffset)
             }
             let projections = feature.projectedEdgeInputs
-            let projected = try await projectedSketchDraft(draft, links: projections, onto: frame, in: result)
+            let projected = try await projectedSketchDraft(draft, links: projections, onto: frame, in: result,
+                                                           destinationComponentID: feature.componentID,
+                                                           worldProjectedEdgeIDs: sketch.worldProjectedEdgeIDs)
             let solution = try SketchSolver().solve(projected)
             guard solution.status.accepted else {
                 ModelDiagnostics.failure(.sketch, .solve, .solver)
@@ -1170,7 +1235,8 @@ public struct PartEvaluator: Sendable {
                 || sketch.hasLinkedCopies {
                 let accepted = SketchParameters(frame: sketch.frame, draft: solution.sketch,
                                                 planeOffset: sketch.planeOffset, planeAngle: sketch.planeAngle,
-                                                pathAngle: sketch.pathAngle, pathDistance: sketch.pathDistance)
+                                                pathAngle: sketch.pathAngle, pathDistance: sketch.pathDistance,
+                                                worldProjectedEdgeIDs: sketch.worldProjectedEdgeIDs)
                 result.package.manifest.features[index].parameters = .sketch(accepted)
             }
         case .extrude(let parameters):
@@ -1445,11 +1511,13 @@ public struct PartEvaluator: Sendable {
             try await publishUpdate(solid, of: input.target, feature, index, &result)
         case .boolean(let operation, _):
             let inputs = try feature.validatedBooleanInputs(), target = try result.target(inputs.target)
-            let tools = try inputs.tools.enumerated().map { index, tool in
+            var tools: [Solid] = []
+            for (toolIndex, tool) in inputs.tools.enumerated() {
                 let label: String? = inputs.tools.count > 1
-                    ? (result.package.manifest.bodies.first { $0.id == tool.bodyId }.map { "tool \(index + 1) (\($0.name))" } ?? "tool \(index + 1)")
+                    ? (result.package.manifest.bodies.first { $0.id == tool.bodyId }.map { "tool \(toolIndex + 1) (\($0.name))" } ?? "tool \(toolIndex + 1)")
                     : nil
-                return try result.targetBody(tool, role: .tool, inputIndex: index, label: label).scene.solid
+                let body = try result.targetBody(tool, role: .tool, inputIndex: toolIndex, label: label)
+                try await tools.append(solidInComponent(body, componentID: feature.componentID, in: result))
             }
             let solid = switch operation {
             case .union, .cut: try await geometry.cut(target, with: tools, joining: operation == .union)
@@ -1474,8 +1542,9 @@ public struct PartEvaluator: Sendable {
                 throw GeometryFailure(.invalidInput, issue.message, fields: issue.fields.first ?? .threadLength)
             }
             let local = try await geometry.matchingNut(parameters, for: source.scene.solid, screw: screw, id: feature.id)
-            let placed = try await geometry.transform(local, by: ResolvedFaceMove(rotation: AssemblyRigidPose.identity.rotation,
-                                                                                  translation: SIMD3(screw.nutRestOffset, 0, 0)))
+            let placement = result.relativeComponentPlacement(from: source.version, to: feature.componentID)
+                .composed(with: .init(rotation: AssemblyRigidPose.identity.rotation, translation: SIMD3(screw.nutRestOffset, 0, 0)))
+            let placed = try await placeSolid(local, with: placement)
             try publishBodies([(Feature.matchingNutOutputKey(for: feature.id), try await geometry.scene(for: placed), nil)],
                               initialName: "Matching Nut", for: feature, at: index, result: &result)
         case .transform(let transform):
@@ -1489,7 +1558,9 @@ public struct PartEvaluator: Sendable {
                                                                       role: kind == .planarFace ? .faces : .edges)
                 let fixedReference = try await referenceForAlignment(references.fixedKey, on: fixed.scene.solid,
                                                                      producer: references.fixed.featureId, kind: kind, role: .support)
-                let placement = ResolvedFaceMove(moving: movingReference, fixed: fixedReference, alignment: alignment)
+                let relative = result.relativeComponentPlacement(from: fixed.version, to: feature.componentID)
+                let destinationReference = (centroid: relative.point(fixedReference.centroid), normal: relative.rotation.act(fixedReference.normal))
+                let placement = ResolvedFaceMove(moving: movingReference, fixed: destinationReference, alignment: alignment)
                 try await publishUpdate(try await geometry.transform(target, by: placement), of: body.version, feature, index, &result)
                 result.resolvedFaceMoves[feature.id] = placement
             } else {
@@ -1499,15 +1570,21 @@ public struct PartEvaluator: Sendable {
             }
         case .bodyInstance(let transform):
             let source = try requireTarget(feature, in: result, role: .source, message: "Select a source body to instance.")
-            let placed = try await geometry.transformByAxes(source.scene.solid, by: transform)
+            let relative = result.relativeComponentPlacement(from: source.version, to: feature.componentID)
+            let operand = try await placeSolid(source.scene.solid, with: relative)
+            let placed = try await geometry.transformByAxes(operand, by: transform)
             let appearance = result.package.manifest.bodies.first { $0.id == source.id }?.appearance ?? .default
             try publishBodies([(Feature.bodyInstanceOutputKey(for: source.id), try await geometry.scene(for: placed.solid), nil)],
                               rgba: source.rgba, initialAppearance: appearance, for: feature, at: index, result: &result)
-            result.resolvedAxisMoves[feature.id] = placed.placement
+            let recorded = AssemblyRigidPose(rotation: placed.placement.rotation, translation: placed.placement.translation)
+                .composed(with: relative)
+            result.resolvedAxisMoves[feature.id] = .init(pivot: placed.placement.pivot, rotation: recorded.rotation, translation: recorded.translation)
         case .fittedPart(let parameters):
             let source = try requireTarget(feature, in: result, role: .source, message: "Select a source body for the fitted part.")
+            let sourceFrame = result.authoredPlacement(for: source.version)
+            let followedFrame = result.relativeComponentPlacement(from: source.version, to: feature.componentID).composed(with: sourceFrame)
             let scene = try await FittedPartGeometry.build(source: source.scene.solid, parameters: parameters,
-                                                           sourcePlacement: result.authoredPlacement(for: source.version),
+                                                           sourcePlacement: sourceFrame, followedPlacement: followedFrame,
                                                            featureID: feature.id, using: geometry)
             try publishBodies([(Feature.fittedPartOutputKey(for: feature.id), scene, nil)], for: feature, at: index, result: &result)
         case .bodyScale(let parameters):
@@ -1620,9 +1697,36 @@ public struct PartEvaluator: Sendable {
         }
     }
 
+    private func placeSolid(_ solid: Solid, with placement: AssemblyRigidPose) async throws -> Solid {
+        guard !placement.isIdentity else { return solid }
+        return try await geometry.transform(solid, by: ResolvedFaceMove(rotation: placement.rotation, translation: placement.translation))
+    }
+
+    private func solidInComponent(_ body: EvaluatedBody, componentID: CADID?, in part: PartEvaluation) async throws -> Solid {
+        try await placeSolid(body.scene.solid, with: part.relativeComponentPlacement(from: body.version, to: componentID))
+    }
+
+    /// Reads an authored edge and expresses its exact geometry in the destination component.
+    public func projectableEdge(_ key: String, on body: EvaluatedBody, destinationComponentID: CADID?,
+                                in result: PartEvaluation) async throws -> GeometryService.ProjectableEdge {
+        let edge = try await geometry.projectionGeometry(ofEdge: key, on: body.scene.solid)
+        let relative = result.relativeComponentPlacement(from: body.version, to: destinationComponentID)
+        guard !relative.isIdentity else { return edge }
+        return switch edge {
+        case .line(let start, let end):
+            .line(start: relative.point(start), end: relative.point(end))
+        case .circle(let center, let normal, let direction, let radius, let sweep, let closed):
+            .circle(center: relative.point(center), normal: relative.rotation.act(normal), startDirection: relative.rotation.act(direction),
+                    radius: radius, sweep: sweep, closed: closed)
+        case .spline(let start, let first, let second, let end):
+            .spline(start: relative.point(start), control1: relative.point(first), control2: relative.point(second), end: relative.point(end))
+        }
+    }
+
     /// Refreshes source-controlled curves and anchors before the caller solves the sketch.
     public func projectedSketchDraft(_ sourceDraft: SketchDraft, links: [FeatureInput], onto frame: SketchFrame,
-                                     in result: PartEvaluation) async throws -> SketchDraft {
+                                     in result: PartEvaluation, destinationComponentID: CADID? = nil,
+                                     worldProjectedEdgeIDs: Set<CADID> = []) async throws -> SketchDraft {
         var draft = sourceDraft
         for (index, input) in links.enumerated() {
             try Task.checkCancellation()
@@ -1636,7 +1740,11 @@ public struct PartEvaluator: Sendable {
                 throw unavailable(detail, reason: .unavailableInput)
             }
             do {
-                let edge = try await geometry.projectionGeometry(ofEdge: key, on: body.scene.solid)
+                let edge = if worldProjectedEdgeIDs.contains(entity) {
+                    try await projectableEdge(key, on: body, destinationComponentID: destinationComponentID, in: result)
+                } else {
+                    try await geometry.projectionGeometry(ofEdge: key, on: body.scene.solid)
+                }
                 let curve = try SketchProjection.curve(edge, in: frame, coordinateSpace: draft.coordinateSpace)
                 try SketchProjection.update(curve, entity: entity, in: &draft)
             } catch let failure as GeometryFailure {

@@ -123,6 +123,106 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertNil(history.current.package.manifest.explodedView)
     }
 
+    @MainActor func testPlacedComponentDrawingUsesWorldSectionAndRetainsLocalHoleCallout() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(20, 10), thickness: 5)
+        let face = try await stock.topFace(at: 5, geometry: geometry)
+        let center = SIMD3<Double>(6, 3, 5), offset = center - face.frame.origin
+        let parameters = try HoleParameters(frame: face.frame,
+                                            center: Point2(simd_dot(offset, face.frame.xDirection), simd_dot(offset, face.frame.yDirection)),
+                                            diameter: 2, depth: .throughAll)
+        let hole = Feature(.hole(parameters), inputs: [.target(stock.version), .face(stock.version, face.key)])
+        try await append(hole, to: history)
+        let placement = ComponentPlacement(translation: SIMD3(40, 20, 2), rotation: SIMD3(0, 0, .pi / 2))
+        try history.commit(await history.prepareComponentPlacement(nil, placement: placement))
+
+        let sheet = try await ShopDrawingSheet.prepare(forBodyID: stock.id, sectionPosition: .coordinate(4),
+                                                       in: history.current, geometry: geometry)
+        assertDistance(sheet.origin, SIMD3<Double>(35, 30, 4.5), accuracy: 1e-7)
+        assertDistance(sheet.size, SIMD3<Double>(10, 20, 5), accuracy: 1e-7)
+        XCTAssertEqual(try XCTUnwrap(sheet.sectionCoordinate), 4, accuracy: 1e-7)
+        XCTAssertNotNil(sheet.sectionMesh)
+        let callout = try XCTUnwrap(sheet.holes.first { $0.id == hole.id })
+        XCTAssertNil(callout.issue)
+        assertDistance(try XCTUnwrap(callout.anchors.first), SIMD3<Double>(37, 26, 7), accuracy: 1e-7)
+        XCTAssertTrue(callout.isEndOn(in: .top))
+        let pdf = try ShopDrawingPDF.render(sheet)
+        XCTAssertTrue(pdf.issues.isEmpty, pdf.issues.joined(separator: "\n"))
+        XCTAssertEqual(PDFDocument(data: pdf.data)?.pageCount, 1)
+    }
+
+    @MainActor func testComponentProjectionReplaysWorldLinksAndPreservesLegacyDesignLinks() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(20, 10), thickness: 5)
+        let (create, owner) = try await history.prepareCreateComponent(name: "Layout")
+        try history.commit(create)
+        var edge: (key: String, curve: Curve)?
+        for item in stock.scene.mesh.edges where item.isStraight {
+            guard let key = stock.scene.mesh.edgeReferences[item.key],
+                  case .line(let start, let end) = try await geometry.projectionGeometry(ofEdge: key, on: stock.scene.solid),
+                  abs((end - start).z) < 1e-8 else { continue }
+            edge = (key, .line(Point2(start.x, start.y), Point2(end.x, end.y)))
+            break
+        }
+        let source = try XCTUnwrap(edge)
+        func makeProjection(_ name: String, inWorldSpace: Bool) throws -> (Feature, CADID) {
+            let entity = CADID()
+            var draft = SketchDraft()
+            try SketchProjection.add(source.curve, id: entity, to: &draft, construction: true)
+            var parameters = SketchParameters(frame: SketchFrame(.xy), draft: draft)
+            if inWorldSpace { parameters.worldProjectedEdgeIDs = [entity] }
+            return (Feature(.sketch(parameters), inputs: [.datum(.xy), .projectedEdge(stock.version, source.key, entity)],
+                            name: name, componentID: owner), entity)
+        }
+        let (world, worldEdge) = try makeProjection("Placed outline", inWorldSpace: true)
+        let (legacy, legacyEdge) = try makeProjection("Design outline", inWorldSpace: false)
+        try await append([world, legacy], to: history)
+        let candidate = try await history.prepareComponentPlacement(nil, placement: .init(translation: SIMD3(12, 5, 0)))
+        try history.commit(candidate)
+        let reopened = try await roundTrip(history, named: "Placed Projection.maccad")
+        let worldCurve = try XCTUnwrap(reopened.sketches[world.id]?.solution.sketch.entities.first { $0.id == worldEdge }?.curve)
+        let legacyCurve = try XCTUnwrap(reopened.sketches[legacy.id]?.solution.sketch.entities.first { $0.id == legacyEdge }?.curve)
+        guard case .line(let start, let end) = source.curve, case .line(let placedStart, let placedEnd) = worldCurve,
+              case .line(let legacyStart, let legacyEnd) = legacyCurve else {
+            XCTFail("The source and both projected curves should remain lines.")
+            return
+        }
+        assertDistance(placedStart, start + Point2(12, 5))
+        assertDistance(placedEnd, end + Point2(12, 5))
+        assertDistance(legacyStart, start)
+        assertDistance(legacyEnd, end)
+    }
+
+    @MainActor func testComponentPlacementRejectsAnObliqueCircularProjectionBeforeApply() async throws {
+        let history = makeHistory()
+        let profile = Feature.sketch(SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 4))]))
+        let extrusion = Feature.extrude(profile.id, distance: 5)
+        try await append([profile, extrusion], to: history)
+        let stock = try bodyFor(extrusion.id, in: history)
+        let (create, owner) = try await history.prepareCreateComponent(name: "Layout")
+        try history.commit(create)
+        let ring = try XCTUnwrap(stock.scene.mesh.circularEdges.first)
+        let key = try XCTUnwrap(stock.scene.mesh.edgeReferences[ring.key])
+        let ringGeometry = try await geometry.projectionGeometry(ofEdge: key, on: stock.scene.solid)
+        let curve = try SketchProjection.curve(ringGeometry, in: SketchFrame(.xy), coordinateSpace: .datum)
+        let entity = CADID()
+        var draft = SketchDraft()
+        try SketchProjection.add(curve, id: entity, to: &draft, construction: true)
+        var parameters = SketchParameters(frame: SketchFrame(.xy), draft: draft)
+        parameters.worldProjectedEdgeIDs = [entity]
+        let link = Feature(.sketch(parameters), inputs: [.datum(.xy), .projectedEdge(stock.version, key, entity)],
+                           name: "Circular projection", componentID: owner)
+        try await append(link, to: history)
+        let manifest = history.current.package.manifest
+
+        do {
+            _ = try await history.prepareComponentPlacement(nil, placement: .init(rotation: SIMD3(.pi / 2, 0, 0)))
+            XCTFail("The oblique circular projection should reject the candidate.")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("Circular projection"), error.localizedDescription)
+        }
+        XCTAssertEqual(history.current.package.manifest, manifest)
+        XCTAssertEqual(history.current.states[link.id], .valid)
+    }
+
     func testShopDrawingManifestPreservesMissingBodiesAndRejectsInvalidLayouts() throws {
         let manifest = PartManifest(occt: geometry.version)
         let encoded = try JSONEncoder().encode(manifest)

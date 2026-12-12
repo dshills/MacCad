@@ -138,6 +138,7 @@ struct SketchSession {
     var thirdSupport: FeatureInput?
     var supports: [FeatureInput] { [support] + [secondSupport, thirdSupport].compactMap { $0 } }
     var projectedEdges: [FeatureInput] = []
+    var worldProjectedEdgeIDs: Set<CADID> = []
     var draft = SketchDraft()
     var status: SketchSolution.Status?
     var degreesOfFreedom: Int?

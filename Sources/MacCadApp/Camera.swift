@@ -70,6 +70,12 @@ struct Camera: Equatable {
         return SIMD2(Float(atan2(normal.y, normal.x)), Float(atan2(normal.z, horizontal)))
     }
 
+    mutating func rebase(by transform: AssemblyRigidPose) {
+        let facing = transform.rotation.act(SIMD3<Double>(eyeDirection))
+        center = transform.point(center)
+        angles = Self.angles(facing: facing)
+    }
+
     mutating func interpolateProjection(to destination: Projection, from start: Float, progress: Float) {
         projection = destination
         if progress < 1 { perspectiveAmount = start + (perspectiveAmount - start) * Self.eased(progress) }

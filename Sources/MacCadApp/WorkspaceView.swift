@@ -530,6 +530,7 @@ struct WorkspaceView: View {
         }
         .onChange(of: document.error) { _, error in if let error { AccessibilityNotification.Announcement("Error. " + error).post() } }
         .onChange(of: document.componentCreationRequest) { _, _ in openAddComponent() }
+        .onChange(of: document.componentPlacementRequest) { _, _ in openMoveComponent() }
         .onChange(of: document.canApplyPreview) { _, preview in
             if preview {
                 let action = document.featureInsertion == nil ? "Apply or cancel." : "Review the insertion or cancel."
@@ -609,6 +610,7 @@ struct WorkspaceView: View {
         if document.takeSaveOrExportRequest() { document.showSaveOrExport() }
         else if document.takeBodyGroupMoveRequest() { openBodyGroupMove() }
         else if document.takeComponentCreationRequest() { openAddComponent() }
+        else if document.takeComponentPlacementRequest() { openMoveComponent() }
         else if let capturing = document.takePartLibraryRequest() { openPartLibrary(capturing) }
         else if document.takePartsListRequest() { openPartsList() }
         else if document.takeModelingWorkflowsRequest() { openModelingWorkflows() }
@@ -638,13 +640,17 @@ struct WorkspaceView: View {
         componentNameRequest = .init(operation: .rename(id), name: name)
     }
 
+    private func openMoveComponent() {
+        document.beginComponentPlacement(document.activeComponentID)
+    }
+
     private var ledger: some View {
         let dedicatedInspector = document.sketch != nil || document.isChoosingSketchPlane || document.pathPlane != nil
             || document.midplane != nil || document.angledPlane != nil || document.vertexPlane != nil
             || (document.command != nil && !isInlineScrubbing) || document.faceRepair != nil
             || document.modelingPlan?.isActive == true || document.confirmation != nil || document.isEditingParameters || document.featureMove != nil
             || document.independentInstance != nil || document.nativeInsertion != nil || document.productConfigurationEditorID != nil
-            || document.isPreparingBodyGroupMove
+            || document.isPreparingBodyGroupMove || document.componentPlacementDraft != nil
             || document.manufacturingChecksEditorID != nil
             || document.explodedEditorID != nil || document.assemblyMotionEditorID != nil || !document.importIssues.isEmpty
         return VStack(spacing: 0) {
@@ -821,6 +827,8 @@ struct WorkspaceView: View {
                     Button("Find Command…", action: document.showCommandSearch).disabled(!document.canFindCommand)
                     Button("Parameters…", action: document.beginParameterEditing).disabled(!document.canEditParameters)
                     Button("Add Component…", action: openAddComponent).disabled(!document.canManageComponents)
+                    Button("Move Component…", action: openMoveComponent)
+                        .disabled(!document.canBeginComponentPlacement(document.activeComponentID))
                     Button("Product Configurations…", action: document.beginProductConfigurations).disabled(!document.canEditProductConfigurations)
                     Button("Move Bodies…", action: openBodyGroupMove).disabled(!document.canBeginBodyGroupMove)
                     Button("Assembly Motion…", action: document.beginAssemblyMotion).disabled(!document.canEditAssemblyMotion)
@@ -867,6 +875,13 @@ struct WorkspaceView: View {
                 ProgressView("Preparing Move…").controlSize(.small)
                 Button("Cancel", action: document.cancelCommand).keyboardShortcut(.cancelAction)
             }.padding(14)
+        } else if let placement = document.componentPlacementDraft {
+            ZStack(alignment: .topLeading) {
+                ComponentPlacementInspector(document: document, draft: placement, style: style).id(placement.id)
+                    .opacity(document.hasComponentPlacementReview ? 0 : 1)
+                    .disabled(document.hasComponentPlacementReview).accessibilityHidden(document.hasComponentPlacementReview)
+                if document.hasComponentPlacementReview, let candidate = document.confirmation { downstreamReview(candidate) }
+            }
         } else if let insertion = document.nativeInsertion {
             NativeInsertionEditor(document: document, draft: insertion).id(insertion.id)
         } else if let configurationEditorID = document.productConfigurationEditorID {
@@ -1239,11 +1254,14 @@ struct WorkspaceView: View {
         let proposedLinks = FeatureReferences.links(in: candidate.result), currentLinks = FeatureReferences.links(in: document.part)
         let move = document.featureMove, insertion = document.featureInsertion
         let instance = document.independentInstance
+        let componentPlacement = document.hasComponentPlacementReview ? document.componentPlacementDraft : nil
         let bodyGroupCount = candidate.bodyGroupMoveCount
         let hasWarnings = move == nil ? !issues.isEmpty : issues.contains(where: \.isFailure)
         let position = move.flatMap { draft in draft.destination.map { featureMovePosition($0, in: featureMoveNeighbors(draft), links: currentLinks) } }
         let title: String, applyTitle: String, icon: String
-        if bodyGroupCount > 0 {
+        if componentPlacement != nil {
+            title = "Review Component Placement"; applyTitle = "Apply Placement"; icon = "move.3d"
+        } else if bodyGroupCount > 0 {
             title = "Review Body Move"; applyTitle = "Apply Move"; icon = "move.3d"
         } else if insertion != nil {
             title = "Review Feature Insertion"; applyTitle = issues.isEmpty ? "Insert Feature" : "Keep Insertion"
@@ -1256,10 +1274,13 @@ struct WorkspaceView: View {
         } else {
             title = "Downstream Features"; applyTitle = "Keep Edit"; icon = "arrow.up.arrow.down"
         }
-        let bodies = document.displayPart.visibleBodies, anyRetained = bodies.contains { section?.retainsAny(of: $0.scene.properties) ?? true }
+        let bodies = componentPlacement == nil ? document.displayPart.visibleBodies : document.visibleGeometry
+        let anyRetained = bodies.contains { section?.retainsAny(of: $0.scene.properties) ?? true }
         return VStack(alignment: .leading, spacing: 10) {
             Label(title, systemImage: hasWarnings ? "exclamationmark.triangle" : icon).font(.headline)
-            if bodyGroupCount > 0 {
+            if let componentPlacement {
+                LabeledContent("Component", value: componentPlacement.componentName).font(.caption)
+            } else if bodyGroupCount > 0 {
                 LabeledContent("Bodies moved", value: bodyGroupCount.formatted()).font(.caption)
             } else if let insertion, let anchor = currentLinks[insertion.anchor] {
                 LabeledContent("Proposed position", value: "Before \(anchor.title)").font(.caption)
@@ -1282,10 +1303,11 @@ struct WorkspaceView: View {
             ReviewGeometryPicker(title: "Review geometry", document: document)
             if bodies.isEmpty { Text("No visible bodies in this view.").font(.caption).foregroundStyle(style.secondary) }
             else if !anyRetained { Text("The section cuts away all visible bodies.").font(.caption).foregroundStyle(style.secondary) }
+            if componentPlacement != nil, let error = document.error { commandErrorBanner(error) }
             if document.removedBodyCount > 0 {
                 LabeledContent("Bodies removed", value: document.removedBodyCount.formatted()).font(.caption).foregroundStyle(style.secondary)
             }
-            if !issues.isEmpty || (move == nil && insertion == nil && instance == nil && bodyGroupCount == 0) {
+            if !issues.isEmpty || (move == nil && insertion == nil && instance == nil && componentPlacement == nil && bodyGroupCount == 0) {
                 Text("\(issues.count) affected \(issues.count == 1 ? "feature" : "features")").font(.caption).foregroundStyle(style.secondary)
             }
             ScrollView {
@@ -1325,11 +1347,12 @@ struct WorkspaceView: View {
                 }
             }
             if document.canReturnToEditorFromReview {
-                let backTitle = move != nil ? "Back to Feature Move" : document.isEditingParameters ? "Back to Parameters"
+                let backTitle = componentPlacement != nil ? "Back to Placement" : move != nil ? "Back to Feature Move"
+                    : document.isEditingParameters ? "Back to Parameters"
                     : document.sketch != nil ? "Back to Sketch" : "Back to Command"
                 Button(backTitle, systemImage: "chevron.backward", action: document.returnToEditorFromReview).buttonStyle(.borderless)
             }
-            InspectorFooter(cancelTitle: insertion != nil ? "Cancel Insertion" : "Cancel Change",
+            InspectorFooter(cancelTitle: componentPlacement != nil ? "Cancel Placement" : insertion != nil ? "Cancel Insertion" : "Cancel Change",
                             cancel: insertion != nil ? document.cancelEditing : document.cancelSketchEditing,
                             primaryTitle: applyTitle, primaryShortcut: false, primary: document.keepChange)
         }.padding(14)
@@ -2225,6 +2248,104 @@ struct WorkspaceView: View {
     }
 }
 
+private struct ComponentPlacementInspector: View {
+    private enum AxisGroup: String, Hashable {
+        case position, rotation
+        var title: String { self == .position ? "World Position" : "Rotation" }
+    }
+
+    private struct Coordinate: Hashable {
+        let group: AxisGroup
+        let axis: Int
+    }
+
+    private static let axes = ["X", "Y", "Z"]
+    @ObservedObject var document: SceneDocument
+    let draft: SceneDocument.ComponentPlacementDraft
+    let style: WorkspaceStyle
+    private let startingPosition: [String], startingRotation: [String]
+    @State private var position: [String]
+    @State private var rotation: [String]
+    @FocusState private var focused: Coordinate?
+
+    init(document: SceneDocument, draft: SceneDocument.ComponentPlacementDraft, style: WorkspaceStyle) {
+        self.document = document
+        self.draft = draft
+        self.style = style
+        startingPosition = Self.axes.indices.map { Dimensions.format(draft.placement.translation[$0], unit: draft.unit) }
+        startingRotation = Self.axes.indices.map { Dimensions.formatAngle(draft.placement.rotation[$0]) }
+        _position = State(initialValue: startingPosition)
+        _rotation = State(initialValue: startingRotation)
+    }
+
+    var body: some View {
+        let result = Result { try readPlacement() }
+        let parsed = try? result.get()
+        let preparing = document.isPreparingComponentPlacement
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Label("Move Component", systemImage: "move.3d").font(.headline).accessibilityAddTraits(.isHeader)
+                Text(draft.componentName).font(.subheadline.weight(.medium))
+                axisFields(.position, unit: draft.unit.rawValue, values: $position).disabled(preparing)
+                axisFields(.rotation, unit: "°", values: $rotation).disabled(preparing)
+                Text("Rotations apply around the component’s origin in X, Y, Z order.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if preparing {
+                    ProgressView("Validating placement…").controlSize(.small)
+                } else if case .failure(let error) = result {
+                    ErrorBanner(message: error.localizedDescription, tint: style.invalid)
+                } else if let error = document.error {
+                    ErrorBanner(message: error, tint: style.invalid)
+                }
+                InspectorFooter(cancelTitle: "Cancel Placement", cancel: document.cancelCommand,
+                                primaryTitle: "Preview", primaryDisabled: preparing || parsed == nil || parsed == draft.placement) {
+                    guard let parsed else { return }
+                    document.previewComponentPlacement(parsed.translation, rotation: parsed.rotation, draftID: draft.id)
+                }
+            }
+            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .defaultFocus($focused, Coordinate(group: .position, axis: 0))
+        .accessibilityIdentifier("component-placement-editor")
+    }
+
+    private func axisFields(_ group: AxisGroup, unit: String, values: Binding<[String]>) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("\(group.title) (\(unit))").font(.callout.weight(.medium))
+            HStack(spacing: 8) {
+                ForEach(Self.axes.indices, id: \.self) { index in
+                    let axis = Self.axes[index]
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(axis).font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+                        TextField("\(group.title) \(axis) (\(unit))", text: values[index]).labelsHidden()
+                            .font(.body.monospacedDigit()).textFieldStyle(.roundedBorder)
+                            .focused($focused, equals: Coordinate(group: group, axis: index))
+                            .accessibilityIdentifier("component-\(group.rawValue)-\(axis.lowercased())")
+                    }
+                }
+            }
+        }
+    }
+
+    private func readPlacement() throws -> ComponentPlacement {
+        var translation = draft.placement.translation, angles = draft.placement.rotation
+        for index in Self.axes.indices {
+            let axis = Self.axes[index]
+            if position[index] != startingPosition[index] {
+                do { translation[index] = try Dimensions.length(position[index], unit: draft.unit) }
+                catch { throw SketchError.invalid("Check World Position \(axis). \(error.localizedDescription)") }
+            }
+            if rotation[index] != startingRotation[index] {
+                do { angles[index] = try Dimensions.angle(rotation[index]) }
+                catch { throw SketchError.invalid("Check Rotation \(axis). \(error.localizedDescription)") }
+            }
+        }
+        let placement = ComponentPlacement(translation: translation, rotation: angles)
+        try placement.validate()
+        return placement
+    }
+}
+
 private struct ComponentNamePanel: View {
     struct Request: Identifiable {
         enum Operation {
@@ -2405,6 +2526,9 @@ private struct NavigatorSidebarView: View {
                     Button("Isolate component \(row.name)", systemImage: "scope") { document.isolateComponent(row.id) }
                         .labelStyle(.iconOnly).disabled(!document.canIsolateComponent(row.id))
                         .help("Isolate component \(row.name)").accessibilityIdentifier("component-isolate-\(identifier)")
+                    Button("Move component \(row.name)", systemImage: "move.3d") { document.beginComponentPlacement(row.id) }
+                        .labelStyle(.iconOnly).disabled(!document.canBeginComponentPlacement(row.id))
+                        .help("Move component \(row.name)").accessibilityIdentifier("component-move-\(identifier)")
                     Button { renameComponent(row.id, row.name) } label: {
                         Label("Rename \(row.name)", systemImage: "pencil").labelStyle(.iconOnly)
                     }

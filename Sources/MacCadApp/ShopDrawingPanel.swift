@@ -397,7 +397,7 @@ struct ShopDrawingPanel: View {
     private func drawingRequest(for part: PartEvaluation) -> Request? {
         guard let selectedBody else { return nil }
         let manifest = part.package.manifest
-        let source = part.active[selectedBody].flatMap { part.versions[$0] }.map { ShopDrawingSheet.Source(part, body: $0) }
+        let source = ShopDrawingSheet.drawingBody(selectedBody, in: part).map { ShopDrawingSheet.Source(part, body: $0) }
         return Request(documentID: manifest.documentId, revision: manifest.revision, bodyID: selectedBody, source: source,
                        section: draft.section, centerMarks: draft.centerMarks, boltCircles: draft.boltCircles,
                        holeDimensionGuides: draft.holeDimensionGuides, hiddenEdges: draft.hiddenEdges,
@@ -430,7 +430,7 @@ struct ShopDrawingPanel: View {
                      layout: manifest.shopDrawings.first { $0.bodyID == bodyID })
     }
     private var selectedBounds: SolidProperties? {
-        selectedBody.flatMap { document.part.active[$0] }.flatMap { document.part.versions[$0]?.scene.properties }
+        selectedBody.flatMap { ShopDrawingSheet.drawingBody($0, in: document.part)?.scene.properties }
     }
     private var coordinateText: String {
         switch draft.section.position {
@@ -908,7 +908,7 @@ struct ShopDrawingPanel: View {
     private func generate(_ key: Request?) async {
         guard let key, key == request else { return }
         let part = document.part
-        guard let version = part.active[key.bodyID], let body = part.versions[version] else {
+        guard let body = ShopDrawingSheet.drawingBody(key.bodyID, in: part) else {
             failure = (key, "The saved drawing’s body is unavailable. Restore it in the model or choose another body.")
             return
         }
@@ -929,7 +929,7 @@ struct ShopDrawingPanel: View {
                 }
             } else {
                 try await Task.sleep(for: .milliseconds(140))
-                sheet = try await ShopDrawingSheet.prepare(for: body, sectionPosition: key.section.position,
+                sheet = try await ShopDrawingSheet.prepare(forBodyID: key.bodyID, sectionPosition: key.section.position,
                                                            sectionAxis: key.section.axis, sectionReversed: key.section.reversed,
                                                            includesHiddenEdges: key.hiddenEdges, includesIsometricView: key.isometricView,
                                                            in: part, geometry: document.geometry)

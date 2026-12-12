@@ -65,7 +65,9 @@ For component ownership, create two named components, activate each, and constru
 
 For component navigation, hide and isolate two spaced components with visible sketch overlays. Verify Fit bounds, sketch-only isolation, timeline owner labels and search, and camera restoration. Keep saved visibility, Undo history, and STEP and STL export scope intact. Reopen to check that temporary component filters reset. [Named components guide](docs/solid-modeling.md#model-in-named-components)
 
-For component placement, verify that moving a component changes world geometry and exchange bounds while preserving local sketch coordinates. Placed projections shall use the relative component pose and report unsupported oblique links.
+For component placement, verify common-frame preview, cancel, save and reopen, and a subsequent local profile edit. The placed geometry shall retain its body IDs and use world coordinates in measurements, drawings, and STEP and STL. Placed projections shall use the relative component pose and report unsupported oblique links. [Move Component guide](docs/solid-modeling.md#move-a-component)
+
+For component placement handles, drag along the world translation axes and around the axis of each saved Euler field. Move the component's cached meshes together about its authored origin during the gesture. Verify numeric and keyboard parity, cancellation on Escape or focus loss, and an exact native candidate on release before Apply.
 
 For contextual sketch relations, preview the solved geometry and downstream solids before applying. Verify a skewed plate's changed exact volume, grouped constraints in one Sketch Undo, and rejection of conflicts, stale selections, and failed native rebuilds. [Sketch relation guide](docs/sketching.md#preview-a-sketch-relation)
 

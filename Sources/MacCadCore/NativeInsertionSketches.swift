@@ -191,6 +191,7 @@ struct NativeInsertionSketches {
             validation.coordinateSpace = coordinates
             try validation.validateOutlineOffsets()
             try validation.validateLinkedSketchCopies()
+            sketch.worldProjectedEdgeIDs = try Set(original.worldProjectedEdgeIDs.map(authoredID))
             parameters = sketch
             entities = allCurves
             self.constraints = constraints

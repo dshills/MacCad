@@ -133,8 +133,8 @@ public struct ScrewDrive: Codable, Equatable, Identifiable, Sendable {
     func solve(in part: PartEvaluation, using geometry: GeometryService) async throws -> Solution {
         let hardware = try Hardware(in: part).resolve(shaft: shaft, nut: nut)
         let position = try hardware.travel.nutPosition(for: angle)
-        let shaftRest = part.authoredPlacement(for: hardware.shaft.version)
-        let nutRest = part.authoredPlacement(for: hardware.nut.version)
+        let shaftRest = part.worldAuthoredPlacement(for: hardware.shaft.version)
+        let nutRest = part.worldAuthoredPlacement(for: hardware.nut.version)
         let axis = simd_normalize(shaftRest.rotation.act(SIMD3(0, 0, 1)))
         let spin = simd_quatd(angle: angle.remainder(dividingBy: 2 * .pi), axis: axis)
         let shaftPose = AssemblyRigidPose(rotation: spin, translation: shaftRest.translation - spin.act(shaftRest.translation))
@@ -174,7 +174,7 @@ public struct ScrewDrive: Codable, Equatable, Identifiable, Sendable {
             guard part.states[feature.id] == .valid,
                   feature.outputs.contains(where: { $0.disposition == .create && $0.bodyId == endpoint.bodyID }),
                   part.versions[endpoint.version] != nil,
-                  let active = part.active[endpoint.bodyID], let body = part.versions[active],
+                  let active = part.active[endpoint.bodyID], let body = part.componentBody(active),
                   body.scene.properties.solidCount == 1 else {
                 throw SketchError.invalid("The screw drive's modeled \(role) is unavailable. Restore the original solid or remove the drive.")
             }
