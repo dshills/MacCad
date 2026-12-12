@@ -4800,56 +4800,87 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertFalse(intactAtExit)
     }
 
-    @MainActor func testShopDrawingCenterMarksPersistPerBodyAndDefaultOff() async throws {
-        let (history, stock, _) = try await makeStockHistory(thickness: 10)
-        let (_, secondExtrusion) = try await makeStock(in: history, origin: Point2(80, 0), thickness: 10)
-        let second = try bodyFor(secondExtrusion.id, in: history)
-        let legacy = try ShopDrawingSettings(bodyID: stock.id, sectionFraction: 0.4)
-        let data = try JSONEncoder().encode(legacy)
+    func testShopDrawingSettingsDecodeLegacyDefaultsAndRejectMalformedValues() throws {
+        let legacy = try ShopDrawingSettings(bodyID: CADID(), sectionFraction: 0.4)
+        let encoder = JSONEncoder()
+        let decoder = JSONDecoder()
+        let data = try encoder.encode(legacy)
         let record = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        XCTAssertNil(record["centerMarks"])
-        XCTAssertFalse(try JSONDecoder().decode(ShopDrawingSettings.self, from: data).centerMarks)
-        var invalid = record
-        invalid["centerMarks"] = "on"
-        XCTAssertThrowsError(try JSONDecoder().decode(ShopDrawingSettings.self, from: JSONSerialization.data(withJSONObject: invalid)))
+        let decoded = try decoder.decode(ShopDrawingSettings.self, from: data)
+        let switches: [(String, KeyPath<ShopDrawingSettings, Bool>)] = [
+            ("centerMarks", \.centerMarks), ("boltCircles", \.boltCircles),
+            ("hiddenEdges", \.hiddenEdges), ("isometricView", \.isometricView)
+        ]
+        for (key, flag) in switches {
+            XCTAssertNil(record[key], key)
+            XCTAssertFalse(decoded[keyPath: flag], key)
 
-        let enabled = try ShopDrawingSettings(bodyID: stock.id, sectionFraction: 0.4, centerMarks: true)
-        let other = try ShopDrawingSettings(bodyID: second.id)
-        XCTAssertTrue(try history.saveShopDrawing(other))
-        XCTAssertTrue(try history.saveShopDrawing(legacy))
-        XCTAssertTrue(try history.saveShopDrawing(enabled))
-        history.undo()
-        XCTAssertEqual(history.current.package.manifest.shopDrawings.first { $0.bodyID == stock.id }, legacy)
-        history.redo()
-        let reopened = try await roundTrip(history, named: "Center Marks.maccad")
-        XCTAssertEqual(reopened.package.manifest.shopDrawings.first { $0.bodyID == stock.id }, enabled)
-        XCTAssertEqual(reopened.package.manifest.shopDrawings.first { $0.bodyID == second.id }, other)
+            var enabled = record
+            enabled[key] = true
+            let bytes = try JSONSerialization.data(withJSONObject: enabled)
+            let layout = try decoder.decode(ShopDrawingSettings.self, from: bytes)
+            for (otherKey, otherFlag) in switches {
+                XCTAssertEqual(layout[keyPath: otherFlag], otherKey == key, "Decoded \(otherKey) with only \(key) set")
+            }
+            let encoded = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(layout)) as? [String: Any])
+            XCTAssertEqual(encoded[key] as? Bool, true, key)
+        }
+        XCTAssertNil(record["paperSize"])
+        XCTAssertNil(record["printScale"])
+        XCTAssertNil(record["titleBlock"])
+        XCTAssertEqual(decoded.paperSize, .a3)
+        XCTAssertEqual(decoded.printScale, .automatic)
+        XCTAssertTrue(decoded.titleBlock.isEmpty)
+
+        let title = try ShopDrawingSettings.TitleBlock(partNumber: "  BRK-1042  ", drawingRevision: "D2", material: "6061-T6 aluminum")
+        let compact = try ShopDrawingSettings(bodyID: legacy.bodyID, paperSize: .a4, printScale: .halfSize, titleBlock: title)
+        let encoded = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(compact)) as? [String: Any])
+        XCTAssertEqual(encoded["paperSize"] as? String, "A4")
+        XCTAssertEqual(encoded["printScale"] as? String, "1:2")
+        XCTAssertEqual((encoded["titleBlock"] as? [String: String])?["partNumber"], "BRK-1042")
+
+        let materialOnly = try ShopDrawingSettings.TitleBlock(partNumber: "", drawingRevision: "", material: "AISI 1018")
+        let sparse = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(materialOnly)) as? [String: String])
+        XCTAssertEqual(sparse, ["material": "AISI 1018"])
+
+        let invalidValues: [(String, Any)] = [
+            ("centerMarks", "on"), ("boltCircles", "on"), ("hiddenEdges", "show"), ("isometricView", "show"),
+            ("paperSize", "Legal"), ("printScale", "3:2"),
+            ("titleBlock", ["partNumber": "BRK\n1042"]), ("titleBlock", ["drawingRevision": 12]),
+            ("titleBlock", ["material": NSNull()]), ("titleBlock", ["material": String(repeating: "W", count: 97)]),
+            ("titleBlock", ["unknownField": "Invalid"])
+        ]
+        for (key, value) in invalidValues {
+            var malformed = record
+            malformed[key] = value
+            let bytes = try JSONSerialization.data(withJSONObject: malformed)
+            XCTAssertThrowsError(try decoder.decode(ShopDrawingSettings.self, from: bytes), "\(key) rejected \(value)")
+        }
     }
 
-    @MainActor func testShopDrawingBoltCirclesPersistPerBodyAndDefaultOff() async throws {
-        let (history, stock, _) = try await makeStockHistory(thickness: 10)
-        let (_, secondExtrusion) = try await makeStock(in: history, origin: Point2(80, 0), thickness: 10)
+    @MainActor func testShopDrawingSettingsUndoRedoAndReopenPerBody() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 8)
+        let (_, secondExtrusion) = try await makeStock(in: history, origin: Point2(80, 0), thickness: 8)
         let second = try bodyFor(secondExtrusion.id, in: history)
-        let legacy = try ShopDrawingSettings(bodyID: stock.id, sectionFraction: 0.4)
-        let data = try JSONEncoder().encode(legacy)
-        let record = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        XCTAssertNil(record["boltCircles"])
-        XCTAssertFalse(try JSONDecoder().decode(ShopDrawingSettings.self, from: data).boltCircles)
-        var invalid = record
-        invalid["boltCircles"] = "on"
-        XCTAssertThrowsError(try JSONDecoder().decode(ShopDrawingSettings.self, from: JSONSerialization.data(withJSONObject: invalid)))
-
-        let enabled = try ShopDrawingSettings(bodyID: stock.id, sectionFraction: 0.4, boltCircles: true)
-        let other = try ShopDrawingSettings(bodyID: second.id)
+        let original = try ShopDrawingSettings(bodyID: stock.id, sectionFraction: 0.4, centerMarks: true)
+        let title = try ShopDrawingSettings.TitleBlock(partNumber: "BRK-1042", drawingRevision: "D2", material: "6061-T6 aluminum")
+        let materialOnly = try ShopDrawingSettings.TitleBlock(partNumber: "", drawingRevision: "", material: "AISI 1018")
+        let other = try ShopDrawingSettings(bodyID: second.id, printScale: .oneFifth, titleBlock: materialOnly)
+        let updated = try ShopDrawingSettings(bodyID: stock.id, sectionFraction: 0.4, sectionAxis: .x,
+                                              centerMarks: true, boltCircles: true, hiddenEdges: true, isometricView: true,
+                                              paperSize: .a4, printScale: .halfSize, titleBlock: title)
+        XCTAssertTrue(try history.saveShopDrawing(original))
         XCTAssertTrue(try history.saveShopDrawing(other))
-        XCTAssertTrue(try history.saveShopDrawing(legacy))
-        XCTAssertTrue(try history.saveShopDrawing(enabled))
+        XCTAssertTrue(try history.saveShopDrawing(updated))
+        XCTAssertEqual(history.current.package.manifest.shopDrawings, [updated, other], "After saving")
+
         history.undo()
-        XCTAssertEqual(history.current.package.manifest.shopDrawings.first { $0.bodyID == stock.id }, legacy)
+        XCTAssertEqual(history.current.package.manifest.shopDrawings, [original, other], "After undo")
         history.redo()
-        let reopened = try await roundTrip(history, named: "Bolt Circles.maccad")
-        XCTAssertEqual(reopened.package.manifest.shopDrawings.first { $0.bodyID == stock.id }, enabled)
-        XCTAssertEqual(reopened.package.manifest.shopDrawings.first { $0.bodyID == second.id }, other)
+        XCTAssertEqual(history.current.package.manifest.shopDrawings, [updated, other], "After redo")
+
+        let reopened = try await roundTrip(history, named: "Drawing Settings.maccad")
+        XCTAssertEqual(reopened.package.manifest.shopDrawings, [updated, other], "After reopening")
     }
 
     @MainActor func testShopDrawingBoltCircleUpdatesPrintSpanAndRequiresVisibleRims() async throws {
@@ -4955,64 +4986,6 @@ final class CutWorkflowTests: XCTestCase {
         defer { CGPDFScannerRelease(scanner) }
         withExtendedLifetime(document) { XCTAssertTrue(CGPDFScannerScan(scanner)) }
         return paths.spans.filter { abs($0 - diameter * 72 / 25.4) < 0.01 }.count
-    }
-
-    @MainActor func testShopDrawingPrintScalePersistsAndDefaultsToAutomatic() async throws {
-        let (history, stock, _) = try await makeStockHistory(thickness: 8)
-        let (_, secondExtrusion) = try await makeStock(in: history, origin: Point2(80, 0), thickness: 8)
-        let second = try bodyFor(secondExtrusion.id, in: history)
-        let automatic = try ShopDrawingSettings(bodyID: stock.id)
-        let data = try JSONEncoder().encode(automatic)
-        let legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        XCTAssertNil(legacy["printScale"])
-        XCTAssertEqual(try JSONDecoder().decode(ShopDrawingSettings.self, from: data).printScale, .automatic)
-
-        var invalid = legacy
-        invalid["printScale"] = "3:2"
-        XCTAssertThrowsError(try JSONDecoder().decode(ShopDrawingSettings.self, from: JSONSerialization.data(withJSONObject: invalid)))
-
-        let manual = try ShopDrawingSettings(bodyID: stock.id, sectionAxis: .x, centerMarks: true, printScale: .halfSize)
-        let other = try ShopDrawingSettings(bodyID: second.id, printScale: .oneFifth)
-        let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(manual)) as? [String: Any])
-        XCTAssertEqual(wire["printScale"] as? String, "1:2")
-        XCTAssertTrue(try history.saveShopDrawing(other))
-        XCTAssertTrue(try history.saveShopDrawing(automatic))
-        XCTAssertTrue(try history.saveShopDrawing(manual))
-        history.undo()
-        XCTAssertEqual(history.current.package.manifest.shopDrawings.first { $0.bodyID == stock.id }, automatic)
-        history.redo()
-        let reopened = try await roundTrip(history, named: "Print Scale.maccad")
-        XCTAssertEqual(reopened.package.manifest.shopDrawings.first { $0.bodyID == stock.id }, manual)
-        XCTAssertEqual(reopened.package.manifest.shopDrawings.first { $0.bodyID == second.id }, other)
-    }
-
-    @MainActor func testShopDrawingPaperSizePersistsPerBodyAndDefaultsToA3() async throws {
-        let (history, stock, _) = try await makeStockHistory(thickness: 8)
-        let (_, secondExtrusion) = try await makeStock(in: history, origin: Point2(80, 0), thickness: 8)
-        let second = try bodyFor(secondExtrusion.id, in: history)
-        let legacyLayout = try ShopDrawingSettings(bodyID: stock.id, boltCircles: true)
-        let data = try JSONEncoder().encode(legacyLayout)
-        let record = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        XCTAssertNil(record["paperSize"])
-        XCTAssertEqual(try JSONDecoder().decode(ShopDrawingSettings.self, from: data).paperSize, .a3)
-        var unknown = record
-        unknown["paperSize"] = "Legal"
-        XCTAssertThrowsError(try JSONDecoder().decode(ShopDrawingSettings.self, from: JSONSerialization.data(withJSONObject: unknown)))
-
-        let compact = try ShopDrawingSettings(bodyID: stock.id, sectionAxis: .x, boltCircles: true,
-                                             paperSize: .a4, printScale: .halfSize)
-        let other = try ShopDrawingSettings(bodyID: second.id, printScale: .actualSize)
-        let encoded = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(compact)) as? [String: Any])
-        XCTAssertEqual(encoded["paperSize"] as? String, "A4")
-        XCTAssertTrue(try history.saveShopDrawing(other))
-        XCTAssertTrue(try history.saveShopDrawing(legacyLayout))
-        XCTAssertTrue(try history.saveShopDrawing(compact))
-        history.undo()
-        XCTAssertEqual(history.current.package.manifest.shopDrawings.first { $0.bodyID == stock.id }, legacyLayout)
-        history.redo()
-        let reopened = try await roundTrip(history, named: "Drawing Paper Size.maccad")
-        XCTAssertEqual(reopened.package.manifest.shopDrawings.first { $0.bodyID == stock.id }, compact)
-        XCTAssertEqual(reopened.package.manifest.shopDrawings.first { $0.bodyID == second.id }, other)
     }
 
     @MainActor func testNorthAmericanShopDrawingPaperSizesPersistAndRetainPhysicalScale() async throws {
@@ -5507,46 +5480,6 @@ final class CutWorkflowTests: XCTestCase {
                                expectedX: "60 ±0.1 mm", expectedY: "40 +0.3/−0.1 mm", expectedZ: "12 +0/−0.2 mm")
     }
 
-    @MainActor func testShopDrawingTitleBlockPersistsPerBodyAndRejectsMalformedData() async throws {
-        let (history, stock, _) = try await makeStockHistory(thickness: 8)
-        let (_, secondExtrusion) = try await makeStock(in: history, origin: Point2(80, 0), thickness: 8)
-        let second = try bodyFor(secondExtrusion.id, in: history)
-        let legacy = try ShopDrawingSettings(bodyID: stock.id)
-        let legacyData = try JSONEncoder().encode(legacy)
-        let record = try XCTUnwrap(JSONSerialization.jsonObject(with: legacyData) as? [String: Any])
-        XCTAssertNil(record["titleBlock"])
-        XCTAssertTrue(try JSONDecoder().decode(ShopDrawingSettings.self, from: legacyData).titleBlock.isEmpty)
-
-        let title = try ShopDrawingSettings.TitleBlock(partNumber: "  BRK-1042  ", drawingRevision: "D2", material: "6061-T6 aluminum")
-        let titled = try ShopDrawingSettings(bodyID: stock.id, paperSize: .a4, titleBlock: title)
-        let materialOnly = try ShopDrawingSettings.TitleBlock(partNumber: "", drawingRevision: "", material: "AISI 1018")
-        let other = try ShopDrawingSettings(bodyID: second.id, titleBlock: materialOnly)
-        let trimmed = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(title)) as? [String: String])
-        XCTAssertEqual(trimmed["partNumber"], "BRK-1042")
-        let sparse = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(materialOnly)) as? [String: String])
-        XCTAssertEqual(sparse, ["material": "AISI 1018"])
-        let invalid: [[String: Any]] = [
-            ["partNumber": "BRK\n1042"], ["drawingRevision": 12], ["material": NSNull()],
-            ["material": String(repeating: "W", count: 97)], ["unknownField": "Invalid"]
-        ]
-        for title in invalid {
-            var malformed = record
-            malformed["titleBlock"] = title
-            let bytes = try JSONSerialization.data(withJSONObject: malformed)
-            XCTAssertThrowsError(try JSONDecoder().decode(ShopDrawingSettings.self, from: bytes))
-        }
-
-        XCTAssertTrue(try history.saveShopDrawing(legacy))
-        XCTAssertTrue(try history.saveShopDrawing(other))
-        XCTAssertTrue(try history.saveShopDrawing(titled))
-        history.undo()
-        XCTAssertEqual(history.current.package.manifest.shopDrawings.first { $0.bodyID == stock.id }, legacy)
-        history.redo()
-        let reopened = try await roundTrip(history, named: "Drawing Title Blocks.maccad")
-        XCTAssertEqual(reopened.package.manifest.shopDrawings.first { $0.bodyID == stock.id }, titled)
-        XCTAssertEqual(reopened.package.manifest.shopDrawings.first { $0.bodyID == second.id }, other)
-    }
-
     @MainActor func testShopDrawingPDFKeepsCompleteTitleBlockOnA3AndA4() async throws {
         let service = geometry
         let (history, stock, _) = try await makeStockHistory(size: Point2(44, 30), thickness: 8, geometry: service)
@@ -5583,28 +5516,6 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertFalse(emptyText.contains("Part Number"))
         XCTAssertFalse(emptyText.contains("Drawing Revision"))
         XCTAssertFalse(emptyText.contains("Material"))
-    }
-
-    @MainActor func testShopDrawingHiddenEdgesPersistsAndDefaultsOff() async throws {
-        let (history, stock, _) = try await makeStockHistory(thickness: 8)
-        let original = try ShopDrawingSettings(bodyID: stock.id, centerMarks: true, paperSize: .a4, printScale: .halfSize)
-        let data = try JSONEncoder().encode(original)
-        let record = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        XCTAssertNil(record["hiddenEdges"])
-        XCTAssertFalse(try JSONDecoder().decode(ShopDrawingSettings.self, from: data).hiddenEdges)
-        var malformed = record
-        malformed["hiddenEdges"] = "show"
-        XCTAssertThrowsError(try JSONDecoder().decode(ShopDrawingSettings.self, from: JSONSerialization.data(withJSONObject: malformed)))
-
-        let shown = try ShopDrawingSettings(bodyID: stock.id, centerMarks: true, hiddenEdges: true,
-                                           paperSize: .a4, printScale: .halfSize)
-        XCTAssertTrue(try history.saveShopDrawing(original))
-        XCTAssertTrue(try history.saveShopDrawing(shown))
-        history.undo()
-        XCTAssertEqual(history.current.package.manifest.shopDrawings, [original])
-        history.redo()
-        let reopened = try await roundTrip(history, named: "Drawing With Hidden Edges.maccad")
-        XCTAssertEqual(reopened.package.manifest.shopDrawings, [shown])
     }
 
     @MainActor func testShopDrawingHiddenEdgesShowBlindFloorWithDashedVectors() async throws {
@@ -5767,32 +5678,6 @@ final class CutWorkflowTests: XCTestCase {
                 XCTAssertTrue(limitedText.contains("Export unavailable"), limitedText)
             }
         }
-    }
-
-    @MainActor func testShopDrawingIsometricViewPersistsAndDefaultsOff() async throws {
-        let (history, stock, _) = try await makeStockHistory(thickness: 8)
-        let (_, secondExtrusion) = try await makeStock(in: history, origin: Point2(80, 0), thickness: 8)
-        let second = try bodyFor(secondExtrusion.id, in: history)
-        let original = try ShopDrawingSettings(bodyID: stock.id, paperSize: .a4, printScale: .halfSize)
-        let data = try JSONEncoder().encode(original)
-        let record = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        XCTAssertNil(record["isometricView"])
-        XCTAssertFalse(try JSONDecoder().decode(ShopDrawingSettings.self, from: data).isometricView)
-        var malformed = record
-        malformed["isometricView"] = "show"
-        XCTAssertThrowsError(try JSONDecoder().decode(ShopDrawingSettings.self, from: JSONSerialization.data(withJSONObject: malformed)))
-
-        let shown = try ShopDrawingSettings(bodyID: stock.id, isometricView: true, paperSize: .a4, printScale: .halfSize)
-        let other = try ShopDrawingSettings(bodyID: second.id)
-        XCTAssertTrue(try history.saveShopDrawing(original))
-        XCTAssertTrue(try history.saveShopDrawing(other))
-        XCTAssertTrue(try history.saveShopDrawing(shown))
-        history.undo()
-        XCTAssertEqual(history.current.package.manifest.shopDrawings.first { $0.bodyID == stock.id }, original)
-        history.redo()
-        let reopened = try await roundTrip(history, named: "Drawing With Isometric View.maccad")
-        XCTAssertEqual(reopened.package.manifest.shopDrawings.first { $0.bodyID == stock.id }, shown)
-        XCTAssertEqual(reopened.package.manifest.shopDrawings.first { $0.bodyID == second.id }, other)
     }
 
     @MainActor func testShopDrawingIsometricVectorsPreservePrintScaleAndCompleteNotes() async throws {
