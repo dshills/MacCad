@@ -523,7 +523,8 @@ struct WorkspaceView: View {
         }
         .sheet(isPresented: $document.commandSearch, onDismiss: openRequestedPartCommand) { CommandSearch(document: document) }
         .sheet(item: $document.exportRequest, onDismiss: openExportSavePanel) { request in
-            ExportOptionsView(request: request, inspect: { try await document.inspectExportShells(request, bodyIDs: $0) }) { job in
+            ExportOptionsView(request: request, inspect: { try await document.inspectExportShells(request, bodyIDs: $0) },
+                              verifySTEP: { try await document.prepareSTEPExport(request, bodyIDs: $0) }) { job in
                 pendingExport = job; document.exportRequest = nil
             } cancel: { document.exportRequest = nil }
         }

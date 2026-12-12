@@ -358,7 +358,7 @@ struct MacCadMCP {
         }
         let geometry = doc.geometry
         try await STEPDestination.write(to: url, replacingExisting: overwrite) { staged in
-            if format == "step" { try await geometry.writeSTEP(bodies, to: staged) }
+            if format == "step" { try await geometry.writeVerifiedSTEPExchange(bodies, to: staged) }
             else { try await geometry.writeSTL(bodies, to: staged) }
         }
         return ["path": url.path, "bodies": bodies.count]

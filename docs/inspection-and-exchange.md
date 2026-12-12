@@ -96,6 +96,12 @@ Choose **Export Studio PNG…** for the current render at viewport pixels, 1920 
 - If the saved file changes externally, MacCad offers **Save a Copy**, **Reload**, or **Cancel**. The **Recover Unsaved Documents** menu offers committed snapshots from interrupted sessions. If removal of a discarded snapshot was interrupted, the next recovery scan finishes removing that snapshot and preserves any newer saved recovery point.
 - If a folder cannot be written or space runs out during a save, choose **Save a Copy** to try another location or **Cancel** to keep working in the same window. This also applies to a first save and a failed copy. Your edits and Undo history stay open.
 
+### Verify a STEP export
+
+Choose **File → Export STEP…**, select the bodies, then choose **Verify STEP**. MacCad writes the AP242 data and reads it back to check that each selected body remains a valid solid at its world position. It checks millimeter units, bounds, volume, surface area, original names, and supported colors. Overlapping or coincident bodies stay separate.
+
+Choose **Save STEP…** after verification. Changing the selection discards the prepared file. If the model changes, reopen export and verify the new revision. **Stop Verification** keeps the options open so you can try a different selection. One verified export supports up to 256 bodies, 64 MiB of STEP data, and 60 seconds of native verification.
+
 ### Export bodies for printing
 
 Choose **File → Export STL** and select the bodies to print. MacCad starts with your current body selection when you have one. For a single body, save a binary STL. For multiple bodies, choose **Output Files**.

@@ -2997,6 +2997,14 @@ The MacCad executable reopened a native document with a quarter-inch variant and
 
 All 12 focused tests passed. The full Xcode suite reported 880 passes, three opt-in skips, and zero failures in 267.91 seconds. The source hashes matched before and after testing. All test instances exited, managed scratch was empty, and temporary and recovery inventories matched their starting values.
 
+## Verified STEP export
+
+The hosted export workflow required a current verification receipt before it would save. The verified selection included a hidden body rotated 90° and translated away from the original. Both bodies retained identical long Unicode names with literal STEP escape text, distinct colors, millimeter units, and 160 mm³ volumes. The rotated body's bounds were (92, 25, 3) to (100, 35, 5) mm. Changing the selected bodies or the document revision made the old receipt unusable.
+
+A separate file contained 100 bodies with the same product name, including two coincident occurrences with distinct styles. Readback retained all 100 roots and verified each placement independently. Canceling native verification and changing the model while verification was pending both prevented an old receipt from reaching Save.
+
+Nine focused tests passed. The full Xcode suite finished in 286.44 seconds with 1,055 passes, three opt-in skips, and zero failures. The live MCP harness also exported and reimported STEP. Source checksums matched, both test processes exited, and managed scratch was empty. All 96 recovery paths matched the baseline and the test-generated window state was removed.
+
 ## Verified STL export for printing
 
 The hosted export workflow selected four bodies, including one hidden body with a 90° rotation and a translation. **Per-body ZIP** produced four separately readable STL entries with unique, safe names. The rotated 120 mm³ part retained world bounds from (28, 3, 0) to (32, 9, 5) mm.

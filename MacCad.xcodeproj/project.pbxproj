@@ -163,6 +163,7 @@
 		51A74C170000000000000262 /* SketchPointModelingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000261 /* SketchPointModelingTests.swift */; };
 		51A74C170000000000000272 /* SketchPointDraftTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000271 /* SketchPointDraftTests.swift */; };
 		51A74C1700000000000002A2 /* PrintingSTLExportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C1700000000000002A1 /* PrintingSTLExportTests.swift */; };
+		51A74C1700000000000002B2 /* VerifiedSTEPExchangeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C1700000000000002B1 /* VerifiedSTEPExchangeTests.swift */; };
 		51A74C170000000000000242 /* SketchPlaneSplitTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000241 /* SketchPlaneSplitTests.swift */; };
 		51A74C170000000000000232 /* SketchPlaneHoleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000231 /* SketchPlaneHoleTests.swift */; };
 		51A74C170000000000000222 /* SketchPlaneHoleDraftTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000221 /* SketchPlaneHoleDraftTests.swift */; };
@@ -392,6 +393,7 @@
 		51A74C170000000000000261 /* SketchPointModelingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchPointModelingTests.swift; sourceTree = "<group>"; };
 		51A74C170000000000000271 /* SketchPointDraftTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchPointDraftTests.swift; sourceTree = "<group>"; };
 		51A74C1700000000000002A1 /* PrintingSTLExportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrintingSTLExportTests.swift; sourceTree = "<group>"; };
+		51A74C1700000000000002B1 /* VerifiedSTEPExchangeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VerifiedSTEPExchangeTests.swift; sourceTree = "<group>"; };
 		51A74C170000000000000241 /* SketchPlaneSplitTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchPlaneSplitTests.swift; sourceTree = "<group>"; };
 		51A74C170000000000000231 /* SketchPlaneHoleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchPlaneHoleTests.swift; sourceTree = "<group>"; };
 		51A74C170000000000000221 /* SketchPlaneHoleDraftTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchPlaneHoleDraftTests.swift; sourceTree = "<group>"; };
@@ -486,6 +488,7 @@
 				51A74C170000000000000261 /* SketchPointModelingTests.swift */,
 				51A74C170000000000000271 /* SketchPointDraftTests.swift */,
 				51A74C1700000000000002A1 /* PrintingSTLExportTests.swift */,
+				51A74C1700000000000002B1 /* VerifiedSTEPExchangeTests.swift */,
 				51A74C170000000000000241 /* SketchPlaneSplitTests.swift */,
 				51A74C170000000000000231 /* SketchPlaneHoleTests.swift */,
 				51A74C170000000000000221 /* SketchPlaneHoleDraftTests.swift */,
@@ -1090,6 +1093,7 @@
 				51A74C170000000000000262 /* SketchPointModelingTests.swift in Sources */,
 				51A74C170000000000000272 /* SketchPointDraftTests.swift in Sources */,
 				51A74C1700000000000002A2 /* PrintingSTLExportTests.swift in Sources */,
+				51A74C1700000000000002B2 /* VerifiedSTEPExchangeTests.swift in Sources */,
 				51A74C170000000000000242 /* SketchPlaneSplitTests.swift in Sources */,
 				51A74C170000000000000232 /* SketchPlaneHoleTests.swift in Sources */,
 				51A74C170000000000000222 /* SketchPlaneHoleDraftTests.swift in Sources */,

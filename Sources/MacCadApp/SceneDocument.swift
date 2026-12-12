@@ -1729,12 +1729,22 @@ final class SceneDocument: ObservableObject {
         let report: PrintingSTLExport.ShellReport
     }
 
+    struct STEPPreparation: Sendable {
+        let requestID: UUID
+        let bodyIDs: [CADID]
+        fileprivate let verified: GeometryService.VerifiedSTEP
+
+        var byteCount: Int { verified.bytes.count }
+        var occurrenceCount: Int { verified.occurrences.count }
+    }
+
     struct ExchangeSaveJob: Sendable {
         let request: ExportRequest
         let bodyIDs: [CADID]
         let stlMode: PrintingSTLExport.Mode
         let review: STLShellReview?
         let acknowledged: Bool
+        var stepPreparation: STEPPreparation? = nil
 
         var fileExtension: String {
             if request.format == .stl, stlMode == .perBody, bodyIDs.count > 1 { return "zip" }
@@ -1750,6 +1760,12 @@ final class SceneDocument: ObservableObject {
             guard request.format == .stl, stlMode == .separateShells, bodyIDs.count > 1 else { return true }
             guard let review, review.requestID == request.id, review.bodyIDs == bodyIDs else { return false }
             return !review.report.needsAcknowledgment || acknowledged
+        }
+
+        var hasPreparedSTEP: Bool {
+            guard request.format == .step else { return true }
+            guard let stepPreparation else { return false }
+            return stepPreparation.requestID == request.id && stepPreparation.bodyIDs == bodyIDs
         }
     }
 
@@ -2014,6 +2030,22 @@ final class SceneDocument: ObservableObject {
             && request.entryID == entry?.id
     }
 
+    func prepareSTEPExport(_ request: ExportRequest, bodyIDs: [CADID]) async throws -> STEPPreparation {
+        guard request.format == .step, request.id == exportRequest?.id, exportRevisionMatches(request) else {
+            throw SketchError.invalid("The model changed. Reopen STEP export to verify its current bodies.")
+        }
+        let bodies = request.scope.selectedBodies(Set(bodyIDs))
+        guard !bodies.isEmpty, bodies.map(\.id) == bodyIDs else {
+            throw SketchError.invalid("Choose current bodies for STEP export.")
+        }
+        let verified = try await geometry.verifiedSTEPExchange(bodies.map(\.item))
+        try Task.checkCancellation()
+        guard request.id == exportRequest?.id, exportRevisionMatches(request) else {
+            throw SketchError.invalid("The model changed during verification. Reopen STEP export.")
+        }
+        return STEPPreparation(requestID: request.id, bodyIDs: bodyIDs, verified: verified)
+    }
+
     func inspectExportShells(_ request: ExportRequest, bodyIDs: [CADID]) async throws -> STLShellReview {
         guard request.format == .stl, request.id == exportRequest?.id, exportRevisionMatches(request) else {
             throw SketchError.invalid("The model changed. Reopen STL export to check its current bodies.")
@@ -2180,20 +2212,28 @@ final class SceneDocument: ObservableObject {
             report(SketchError.invalid("Review the current body selection and any shell warnings before exporting."))
             return nil
         }
-        let geometry = geometry, printing = bodies.map(\.printingBody), exchange = bodies.map(\.item)
+        guard job.hasPreparedSTEP else {
+            report(SketchError.invalid("Verify the current STEP selection before saving it."))
+            return nil
+        }
+        let geometry = geometry, printing = bodies.map(\.printingBody)
         let ticket = ExportTicket(staleMessage: "The model changed during export. Reopen export to use its current bodies.")
         let partChanges = $part.dropFirst()
             .filter { $0.evaluationID != job.request.evaluationID || $0.package.manifest.revision != job.request.modelRevision }
             .map { _ in () }.eraseToAnyPublisher()
         let entryChanges = $entry.map { $0?.id }.removeDuplicates().dropFirst().map { _ in () }.eraseToAnyPublisher()
         fileExportObservation = partChanges.merge(with: entryChanges).sink { ticket.invalidate() }
-        let activity = job.request.format == .step ? "Writing STEP…"
+        let activity = job.request.format == .step ? "Saving verified STEP…"
             : job.stlMode == .nativeUnion && printing.count > 1 ? "Union and STL verification…" : "Verifying STL meshes…"
         return startFileExport(to: url, activity: activity) {
             try await STEPDestination.write(to: url, beforeReplacement: { try ticket.validate() }) { stage in
                 try ticket.validate()
                 switch job.request.format {
-                case .step: try await geometry.writeSTEP(exchange, to: stage)
+                case .step:
+                    guard let data = job.stepPreparation?.verified.bytes else {
+                        throw SketchError.invalid("The verified STEP bytes are unavailable.")
+                    }
+                    try data.write(to: stage)
                 case .stl: try await PrintingSTLExport.write(printing, mode: job.stlMode, to: stage, geometry: geometry)
                 }
             }
@@ -2207,7 +2247,7 @@ final class SceneDocument: ObservableObject {
         let geometry = geometry
         return writeExchange(to: url, afterReplacement: afterReplacement) { stagedFile in
             switch format {
-            case .step: try await geometry.writeSTEP(bodies, to: stagedFile)
+            case .step: try await geometry.writeVerifiedSTEPExchange(bodies, to: stagedFile)
             case .stl: try await geometry.writeSTL(bodies, to: stagedFile)
             }
         }

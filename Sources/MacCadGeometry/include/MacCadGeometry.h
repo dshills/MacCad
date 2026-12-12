@@ -684,6 +684,9 @@ MCGStatus mcg_export_step(const MCGExportItem *items, size_t count, const char *
 MCGStatus mcg_export_step_verified(const MCGExportItem *items, size_t count, size_t maximumBytes,
                                    MCGShouldCancel shouldCancel, const void *context,
                                    MCGBytes **out, MCGSTEPProof *proofs);
+MCGStatus mcg_export_step_exchange_verified(const MCGExportItem *items, size_t count, size_t maximumBytes,
+                                   MCGShouldCancel shouldCancel, const void *context,
+                                   MCGBytes **out, MCGSTEPProof *proofs);
 void mcg_release_shape(MCGShape *shape);
 
 #ifdef __cplusplus

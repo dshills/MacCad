@@ -2481,7 +2481,7 @@ public final class GeometryService: Sendable {
         public let sourceVolume, importedVolume, sourceArea, importedArea: Double
         public let proofMode: String
 
-        fileprivate init(_ proof: MCGSTEPProof) {
+        fileprivate init(_ proof: MCGSTEPProof, mode: String) {
             minimum = proof.minimum.vector
             maximum = proof.maximum.vector
             solidCount = proof.solidCount
@@ -2489,7 +2489,7 @@ public final class GeometryService: Sendable {
             importedVolume = proof.importedVolume
             sourceArea = proof.sourceArea
             importedArea = proof.importedArea
-            proofMode = "native-common"
+            proofMode = mode
         }
     }
 
@@ -2563,8 +2563,26 @@ public final class GeometryService: Sendable {
 
     /// Returns only the exact STEP bytes read back and verified against every named occurrence.
     public func verifiedSTEP(_ bodies: [ExchangeBody], maximumByteCount: Int) async throws -> VerifiedSTEP {
-        guard (1...64).contains(bodies.count), maximumByteCount > 0 else {
-            throw GeometryFailure(.invalidInput, "Verified STEP requires 1–64 named bodies and a positive byte limit.")
+        try await verifiedSTEP(bodies, maximumByteCount: maximumByteCount, fabrication: true)
+    }
+
+    public static let maximumVerifiedSTEPExchangeBodies = 256
+    public static let maximumVerifiedSTEPExchangeBytes = 64 * 1024 * 1024
+
+    public func verifiedSTEPExchange(_ bodies: [ExchangeBody]) async throws -> VerifiedSTEP {
+        try await verifiedSTEP(bodies, maximumByteCount: Self.maximumVerifiedSTEPExchangeBytes, fabrication: false)
+    }
+
+    public func writeVerifiedSTEPExchange(_ bodies: [ExchangeBody], to url: URL) async throws {
+        let verified = try await verifiedSTEPExchange(bodies)
+        try Task.checkCancellation()
+        try verified.bytes.write(to: url)
+    }
+
+    private func verifiedSTEP(_ bodies: [ExchangeBody], maximumByteCount: Int, fabrication: Bool) async throws -> VerifiedSTEP {
+        let maxBodies = fabrication ? 64 : Self.maximumVerifiedSTEPExchangeBodies
+        guard (1...maxBodies).contains(bodies.count), maximumByteCount > 0 else {
+            throw GeometryFailure(.invalidInput, "Verified STEP requires 1–\(maxBodies) bodies and a positive byte limit.")
         }
         return try await runCancellable { cancellation in
             try Self.withSTEPItems(bodies) { items in
@@ -2572,8 +2590,11 @@ public final class GeometryService: Sendable {
                 var encoded: OpaquePointer?
                 try withUnsafePointer(to: cancellation) { context in
                     try proofs.withUnsafeMutableBufferPointer { output in
-                        let status = mcg_export_step_verified(items.baseAddress, items.count, maximumByteCount,
-                                                              WorkerCancellation.nativeCheck, context, &encoded, output.baseAddress)
+                        let status = fabrication
+                            ? mcg_export_step_verified(items.baseAddress, items.count, maximumByteCount,
+                                                       WorkerCancellation.nativeCheck, context, &encoded, output.baseAddress)
+                            : mcg_export_step_exchange_verified(items.baseAddress, items.count, maximumByteCount,
+                                                                WorkerCancellation.nativeCheck, context, &encoded, output.baseAddress)
                         if status.code == MCG_CANCELLED { throw CancellationError() }
                         try Self.check(status)
                     }
@@ -2584,7 +2605,9 @@ public final class GeometryService: Sendable {
                 guard let bytes = view.data, view.count > 0, view.count <= maximumByteCount else {
                     throw GeometryFailure(.file, "The verified STEP stream is missing or exceeds the byte limit.")
                 }
-                return VerifiedSTEP(bytes: Data(bytes: bytes, count: view.count), occurrences: proofs.map(VerifiedSTEPOccurrence.init))
+                let mode = fabrication ? "native-common" : "native-properties"
+                return VerifiedSTEP(bytes: Data(bytes: bytes, count: view.count),
+                                    occurrences: proofs.map { VerifiedSTEPOccurrence($0, mode: mode) })
             }
         }
     }
