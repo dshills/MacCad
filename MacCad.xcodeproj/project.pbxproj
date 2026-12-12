@@ -98,6 +98,7 @@
 		43C00926B9160F41A1DD5081 /* MCPPartLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43C00926B9160F41A1DD5080 /* MCPPartLibrary.swift */; };
 		139FA177EE24767A26C0A011 /* MCPExplodedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 139FA177EE24767A26C0A010 /* MCPExplodedView.swift */; };
 		1459017235A49ACD21A76761 /* MCPMeasurements.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1459017235A49ACD21A76760 /* MCPMeasurements.swift */; };
+		889201A5E382790684AAFA11 /* MCPTargetCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 889201A5E382790684AAFA10 /* MCPTargetCapture.swift */; };
 		4866D03FC52B492DCAA34011 /* SketchBoundaryProjection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4866D03FC52B492DCAA34010 /* SketchBoundaryProjection.swift */; };
 		327FC4D32CD11408AE245A11 /* MCPPartsList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 327FC4D32CD11408AE245A10 /* MCPPartsList.swift */; };
 		809BA911AE04FDA708E54171 /* MCPManufacturing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 809BA911AE04FDA708E54170 /* MCPManufacturing.swift */; };
@@ -426,6 +427,7 @@
 		43C00926B9160F41A1DD5080 /* MCPPartLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPPartLibrary.swift; sourceTree = "<group>"; };
 		139FA177EE24767A26C0A010 /* MCPExplodedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPExplodedView.swift; sourceTree = "<group>"; };
 		1459017235A49ACD21A76760 /* MCPMeasurements.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPMeasurements.swift; sourceTree = "<group>"; };
+		889201A5E382790684AAFA10 /* MCPTargetCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPTargetCapture.swift; sourceTree = "<group>"; };
 		4866D03FC52B492DCAA34010 /* SketchBoundaryProjection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchBoundaryProjection.swift; sourceTree = "<group>"; };
 		327FC4D32CD11408AE245A10 /* MCPPartsList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPPartsList.swift; sourceTree = "<group>"; };
 		809BA911AE04FDA708E54170 /* MCPManufacturing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPManufacturing.swift; sourceTree = "<group>"; };
@@ -821,6 +823,7 @@
 				43C00926B9160F41A1DD5080 /* MCPPartLibrary.swift */,
 				139FA177EE24767A26C0A010 /* MCPExplodedView.swift */,
 				1459017235A49ACD21A76760 /* MCPMeasurements.swift */,
+				889201A5E382790684AAFA10 /* MCPTargetCapture.swift */,
 				4866D03FC52B492DCAA34010 /* SketchBoundaryProjection.swift */,
 				327FC4D32CD11408AE245A10 /* MCPPartsList.swift */,
 				809BA911AE04FDA708E54170 /* MCPManufacturing.swift */,
@@ -1241,6 +1244,7 @@
 				43C00926B9160F41A1DD5081 /* MCPPartLibrary.swift in Sources */,
 				139FA177EE24767A26C0A011 /* MCPExplodedView.swift in Sources */,
 				1459017235A49ACD21A76761 /* MCPMeasurements.swift in Sources */,
+				889201A5E382790684AAFA11 /* MCPTargetCapture.swift in Sources */,
 				4866D03FC52B492DCAA34011 /* SketchBoundaryProjection.swift in Sources */,
 				327FC4D32CD11408AE245A11 /* MCPPartsList.swift in Sources */,
 				809BA911AE04FDA708E54171 /* MCPManufacturing.swift in Sources */,

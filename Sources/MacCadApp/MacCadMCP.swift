@@ -117,9 +117,12 @@ struct MacCadMCP {
         tool("export_flat_dxf", "Write the original sheet feature blank in mm before downstream cuts. Optionally add BEND_UP and BEND_DOWN centerlines separate from CUT.",
              ["revision": integer, "featureID": string, "path": string, "includeBends": boolean, "overwrite": boolean],
              requiring: ["revision", "featureID", "path"]),
-        tool("extrude", "Create a Fixed Depth or To Face Extrude, Join, or Cut, or a Through All Cut. Lengths are millimeters and draftAngle is degrees.",
+        tool("capture_targets", "Preview recapturing stock at a saved Extrude or Revolve Join or Cut, or a sketch-plane Hole. Includes hidden earlier bodies with measurable overlap. A Join keeps its primary if possible. Review targetVersions before applying.",
+             ["revision": integer, "featureID": string, "primaryTarget": string], requiring: ["revision", "featureID"]),
+        tool("extrude", "Create a Fixed Depth or To Face Extrude, Join, or Cut, or a Through All Cut. Lengths are millimeters and draftAngle is degrees. Set captureTargets instead of explicit targets for a fixed-depth Join or a fixed-depth or Through All Cut. Capture returns a modeling plan for review, omit preview.",
              ["revision": integer, "sketch": string, "distance": number, "direction": choice(["normal", "reverse", "symmetric", "twoSides"]),
               "mode": choice(["newBody", "join", "cut"]), "target": string, "targets": strings, "reverseDepth": number, "startOffset": number,
+              "captureTargets": boolean, "primaryTarget": string,
               "draftAngle": number, "distanceFormula": string, "name": string, "preview": boolean, "profileCurves": strings,
               "profileRegion": object,
               "termination": ["type": "object", "properties": ["type": choice(["throughAll", "toFace"]), "face": faceSelector,
@@ -342,7 +345,13 @@ struct MacCadMCP {
                 try data.write(to: staged)
             }
             return ["path": url.path, "flatLength": sheet.flatLength, "width": sheet.width, "bendCenters": sheet.bendCenters]
-        case "maccad_extrude": return try await append(extrusion(args, in: doc.part), args: args, in: doc)
+        case "maccad_capture_targets": return try previewSingleStep(.captureTargets, args, in: doc)
+        case "maccad_extrude":
+            if try args.optional("captureTargets") == true {
+                guard args.values["preview"] == nil else { throw MCPFailure("Capture opens a native plan. Omit preview.") }
+                return try previewSingleStep(.extrude, args, in: doc)
+            }
+            return try await append(extrusion(args, in: doc.part), args: args, in: doc)
         case "maccad_revolve": return try previewSingleStep(.revolve, args, in: doc)
         case "maccad_hole": return try previewSingleStep(.hole, args, in: doc)
         case "maccad_boolean": return try previewSingleStep(.boolean, args, in: doc)
@@ -868,7 +877,12 @@ struct MacCadMCP {
     private func extrusion(_ args: Arguments, in part: PartEvaluation) throws -> Feature {
         let sketch: CADID = try args.required("sketch")
         let mode: ExtrudeParameters.Mode = try args.optional("mode") ?? .newBody
-        let targets = try extrusionTargets(args, mode: mode, in: part)
+        let capture: Bool = try args.optional("captureTargets") ?? false
+        guard capture || args.values["primaryTarget"] == nil else { throw MCPFailure("Use primaryTarget with a captured Join.") }
+        guard !capture || (args.values["targets"] == nil && args.values["target"] == nil) else {
+            throw MCPFailure("Choose captureTargets or explicit stock.")
+        }
+        let targets = capture ? [] : try extrusionTargets(args, mode: mode, in: part)
         var inputs: [FeatureInput] = [.profile(sketch)]
         inputs.append(contentsOf: targets.map(FeatureInput.target))
         let extent: ExtrudeParameters.Extent
@@ -1137,7 +1151,23 @@ struct MacCadMCP {
                     result["allowances"] = sheet.allowances
                 case .loft: edit = nativeAppend(try loft(args, in: part), in: part)
                 case .shell: edit = nativeAppend(try shell(args, in: part), in: part)
-                case .extrude: edit = nativeAppend(try extrusion(args, in: part), in: part)
+                case .extrude:
+                    var feature = try extrusion(args, in: part)
+                    if try args.optional("captureTargets") == true {
+                        feature = try await capturingTargets(for: feature, primary: args.optional("primaryTarget"), in: part, geometry: geometry)
+                    }
+                    edit = nativeAppend(feature, in: part)
+                case .captureTargets:
+                    let id: CADID = try args.required("featureID")
+                    var package = part.package
+                    guard let index = package.manifest.features.firstIndex(where: { $0.id == id }) else {
+                        throw MCPFailure("Choose a saved feature from this document.")
+                    }
+                    let original = package.manifest.features[index]
+                    let updated = try await capturingTargets(for: original, primary: args.optional("primaryTarget"), in: part, geometry: geometry)
+                    guard updated.inputs != original.inputs else { throw MCPFailure("The saved targets already match the intersecting stock.") }
+                    package.manifest.features[index] = updated
+                    edit = NativeEdit(featureID: id, selection: id) { try await $0.prepare(package, editing: id) }
                 case .revolve: edit = try await nativeAppend(revolve(args, in: part, geometry: geometry), in: part)
                 case .hole: edit = try await nativeAppend(hole(args, in: part, geometry: geometry), in: part)
                 case .boolean: edit = nativeAppend(try booleanFeature(args, in: part), in: part)
@@ -1207,7 +1237,7 @@ struct MacCadMCP {
                 }
             }
         }
-        if command == .revolve || command == .hole, let editedFeature {
+        if [.extrude, .revolve, .hole, .captureTargets].contains(command), let editedFeature {
             receipt["targetVersions"] = editedFeature.inputs.compactMap { input -> Object? in
                 guard case .target(let version) = input else { return nil }
                 return ["bodyID": version.bodyId.description, "featureID": version.featureId.description]

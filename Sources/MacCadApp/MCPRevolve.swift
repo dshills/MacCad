@@ -47,23 +47,13 @@ extension MacCadMCP {
             throw MCPFailure("Specify a primaryTarget only for captured Revolve Join.")
         }
 
-        var targets: [BodyVersion]
         if capture {
-            guard mode != .newBody, args.values["target"] == nil, args.values["targets"] == nil else {
+            guard args.values["target"] == nil, args.values["targets"] == nil else {
                 throw MCPFailure("Capture intersecting stock for Revolve Join or Cut without explicit targets.")
             }
-            targets = try await PartEvaluator(geometry: geometry).captureIntersectedProfileTargets(feature, in: part)
-            guard !targets.isEmpty else { throw MCPFailure("The Revolve does not overlap any authored target bodies.") }
-            if let primary {
-                guard let index = targets.firstIndex(where: { $0.bodyId == primary }) else {
-                    throw MCPFailure("The primary target was not captured by this Revolve.")
-                }
-                let primaryVersion = targets.remove(at: index)
-                targets.insert(primaryVersion, at: 0)
-            }
-        } else {
-            targets = try extrusionTargets(args, mode: mode, in: part)
+            return try await capturingTargets(for: feature, primary: primary, in: part, geometry: geometry)
         }
+        let targets = try extrusionTargets(args, mode: mode, in: part)
         parameters.multipleTargets = targets.count > 1
         feature.parameters = .revolve(parameters)
         feature.inputs = [profile] + targets.map(FeatureInput.target) + axisInputs

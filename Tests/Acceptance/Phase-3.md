@@ -3682,3 +3682,9 @@ TEST_RUNNER_MACCAD_NATIVE_EXCHANGE_ROOT="$exchange_root" Scripts/test-maccad.sh 
 ```
 
 After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. Verify that the progress row disappears and the original plate remains. After `cancel-import-observed` appears, create an empty `start-export` file in the output directory. After `cancel-export-ready` appears, click **Cancel Export** and verify that the row shows **Canceling export…**. After `cancel-export-observed` appears, create an empty `finish-check` file. The driver verifies that the held jobs publish no document edits and that the existing destination bytes stay intact. It writes the pointer-to-AppKit-redraw samples to `report.json`, closes its window, and exits.
+
+## Local MCP target capture
+
+- Run `check_target_capture` and `check_typed_revolve_and_hole` in the stdio harness. Preview a Through All Cut across visible and hidden plates, cancel, then cut only the lower plate. Add another plate above both. Recapture the saved cut and verify the exact original stock versions, unchanged preview manifest and one revision on Apply.
+- Each earlier plate loses 16π mm³. The later stock stays at 1,280 mm³. Check unchanged scope rejection, Undo, Redo and reopen. A Join can keep the hidden plate as primary and must reject a primary outside the sweep.
+- Exercise [Strata Drill Stack](../../Examples/README.md#32-strata-drill-stack) on a copy. After Apply and reopen each plate holds 41,472 − 1,728π mm³. The later carrier retains all 53,200 mm³.

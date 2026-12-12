@@ -110,13 +110,8 @@ extension MacCadMCP {
         let component = part.package.manifest.componentOwner(ofFeature: id)
         var feature = try Feature(parameters, inputs: [.profile(id)], name: args.optional("name"),
                                   expressions: expressions, componentID: component)
-        let targets: [BodyVersion]
-        if capture {
-            targets = try await PartEvaluator(geometry: geometry).captureIntersectedProfileTargets(feature, in: part)
-            guard !targets.isEmpty else { throw MCPFailure("The drill layout removed no measurable material from an earlier body.") }
-        } else {
-            targets = try holeTargets(explicit ?? [], in: part, allowed: HoleParameters.sketchTargetCount)
-        }
+        if capture { return try await capturingTargets(for: feature, primary: nil, in: part, geometry: geometry) }
+        let targets = try holeTargets(explicit ?? [], in: part, allowed: HoleParameters.sketchTargetCount)
         feature.parameters = try dimensions.parameters(at: pose, multipleTargets: targets.count > 1)
         feature.inputs = targets.map(FeatureInput.target) + [.profile(id)]
         return feature

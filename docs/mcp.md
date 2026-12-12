@@ -178,6 +178,14 @@ For To Face, use a face selector in `termination`, for example `{"type":"toFace"
 
 Call `maccad_get_sketch_regions` with a solved sketch ID to discover regions formed by lines, circles, and arcs, along with their exact sketch-plane areas and local bounds. Pass the chosen item's `reference` object as `profileRegion` to `maccad_extrude` or `maccad_pocket` to use that region. The reference follows its source curves and junctions when dimensions change. Read the regions again if a topology edit removes the selected boundary.
 
+### Capture intersecting stock
+
+For a new fixed-depth Extrude Join or Cut, Through All Cut, Revolve Join or Cut, or sketch-plane Hole, set `captureTargets: true` and omit `target`, `targets` and `preview`. MacCad opens a modeling plan. A Join can name a captured `primaryTarget` to keep its body ID.
+
+To update an existing operation, open a copy of [Strata Drill Stack](../Examples/README.md#32-strata-drill-stack) and read the feature ID of **Eight guide holes** from `maccad_get_model`. Call `maccad_capture_targets` with `document`, `revision` and that `featureID`. MacCad tests for positive overlap with stock in the same component at that step, including hidden bodies. A saved Join keeps its primary when it still overlaps unless you choose a different `primaryTarget`.
+
+Review `results[0].targetVersions` in `maccad_plan_status` when ready. Strata should list the bottom, center and upper plates in order. The carrier came later and stays solid. Pass the plan ID to `maccad_apply_plan` or `maccad_cancel_plan`. Apply saves explicit target versions, so later edits never silently add stock. Recapturing an unchanged list reports a failed plan without adding an Undo step.
+
 ### Exchange sketch DXF
 
 Call `maccad_import_sketch_dxf` with the current `revision`, an absolute `path`, and `plane` set to `XY`, `XZ`, or `YZ`. Omit `units` or use `file` to read declared insertion units. For an explicit override use `mm`, `cm`, `m`, `in`, or `ft`. The optional `name` labels the sketch.

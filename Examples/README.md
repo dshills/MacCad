@@ -233,4 +233,18 @@ Each upper sketch projects 25 edges from the blue base. Eight edges form the out
 | --- | --- |
 | [![A front section showing the deep bores above the low stop](screenshots/31-lumen-low-stop.png)](screenshots/31-lumen-low-stop.png) | [![The four sectioned bores now stop above the high stop](screenshots/31-lumen-high-stop.png)](screenshots/31-lumen-high-stop.png) |
 
+### 32 Strata Drill Stack
+
+[Editable model](32%20Strata%20Drill%20Stack.maccad) · [Drill from a sketch plane](../docs/solid-modeling.md#drill-from-a-sketch-plane) · [Capture through MCP](../docs/mcp.md#capture-intersecting-stock)
+
+[![Strata with a blue guide plate, silver and copper stock and four capped guide pillars](screenshots/32-strata-drill-stack.png)](screenshots/32-strata-drill-stack.png)
+
+1. On a copy, switch to **Front** and set a **Y** section at **−14 mm**. Only the blue plate has holes.
+2. Open **Eight guide holes → Edit Feature** and choose **Capture Intersecting Targets**. Check that **Stock Bodies** lists all three plates.
+3. Preview and apply. Each of the eight 12 mm holes now crosses all three plates. The carrier stays solid because it entered the history after drilling.
+
+| Upper plate only | All three plates |
+| --- | --- |
+| [![A section through the first four guide holes](screenshots/32-strata-upper.png)](screenshots/32-strata-upper.png) | [![Four continuous passages through the plates above an intact base](screenshots/32-strata-through.png)](screenshots/32-strata-through.png) |
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

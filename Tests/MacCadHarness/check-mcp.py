@@ -93,7 +93,7 @@ def check(client, scratch):
             "maccad_cancel_library_import",
             "maccad_parts_list", "maccad_export_parts_list_csv",
             "maccad_exploded_view", "maccad_export_exploded_pdf", "maccad_measure_geometry", "maccad_manufacturing_checks",
-            "maccad_boolean", "maccad_split_body", "maccad_body_pattern", "maccad_list_motions", "maccad_set_motion",
+            "maccad_capture_targets", "maccad_boolean", "maccad_split_body", "maccad_body_pattern", "maccad_list_motions", "maccad_set_motion",
             "maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole",
             "maccad_create_sketch_geometry", "maccad_edit_sketch_geometry", "maccad_fillet", "maccad_chamfer"} <= {
         tool["name"] for tool in tools
@@ -206,6 +206,7 @@ def check(client, scratch):
     if os.environ.get("MACCAD_CHECK_MERIDIAN") == "1":
         check_assembly_travel(client, scratch)
         print("MacCad MCP verified Meridian adaptive travel, motion preview, Undo and reopen")
+    check_target_capture(client, scratch)
     check_end_face_repair(client, scratch)
     check_hole_entry_repair(client, scratch)
     check_face_reference_repair(client, scratch)
@@ -955,6 +956,64 @@ def assert_body_bounds(body, minimum, maximum):
         assert len(body[key]) == len(expected) and all(
             math.isclose(actual, target, abs_tol=1e-7) for actual, target in zip(body[key], expected)
         ), body
+
+
+def check_target_capture(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def edit(tool, **args):
+        return call(tool, revision=call("get_model")["document"]["revision"], **args)
+
+    def preview(tool, expected="ready", **args):
+        return wait_for_plan(client, doc, edit(tool, **args), expected)
+
+    def stock(z):
+        profile = edit("create_sketch", plane="XY", offset=z, shape="rectangle", width=20, height=16)
+        block = edit("extrude", sketch=profile["feature"]["id"], distance=4)
+        return next(b for b in block["bodies"] if b["featureID"] == block["feature"]["id"])
+
+    low, high = stock(0), stock(8)
+    edit("set_body", body=high["id"], visible=False)
+    circle = edit("create_sketch", plane="XY", shape="circle", radius=2, origin=[5, 5])["feature"]["id"]
+    through = dict(sketch=circle, mode="cut", termination={"type": "throughAll"})
+    preview("extrude", "failed", **through, captureTargets=True, target=low["id"])
+    preview("extrude", "failed", **through, captureTargets=True, primaryTarget=high["id"])
+    captured = preview("extrude", **through, captureTargets=True)
+    targets = [{"bodyID": b["id"], "featureID": b["featureID"]} for b in (low, high)]
+    assert captured["results"][0]["targetVersions"] == targets
+    call("cancel_plan", planId=captured["planId"])
+    cut = edit("extrude", **through, target=low["id"])
+    later = stock(16)
+    baseline = call("get_model")["manifest"]
+    preview("capture_targets", "failed", featureID=later["featureID"])
+    changed = preview("capture_targets", featureID=cut["feature"]["id"])
+    assert changed["results"][0]["targetVersions"] == targets
+    assert call("get_model")["manifest"] == baseline
+    applied = call("apply_plan", planId=changed["planId"])
+    assert applied["revision"] == baseline["revision"] + 1
+    volumes = {b["id"]: b["volumeMM3"] for b in applied["bodies"]}
+    assert all(math.isclose(volumes[b["id"]], 1280 - 16 * math.pi) for b in (low, high))
+    assert math.isclose(volumes[later["id"]], 1280)
+    preview("capture_targets", "failed", featureID=cut["feature"]["id"])
+    edit("history", action="undo")
+    assert call("get_model")["manifest"]["features"] == baseline["features"]
+    edit("history", action="redo")
+    post = edit("create_sketch", plane="XY", shape="circle", radius=2, origin=[14, 5])["feature"]["id"]
+    join = dict(sketch=post, mode="join", distance=13, captureTargets=True)
+    preview("extrude", "failed", **join, primaryTarget=later["id"])
+    joined = preview("extrude", **join, primaryTarget=high["id"])
+    assert [r["bodyID"] for r in joined["results"][0]["targetVersions"]] == [high["id"], low["id"]]
+    assert {b["id"] for b in joined["bodies"]} == {high["id"], later["id"]}
+    call("cancel_plan", planId=joined["planId"])
+    path = str(scratch / "Historical stock.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    reopened = client.call("open_document", path=path)
+    assert reopened["bodies"] == applied["bodies"]
+    client.call("close_document", document=reopened["id"])
 
 
 def check_end_face_repair(client, scratch):
@@ -3063,4 +3122,4 @@ if __name__ == "__main__":
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
     if not benchmark_only:
-        print("MacCad MCP verified: Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+        print("MacCad MCP verified: Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
