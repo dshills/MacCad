@@ -32,6 +32,7 @@ public struct NativePartInsertion: Sendable {
     private let destinationOwner: CADID?
     private let copiedComponentIDs: [CADID?: CADID]
     private let libraryPlacement: (bodies: [CADID], origin: SIMD3<Double>)?
+    private let libraryComponentPlacement: (sourceID: CADID, origin: SIMD3<Double>)?
     private let usesSelectedParameters: Bool
 
     init(source: PartEvaluation, selection: Selection, destination: PartEvaluation, libraryOrigin: SIMD3<Double>? = nil,
@@ -63,16 +64,24 @@ public struct NativePartInsertion: Sendable {
             guard (0..<3).allSatisfy({ ModelLimits.signedOffset.contains(libraryOrigin[$0]) }) else {
                 throw Self.invalid("Choose a library part origin within ±100,000 mm on each world axis.")
             }
-            let ordered = source.package.manifest.bodies.map(\.id).filter(selected.contains)
-            guard !ordered.isEmpty, selected.isSubset(of: active), ordered.count == selected.count else {
-                throw Self.invalid("Choose active library solids to place.")
+            if case .component(let id) = selection {
+                libraryComponentPlacement = (id, libraryOrigin)
+                libraryPlacement = nil
+                scope = selection
+            } else {
+                let ordered = sourceManifest.bodies.map(\.id).filter(selected.contains)
+                guard !ordered.isEmpty, selected.isSubset(of: active), ordered.count == selected.count else {
+                    throw Self.invalid("Choose active library solids to place.")
+                }
+                libraryPlacement = (ordered, libraryOrigin)
+                libraryComponentPlacement = nil
+                // Keep the existing single-body capture path, including its
+                // behavior with a source file that still has unrelated sketches.
+                scope = selection == .all && ordered.count == 1 ? .body(ordered[0]) : selection
             }
-            libraryPlacement = (ordered, libraryOrigin)
-            // Keep the existing single-body capture path, including its
-            // behavior with a source file that still has unrelated sketches.
-            scope = selection == .all && ordered.count == 1 ? .body(ordered[0]) : selection
         } else {
             libraryPlacement = nil
+            libraryComponentPlacement = nil
             scope = selection
         }
         features = try Self.select(scope, from: source)
@@ -105,6 +114,10 @@ public struct NativePartInsertion: Sendable {
     }
 
     func copiedBodyID(_ sourceID: CADID) -> CADID? { bodyIDs[sourceID] }
+
+    func copiedComponentID(_ sourceID: CADID) -> CADID? {
+        copiedComponentIDs[Self.sourceOwner(for: sourceID, in: source.package.manifest)]
+    }
 
     func replay(using evaluator: PartEvaluator) async throws -> PartEvaluation {
         let resources = try NativeInsertionResources(source: source.package, destination: destination.package,
@@ -147,7 +160,62 @@ public struct NativePartInsertion: Sendable {
         if let libraryPlacement {
             return try await place(libraryPlacement.bodies, at: libraryPlacement.origin, in: candidate, using: evaluator)
         }
+        if let libraryComponentPlacement {
+            return try await placeComponent(libraryComponentPlacement.sourceID, at: libraryComponentPlacement.origin,
+                                            in: candidate, using: evaluator)
+        }
         return candidate
+    }
+
+    private func placeComponent(_ sourceID: CADID, at origin: SIMD3<Double>, in candidate: PartEvaluation,
+                                using evaluator: PartEvaluator) async throws -> PartEvaluation {
+        guard let id = copiedComponentID(sourceID) else { throw Self.invalid("The copied library component is unavailable.") }
+        var package = candidate.package
+        var components = package.manifest.components
+        guard let index = components.firstIndex(where: { $0.id == id }) else {
+            throw Self.invalid("The copied library component is unavailable.")
+        }
+        let before = components[index].placement ?? .identity
+        let delta = origin - before.translation
+        guard delta != .zero else { return candidate }
+        let placement = ComponentPlacement(translation: origin, rotation: before.rotation)
+        try placement.validate()
+        components[index].placement = placement == .identity ? nil : placement
+        package.manifest.components = components
+        let result = try await evaluator.evaluate(package, reusing: candidate)
+        try Task.checkCancellation()
+        guard result.active == candidate.active, result.states == candidate.states,
+              result.assembly.diagnostics == candidate.assembly.diagnostics,
+              result.assembly.fittedDiagnostics == candidate.assembly.fittedDiagnostics,
+              result.assembly.screwDriveDiagnostics == candidate.assembly.screwDriveDiagnostics else {
+            throw Self.invalid("Placing the library component changed its editable history or assembly relationships.")
+        }
+
+        let owners = package.manifest.componentOwnership
+        for (body, version) in candidate.active where owners.bodies[body] == id {
+            try Task.checkCancellation()
+            let prior = candidate.resolvedPlacement(for: version)
+            guard let original = candidate.assembledBody(version), let placed = result.assembledBody(version),
+                  result.resolvedPlacement(for: version).matches(.init(rotation: prior.rotation, translation: prior.translation + delta)),
+                  Self.sameTranslatedBody(original, placed, by: delta) else {
+                throw Self.invalid("Placing the library component could not preserve every solid’s shape and relative position.")
+            }
+        }
+        for (feature, sketch) in candidate.sketches where owners.features[feature] == id {
+            guard let placed = result.sketches[feature], Self.sameFrame(sketch.frame, placed.frame),
+                  Self.sameFrame(sketch.supportFrame, placed.supportFrame) else {
+                throw Self.invalid("Placing the library component changed a sketch's authored frame.")
+            }
+        }
+        return result
+    }
+
+    private static func sameTranslatedBody(_ original: EvaluatedBody, _ placed: EvaluatedBody, by delta: SIMD3<Double>) -> Bool {
+        let source = original.scene.properties, result = placed.scene.properties
+        return source.solidCount == result.solidCount && original.rgba == placed.rgba
+            && abs(source.volume - result.volume) <= max(1e-10, source.volume * 1e-9)
+            && IndependentReference.near(source.minimum + delta, result.minimum)
+            && IndependentReference.near(source.maximum + delta, result.maximum)
     }
 
     private func place(_ selected: [CADID], at origin: SIMD3<Double>, in candidate: PartEvaluation,
@@ -199,12 +267,7 @@ public struct NativePartInsertion: Sendable {
                   result.resolvedPlacement(for: version).matches(.init(rotation: pose.rotation, translation: pose.translation + delta)) else {
                 throw Self.invalid("Placing the library part changed a solid’s saved assembly position.")
             }
-            let sourceShape = before.scene.properties, placedShape = after.scene.properties
-            let tolerance = max(1e-10, sourceShape.volume * 1e-9)
-            guard placedShape.solidCount == sourceShape.solidCount, before.rgba == after.rgba,
-                  abs(sourceShape.volume - placedShape.volume) <= tolerance,
-                  IndependentReference.near(sourceShape.minimum + delta, placedShape.minimum),
-                  IndependentReference.near(sourceShape.maximum + delta, placedShape.maximum) else {
+            guard Self.sameTranslatedBody(before, after, by: delta) else {
                 throw Self.invalid("The native library placement changed a solid’s shape.")
             }
         }

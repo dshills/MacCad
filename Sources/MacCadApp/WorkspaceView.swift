@@ -460,7 +460,7 @@ struct WorkspaceView: View {
     let chooseImageExport: (SceneDocument.ImageExportSubject) -> Void
     let completeSaveOrExport: (SceneDocument.FileOutput, SceneDocument.SaveOrExportRequest) -> Void
     let openReusablePart: () -> Void
-    let openPartLibrary: (Bool) -> Void
+    let openPartLibrary: (SceneDocument.PartLibraryRequest) -> Void
     let dropLibraryPart: (UUID, SIMD3<Double>) -> Bool
     let chooseConfigurationSTLArchive: (UUID) -> Void
     let chooseConfigurationFabricationPackage: (SceneDocument.ConfigurationFabricationSelection) -> Void
@@ -611,7 +611,7 @@ struct WorkspaceView: View {
         else if document.takeBodyGroupMoveRequest() { openBodyGroupMove() }
         else if document.takeComponentCreationRequest() { openAddComponent() }
         else if document.takeComponentPlacementRequest() { openMoveComponent() }
-        else if let capturing = document.takePartLibraryRequest() { openPartLibrary(capturing) }
+        else if let request = document.takePartLibraryRequest() { openPartLibrary(request) }
         else if document.takePartsListRequest() { openPartsList() }
         else if document.takeModelingWorkflowsRequest() { openModelingWorkflows() }
         else if document.takeSavedCameraViewsRequest() { document.showSavedCameraViews() }

@@ -35,6 +35,7 @@ struct NativeInsertionEditor: View {
             if let origin = draft.libraryOrigin {
                 let label = origin == .zero ? "World Origin" : "XY Plane"
                 LabeledContent("Placement", value: label)
+                if scope == .component { LabeledContent("Anchor", value: "Component Origin") }
             } else if let source = draft.source { sourceSelection(source) }
             if document.isWorking {
                 ProgressView(draft.source == nil ? "Reading native part…" : "Preparing insertion…").controlSize(.small)

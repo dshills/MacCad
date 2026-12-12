@@ -789,7 +789,8 @@ final class SceneDocument: ObservableObject {
     private var pendingComponentPlacement = false
     @Published private(set) var isPreparingBodyGroupMove = false
     @Published private(set) var isPreparingComponentPlacement = false
-    private var pendingPartLibrary: Bool?
+    enum PartLibraryRequest: Equatable { case browse, captureBodies, captureComponent }
+    private var pendingPartLibrary: PartLibraryRequest?
     private var pendingPartsList = false
     private var pendingModelingWorkflows = false
     private var pendingCameraViews = false
@@ -3317,9 +3318,23 @@ final class SceneDocument: ObservableObject {
 
     var canCaptureLibraryPart: Bool { canInsertReusablePart && !part.active.isEmpty }
 
-    func requestPartLibrary(capturing: Bool) { pendingPartLibrary = capturing }
+    var libraryComponentCaptureChoice: PartLibraryWindow.ComponentCaptureChoice? {
+        guard canInsertReusablePart else { return nil }
+        let manifest = part.package.manifest
+        let id = effectiveComponentID ?? manifest.documentId
+        guard let component = NativePartInsertion.reusableComponents(in: manifest).first(where: { $0.id == id }) else { return nil }
+        let owner = activeComponentID
+        let bodyCount = part.active.keys.count { componentOwner(ofBody: $0) == owner }
+        let sketchCount = part.sketches.count { id, sketch in
+            componentOwner(ofFeature: id) == owner && !sketch.solution.sketch.entities.isEmpty
+        }
+        guard bodyCount > 0 || sketchCount > 0 else { return nil }
+        return .init(id: component.id, name: component.name, bodyCount: bodyCount, sketchCount: sketchCount)
+    }
 
-    func takePartLibraryRequest() -> Bool? {
+    func requestPartLibrary(_ request: PartLibraryRequest) { pendingPartLibrary = request }
+
+    func takePartLibraryRequest() -> PartLibraryRequest? {
         defer { pendingPartLibrary = nil }
         return pendingPartLibrary
     }
@@ -3376,6 +3391,23 @@ final class SceneDocument: ObservableObject {
             throw SketchError.invalid("The source document changed. Choose the bodies again to save their current version.")
         }
         return .init(package: saved.package, thumbnail: thumbnail)
+    }
+
+    func captureLibraryComponent(_ componentID: CADID) async throws -> PartLibraryWindow.Capture {
+        guard !commandSearch, libraryComponentCaptureChoice?.id == componentID else {
+            throw SketchError.invalid("Activate a component with editable geometry before saving it to the library.")
+        }
+        let source = part.evaluationID, manifest = part.package.manifest
+        let saved = try await history.captureLibraryComponent(componentID)
+        let bodies = saved.part.assembledBodies
+        let presets = Dictionary(uniqueKeysWithValues: saved.part.package.manifest.bodies.map { ($0.id, $0.appearance) })
+        let thumbnail = bodies.isEmpty ? nil : try await PartLibraryThumbnail.render(bodies, presets: presets)
+        try Task.checkCancellation()
+        guard part.evaluationID == source, part.package.manifest.revision == manifest.revision,
+              part.package.manifest.documentId == manifest.documentId, libraryComponentCaptureChoice?.id == componentID else {
+            throw SketchError.invalid("The source component changed. Choose its current version before saving.")
+        }
+        return .init(package: saved.part.package, thumbnail: thumbnail, componentID: saved.componentID)
     }
 
     func requestNativeInsertionPicker() {
@@ -3477,7 +3509,8 @@ final class SceneDocument: ObservableObject {
         guard canInsertReusablePart, !commandSearch, !isShowingExplodedView else { return nil }
         finishMeasurement()
         saveViewForEditing()
-        let draft = NativeInsertionDraft(sourceName: entry.name, libraryOrigin: origin)
+        let selection = entry.componentID.map(NativePartInsertion.Selection.component) ?? .all
+        let draft = NativeInsertionDraft(sourceName: entry.name, libraryOrigin: origin, selection: selection)
         nativeInsertion = draft
         picks = []
         viewportGeneration = UUID()
@@ -3486,7 +3519,7 @@ final class SceneDocument: ObservableObject {
             try Task.checkCancellation()
             guard document.nativeInsertion?.id == draft.id else { return }
             document.nativeInsertion?.source = source
-            let candidate = try await document.history.prepareNativeInsertion(source, selection: .all, libraryOrigin: origin,
+            let candidate = try await document.history.prepareNativeInsertion(source, selection: draft.selection, libraryOrigin: origin,
                                                                                componentID: document.effectiveComponentID)
             try Task.checkCancellation()
             guard document.nativeInsertion?.id == draft.id else { return }

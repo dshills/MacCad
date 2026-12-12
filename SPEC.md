@@ -338,6 +338,8 @@ New projected sketch links shall record their entity IDs in the optional `worldP
 
 **HIST-17.** Insert Reusable Part shall copy one complete source component, including unmodeled sketches and sketch-only components, with its saved position and orientation. Give the copy a new component identity and independent editable history and parameters. Show its solids and sketches in Preview. Require explicit Apply for one Undo step, and identify cross-component dependencies that require the complete model.
 
+**HIST-18.** Save Component to Part Library shall capture the active component with independent editable history, including unused sketches. Preserve the component selection in library backups. Insert at Origin and viewport drop shall place the captured component's authored origin at the chosen world point and retain its saved rotation. Verify that its solids and sketches move together before Apply. Existing body-group library copies shall continue to place from the first saved body.
+
 ## 7. Native file format, saving, and recovery
 
 **FILE-01.** Use a macOS file package with extension `.maccad`. Its required root entry is `manifest.json`, UTF-8 JSON. Package-relative OCCT shape payloads shall be listed by path, byte length, and SHA-256 digest. Imported geometry requires matching payloads to reopen. Computed geometry and tessellation are disposable caches. Editability comes from the parametric manifest and required imported payloads.

@@ -50,6 +50,47 @@ final class ComponentLibraryStoreTests: XCTestCase {
         XCTAssertEqual(exported.geometry, package.geometry)
     }
 
+    @MainActor func testMixedPackPreservesComponentMarkerAndSketchOnlySnapshot() async throws {
+        let temporary = try temporaryFolder()
+        let source = ComponentLibraryStore(root: temporary.appendingPathComponent("source"), geometry: geometry)
+        let receiving = ComponentLibraryStore(root: temporary.appendingPathComponent("receiving"), geometry: geometry)
+        let legacy = try await sample()
+        let group = try await source.add(name: "Legacy Plate", package: legacy)
+        XCTAssertNil(group.componentID)
+
+        let history = makeHistory()
+        let (create, component) = try await history.prepareCreateComponent(name: "Layout")
+        try history.commit(create)
+        var sketch = try Feature.rectSketch(Point2(4, 3), Point2(24, 15), name: "Editable Layout")
+        sketch.componentID = component
+        try await append(sketch, to: history)
+        let layout = history.current.package
+        let tagged = try await source.add(name: "Layout", package: layout, componentID: component)
+        XCTAssertEqual(tagged.componentID, component)
+        XCTAssertNil(tagged.thumbnail)
+        await assertLibraryRejects { _ = try await source.add(name: "Missing marker", package: layout) }
+        await assertLibraryRejects { _ = try await source.add(name: "Unknown marker", package: layout, componentID: CADID()) }
+        try await append(Feature.rectSketch(Point2(50, 0), Point2(70, 12), name: "Other Owner"), to: history)
+        await assertLibraryRejects {
+            _ = try await source.add(name: "Scope Mismatch", package: history.current.package, componentID: component)
+        }
+
+        let pack = temporary.appendingPathComponent("Mixed.maccadlib")
+        try await source.exportPack(to: pack)
+        let preview = try await receiving.previewImport(from: pack)
+        let copied = try await receiving.applyImport(preview)
+        let entries = try await receiving.list()
+        XCTAssertEqual(entries.map(\.componentID), [nil, component])
+        XCTAssertEqual(entries.map(\.id), copied.map(\.id))
+        XCTAssertNotEqual(entries.last?.id, tagged.id)
+        XCTAssertEqual(entries.last?.package.manifest, layout.manifest)
+        let exported = temporary.appendingPathComponent("Layout Only.maccad")
+        try await receiving.exportPart(id: try XCTUnwrap(entries.last?.id), to: exported)
+        let opened = try await NativePackage.open(exported)
+        XCTAssertEqual(opened.manifest.features, layout.manifest.features)
+        XCTAssertTrue(opened.manifest.bodies.isEmpty)
+    }
+
     @MainActor func testPortableSolidGroupRetainsJointAndConsumedHistory() async throws {
         let temporary = try temporaryFolder()
         let source = ComponentLibraryStore(root: temporary.appendingPathComponent("source"), geometry: geometry)

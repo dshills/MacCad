@@ -29,6 +29,7 @@ public actor ComponentLibraryStore {
         public let thumbnail: Data?
         public let capturedAt: Date
         public let package: PartPackage
+        public let componentID: CADID?
     }
 
     public struct Catalog: Sendable {
@@ -73,25 +74,28 @@ public actor ComponentLibraryStore {
         let manifest: Data
         let geometry: [String: Data]
         let thumbnail: Data?
+        let componentID: CADID?
 
-        init(id: UUID, name: String, capturedAt: Date, manifest: Data, geometry: [String: Data], thumbnail: Data?) {
+        init(id: UUID, name: String, capturedAt: Date, manifest: Data, geometry: [String: Data], thumbnail: Data?, componentID: CADID?) {
             self.id = id; self.name = name; self.capturedAt = capturedAt
-            self.manifest = manifest; self.geometry = geometry; self.thumbnail = thumbnail
+            self.manifest = manifest; self.geometry = geometry; self.thumbnail = thumbnail; self.componentID = componentID
         }
 
         init(from decoder: Decoder) throws {
             let object = try decoder.container(keyedBy: WireKey.self)
-            try object.requireKeys(["id", "name", "capturedAt", "manifest", "geometry", "thumbnail"])
+            try object.requireKeys(["id", "name", "capturedAt", "manifest", "geometry", "thumbnail", "componentID"])
             id = try object.decode(UUID.self, forKey: "id")
             name = try object.decode(String.self, forKey: "name")
             capturedAt = try object.decode(Date.self, forKey: "capturedAt")
             manifest = try object.decode(Data.self, forKey: "manifest")
             geometry = try object.decode([String: Data].self, forKey: "geometry")
             thumbnail = try object.decodeIfPresent(Data.self, forKey: "thumbnail")
+            componentID = try object.decodeIfPresent(CADID.self, forKey: "componentID")
         }
 
         var byteCount: Int {
-            name.utf8.count + manifest.count + (thumbnail?.count ?? 0) + geometry.values.reduce(0) { $0 + $1.count }
+            name.utf8.count + manifest.count + (thumbnail?.count ?? 0) + (componentID?.description.utf8.count ?? 0)
+                + geometry.values.reduce(0) { $0 + $1.count }
         }
     }
 
@@ -124,7 +128,8 @@ public actor ComponentLibraryStore {
         let package: PartPackage
 
         var entry: Entry {
-            Entry(id: record.id, name: record.name, thumbnail: record.thumbnail, capturedAt: record.capturedAt, package: package)
+            Entry(id: record.id, name: record.name, thumbnail: record.thumbnail, capturedAt: record.capturedAt,
+                  package: package, componentID: record.componentID)
         }
     }
 
@@ -178,7 +183,7 @@ public actor ComponentLibraryStore {
             case .capacity: "The component library is limited to 50 copies and 25 MiB of part and thumbnail data."
             case .name: "Enter a component name from 1 to 128 characters."
             case .missing: "This saved component is no longer in the library."
-            case .invalidPart: "A library copy must rebuild as a self-contained editable part with valid solids and relationships."
+            case .invalidPart: "A library copy must rebuild as a self-contained editable part with valid geometry and relationships."
             case .thumbnail: "A library thumbnail must be a complete PNG up to 256 × 256 pixels and 256 KiB."
             case .format: "This file is not a valid version 1 MacCad component library pack."
             case .unhealthy: "The component library could not be read completely. Its existing contents were left in place."
@@ -236,7 +241,7 @@ public actor ComponentLibraryStore {
     }
 
     @discardableResult
-    public func add(name: String, package: PartPackage, thumbnail: Data? = nil) async throws -> Entry {
+    public func add(name: String, package: PartPackage, thumbnail: Data? = nil, componentID: CADID? = nil) async throws -> Entry {
         let acceptedName = try Self.validName(name)
         var manifest = package.manifest
         manifest.payloads.removeAll { $0.purpose == .derivedBRep }
@@ -244,10 +249,10 @@ public actor ComponentLibraryStore {
         let declared = Set(package.manifest.payloads.map(\.path))
         guard Set(package.geometry.keys).isSubset(of: declared) else { throw Failure.invalidPart }
         let record = Record(id: UUID(), name: acceptedName, capturedAt: Date(), manifest: try Self.encoder().encode(manifest),
-                            geometry: package.geometry.filter { imported.contains($0.key) }, thumbnail: thumbnail)
+                            geometry: package.geometry.filter { imported.contains($0.key) }, thumbnail: thumbnail, componentID: componentID)
         try Self.checkBudget([record])
         var row = try Self.load(record)
-        try await verifyNative(row.package)
+        try await verifyNative(row.entry)
         return try await withStoreLock { directory in
             let before = try Self.readSnapshot(in: directory)
             let existing = before.rows.map(\.record)
@@ -303,7 +308,7 @@ public actor ComponentLibraryStore {
             let (row, _) = try Self.recoverSnapshot(in: directory).usableRow(id)
             return row.entry
         }
-        try await verifyNative(entry.package)
+        try await verifyNative(entry)
         _ = try await NativePackage.save(entry.package, to: destination)
     }
 
@@ -311,7 +316,7 @@ public actor ComponentLibraryStore {
         try requireExternalDestination(destination)
         let rows = try await withStoreLock { directory in try Self.readSnapshot(in: directory).rows }
         for row in rows {
-            try await verifyNative(row.package)
+            try await verifyNative(row.entry)
         }
         let data = try Self.encode(.init(format: .pack, entries: rows.map(\.record)))
         try await STEPDestination.write(to: destination) { stage in try data.write(to: stage) }
@@ -321,7 +326,7 @@ public actor ComponentLibraryStore {
         let file = try Self.readPack(from: source)
         let rows = try Self.decode(file, as: .pack)
         for row in rows {
-            try await verifyNative(row.package)
+            try await verifyNative(row.entry)
         }
         return try await withStoreLock { directory in
             let existing = try Self.readSnapshot(in: directory).rows.map(\.record)
@@ -353,11 +358,14 @@ public actor ComponentLibraryStore {
         }
     }
 
-    private func verifyNative(_ package: PartPackage) async throws {
+    private func verifyNative(_ entry: Entry) async throws {
         try Task.checkCancellation()
-        let evaluated = try await PartEvaluator(geometry: geometry).evaluate(package)
+        let evaluated = try await PartEvaluator(geometry: geometry).evaluate(entry.package)
         let bodies = evaluated.assembledBodies
-        guard !bodies.isEmpty, bodies.count == evaluated.active.count,
+        let hasEditableSketch = entry.componentID != nil && evaluated.sketches.values.contains {
+            $0.solution.status.accepted && !$0.solution.sketch.entities.isEmpty
+        }
+        guard !bodies.isEmpty || hasEditableSketch, bodies.count == evaluated.active.count,
               bodies.allSatisfy({ $0.scene.properties.solidCount == 1 }),
               evaluated.states.values.allSatisfy({ $0.message == nil }),
               evaluated.assembly.diagnostics.isEmpty, evaluated.assembly.fittedDiagnostics.isEmpty,
@@ -375,9 +383,14 @@ public actor ComponentLibraryStore {
         let featureIDs = Set(manifest.features.map(\.id))
         let bodyIDs = Set(manifest.bodies.map(\.id))
         let versions = Set(manifest.features.flatMap { feature in feature.outputs.map { BodyVersion($0.bodyId, feature.id) } })
+        if let componentID = record.componentID {
+            guard manifest.components.contains(where: { $0.id == componentID }),
+                  NativePartInsertion.reusableComponents(in: manifest).map(\.id) == [componentID] else { throw Failure.invalidPart }
+        } else if bodyIDs.isEmpty {
+            throw Failure.invalidPart
+        }
         // Native documents can retain missing references for repair. A portable library entry must close over them.
-        guard !bodyIDs.isEmpty,
-              manifest.features.allSatisfy({ feature in feature.inputs.allSatisfy { input in
+        guard manifest.features.allSatisfy({ feature in feature.inputs.allSatisfy { input in
                   (input.producer.map(featureIDs.contains) ?? true) && Self.hasLocalVersion(input, versions: versions)
               } }),
               manifest.assemblyJoints.allSatisfy({ bodyIDs.contains($0.parent.bodyID) && bodyIDs.contains($0.child.bodyID) }),

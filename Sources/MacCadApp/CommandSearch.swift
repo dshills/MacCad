@@ -11,7 +11,7 @@ struct CommandSearch: View {
         case alignFaces, alignCircularEdges, moveBodies, addComponent, moveComponent
         case thinExtrude, sketchPlaneHole, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
         case vertexPlaneSketch, explodedView, assemblyMotion, screwDrive
-        case makeInstanceIndependent, insertReusablePart, partLibrary, saveBodyToLibrary, partsList
+        case makeInstanceIndependent, insertReusablePart, partLibrary, saveBodyToLibrary, saveComponentToLibrary, partsList
         case savedViews, studio, saveOrExport, imageExport(SceneDocument.ImageExportSubject)
         case productConfigurations, manufacturingChecks, modelingWorkflows, dependencyInspector
         case sketchPattern, sketchCircularPattern, dimensionedRectangle, dimensionedSlot, regularPolygon, roundedRectangle
@@ -147,7 +147,7 @@ struct CommandSearch: View {
             case .insertReusablePart: Spec("Insert Reusable Part", "import native maccad file editable body package copy component", {
                 $0.canInsertReusablePart ? nil : "Finish the active operation before inserting a part"
             }) { $0.requestNativeInsertionPicker() }
-            case .partLibrary: Spec("Part Library", "browse saved reusable components insert import export backup") { $0.requestPartLibrary(capturing: false) }
+            case .partLibrary: Spec("Part Library", "browse saved reusable components insert import export backup") { $0.requestPartLibrary(.browse) }
             case .modelingWorkflows: Spec("Modeling Workflows", "automation record macro adjustable repeat replay command plan") { $0.requestModelingWorkflows() }
             case .dependencyInspector: Spec("Dependency Inspector", "trace references upstream downstream inputs affected outputs",
                                             { $0.dependencySelection == nil ? "Finish a sketch or create a feature or parameter" : nil }) {
@@ -155,7 +155,10 @@ struct CommandSearch: View {
             }
             case .saveBodyToLibrary: Spec("Save to Part Library", "save body to library capture reusable editable solid group component copy", {
                 $0.canCaptureLibraryPart ? nil : "Create or import a solid body"
-            }) { $0.requestPartLibrary(capturing: true) }
+            }) { $0.requestPartLibrary(.captureBodies) }
+            case .saveComponentToLibrary: Spec("Save Component to Part Library", "capture active named component reusable history sketches", {
+                $0.libraryComponentCaptureChoice == nil ? "Activate a component with editable geometry" : nil
+            }) { $0.requestPartLibrary(.captureComponent) }
             case .partsList: Spec("Parts List", "bill of materials BOM quantity linked occurrences hidden bodies CSV", {
                 $0.canShowPartsList ? nil : "Create or import a solid body"
             }) { $0.requestPartsList() }
@@ -237,7 +240,7 @@ struct CommandSearch: View {
             } else if document.canStartFeature {
                 let historyAndInspection: [Self] = document.featureInsertion == nil
                     ? [.edit, .featureMove, .featureInsert, .moveBodies, .addComponent, .moveComponent, .makeInstanceIndependent,
-                       .insertReusablePart, .partLibrary, .saveBodyToLibrary, .partsList, .measure,
+                       .insertReusablePart, .partLibrary, .saveBodyToLibrary, .saveComponentToLibrary, .partsList, .measure,
                        .measureAngle, .measureFaceDistance, .measureEdgeDistance,
                        .measureEdgeFaceDistance, .measureVertexFaceDistance, .measureVertexEdgeDistance,
                        .measureCenterDistance, .measurePitchCircle, .measureWallThickness, .massProperties, .clearance, .explodedView,

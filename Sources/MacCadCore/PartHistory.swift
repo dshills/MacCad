@@ -517,6 +517,28 @@ public final class PartHistory {
         return captured
     }
 
+    /// Copy a complete component into a self-contained editable library package.
+    public func captureLibraryComponent(_ componentID: CADID) async throws -> (part: PartEvaluation, componentID: CADID) {
+        let source = current, preparing = generation
+        var manifest = PartManifest(occt: evaluator.geometry.version)
+        manifest.displayLengthUnit = source.package.manifest.displayLengthUnit
+        let empty = PartEvaluation(package: PartPackage(manifest: manifest))
+        let insertion = try NativePartInsertion(source: source, selection: .component(componentID), destination: empty)
+        let captured = try await insertion.replay(using: evaluator)
+        try Task.checkCancellation()
+        guard generation == preparing else { throw SketchError.invalid("The document changed while capturing the library component.") }
+        let result = captured.package.manifest
+        guard let copy = insertion.copiedComponentID(componentID),
+              NativePartInsertion.reusableComponents(in: result).map(\.id) == [copy],
+              result.componentPlacement(copy) == source.package.manifest.componentPlacement(componentID),
+              captured.states.values.allSatisfy({ $0.message == nil }),
+              !captured.active.isEmpty || captured.sketches.values.contains(where: { !$0.solution.sketch.entities.isEmpty }) else {
+            throw SketchError.invalid("The library capture must retain a valid editable component with a solid or sketch.")
+        }
+        try Self.checkSaveSize(result, overLimit: "The library component would exceed the native manifest size limit.")
+        return (captured, copy)
+    }
+
     /// A library origin places the copied authored frame at a world point without changing its orientation.
     /// Without an origin the source keeps its saved position.
     public func prepareNativeInsertion(_ source: PartEvaluation, selection: NativePartInsertion.Selection,

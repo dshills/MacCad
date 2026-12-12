@@ -75,6 +75,8 @@ For contextual sketch relations, preview the solved geometry and downstream soli
 
 For component insertion, copy a named, placed source with both modeled and unmodeled sketches into a project with conflicting names. Verify exact world geometry, independent parameter edits, Preview/Cancel, one Apply and Undo, and native reopening. Check preview and insertion of a sketch-only source, and surface cross-component dependencies that require the full model. [Insert Reusable Part guide](docs/solid-modeling.md#insert-a-reusable-part)
 
+For whole-component library copies, save a placed component with an unused sketch, transfer it in a mixed pack with a body-group entry, and stage its authored origin at a world XY drop point. Verify the saved rotation, exact body and sketch placement, Cancel, one Apply and Undo, and sketch-only storage. [Part Library guide](docs/solid-modeling.md#keep-a-reusable-part-library)
+
 For guided sketch repair, reopen a solid with one missing profile edge and review the dashed closure and its endpoints. Cancel a preview, then add the verified line in one Sketch Undo step. Check the newly joined endpoints, exact rebuilt volume, saved geometry, and positive STL volume. Reject ambiguous or crossing closures. [Closing edge guide](docs/sketching.md#close-a-gap-in-a-profile)
 
 For analytic sketch snaps, use finite lines and arcs at two zooms, draw from an external anchor to a circular tangent, and hold Option to place the raw point. Verify that a retained Horizontal guide survives sketch Undo and Redo, a driving dimension edit, native replay, and reopening. [Drawing snap guide](docs/sketching.md#snap-while-drawing)

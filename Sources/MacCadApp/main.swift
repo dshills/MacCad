@@ -135,7 +135,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     var didClose: (() -> Void)?
     private let save: () -> Task<Bool, Never>?
     private let saveCopy: () -> Void
-    private let openPartLibrary: (Bool) -> Void
+    private let openPartLibrary: (SceneDocument.PartLibraryRequest) -> Void
     private var observations: Set<AnyCancellable> = []
     private var closeApproved = false
     private var checkingClose = false
@@ -153,7 +153,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
 
     init(document: SceneDocument, openSTEP: @escaping () -> Void,
          exportToFile: @escaping (SceneDocument.ExchangeSaveJob) -> Void,
-         openPartLibrary: @escaping (Bool) -> Void = { _ in },
+         openPartLibrary: @escaping (SceneDocument.PartLibraryRequest) -> Void = { _ in },
          openModelingWorkflows: @escaping () -> Void = {},
          dropLibraryPart: @escaping (UUID, SIMD3<Double>) -> Bool = { _, _ in false },
          openDroppedProject: ((URL) -> Bool)? = nil,
@@ -233,7 +233,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         case .step: sceneDocument.chooseExport(.step)
         case .stl: sceneDocument.chooseExport(.stl)
         case .image(let subject): chooseImageExport(subject)
-        case .library: openPartLibrary(false)
+        case .library: openPartLibrary(.browse)
         }
     }
 
@@ -517,6 +517,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let libraryController { return libraryController }
         let controller = PartLibraryWindow(store: componentLibrary, capture: { document, bodies in
             try await document.captureLibraryPart(bodyIDs: bodies)
+        }, captureComponent: { document, component in
+            try await document.captureLibraryComponent(component)
         }, insert: { [weak self] document, entry in
             self?.insertLibraryPart(entry, into: document, at: .zero) == true
         })
@@ -650,8 +652,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let controller = DocumentWindow(document: document, openSTEP: { [weak self] in self?.openSTEP() },
                                         exportToFile: { [weak self, weak document] job in
             if let document { self?.chooseExportDestination(document, job: job) }
-        }, openPartLibrary: { [weak self, weak document] capturing in
-            self?.partLibraryWindow.show(for: document, capturing: capturing)
+        }, openPartLibrary: { [weak self, weak document] request in
+            self?.partLibraryWindow.show(for: document, capturing: request == .captureBodies,
+                                         capturingComponent: request == .captureComponent)
         }, openModelingWorkflows: { [weak self, weak document] in
             if let self, let document, let target = self.windows.first(where: { $0.sceneDocument === document }) {
                 self.presentModelingWorkflows(for: target)
@@ -948,6 +951,11 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         partLibraryWindow.show(for: document, capturing: true)
     }
 
+    @objc private func saveComponentToLibrary() {
+        guard let document = current?.sceneDocument, document.libraryComponentCaptureChoice != nil else { return }
+        partLibraryWindow.show(for: document, capturingComponent: true)
+    }
+
     private func insertLibraryPart(_ entry: ComponentLibraryStore.Entry, into document: SceneDocument,
                                    at origin: SIMD3<Double>) -> Bool {
         guard !quitting, let window = windows.first(where: { $0.sceneDocument === document })?.window,
@@ -959,12 +967,13 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func dropLibraryPart(_ id: UUID, into document: SceneDocument,
                                  at origin: SIMD3<Double>) -> Bool {
         guard !quitting, document.canInsertReusablePart else { return false }
-        let source = document.part.evaluationID
+        let source = document.part.evaluationID, component = document.activeComponentID
         Task { @MainActor [weak self, weak document] in
             guard let self else { return }
             do {
                 let entries = try await self.componentLibrary.catalog().entries
-                guard let document, document.part.evaluationID == source, document.canInsertReusablePart else { return }
+                guard let document, document.part.evaluationID == source, document.activeComponentID == component,
+                      document.canInsertReusablePart else { return }
                 guard let entry = entries.first(where: { $0.id == id }) else {
                     document.report(SketchError.invalid("That part is no longer in the library."))
                     return
@@ -1166,6 +1175,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return current?.window?.attachedSheet == nil && doc?.canInsertReusablePart == true
         case #selector(saveBodyToLibrary):
             return current?.window?.attachedSheet == nil && doc?.canCaptureLibraryPart == true
+        case #selector(saveComponentToLibrary):
+            return current?.window?.attachedSheet == nil && doc?.libraryComponentCaptureChoice != nil
         case #selector(importSketchDXF):
             return current?.window?.attachedSheet == nil && doc?.canImportSketchDXF == true
         case #selector(exportSketchDXF):
@@ -1296,6 +1307,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                   ("Recover Unsaved Documents…", #selector(recovery), ""), nil,
                   ("Insert Reusable Part…", #selector(insertReusablePart), ""),
                   ("Part Library…", #selector(showPartLibrary), ""), ("Save to Part Library…", #selector(saveBodyToLibrary), ""),
+                  ("Save Component to Part Library…", #selector(saveComponentToLibrary), ""),
                   ("Open STEP…", #selector(openSTEP), ""), ("Import STEP…", #selector(importSTEP), ""),
                   ("Export STEP…", #selector(exportCurrent), "e"), ("Export STL…", #selector(exportSTL), ""),
                   ("Import Sketch DXF…", #selector(importSketchDXF), ""), ("Export Sketch DXF…", #selector(exportSketchDXF), ""),

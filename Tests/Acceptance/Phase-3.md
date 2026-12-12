@@ -3099,6 +3099,14 @@ In the final build, dragged the mounting plate thumbnail from the Part Library i
 
 Fourteen focused Xcode checks passed in 7.39 seconds of testing. They verified editable native transfer between separate stores, grounded placement and retained rotation, PNG and embedded B-rep checks, atomic pack validation, capacity rechecking, and concurrent writes. The December 11, 2026 full Xcode run reported 914 passes, three opt-in skips, and zero failures in 279.78 seconds of testing. Source checksums matched before and after the suite. All test instances exited and managed scratch was empty. Removed one empty test recovery lease and temporary window state, then confirmed the recovery inventory matched its baseline.
 
+### Complete component copies
+
+The hosted native app saved a bracket component with one solid and two sketches, including the unused **Spare Guide**. At the world drop point (65, 20, 0) mm, **Component Origin** preview placed the 800 mm³ solid at X = 53–63 mm, Y = 23–43 mm and Z = 0–4 mm. The separate guide preview occupied X = 57–62 mm and Y = 48–55 mm on XY. Both kept the saved 90° rotation. Cancel restored the original model and camera. One Apply added the editable copy, Undo removed it, and Redo and native reopening restored the copied geometry. The source and the destination's original solid were unchanged.
+
+A sketch-only laser layout saved and placed by the same origin workflow. A mixed library pack restored that entry alongside an older body-group entry, and the individual MacCad export retained the editable outline. The existing body-group placement test still passed.
+
+All 18 focused Xcode checks passed. The December 12, 2026 full hosted suite reported 1,208 passes, three opt-in skips, and zero failures in 313.22 seconds of testing. Source and recovery inventories matched their baselines. The test host exited, managed scratch and the MacCad inventory in `/tmp` matched their baselines, and the temporary AppKit state was removed.
+
 ## Parts List
 
 Three linked native copies grouped in one row after rigid Move, visibility, and assembly edits. A named thickness change updated the native unit volume and preserved the design identity. Make Independent split the quantity into two and one. Later machining and a historical source version produced separate rows, as did reflection, scaling, and equal names on unrelated bodies. The report flagged a failed rebuild and became complete after the failing feature was suppressed.

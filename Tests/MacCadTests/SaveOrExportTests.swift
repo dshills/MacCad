@@ -41,9 +41,9 @@ final class SaveOrExportTests: XCTestCase {
         let folder = try temporaryFolder()
         let project = folder.appendingPathComponent("Shop plate.maccad")
         let copy = folder.appendingPathComponent("Shop plate Copy.maccad")
-        var saves = 0, copies = 0, libraryCapture: Bool?
+        var saves = 0, copies = 0, libraryRequest: SceneDocument.PartLibraryRequest?
         let controller = DocumentWindow(document: document, openSTEP: {}, exportToFile: { _ in }, openPartLibrary: {
-            libraryCapture = $0
+            libraryRequest = $0
         }, save: { saves += 1; return document.savePart(to: project) }, saveCopy: {
             copies += 1
             _ = document.savePart(to: copy, asCopy: true)
@@ -94,7 +94,7 @@ final class SaveOrExportTests: XCTestCase {
         XCTAssertNil(document.error)
 
         controller.completeSaveOrExport(.library, request: try takeRequest(for: document))
-        XCTAssertEqual(libraryCapture, false)
+        XCTAssertEqual(libraryRequest, .browse)
     }
 
     @MainActor func testImageOffersNameTheCurrentScopeAndRejectAChangedViewOrSelection() async throws {

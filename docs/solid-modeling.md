@@ -335,8 +335,10 @@ The copy has its own editable sketches, features, and named parameters. Componen
 
 ## Keep a reusable Part Library
 
+Activate a component and choose **File → Save Component to Part Library…** to save all of its editable history, including unused sketches. A sketch-only component can use this command and appears with a sketch icon. If the component references geometry owned by another component, the capture explains which history must be included.
+
 1. In the source document, choose **File → Save to Part Library…**, select the solids to keep, and enter a name for the copy. Include the active dependencies and both endpoints of internal assembly relationships. MacCad rebuilds the selection’s editable history and named parameters and shows a shaded thumbnail of the group when its meshes fit the thumbnail budget.
-2. In the destination document, open **File → Part Library…**. Check the target document name, then choose **Insert at Origin** or drag the thumbnail onto the world XY plane in the solid viewport. MacCad anchors the group at the first saved body’s origin in source order and preserves each solid’s orientation and relative position. Choose **Fit Preview** to frame the group, then **Apply** to add its independent history in one undoable edit.
+2. In the destination document, open **File → Part Library…**. Check the target document name, then choose **Insert at Origin** or drag a saved copy onto the world XY plane in the solid viewport. A saved component places its authored origin there and keeps its rotation, with its bodies and sketches moving together. A body group anchors at the first saved body’s origin in source order. Choose **Fit Preview** to frame the copy, then **Apply** to add its independent history in one undoable edit.
 3. Search the library by name. Rename or remove a saved copy from its row. Copies you already inserted keep their own histories. Use **Export MacCad Part…** to save an individual editable `.maccad` package.
 4. Use **Export Library Pack…** to back up the library to a `.maccadlib` file. In another MacCad library, use **Import Library Pack…**, review the part names and duplicate names, then apply the import. Each imported part becomes a new saved copy. Cancel the preview to leave the library as it was.
 

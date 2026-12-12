@@ -393,6 +393,129 @@ final class NativeComponentTests: XCTestCase {
         XCTAssertNotNil(dest.part.sketches[copy.id])
     }
 
+    @MainActor func testNamedLibraryComponentPlacesBodiesAndUnusedSketchFromItsAuthoredOrigin() async throws {
+        let fixture = try await componentPlacementFixture()
+        var spare = try Feature.rectSketch(Point2(28, 3), Point2(35, 8), name: "Spare Guide")
+        spare.componentID = fixture.component
+        try await append(spare, to: fixture.history)
+        let saved = ComponentPlacement(translation: SIMD3(36, 14, 6), rotation: SIMD3(0, 0, .pi / 2))
+        try fixture.history.commit(await fixture.history.prepareComponentPlacement(fixture.component, placement: saved))
+        let source = try await openDocument(copyOf: fixture.history.current.package)
+        defer { source.cancelOperations() }
+        source.activateComponent(fixture.component)
+        let sourceManifest = source.part.package.manifest
+        let capture = try await source.captureLibraryComponent(fixture.component)
+        let id = try XCTUnwrap(capture.componentID)
+        XCTAssertEqual(capture.package.manifest.componentPlacement(id), saved)
+        XCTAssertEqual(capture.package.manifest.bodies.count, 1)
+        XCTAssertNotNil(capture.thumbnail)
+        let store = ComponentLibraryStore(root: try temporaryFolder(), geometry: geometry)
+        let entry = try await store.add(name: "Bracket", package: capture.package, thumbnail: capture.thumbnail, componentID: id)
+
+        let (destination, existing, _) = try await makeStockHistory(size: Point2(12, 8), origin: Point2(21, 25), thickness: 4)
+        let document = try await openDocument(copyOf: destination.current.package)
+        defer { document.cancelOperations() }
+        let before = document.part.package.manifest, camera = document.camera
+        func prepare(_ document: SceneDocument, at point: SIMD3<Double>) async throws -> EvaluatedBody {
+            await (try XCTUnwrap(document.beginLibraryInsertion(entry, at: point))).value
+            XCTAssertTrue(document.canApplyNativeInsertion, document.error ?? "")
+            return try XCTUnwrap(document.nativeInsertionPreviewBodies.first)
+        }
+        let atOrigin = try await prepare(document, at: .zero)
+        check(atOrigin, volume: 800, minimum: SIMD3(-12, 3, 0), maximum: SIMD3(-2, 23, 4))
+        document.fitNativeInsertionPreview()
+        document.cancelNativeInsertion()
+        XCTAssertEqual(document.part.package.manifest, before)
+        XCTAssertEqual(document.camera, camera)
+
+        let drop = SIMD3<Double>(65, 20, 0)
+        let body = try await prepare(document, at: drop)
+        check(body, volume: 800, minimum: SIMD3(53, 23, 0), maximum: SIMD3(63, 43, 4))
+        XCTAssertEqual(document.nativeInsertionPreviewSketchCount, 2)
+        let result = try XCTUnwrap(document.nativeInsertion?.candidate?.result)
+        XCTAssertEqual(result.package.manifest.features.count, before.features.count + 3)
+        let copiedGuide = try XCTUnwrap(result.package.manifest.features.first { $0.name == spare.name })
+        let guide = document.viewportSketches.filter { $0.reference.profile == copiedGuide.id }.flatMap(\.extentPoints)
+        let first = try XCTUnwrap(guide.first)
+        assertDistance(guide.reduce(first, simd_min), SIMD3<Double>(57, 48, 0))
+        assertDistance(guide.reduce(first, simd_max), SIMD3<Double>(62, 55, 0))
+        let screenshot = "MACCAD_LIBRARY_COMPONENT_SCREENSHOT"
+        if ProcessInfo.processInfo.environment[screenshot] != nil {
+            let walkthrough = try await openDocument(copyOf: destination.current.package)
+            defer { walkthrough.cancelOperations() }
+            _ = try await prepare(walkthrough, at: drop)
+            try await captureIfRequested(walkthrough, environmentKey: screenshot, includeSketches: true)
+        }
+
+        document.applyNativeInsertion()
+        let copied = try XCTUnwrap(document.part.package.manifest.components.last)
+        XCTAssertEqual(copied.placement, ComponentPlacement(translation: drop, rotation: saved.rotation))
+        XCTAssertNotEqual(copied.id, id)
+        XCTAssertEqual(document.part.package.manifest.componentOwner(ofFeature: copiedGuide.id), copied.id)
+        XCTAssertEqual(document.part.active[existing.id], existing.version)
+        document.undo()
+        XCTAssertNil(document.part.sketches[copiedGuide.id])
+        document.redo()
+        let reopened = try await saveAndReopenDocument(document, named: "Library Drop.maccad").document
+        defer { reopened.cancelOperations() }
+        XCTAssertNotNil(reopened.part.sketches[copiedGuide.id])
+        check(try XCTUnwrap(reopened.part.assembledBody(body.version)), volume: 800,
+              minimum: SIMD3(53, 23, 0), maximum: SIMD3(63, 43, 4))
+        XCTAssertEqual(source.part.package.manifest, sourceManifest)
+    }
+
+    @MainActor func testSketchOnlyLibraryComponentPlacesItsAuthoredOriginAndPreservesRotation() async throws {
+        let source = makeHistory()
+        let (create, id) = try await source.prepareCreateComponent(name: "Laser Layout")
+        try source.commit(create)
+        var sketch = try Feature.rectSketch(Point2(3, 2), Point2(13, 7), name: "Cut Outline")
+        sketch.componentID = id
+        try await append(sketch, to: source)
+        let saved = ComponentPlacement(translation: SIMD3(12, 9, 2), rotation: SIMD3(0, 0, .pi / 2))
+        try await edit(source) { package in
+            let index = try XCTUnwrap(package.manifest.components.firstIndex { $0.id == id })
+            var components = package.manifest.components
+            components[index].placement = saved
+            package.manifest.components = components
+        }
+        let document = try await openDocument(copyOf: source.current.package)
+        defer { document.cancelOperations() }
+        document.activateComponent(id)
+        XCTAssertEqual(document.libraryComponentCaptureChoice?.sketchCount, 1)
+        XCTAssertEqual(document.libraryComponentCaptureChoice?.bodyCount, 0)
+        XCTAssertEqual(CommandSearch.Command.matching("Save Component to Part Library", in: document).first, .saveComponentToLibrary)
+        let captured = try await document.captureLibraryComponent(id)
+        let savedID = try XCTUnwrap(captured.componentID)
+        XCTAssertNil(captured.thumbnail)
+        let store = ComponentLibraryStore(root: try temporaryFolder(), geometry: geometry)
+        let entry = try await store.add(name: "Laser Layout", package: captured.package, componentID: savedID)
+        let target = try makeDocument()
+        defer { target.cancelOperations() }
+        let baseline = target.part.package.manifest
+        let point = SIMD3<Double>(70, -15, 0)
+        await (try XCTUnwrap(target.beginLibraryInsertion(entry, at: point))).value
+        XCTAssertTrue(target.canApplyNativeInsertion, target.error ?? "")
+        XCTAssertEqual(target.nativeInsertion?.selection, .component(savedID))
+        XCTAssertEqual(target.nativeInsertionPreviewSketchCount, 1)
+        XCTAssertTrue(target.nativeInsertionPreviewBodies.isEmpty)
+        XCTAssertTrue(target.canFitNativeInsertionPreview)
+        let points = target.viewportSketches.flatMap(\.extentPoints)
+        let first = try XCTUnwrap(points.first)
+        assertDistance(points.reduce(first, simd_min), SIMD3<Double>(63, -12, 0))
+        assertDistance(points.reduce(first, simd_max), SIMD3<Double>(68, -2, 0))
+        XCTAssertEqual(target.part.package.manifest, baseline)
+        target.applyNativeInsertion()
+        let inserted = try XCTUnwrap(target.part.package.manifest.components.last)
+        XCTAssertEqual(inserted.placement, ComponentPlacement(translation: point, rotation: saved.rotation))
+        XCTAssertNotEqual(inserted.id, savedID)
+        XCTAssertEqual(target.part.sketches.count, 1)
+        target.undo()
+        XCTAssertTrue(target.part.sketches.isEmpty)
+        XCTAssertFalse(target.canUndo)
+        target.redo()
+        XCTAssertEqual(target.part.package.manifest.componentPlacement(inserted.id), inserted.placement)
+    }
+
     @MainActor func testComponentVisibilityAndIsolationOnlyChangeViewportFraming() async throws {
         let (history, bracket, bracketExtrusion) = try await makeStockHistory(size: Point2(10, 8), thickness: 4)
         let (_, hiddenFeature) = try await makeStock(in: history, size: Point2(10, 8), origin: Point2(300, 0), thickness: 4)
