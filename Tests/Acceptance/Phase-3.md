@@ -3636,6 +3636,12 @@ The hosted modeling-plan test patterns two copies of a cylindrical tool, cuts th
 
 The local MCP harness checks each Boolean operation with retained tools, a circular pattern on a face, a joined rectangular pattern with a spacing formula, and each single-side split on a face or sketch plane. It verifies cancellation, stale-version rejection, invalid supports and tool lists, and a saved joined pattern after reopening.
 
+## Local MCP end face repair
+
+The stdio harness suppresses a Hole's original stop to block the feature. A replacement on the entry plane fails without an applicable proof. Choosing the higher stop shortens the bore to 12 mm while preserving the entry, all dimension fields and the offset. Undo restores the blocked feature. Redo and reopen restore the valid replacement. For a To Face extrusion, changing the reference cap increases the previewed post height from 15 to 19 mm. Reselecting the face invalidates the proof and Cancel preserves the original manifest.
+
+On a copy of [Lumen](../../Examples/README.md#31-lumen-depth-fixture), all eight exact 10 mm floor rims moved from Z = 6 mm to Z = 16 mm. The parameter expressions and saved Hole settings stayed equal, and Undo restored the original reference.
+
 ## Hole entry face repair
 
 The hosted repair test previews a blocked patterned hole on a different body, checks that the saved part remains blocked during preview, then returns to the editor to complete the change. The stdio harness reverses a blind counterbore, rejects the retired preview after changing the choice and verifies Apply, Undo, Redo and reopen.

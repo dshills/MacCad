@@ -85,9 +85,9 @@ struct MacCadMCP {
              ["revision": integer, "action": choice(["append", "replace", "suppress", "restore", "move", "delete"]),
               "featureID": string, "feature": object, "index": integer, "preview": boolean,
               "allowDownstreamProblems": boolean], requiring: ["revision", "action"]),
-        tool("reference_repair", "Open, inspect, select, preview, apply, or cancel a native reference repair. Open with revision and featureID. Select with repairId and choiceId for a sketch support, Hole entry face or treatment edge. Historical face choices can identify the extrusionCap. For midplanes use ordered choiceIds [first face, second face]. For angled sketches use [face] to discover hinges, then [face, hinge]. Preview or cancel with repairId. Apply with repairId and the current proofId.",
+        tool("reference_repair", "Open, inspect, select, preview, apply, or cancel a native reference repair. Open with revision and featureID. Use referenceRole endFace for the stop of a To Face extrusion or Hole. Holes default to entryFace. Select with repairId and choiceId for a sketch support, Hole entry face or treatment edge. Historical face choices can identify the extrusionCap. For midplanes use ordered choiceIds [first face, second face]. For angled sketches use [face] to discover hinges, then [face, hinge]. Preview or cancel with repairId. Apply with repairId and the current proofId.",
              ["action": choice(ReferenceRepairAction.allCases.map(\.rawValue)), "revision": integer,
-              "featureID": string, "edgeSlot": integer, "repairId": string, "choiceId": integer, "proofId": string,
+              "featureID": string, "referenceRole": choice(["entryFace", "endFace"]), "edgeSlot": integer, "repairId": string, "choiceId": integer, "proofId": string,
               "choiceIds": ["type": "array", "items": integer, "minItems": 1, "maxItems": 2, "uniqueItems": true],
               "offset": ["type": "integer", "minimum": 0, "default": 0],
               "limit": ["type": "integer", "minimum": 1, "maximum": 100, "default": 50]], requiring: ["action"]),
@@ -617,7 +617,7 @@ struct MacCadMCP {
 
         var arguments: Set<String> {
             switch self {
-            case .open: ["revision", "featureID", "edgeSlot", "offset", "limit"]
+            case .open: ["revision", "featureID", "edgeSlot", "referenceRole", "offset", "limit"]
             case .status: ["repairId", "offset", "limit"]
             case .select: ["repairId", "choiceId", "choiceIds"]
             case .preview, .cancel: ["repairId"]
@@ -641,7 +641,8 @@ struct MacCadMCP {
         case .open:
             let edgeSlot: Int? = try args.optional("edgeSlot")
             if let edgeSlot, edgeSlot < 0 { throw MCPFailure("Use a nonnegative edgeSlot.") }
-            try doc.openMCPReferenceRepair(featureID: args.required("featureID"), at: args.required("revision"), edgeSlot: edgeSlot)
+            try doc.openMCPReferenceRepair(featureID: args.required("featureID"), at: args.required("revision"),
+                                           edgeSlot: edgeSlot, referenceRole: args.optional("referenceRole"))
             return try doc.mcpReferenceRepairStatus(offset: offset, limit: limit)
         case .status:
             return try doc.mcpReferenceRepairStatus(id: args.optional("repairId"), offset: offset, limit: limit)

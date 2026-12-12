@@ -219,4 +219,18 @@ Each upper sketch projects 25 edges from the blue base. Eight edges form the out
 | --- | --- |
 | [![The silver plate overhangs the two larger openings](screenshots/30-eclipse-independent-top.png)](screenshots/30-eclipse-independent-top.png) | [![The three cut openings align at 40 mm](screenshots/30-eclipse-linked-openings.png)](screenshots/30-eclipse-linked-openings.png) |
 
+### 31 Lumen Depth Fixture
+
+[Editable model](31%20Lumen%20Depth%20Fixture.maccad) · [Hole depth and end offsets](../docs/solid-modeling.md#drill-a-hole-or-bolt-circle) · [Repair through MCP](../docs/mcp.md#repair-a-native-reference)
+
+[![Blue block with eight counterbores between copper and brass depth stops](screenshots/31-lumen-depth-fixture.png)](screenshots/31-lumen-depth-fixture.png)
+
+1. On a copy, choose **Front** and set a **Y** section at **−12 mm**. The four front bores stop 2 mm above the copper **Low stop**. Their floors sit at **Z = 6 mm**.
+2. Select **Eight stepped bores → Replace End Face**. Pick the top of the brass **High stop** on the right, clear of the screw heads. Preview and apply.
+3. The floors of all eight bores rise to **Z = 16 mm**. The 2 mm `allowance`, entry face and counterbore shoulders stay the same. Undo restores the deeper bores.
+
+| Low stop · 22 mm deep | High stop · 12 mm deep |
+| --- | --- |
+| [![A front section showing the deep bores above the low stop](screenshots/31-lumen-low-stop.png)](screenshots/31-lumen-low-stop.png) | [![The four sectioned bores now stop above the high stop](screenshots/31-lumen-high-stop.png)](screenshots/31-lumen-high-stop.png) |
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

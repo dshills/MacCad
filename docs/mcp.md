@@ -42,6 +42,10 @@ For `kind: "midplane"`, send `choiceIds: [firstFace, secondFace]` in the saved s
 
 For `kind: "holeEntry"`, choices come from the stock before the Hole feature. Match both `bodyID` and `featureID`. A recognized extrusion cap includes `extrusionCap` (`start` or `end`). On [Counterbored Mounting Plate](../Examples/README.md#reverse-the-counterbores-on-example-02), open **Four Counterbored Holes**, select the `start` cap and preview. All four seats move to the underside. The drafted hole's entry must be a planar face. Holes driven directly from a sketch plane have no entry face to replace.
 
+For a **To Face** Hole or extrusion, open with `referenceRole: "endFace"` to replace the stop. A Hole defaults to `entryFace` when the role is omitted. End-face choices omit the existing stop and any stock added after this feature. Selecting a candidate does not guarantee it lies in the feature's path. Use Preview to verify the result.
+
+On [Lumen Depth Fixture](../Examples/README.md#31-lumen-depth-fixture), open **Eight stepped bores** with `referenceRole: "endFace"`. Find **High stop** by body ID and select its `end` extrusion cap. Preview and apply with the current proof. The 2 mm allowance moves with the stop, which puts the bore floors at Z = 16 mm. Undo restores the original stop and Z = 6 mm floors.
+
 ### Preview and apply a modeling plan
 
 Use `maccad_preview_plan` to evaluate a sequence of edits against the current document revision. MacCad checks each intermediate rebuild and opens **Review Modeling Plan** in the native inspector. The tool returns a `planId` while the preview is preparing. Poll `maccad_plan_status` for progress, the failing step if a rebuild fails, or the verified body IDs, bounds, solid counts, and volumes when the plan is ready.
