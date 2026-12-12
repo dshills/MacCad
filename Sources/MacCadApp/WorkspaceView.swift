@@ -2350,10 +2350,12 @@ private struct ModelingInspectorView: View {
                         else if command.kind.usesProfile {
                             profileFields.disabled(document.isPickingProfileCutTargets || document.isPickingProfileJoinTargets)
                         }
-                        if command.isProfileCut { profileCutScopeFields }
-                        if command.isProfileJoin { profileJoinScopeFields }
-                        if command.kind != .sweep && command.kind != .loft && command.accepts(.target) {
-                            bodyRoleField(.target).disabled(document.isPickingBooleanTools)
+                        if command.sketchHandoffFaceTarget == nil {
+                            if command.isProfileCut { profileCutScopeFields }
+                            if command.isProfileJoin { profileJoinScopeFields }
+                            if command.kind != .sweep && command.kind != .loft && command.accepts(.target) {
+                                bodyRoleField(.target).disabled(document.isPickingBooleanTools)
+                            }
                         }
                         if command.acceptsSweepExtent {
                             let extents = ExtrudeParameters.Extent.allCases.filter {
@@ -2495,7 +2497,7 @@ private struct ModelingInspectorView: View {
     }
 
     @ViewBuilder private var profileFields: some View {
-        if command.acceptsSweepExtent {
+        if command.acceptsSweepExtent && command.sketchHandoff == nil {
             Picker("Cross Section", selection: Binding(get: { command.usesThinWall }, set: document.setUsesThinWall)) {
                 Text("Solid Profile").tag(false); Text("Thin Wall").tag(true)
             }
@@ -2505,30 +2507,45 @@ private struct ModelingInspectorView: View {
             }
         }
         VStack(alignment: .leading, spacing: 8) {
-            Picker(command.usesThinWall ? "Path" : "Profile", selection: Binding(get: { command.profile }, set: document.setCommandProfile)) {
-                Text("Select a sketch").tag(nil as CADID?); profileOptions()
+            if command.sketchHandoff != nil, let id = command.profile,
+               let name = document.authoringPart.package.manifest.features.first(where: { $0.id == id })?.name {
+                LabeledContent("Sketch", value: name)
+            } else {
+                Picker(command.usesThinWall ? "Path" : "Profile", selection: Binding(get: { command.profile }, set: document.setCommandProfile)) {
+                    Text("Select a sketch").tag(nil as CADID?); profileOptions()
+                }
             }
             if document.canEditCommandProfile {
-                Button(command.usesThinWall ? "Edit Path" : "Edit Profile", systemImage: "square.and.pencil", action: document.editCommandProfile)
+                let title = command.sketchHandoff != nil ? "Edit Sketch" : command.usesThinWall ? "Edit Path" : "Edit Profile"
+                Button(title, systemImage: "square.and.pencil", action: document.editCommandProfile)
                     .disabled(document.isWorking || document.fileFinalizing)
             }
             if command.acceptsSelectedContours && command.profile != nil {
-                Picker("Profile Geometry", selection: Binding(get: { command.profileGeometryMode }, set: document.setProfileGeometry)) {
-                    Text("Whole Sketch").tag(ModelCommand.ProfileGeometryMode.whole)
-                    Text("Selected Contours").tag(ModelCommand.ProfileGeometryMode.contours)
-                    Text("Selected Region").tag(ModelCommand.ProfileGeometryMode.region)
+                if command.sketchHandoff == nil {
+                    Picker("Profile Geometry", selection: Binding(get: { command.profileGeometryMode }, set: document.setProfileGeometry)) {
+                        Text("Whole Sketch").tag(ModelCommand.ProfileGeometryMode.whole)
+                        Text("Selected Contours").tag(ModelCommand.ProfileGeometryMode.contours)
+                        Text("Selected Region").tag(ModelCommand.ProfileGeometryMode.region)
+                    }
                 }
                 if let selected = command.profileCurveIDs { profileContourFields(selected: Set(selected)) }
                 if command.usesProfileRegion { profileRegionFields }
             }
         }.modelInput(.profile, issue: document.inputIssue, tint: style.invalid)
-        if document.showsModelInputs && (command.usesThinWall || command.profileGeometryMode == .whole) {
+        if command.sketchHandoff == nil && document.showsModelInputs && (command.usesThinWall || command.profileGeometryMode == .whole) {
             let prompt = command.usesThinWall ? "Pick one unbranched sketch path or one circle. Line corners are mitered, and arcs must join tangentially."
                 : command.kind != .revolve || command.revolveAxisSource != .constructionLine ? "Pick a visible sketch to change the profile."
                 : "Pick a profile or an amber construction axis."
             Text(prompt).font(.caption).foregroundStyle(.secondary)
         }
-        if command.kind != .cut {
+        if let stock = command.sketchHandoffFaceTarget {
+            LabeledContent("Supporting Body", value: document.bodyDisplayNames.label(for: stock.bodyId))
+            Picker("Result", selection: Binding(get: { command.mode }, set: document.setSketchHandoffFaceOperation)) {
+                if command.mode == .newBody { Text("Choose an operation").tag(ExtrudeParameters.Mode.newBody) }
+                Text("Add Material").tag(ExtrudeParameters.Mode.join)
+                Text("Remove Material").tag(ExtrudeParameters.Mode.cut)
+            }.accessibilityIdentifier("finish-sketch-face-operation")
+        } else if command.kind != .cut {
             Picker("Result", selection: field(\.mode)) { ForEach(ExtrudeParameters.Mode.allCases, id: \.self) { Text($0.title).tag($0) } }
         }
         if command.kind == .revolve {

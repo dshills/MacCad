@@ -3177,6 +3177,16 @@ A divided circle drove a through-cut and a full Revolve. Both matched analytic v
 
 All 10 focused checks passed. The full Xcode suite passed 1,076 tests with three opt-in skips and zero failures in 284.46 seconds of testing. Source hashes matched. The test host exited, managed scratch was empty, and the recovery and MacCad `/tmp` inventories matched their baselines.
 
+## Sketch-to-solid handoff
+
+**Finish & Model** opened an 8 mm native preview from a 24 × 15 mm XZ sketch offset by 3 mm. Cancel retained the sketch and its revision with no solid. Using the same sketch again, a 5 mm preview applied as a 1,800 mm³ solid and reopened with the same body identity. Finishing that sketch after it was consumed used the ordinary edit flow.
+
+The hosted AppKit viewport highlighted the two regions of a divided sketch and scoped picking to that sketch. Clicking the 800 mm² region showed a 6,400 mm³ extrusion preview. The open-outline check used **Edit Sketch** to return to the same source, close it, and generate a valid preview. Canceling before sketch acceptance opened no modeling task.
+
+The face test waited for an explicit material operation. **Add Material** joined an 8 mm-high boss with a 4 mm radius directly at the supporting face and matched its exact volume. A 1 mm gap failed the connected-solid check. The joined result saved and reopened, and **Remove Material** from the same sketch previewed the exact inward cut on the same stock body.
+
+All 15 focused checks and the live MCP regression passed. The full Xcode suite passed 1,081 tests with three opt-in skips and zero failures in 285.81 seconds of testing. Source hashes matched. Test instances exited, managed test scratch was empty, and recovery and MacCad `/tmp` matched their baselines.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

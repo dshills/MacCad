@@ -2239,8 +2239,14 @@ struct SketchInspector: View {
             if let message = inputIssue?.message ?? document.error ?? document.rejectedSketchEdit?.message {
                 ErrorBanner(message: message, icon: "exclamationmark.circle.fill", tint: style.invalid)
             }
+            if document.canFinishSketchAndModel {
+                Button("Finish & Model", systemImage: "cube") { finish(startModeling: true) }
+                    .disabled(document.isWorking)
+                    .help("Finish this sketch and open an extrusion preview or choose a region.")
+                    .accessibilityIdentifier("finish-sketch-and-model")
+            }
             InspectorFooter(cancelTitle: "Cancel Sketch", cancelShortcut: false, cancel: document.cancelSketchEditing,
-                            primaryTitle: "Finish Sketch", primaryShortcut: false, primaryDisabled: document.isWorking, primary: finish)
+                            primaryTitle: "Finish Sketch", primaryShortcut: false, primaryDisabled: document.isWorking) { finish() }
         }
         .padding(13)
         .onChange(of: session.draft.constraints) { reconcileDimensions() }
@@ -2290,7 +2296,7 @@ struct SketchInspector: View {
         try draft.edit(for: constraint, unit: document.unit, formulas: session.dimensionFormulas, parameters: document.parameterValues)
     }
 
-    private func finish() {
+    private func finish(startModeling: Bool = false) {
         let offset: SketchDimensionInput?
         do { offset = try readPlaneOffset(); planeOffsetIssue = nil }
         catch { planeOffsetIssue = error.localizedDescription; return }
@@ -2299,7 +2305,8 @@ struct SketchInspector: View {
             for constraint in session.draft.constraints {
                 if let draft = dimensionDrafts[constraint.id], let edit = try dimensionEdit(draft, for: constraint) { changes[constraint.id] = edit }
             }
-            dimensionFailure = nil; document.finishSketch(applying: changes, planeOffset: offset)
+            dimensionFailure = nil
+            document.finishSketch(applying: changes, planeOffset: offset, startModeling: startModeling)
         } catch let failure as SketchDimensionDraft.Failure {
             dimensionFailure = failure; tools.focus(failure.constraint)
         } catch { document.report(error) }

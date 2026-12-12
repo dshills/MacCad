@@ -1164,8 +1164,10 @@ public struct PartEvaluator: Sendable {
                 solids = try await extrudeProfileTools(draft, frame: frame, parameters: parameters,
                                                       targets: target.map { [$0.scene.properties] } ?? [], outputs: outputs)
             }
+            let allowsSupportJoin = parameters.mode == .join
+                && target.map { joinsSketchSupport(feature, target: $0.id, in: result) } == true
             try await publishSweep(solids, mode: parameters.mode, target: target, feature: feature, index: index, result: &result,
-                                   pattern: pattern)
+                                   pattern: pattern, allowsSupportJoin: allowsSupportJoin)
         case .revolve(let parameters):
             if parameters.multipleTargets {
                 try parameters.validate()
@@ -2150,15 +2152,30 @@ public struct PartEvaluator: Sendable {
         result.scopedJoinResults[feature.id] = .init(primary: primary.version, absorbed: absorbed, addedVolume: joined.addedVolume)
     }
 
+    private func joinsSketchSupport(_ feature: Feature, target: CADID, in result: PartEvaluation) -> Bool {
+        guard case .profile(let id)? = feature.inputs.first,
+              let sketch = result.package.manifest.features.first(where: { $0.id == id }),
+              case .face(let support, _)? = sketch.inputs.first else { return false }
+        return support.bodyId == target
+    }
+
     private func publishSweep(_ solids: [GeometryService.ExtrudedBody], mode: ExtrudeParameters.Mode, target: EvaluatedBody?,
                               feature: Feature, index: Int, result: inout PartEvaluation,
-                              pattern: (CutPattern, SketchFrame)? = nil) async throws {
+                              pattern: (CutPattern, SketchFrame)? = nil, allowsSupportJoin: Bool = false) async throws {
         if let target {
             let tools = solids.map(\.solid)
-            let solid = if let (pattern, frame) = pattern {
-                try await geometry.cut(target.scene.solid, with: tools, pattern: pattern, frame: frame, joining: mode == .join)
-            } else {
-                try await geometry.cut(target.scene.solid, with: tools, joining: mode == .join)
+            let solid: Solid
+            do {
+                solid = if let (pattern, frame) = pattern {
+                    try await geometry.cut(target.scene.solid, with: tools, pattern: pattern, frame: frame, joining: mode == .join)
+                } else {
+                    try await geometry.cut(target.scene.solid, with: tools, joining: mode == .join)
+                }
+            } catch let failure as GeometryFailure where allowsSupportJoin && failure.kind == .noMaterialEffect {
+                // A boss starting exactly on its supported face shares a face with stock.
+                // Prove a connected, manifold union with added volume before retaining it.
+                solid = try await geometry.joinProfile(stocks: [target.scene.solid], tools: tools, pattern: pattern?.0,
+                                                       frame: pattern?.1).solid
             }
             try await publishUpdate(solid, of: target.version, feature, index, &result)
             if mode == .cut && pattern != nil {

@@ -1,6 +1,7 @@
 import AppKit
 import MacCadSketch
 import QuartzCore
+import simd
 import XCTest
 @testable import MacCad
 @testable import MacCadCore
@@ -294,6 +295,172 @@ final class SketchRegionTests: XCTestCase {
         let body = try bodyFor(turned.id, in: history)
         XCTAssertEqual(body.scene.properties.volume, 40 * (60 * 60 - 20 * 20) * .pi, accuracy: 1e-6)
         XCTAssertEqual(body.scene.properties.solidCount, 1)
+    }
+
+    @MainActor func testFinishAndModelPreviewsOneOffsetSketchAndCancelKeepsItsHistory() async throws {
+        let document = try makeDocument()
+        defer { document.cancelOperations() }
+        let draft = try SketchDraft.rectangle(.zero, Point2(24, 15), dimensioned: true)
+        let session = SketchSession(name: "Side bracket", frame: SketchFrame(.xz), support: .datum(.xz),
+                                    draft: draft, planeOffset: SketchDimensionInput(value: 3))
+        document.showSketch(session)
+        XCTAssertTrue(document.canFinishSketchAndModel)
+        document.finishSketch(startModeling: true)
+        try await waitUntil(iterations: 600) { document.canApplyPreview }
+        XCTAssertEqual(document.command?.profile, session.id)
+        XCTAssertEqual(document.command?.profileGeometryMode, .whole)
+        XCTAssertEqual(document.part.package.manifest.features.map(\.id), [session.id])
+        XCTAssertTrue(document.part.bodies.isEmpty)
+        XCTAssertEqual(try XCTUnwrap(document.preview?.result.bodies.first).scene.properties.volume, 2_880, accuracy: 1e-7)
+        let revision = document.part.package.manifest.revision
+        document.cancelEditing()
+        XCTAssertNil(document.command)
+        XCTAssertEqual(document.part.package.manifest.revision, revision)
+        XCTAssertEqual(document.part.package.manifest.features.map(\.id), [session.id])
+        XCTAssertTrue(document.part.bodies.isEmpty)
+        XCTAssertTrue(document.canUndo)
+
+        document.editFeature(session.id)
+        XCTAssertTrue(document.canFinishSketchAndModel)
+        document.finishSketch(startModeling: true)
+        try await waitUntil(iterations: 600) { document.canApplyPreview }
+        document.changeCommand { $0.amount = "5" }
+        try await waitUntil(iterations: 600) { document.canApplyPreview }
+        document.applyPreview()
+        try await waitUntil { !document.editing }
+        let body = try document.firstBody()
+        XCTAssertEqual(body.scene.properties.volume, 1_800, accuracy: 1e-7)
+        let (reopened, _) = try await saveAndReopenDocument(document, named: "Side bracket.maccad")
+        defer { reopened.cancelOperations() }
+        XCTAssertEqual(try reopened.firstBody().version, body.version)
+        document.editFeature(session.id)
+        XCTAssertFalse(document.canFinishSketchAndModel)
+        document.finishSketch(startModeling: true)
+        try await waitUntil { !document.editing }
+        XCTAssertNil(document.command)
+        XCTAssertEqual(try document.firstBody().version, body.version)
+    }
+
+    @MainActor func testFinishAndModelScopesMultipleRegionsToItsSketchAndUsesTheViewportPick() async throws {
+        let history = makeHistory()
+        let unrelated = try await add(.sketch(.init(frame: SketchFrame(.xy), draft: dividedRectangle(at: 40))),
+                                      inputs: [.datum(.xy)], name: "Other sketch", to: history)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        let source = dividedRectangle(at: 20)
+        let draft = SketchSession(name: "Divided plate", frame: SketchFrame(.xy), support: .datum(.xy), draft: source)
+        document.showSketch(draft)
+        document.finishSketch(startModeling: true)
+        try await waitUntil(iterations: 600) { document.isPickingProfileRegion }
+        XCTAssertEqual(document.command?.profile, draft.id)
+        XCTAssertEqual(document.profileRegionOptions.map(\.area).sorted(), [800, 1_600])
+        XCTAssertEqual(Set(document.viewportSketches.map(\.reference.profile)), [draft.id])
+        XCTAssertFalse(document.viewportPickableProfileContours.isEmpty)
+        XCTAssertFalse(document.canPreviewCommand)
+        XCTAssertTrue(document.part.bodies.isEmpty)
+
+        document.setCommandProfile(unrelated.id)
+        XCTAssertEqual(document.command?.profile, draft.id)
+        try click(in: document, at: SIMD3(10, 20, 0))
+        try await waitUntil(iterations: 600) { document.canApplyPreview }
+        XCTAssertFalse(document.isPickingProfileRegion)
+        let choice = try XCTUnwrap(document.command?.profileRegion)
+        XCTAssertEqual(document.profileRegionOptions.first { $0.reference == choice }?.area, 800)
+        XCTAssertEqual(try XCTUnwrap(document.preview?.result.bodies.first).scene.properties.volume, 6_400, accuracy: 1e-7)
+        document.cancelEditing()
+        XCTAssertTrue(document.part.bodies.isEmpty)
+        XCTAssertEqual(document.part.package.manifest.features.map(\.id), [unrelated.id, draft.id])
+    }
+
+    @MainActor func testFinishAndModelOnFaceWaitsForAddOrRemoveAndKeepsItsSupportingBody() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(thickness: 12, geometry: service)
+        let top = try await stock.topFace(at: 12, geometry: service)
+        let offset = SIMD3<Double>(30, 20, 12) - top.frame.origin
+        let center = Point2(simd_dot(offset, top.frame.xDirection), simd_dot(offset, top.frame.yDirection))
+        var draft = SketchDraft(coordinateSpace: .planarFace)
+        try draft.positionedCircle(center: center, radius: 4)
+        let session = SketchSession(name: "Cap bore", frame: top.frame, support: .face(stock.version, top.key), draft: draft)
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        defer { document.cancelOperations() }
+        document.showSketch(session)
+        document.finishSketch(startModeling: true)
+        try await waitUntil(iterations: 600) { document.command != nil }
+        XCTAssertEqual(document.command?.sketchHandoffFaceTarget, stock.version)
+        XCTAssertTrue(document.command?.awaitsSketchHandoffChoice == true)
+        XCTAssertFalse(document.canPreviewCommand)
+        XCTAssertNil(document.preview)
+        let volume = stock.scene.properties.volume
+
+        document.setUsesStartOffset(true)
+        document.changeCommand { $0.startOffset = "1" }
+        document.setSketchHandoffFaceOperation(.join)
+        try await waitUntil(iterations: 600) { document.canApplyPreview || document.error != nil }
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertTrue(document.error?.contains("connected solid") == true)
+        document.setUsesStartOffset(false)
+        try await waitUntil(iterations: 600) { document.canApplyPreview || document.error != nil }
+        XCTAssertNil(document.error)
+        let addedVolume = volume + 128 * .pi
+        XCTAssertEqual(try XCTUnwrap(document.preview?.result.bodies.first).scene.properties.volume, addedVolume, accuracy: 1e-6)
+        document.applyPreview()
+        try await waitUntil { !document.editing }
+        let joined = try document.firstBody()
+        XCTAssertEqual(joined.id, stock.id)
+        let (reopened, _) = try await saveAndReopenDocument(document, named: "Added boss.maccad")
+        defer { reopened.cancelOperations() }
+        XCTAssertEqual(try reopened.firstBody().version, joined.version)
+        XCTAssertEqual(try reopened.firstBody().scene.properties.volume, addedVolume, accuracy: 1e-6)
+
+        document.undo()
+        document.editFeature(session.id)
+        document.finishSketch(startModeling: true)
+        try await waitUntil(iterations: 600) { document.command != nil }
+        document.setSketchHandoffFaceOperation(.cut)
+        try await waitUntil(iterations: 600) { document.canApplyPreview || document.error != nil }
+        XCTAssertNil(document.error)
+        XCTAssertEqual(document.command?.direction, .reverse)
+        XCTAssertEqual(try XCTUnwrap(document.preview?.result.bodies.first).scene.properties.volume, volume - 128 * .pi, accuracy: 1e-6)
+        document.applyPreview()
+        try await waitUntil { !document.editing }
+        XCTAssertEqual(try document.firstBody().id, stock.id)
+    }
+
+    @MainActor func testFinishAndModelLetsAnOpenOutlineReturnToTheSameSketchForRepair() async throws {
+        let document = try makeDocument()
+        defer { document.cancelOperations() }
+        let closed = rectangle(from: .zero, to: Point2(12, 9))
+        let sketch = SketchSession(frame: SketchFrame(.xy), support: .datum(.xy), draft: SketchDraft(entities: Array(closed.dropLast())))
+        document.showSketch(sketch)
+        document.finishSketch(startModeling: true)
+        try await waitUntil(iterations: 600) { document.command != nil }
+        XCTAssertEqual(document.profileRegionIssue, "This sketch has no closed regions.")
+        XCTAssertFalse(document.canPreviewCommand)
+        XCTAssertNil(document.preview)
+        document.editCommandProfile()
+        XCTAssertEqual(document.sketch?.id, sketch.id)
+        document.editSketch { $0.entities.append(closed[3]) }
+        document.finishSketch()
+        try await waitUntil(iterations: 600) { document.canApplyPreview }
+        XCTAssertEqual(document.command?.profile, sketch.id)
+        XCTAssertEqual(try XCTUnwrap(document.preview?.result.bodies.first).scene.properties.volume, 864, accuracy: 1e-7)
+        document.cancelEditing()
+        XCTAssertTrue(document.part.bodies.isEmpty)
+    }
+
+    @MainActor func testCancelingSketchFinishCannotOpenAStaleModelingTask() async throws {
+        let document = try makeDocument()
+        defer { document.cancelOperations() }
+        let draft = try SketchDraft.rectangle(.zero, Point2(24, 15), dimensioned: true)
+        document.showSketch(SketchSession(frame: SketchFrame(.xy), support: .datum(.xy), draft: draft))
+        document.finishSketch(startModeling: true)
+        document.cancelSketchEditing()
+        await document.waitUntilIdle()
+        await Task.yield()
+        XCTAssertNil(document.sketch)
+        XCTAssertNil(document.command)
+        XCTAssertNil(document.preview)
+        XCTAssertTrue(document.part.package.manifest.features.isEmpty)
     }
 
     private func dividedRectangle(at x: Double) -> SketchDraft {

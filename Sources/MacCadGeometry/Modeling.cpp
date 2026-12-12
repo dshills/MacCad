@@ -8940,8 +8940,8 @@ MCGStatus joinProfileStocks(const MCGShape *const *stocks, size_t stockCount,
         localInputs.push_back(&placed.back());
         (index < stockCount ? stockSolids : sweepSolids).Append(placed.back().solid);
     }
-    MCGProperties baseline{};
-    {
+    double baselineVolume = stockVolume;
+    if (stockCount > 1) {
         // These stocks may overlap or be disconnected before the sweep bridges them.
         NCollection_List<TopoDS_Shape> firstStock, otherStocks;
         firstStock.Append(placed.front().solid);
@@ -8950,13 +8950,15 @@ MCGStatus joinProfileStocks(const MCGShape *const *stocks, size_t stockCount,
         if (const auto check = buildProfileFuse(operation, firstStock, otherStocks, false, progress,
                                                 "OCCT could not prove the union of the target stocks.");
             check.code != MCG_OK) { return check; }
+        MCGProperties baseline{};
         if (const auto check = properties(operation.Shape(), baseline, 2 * kEnvelopeLimit); check.code != MCG_OK) {
             return status(check.code, check.message, MCG_INPUT_TARGET);
         }
+        baselineVolume = baseline.volume;
     }
-    const double minimum = std::max(1e-6, baseline.volume * 1e-9);
+    const double minimum = std::max(1e-6, baselineVolume * 1e-9);
     const double stockMargin = std::max(minimum, stockVolume * 1e-7);
-    if (baseline.volume < largestStockVolume - stockMargin || baseline.volume > stockVolume + stockMargin) {
+    if (baselineVolume < largestStockVolume - stockMargin || baselineVolume > stockVolume + stockMargin) {
         return status(MCG_INVALID_SHAPE, "The target union has inconsistent volume.", MCG_INPUT_TARGET);
     }
     // Run the final Fuse on the original stocks so OCCT can report ancestry
@@ -8976,8 +8978,8 @@ MCGStatus joinProfileStocks(const MCGShape *const *stocks, size_t stockCount,
     if (!inEnvelope(worldPoint(joined.minimum)) || !inEnvelope(worldPoint(joined.maximum))) {
         return status(MCG_INVALID_SHAPE, "The joined solid exceeds the modeling envelope.", MCG_INPUT_TARGET);
     }
-    const double added = joined.volume - baseline.volume;
-    const double margin = std::max(minimum, std::max(baseline.volume, toolVolume) * 1e-7);
+    const double added = joined.volume - baselineVolume;
+    const double margin = std::max(minimum, std::max(baselineVolume, toolVolume) * 1e-7);
     if (!std::isfinite(added) || added < -margin || added > toolVolume + margin
         || joined.volume < largestToolVolume - margin) {
         return status(MCG_INVALID_SHAPE, "The joined solid has inconsistent volume.", MCG_INPUT_TARGET);
@@ -9495,8 +9497,8 @@ MCGStatus mcg_join_profile_stocks(const MCGShape *const *stocks, size_t stockCou
     if (out) { *out = nullptr; }
     if (addedVolume) { *addedVolume = 0; }
     if (!out || !addedVolume) { return status(MCG_INVALID_INPUT, "A shape and volume output are required."); }
-    if (!stocks || stockCount < 2 || stockCount > 64) {
-        return status(MCG_INVALID_INPUT, "Choose between 2 and 64 target bodies.", MCG_INPUT_TARGET);
+    if (!stocks || stockCount == 0 || stockCount > 64) {
+        return status(MCG_INVALID_INPUT, "Choose between 1 and 64 target bodies.", MCG_INPUT_TARGET);
     }
     if (!tools || !toolCount) { return status(MCG_MISSING_INPUT, "Select a swept profile.", MCG_INPUT_PROFILE); }
     if (grid && circle) { return status(MCG_INVALID_INPUT, "Choose one Join pattern.", MCG_INPUT_PROFILE); }

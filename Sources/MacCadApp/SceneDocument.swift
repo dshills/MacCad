@@ -711,6 +711,7 @@ final class SceneDocument: ObservableObject {
     var canPreviewCommand: Bool {
         repeatDrag == nil && !isDirectBodyPlacementActive && !isCapturingIntersectingProfileTargets && command != nil && !isWorking
             && !isPlacingHolePoint && modelPlacement == nil && confirmation == nil
+            && command?.awaitsSketchHandoffChoice != true
             && !isCheckingVariableFilletEndpoints && (command?.kind != .shell || !isCheckingShellOpenings)
             && (command?.kind != .draft || (command?.draftNeutral != nil && command?.draftWalls.isEmpty == false))
             && (command?.kind != .thread || (command?.threadWall != nil && command?.threadRim != nil))
@@ -1265,8 +1266,20 @@ final class SceneDocument: ObservableObject {
         return Set(ids.map { .init(profile: profile, entity: $0, isAxis: false) })
     }
     var viewportPickableProfileContours: Set<ViewportSketchPath.Reference> {
-        guard isPickingProfileContour, let profile = command?.profile else { return [] }
-        return Set(profileContourOptions.flatMap(\.entities).map { .init(profile: profile, entity: $0, isAxis: false) })
+        guard let profile = command?.profile else { return [] }
+        let ids = isPickingProfileContour ? profileContourOptions.flatMap(\.entities) : handoffRegionBoundaries.map(\.id)
+        return Set(ids.map { .init(profile: profile, entity: $0, isAxis: false) })
+    }
+    private var handoffRegionBoundaries: [SketchEntity] {
+        guard isPickingProfileRegion, command?.sketchHandoff != nil else { return [] }
+        var seen: Set<CADID> = [], curves: [SketchEntity] = []
+        for region in profileRegionOptions {
+            for entity in region.draft.entities where seen.insert(entity.id).inserted {
+                guard curves.count < 512 else { return [] }
+                curves.append(entity)
+            }
+        }
+        return curves
     }
     var viewportPathPlaneSegment: ViewportSketchPath.Reference? {
         guard let path = pathPlane?.path, let segment = pathPlane?.segment else { return nil }
@@ -1601,12 +1614,13 @@ final class SceneDocument: ObservableObject {
     }
 
     private var visibleSketches: [(id: CADID, sketch: EvaluatedSketch)] {
-        if faceRepair != nil || showsBodyIsolation { return [] }
         let displayed = displayPart, inputCommand = showsModelInputs ? command : nil
+        if faceRepair != nil || (showsBodyIsolation && inputCommand?.sketchHandoff == nil) { return [] }
         let diagnosed = visibleInvalidProfile?.sketch, inspectedSection = viewportLoftSectionOutline?.sketch
         return displayed.package.manifest.features.prefix { $0.id != inputCommand?.id }.compactMap { feature in
             let id = feature.id
             let source = id == inspectedSection ? authoringPart : displayed
+            if let inputCommand, inputCommand.sketchHandoff != nil, id != inputCommand.profile { return nil }
             guard let sketch = source.sketches[id],
                   displayed.sketchVisible(id) || diagnosed == id || inspectedSection == id || inputCommand?.editingProfile == id ||
                   pathPlane?.path == id || inputCommand?.profile == id || inputCommand?.sweep.pathSketch == id ||
@@ -1618,8 +1632,10 @@ final class SceneDocument: ObservableObject {
 
     var viewportSketches: [ViewportSketch] {
         let draft = inspectingSolidDuringSketch && confirmation == nil ? sketch : nil
+        let boundaries = handoffRegionBoundaries
         var geometry: [ViewportSketch] = visibleSketches.filter { $0.id != draft?.id }.flatMap { id, sketch in
-            sketch.solution.sketch.entities.compactMap { entity in
+            let entities = boundaries.isEmpty ? sketch.solution.sketch.entities : boundaries
+            return entities.compactMap { entity -> ViewportSketch? in
                 if entity.construction {
                     guard showsModelInputs, command?.kind == .revolve, command?.profile == id, case .line = entity.curve else { return nil }
                 }
@@ -1640,7 +1656,7 @@ final class SceneDocument: ObservableObject {
            let guide = revolveAxisGuide(for: command, sketch: sketch) {
             geometry.append(.init(reference: .init(profile: profile, entity: guide.id, isAxis: true), curve: guide.curve, frame: sketch.frame))
         }
-        if showsModelInputs, let profile = command?.profile, let region = selectedProfileRegion,
+        if boundaries.isEmpty, showsModelInputs, let profile = command?.profile, let region = selectedProfileRegion,
            let frame = authoringPart.sketches[profile]?.frame {
             geometry += region.draft.entities.map {
                 ViewportSketch(reference: .init(profile: profile, entity: $0.id, isAxis: false), curve: $0.curve, frame: frame)
@@ -4847,10 +4863,36 @@ final class SceneDocument: ObservableObject {
         }
     }
 
-    func finishSketch(applying edits: [CADID: SketchDimensionEdit] = [:], planeOffset: SketchDimensionInput? = nil) {
+    var canFinishSketchAndModel: Bool {
+        guard let sketch, sketch.enabled, profileRepair == nil, featureInsertion == nil,
+              sketch.draft.entities.contains(where: \.contributesToProfile) else { return false }
+        return !part.package.manifest.features.contains { $0.inputs.contains(.profile(sketch.id)) }
+    }
+
+    private struct FinishedSketchProfile: Sendable {
+        let regions: Result<[SketchRegion], Error>
+        let authoredContour: Bool
+        let splineContours: [ProfileContour]?
+
+        init(_ draft: SketchDraft) throws {
+            let curves = draft.entities.filter(\.contributesToProfile)
+            let contours = ProfileContour.closed(in: draft)
+            authoredContour = contours.count == 1 && contours[0].entities.count == curves.count
+            splineContours = curves.contains { $0.curve.kind == .spline } ? contours : nil
+            regions = Result { try SketchRegions.find(in: draft) }
+            try Task.checkCancellation()
+        }
+    }
+
+    func finishSketch(applying edits: [CADID: SketchDimensionEdit] = [:], planeOffset: SketchDimensionInput? = nil,
+                      startModeling: Bool = false) {
         guard let session = sketch, !isWorking, !hasSketchPreviewCommand else { return }
+        let model = (startModeling && canFinishSketchAndModel) || profileRepair?.command.sketchHandoff != nil
+        var finishedProfile: FinishedSketchProfile?
         let previous = solveDraft
-        run { document in
+        run(then: { document in
+            if let finishedProfile { document.modelFinishedSketch(session.id, profile: finishedProfile) }
+        }) { document in
             await previous?.value
             try Task.checkCancellation()
             let edit = document.sketchDimensionEdits(edits), openFeedback = document.sketchEditFeedback
@@ -4867,8 +4909,81 @@ final class SceneDocument: ObservableObject {
             guard let current = document.sketch, current.id == session.id else { return }
             let feature = document.sketchFeature(current)
             let candidate = try await document.prepareCandidate(for: feature)
-            if document.featureInsertion != nil || !candidate.downstreamProblems.isEmpty { document.review(candidate) }
-            else { try document.accept(candidate, selection: feature.id) }
+            if document.featureInsertion != nil || !candidate.downstreamProblems.isEmpty {
+                document.review(candidate)
+                return
+            }
+            let profile: FinishedSketchProfile?
+            if model, let draft = candidate.result.sketches[feature.id]?.solution.sketch {
+                let worker = Task.detached(priority: .userInitiated) { try FinishedSketchProfile(draft) }
+                profile = try await withTaskCancellationHandler {
+                    try await worker.value
+                } onCancel: { worker.cancel() }
+            } else { profile = nil }
+            try Task.checkCancellation()
+            try document.accept(candidate, selection: feature.id)
+            finishedProfile = profile
+        }
+    }
+
+    private func modelFinishedSketch(_ id: CADID, profile: FinishedSketchProfile) {
+        let resumed = command.flatMap { $0.profile == id && $0.sketchHandoff != nil ? $0 : nil }
+        guard (resumed != nil || (canStartFeature && selectedFeature == id)), !saving, let solved = part.sketches[id],
+              let source = part.package.manifest.features.first(where: { $0.id == id }) else { return }
+        finishMeasurement()
+        let handoff: ModelCommand.SketchHandoff
+        if case .face(let support, _)? = source.inputs.first {
+            guard let target = part.active[support.bodyId], authoringVisibleBodyIDs.contains(target.bodyId),
+                  isWithinBodyIsolation(target.bodyId) else {
+                report(SketchError.invalid("Show the sketch’s supporting body before adding or removing material."))
+                return
+            }
+            handoff = .face(target)
+        } else {
+            handoff = .plane
+        }
+        var draft = resumed ?? ModelCommand(kind: .extrude, profile: id, amount: Dimensions.format(8, unit: unit))
+            .usingParameters(parameterValues)
+        draft.sketchHandoff = handoff
+        if let target = draft.sketchHandoffFaceTarget { draft.target = target }
+        draft.profileCurveIDs = nil; draft.usesProfileRegion = false; draft.profileRegion = nil
+        profileRegionCache = (part.evaluationID, id, profile.regions)
+        if let contours = profile.splineContours {
+            if !profile.authoredContour {
+                let available = Set(contours.flatMap(\.entities))
+                draft.profileCurveIDs = contours.count == 1 ? contours[0].entities
+                    : (resumed?.profileCurveIDs ?? []).filter(available.contains)
+            }
+        } else {
+            let regions = (try? profile.regions.get()) ?? []
+            if regions.count != 1 || !profile.authoredContour {
+                draft.usesProfileRegion = true
+                if regions.count == 1 {
+                    draft.profileRegion = regions[0].reference
+                } else if let saved = resumed?.profileRegion, regions.contains(where: { $0.reference == saved }) {
+                    draft.profileRegion = saved
+                }
+            }
+        }
+        command = draft; viewportGeneration = UUID()
+        if draft.usesProfileRegion, draft.profileRegion == nil, !profileRegionOptions.isEmpty {
+            beginModelPlacement(.profileRegion)
+            commandFraming?.reframed = true
+            orient(to: Camera.angles(facing: solved.frame.normal), animated: false)
+            var bounds = ViewBounds()
+            for sketch in viewportSketches { for point in sketch.extentPoints(in: nil) { bounds.include(point) } }
+            camera.fit(minimum: bounds.minimum, maximum: bounds.maximum)
+        } else if !draft.awaitsSketchHandoffChoice {
+            previewCommand()
+        }
+    }
+
+    func setSketchHandoffFaceOperation(_ mode: ExtrudeParameters.Mode) {
+        guard let target = command?.sketchHandoffFaceTarget, mode == .join || mode == .cut,
+              authoringVisibleBodyIDs.contains(target.bodyId), isWithinBodyIsolation(target.bodyId) else { return }
+        changeCommand(livePreview: true) {
+            $0.mode = mode
+            $0.direction = mode == .cut ? .reverse : .normal
         }
     }
 
@@ -6421,6 +6536,7 @@ final class SceneDocument: ObservableObject {
         guard let previous = command, !isWorking || isPreviewing, confirmation == nil else { return }
         var value = previous
         change(&value)
+        if let support = previous.sketchHandoffFaceTarget, value.target != support || value.isScopedProfileOperation { return }
         if previous.mode != value.mode, value.isScopedProfileOperation { value.target = value.profileOperationTargets.first }
         if let index = value.replacingEdgeIndex {
             let missing = edgeTarget(for: value).map { value.missingEdgeIndices(in: $0) } ?? []
@@ -6476,6 +6592,7 @@ final class SceneDocument: ObservableObject {
             viewportGeneration = UUID()
         }
         error = nil; inputIssue = nil; profileIssues = []
+        if value.awaitsSketchHandoffChoice, isPreviewing || preview != nil { showCommandInputs() }
         if modelPlacement == nil {
             if livePreview { automaticPreview = true }
             if automaticPreview { requestPreview(value, delay: livePreview ? .zero : .milliseconds(100), liveUpdate: livePreview) }
@@ -6483,7 +6600,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func setCommandProfile(_ profile: CADID?) {
-        guard let command, command.kind.usesProfile, profile.map(hasProfileGeometry) ?? true else { return }
+        guard let command, command.sketchHandoff == nil, command.kind.usesProfile, profile.map(hasProfileGeometry) ?? true else { return }
         if command.kind == .loft { setLoftProfile(profile, at: command.loftSectionIndex); return }
         if command.kind == .sweep { setSweepSection(profile); return }
         guard command.profile != profile else { return }
@@ -6525,7 +6642,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func setProfileGeometry(_ mode: ModelCommand.ProfileGeometryMode) {
-        guard let command, command.acceptsSelectedContours, command.profileGeometryMode != mode else { return }
+        guard let command, command.sketchHandoff == nil, command.acceptsSelectedContours, command.profileGeometryMode != mode else { return }
         changeCommand {
             $0.profileCurveIDs = mode == .contours ? [] : nil
             $0.usesProfileRegion = mode == .region
@@ -6566,7 +6683,12 @@ final class SceneDocument: ObservableObject {
     func setSelectedProfileRegion(_ reference: SketchRegionReference?) {
         guard command?.usesProfileRegion == true,
               reference == nil || profileRegionOptions.contains(where: { $0.reference == reference }) else { return }
-        changeCommand { $0.profileRegion = reference }
+        if command?.sketchHandoff != nil, reference != nil {
+            _ = stopModelPlacement()
+            changeCommand(livePreview: true) { $0.profileRegion = reference }
+        } else {
+            changeCommand { $0.profileRegion = reference }
+        }
     }
 
     func toggleProfileRegionPicking() {
@@ -6584,17 +6706,21 @@ final class SceneDocument: ObservableObject {
         guard generation == viewportGeneration, let frame = pickedProfileRegionFrame else { return }
         let offset = point - frame.origin
         let local = Point2(simd_dot(offset, frame.xDirection), simd_dot(offset, frame.yDirection))
-        guard let region = profileRegionOptions.first(where: { $0.contains(local) }) else { return }
+        let hits = profileRegionOptions.filter { $0.contains(local) }
+        guard hits.count == 1, let region = hits.first else { return }
+        let guided = command?.sketchHandoff != nil
         setSelectedProfileRegion(region.reference)
-        _ = stopModelPlacement()
-        previewCommand()
+        if !guided {
+            _ = stopModelPlacement()
+            previewCommand()
+        }
     }
 
     func toggleProfileContour(_ id: CADID) {
         guard let ids = command?.profileCurveIDs, let contour = profileContourOptions.first(where: { $0.id == id }) else { return }
         var selected = Set(ids)
         if selected.isSuperset(of: contour.entities) { selected.subtract(contour.entities) } else { selected.formUnion(contour.entities) }
-        changeCommand { $0.profileCurveIDs = selected.sorted() }
+        changeCommand(livePreview: command?.sketchHandoff != nil) { $0.profileCurveIDs = selected.sorted() }
     }
 
     func clearProfileContours() { if command?.profileCurveIDs != nil { changeCommand { $0.profileCurveIDs = [] } } }
@@ -7685,7 +7811,8 @@ final class SceneDocument: ObservableObject {
     }
 
     private func requestPreview(_ command: ModelCommand, delay: Duration = .zero, liveUpdate: Bool = false) {
-        guard repeatDrag == nil, !hasActiveModelPlacement, !isPlacingHolePoint, !isCheckingVariableFilletEndpoints else { return }
+        guard repeatDrag == nil, !hasActiveModelPlacement, !isPlacingHolePoint, !isCheckingVariableFilletEndpoints,
+              !command.awaitsSketchHandoffChoice else { return }
         previewMatchesInputs = false
         let feature: Feature
         do { feature = try command.feature(unit: unit); try validateSelection(for: command, feature: feature) }
@@ -10251,6 +10378,7 @@ final class SceneDocument: ObservableObject {
 
     @discardableResult
     private func run(previewing: Bool = false, openingNativeFile: Bool = false, importingSTEP: Bool = false,
+                     then: ((SceneDocument) -> Void)? = nil,
                      _ action: @escaping (SceneDocument) async throws -> Void) -> Task<Void, Never> {
         guard !fileFinalizing, !openingNativeFile || !saving else { return Task {} }
         cancelLoad()
@@ -10263,6 +10391,7 @@ final class SceneDocument: ObservableObject {
             defer {
                 if self.revision == request {
                     self.isPreviewing = false; self.openingNativeFile = false; self.importingSTEP = false; self.isWorking = false
+                    if !Task.isCancelled { then?(self) }
                 }
             }
             do {

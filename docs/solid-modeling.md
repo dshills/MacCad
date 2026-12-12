@@ -178,7 +178,7 @@ When you replace a reference edge after Preview, the picker shows the input geom
 
 ## Pattern an additive extrusion
 
-1. Finish a boss or rib sketch, open **Extrude**, and choose **Join** and its target body. Set a start and direction that overlap the stock and extend beyond it. For a sketch on the top face, a small negative **Start Offset** brings the profile inside the stock before an outward extrusion.
+1. Finish a boss or rib sketch, open **Extrude**, and choose **Join** and its target body. A sketch on the target’s face can start at the face when the sweep and stock form one connected solid. For other sketches, set a start and direction that overlap the stock and extend beyond it.
 2. Choose **Rectangular** or **Circular** in **Pattern**. Set the signed spacings or circular center and sweep. The viewport shows all positions before Preview. Use **To Face** on a sloped face to give each copy the height it needs to reach the same plane.
 3. Check **Material added**, then choose **Apply**. The same target body contains the complete array. Edit the extrusion to change the layout, pitch, or depth together.
 

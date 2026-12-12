@@ -699,7 +699,7 @@ struct SweepCommandDraft: Equatable {
     }
 }
 
-struct ProfileContour: Identifiable {
+struct ProfileContour: Identifiable, Sendable {
     let entities: [CADID]
     let kindLabel: String
     var id: CADID { entities[0] }
@@ -905,6 +905,8 @@ struct ModelCommand: Equatable {
     var profile: CADID?, profileCurveIDs: [CADID]?, sweep = SweepCommandDraft()
     var usesProfileRegion = false
     var profileRegion: SketchRegionReference?
+    enum SketchHandoff: Equatable { case plane, face(BodyVersion) }
+    var sketchHandoff: SketchHandoff?
     var loftProfiles: [CADID?] = [nil, nil], loftSectionIndex = 0, loftHollow = false
     var target: BodyVersion?, direction = ExtrudeParameters.Direction.normal
     var usesMultipleCutTargets = false, profileCutTargets: [BodyVersion] = []
@@ -1155,6 +1157,15 @@ struct ModelCommand: Equatable {
     var acceptsSweepExtent: Bool { kind == .extrude || kind == .cut }
     var acceptsSelectedContours: Bool { kind == .revolve || (acceptsSweepExtent && !usesThinWall) }
     enum ProfileGeometryMode: String { case whole = "Whole Sketch", contours = "Selected Contours", region = "Selected Region" }
+    var sketchHandoffFaceTarget: BodyVersion? {
+        if case .face(let target) = sketchHandoff { return target }
+        return nil
+    }
+    var awaitsSketchHandoffChoice: Bool {
+        guard sketchHandoff != nil else { return false }
+        return (usesProfileRegion && profileRegion == nil) || profileCurveIDs?.isEmpty == true
+            || (sketchHandoffFaceTarget != nil && mode == .newBody)
+    }
     var profileGeometryMode: ProfileGeometryMode {
         if usesProfileRegion { return .region }
         return profileCurveIDs != nil ? .contours : .whole
@@ -1365,6 +1376,7 @@ struct ModelCommand: Equatable {
         case .shell, .sweep, .fittedPart: "Wall thickness"
         case .fastenerBlank: "Length below head"
         case .loft: "Section wall thickness"
+        case .extrude where sketchHandoff != nil && !usesTwoSidedDepth: mode == .cut ? "Depth" : "Thickness"
         case .extrude, .cut: usesTwoSidedDepth ? "Forward depth" : "Distance"
         default: "Distance"
         }
