@@ -1243,6 +1243,7 @@ public struct HoleParameters: Codable, Equatable, Sendable {
     private static let entranceDepthRange = ModelLimits.positiveLength
     public static let drillPointAngleRange = ModelLimits.openStraightAngle
     public static let sketchCenterCount = 1...100
+    public static let targetCount = 2...64
 
     public enum PlacementOrigin: String, CaseIterable, Codable, Sendable { case authoredFrame, faceCentroid }
     public enum Depth: Equatable, Sendable { case blind(Double), throughAll, toFace }
@@ -1292,6 +1293,7 @@ public struct HoleParameters: Codable, Equatable, Sendable {
     public let drillPointAngle: Double?
     /// Circle and arc identities from the feature's layout sketch, in selection order.
     public let sketchCenters: [CADID]?
+    public let multipleTargets: Bool
     // Original Hole records used the support plane without its boundary.
     public private(set) var requiresCenterOnFace = true
 
@@ -1299,11 +1301,11 @@ public struct HoleParameters: Codable, Equatable, Sendable {
                 entrance: Entrance = .standard, circularPattern: CircularCutPattern,
                 placementOrigin: PlacementOrigin = .authoredFrame,
                 omittedPositions: Set<HolePatternPosition> = [], drillPointAngle: Double? = nil,
-                endOffset: Double? = nil, preset: HolePreset? = nil) throws {
+                endOffset: Double? = nil, preset: HolePreset? = nil, multipleTargets: Bool = false) throws {
         try self.init(frame: frame, center: circularPattern.center, diameter: diameter, depth: depth,
                       entrance: entrance, pattern: .circular(circularPattern), pitchCircle: pitchCircle,
                       placementOrigin: placementOrigin, omittedPositions: omittedPositions, drillPointAngle: drillPointAngle,
-                      endOffset: endOffset, preset: preset)
+                      endOffset: endOffset, preset: preset, multipleTargets: multipleTargets)
     }
 
     /// With a pitch circle, the seed center is derived from the circular pattern's orbit center.
@@ -1311,7 +1313,11 @@ public struct HoleParameters: Codable, Equatable, Sendable {
                 entrance: Entrance = .standard, pattern: CutPattern? = nil, pitchCircle: PitchCircle? = nil,
                 placementOrigin: PlacementOrigin = .authoredFrame,
                 omittedPositions: Set<HolePatternPosition> = [], drillPointAngle: Double? = nil,
-                sketchCenters: [CADID]? = nil, endOffset: Double? = nil, preset: HolePreset? = nil) throws {
+                sketchCenters: [CADID]? = nil, endOffset: Double? = nil, preset: HolePreset? = nil,
+                multipleTargets: Bool = false) throws {
+        if multipleTargets, depth == .toFace {
+            throw ModelInputError("Use Blind or Through All for a hole across multiple bodies.", fields: .target)
+        }
         if let sketchCenters {
             guard Self.sketchCenterCount.contains(sketchCenters.count), Set(sketchCenters).count == sketchCenters.count else {
                 throw ModelInputError("Choose 1 to 100 distinct circle or arc centers.", fields: .profile)
@@ -1353,6 +1359,7 @@ public struct HoleParameters: Codable, Equatable, Sendable {
         self.entrance = entrance; self.pattern = pattern; self.pitchCircle = pitchCircle
         self.placementOrigin = placementOrigin; self.omittedPositions = omittedPositions
         self.drillPointAngle = drillPointAngle; self.sketchCenters = sketchCenters
+        self.multipleTargets = multipleTargets
         if case .countersink(_, let angle) = entrance, !(angle > 0 && angle < .pi) {
             throw ModelInputError("Enter a countersink included angle greater than 0° and less than 180°.", fields: .entranceAngle)
         }
@@ -1445,7 +1452,7 @@ public struct HoleParameters: Codable, Equatable, Sendable {
     }
 
     public func preservingLegacyPlacement(from previous: HoleParameters?) -> HoleParameters {
-        guard sketchCenters == nil, placementOrigin == .authoredFrame, pitchCircle == nil,
+        guard !multipleTargets, sketchCenters == nil, placementOrigin == .authoredFrame, pitchCircle == nil,
               let previous, !previous.requiresCenterOnFace,
               frame == previous.frame, center == previous.center else { return self }
         var result = self
@@ -1460,7 +1467,7 @@ public struct HoleParameters: Codable, Equatable, Sendable {
         let object = try decoder.container(keyedBy: WireKey.self)
         let depthKind: DepthKind = try object.get("depthKind"), entranceKind: EntranceKind = try object.get("entrance")
         var keys: Set<String> = ["frame", "center", "diameter", "preset", "depthKind", "entrance", "pattern",
-                                 "centerOnFace", "pitchCircle", "placementOrigin", "omittedPositions", "sketchCenters"]
+                                 "centerOnFace", "pitchCircle", "placementOrigin", "omittedPositions", "sketchCenters", "multipleTargets"]
         let depth: Depth
         switch depthKind {
         case .blind: keys.formUnion(["depth", "drillPointAngle"]); depth = .blind(try object.get("depth"))
@@ -1489,9 +1496,9 @@ public struct HoleParameters: Codable, Equatable, Sendable {
                       pitchCircle: object.getIfPresent("pitchCircle"), placementOrigin: placementOrigin,
                       omittedPositions: omittedPositions, drillPointAngle: object.getPresent("drillPointAngle"),
                       sketchCenters: object.getPresent("sketchCenters"), endOffset: object.getPresent("endOffset"),
-                      preset: object.getPresent("preset"))
+                      preset: object.getPresent("preset"), multipleTargets: object.getPresent("multipleTargets") ?? false)
         let centerOnFace = try object.getIfPresent("centerOnFace") ?? false
-        requiresCenterOnFace = sketchCenters != nil || placementOrigin == .faceCentroid || pitchCircle != nil || centerOnFace
+        requiresCenterOnFace = multipleTargets || sketchCenters != nil || placementOrigin == .faceCentroid || pitchCircle != nil || centerOnFace
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -1501,6 +1508,7 @@ public struct HoleParameters: Codable, Equatable, Sendable {
         if requiresCenterOnFace { try object.encode(true, forKey: "centerOnFace") }
         try object.encode(diameter, forKey: "diameter")
         try object.encodeIfPresent(preset, forKey: "preset")
+        if multipleTargets { try object.encode(true, forKey: "multipleTargets") }
         switch depth {
         case .blind(let value):
             try object.encode(DepthKind.blind, forKey: "depthKind"); try object.encode(value, forKey: "depth")
@@ -2415,8 +2423,26 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         return (target, edges)
     }
 
-    func validatedHoleInputs(_ parameters: HoleParameters)
-        throws -> (target: BodyVersion, entry: String, end: (version: BodyVersion, key: String)?, sketch: CADID?) {
+    public var isScopedHole: Bool {
+        if case .hole(let parameters) = parameters { return parameters.multipleTargets }
+        return false
+    }
+
+    /// The entry-face owner is the first target, followed by additional stocks in selection order.
+    public var holeTargets: [BodyVersion] {
+        guard case .hole = parameters else { return [] }
+        return inputs.compactMap { if case .target(let version) = $0 { version } else { nil } }
+    }
+
+    struct HoleInputs {
+        let owner: BodyVersion
+        let targets: [BodyVersion]
+        let entry: String
+        let end: (version: BodyVersion, key: String)?
+        let sketch: CADID?
+    }
+
+    func validatedHoleInputs(_ parameters: HoleParameters) throws -> HoleInputs {
         guard case .target(let target)? = inputs.first else { throw ModelInputError("Select a body for the hole.", fields: .target) }
         guard case .face(let owner, let entry)? = inputs.dropFirst().first, owner == target else {
             throw ModelInputError("Select a planar face on the target body.", fields: .support)
@@ -2431,10 +2457,26 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             guard tail.count == 1, case .face(let version, let key)? = tail.first, key.isProvenanceKey else {
                 throw ModelInputError("Choose a persistent planar end face for the hole.", fields: .endFace)
             }
-            return (target, entry, (version, key), sketch)
+            return HoleInputs(owner: target, targets: [target], entry: entry, end: (version, key), sketch: sketch)
+        }
+        if parameters.multipleTargets {
+            guard entry.isProvenanceKey else {
+                throw ModelInputError("Choose a persistent planar entry face for the hole.", fields: .support)
+            }
+            guard HoleParameters.targetCount.contains(tail.count + 1) else {
+                throw ModelInputError("Choose between 2 and \(HoleParameters.targetCount.upperBound) target bodies.", fields: .target)
+            }
+            var distinct: Set<CADID> = [target.bodyId]
+            let additional = try tail.enumerated().map { offset, input in
+                guard case .target(let version) = input, distinct.insert(version.bodyId).inserted else {
+                    throw ModelInputError("Choose a distinct body for target \(offset + 2).", fields: .target)
+                }
+                return version
+            }
+            return HoleInputs(owner: target, targets: [target] + additional, entry: entry, end: nil, sketch: sketch)
         }
         guard tail.isEmpty else { throw ModelInputError("An end face requires the To Face hole depth.", fields: .endFace) }
-        return (target, entry, nil, sketch)
+        return HoleInputs(owner: target, targets: [target], entry: entry, end: nil, sketch: sketch)
     }
 
     func validatedVariableFilletInputs() throws -> (target: BodyVersion, edge: String) {

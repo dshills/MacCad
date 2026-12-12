@@ -365,7 +365,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 func indices(_ match: (EvaluatedBody) -> Bool) -> IndexSet { IndexSet(parts.indices.filter { match(parts[$0]) }) }
                 let checkingInterference = !exploded && document.measurementMode == .clearance
                 let showingRoles = checkingInterference || (!exploded && document.showsModelInputs
-                    && (document.command?.accepts(.target) == true || document.command?.isScopedProfileOperation == true))
+                    && (document.command?.accepts(.target) == true || document.command?.isScopedProfileOperation == true
+                        || document.command?.isScopedHole == true))
                 let modelTargets = showingRoles ? document.modelTargetVersions : []
                 let modelOperands = showingRoles ? document.modelOperandVersions : []
                 let selection: IndexSet = if checkingInterference { indices { $0.id == document.clearanceBodies.first } }
@@ -680,7 +681,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let projectEdge = document.sketchEdgeProjection?.faceBoundary == false
         let assemblyFace = document.assemblyMotionFaceRole != nil
 
-        let kind: SceneDocument.Pick.Kind? = if document.bodyPickRole != nil || document.isPickingBooleanTools || document.isPickingProfileTargets { .body }
+        let kind: SceneDocument.Pick.Kind? = if document.bodyPickRole != nil || document.isPickingBooleanTools || document.isPickingStockTargets { .body }
             else if vertexPlane { .vertex }
             else if let angled { angled.picking == .face ? .face : .edge }
             else if let threadReference { threadReference == .wall ? .face : .edge }
@@ -739,7 +740,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             target: target, split: blueprintSplit, section: section,
             sectionSurfaces: choosingContours ? [] : sectionGeometry?.surfaces ?? [],
             planarFacesOnly: assemblyFace || sketchPlane || midplane || angled != nil || repair
-                || (modelPlane && circularEdges == nil) || finishFace || projectFace || command?.hole != nil,
+                || (modelPlane && circularEdges == nil) || finishFace || projectFace || (kind == .face && command?.hole != nil),
             persistentEdgesOnly: projectEdge || command?.kind.usesEdges == true || circularEdges != nil || revolveEdges != nil || threadRims != nil,
             projectableEdgesOnly: projectEdge,
             circularEdgesOnly: circularEdges != nil || threadRims != nil,

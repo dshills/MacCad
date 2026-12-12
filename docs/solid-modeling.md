@@ -90,6 +90,15 @@ After **Preview**, the **Cut positions** count shows how many copies remove mate
 
 ![MacCad showing a flange with six countersunk holes and its editable circular pattern parameters](screenshots/bolt-circle.jpg)
 
+### Drill through stacked stock
+
+1. Select the planar face where the drill enters. Choose **Model → Hole**, set **Depth** to **Blind** or **Through All**, then choose **Hole Scope → Stacked Stock**.
+2. Use **Pick Additional Stock** to toggle bodies in the viewport and **Done Picking** to keep the selection. Press Escape during picking to restore the previous list. **Add Body** includes hidden stock by name. A stack can contain the entry body and up to 63 additional bodies.
+3. Set the bore diameter, entrance, and any pattern or sketch-center layout. Depth and entrance geometry start at the one **Entry Face**, even across gaps between plates. With **Sketch Centers**, a center can land outside the entry face if the drill cuts another selected body at that position.
+4. **Preview** lists material removed from each body. Every selected body must be cut, and every active position must cut somewhere in the stack. If a body or position misses, fix it before **Apply**. The last valid preview remains available while you edit. Apply updates all selected bodies in one undoable feature.
+
+When you edit the Hole, change the depth, dimensions, or stock selection in the same inspector. **To Face** uses the single entry body. Switching back to **Blind** or **Through All** during the edit restores the selected additional stock.
+
 ### Use a fastener hole size
 
 In **Hole Size**, choose a metric coarse, UNC, or UNF size. Use **Preset Type → Clearance** for a normal clearance bore or **Tap Drill** for a smooth pilot bore before tapping. For example, M3 clearance is 3.4 mm, while the 1/4-20 UNC tap drill is 0.201 in (5.1054 mm). The preset uses its catalog diameter in either document unit system. Depth, entrance, and placement remain editable, including sketch centers and rectangular and circular patterns.

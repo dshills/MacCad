@@ -52,7 +52,7 @@ public struct ResolvedAxisMove: Sendable {
     public let pivot: SIMD3<Double>, rotation: simd_quatd, translation: SIMD3<Double>
 }
 
-/// Native material removed from one explicitly selected body in a multi-body profile Cut.
+/// Native material removed from one explicitly selected body in a multi-body Cut or Hole.
 public struct ScopedCutRemoval: Sendable {
     public let target: BodyVersion
     public let removedVolume: Double
@@ -133,6 +133,8 @@ public struct PartEvaluation: Sendable {
     public fileprivate(set) var holeLayoutFrames: [CADID: SketchFrame] = [:]
     public fileprivate(set) var holeOutwardNormals: [CADID: SIMD3<Double>] = [:]
     public fileprivate(set) var holeEndPlanes: [CADID: (origin: SIMD3<Double>, normal: SIMD3<Double>)] = [:]
+    /// Zero-based authored positions with proved material removal on each grouped Hole output.
+    public fileprivate(set) var holeCutPositionOffsets: [BodyVersion: Set<Int>] = [:]
     public fileprivate(set) var patternCutDiagnostics: [CADID: CutPatternDiagnostics] = [:]
     public fileprivate(set) var scopedCutRemovals: [CADID: [ScopedCutRemoval]] = [:]
     public fileprivate(set) var scopedJoinResults: [CADID: ScopedJoinResult] = [:]
@@ -390,6 +392,7 @@ public struct PartEvaluation: Sendable {
         result.holeLayoutFrames = holeLayoutFrames.filter { featureIDs.contains($0.key) }
         result.holeOutwardNormals = holeOutwardNormals.filter { featureIDs.contains($0.key) }
         result.holeEndPlanes = holeEndPlanes.filter { featureIDs.contains($0.key) }
+        result.holeCutPositionOffsets = holeCutPositionOffsets.filter { featureIDs.contains($0.key.featureId) }
         result.patternCutDiagnostics = patternCutDiagnostics.filter { featureIDs.contains($0.key) }
         result.scopedCutRemovals = scopedCutRemovals.filter { featureIDs.contains($0.key) }
         result.scopedJoinResults = scopedJoinResults.filter { featureIDs.contains($0.key) }
@@ -650,6 +653,11 @@ public struct PartEvaluation: Sendable {
             let produced = feature.outputs.compactMap { previous.versions[BodyVersion($0.bodyId, feature.id)] }
             guard !produced.isEmpty else { return false }
             if feature.isScopedProfileCut, produced.count != feature.profileCutTargets.count { return false }
+            if feature.isScopedHole {
+                guard produced.count == feature.holeTargets.count,
+                      produced.allSatisfy({ previous.holeCutPositionOffsets[$0.version] != nil }) else { return false }
+                for body in produced { holeCutPositionOffsets[body.version] = previous.holeCutPositionOffsets[body.version] }
+            }
             if feature.isScopedProfileJoin {
                 guard let join = previous.scopedJoinResults[feature.id], produced.count == 1,
                       produced.first?.id == join.primary.bodyId,
@@ -1133,14 +1141,18 @@ public struct PartEvaluator: Sendable {
                                   for: feature, at: index, result: &result)
             }
         case .hole(let parameters):
-            let inputs: (target: BodyVersion, entry: String, end: (version: BodyVersion, key: String)?, sketch: CADID?)
+            let inputs: Feature.HoleInputs
             do {
                 inputs = try feature.validatedHoleInputs(parameters)
             } catch let error as ModelInputError {
                 throw GeometryFailure(.reference, error.message, fields: error.fields.first ?? .support)
             }
-            let (version, key, endFace, layoutSketch) = inputs
-            let body = try result.targetBody(version)
+            let version = inputs.owner, key = inputs.entry
+            let body = if parameters.multipleTargets {
+                try scopedTargets(for: [version], in: result)[0].body
+            } else {
+                try result.targetBody(version)
+            }
             let target = body.scene.solid
             let frames = try await resolvingReference(from: version.featureId, role: .support) {
                 try await geometry.holeFrames(of: key, on: target, preserving: parameters)
@@ -1149,9 +1161,9 @@ public struct PartEvaluator: Sendable {
             result.holeOutwardNormals[feature.id] = frames.cutter.normal
             let sketchLocations: [GeometryService.HoleSketchLocation]?
             let cutterFrame: SketchFrame
-            if let layoutSketch, let centers = parameters.sketchCenters {
+            if let layoutSketch = inputs.sketch, let centers = parameters.sketchCenters {
                 let locations = try await holeSketchLocations(centers, sketchID: layoutSketch, on: frames.layout,
-                                                               entry: key, of: target, in: result)
+                                                               requiringEntry: parameters.multipleTargets ? nil : (key, target), in: result)
                 sketchLocations = locations
                 cutterFrame = SketchFrame(origin: locations[0].center, xDirection: frames.cutter.xDirection,
                                           yDirection: frames.cutter.yDirection)
@@ -1167,11 +1179,18 @@ public struct PartEvaluator: Sendable {
                 }
                 throw GeometryFailure(.invalidInput, "Place the hole center on the selected face.", fields: .centerX, .centerY)
             }
+            if parameters.multipleTargets {
+                let targets = try scopedTargets(for: inputs.targets, in: result)
+                try await publishGroupedHole(parameters, layout: frames.layout, cutterFrame: cutterFrame,
+                                             sketchLocations: sketchLocations, targets: targets, feature: feature,
+                                             index: index, result: &result)
+                return
+            }
             let omittedPositions: [UInt32] = (parameters.pattern?.holePositions ?? []).enumerated().compactMap { index, position in
                 parameters.omittedPositions.contains(position) ? UInt32(index) : nil
             }
             let solid: Solid
-            if let endFace {
+            if let endFace = inputs.end {
                 let support = try result.targetBody(endFace.version, role: .holeEnd)
                 let plane: (origin: SIMD3<Double>, normal: SIMD3<Double>)
                 do {
@@ -1194,14 +1213,7 @@ public struct PartEvaluator: Sendable {
                 }
                 result.holeEndPlanes[feature.id] = end
             } else {
-                let length: Double
-                if case .blind(let depth) = parameters.depth {
-                    length = depth
-                } else {
-                    let through = ExtrudeParameters(distance: 1, direction: .reverse, mode: .cut, extent: .throughAll)
-                    let inward = -through.sweepRange(frame: cutterFrame, target: body.scene.properties).distance
-                    length = max(inward, (parameters.seat?.depth ?? 0) + 0.01)
-                }
+                let length = holeCutterLength(parameters, in: cutterFrame, targets: [body.scene.properties])
                 let cutter = try await geometry.holeTool(parameters, frame: cutterFrame, length: length, id: feature.id)
                 if let sketchLocations {
                     solid = try await geometry.cutHoleLayout(target, cutter: cutter, at: sketchLocations, origin: cutterFrame.origin)
@@ -1545,8 +1557,8 @@ public struct PartEvaluator: Sendable {
         return (profile, sketch)
     }
 
-    private func holeSketchLocations(_ selected: [CADID], sketchID: CADID, on face: SketchFrame, entry: String,
-                                     of target: Solid, in result: PartEvaluation) async throws
+    private func holeSketchLocations(_ selected: [CADID], sketchID: CADID, on face: SketchFrame,
+                                     requiringEntry entry: (key: String, solid: Solid)?, in result: PartEvaluation) async throws
         -> [GeometryService.HoleSketchLocation] {
         guard let sketch = result.sketches[sketchID] else {
             throw GeometryFailure.unavailableInput("The hole layout sketch is unavailable. Choose another sketch.",
@@ -1570,13 +1582,135 @@ public struct PartEvaluator: Sendable {
                 throw GeometryFailure(.invalidInput, "Hole center \(index + 1) coincides with center \(other + 1).",
                                       fields: .profile, sketchEntity: id, inputIndex: index)
             }
-            guard try await geometry.contains(world, onPlanarFace: entry, of: target) else {
+            if let entry, try await geometry.contains(world, onPlanarFace: entry.key, of: entry.solid) == false {
                 throw GeometryFailure(.invalidInput, "Hole center \(index + 1) falls outside the selected entry face.",
                                       fields: .profile, sketchEntity: id, inputIndex: index)
             }
             locations.append((id, world))
         }
         return locations
+    }
+
+    private func holeCutterLength(_ parameters: HoleParameters, in frame: SketchFrame, targets: [SolidProperties]) -> Double {
+        if case .blind(let depth) = parameters.depth { return depth }
+        let through = ExtrudeParameters(distance: 1, direction: .reverse, mode: .cut, extent: .throughAll)
+        let inward = -through.sweepRange(frame: frame, targets: targets).distance
+        return max(inward, (parameters.seat?.depth ?? 0) + 0.01)
+    }
+
+    private typealias GroupedHolePosition = (offset: Int, location: GeometryService.HoleSketchLocation)
+
+    private func groupedHolePositions(_ parameters: HoleParameters, layout: SketchFrame, cutterFrame: SketchFrame,
+                                      sketchLocations: [GeometryService.HoleSketchLocation]?, id: CADID) -> [GroupedHolePosition] {
+        if let sketchLocations { return sketchLocations.enumerated().map { ($0.offset, $0.element) } }
+        let seed = (offset: 0, location: (id: id, center: cutterFrame.origin))
+        guard let pattern = parameters.pattern, parameters.coincidentCircularPattern == nil else { return [seed] }
+        return [seed] + pattern.holePositions.enumerated().dropFirst().compactMap { offset, address in
+            guard !parameters.omittedPositions.contains(address) else { return nil }
+            let point: Point2
+            let key: String
+            switch (pattern, address) {
+            case (.rectangular(let grid), .rectangular(let row, let column)):
+                point = parameters.center + Point2(Double(column - 1) * grid.columnSpacing, Double(row - 1) * grid.rowSpacing)
+                key = "grid/\(row)/\(column)"
+            case (.circular(let circle), .circular(let instance)):
+                let angle = circle.angle(at: instance - 1), c = cos(angle), s = sin(angle)
+                let delta = parameters.center - circle.center
+                point = circle.center + Point2(c * delta.x - s * delta.y, s * delta.x + c * delta.y)
+                key = "circle/\(instance)"
+            default: return nil
+            }
+            return (offset, (CADID.derived(from: "grouped-hole/\(id)/\(key)"), layout.world(point)))
+        }
+    }
+
+    private func publishGroupedHole(_ parameters: HoleParameters, layout: SketchFrame, cutterFrame: SketchFrame,
+                                    sketchLocations: [GeometryService.HoleSketchLocation]?, targets: [ScopedTarget],
+                                    feature: Feature, index: Int, result: inout PartEvaluation) async throws {
+        let positions = groupedHolePositions(parameters, layout: layout, cutterFrame: cutterFrame,
+                                             sketchLocations: sketchLocations, id: feature.id)
+        let length = holeCutterLength(parameters, in: cutterFrame, targets: targets.map { $0.body.scene.properties })
+        let cutter = try await geometry.holeTool(parameters, frame: cutterFrame, length: length, id: feature.id)
+        let cuts: (solids: [Solid], positions: [Set<Int>])
+        do {
+            cuts = try await geometry.cutGroupedHole(targets.map { $0.body.scene.solid }, cutter: cutter,
+                                                     at: positions.map(\.location), origin: cutterFrame.origin,
+                                                     preservingSeedIdentity: sketchLocations == nil)
+        } catch let failure as GeometryFailure {
+            throw groupedHoleFailure(failure, positions: positions, parameters: parameters, targets: targets)
+        }
+        guard cuts.solids.count == targets.count, cuts.positions.count == targets.count,
+              cuts.positions.allSatisfy({ !$0.isEmpty && $0.allSatisfy(positions.indices.contains) }),
+              Set(cuts.positions.flatMap { $0 }) == Set(positions.indices) else {
+            throw GeometryFailure(.kernel, "The native Hole results do not match the selected bodies and drill positions.")
+        }
+
+        let authoredCount = parameters.pattern?.holePositions.count ?? positions.count
+        let omitted = (parameters.pattern?.holePositions ?? []).enumerated().compactMap { index, position in
+            parameters.omittedPositions.contains(position) ? index + 1 : nil
+        }
+        let coincident = parameters.coincidentCircularPattern == nil ? [] : Array(2...authoredCount).filter { !omitted.contains($0) }
+        let omittedOrCoincident = Set(omitted + coincident)
+        let tracksPositions = parameters.pattern != nil || sketchLocations != nil
+        var updates: [EvaluatedBody] = [], removals: [ScopedCutRemoval] = [], positionOffsets: [BodyVersion: Set<Int>] = [:]
+        for offset in targets.indices {
+            try Task.checkCancellation()
+            let selected = targets[offset], target = selected.body
+            let scene: SolidScene
+            do {
+                scene = try await geometry.scene(for: cuts.solids[offset])
+            } catch let failure as GeometryFailure {
+                throw groupedHoleFailure(failure, positions: positions, parameters: parameters, targets: targets, targetIndex: offset)
+            }
+            let removed = target.scene.properties.volume - scene.properties.volume
+            guard scene.properties.solidCount == 1, removed.isFinite, removed > 0 else {
+                throw GeometryFailure(.noMaterialEffect, "Could not drill \(selected.label). The Hole must remove measurable material and leave one solid.",
+                                      fields: .target, inputIndex: offset)
+            }
+            let version = BodyVersion(target.id, feature.id)
+            let authoredOffsets = Set(cuts.positions[offset].map { positions[$0].offset })
+            let diagnostics: CutPatternDiagnostics? = if tracksPositions {
+                CutPatternDiagnostics(positionsWithoutMaterial: (1...authoredCount).filter { position in
+                    !omittedOrCoincident.contains(position) && !authoredOffsets.contains(position - 1)
+                }, coincidentPositions: coincident, omittedPositions: omitted)
+            } else { nil }
+            updates.append(EvaluatedBody(version: version, scene: scene, rgba: target.rgba))
+            removals.append(ScopedCutRemoval(target: target.version, removedVolume: removed, patternDiagnostics: diagnostics))
+            positionOffsets[version] = authoredOffsets
+        }
+        try Task.checkCancellation()
+        let versions = targets.map { $0.body.version }
+        result.package.manifest.features[index].outputs = versions.map { .updating($0.bodyId) }
+        result.publish(updates, replacing: versions, by: feature.id)
+        result.scopedCutRemovals[feature.id] = removals
+        if tracksPositions {
+            result.patternCutDiagnostics[feature.id] = CutPatternDiagnostics(positionsWithoutMaterial: [],
+                coincidentPositions: coincident, omittedPositions: omitted)
+        }
+        result.holeCutPositionOffsets.merge(positionOffsets) { _, replacement in replacement }
+    }
+
+    private func groupedHoleFailure(_ failure: GeometryFailure, positions: [GroupedHolePosition], parameters: HoleParameters,
+                                    targets: [ScopedTarget], targetIndex: Int? = nil) -> GeometryFailure {
+        if let index = targetIndex ?? (failure.fields.contains(.target) ? failure.inputIndex : nil), targets.indices.contains(index) {
+            return GeometryFailure(failure.kind, "Could not drill \(targets[index].label). \(failure.message)", fields: .target,
+                                   inputIndex: index, blockingReference: failure.blockingReference)
+        }
+        guard failure.fields.contains(.profile), let index = failure.inputIndex, positions.indices.contains(index) else { return failure }
+        let placement = positions[index], offset = placement.offset
+        if parameters.sketchCenters != nil {
+            return GeometryFailure(failure.kind, "Hole center \(offset + 1). \(failure.message)", fields: .profile,
+                                   sketchEntity: placement.location.id, inputIndex: offset)
+        }
+        let addresses = parameters.pattern?.holePositions ?? []
+        guard addresses.indices.contains(offset) else {
+            return GeometryFailure(failure.kind, failure.message, fields: .centerX, .centerY, inputIndex: offset)
+        }
+        let address = addresses[offset], message = "\(address.title). \(failure.message)"
+        switch address {
+        case .rectangular: return GeometryFailure(failure.kind, message, fields: .columns, .rows, inputIndex: offset)
+        case .circular: return GeometryFailure(failure.kind, message, fields: .instances, inputIndex: offset)
+        }
     }
 
     private func requireTarget(_ feature: Feature, in result: PartEvaluation, role: PartEvaluation.Operand = .target,
@@ -1638,7 +1772,10 @@ public struct PartEvaluator: Sendable {
     private typealias ScopedTarget = (body: EvaluatedBody, label: String)
 
     private func scopedProfileTargets(for feature: Feature, in result: PartEvaluation) throws -> [ScopedTarget] {
-        let versions = try feature.validatedScopedProfileInputs()
+        try scopedTargets(for: feature.validatedScopedProfileInputs(), in: result)
+    }
+
+    private func scopedTargets(for versions: [BodyVersion], in result: PartEvaluation) throws -> [ScopedTarget] {
         let names = Dictionary(uniqueKeysWithValues: result.package.manifest.bodies.map { ($0.id, $0.name) })
         return try versions.enumerated().map { offset, version in
             let slot = "target \(offset + 1)"

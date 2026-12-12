@@ -38,6 +38,8 @@ Turn on **Hole Dimension Guides** to show dashed dimension spans and matching D 
 
 Hole callouts include a nonzero **End Offset** for To Face depth. The signed value is measured perpendicular to the selected end face.
 
+For a **Stacked Stock** Hole, the drawing uses the openings verified on the selected body. It gives the local rim diameter for rear stock and blind drilling across the stack. Shared through-hole dimensions and seat details appear only where the body retains the matching entry geometry. A counterbore on the first plate does not label the smaller opening on a plate behind it.
+
 After **Scale Body**, MacCad verifies the original holes on the resized solid. The drawing updates diameters, depths, linear pattern spacing, bolt circles, and saved center dimensions. Angles and pattern counts retain their values. If another operation changes or fills a cavity, the drawing identifies the affected Hole and disables drawing export until it can verify it again.
 
 Choose a **New Body** result from **Mirror Body** or **Body Pattern** to draw the copy. The sheet follows verified holes on the source at the copy feature’s position in the history. Hole locations and leaders follow the copied rims. Reflecting a bolt circle reverses the signed angular step and sweep. Use **Hole Dimensions** to place the copy’s own center dimensions and save them with its drawing layout.

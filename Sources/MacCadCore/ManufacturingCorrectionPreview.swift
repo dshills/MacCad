@@ -32,7 +32,8 @@ public struct ManufacturingCorrectionPreview: Sendable {
             feature.parameters = .hole(try HoleParameters(frame: hole.frame, center: hole.center, diameter: correction.value,
                 depth: hole.depth, entrance: hole.entrance, pattern: hole.pattern, pitchCircle: hole.pitchCircle,
                 placementOrigin: hole.placementOrigin, omittedPositions: hole.omittedPositions,
-                drillPointAngle: hole.drillPointAngle, sketchCenters: hole.sketchCenters, endOffset: hole.endOffset)
+                drillPointAngle: hole.drillPointAngle, sketchCenters: hole.sketchCenters, endOffset: hole.endOffset,
+                multipleTargets: hole.multipleTargets)
                 .preservingLegacyPlacement(from: hole))
         default:
             throw SketchError.invalid("This finding requires a manual edit.")

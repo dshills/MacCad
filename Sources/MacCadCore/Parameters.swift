@@ -750,7 +750,7 @@ extension Feature.Parameters {
                 pattern: p.pattern.map(resolvedPattern), pitchCircle: pitchCircle, placementOrigin: p.placementOrigin,
                 omittedPositions: p.omittedPositions, drillPointAngle: p.drillPointAngle.map { value(.drillPointAngle, $0) },
                 sketchCenters: p.sketchCenters, endOffset: p.endOffset.map { value(.endOffset, $0) },
-                preset: p.preset).preservingLegacyPlacement(from: p))
+                preset: p.preset, multipleTargets: p.multipleTargets).preservingLegacyPlacement(from: p))
         case .loft, .boolean, .importSTEP: return self
         }
     }

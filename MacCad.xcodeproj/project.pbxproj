@@ -155,6 +155,10 @@
 		51A74C170000000000000162 /* GroupedProfileJoinKernelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000161 /* GroupedProfileJoinKernelTests.swift */; };
 		51A74C170000000000000172 /* GroupedProfileJoinDraftTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000171 /* GroupedProfileJoinDraftTests.swift */; };
 		51A74C170000000000000182 /* GroupedProfileJoinTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000181 /* GroupedProfileJoinTests.swift */; };
+		51A74C1700000000000001C2 /* GroupedHoleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C1700000000000001C1 /* GroupedHoleTests.swift */; };
+		51A74C1700000000000001B2 /* GroupedHoleDraftTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C1700000000000001B1 /* GroupedHoleDraftTests.swift */; };
+		51A74C1700000000000001A2 /* GroupedHoleKernelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C1700000000000001A1 /* GroupedHoleKernelTests.swift */; };
+		51A74C170000000000000192 /* GroupedHoleViewportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000191 /* GroupedHoleViewportTests.swift */; };
 		51A74C170000000000000122 /* IntersectingCutCaptureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000121 /* IntersectingCutCaptureTests.swift */; };
 		51A74C170000000000000132 /* ProfileCutOverlapTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000131 /* ProfileCutOverlapTests.swift */; };
 /* End PBXBuildFile section */
@@ -366,6 +370,10 @@
 		51A74C170000000000000161 /* GroupedProfileJoinKernelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupedProfileJoinKernelTests.swift; sourceTree = "<group>"; };
 		51A74C170000000000000171 /* GroupedProfileJoinDraftTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupedProfileJoinDraftTests.swift; sourceTree = "<group>"; };
 		51A74C170000000000000181 /* GroupedProfileJoinTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupedProfileJoinTests.swift; sourceTree = "<group>"; };
+		51A74C1700000000000001C1 /* GroupedHoleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupedHoleTests.swift; sourceTree = "<group>"; };
+		51A74C1700000000000001B1 /* GroupedHoleDraftTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupedHoleDraftTests.swift; sourceTree = "<group>"; };
+		51A74C1700000000000001A1 /* GroupedHoleKernelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupedHoleKernelTests.swift; sourceTree = "<group>"; };
+		51A74C170000000000000191 /* GroupedHoleViewportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupedHoleViewportTests.swift; sourceTree = "<group>"; };
 		51A74C170000000000000121 /* IntersectingCutCaptureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntersectingCutCaptureTests.swift; sourceTree = "<group>"; };
 		51A74C170000000000000131 /* ProfileCutOverlapTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileCutOverlapTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -443,6 +451,10 @@
 				51A74C170000000000000161 /* GroupedProfileJoinKernelTests.swift */,
 				51A74C170000000000000171 /* GroupedProfileJoinDraftTests.swift */,
 				51A74C170000000000000181 /* GroupedProfileJoinTests.swift */,
+				51A74C1700000000000001C1 /* GroupedHoleTests.swift */,
+				51A74C1700000000000001B1 /* GroupedHoleDraftTests.swift */,
+				51A74C1700000000000001A1 /* GroupedHoleKernelTests.swift */,
+				51A74C170000000000000191 /* GroupedHoleViewportTests.swift */,
 				51A74C170000000000000121 /* IntersectingCutCaptureTests.swift */,
 				51A74C170000000000000131 /* ProfileCutOverlapTests.swift */,
 				51A74C170000000000000071 /* DirectBodyPlacementTests.swift */,
@@ -1029,6 +1041,10 @@
 				51A74C170000000000000162 /* GroupedProfileJoinKernelTests.swift in Sources */,
 				51A74C170000000000000172 /* GroupedProfileJoinDraftTests.swift in Sources */,
 				51A74C170000000000000182 /* GroupedProfileJoinTests.swift in Sources */,
+				51A74C1700000000000001C2 /* GroupedHoleTests.swift in Sources */,
+				51A74C1700000000000001B2 /* GroupedHoleDraftTests.swift in Sources */,
+				51A74C1700000000000001A2 /* GroupedHoleKernelTests.swift in Sources */,
+				51A74C170000000000000192 /* GroupedHoleViewportTests.swift in Sources */,
 				51A74C170000000000000122 /* IntersectingCutCaptureTests.swift in Sources */,
 				51A74C170000000000000132 /* ProfileCutOverlapTests.swift in Sources */,
 				51A74C170000000000000072 /* DirectBodyPlacementTests.swift in Sources */,

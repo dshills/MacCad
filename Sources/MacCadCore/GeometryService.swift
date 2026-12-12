@@ -1001,6 +1001,47 @@ public final class GeometryService: Sendable {
         }
     }
 
+    /// Cuts each selected stock and returns its independently proved authored positions.
+    func cutGroupedHole(_ targets: [Solid], cutter: Solid, at locations: [HoleSketchLocation],
+                        origin: SIMD3<Double>, preservingSeedIdentity: Bool = false) async throws
+        -> (solids: [Solid], positions: [Set<Int>]) {
+        guard (2...64).contains(targets.count) else {
+            throw GeometryFailure(.invalidInput, "Choose from 2 to 64 target bodies for the hole.", fields: .target)
+        }
+        guard HoleParameters.sketchCenterCount.contains(locations.count) else {
+            throw GeometryFailure(.invalidInput, "Choose from 1 to 100 hole positions.", fields: .profile)
+        }
+        return try await runCancellable { cancellation in
+            try withUnsafePointer(to: cancellation) { context in
+                try Self.withSolidPointers(targets) { stocks in
+                    try Self.withHoleSketchPlacements(locations, origin: origin) { placements in
+                        var handles = [OpaquePointer?](repeating: nil, count: stocks.count)
+                        var hits = [UInt8](repeating: 0, count: stocks.count * placements.count)
+                        let status = handles.withUnsafeMutableBufferPointer { outputs in
+                            hits.withUnsafeMutableBufferPointer { proof in
+                                mcg_cut_grouped_hole(stocks.baseAddress, stocks.count, cutter.pointer,
+                                                     placements.baseAddress, placements.count, preservingSeedIdentity ? 1 : 0,
+                                                     WorkerCancellation.nativeCheck, context, outputs.baseAddress, proof.baseAddress)
+                            }
+                        }
+                        if status.code == MCG_CANCELLED { throw CancellationError() }
+                        try Self.check(status)
+                        let owned = handles.compactMap { $0 }
+                        guard owned.count == stocks.count else {
+                            for handle in owned { mcg_release_shape(handle) }
+                            throw GeometryFailure(.kernel, "OCCT did not return a drilled solid for each body.", fields: .target)
+                        }
+                        let solids = owned.map { Solid($0, didRelease: self.didRelease) }
+                        let positions = targets.indices.map { row in
+                            Set(locations.indices.filter { hits[row * locations.count + $0] == 1 })
+                        }
+                        return (solids: solids, positions: positions)
+                    }
+                }
+            }
+        }
+    }
+
     private static func withHoleSketchPlacements<Result>(_ locations: [HoleSketchLocation], origin: SIMD3<Double>,
         _ perform: (UnsafeBufferPointer<MCGHolePlacement>) throws -> Result) throws -> Result {
         try withCStrings(locations.map(\.id.description)) { keys in

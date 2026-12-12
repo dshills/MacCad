@@ -184,9 +184,11 @@ public enum ManufacturingChecks {
                                  title: "Extrusion thickness below threshold", feature: feature, bodies: unmodified,
                                  correction: .extrusionThickness, validRange: ModelLimits.positiveLength)].compactMap { $0 }
         case .hole(let hole) where settings.process == .cnc:
-            guard case .target(let target)? = feature.inputs.first, live.contains(target.bodyId),
-                  model.versions[BodyVersion(target.bodyId, feature.id)] != nil else { return [] }
-            return holeFindings(hole, on: target.bodyId, feature: feature, toolDiameter: settings.toolDiameter)
+            let targets = feature.holeTargets.map(\.bodyId).filter { id in
+                live.contains(id) && model.versions[BodyVersion(id, feature.id)] != nil
+            }
+            guard !targets.isEmpty else { return [] }
+            return holeFindings(hole, on: targets, feature: feature, toolDiameter: settings.toolDiameter)
         default: return []
         }
     }
@@ -201,21 +203,22 @@ public enum ManufacturingChecks {
                        correction: change, measurement: value, threshold: minimum)
     }
 
-    private static func holeFindings(_ hole: HoleParameters, on bodyID: CADID, feature: Feature, toolDiameter: Double) -> [Finding] {
+    private static func holeFindings(_ hole: HoleParameters, on targets: [CADID], feature: Feature, toolDiameter: Double) -> [Finding] {
         var findings = [belowMinimum(hole.diameter, toolDiameter, subject: "shaft diameter", kind: .holeDiameter,
-                                     title: "Hole smaller than selected tool", feature: feature, bodies: [bodyID],
+                                     title: "Hole smaller than selected tool", feature: feature, bodies: targets,
                                      correction: .holeDiameter, validRange: ModelLimits.positiveDiameter)].compactMap { $0 }
         if case .blind(let depth) = hole.depth {
             let ratio = depth / hole.diameter
             if ratio > 4 {
+                let reach = hole.multipleTargets ? "drill reach from the entry face" : "cylindrical depth"
                 findings.append(Finding(.holeReach, "Deep hole needs tool reach review",
-                    "\(feature.name) has a cylindrical depth of \(format(ratio, digits: 1))× its shaft diameter. Check the drill and setup against the 4× screening threshold.",
-                    bodies: [bodyID], feature: feature.id, measurement: ratio, threshold: 4))
+                    "\(feature.name) has a \(reach) of \(format(ratio, digits: 1))× its shaft diameter. Check the drill and setup against the 4× screening threshold.",
+                    bodies: targets, feature: feature.id, measurement: ratio, threshold: 4))
             }
         } else {
             findings.append(Finding(.holeReachUnverified, "Review hole reach",
                 "\(feature.name) uses model geometry to terminate the hole. Check reach and access in the planned setup.",
-                bodies: [bodyID], feature: feature.id))
+                bodies: targets, feature: feature.id))
         }
         return findings
     }

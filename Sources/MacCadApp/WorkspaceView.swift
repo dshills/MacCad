@@ -294,6 +294,8 @@ struct FeatureReferences {
                 index == 1 ? "Primary Body" : "Absorbed Body \(index - 1)"
             case (.target, .extrude(let p)) where p.multipleTargets: "Target \(index)"
             case (.target, .revolve(let p)) where p.multipleTargets: "Target \(index)"
+            case (.target, .hole(let p)) where p.multipleTargets:
+                index == 0 ? "Entry Body" : "Additional Stock \(index - 1)"
             case (.face, .hole): index == 2 ? "End face" : "Entry face"
             case (.tool, .boolean) where feature.booleanTools.count > 1: "Tool \(index)"
             case (.edge, _) where edgeInputs.count > 1: "\(edgeInputs.count) edge references"
@@ -1513,6 +1515,7 @@ struct WorkspaceView: View {
         case .hole(let h):
             var values: [FeatureValue] = [.init("Diameter", .length(h.diameter), input: .diameter)]
             if let preset = h.preset { values.insert(.init("Hole Size Preset", .text(preset.label)), at: 0) }
+            if h.multipleTargets { values.append(.init("Additional Stock", .count(feature.holeTargets.dropFirst().count))) }
             if let centers = h.sketchCenters {
                 let layoutName: String = if case .profile(let id)? = feature.inputs.last {
                     document.authoringPart.package.manifest.features.first { $0.id == id }?.name ?? "Missing sketch"
@@ -2291,7 +2294,7 @@ private struct ModelingInspectorView: View {
                             Text("Draft Angle is inactive with these settings. Use Fixed Depth, Solid Profile, and Normal or Reverse.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
-                        if command.supportsPattern { patternFields }
+                        if command.supportsPattern { patternFields.disabled(document.isPickingHoleStock) }
                         if document.preview != nil { previewGeometry }
                         if !document.previewScopedCutRemovals.isEmpty { scopedCutPreviewFeedback }
                         if let join = document.previewScopedProfileJoin { scopedJoinPreviewFeedback(join) }
@@ -2309,6 +2312,12 @@ private struct ModelingInspectorView: View {
                         if command.isScopedProfileJoin, target == command.profileJoinTargets.first {
                             scroll.scrollTo("profile-join-primary", anchor: .center)
                         } else { scroll.scrollTo(target, anchor: .center) }
+                    } else if command.kind == .hole, let issue, issue.fields.contains(.target) {
+                        if let target = command.additionalHoleTargets.first(where: { $0.bodyId.description == issue.subshapeKey }) {
+                            scroll.scrollTo(target, anchor: .center)
+                        } else if command.isScopedHole && issue.subshapeKey == nil {
+                            scroll.scrollTo("hole-stock", anchor: .center)
+                        } else { scroll.scrollTo("hole-entry", anchor: .center) }
                     } else if let key = issue?.subshapeKey, command.hole?.sketchCenters.contains(where: { $0.description == key }) == true {
                         scroll.scrollTo("hole-layout-centers", anchor: .center)
                     } else if let field = issue?.fields.first, field != previous?.fields.first {
@@ -2357,6 +2366,7 @@ private struct ModelingInspectorView: View {
     }
 
     private var fitPreviewTitle: String? {
+        if command.isScopedHole { return "Fit Hole Stock" }
         if command.isScopedProfileCut { return "Fit Cut Targets" }
         if command.isScopedProfileJoin { return "Fit Join Bodies" }
         return switch command.kind {
@@ -3116,14 +3126,85 @@ private struct ModelingInspectorView: View {
     }
 
     private func holeFields(_ hole: HoleCommandDraft) -> some View {
+        let picking = document.isPickingHoleStock
+        return VStack(alignment: .leading, spacing: 8) {
+            holeEntryFields(hole).disabled(picking)
+            Picker("Hole Scope", selection: Binding(get: { command.isScopedHole }, set: document.setHoleScope)) {
+                Text("Single Body").tag(false)
+                Text("Stacked Stock").tag(true).disabled(!command.supportsMultipleHoleTargets)
+            }.help("Drill the entry body and additional bodies from the same face.").disabled(picking)
+            if command.isScopedHole {
+                holeStockFields
+            } else if hole.depthKind == .toFace && command.usesMultipleHoleTargets {
+                Text("To Face cuts the entry body. Switch to Blind or Through All to use the selected additional stock.")
+                    .font(.caption).foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            holeMachiningFields(hole).disabled(picking)
+        }
+    }
+
+    private func holeEntryFields(_ hole: HoleCommandDraft) -> some View {
+        let issue = document.inputIssue
+        let key = issue?.subshapeKey
+        let entryIssue = key == command.target?.bodyId.description || (key == nil && !command.isScopedHole) ? issue : nil
+        return VStack(alignment: .leading, spacing: 6) {
+            LabeledContent("Entry Face", value: document.modelPlaneLabel(hole.support))
+                .modelInput(.target, issue: entryIssue, tint: style.invalid)
+                .modelInput(.support, issue: issue, tint: style.invalid)
+            Button("Change Support…", systemImage: "link", action: document.changeHoleSupport).disabled(!document.canChangeHoleSupport)
+        }.id("hole-entry")
+    }
+
+    private var holeStockFields: some View {
+        let picking = document.isPickingHoleStock
+        let names = document.bodyDisplayNames
+        let options = document.holeStockChoices(in: command)
+        let held = Set(command.additionalHoleTargets)
+        let visible = Set(document.authoringPart.package.manifest.bodies.filter(\.visible).map(\.id))
+        let canPick = !held.isEmpty || options.contains { visible.contains($0.id) }
+        let issue = document.inputIssue?.subshapeKey == nil ? document.inputIssue : nil
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Additional Stock").font(.callout.weight(.medium))
+                Text("\(command.additionalHoleTargets.count)").monospacedDigit().foregroundStyle(style.secondary)
+                Spacer()
+                PickToggleButton(active: picking, title: "Pick Additional Stock", activeTitle: "Done Picking", activeIcon: "checkmark",
+                                 action: document.toggleHoleStockPicking).disabled(!picking && !canPick)
+            }
+            ForEach(command.additionalHoleTargets.indices, id: \.self) { index in
+                holeStockRow(index).id(command.additionalHoleTargets[index])
+            }
+            Menu("Add Body", systemImage: "plus") {
+                ForEach(options, id: \.version) { body in
+                    Button(names.label(for: body.id, includingVisibility: true)) { document.setHoleStock(body.version) }
+                }
+            }.disabled(options.isEmpty || command.additionalHoleTargets.count >= HoleParameters.targetCount.upperBound - 1)
+            if command.additionalHoleTargets.isEmpty {
+                Text("Choose a body behind the entry face.").font(.caption).foregroundStyle(style.secondary)
+            }
+        }.modelInput(.target, issue: issue, tint: style.invalid).id("hole-stock")
+    }
+
+    private func holeStockRow(_ index: Int) -> some View {
+        let version = command.additionalHoleTargets[index]
+        let choices = document.holeStockChoices(in: command, replacing: index)
+        let names = document.bodyDisplayNames
+        let issue = document.inputIssue?.subshapeKey == version.bodyId.description ? document.inputIssue : nil
+        return HStack(spacing: 7) {
+            Picker("Stock \(index + 1)", selection: Binding(get: { version }, set: { document.setHoleStock($0, at: index) })) {
+                if !choices.contains(where: { $0.version == version }) {
+                    Text("Unavailable · \(names.label(for: version.bodyId))").tag(version).disabled(true)
+                }
+                ForEach(choices, id: \.version) { Text(names.label(for: $0.id, includingVisibility: true)).tag($0.version) }
+            }
+            Button("Remove Stock \(index + 1)", systemImage: "minus.circle") { document.setHoleStock(nil, at: index) }
+                .labelStyle(.iconOnly).help("Remove this body from the hole scope")
+        }.inputFeedback(issue?.fields.contains(.target) == true ? issue?.message : nil, tint: style.invalid)
+    }
+
+    private func holeMachiningFields(_ hole: HoleCommandDraft) -> some View {
         let unit = document.unit
         return VStack(alignment: .leading, spacing: 8) {
-            if let target = command.target, let body = document.authoringPart.package.manifest.bodies.first(where: { $0.id == target.bodyId }) {
-                LabeledContent("Target", value: document.bodyDisplayNames.label(for: body.id, includingVisibility: true))
-                    .modelInput(.target, issue: document.inputIssue, tint: style.invalid)
-                    .modelInput(.support, issue: document.inputIssue, tint: style.invalid)
-            }
-            Button("Change Support…", systemImage: "link", action: document.changeHoleSupport).disabled(!document.canChangeHoleSupport)
             Picker("Placement", selection: Binding(get: { hole.usesSketchCenters }, set: document.setUsesHoleSketchCenters)) {
                 Text("Face Coordinates").tag(false); Text("Sketch Centers").tag(true)
             }

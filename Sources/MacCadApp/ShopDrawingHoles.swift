@@ -520,11 +520,14 @@ enum ShopDrawingHoles {
         var drawings: [ShopDrawingHole] = []
         let unit = part.package.manifest.displayLengthUnit
         let history = history ?? BodyFeatureGraph(of: body, in: part)
-        for feature in part.package.manifest.features {
-            guard feature.enabled, case .hole(let hole) = feature.parameters,
-                  case .target(let target)? = feature.inputs.first else { continue }
-            let drilled = BodyVersion(target.bodyId, feature.id)
-            guard target.bodyId == body.id || history.contains(drilled) else { continue }
+        let sources = part.package.manifest.features.flatMap { feature -> [(Feature, HoleParameters, BodyVersion)] in
+            guard feature.enabled, case .hole(let hole) = feature.parameters else { return [] }
+            return feature.holeTargets.compactMap { target in
+                let version = BodyVersion(target.bodyId, feature.id)
+                return target.bodyId == body.id || history.contains(version) ? (feature, hole, version) : nil
+            }
+        }
+        for (feature, hole, drilled) in sources {
             try Task.checkCancellation()
 
             func unavailable(_ message: String, title: String? = nil) -> ShopDrawingHole {
@@ -563,7 +566,7 @@ enum ShopDrawingHoles {
                 references = [.seed]
             }
             let excluded = positions.excluded
-            let included = Set(references.indices.filter { !excluded.contains($0 + 1) })
+            let included = part.holeCutPositionOffsets[drilled] ?? Set(references.indices.filter { !excluded.contains($0 + 1) })
             let pathsByPlacement = Dictionary(grouping: paths, by: \.placementKey)
             var visited: Set<[BodyFeatureHistory.PlacementStep]> = []
             for path in paths where visited.insert(path.placementKey).inserted {
@@ -620,23 +623,22 @@ enum ShopDrawingHoles {
                     let name = ShopDrawingCenter.positionLabel(for: position, sketchCenterOrdinal: index + 1)
                     return "\(title) · \(name)"
                 }
-                let centers = guide.centers.indices.compactMap { index -> ShopDrawingCenter? in
-                    guard retained.contains(index) else { return nil }
+                func center(at index: Int, world: SIMD3<Double>) -> ShopDrawingCenter {
                     let id = ShopDrawingHoleCenter(featureID: feature.id, position: references[index], copies: path.copies)
                     let aliases = Set(equivalentPaths.dropFirst().map {
                         ShopDrawingHoleCenter(featureID: feature.id, position: references[index], copies: $0.copies)
                     }).subtracting([id])
                     let ordinal: Int? = if case .sketchCenter = id.position { index + 1 } else { nil }
-                    return ShopDrawingCenter(id: id, label: label(at: index), world: frame.world(guide.centers[index] * scale),
+                    return ShopDrawingCenter(id: id, label: label(at: index), world: world,
                                              aliasIDs: aliases, sketchCenterOrdinal: ordinal)
                 }
                 var unavailablePositions = damaged.sorted().map { index in
                     unavailable("The Hole cavity changed on this body.", title: label(at: index))
                 }
-                if !unresolved.isEmpty || (!reportsClipping && centers.isEmpty) {
+                if !unresolved.isEmpty || (!reportsClipping && retained.isEmpty) {
                     unavailablePositions.append(unavailable(verificationIssue ?? "The Hole has no verified cut positions.", title: title))
                 }
-                guard !centers.isEmpty else {
+                guard !retained.isEmpty else {
                     drawings += unavailablePositions
                     continue
                 }
@@ -648,16 +650,45 @@ enum ShopDrawingHoles {
                         if proven.isSuperset(of: retained) { verifiedPreset = preset; break }
                     }
                 }
-                let labels = BlueprintHoleAnnotation(hole: hole, unit: unit, diagnostics: diagnostics,
-                                                     lengthScale: scale, angularSense: path.angularSense,
-                                                     retainedCount: reportsClipping ? centers.count : nil, verifiedPreset: verifiedPreset)
+                func authoredLines(count: Int?) -> [String] {
+                    BlueprintHoleAnnotation(hole: hole, unit: unit, diagnostics: path.diagnostics,
+                                            lengthScale: scale, angularSense: path.angularSense,
+                                            retainedCount: count, verifiedPreset: verifiedPreset).lines
+                }
                 let boltCircle: ShopDrawingHole.BoltCircle? = if case .circular(let pattern)? = hole.pattern {
                     .init(center: frame.world(pattern.center * scale),
                           radius: (hole.pitchCircle.map { $0.diameter / 2 } ?? simd_distance(pattern.center, hole.center)) * scale)
                 } else { nil }
-                drawings.append(ShopDrawingHole(id: feature.id, title: title, lines: labels.lines,
-                                                centers: centers, outward: path.outward,
-                                                entranceRadius: entranceRadius * scale, boltCircle: boltCircle, issue: nil))
+                if hole.multipleTargets {
+                    let mouths = try await path.verifiedStackedMouths(at: retained, using: geometry)
+                    let unverified = retained.subtracting(mouths.map(\.position))
+                    unavailablePositions += unverified.sorted().map { index in
+                        unavailable("No local entry rim could be verified on this stock body.", title: label(at: index))
+                    }
+                    for group in BlueprintHolePath.StackedMouth.groups(mouths) {
+                        guard let first = group.first else { continue }
+                        let style = first.style
+                        let lines = style.usesAuthoredDimensions ? authoredLines(count: group.count) : style.measuredLines(count: group.count, unit: unit)
+                        let centers = group.map { center(at: $0.position, world: $0.world) }
+                        let localCircle: ShopDrawingHole.BoltCircle? = boltCircle.flatMap { circle in
+                            let shift = simd_dot(first.world - circle.center, path.outward)
+                            guard group.allSatisfy({
+                                abs(simd_dot($0.world - first.world, path.outward)) <= SketchSolver.linearTolerance
+                            }) else { return nil }
+                            return .init(center: circle.center + shift * path.outward, radius: circle.radius)
+                        }
+                        drawings.append(ShopDrawingHole(id: feature.id, title: title, lines: lines,
+                                                        centers: centers, outward: path.outward,
+                                                        entranceRadius: style.radius, boltCircle: localCircle, issue: nil))
+                    }
+                } else {
+                    let centers = guide.centers.indices.filter(retained.contains).map {
+                        center(at: $0, world: frame.world(guide.centers[$0] * scale))
+                    }
+                    drawings.append(ShopDrawingHole(id: feature.id, title: title, lines: authoredLines(count: reportsClipping ? centers.count : nil),
+                                                    centers: centers, outward: path.outward,
+                                                    entranceRadius: entranceRadius * scale, boltCircle: boltCircle, issue: nil))
+                }
                 drawings += unavailablePositions
             }
         }

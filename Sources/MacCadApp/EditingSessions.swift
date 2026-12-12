@@ -902,6 +902,7 @@ struct ModelCommand: Equatable {
     var target: BodyVersion?, direction = ExtrudeParameters.Direction.normal
     var usesMultipleCutTargets = false, profileCutTargets: [BodyVersion] = []
     var usesMultipleJoinTargets = false, profileJoinTargets: [BodyVersion] = []
+    var usesMultipleHoleTargets = false, additionalHoleTargets: [BodyVersion] = []
     private var displacedSweepDirection: ExtrudeParameters.Direction?
     var usesThinWall = false, usesStartOffset = false
     var edgeSlots: [EdgeSlot] = [], replacingEdgeIndex: Int?
@@ -1174,6 +1175,12 @@ struct ModelCommand: Equatable {
             || (kind == .transform && alignsReferences) || usesChamferReferenceFace
     }
     var usesHoleSketchCenters: Bool { kind == .hole && hole?.usesSketchCenters == true }
+    var supportsMultipleHoleTargets: Bool { kind == .hole && hole.map { $0.depthKind != .toFace } == true }
+    var isScopedHole: Bool { supportsMultipleHoleTargets && usesMultipleHoleTargets }
+    var holeTargetVersions: [BodyVersion] {
+        guard kind == .hole, let target else { return [] }
+        return [target] + (isScopedHole ? additionalHoleTargets : [])
+    }
     var supportsPattern: Bool { supportsProfilePattern || (kind == .hole && !usesHoleSketchCenters) || kind == .bodyPattern }
     var usesPitchCircle: Bool { supportsPattern && patternKind == .circular && hole?.seedPlacement == .pitchCircle }
     var needsTarget: Bool {
@@ -1190,6 +1197,11 @@ struct ModelCommand: Equatable {
     mutating func loadProfileJoinScope(_ feature: Feature) {
         usesMultipleJoinTargets = feature.isScopedProfileJoin
         profileJoinTargets = usesMultipleJoinTargets ? feature.profileJoinTargets : []
+    }
+
+    mutating func loadHoleScope(_ feature: Feature) {
+        usesMultipleHoleTargets = feature.isScopedHole
+        additionalHoleTargets = usesMultipleHoleTargets ? Array(feature.holeTargets.dropFirst()) : []
     }
 
     func body(in role: BodyRole) -> BodyVersion? { role == .target ? target : tool }
@@ -1335,6 +1347,21 @@ struct ModelCommand: Equatable {
         case .hole:
             guard let hole else { throw ModelInputError("Select a planar face to place the hole.", fields: .support) }
             inputs.append(hole.support)
+            if isScopedHole {
+                guard let target, case .face(let owner, let key) = hole.support, owner == target, key.isProvenanceKey else {
+                    throw ModelInputError("Select a planar entry face on the entry body.", fields: .support)
+                }
+                let limit = HoleParameters.targetCount
+                guard limit.contains(holeTargetVersions.count) else {
+                    throw ModelInputError("Choose 1 to \(limit.upperBound - 1) additional stock bodies.", fields: .target)
+                }
+                var distinct = Set([target.bodyId])
+                for stock in additionalHoleTargets where !distinct.insert(stock.bodyId).inserted {
+                    throw ModelInputError("Choose each stock body once, apart from the entry body.", fields: [.target],
+                                          subshapeKey: stock.bodyId.description)
+                }
+                inputs += additionalHoleTargets.map(FeatureInput.target)
+            }
             if isToFace {
                 guard case .face? = endFace, let endFace else {
                     throw ModelInputError("Choose a planar end face for the hole.", fields: .endFace)
@@ -1348,7 +1375,7 @@ struct ModelCommand: Equatable {
                 inputs.append(.profile(layoutSketch))
             }
             return .hole(try hole.parameters(unit: unit, pattern: repetitionPattern(unit: unit),
-                                             endOffset: resolvedEndOffset(unit: unit)))
+                                             endOffset: resolvedEndOffset(unit: unit), multipleTargets: isScopedHole))
         case .revolve:
             let revolveAxis: RevolveParameters.Axis
             switch revolveAxisSource {
@@ -2236,7 +2263,8 @@ struct HoleCommandDraft: Equatable {
         return total.isFinite ? total : nil
     }
 
-    func parameters(unit: LengthUnit, pattern: CutPattern?, endOffset: Double? = nil) throws -> HoleParameters {
+    func parameters(unit: LengthUnit, pattern: CutPattern?, endOffset: Double? = nil,
+                    multipleTargets: Bool = false) throws -> HoleParameters {
         let depth: HoleParameters.Depth = switch depthKind {
         case .blind: .blind(try dimensionValue(.blindDepth, unit: unit))
         case .throughAll: .throughAll; case .toFace: .toFace
@@ -2252,17 +2280,19 @@ struct HoleCommandDraft: Equatable {
         let pointAngle = hasActiveDrillPoint ? try dimensionValue(.drillPointAngle, unit: unit) : nil
         if usesSketchCenters {
             return try HoleParameters(frame: frame, center: .zero, diameter: diameter, depth: depth, entrance: entrance,
-                                      drillPointAngle: pointAngle, sketchCenters: sketchCenters, endOffset: endOffset, preset: preset)
+                                      drillPointAngle: pointAngle, sketchCenters: sketchCenters, endOffset: endOffset, preset: preset,
+                                      multipleTargets: multipleTargets)
         }
         if seedPlacement == .pitchCircle, case .circular(let circular)? = pattern {
             return try HoleParameters(frame: frame, pitchCircle: pitchCircle(unit: unit), diameter: diameter,
                                       depth: depth, entrance: entrance, circularPattern: circular,
                                       placementOrigin: placementOrigin, omittedPositions: omittedPositions,
-                                      drillPointAngle: pointAngle, endOffset: endOffset, preset: preset)
+                                      drillPointAngle: pointAngle, endOffset: endOffset, preset: preset, multipleTargets: multipleTargets)
         }
         return try HoleParameters(frame: frame, center: cartesianCenter(unit: unit), diameter: diameter,
                                   depth: depth, entrance: entrance, pattern: pattern, placementOrigin: placementOrigin,
-                                  omittedPositions: omittedPositions, drillPointAngle: pointAngle, endOffset: endOffset, preset: preset)
+                                  omittedPositions: omittedPositions, drillPointAngle: pointAngle, endOffset: endOffset, preset: preset,
+                                  multipleTargets: multipleTargets)
             .preservingLegacyPlacement(from: preservesLegacyPlacement && stored?.placementOrigin == placementOrigin ? stored : nil)
     }
 }

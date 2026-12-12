@@ -419,6 +419,14 @@ typedef struct {
 // first offset is zero. Each position has a distinct, persistent sketch-curve key.
 MCGStatus mcg_cut_hole_layout(const MCGShape *target, const MCGShape *tool,
                              const MCGHolePlacement *placements, size_t count, MCGShape **out);
+// Cuts 2 to 64 ordered stocks with a common Hole layout. Each distinct center
+// must overlap some original stock; each stock must lose measurable material.
+// On success, outputs has one owned solid per stock and hits is a row-major
+// targetCount × placementCount array of 0/1 flags. Failure publishes neither.
+MCGStatus mcg_cut_grouped_hole(const MCGShape *const *targets, size_t targetCount, const MCGShape *tool,
+                              const MCGHolePlacement *placements, size_t placementCount,
+                              int32_t preserveSeedKey, MCGShouldCancel shouldCancel, const void *context,
+                              MCGShape **outputs, uint8_t *hits);
 MCGStatus mcg_cut_hole_layout_to_plane(const MCGShape *target, MCGFrame frame, MCGHoleTool hole, MCGPlane end,
                                       const char *seed, const MCGHolePlacement *placements, size_t count, MCGShape **out);
 // The caller has established that the Hole's rotation axis is exactly its shaft axis.

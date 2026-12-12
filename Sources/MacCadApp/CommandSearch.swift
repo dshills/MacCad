@@ -29,7 +29,7 @@ struct CommandSearch: View {
         private static func modelingSpec(_ kind: ModelCommand.Kind) -> Spec {
             let solid = "Create or import a solid"
             let (keywords, missing): (String, String) = switch kind {
-            case .hole: ("drill blind through countersink counterbore bolt circle layout sketch centers", "Select one planar face")
+            case .hole: ("drill blind through countersink counterbore bolt circle layout sketch centers stacked stock", "Select one planar face")
             case .thread: ("tap tapped metric unc unf unified screw bolt shaft bore helix pitch internal external left hand relief", "Create or import a cylindrical bore or shaft")
             case .leadScrew: ("leadscrew acme trapezoidal threaded shaft power screw motion left hand starts", "Finish the current edit")
             case .matchingNut: ("nut acme trapezoidal lead screw threaded radial clearance", "Create a Lead Screw")

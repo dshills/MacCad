@@ -1,5 +1,6 @@
 #include "GeometryInternal.h"
 
+#include <BOPAlgo_Alerts.hxx>
 #include <BOPAlgo_CellsBuilder.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
@@ -8508,7 +8509,8 @@ MCGStatus circularPositions(MCGCutCircle circle, MCGShape **out, Apply apply) {
 }
 
 template <typename Apply>
-MCGStatus holeLayoutPositions(const MCGHolePlacement *positions, size_t count, MCGFrame frame, MCGShape **out, Apply apply) {
+MCGStatus holeLayoutPositions(const MCGHolePlacement *positions, size_t count, MCGFrame frame, MCGShape **out, Apply apply,
+                              bool allowsCoincident = false) {
     if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
     *out = nullptr;
     if (!positions || count < 1 || count > maximumPatternPositions) {
@@ -8530,7 +8532,8 @@ MCGStatus holeLayoutPositions(const MCGHolePlacement *positions, size_t count, M
                 return status(MCG_INVALID_INPUT, "Place each sketch center in the hole entry plane.", MCG_INPUT_PROFILE, i + 1);
             }
             if (std::any_of(placements.cbegin(), placements.cend(), [&](const ProfilePlacement &other) {
-                return (shift - gp_Vec(other.location.Transformation().TranslationPart())).SquareMagnitude() <= tolerance * tolerance;
+                const auto distance = (shift - gp_Vec(other.location.Transformation().TranslationPart())).SquareMagnitude();
+                return distance <= tolerance * tolerance && (!allowsCoincident || distance != 0);
             })) { return status(MCG_INVALID_INPUT, "Select centers at different locations.", MCG_INPUT_PROFILE, i + 1); }
             placements.push_back({translationLocation(shift), "sketch-center:" + std::string(position.key)});
         }
@@ -8996,6 +8999,251 @@ MCGStatus joinProfileStocks(const MCGShape *const *stocks, size_t stockCount,
     *out = result.release();
     return status();
 }
+
+constexpr auto groupedHoleCanceled = "Hole was canceled.";
+
+template <typename Operation>
+MCGStatus buildGroupedHoleBoolean(Operation &operation, const NCollection_List<TopoDS_Shape> &stock,
+                                  const NCollection_List<TopoDS_Shape> &tools, bool history,
+                                  const occ::handle<LeadProgress> &progress, MCGInputRole role,
+                                  size_t number, const char *message) {
+    if (leadCancelled(progress)) { return status(MCG_CANCELLED, groupedHoleCanceled); }
+    operation.SetArguments(stock);
+    operation.SetTools(tools);
+    operation.SetNonDestructive(true);
+    operation.SetRunParallel(false);
+    operation.SetToFillHistory(history);
+    operation.Build(Message_ProgressIndicator::Start(progress));
+    if (leadCancelled(progress)) { return status(MCG_CANCELLED, groupedHoleCanceled); }
+    const auto &warnings = operation.GetReport()->GetAlerts(Message_Warning);
+    const bool unknownWarning = std::any_of(warnings.cbegin(), warnings.cend(), [](const auto &warning) {
+        return !warning->IsInstance(STANDARD_TYPE(BOPAlgo_AlertUnableToOrientTheShape));
+    });
+    // An exact side breakout may emit orientation alerts for discarded pieces.
+    // Callers cross-check any warned positive region against its complement.
+    if (!operation.IsDone() || operation.HasErrors() || unknownWarning || operation.Shape().IsNull()) {
+        return status(MCG_KERNEL_ERROR, message, role, number);
+    }
+    return status();
+}
+
+struct GroupedHoleTool {
+    MCGShape shape;
+    Bnd_Box bounds;
+    gp_XYZ offset;
+    size_t position;
+};
+
+struct GroupedHoleStock {
+    MCGProperties properties{};
+    TopLoc_Location toLocal;
+    std::vector<size_t> effectiveTools;
+    double overlapUpperBound = 0;
+};
+
+bool complementaryGroupedHoleVolumes(double before, double removed, double common) {
+    const double minimum = std::max(1e-6, before * 1e-9);
+    const double tolerance = std::max({1e-7, removed * 1e-8, before * 1e-12});
+    return removed > minimum && common > minimum && std::abs(removed - common) <= tolerance;
+}
+
+MCGStatus groupedHoleCommonVolume(const TopoDS_Shape &shape, MCGInputRole role, size_t number, double &volume) {
+    const auto solids = mapShapes(shape, TopAbs_SOLID);
+    if (solids.IsEmpty()) { volume = 0; return status(); }
+    const auto region = solids.Extent() > 1 ? TopoDS_Shape(makeCompound(solids)) : solids(1);
+    MCGProperties measured{};
+    if (const auto check = properties(region, measured, 2 * kEnvelopeLimit); check.code != MCG_OK) {
+        return status(check.code, check.message, role, number);
+    }
+    volume = measured.volume;
+    return status();
+}
+
+MCGStatus groupedHoleOverlap(const NCollection_List<TopoDS_Shape> &stock, const GroupedHoleStock &proof,
+                             const GroupedHoleTool &tool, double toolVolume, const occ::handle<LeadProgress> &progress,
+                             double &overlap) {
+    const auto location = tool.shape.solid.Moved(proof.toLocal);
+    NCollection_List<TopoDS_Shape> tools;
+    tools.Append(BRepBuilderAPI_Copy(location, false, false).Shape());
+    BRepAlgoAPI_Common operation;
+    if (const auto check = buildGroupedHoleBoolean(operation, stock, tools, false, progress, MCG_INPUT_PROFILE, tool.position + 1,
+                                                   "OCCT could not prove material overlap at this hole position.");
+        check.code != MCG_OK) { return check; }
+    double common = 0;
+    if (const auto check = groupedHoleCommonVolume(operation.Shape(), MCG_INPUT_PROFILE, tool.position + 1, common);
+        check.code != MCG_OK) { return check; }
+    if (operation.HasWarnings()) {
+        constexpr auto message = "OCCT could not confirm the volume at this hole position.";
+        BRepAlgoAPI_Cut complement;
+        if (const auto check = buildGroupedHoleBoolean(complement, stock, tools, false, progress, MCG_INPUT_PROFILE,
+                                                       tool.position + 1, message);
+            check.code != MCG_OK) { return check; }
+        MCGProperties remaining{};
+        if (properties(complement.Shape(), remaining, 2 * kEnvelopeLimit).code != MCG_OK
+            || !complementaryGroupedHoleVolumes(proof.properties.volume, proof.properties.volume - remaining.volume, common)) {
+            return status(MCG_KERNEL_ERROR, message, MCG_INPUT_PROFILE, tool.position + 1);
+        }
+    }
+    const double upper = std::min(proof.properties.volume, toolVolume);
+    const double allowance = std::max(1e-6, upper * 1e-7);
+    if (common > upper + allowance) {
+        return status(MCG_INVALID_SHAPE, "The measured hole overlap exceeds the stock or cutter.", MCG_INPUT_PROFILE, tool.position + 1);
+    }
+    if (common > std::max(1e-6, proof.properties.volume * 1e-9)) { overlap = common; }
+    return status();
+}
+
+MCGStatus buildGroupedHoleStock(const MCGShape &stock, const GroupedHoleStock &proof, const std::vector<GroupedHoleTool> &tools,
+                                const occ::handle<LeadProgress> &progress, size_t number, std::unique_ptr<MCGShape> &out) {
+    auto localStock = copyRelocated(stock, proof.toLocal);
+    NCollection_List<TopoDS_Shape> arguments, cutterShapes;
+    arguments.Append(localStock.solid);
+    std::vector<MCGShape> placed;
+    placed.reserve(proof.effectiveTools.size());
+    std::vector<const MCGShape *> inputs{&localStock};
+    for (const auto index : proof.effectiveTools) {
+        if (leadCancelled(progress)) { return status(MCG_CANCELLED, groupedHoleCanceled); }
+        placed.push_back(copyRelocated(tools[index].shape, proof.toLocal));
+        inputs.push_back(&placed.back());
+        cutterShapes.Append(placed.back().solid);
+    }
+    BRepAlgoAPI_Cut operation;
+    if (const auto check = buildGroupedHoleBoolean(operation, arguments, cutterShapes, true, progress, MCG_INPUT_TARGET, number,
+                                                   "OCCT could not cut the hole layout into this body.");
+        check.code != MCG_OK) { return check; }
+    MCGProperties after{};
+    const auto toWorld = proof.toLocal.Inverted();
+    if (const auto check = oneValidSolid(operation.Shape(), after, 2 * kEnvelopeLimit); check.code != MCG_OK) {
+        return status(check.code, check.message, MCG_INPUT_TARGET, number);
+    }
+    const auto worldPoint = [&](MCGPoint point) { return toPoint(toPnt(point).Transformed(toWorld.Transformation())); };
+    if (!inEnvelope(worldPoint(after.minimum)) || !inEnvelope(worldPoint(after.maximum))) {
+        return status(MCG_INVALID_SHAPE, "The drilled solid exceeds the modeling envelope.", MCG_INPUT_TARGET, number);
+    }
+    const auto removed = proof.properties.volume - after.volume;
+    const auto minimum = std::max(1e-6, proof.properties.volume * 1e-9);
+    if (removed <= minimum) {
+        return status(MCG_NO_MATERIAL_EFFECT, "The hole must remove measurable material from this body.", MCG_INPUT_TARGET, number);
+    }
+    if (removed > proof.overlapUpperBound + std::max(minimum, removed * 1e-7)) {
+        return status(MCG_INVALID_SHAPE, "The removed volume exceeds the measured hole overlaps.", MCG_INPUT_TARGET, number);
+    }
+    auto result = makeResultShape(soleSolid(operation.Shape()), stock.bodyKey);
+    if (hasNonManifoldBoundaryEdge(result->solid) || boundaryShellsShareVertex(result->solid)) {
+        return status(MCG_INVALID_SHAPE, "The hole creates a zero-thickness edge or point.", MCG_INPUT_TARGET, number);
+    }
+    if (operation.HasWarnings()) {
+        constexpr auto message = "OCCT could not verify the removed volume on this body.";
+        BRepAlgoAPI_Common complement;
+        // Common intersects stock with the union represented by the tool group.
+        if (const auto check = buildGroupedHoleBoolean(complement, arguments, cutterShapes, false, progress,
+                                                       MCG_INPUT_TARGET, number, message);
+            check.code != MCG_OK) { return check; }
+        double common = 0;
+        if (const auto check = groupedHoleCommonVolume(complement.Shape(), MCG_INPUT_TARGET, number, common);
+            check.code != MCG_OK) { return check; }
+        if (!complementaryGroupedHoleVolumes(proof.properties.volume, removed, common)) {
+            return status(MCG_KERNEL_ERROR, message, MCG_INPUT_TARGET, number);
+        }
+    }
+    if (leadCancelled(progress)) { return status(MCG_CANCELLED, groupedHoleCanceled); }
+    mapHistory(*result, operation, inputs);
+    aliasBooleanSource(*result, operation, localStock);
+    if (!toWorld.IsIdentity()) { relocateBooleanGeometry(*result, toWorld); }
+    out = std::move(result);
+    return status();
+}
+
+template <typename Place>
+MCGStatus cutGroupedHole(const MCGShape *const *targets, size_t targetCount, const MCGShape &seed, uint32_t placementCount,
+                         Place place, bool preserveSeedKey, const occ::handle<LeadProgress> &progress,
+                         MCGShape **outputs, uint8_t *hits) {
+    constexpr double toolEnvelope = 800000;
+    if (leadCancelled(progress)) { return status(MCG_CANCELLED, groupedHoleCanceled); }
+    MCGProperties toolProperties{};
+    if (const auto check = oneValidSolid(seed.solid, toolProperties, toolEnvelope); check.code != MCG_OK) {
+        return status(check.code, check.message, MCG_INPUT_PROFILE);
+    }
+    std::vector<GroupedHoleTool> tools;
+    tools.reserve(placementCount);
+    std::vector<size_t> toolByPosition;
+    toolByPosition.reserve(placementCount);
+    for (uint32_t position = 0; position < placementCount; ++position) {
+        if (leadCancelled(progress)) { return status(MCG_CANCELLED, groupedHoleCanceled); }
+        const auto placement = place(position);
+        const auto offset = placement.location.Transformation().TranslationPart();
+        const auto previous = std::find_if(tools.cbegin(), tools.cend(), [&](const GroupedHoleTool &other) {
+            return (other.offset - offset).SquareModulus() == 0;
+        });
+        if (previous != tools.cend()) {
+            toolByPosition.push_back(static_cast<size_t>(previous - tools.cbegin()));
+            continue;
+        }
+        toolByPosition.push_back(tools.size());
+        auto placed = position == 0 && preserveSeedKey ? seed : placePatternProfile(seed, placement.location, placement.key);
+        Bnd_Box bounds;
+        BRepBndLib::AddOptimal(placed.solid, bounds, false, false);
+        if (bounds.IsVoid() || bounds.IsOpen() || !inEnvelope(toPoint(bounds.CornerMin()), toolEnvelope)
+            || !inEnvelope(toPoint(bounds.CornerMax()), toolEnvelope)) {
+            return status(MCG_INVALID_SHAPE, "A placed hole exceeds the transient geometry envelope.", MCG_INPUT_PROFILE, position + 1);
+        }
+        tools.push_back({std::move(placed), bounds, offset, position});
+    }
+
+    std::vector<GroupedHoleStock> stocks(targetCount);
+    std::vector<bool> effectiveAnywhere(tools.size());
+    for (size_t target = 0; target < targetCount; ++target) {
+        if (leadCancelled(progress)) { return status(MCG_CANCELLED, groupedHoleCanceled); }
+        if (!targets[target]) { return status(MCG_MISSING_INPUT, "A target body is unavailable.", MCG_INPUT_TARGET, target + 1); }
+        auto &proof = stocks[target];
+        if (const auto check = oneValidSolid(targets[target]->solid, proof.properties); check.code != MCG_OK) {
+            return status(check.code, check.message, MCG_INPUT_TARGET, target + 1);
+        }
+        const auto &minimum = proof.properties.minimum, &maximum = proof.properties.maximum;
+        proof.toLocal = localCenterLocation(roundedCenter(minimum, maximum));
+        Bnd_Box bounds;
+        bounds.Update(minimum.x, minimum.y, minimum.z, maximum.x, maximum.y, maximum.z);
+        NCollection_List<TopoDS_Shape> stock;
+        stock.Append(BRepBuilderAPI_Copy(targets[target]->solid.Moved(proof.toLocal), false, false).Shape());
+        for (size_t index = 0; index < tools.size(); ++index) {
+            if (leadCancelled(progress)) { return status(MCG_CANCELLED, groupedHoleCanceled); }
+            const auto &tool = tools[index];
+            if (bounds.IsOut(tool.bounds)) { continue; }
+            double shared = 0;
+            if (const auto check = groupedHoleOverlap(stock, proof, tool, toolProperties.volume, progress, shared);
+                check.code != MCG_OK) { return check; }
+            if (shared > 0) {
+                proof.effectiveTools.push_back(index);
+                proof.overlapUpperBound += shared;
+                effectiveAnywhere[index] = true;
+            }
+        }
+        if (proof.effectiveTools.empty()) {
+            return status(MCG_NO_MATERIAL_EFFECT, "The hole layout does not cut this body.", MCG_INPUT_TARGET, target + 1);
+        }
+    }
+
+    for (size_t position = 0; position < placementCount; ++position) {
+        if (!effectiveAnywhere[toolByPosition[position]]) {
+            return status(MCG_NO_MATERIAL_EFFECT, "This hole position does not cut any selected body.", MCG_INPUT_PROFILE, position + 1);
+        }
+    }
+    std::vector<std::unique_ptr<MCGShape>> proposed(targetCount);
+    for (size_t target = 0; target < targetCount; ++target) {
+        if (const auto check = buildGroupedHoleStock(*targets[target], stocks[target], tools, progress, target + 1, proposed[target]);
+            check.code != MCG_OK) { return check; }
+    }
+    if (leadCancelled(progress)) { return status(MCG_CANCELLED, groupedHoleCanceled); }
+
+    for (size_t target = 0; target < targetCount; ++target) {
+        const auto &effective = stocks[target].effectiveTools;
+        for (size_t position = 0; position < placementCount; ++position) {
+            hits[target * placementCount + position] = std::binary_search(effective.cbegin(), effective.cend(), toolByPosition[position]);
+        }
+        outputs[target] = proposed[target].release();
+    }
+    return status();
+}
 }
 
 MCGStatus mcg_profile_cut_overlap_volumes(const MCGShape *const *targets, size_t targetCount,
@@ -9140,6 +9388,27 @@ MCGStatus mcg_cut_hole_layout(const MCGShape *target, const MCGShape *tool,
         return cutPattern<true>(target, &tool, 1, positions, place, out);
     });
 }
+
+MCGStatus mcg_cut_grouped_hole(const MCGShape *const *targets, size_t targetCount, const MCGShape *tool,
+                              const MCGHolePlacement *placements, size_t placementCount,
+                              int32_t preserveSeedKey, MCGShouldCancel shouldCancel, const void *context,
+                              MCGShape **outputs, uint8_t *hits) {
+    if (targetCount < 2 || targetCount > 64 || placementCount < 1 || placementCount > maximumPatternPositions
+        || !outputs || !hits) {
+        return status(MCG_INVALID_INPUT, "Choose 2 to 64 target bodies and 1 to 100 hole positions.");
+    }
+    std::fill_n(outputs, targetCount, nullptr);
+    std::fill_n(hits, targetCount * placementCount, 0);
+    if (!targets) { return status(MCG_MISSING_INPUT, "Choose target bodies for the hole.", MCG_INPUT_TARGET); }
+    if (!tool || !tool->holeAxisFrame) {
+        return status(MCG_INVALID_INPUT, "Build a valid hole cutter for the layout.", MCG_INPUT_PROFILE);
+    }
+    return holeLayoutPositions(placements, placementCount, *tool->holeAxisFrame, outputs, [&](uint32_t positions, auto place) {
+        const auto progress = shouldCancel ? occ::handle<LeadProgress>(new LeadProgress(shouldCancel, context)) : occ::handle<LeadProgress>{};
+        return cutGroupedHole(targets, targetCount, *tool, positions, place, preserveSeedKey != 0, progress, outputs, hits);
+    }, true);
+}
+
 MCGStatus mcg_cut_hole_layout_to_plane(const MCGShape *target, MCGFrame frame, MCGHoleTool hole, MCGPlane end,
                                       const char *seed, const MCGHolePlacement *placements, size_t count, MCGShape **out) {
     return holeLayoutPositions(placements, count, frame, out, [&](uint32_t positions, auto place) {

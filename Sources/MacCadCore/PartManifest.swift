@@ -1237,7 +1237,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
                 guard inputs.target.map({ validUpdate(updated, $0) }) ?? updated.isEmpty else { throw invalidRoles() }
             case .hole(let parameters):
                 let inputs = try feature.validatedHoleInputs(parameters)
-                guard validUpdate(feature.outputs, inputs.target) else { throw invalidRoles() }
+                guard feature.outputs.isEmpty || feature.outputs == inputs.targets.map({ .updating($0.bodyId) }) else { throw invalidRoles() }
                 // A removed layout sketch remains a repairable reference.
                 if let id = inputs.sketch { try requireSketch(id, "Hole centers require an upstream sketch.", field: .profile) }
             case .shell:

@@ -567,6 +567,16 @@ The bolt circle regression uses a rectangular plate with an off-center through o
 
 The full hosted suite passed 443 tests in 77.1 seconds with three opt-in skips and zero failures. Hosted scratch was empty, and recovery and MacCad system temporary file inventories matched their baselines.
 
+## Stacked Stock Hole
+
+The hosted native workflow uses two plates separated by an air gap, plus a third plate outside the drill path. It selects the entry face in the Metal viewport, adds the lower plate with **Pick Additional Stock**, and checks a 4 mm through bore with an 8 mm × 2 mm counterbore. It checks per-body removal, Escape from stock picking, rejection of the third plate, and both body identities through Apply, Undo, Redo, and a native save and reopen.
+
+The drawing fixture compares the verified 8 mm entrance on the first plate with the 4 mm entrance on the lower plate. The concentric fixture drills round stock and checks that the callout identifies the drilled rim and leaves out the shared blind depth. Geometry coverage also checks separate targets hit by different sketch centers, circular omissions, named depths, lost-stock repair, preserved planar references, and cancellation before any output is published.
+
+The stack removed approximately 125.66 mm³ from the entry plate and 50.27 mm³ from the lower plate. When the distant third plate was added, Preview identified the missed body, disabled Apply, and kept the settled two-plate geometry. The isolated OCCT check measured the pointed side breakout as a 10π/3 mm³ half notch. The same cutter removed 40π mm³ from the front plate. A second case drilled two side notches into one plate and matched the aggregate Common and Cut volumes.
+
+The generated lower-plate PDF contains the Ø4 mm entry callout. Its leader resolves to the visible entry in the Top view. The final full Xcode suite passed 1,010 tests, including 16 new Stacked Stock tests, with three opt-in skips and zero failures in 282.39 seconds. Source checksums matched. No test hosts or managed scratch remained, the 96 recovery paths matched their baseline, and the test-generated macOS window state was removed.
+
 ## Face distance
 
 ### Native workflow
