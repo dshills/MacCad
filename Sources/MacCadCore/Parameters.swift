@@ -82,7 +82,8 @@ public struct ParameterFormula: Codable, Equatable, Sendable {
         try Dimensions.evaluateFormula(text, kind: kind, unit: lengthUnit, locale: Self.wireLocale, resolve: resolve).value
     }
 
-    func references() throws -> Set<String> {
+    /// The named parameters referenced by the authored expression.
+    public func references() throws -> Set<String> {
         Set(try Dimensions.parameterReferences(in: text, locale: Self.wireLocale).map { String(text[$0]) })
     }
 

@@ -100,6 +100,8 @@ struct SolidViewportWorkspace: View {
         let focusedSlice = result?.geometry?.surfaces.first { $0.body.bodyId == sectionFocus }
         let prompt = exploded || studio || solidPreview ? nil : activePickPrompt
         let partActions = !exploded && !studio && !inspectingSketchGeometry && prompt == nil ? document.selectedCanvasPartTarget : nil
+        let dimensionDraft = document.inlineSolidDimensionDraft
+        let drivingDimensions = comparison == nil && activeSection == nil && !inspectingSketchGeometry ? document.inlineSolidDimensions : []
         GeometryReader { geometry in
             let availableTrailWidth = geometry.size.width - 24
             let showsTrail = !exploded && !studio && !solidPreview && !trail.isEmpty && availableTrailWidth >= 38
@@ -120,7 +122,7 @@ struct SolidViewportWorkspace: View {
             ZStack(alignment: .topTrailing) {
                 MetalViewport(document: document, viewportCamera: viewportCamera, blueprintSplit: comparison, section: activeSection,
                               sectionGeometry: result?.geometry, focusedSectionBody: focusedSlice?.body, refinements: refinements,
-                              changeSplit: comparesGeometry ? { split = $0 } : nil,
+                              changeSplit: comparesGeometry && dimensionDraft == nil ? { split = $0 } : nil,
                               toggleFeatureTrail: exploded || studio || solidPreview ? nil : { showHistory.toggle() },
                               dropLibraryPart: solidPreview ? nil : dropLibraryPart)
                 if !exploded, !studio, let reading = document.viewportReading, let span = reading.span {
@@ -191,7 +193,7 @@ struct SolidViewportWorkspace: View {
                                 .accessibilityAddTraits(comparison == nil ? [] : .isSelected)
                                 .help(exploded ? "Close Exploded View to use Blueprint." :
                                       split == nil ? "Open the Blueprint comparison" : "Close the Blueprint comparison")
-                                .disabled(exploded || inspectingSketchGeometry)
+                                .disabled(exploded || inspectingSketchGeometry || dimensionDraft != nil)
                                 Button {
                                     if section != nil { section = nil }
                                     else if let extent = ViewportSection.Axis.y.extent(of: bounds) {
@@ -204,7 +206,7 @@ struct SolidViewportWorkspace: View {
                                 }
                                 .accessibilityLabel(activeSection == nil ? "Show Section" : "Hide Section")
                                 .help(exploded ? "Close Exploded View to inspect a section." : "Inspect an interior section through visible bodies")
-                                .disabled(exploded || inspectingSketchGeometry || (section == nil && bodies.isEmpty))
+                                .disabled(exploded || inspectingSketchGeometry || dimensionDraft != nil || (section == nil && bodies.isEmpty))
                                 savedViewsButton
                                 Button("Studio", systemImage: "camera.aperture", action: document.toggleStudio)
                                     .disabled(!document.canSwitchStudio)
@@ -277,9 +279,19 @@ struct SolidViewportWorkspace: View {
                         .padding(.horizontal, 12).padding(.bottom, showsTrail ? trailHeight + 18 : 12)
                 }
             }
+            .overlay(alignment: .topLeading) {
+                if let dimensionDraft {
+                    InlineSolidDimensionEditor(document: document, draft: dimensionDraft, style: style)
+                        .id(dimensionDraft.id).padding(.leading, 12).padding(.top, max(controlsTopInset, toolStripHeight + 20))
+                } else if !drivingDimensions.isEmpty {
+                    InlineSolidDimensionReadout(document: document, dimensions: drivingDimensions, style: style)
+                        .padding(.leading, 12).padding(.top, max(controlsTopInset, toolStripHeight + 20))
+                }
+            }
             .overlay(alignment: .bottomTrailing) {
                 if showsTrail {
                     featureRail(trail, maxWidth: min(availableTrailWidth, 480))
+                        .disabled(dimensionDraft != nil)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("Solid viewport")) } action: { featureTrailFrame = $0 }
                         .padding(12)
                 }

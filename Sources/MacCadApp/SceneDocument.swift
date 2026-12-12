@@ -232,7 +232,7 @@ final class SceneDocument: ObservableObject {
         case midplane(MidplaneDraft), angledPlane(AngledPlaneDraft), vertexPlane(VertexPlaneDraft)
         case faceRepair(FaceReferenceRepair), command(ModelCommand), parameters, featureMove(FeatureMoveDraft)
         case independentInstance(CADID), productConfigurations(UUID), manufacturingChecks(UUID)
-        case nativeInsertion(NativeInsertionDraft)
+        case nativeInsertion(NativeInsertionDraft), inlineSolidDimension(InlineSolidDimensionDraft)
     }
 
     private enum SketchSubEditor {
@@ -667,6 +667,10 @@ final class SceneDocument: ObservableObject {
         get { if case .parameters = editingMode { true } else { false } }
         set { if newValue { editingMode = .parameters } else if case .parameters = editingMode { editingMode = .none } }
     }
+    var inlineSolidDimensionDraft: InlineSolidDimensionDraft? {
+        if case .inlineSolidDimension(let draft) = editingMode { return draft }
+        return nil
+    }
     private(set) var featureMove: FeatureMoveDraft? {
         get { if case .featureMove(let v) = editingMode { v } else { nil } }
         set { if let newValue { editingMode = .featureMove(newValue) } else if case .featureMove = editingMode { editingMode = .none } }
@@ -804,6 +808,7 @@ final class SceneDocument: ObservableObject {
     var canApplyPreview: Bool {
         repeatDrag == nil && !isDirectBodyPlacementActive && !isCapturingIntersectingProfileTargets && preview != nil && previewMatchesInputs
             && !isWorking && confirmation == nil && inputIssue == nil
+            && (inlineSolidDimensionDraft == nil || inlineSolidDimensionIsCurrent)
     }
     var canPreviewCommand: Bool {
         repeatDrag == nil && !isDirectBodyPlacementActive && !isCapturingIntersectingProfileTargets && command != nil && !isWorking
@@ -816,6 +821,7 @@ final class SceneDocument: ObservableObject {
     var canPickInViewport: Bool {
         if assemblyMotionEditorID != nil { return assemblyMotionFaceRequest != nil && !isWorking }
         return !isDirectBodyPlacementActive && !isShowingExplodedView && explodedEditorID == nil && !isEditingParameters && featureMove == nil
+            && inlineSolidDimensionDraft == nil
             && independentInstance == nil && nativeInsertion == nil && productConfigurationEditorID == nil && confirmation == nil
             && manufacturingChecksEditorID == nil && modelingPlan?.isActive != true
             && (faceRepair != nil || (!isWorking && preview == nil && (sketch == nil || sketchEdgeProjection != nil)))
@@ -1473,7 +1479,9 @@ final class SceneDocument: ObservableObject {
     var showsUncommittedGeometry: Bool {
         if assemblyMotionCandidate != nil || nativeInsertion?.candidate != nil || productConfigurationPreview != nil { return true }
         if showsManufacturingCorrection && currentManufacturingCorrection != nil { return true }
-        return confirmation != nil || isEditingParameters ? reviewView == .proposed && (confirmation != nil || preview != nil) : preview != nil
+        if inlineSolidDimensionDraft != nil && !inlineSolidDimensionIsCurrent { return false }
+        return confirmation != nil || isEditingParameters || inlineSolidDimensionDraft != nil
+            ? reviewView == .proposed && (confirmation != nil || preview != nil) : preview != nil
     }
     var displayPart: PartEvaluation {
         if let assemblyMotionCandidate { return assemblyMotionCandidate.result }
@@ -1533,6 +1541,103 @@ final class SceneDocument: ObservableObject {
         !editing && !saving && !openingNativeFile && !waitingForInitialContents && !isExporting
             && measurementMode == nil && !commandSearch && !showsStudio && !showsSavedCameraViews
             && saveOrExportRequest == nil && exportRequest == nil
+    }
+
+    private var inlineDimensionScope: InlineSolidDimension.Scope {
+        let manifest = part.package.manifest
+        return .init(document: manifest.documentId, revision: manifest.revision, evaluation: part.evaluationID,
+                     feature: selectedFeature, body: selectedBody, picks: canvasPartSelectionRevision)
+    }
+
+    var inlineSolidDimensions: [InlineSolidDimension] {
+        guard canUseCanvasPartActions else { return [] }
+        let targets = focusedBodies
+        guard !targets.isEmpty else { return [] }
+        let fallbacks = manifestCache.canvasFallbackVersions ?? Set(part.upstreamFailures.keys)
+        manifestCache.canvasFallbackVersions = fallbacks
+        let visible = Set(targets.filter {
+            visibleBodyIDs.contains($0.id) && !temporarilyHiddenBodyIDs.contains($0.id) && isWithinBodyIsolation($0.id)
+                && !fallbacks.contains($0.version)
+        }.map(\.id))
+        guard !visible.isEmpty else { return [] }
+        let feature: Feature? = if let selectedRecord { selectedRecord } else {
+            part.package.manifest.features.reversed().first { row in
+                part.states[row.id] == .valid && row.outputs.contains { visible.contains($0.bodyId) }
+                    && !InlineSolidDimension.fields(of: row.parameters).isEmpty
+            }
+        }
+        guard let feature, part.states[feature.id] == .valid,
+              feature.outputs.contains(where: { visible.contains($0.bodyId) }) else { return [] }
+        let scope = inlineDimensionScope
+        let kinds = Dictionary(feature.parameters.expressionFields, uniquingKeysWith: { first, _ in first })
+        return InlineSolidDimension.fields(of: feature.parameters).compactMap { field, title, value in
+            guard let kind = kinds[field] else { return nil }
+            let formula = feature.expressions.first(where: { $0.field == field })?.formula
+            return InlineSolidDimension(featureID: feature.id, featureName: feature.name, field: field,
+                                        title: title, value: value, kind: kind, formula: formula, scope: scope)
+        }
+    }
+
+    @discardableResult
+    func beginInlineSolidDimension(_ dimension: InlineSolidDimension) -> Bool {
+        guard inlineSolidDimensions.contains(dimension) else { return false }
+        do {
+            let draft = try InlineSolidDimensionDraft(dimension: dimension, manifest: part.package.manifest)
+            error = nil; reviewView = .proposed; editingMode = .inlineSolidDimension(draft); viewportGeneration = UUID()
+            return true
+        } catch { report(error); return false }
+    }
+
+    func setInlineDimensionTarget(_ target: InlineSolidDimension.Target?) {
+        guard var draft = inlineSolidDimensionDraft, draft.target != target else { return }
+        draft.setTarget(target)
+        guard draft.target == target else { return }
+        changeInlineSolidDimension(draft)
+    }
+
+    func setInlineDimensionText(_ text: String) {
+        guard var draft = inlineSolidDimensionDraft, draft.target != nil, draft.text != text else { return }
+        draft.setText(text)
+        changeInlineSolidDimension(draft)
+    }
+
+    private func changeInlineSolidDimension(_ draft: InlineSolidDimensionDraft) {
+        if isPreviewing { cancelLoad(keepingPreview: true) }
+        previewMatchesInputs = false; error = nil; editingMode = .inlineSolidDimension(draft)
+    }
+
+    var inlineSolidDimensionIsCurrent: Bool { inlineSolidDimensionDraft?.dimension.scope == inlineDimensionScope }
+    var canPreviewInlineSolidDimension: Bool {
+        inlineSolidDimensionIsCurrent && inlineSolidDimensionDraft?.hasChanges == true && !isWorking && !fileFinalizing
+    }
+    var canApplyInlineSolidDimension: Bool { inlineSolidDimensionIsCurrent && canApplyPreview }
+
+    @discardableResult
+    func previewInlineSolidDimension() -> Task<Void, Never>? {
+        guard canPreviewInlineSolidDimension, let draft = inlineSolidDimensionDraft else { return nil }
+        previewMatchesInputs = false; reviewView = .proposed
+        return run(previewing: true, keepingPreview: true) { document in
+            let base = document.part
+            let package = try draft.package(from: base.package)
+            let candidate: PartHistory.Candidate
+            if draft.parameter != nil { candidate = try await document.history.prepareParameterEdit(package) }
+            else { candidate = try await document.history.prepare(package, editing: draft.dimension.featureID) }
+            try Task.checkCancellation()
+            guard document.inlineSolidDimensionDraft?.id == draft.id, document.inlineSolidDimensionIsCurrent else { return }
+            try draft.validate(candidate, against: base)
+            document.settledPreview = candidate; document.previewMatchesInputs = true; document.viewportGeneration = UUID()
+        }
+    }
+
+    func applyInlineSolidDimension() {
+        guard canApplyInlineSolidDimension, let draft = inlineSolidDimensionDraft, let preview else { return }
+        do { try accept(preview, selection: draft.dimension.featureID) }
+        catch { report(error) }
+    }
+
+    func openInlineDimensionFeatureDetails() {
+        guard inlineSolidDimensionIsCurrent, let draft = inlineSolidDimensionDraft else { return }
+        cancelEditing(); selectFeature(draft.dimension.featureID); editSelected()
     }
 
     var selectedCanvasPartTarget: CanvasPartTarget? { canvasPartTarget(generation: viewportGeneration) }
@@ -8660,6 +8765,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func applyPreview() {
+        if inlineSolidDimensionDraft != nil { applyInlineSolidDimension(); return }
         guard canApplyPreview, let candidate = preview else { return }
         if featureInsertion != nil || !candidate.downstreamProblems.isEmpty { review(candidate); return }
         let proposed = candidate.result
@@ -8832,7 +8938,8 @@ final class SceneDocument: ObservableObject {
     }
 
     func setReviewView(_ view: ReviewView) {
-        guard confirmation != nil || (isEditingParameters && preview != nil), reviewView != view else { return }
+        guard confirmation != nil || ((isEditingParameters || inlineSolidDimensionDraft != nil) && preview != nil),
+              reviewView != view else { return }
         reviewView = view; viewportGeneration = UUID()
     }
 
@@ -11021,11 +11128,11 @@ final class SceneDocument: ObservableObject {
     }
 
     @discardableResult
-    private func run(previewing: Bool = false, openingNativeFile: Bool = false, importingSTEP: Bool = false,
+    private func run(previewing: Bool = false, keepingPreview: Bool = false, openingNativeFile: Bool = false, importingSTEP: Bool = false,
                      then: ((SceneDocument) -> Void)? = nil,
                      _ action: @escaping (SceneDocument) async throws -> Void) -> Task<Void, Never> {
         guard !fileFinalizing, !openingNativeFile || !saving else { return Task {} }
-        cancelLoad()
+        cancelLoad(keepingPreview: keepingPreview)
         let request = revision
         error = nil; isPreviewing = previewing; self.openingNativeFile = openingNativeFile
         if openingNativeFile && url == nil && !dirty { waitingForInitialContents = true }

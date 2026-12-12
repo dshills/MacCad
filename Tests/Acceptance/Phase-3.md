@@ -3233,6 +3233,14 @@ All 20 focused hosted tests passed. The live MCP process verified the two-body p
 
 The full Xcode suite passed 1,099 tests with three opt-in skips and zero failures in 292.39 seconds of testing. Source hashes matched. All test instances exited, managed scratch was empty, and the recovery and MacCad `/tmp` inventories matched their baselines.
 
+## Inline solid dimensions
+
+In the hosted MacCad window, the viewport editor for a drilled 30 × 20 mm plate showed its 6 mm depth and `stock_thickness` formula. Editing the shared input to 8 mm listed the affected shim parameter, plate, hole, and shim. The native preview showed the drilled plate and the rebuilt shim. Current and Proposed displayed the two proven shapes with the same camera. Apply preserved the feature formula and the named parameter identity.
+
+Replacing the plate formula with `alternate_depth + 1 mm` grew the plate to 10 mm while the shim stayed at 320 mm³. Undo, Redo, and native reopening preserved the accepted formulas, configurations, and body IDs. In the focused checks, changing the draft while OCCT was held retired the old preview. A stale selection, an equivalent expression, and a thickness that broke the downstream fillet could not Apply. Focused cases also verified exact native results for blind and through holes, Revolve, Fillet, and Chamfer.
+
+All five focused tests passed. The full Xcode suite passed 1,104 tests with three opt-in skips and zero failures in 293.97 seconds of testing. Source hashes matched. All test instances exited, managed scratch was empty, and the recovery and MacCad `/tmp` inventories matched their baselines.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

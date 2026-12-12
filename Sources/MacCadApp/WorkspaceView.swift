@@ -504,6 +504,7 @@ struct WorkspaceView: View {
                 let idealWidth = isWideEditor ? ledgerWidth : max(300, geometry.size.width * 0.31)
                 HSplitView {
                     ledger.frame(minWidth: 300, idealWidth: idealWidth, maxWidth: ledgerWidth)
+                        .disabled(document.inlineSolidDimensionDraft != nil)
                     viewport.frame(minWidth: 365, maxWidth: .infinity, maxHeight: .infinity)
                 }
             }

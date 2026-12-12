@@ -33,6 +33,14 @@ Select a part to show its available actions. Right-click the part for the full m
 - Use **Filter parameters** to find a parameter by name. For example, searching for `stock width` shows `stock_width`. Change or clear the filter as you edit different parameters. Preview and Apply evaluate all draft edits together. A parameter link in the **Uses** list scrolls to that parameter and clears the filter if needed. **Add Parameter** remains available above the list.
 - Click a parameter name to rename it. **Apply** updates its references throughout the document in one undo step. Click the link count beside a parameter to see dependent parameters, features with linked formulas, and later features that use their results.
 
+### Edit a dimension in the viewport
+
+1. In the shaded Solid viewport, select a visible part or a feature in the navigator. Click its dimension in the top-left of the viewport. Selecting the part shows the latest supported feature on that part. Select an earlier feature in the timeline to edit its dimensions.
+2. If the dimension uses a named parameter, choose **Feature formula** to change this feature or choose the parameter to change its shared value. Expand **Affects … model items** to see what follows that value. Open **Parameters** to unlock a parameter or edit the sources of a derived parameter.
+3. Enter an expression and choose **Preview**. Switch between **Current** and **Proposed** to compare the native solids. Choose **Apply** to commit one Undo step, or **Cancel** or Escape to close the editor. A failed rebuild keeps the previous preview available and disables Apply.
+
+The viewport editor supports distance Extrude, Revolve angle, custom Hole diameter and blind depth, Fillet radii, and Chamfer distances and angle. Use **Edit Feature Details** for end faces, catalog hole sizes, selection, and other operation settings.
+
 ### Compare product configurations
 
 1. Define the part's dimensions in **Parameters**. Use the lock control on parameters that should keep their current definitions across variants.
