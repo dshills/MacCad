@@ -281,4 +281,15 @@ On a fresh copy, select **Base aperture plate**. Follow the [PNG export exercise
 2. In **Parameters**, change `vane_count` from **12** to **18** and apply. The wheel gains six vanes and **5,998.2 mm³** of aluminum. The vanes stay part of one rotor.
 3. Check the other two repeats. **Carrier ports** keeps 16 counterbored holes in the blue ring and **Hub recesses** keeps eight pockets in the brass flange.
 
+### 35 Solstice Louver Bank
+
+[Editable model](35%20Solstice%20Louver%20Bank.maccad) · [Midplanes](../docs/sketching.md#sketch-halfway-between-two-faces) · [Angled sketches](../docs/sketching.md#sketch-at-an-angle) · [Create the planes through MCP](../docs/mcp.md#sketch-between-faces-or-around-a-hinge)
+
+| 28 mm posts · 30° opening | 40 mm posts · 65° opening |
+| --- | --- |
+| [![Five slotted louvers on a suspended blue frame](screenshots/35-solstice-louver-bank.png)](screenshots/35-solstice-louver-bank.png) | [![The frame rises and all five louvers open together](screenshots/35-solstice-open.png)](screenshots/35-solstice-open.png) |
+
+1. On a copy, change `post_height` from **28 mm** to **40 mm** in **Parameters**. **Suspended frame layout** tracks the midpoint between the base and the first pillar's top. The frame rises **6 mm**.
+2. Change `opening` from **30°** to **65°**. Each blade turns around the front edge of its own slot. The highest points now sit **39.25 mm** above the base's top face.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

@@ -76,8 +76,8 @@ struct MacCadMCP {
              ["path": string, "overwrite": boolean]),
         tool("get_model", "Read the exact native manifest, feature states, active body IDs and versions, and model revision.", readOnly: true),
         topologyTool, measureGeometryTool, manufacturingChecksTool,
-        tool("get_planar_face", "Read the exact native sketch frame and trimmed-face centroid using a persistent face reference or an extrusion cap. Available as a read-only modeling plan step.",
-             faceArguments, requiring: ["body"], readOnly: true),
+        tool("get_planar_face", "Read the exact native sketch frame and trimmed-face centroid using a persistent face reference or an extrusion cap. Pass hinges: {} for straight hinge selectors and directed endpoints, paginated by offset and limit.",
+             faceArguments.merging(["hinges": modelingObject(["offset": integer, "limit": integer], requiring: [])]) { _, value in value }, requiring: ["body"], readOnly: true),
         tool("get_sketch_regions", "List bounded regions of a solved sketch with persistent references, areas, and local bounds. Available as a read-only modeling plan step.",
              ["sketch": string, "offset": integer, "limit": integer, "expectedCount": integer],
              requiring: ["sketch"], readOnly: true),
@@ -538,13 +538,30 @@ struct MacCadMCP {
         let frame = try await geometry.frame(of: selected.key, on: solid)
         let centroid = try await geometry.planarFaceCentroid(of: selected.key, on: solid).centroid
         let local = faceCoordinates(centroid, in: frame)
-        return ["body": selected.body.id.description, "featureID": selected.body.version.featureId.description,
+        var result: Object = ["body": selected.body.id.description, "featureID": selected.body.version.featureId.description,
                 "reference": selected.key, "revision": part.package.manifest.revision,
                 "selector": ["body": selected.body.id.description, "featureID": selected.body.version.featureId.description,
                              "reference": selected.key],
                 "originMM": vector(frame.origin), "xDirection": vector(frame.xDirection),
                 "yDirection": vector(frame.yDirection), "normal": vector(frame.normal),
                 "centroidMM": vector(centroid), "centroidLocalMM": [local.x, local.y]]
+        if args.values["hinges"] != nil {
+            let page = Arguments(values: try args.object("hinges"))
+            let offset: Int = try page.optional("offset") ?? 0, limit: Int = try page.optional("limit") ?? 50
+            guard offset >= 0, (1...100).contains(limit) else { throw MCPFailure("Use a nonnegative offset and a limit from 1 to 100.") }
+            let keys = try await geometry.hingeEdgeOrdinals(on: selected.key, of: solid)
+                .compactMap { selected.body.scene.mesh.edgeReferences[$0] }
+            var items: [Object] = []
+            for key in keys.dropFirst(offset).prefix(limit) {
+                try Task.checkCancellation()
+                let hinge = try await geometry.faceHinge(face: selected.key, edge: key, on: solid)
+                let selector = ["body": selected.body.id.description, "featureID": selected.body.version.featureId.description,
+                                "reference": key]
+                items.append(["selector": selector, "startMM": vector(hinge.start), "endMM": vector(hinge.end)])
+            }
+            result["hinges"] = ["items": items, "offset": offset, "total": keys.count] as Object
+        }
+        return result
     }
 
     private func faceCoordinates(_ point: SIMD3<Double>, in frame: SketchFrame) -> Point2 {

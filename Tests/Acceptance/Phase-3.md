@@ -3706,3 +3706,9 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 - Run `check_feature_repeat` through stdio. Reject an invalid source, inactive formula, overlapping copies and conflicting arrangement inputs. Verify a canceled six-hole preview preserves the model and reports five additional cuts totaling −120π mm³.
 - Change source diameter and instance count. Replace the repeat with a negative-X line under the same ID, explicitly clearing the formula. Undo, redo, add linear Cut and Join repeats and reopen. Check stock identity and signed changes throughout.
 - On [Helios](../../Examples/README.md#34-helios-impeller), increase the count from 12 to 18. Verify rotor volume increases by 5,998.2 mm³ and survives reopening.
+
+## Local MCP construction sketches
+
+- Run `check_midplane_reference_repair` and `check_angled_reference_repair` over stdio. Create both supports through typed sketch plans. Reject coincident or nonparallel faces, conflicting supports, mismatched edges and stale hinge producers. Verify both pages of directed hinges on a rectangular cap.
+- Suppress the original supports and repair the resulting blocked sketches. Verify offsets, angle formula, rebuilt bounds, Undo, Redo and reopen.
+- On [Solstice](../../Examples/README.md#35-solstice-louver-bank), verify the frame moves from Z = 14 to 20 mm when post height rises from 28 to 40 mm. At 65° all five blade tops reach Z = 39.2525 mm after reopening.

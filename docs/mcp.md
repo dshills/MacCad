@@ -96,7 +96,7 @@ A region query can feed `$regions.items.0.reference` to an Extrude or Pocket as 
 
 ### Author a constrained sketch
 
-Call `maccad_create_sketch_geometry` with the current revision to preview a finished, editable sketch. In a multi-step plan, add the command under an alias and omit the step's revision. Supply one `plane` (`XY`, `XZ`, or `YZ`) or a persistent planar face as `support`. On a face, coordinates use the exact local frame from `maccad_get_planar_face`. Use a signed `offset` in millimeters, optionally driven by `offsetFormula`.
+Call `maccad_create_sketch_geometry` with the current revision to preview a finished, editable sketch. In a multi-step plan, add the command under an alias and omit the step's revision. Choose one support type. Use `plane` (`XY`, `XZ` or `YZ`), a planar face as `support`, a [midplane or angled plane](#sketch-between-faces-or-around-a-hinge), or [three vertices](#sketch-through-three-vertices). On a face, coordinates use the exact local frame from `maccad_get_planar_face`. Use a signed `offset` in millimeters, optionally driven by `offsetFormula`.
 
 | Entity `type` | Required geometry fields |
 | --- | --- |
@@ -177,6 +177,15 @@ Use `target` for a single Join or Cut target. Use `targets` for an ordered list 
 For To Face, use a face selector in `termination`, for example `{"type":"toFace","face":{"body":"stop-body-id","cap":"start"},"endOffset":1,"requiresEndFaceCoverage":true}`. Face coverage requires the trimmed face to contain the projected profile, including clearance from openings. A positive end offset stops short of the face in millimeters. The end plane follows its supporting face after upstream edits. A plan can refer to an extrusion created earlier using a selector such as `{"body":"$stock.bodyID","cap":"end"}`.
 
 Call `maccad_get_sketch_regions` with a solved sketch ID to discover regions formed by lines, circles, and arcs, along with their exact sketch-plane areas and local bounds. Pass the chosen item's `reference` object as `profileRegion` to `maccad_extrude` or `maccad_pocket` to use that region. The reference follows its source curves and junctions when dimensions change. Read the regions again if a topology edit removes the selected boundary.
+
+### Sketch between faces or around a hinge
+
+Use `maccad_create_sketch_geometry` with one of these supports. Omit `componentID` because the sketch inherits the component of its supporting geometry.
+
+- **Midplane** takes `midplane` as an ordered pair of planar face selectors. Both faces must be in one component on parallel, distinct planes. The first face sets the normal. An optional `offset` shifts the sketch from the midpoint.
+- **Angled plane** takes `angled` with `face`, `hinge`, signed `angleDegrees` (−180 to 180) and optional `angleFormula`. Use `maccad_get_planar_face` with `hinges: {}` to list straight edges. Pass the returned face `selector` and one `hinges.items[].selector` from the same body version. The directed edge from `startMM` to `endMM` sets local +X and the positive rotation axis. For a longer list, pass `hinges: {"offset": 50, "limit": 50}`. Pages can contain up to 100 entries.
+
+In [Solstice](../Examples/README.md#35-solstice-louver-bank), request the end cap of **Floating frame** with hinges enabled. Its 24 edges include four around each of the five louver openings. The five front edges carry the blades. Change the post height and blade angle as described in the example. If a support disappears, use [reference repair](#repair-a-native-reference).
 
 ### Sketch through three vertices
 

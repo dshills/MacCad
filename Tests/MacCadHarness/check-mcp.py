@@ -1492,6 +1492,20 @@ def assert_construction_repair_persists(client, scratch, document, repair, ready
     client.call("close_document", document=reopened["id"])
 
 
+def construction_sketch(client, document, revision, corners, invalid, **values):
+    entities = [dict(id=f"e{i}", type="line", start=a, end=b)
+                for i, (a, b) in enumerate(zip(corners, corners[1:] + corners[:1]))]
+    for args in invalid:
+        plan = client.call("create_sketch_geometry", document=document, revision=revision, entities=entities, **args)
+        wait_for_plan(client, document, plan, "failed")
+    plan = client.call("create_sketch_geometry", document=document, revision=revision, entities=entities, **values)
+    ready = wait_for_plan(client, document, plan, "ready")
+    applied = client.call("apply_plan", document=document, planId=ready["planId"])
+    sketch = ready["results"][0]["featureID"]
+    model = client.call("get_model", document=document)
+    return applied["revision"], next(item for item in model["manifest"]["features"] if item["id"] == sketch)
+
+
 def check_midplane_reference_repair(client, scratch):
     document = client.call("new_document")["id"]
 
@@ -1510,15 +1524,13 @@ def check_midplane_reference_repair(client, scratch):
     faces = client.call("get_topology", document=document, body=stocks[2]["id"], kind="face")["items"]
     vertical = construction_support(stocks[2], next(face["reference"] for face in faces
                                                        if face["surface"] == "plane" and "extrusionCap" not in face))
-    profile = client.call("create_sketch", document=document, revision=revision, plane="XY",
-                          shape="rectangle", origin=[2, 3], width=8, height=6, name="Bridge Outline")
-    feature = profile["feature"]
-    feature["inputs"] = top[:2]
-    feature["parameters"]["frame"]["origin"] = [0, 0, 7]
-    feature["parameters"]["planeOffset"] = -1.25
-    midplane = client.call("edit_feature", document=document, revision=profile["revision"], action="replace",
-                           featureID=feature["id"], feature=feature)
-    revision, bridge = construction_stock(client, document, midplane["revision"], feature["id"], 3, "Bridge")
+    pair = [dict(body=b["id"], featureID=b["featureID"], cap="end") for b in stocks[:2]]
+    side = dict(body=vertical["bodyId"], reference=vertical["provenanceKey"])
+    revision, feature = construction_sketch(client, document, revision, [[2, 3], [10, 3], [10, 9], [2, 9]],
+        [dict(midplane=[pair[0], side]), dict(midplane=[pair[0], pair[0]]), dict(plane="XY", midplane=pair)],
+        midplane=pair, offset=-1.25, name="Bridge Outline")
+    assert feature["inputs"] == top[:2]
+    revision, bridge = construction_stock(client, document, revision, feature["id"], 3, "Bridge")
     assert_body_bounds(bridge, [2, 3, 5.75], [10, 9, 8.75])
     for body in stocks[:2]:
         suppressed = client.call("edit_feature", document=document, revision=revision, action="suppress",
@@ -1615,16 +1627,24 @@ def check_angled_reference_repair(client, scratch):
                   for face in faces if face["surface"] == "plane" and "extrusionCap" not in face]
     front_face, = [face["reference"] for face in side_faces if face["normal"] == [0, -1, 0]]
     other_face = construction_support(spare, front_face)
-    profile = client.call("create_sketch", document=document, revision=revision, plane="XY", shape="rectangle",
-                          origin=[2, 1], width=6, height=4, name="Angled Tab Outline")
-    feature = profile["feature"]
-    feature["inputs"] = original_supports
-    feature["expressions"] = [{"field": {"planeAngle": {}}, "formula": {"text": "tab_angle", "lengthUnit": "mm"}}]
-    feature["parameters"]["planeAngle"] = math.pi / 6
-    feature["parameters"]["planeOffset"] = -1.5
-    angled = client.call("edit_feature", document=document, revision=profile["revision"], action="replace",
-                         featureID=feature["id"], feature=feature)
-    revision, tab = construction_stock(client, document, angled["revision"], feature["id"], 2, "Angled Tab")
+    def hinges(offset):
+        return client.call("get_planar_face", document=document, body=source["id"], cap="end",
+                           hinges=dict(limit=2, offset=offset))["hinges"]
+
+    first, second = hinges(0), hinges(2)
+    assert first["total"] == second["total"] == 4 and second["offset"] == 2
+    edges = first["items"] + second["items"]
+    assert len({item["selector"]["reference"] for item in edges}) == 4
+    hinge, = [item["selector"] for item in edges if sorted([item["startMM"], item["endMM"]]) == [[0, 0, 6], [14, 0, 6]]]
+    assert hinge["reference"] == original_supports[1]["provenanceKey"]
+    angle = dict(face=dict(body=source["id"], cap="end"), hinge=hinge, angleDegrees=30, angleFormula="tab_angle")
+    revision, feature = construction_sketch(client, document, revision, [[2, 1], [8, 1], [8, 5], [2, 5]],
+        [dict(angled=dict(angle, face=dict(body=source["id"], cap="start"))),
+         dict(angled=dict(angle, hinge=dict(hinge, featureID=spare["featureID"])))],
+        angled=angle, offset=-1.5, name="Angled Tab Outline")
+    assert feature["inputs"] == original_supports and feature["expressions"][0]["formula"]["text"] == "tab_angle"
+    assert math.isclose(feature["parameters"]["planeAngle"], math.pi / 6)
+    revision, tab = construction_stock(client, document, revision, feature["id"], 2, "Angled Tab")
     suppressed = client.call("edit_feature", document=document, revision=revision, action="suppress",
                              featureID=source["featureID"], allowDownstreamProblems=True)
     blocked = client.call("get_model", document=document)
