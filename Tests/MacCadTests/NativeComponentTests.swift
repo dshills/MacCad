@@ -3,6 +3,7 @@ import Foundation
 import MacCadCore
 import MacCadPersistence
 import MacCadSketch
+import simd
 import XCTest
 @testable import MacCad
 
@@ -587,6 +588,198 @@ final class NativeComponentTests: XCTestCase {
         check(body, volume: 800, minimum: SIMD3(15, 2, 0), maximum: SIMD3(35, 12, 4))
     }
 
+    @MainActor func testNativeMoveComponentHandlesShareWorldOriginAndKeepKeyboardParity() async throws {
+        let fixture = try await componentPlacementFixture()
+        var companionProfile = try Feature.rectSketch(Point2(30, 18), Point2(36, 26), name: "Companion Profile")
+        companionProfile.componentID = fixture.component
+        var companionExtrusion = Feature.extrude(companionProfile.id, distance: 2)
+        companionExtrusion.componentID = fixture.component
+        try await append([companionProfile, companionExtrusion], to: fixture.history)
+        let companion = try bodyFor(companionExtrusion.id, in: fixture.history)
+        let pivot = SIMD3<Double>(12, 5, 2)
+        let initialPlacement = ComponentPlacement(translation: pivot)
+        try fixture.history.commit(await fixture.history.prepareComponentPlacement(fixture.component, placement: initialPlacement))
+        let controlsKey = "MACCAD_COMPONENT_HANDLE_SCREENSHOT"
+        if ProcessInfo.processInfo.environment[controlsKey] != nil {
+            let walkthrough = try await openDocument(copyOf: fixture.history.current.package)
+            defer { walkthrough.cancelOperations() }
+            walkthrough.beginComponentPlacement(fixture.component)
+            try await captureIfRequested(walkthrough, environmentKey: controlsKey)
+        }
+        let document = try await openDocument(copyOf: fixture.history.current.package)
+        let baseline = document.part.package.manifest
+        let active = document.part.active
+        let viewport = try DrawableViewport(document: document)
+        let frame = NSRect(x: 100, y: 100, width: 850, height: 580)
+        let window = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = viewport
+        window.orderFrontRegardless()
+        viewport.drawableSize = frame.size
+        defer {
+            window.close()
+            document.cancelOperations()
+        }
+
+        func mouse(_ type: NSEvent.EventType, at point: CGPoint) throws -> NSEvent {
+            let local = CGPoint(x: point.x, y: viewport.isFlipped ? point.y : viewport.bounds.height - point.y)
+            return try XCTUnwrap(NSEvent.mouseEvent(with: type, location: viewport.convert(local, to: nil), modifierFlags: [],
+                                                    timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                                    eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1))
+        }
+        func key(_ character: String, code: UInt16, flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                                            windowNumber: window.windowNumber, context: nil, characters: character,
+                                            charactersIgnoringModifiers: character, isARepeat: false, keyCode: code))
+        }
+        func world(_ body: EvaluatedBody, in part: PartEvaluation, file: StaticString = #filePath,
+                   line: UInt = #line) throws -> EvaluatedBody {
+            try XCTUnwrap(part.assembledBody(body.version), file: file, line: line)
+        }
+        func checkUnchanged(file: StaticString = #filePath, line: UInt = #line) {
+            XCTAssertEqual(document.part.package.manifest, baseline, file: file, line: line)
+            XCTAssertEqual(document.part.active, active, file: file, line: line)
+            XCTAssertNil(document.confirmation, file: file, line: line)
+            XCTAssertFalse(document.isWorking, file: file, line: line)
+        }
+
+        document.beginComponentPlacement(fixture.component)
+        document.orient(.top, animated: false)
+        document.fit()
+        viewport.update(increasedContrast: false, light: false)
+        let camera = document.camera
+        let moving: Set<CADID> = [fixture.bracket.id, companion.id]
+        let guide = try XCTUnwrap(document.componentPlacementHandleGuide)
+        XCTAssertEqual(guide.bodyIDs, moving)
+        assertDistance(guide.pivot, pivot)
+        let size = viewport.bounds.size
+        let aspect = Float(viewport.drawableSize.width / viewport.drawableSize.height)
+        let projection = camera.matrix(aspect: aspect, relativeTo: camera.center)
+        let start = try XCTUnwrap(camera.screenPoint(pivot, matrix: projection, size: size))
+        let right = try XCTUnwrap(camera.screenPoint(pivot + SIMD3(8, 0, 0), matrix: projection, size: size))
+        let arrows = try XCTUnwrap(viewport.placementHandles(camera: camera, size: size))
+        let arrow = try XCTUnwrap(arrows.handles.first { $0.axis == .x })
+        let next = CGPoint(x: arrow.tip.x + right.x - start.x, y: arrow.tip.y + right.y - start.y)
+        let pointerTolerance = 1e-5
+        let uploadCount = viewport.meshUploadCount
+        func dragX() throws {
+            viewport.mouseDown(with: try mouse(.leftMouseDown, at: arrow.tip))
+            viewport.mouseDragged(with: try mouse(.leftMouseDragged, at: next))
+            XCTAssertTrue(document.isComponentPlacementHandleActive)
+            let visual = try XCTUnwrap(document.componentPlacementVisual)
+            XCTAssertEqual(visual.bodyIDs, moving)
+            XCTAssertNil(visual.rotation)
+            assertDistance(visual.translation, SIMD3<Double>(8, 0, 0), accuracy: pointerTolerance)
+            viewport.update(increasedContrast: false, light: false)
+            XCTAssertEqual(viewport.meshUploadCount, uploadCount)
+            XCTAssertThrowsError(try viewport.pngSnapshot())
+            checkUnchanged()
+        }
+        try dragX()
+        viewport.keyDown(with: try key("\u{1b}", code: 53))
+        XCTAssertFalse(document.isComponentPlacementHandleActive)
+        XCTAssertNil(document.componentPlacementVisual)
+        viewport.mouseUp(with: try mouse(.leftMouseUp, at: next))
+        checkUnchanged()
+        viewport.update(increasedContrast: false, light: false)
+
+        try dragX()
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+        XCTAssertFalse(document.isComponentPlacementHandleActive)
+        XCTAssertNil(document.componentPlacementVisual)
+        viewport.mouseUp(with: try mouse(.leftMouseUp, at: next))
+        checkUnchanged()
+        viewport.update(increasedContrast: false, light: false)
+
+        try dragX()
+        viewport.mouseUp(with: try mouse(.leftMouseUp, at: next))
+        await document.waitUntilIdle()
+        XCTAssertFalse(document.isComponentPlacementHandleActive)
+        XCTAssertTrue(document.hasComponentPlacementReview, document.error ?? "")
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        let translation = document.displayPart
+        check(try world(fixture.bracket, in: translation), volume: 800, minimum: SIMD3(23, 7, 2),
+              maximum: SIMD3(43, 17, 6), boundsAccuracy: pointerTolerance)
+        check(try world(companion, in: translation), volume: 96, minimum: SIMD3(50, 23, 2),
+              maximum: SIMD3(56, 31, 4), boundsAccuracy: pointerTolerance)
+        document.cancelCommand()
+        XCTAssertNil(document.componentPlacementDraft)
+        checkUnchanged()
+        document.beginComponentPlacement(fixture.component)
+        document.orient(.top, animated: false)
+        document.fit()
+        XCTAssertEqual(document.camera, camera)
+        viewport.update(increasedContrast: false, light: false)
+        let rotationUploadCount = viewport.meshUploadCount
+        let rings = try XCTUnwrap(viewport.rotationHandles(camera: camera, size: size))
+        let ring = try XCTUnwrap(rings.rings.first { $0.axis == .z })
+        XCTAssertEqual(rings.hitTest(ring.labelPoint), .z)
+        let axis = guide.rotationAxes[2]
+        let onPlane = try XCTUnwrap(camera.point(onPlaneAt: pivot, normal: axis, under: ring.labelPoint,
+                                                  size: size, matrix: projection))
+        let rotatedPoint = pivot + simd_quatd(angle: .pi / 2, axis: axis).act(onPlane - pivot)
+        let rotated = try XCTUnwrap(camera.screenPoint(rotatedPoint, matrix: projection, size: size))
+        viewport.mouseDown(with: try mouse(.leftMouseDown, at: ring.labelPoint))
+        viewport.mouseDragged(with: try mouse(.leftMouseDragged, at: rotated))
+        XCTAssertTrue(document.isComponentPlacementHandleActive)
+        let visual = try XCTUnwrap(document.componentPlacementVisual)
+        let turn = try XCTUnwrap(visual.rotation)
+        XCTAssertEqual(visual.bodyIDs, moving)
+        assertDistance(visual.translation, .zero)
+        assertDistance(turn.pivot, pivot)
+        assertDistance(turn.axis, SIMD3<Double>(0, 0, 1))
+        XCTAssertEqual(turn.angle, .pi / 2, accuracy: 1e-6)
+        viewport.update(increasedContrast: false, light: false)
+        XCTAssertEqual(viewport.meshUploadCount, rotationUploadCount)
+        checkUnchanged()
+        viewport.mouseUp(with: try mouse(.leftMouseUp, at: rotated))
+        await document.waitUntilIdle()
+        XCTAssertFalse(document.isComponentPlacementHandleActive)
+        XCTAssertTrue(document.hasComponentPlacementReview, document.error ?? "")
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        let reviewed = document.displayPart
+        check(try world(fixture.bracket, in: reviewed), volume: 800, minimum: SIMD3(0, 8, 2),
+              maximum: SIMD3(10, 28, 6), boundsAccuracy: pointerTolerance)
+        check(try world(companion, in: reviewed), volume: 96, minimum: SIMD3(-14, 35, 2),
+              maximum: SIMD3(-6, 41, 4), boundsAccuracy: pointerTolerance)
+        let neighborBefore = try world(fixture.neighbor, in: document.part)
+        let neighborAfter = try world(fixture.neighbor, in: reviewed)
+        XCTAssertTrue(neighborAfter.scene.solid === neighborBefore.scene.solid)
+        document.keepChange()
+        XCTAssertEqual(document.part.package.manifest.revision, baseline.revision + 1)
+        XCTAssertEqual(document.part.package.manifest.features, baseline.features)
+        XCTAssertEqual(document.part.active, active)
+        document.undo()
+        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.part.package.manifest.componentPlacement(fixture.component), initialPlacement)
+        check(try world(fixture.bracket, in: document.part), volume: 800, minimum: SIMD3(15, 7, 2), maximum: SIMD3(35, 17, 6))
+        check(try world(companion, in: document.part), volume: 96, minimum: SIMD3(42, 23, 2), maximum: SIMD3(48, 31, 4))
+
+        document.beginComponentPlacement(fixture.component)
+        viewport.update(increasedContrast: false, light: false)
+        viewport.keyDown(with: try key("x", code: 7))
+        viewport.keyDown(with: try key("\u{f703}", code: 124, flags: .shift))
+        let keyboard = try XCTUnwrap(document.componentPlacementVisual)
+        assertDistance(keyboard.translation, SIMD3<Double>(10, 0, 0))
+        try await waitUntil { document.hasComponentPlacementReview }
+        let keyboardProposal = try XCTUnwrap(document.confirmation?.result)
+        document.returnToEditorFromReview()
+        let draft = try XCTUnwrap(document.componentPlacementDraft)
+        let numeric = try XCTUnwrap(document.previewComponentPlacement(pivot + SIMD3(10, 0, 0), rotation: .zero, draftID: draft.id))
+        await numeric.value
+        let numericProposal = try XCTUnwrap(document.confirmation?.result)
+        XCTAssertEqual(keyboardProposal.package.manifest.componentPlacement(fixture.component),
+                       numericProposal.package.manifest.componentPlacement(fixture.component))
+        for body in [fixture.bracket, companion] {
+            let keyboard = try world(body, in: keyboardProposal)
+            let numeric = try world(body, in: numericProposal)
+            assertDistance(keyboard.scene.properties.minimum, numeric.scene.properties.minimum)
+            assertDistance(keyboard.scene.properties.maximum, numeric.scene.properties.maximum)
+        }
+        XCTAssertEqual(document.part.package.manifest.componentPlacement(fixture.component), initialPlacement)
+        try await captureIfRequested(document, environmentKey: "MACCAD_COMPONENT_HANDLE_REVIEW_SCREENSHOT")
+    }
+
     @MainActor private func componentPlacementFixture() async throws
         -> (history: PartHistory, component: CADID, sketch: CADID, bracket: EvaluatedBody, neighbor: EvaluatedBody) {
         let (history, neighbor, _) = try await makeStockHistory(size: Point2(12, 8), origin: Point2(43, 16), thickness: 6)
@@ -669,10 +862,11 @@ final class NativeComponentTests: XCTestCase {
     }
 
     private func check(_ body: EvaluatedBody, volume: Double, minimum: SIMD3<Double>, maximum: SIMD3<Double>,
+                       boundsAccuracy: Double = 1e-8,
                        file: StaticString = #filePath, line: UInt = #line) {
         let properties = body.scene.properties
         XCTAssertEqual(properties.solidCount, 1, file: file, line: line)
         XCTAssertEqual(properties.volume, volume, accuracy: 1e-7, file: file, line: line)
-        assertBounds(properties, min: minimum, max: maximum, accuracy: 1e-8, file: file, line: line)
+        assertBounds(properties, min: minimum, max: maximum, accuracy: boundsAccuracy, file: file, line: line)
     }
 }

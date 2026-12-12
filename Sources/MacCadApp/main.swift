@@ -341,6 +341,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     func windowDidResignKey(_ notification: Notification) {
         if let macWindow = notification.object as? NSWindow, macWindow === window {
             sceneDocument.cancelDirectBodyPlacement()
+            sceneDocument.cancelComponentPlacementHandle()
         }
     }
 

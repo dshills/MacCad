@@ -719,6 +719,9 @@ public struct ExplodedViewLayout: Codable, Equatable, Sendable {
 }
 
 public struct ComponentPlacement: Codable, Equatable, Sendable {
+    public static let translationRange = ModelLimits.signedOffset
+    public static let rotationRange = ModelLimits.signedFullTurn
+
     public let translation: SIMD3<Double>
     public let rotation: SIMD3<Double>
 
@@ -736,9 +739,9 @@ public struct ComponentPlacement: Codable, Equatable, Sendable {
 
     public func validate() throws {
         for axis in 0..<3 {
-            try requireInRange(translation[axis], ModelLimits.signedOffset,
+            try requireInRange(translation[axis], Self.translationRange,
                                "Enter a position from −100,000 to 100,000 mm.", fields: .translation(axis))
-            try requireInRange(rotation[axis], ModelLimits.signedFullTurn,
+            try requireInRange(rotation[axis], Self.rotationRange,
                                "Enter a rotation from −360° to 360°.", fields: .rotation(axis))
         }
     }

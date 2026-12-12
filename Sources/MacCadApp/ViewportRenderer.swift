@@ -569,16 +569,19 @@ final class ViewportRenderer {
     }
 
     func setBodyOffsets(_ offsets: [SIMD3<Double>]) {
-        let offsets = offsets.contains { $0 != .zero } ? offsets : []
-        guard offsets != bodyOffsets else { return }
-        writeBodyOrigins(using: offsets)
+        setBodyTransforms(offsets: offsets, rotations: bodyRotations)
     }
 
     func setBodyRotation(_ rotation: BodyRotation?, for index: Int?) {
         let rotations: [Int: BodyRotation] = if let index, let rotation, rotation.angle != 0 { [index: rotation] } else { [:] }
-        guard rotations != bodyRotations else { return }
+        setBodyTransforms(offsets: bodyOffsets, rotations: rotations)
+    }
+
+    func setBodyTransforms(offsets: [SIMD3<Double>], rotations: [Int: BodyRotation]) {
+        let offsets = offsets.contains { $0 != .zero } ? offsets : []
+        guard offsets != bodyOffsets || rotations != bodyRotations else { return }
         bodyRotations = rotations
-        writeBodyOrigins(using: bodyOffsets)
+        writeBodyOrigins(using: offsets)
     }
 
     private func writeBodyOrigins(using offsets: [SIMD3<Double>]) {

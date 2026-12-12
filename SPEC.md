@@ -328,6 +328,8 @@ A Mirror Body in New Body mode retains the created body's identity, name, and vi
 
 **HIST-16.** Move Component shall preview an absolute rigid placement about the component's authored origin, rotating X, Y, then Z before translating along world axes. Current and Proposed shall use common framing. Apply shall save one undoable component pose, preserving authored sketch coordinates and stable feature and body identities. Native measurements, drawings, and exchange shall use the placed solid. Explicit world-space references shall replay using the relative component poses. If the move prevents a previously valid feature or assembly relationship from rebuilding, require a new valid preview before Apply.
 
+Move Component shall offer world translation handles and rings along the authored Euler axes in the regular Solid viewport. Pointer motion shall move the cached display geometry for the whole component as one rigid placement. Release shall evaluate the exact native candidate for review. Escape and window focus loss shall restore the draft at the start of a drag. Keyboard steps shall use 1 mm or 1° increments and 10 mm or 10° with Shift. Pointer, numeric, and keyboard placement shall use the same validation and Apply workflow.
+
 New projected sketch links shall record their entity IDs in the optional `worldProjectedEdgeIDs` array of sketch parameters. Replay shall transform those references into the destination component's coordinates. Existing design links without an entry shall replay in authored coordinates.
 
 ## 7. Native file format, saving, and recovery

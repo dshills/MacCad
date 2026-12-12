@@ -341,10 +341,14 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var importIssues: [String] = []
     let viewportCamera = ViewportCamera()
     @Published var blueprintSplit: Double? {
-        didSet { if blueprintSplit != nil { cancelExtrusionDepthDrag() } }
+        didSet {
+            if blueprintSplit != nil { cancelExtrusionDepthDrag(); cancelComponentPlacementHandle() }
+        }
     }
     @Published var viewportSection: ViewportSection? {
-        didSet { if viewportSection != nil { cancelExtrusionDepthDrag() } }
+        didSet {
+            if viewportSection != nil { cancelExtrusionDepthDrag(); cancelComponentPlacementHandle() }
+        }
     }
     @Published private(set) var showsStudio = false
     @Published var studioSettings = StudioSettings()
@@ -499,11 +503,13 @@ final class SceneDocument: ObservableObject {
         didSet {
             guard viewportGeneration != oldValue else { return }
             cancelDirectBodyPlacement()
+            cancelComponentPlacementHandle()
             solidOperationDropIndicator.clear()
             solidOperationProfileCache = nil
         }
     }
     @Published private var directBodyPlacement: DirectBodyPlacementGesture?
+    @Published private var componentPlacementGesture: ComponentPlacementGesture?
     @Published private var extrusionDepthDrag: ExtrusionDepthDrag?
     @Published private(set) var showsTangentEdges = false
     @Published private var solveDraft: Task<Void, Never>?
@@ -558,6 +564,14 @@ final class SceneDocument: ObservableObject {
 
         var field: ModelInputError.Field { kind == .translation ? .translation(axis) : .rotation(axis) }
         var initialValue: Double { kind == .translation ? guide.translation[axis] : guide.rotation[axis] }
+    }
+
+    private struct ComponentPlacementGesture {
+        let draftID: UUID
+        let original: ComponentPlacement
+        let axis: Int
+        let rotating: Bool
+        var proposed: ComponentPlacement
     }
 
     private struct ExtrusionDepthDrag {
@@ -875,8 +889,33 @@ final class SceneDocument: ObservableObject {
         let componentName: String
         let placement: ComponentPlacement
         let unit: LengthUnit
+        fileprivate let bodyIDs: Set<CADID>
         fileprivate let revision: UInt64
     }
+
+    struct ComponentPlacementHandleGuide {
+        let pivot: SIMD3<Double>
+        let rotationAxes: [SIMD3<Double>]
+        let bodyIDs: Set<CADID>
+    }
+
+    struct ComponentPlacementVisual {
+        let bodyIDs: Set<CADID>
+        let translation: SIMD3<Double>
+        let rotation: DirectBodyPlacementWorldRotation?
+    }
+
+    struct ComponentPlacementHandleEdit: Equatable {
+        let id = UUID()
+        let draftID: UUID
+        let axis: Int
+        let rotating: Bool
+        let value: Double
+    }
+
+    @Published private(set) var componentPlacementInput: ComponentPlacement?
+    @Published private(set) var componentPlacementHandleEdit: ComponentPlacementHandleEdit?
+    private var componentPlacementKeyPreviewTask: Task<Void, Never>?
 
     var componentPlacementDraft: ComponentPlacementDraft? {
         if case .componentPlacement(let draft) = editingMode { draft } else { nil }
@@ -903,17 +942,24 @@ final class SceneDocument: ObservableObject {
         guard canBeginComponentPlacement(id), !commandSearch, let row = componentRows.first(where: { $0.id == id }) else { return }
         finishMeasurement(); saveViewForEditing()
         let manifest = part.package.manifest
+        let bodies = Set(part.active.keys.filter { componentOwner(ofBody: $0) == id })
         editingMode = .componentPlacement(.init(componentID: id, componentName: row.name,
-                                                placement: manifest.componentPlacement(id), unit: unit, revision: manifest.revision))
+                                                placement: manifest.componentPlacement(id), unit: unit, bodyIDs: bodies,
+                                                revision: manifest.revision))
+        componentPlacementInput = componentPlacementDraft?.placement
+        componentPlacementHandleEdit = nil
         picks = []; error = nil; viewportGeneration = UUID()
+        if allowsComponentPlacementHandles { fit() }
     }
 
     @discardableResult
     func previewComponentPlacement(_ translation: SIMD3<Double>, rotation: SIMD3<Double>,
                                    draftID: UUID) -> Task<Void, Never>? {
         guard let draft = componentPlacementDraft, draft.id == draftID, !isWorking, !saving, confirmation == nil,
+              componentPlacementGesture == nil,
               part.package.manifest.revision == draft.revision else { return nil }
         let placement = ComponentPlacement(translation: translation, rotation: rotation)
+        componentPlacementInput = (try? placement.validate()) == nil ? nil : placement
         let operation = run(previewing: true, then: { $0.isPreparingComponentPlacement = false }) { document in
             let candidate = try await document.history.prepareComponentPlacement(draft.componentID, placement: placement)
             try Task.checkCancellation()
@@ -922,6 +968,134 @@ final class SceneDocument: ObservableObject {
         }
         isPreparingComponentPlacement = true
         return operation
+    }
+
+    func updateComponentPlacementInput(_ placement: ComponentPlacement?, draftID: UUID) {
+        guard componentPlacementDraft?.id == draftID, confirmation == nil, !isWorking,
+              componentPlacementGesture == nil, componentPlacementInput != placement else { return }
+        componentPlacementKeyPreviewTask?.cancel(); componentPlacementKeyPreviewTask = nil
+        componentPlacementInput = placement; error = nil
+    }
+
+    private var allowsComponentPlacementHandles: Bool {
+        componentPlacementDraft != nil && confirmation == nil && blueprintSplit == nil && viewportSection == nil
+            && !showsStudio && !isShowingExplodedView
+    }
+
+    var componentPlacementHandleGuide: ComponentPlacementHandleGuide? {
+        guard allowsComponentPlacementHandles, !isWorking, !saving, !fileFinalizing, !commandSearch,
+              let draft = componentPlacementDraft, let input = componentPlacementInput,
+              part.package.manifest.revision == draft.revision else { return nil }
+        let shown = componentPlacementGesture?.proposed ?? input
+        return ComponentPlacementHandleGuide(pivot: shown.translation, rotationAxes: Self.eulerAxes(for: shown.rotation),
+                                             bodyIDs: draft.bodyIDs)
+    }
+
+    var componentPlacementVisual: ComponentPlacementVisual? {
+        guard allowsComponentPlacementHandles, let draft = componentPlacementDraft,
+              let shown = componentPlacementGesture?.proposed ?? componentPlacementInput,
+              error == nil || componentPlacementGesture != nil else { return nil }
+        let translation = shown.translation - draft.placement.translation
+        let rotation: DirectBodyPlacementWorldRotation?
+        if shown.rotation == draft.placement.rotation {
+            rotation = nil
+        } else {
+            let difference = shown.rigidPose.rotation * draft.placement.rigidPose.rotation.inverse
+            let axis = difference.real < 0 ? -difference.imag : difference.imag
+            let length = simd_length(axis)
+            rotation = length > 0
+                ? .init(pivot: draft.placement.translation, axis: axis / length,
+                        angle: 2 * atan2(length, abs(difference.real))) : nil
+        }
+        guard translation != .zero || rotation != nil else { return nil }
+        return ComponentPlacementVisual(bodyIDs: draft.bodyIDs, translation: translation, rotation: rotation)
+    }
+
+    var isComponentPlacementHandleActive: Bool { componentPlacementGesture != nil }
+    var componentTranslationAxis: Int? {
+        guard let gesture = componentPlacementGesture, !gesture.rotating else { return nil }
+        return gesture.axis
+    }
+    var componentRotationAxis: Int? {
+        guard let gesture = componentPlacementGesture, gesture.rotating else { return nil }
+        return gesture.axis
+    }
+    var componentRotationAngle: Double? {
+        guard let gesture = componentPlacementGesture, gesture.rotating else { return nil }
+        return gesture.proposed.rotation[gesture.axis]
+    }
+
+    func beginComponentPlacementHandle(axis: Int, rotating: Bool) -> Bool {
+        guard (0..<3).contains(axis), componentPlacementGesture == nil,
+              componentPlacementHandleGuide != nil, let draft = componentPlacementDraft, let input = componentPlacementInput else { return false }
+        componentPlacementKeyPreviewTask?.cancel(); componentPlacementKeyPreviewTask = nil
+        error = nil
+        componentPlacementGesture = .init(draftID: draft.id, original: input, axis: axis, rotating: rotating, proposed: input)
+        return true
+    }
+
+    func updateComponentPlacementHandle(_ offset: Double) {
+        guard var gesture = componentPlacementGesture, offset.isFinite else { return }
+        guard componentPlacementHandleGuide != nil else { cancelComponentPlacementHandle(); return }
+        let adjusted = componentPlacement(gesture.original, offset: offset, axis: gesture.axis, rotating: gesture.rotating)
+        guard gesture.proposed != adjusted else { return }
+        gesture.proposed = adjusted; componentPlacementGesture = gesture
+    }
+
+    func finishComponentPlacementHandle() {
+        guard let gesture = componentPlacementGesture else { return }
+        componentPlacementGesture = nil
+        guard componentPlacementHandleGuide != nil, gesture.proposed != gesture.original else { return }
+        acceptComponentHandleValue(gesture.proposed, draftID: gesture.draftID, axis: gesture.axis, rotating: gesture.rotating)
+        guard gesture.proposed != componentPlacementDraft?.placement else { return }
+        previewComponentPlacement(gesture.proposed.translation, rotation: gesture.proposed.rotation, draftID: gesture.draftID)
+    }
+
+    @discardableResult
+    func cancelComponentPlacementHandle() -> Bool {
+        let active = componentPlacementGesture != nil
+        if active { componentPlacementGesture = nil }
+        componentPlacementKeyPreviewTask?.cancel(); componentPlacementKeyPreviewTask = nil
+        return active
+    }
+
+    func stepComponentPlacementHandle(axis: Int, rotating: Bool, direction: Int, coarse: Bool) -> Bool {
+        guard (0..<3).contains(axis), direction == -1 || direction == 1, componentPlacementGesture == nil,
+              componentPlacementHandleGuide != nil, let draft = componentPlacementDraft, let input = componentPlacementInput else { return false }
+        let unit = rotating ? Double.pi / 180 : 1
+        let stepped = componentPlacement(input, offset: Double(direction) * unit * (coarse ? 10 : 1), axis: axis, rotating: rotating)
+        guard stepped != input else { return true }
+        acceptComponentHandleValue(stepped, draftID: draft.id, axis: axis, rotating: rotating)
+        componentPlacementKeyPreviewTask?.cancel()
+        componentPlacementKeyPreviewTask = nil
+        guard stepped != draft.placement else { return true }
+        // Arrow repeats can finish before starting one exact native transaction.
+        componentPlacementKeyPreviewTask = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(220)) } catch { return }
+            guard let self, self.componentPlacementInput == stepped, self.componentPlacementHandleGuide != nil else { return }
+            self.componentPlacementKeyPreviewTask = nil
+            self.previewComponentPlacement(stepped.translation, rotation: stepped.rotation, draftID: draft.id)
+        }
+        return true
+    }
+
+    private func componentPlacement(_ original: ComponentPlacement, offset: Double, axis: Int, rotating: Bool) -> ComponentPlacement {
+        var translation = original.translation, rotation = original.rotation
+        if rotating {
+            let range = ComponentPlacement.rotationRange
+            rotation[axis] = min(range.upperBound, max(range.lowerBound, rotation[axis] + offset))
+        } else {
+            let range = ComponentPlacement.translationRange
+            translation[axis] = min(range.upperBound, max(range.lowerBound, translation[axis] + offset))
+        }
+        return ComponentPlacement(translation: translation, rotation: rotation)
+    }
+
+    private func acceptComponentHandleValue(_ placement: ComponentPlacement, draftID: UUID, axis: Int, rotating: Bool) {
+        componentPlacementInput = placement
+        componentPlacementHandleEdit = .init(draftID: draftID, axis: axis, rotating: rotating,
+                                             value: rotating ? placement.rotation[axis] : placement.translation[axis])
+        error = nil
     }
 
     var componentRows: [ComponentRow] {
@@ -3732,6 +3906,27 @@ final class SceneDocument: ObservableObject {
         stopCameraTurn()
         if showsSketchCanvas { sketchFitRequest = .all(UUID()); return }
         var bounds = ViewBounds()
+        if allowsComponentPlacementHandles, let draft = componentPlacementDraft,
+           let shown = componentPlacementGesture?.proposed ?? componentPlacementInput {
+            let pose = shown.rigidPose.composed(with: draft.placement.rigidPose.inverse)
+            bounds.include(shown.translation)
+            for body in visibleGeometry {
+                let properties = body.scene.properties
+                if !draft.bodyIDs.contains(body.id) || pose.isIdentity {
+                    bounds.include(properties)
+                    continue
+                }
+                for x in [properties.minimum.x, properties.maximum.x] {
+                    for y in [properties.minimum.y, properties.maximum.y] {
+                        for z in [properties.minimum.z, properties.maximum.z] {
+                            bounds.include(pose.point(SIMD3(x, y, z)))
+                        }
+                    }
+                }
+            }
+            camera.fit(minimum: bounds.minimum, maximum: bounds.maximum)
+            return
+        }
         if isShowingExplodedView {
             let offsets = explodedPreviewOffsets
             for body in visibleGeometry {
@@ -9093,15 +9288,17 @@ final class SceneDocument: ObservableObject {
         case .custom(let point): point
         case .bodyCentroid: resolvedMove?.pivot
         }
-        // Native Move/Rotate applies Rz * Ry * Rx. A change to one authored angle rotates the
-        // already-placed solid about that axis carried by the rotations to its left.
-        let cosY = cos(move.rotation.y), sinY = sin(move.rotation.y)
-        let cosZ = cos(move.rotation.z), sinZ = sin(move.rotation.z)
-        let axes = [SIMD3(cosZ * cosY, sinZ * cosY, -sinY), SIMD3(-sinZ, cosZ, 0), SIMD3(0, 0, 1)]
         let guide = DirectBodyPlacementGuide(bodyID: body.id, origin: origin, translation: move.translation,
                                              rotation: move.rotation, rotationPivot: authoredPivot.map { $0 + move.translation },
-                                             rotationAxes: axes)
+                                             rotationAxes: Self.eulerAxes(for: move.rotation))
         return (guide, command, bounds)
+    }
+
+    /// For Rz * Ry * Rx, each edited Euler axis is carried by the rotations to its left.
+    private static func eulerAxes(for rotation: SIMD3<Double>) -> [SIMD3<Double>] {
+        let cosY = cos(rotation.y), sinY = sin(rotation.y)
+        let cosZ = cos(rotation.z), sinZ = sin(rotation.z)
+        return [SIMD3(cosZ * cosY, sinZ * cosY, -sinY), SIMD3(-sinZ, cosZ, 0), SIMD3(0, 0, 1)]
     }
 
     @discardableResult
@@ -10069,6 +10266,7 @@ final class SceneDocument: ObservableObject {
         if cancelExtrusionDepthDrag() { return }
         if isCapturingIntersectingProfileTargets { cancelIntersectingProfileTargetCapture(); return }
         if cancelDirectBodyPlacement() { return }
+        if cancelComponentPlacementHandle() { return }
         if assemblyMotionFaceRequest != nil { assemblyMotionFaceRequest = nil; viewportGeneration = UUID(); return }
         if explodedEditorID != nil { closeExplodedEditor(); return }
         if isShowingExplodedView { showExplodedView(false); return }
@@ -12041,6 +12239,10 @@ final class SceneDocument: ObservableObject {
         clearEdgeInspection(); retireSketchSolves()
         canceledSketchGestures.removeAll()
         sketchHistory = SketchDraftHistory()
+        if componentPlacementDraft != nil {
+            cancelComponentPlacementHandle()
+            componentPlacementInput = nil; componentPlacementHandleEdit = nil
+        }
         restoreComponentViewport()
         if let previousView {
             stopCameraAnimations()

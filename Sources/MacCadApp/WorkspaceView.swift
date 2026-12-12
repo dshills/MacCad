@@ -2259,36 +2259,50 @@ private struct ComponentPlacementInspector: View {
         let axis: Int
     }
 
+    private struct ExactCoordinate {
+        let text: String
+        let value: Double
+    }
+
     private static let axes = ["X", "Y", "Z"]
     @ObservedObject var document: SceneDocument
     let draft: SceneDocument.ComponentPlacementDraft
     let style: WorkspaceStyle
-    private let startingPosition: [String], startingRotation: [String]
     @State private var position: [String]
     @State private var rotation: [String]
+    @State private var exactCoordinates: [Coordinate: ExactCoordinate]
     @FocusState private var focused: Coordinate?
 
     init(document: SceneDocument, draft: SceneDocument.ComponentPlacementDraft, style: WorkspaceStyle) {
         self.document = document
         self.draft = draft
         self.style = style
-        startingPosition = Self.axes.indices.map { Dimensions.format(draft.placement.translation[$0], unit: draft.unit) }
-        startingRotation = Self.axes.indices.map { Dimensions.formatAngle(draft.placement.rotation[$0]) }
+        let startingPosition = Self.axes.indices.map { Dimensions.format(draft.placement.translation[$0], unit: draft.unit) }
+        let startingRotation = Self.axes.indices.map { Dimensions.formatAngle(draft.placement.rotation[$0]) }
         _position = State(initialValue: startingPosition)
         _rotation = State(initialValue: startingRotation)
+        var exact: [Coordinate: ExactCoordinate] = [:]
+        for index in Self.axes.indices {
+            exact[Coordinate(group: .position, axis: index)] = .init(text: startingPosition[index], value: draft.placement.translation[index])
+            exact[Coordinate(group: .rotation, axis: index)] = .init(text: startingRotation[index], value: draft.placement.rotation[index])
+        }
+        _exactCoordinates = State(initialValue: exact)
     }
 
     var body: some View {
         let result = Result { try readPlacement() }
         let parsed = try? result.get()
         let preparing = document.isPreparingComponentPlacement
+        let dragging = document.isComponentPlacementHandleActive
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Label("Move Component", systemImage: "move.3d").font(.headline).accessibilityAddTraits(.isHeader)
                 Text(draft.componentName).font(.subheadline.weight(.medium))
-                axisFields(.position, unit: draft.unit.rawValue, values: $position).disabled(preparing)
-                axisFields(.rotation, unit: "°", values: $rotation).disabled(preparing)
+                axisFields(.position, unit: draft.unit.rawValue, values: $position).disabled(preparing || dragging)
+                axisFields(.rotation, unit: "°", values: $rotation).disabled(preparing || dragging)
                 Text("Rotations apply around the component’s origin in X, Y, Z order.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Text("Drag an arrow or ring in the Solid view. For keyboard placement, focus the viewport and press X, Y, or Z to choose an axis. Hold Shift when choosing a rotation axis. Use the arrow keys to step.")
                     .font(.caption).foregroundStyle(.secondary)
                 if preparing {
                     ProgressView("Validating placement…").controlSize(.small)
@@ -2298,7 +2312,7 @@ private struct ComponentPlacementInspector: View {
                     ErrorBanner(message: error, tint: style.invalid)
                 }
                 InspectorFooter(cancelTitle: "Cancel Placement", cancel: document.cancelCommand,
-                                primaryTitle: "Preview", primaryDisabled: preparing || parsed == nil || parsed == draft.placement) {
+                                primaryTitle: "Preview", primaryDisabled: preparing || dragging || parsed == nil || parsed == draft.placement) {
                     guard let parsed else { return }
                     document.previewComponentPlacement(parsed.translation, rotation: parsed.rotation, draftID: draft.id)
                 }
@@ -2306,6 +2320,16 @@ private struct ComponentPlacementInspector: View {
             .padding(14).frame(maxWidth: .infinity, alignment: .leading)
         }
         .defaultFocus($focused, Coordinate(group: .position, axis: 0))
+        .onChange(of: parsed, initial: true) { _, placement in
+            document.updateComponentPlacementInput(placement, draftID: draft.id)
+        }
+        .onChange(of: document.componentPlacementHandleEdit) { _, edit in
+            guard let edit, edit.draftID == draft.id else { return }
+            let group: AxisGroup = edit.rotating ? .rotation : .position
+            let text = edit.rotating ? Dimensions.formatAngle(edit.value) : Dimensions.format(edit.value, unit: draft.unit)
+            exactCoordinates[Coordinate(group: group, axis: edit.axis)] = .init(text: text, value: edit.value)
+            if edit.rotating { rotation[edit.axis] = text } else { position[edit.axis] = text }
+        }
         .accessibilityIdentifier("component-placement-editor")
     }
 
@@ -2331,11 +2355,15 @@ private struct ComponentPlacementInspector: View {
         var translation = draft.placement.translation, angles = draft.placement.rotation
         for index in Self.axes.indices {
             let axis = Self.axes[index]
-            if position[index] != startingPosition[index] {
+            if let exact = exactCoordinates[Coordinate(group: .position, axis: index)], exact.text == position[index] {
+                translation[index] = exact.value
+            } else {
                 do { translation[index] = try Dimensions.length(position[index], unit: draft.unit) }
                 catch { throw SketchError.invalid("Check World Position \(axis). \(error.localizedDescription)") }
             }
-            if rotation[index] != startingRotation[index] {
+            if let exact = exactCoordinates[Coordinate(group: .rotation, axis: index)], exact.text == rotation[index] {
+                angles[index] = exact.value
+            } else {
                 do { angles[index] = try Dimensions.angle(rotation[index]) }
                 catch { throw SketchError.invalid("Check Rotation \(axis). \(error.localizedDescription)") }
             }

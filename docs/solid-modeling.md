@@ -20,6 +20,10 @@ The native document saves component names and ownership. Renaming a component or
 
 Choose **Model → Move Component…** or use the move control beside its name. Enter the absolute XYZ position and rotation about the component's authored origin. MacCad rotates X, Y, then Z before applying the world translation.
 
+In the regular Solid view, drag an arrow to translate along a world axis or drag a ring to turn about the component's origin. If an axis is hard to reach, orbit for a clearer view. Click the viewport and press X, Y, or Z to select a translation axis. Press Shift with an axis key to select a rotation ring. Use the arrow keys for 1 mm or 1° steps and Shift-arrow for 10 mm or 10° steps. Escape during a drag restores the starting values.
+
+Releasing a handle or finishing a series of keyboard steps checks the proposed pose against the native model and opens the placement review.
+
 Choose **Preview** to compare **Current** and **Proposed** at the same scale. **Back to Placement** returns to your entered values. **Apply Placement** saves the pose in one Undo step. An upstream feature edit rebuilds the solid in its authored coordinates and then applies the saved pose. Inspect, draw, and export the placed result from the project view.
 
 New linked sketch projections follow the relative pose of the source and destination components. Earlier design links replay in their authored coordinates. If a move makes a linked circle oblique to the sketch plane, Preview identifies the affected sketch.

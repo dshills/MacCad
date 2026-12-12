@@ -3315,6 +3315,16 @@ A placed projection followed its source by 12 mm in X and 5 mm in Y, and the ear
 
 All 12 focused placement, drawing, and projection tests passed. The first full run recorded one code-zero test-host exit during the existing downstream-review fixture. That fixture passed three targeted repetitions on the same build. The unchanged full rerun finished in 322.94 seconds of testing with 1,197 passes, three opt-in skips, and zero failures. Build input and recovery hashes matched. Managed scratch and MacCad entries in `/tmp` were empty, and the hosted app had exited.
 
+### Component placement handles
+
+The hosted native Solid viewport opened Move Component for Bracket at its authored origin of (12, 5, 2) mm. A pointer drag along X previewed 8 mm of movement on two component solids with no mesh uploads. Escape and window focus loss each restored the original pose and retired the release. Releasing a fresh drag opened exact review for both solids, and Cancel preserved the saved pose.
+
+Dragging the Z ring rotated both solids 90° around the same origin. Exact review retained their 800 mm³ and 96 mm³ volumes and the independent solid's original kernel geometry. One Apply saved the pose, and one Undo restored both body positions. A 10 mm Shift-arrow step produced the same proposed pose and world bounds as entering the position numerically. Pointer assertions allowed 0.00001 mm for viewport projection. Keyboard and numeric comparisons kept their exact checks.
+
+All 13 focused component and viewport renderer tests passed. The native window was captured with the Move Component controls visible and again in exact review.
+
+The full hosted Xcode suite passed 1,198 tests with three opt-in skips and zero failures in 319.95 seconds of testing. Build input and recovery hashes matched. The test app exited, managed scratch and MacCad entries in `/tmp` were empty, and the temporary AppKit window state from the test host was removed.
+
 ## Compare a modeling feature
 
 The hosted Solid workspace opened **Four Counterbored Holes** on the Counterbored Mounting Plate while **10 mm Plate Blank** stayed selected. The comparison showed one solid in each frame. The updated cyan plate showed all four new counterbores. Stock volume decreased from 44,000 mm³ to 42,462.882 mm³. The exact difference matched −489.28π mm³. Both views used the same isometric framing.

@@ -72,6 +72,7 @@ struct SolidViewportWorkspace: View {
     @State private var blueprintPins: [BlueprintPin] = []
     @State private var showBlueprintDimensions = false
     @State private var viewportDetail = ViewportDetailCache()
+    @State private var componentHandleSelection: ComponentViewportHandle?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
 
@@ -84,6 +85,8 @@ struct SolidViewportWorkspace: View {
         let comparesGeometry = !exploded && !studio && !inspectingSketchGeometry
         let comparison = comparesGeometry ? split : nil
         let activeSection = !exploded && !inspectingSketchGeometry && !document.showsSketchCanvas && !bodies.isEmpty ? section : nil
+        let componentHandles = !exploded && !studio && !inspectingSketchGeometry && comparison == nil && activeSection == nil
+            && document.componentPlacementHandleGuide != nil
         let dimensionBodies = comparison != nil && activeSection == nil ? document.blueprintDimensionBodies : []
         let dimensions = BlueprintDimensions(bounds: dimensionBodies.map(\.scene.properties))
         let showsCallouts = comparison != nil && activeSection == nil && document.measurementMode == nil
@@ -124,7 +127,8 @@ struct SolidViewportWorkspace: View {
                               sectionGeometry: result?.geometry, focusedSectionBody: focusedSlice?.body, refinements: refinements,
                               changeSplit: comparesGeometry && dimensionDraft == nil ? { split = $0 } : nil,
                               toggleFeatureTrail: exploded || studio || solidPreview ? nil : { showHistory.toggle() },
-                              dropLibraryPart: solidPreview ? nil : dropLibraryPart)
+                              dropLibraryPart: solidPreview ? nil : dropLibraryPart,
+                              selectComponentHandle: { componentHandleSelection = $0 })
                 SolidOperationDropOverlay(indicator: document.solidOperationDropIndicator)
                 if !exploded, !studio, let reading = document.viewportReading, let span = reading.span {
                     MeasurementSpanOverlay(span: span, annotation: reading.formatted(in: document.unit),
@@ -140,14 +144,18 @@ struct SolidViewportWorkspace: View {
                 }
                 if !exploded, !studio, comparison == nil, activeSection == nil,
                    let handles = document.solidViewport?.rotationHandles(camera: viewportCamera.value, size: geometry.size) {
+                    let focused = componentHandleSelection.flatMap { $0.rotating ? $0.axis : nil }
+                    let active = componentHandles ? document.componentRotationAxis : document.directBodyRotationActiveAxis
                     BodyRotationHandleOverlay(handles: handles,
-                                              activeAxis: document.directBodyRotationActiveAxis.flatMap(BodyPlacementHandles.Axis.init(rawValue:)),
-                                              activeAngle: document.directBodyRotationAngle)
+                                              activeAxis: active.flatMap(BodyPlacementHandles.Axis.init(rawValue:)) ?? (componentHandles ? focused : nil),
+                                              activeAngle: componentHandles ? document.componentRotationAngle : document.directBodyRotationAngle)
                 }
                 if !exploded, !studio, comparison == nil, activeSection == nil,
                    let handles = document.solidViewport?.placementHandles(camera: viewportCamera.value, size: geometry.size) {
+                    let focused = componentHandleSelection.flatMap { $0.rotating ? nil : $0.axis }
+                    let active = componentHandles ? document.componentTranslationAxis : document.directBodyPlacementActiveAxis
                     BodyPlacementHandleOverlay(handles: handles,
-                                               activeAxis: document.directBodyPlacementActiveAxis.flatMap(BodyPlacementHandles.Axis.init(rawValue:)))
+                                               activeAxis: active.flatMap(BodyPlacementHandles.Axis.init(rawValue:)) ?? (componentHandles ? focused : nil))
                 }
                 if !inspectingSketchGeometry, !exploded, !studio, comparison == nil, activeSection == nil,
                    let handles = document.solidViewport?.extrusionDepthHandles(camera: viewportCamera.value, size: geometry.size) {
@@ -278,6 +286,8 @@ struct SolidViewportWorkspace: View {
                     pickPrompt(prompt.message, icon: prompt.icon, tint: prompt.tint)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("Solid viewport")) } action: { pickPromptFrame = $0 }
                         .padding(12)
+                } else if componentHandles {
+                    componentPlacementKeyboardHint.padding(12)
                 } else if let partActions {
                     selectedPartControls(partActions)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("Solid viewport")) } action: { partActionsFrame = $0 }
@@ -309,6 +319,7 @@ struct SolidViewportWorkspace: View {
             .coordinateSpace(name: "Solid viewport")
             .task(id: detail) { await refineViewport(detail, bodies: bodies) }
         }
+        .onChange(of: document.componentPlacementDraft?.id) { _, _ in componentHandleSelection = nil }
         .task(id: request) { guard let request, let activeSection else { return }; await sample(request, plane: activeSection, bodies: sampledBodies) }
         .task(id: sectionAlignment) {
             guard let pick = sectionAlignment, section != nil, !exploded else { return }
@@ -331,6 +342,21 @@ struct SolidViewportWorkspace: View {
         .onChange(of: document.part.package.manifest.documentId) {
             blueprintPins.removeAll()
         }
+    }
+
+    private var componentPlacementKeyboardHint: some View {
+        let instruction: String
+        if let selection = componentHandleSelection {
+            let action = selection.rotating ? "Rotate" : "Move"
+            let unit = selection.rotating ? "°" : " mm"
+            instruction = "\(action) \(selection.axis.label) · Arrow keys 1\(unit) · Shift 10\(unit)"
+        } else {
+            instruction = "Click viewport, then X/Y/Z to move or Shift-X/Y/Z to rotate"
+        }
+        return Text(instruction).font(.caption).lineLimit(2)
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+            .allowsHitTesting(false).accessibilityIdentifier("component-placement-viewport-shortcuts")
     }
 
     private func selectedPartControls(_ target: SceneDocument.CanvasPartTarget) -> some View {

@@ -42,7 +42,8 @@ struct BodyRotationHandles {
     let rings: [Ring]
     private let projection: Projection?
 
-    init(camera: Camera, viewportSize: CGSize, pivot: SIMD3<Double>, axes: [SIMD3<Double>], aspect: Float? = nil) {
+    init(camera: Camera, viewportSize: CGSize, pivot: SIMD3<Double>, axes: [SIMD3<Double>], aspect: Float? = nil,
+         avoiding labelsToAvoid: [CGPoint] = []) {
         let size = viewportSize
         let aspect = aspect ?? Float(size.width / size.height)
         let viewport = CGRect(origin: .zero, size: size)
@@ -74,7 +75,7 @@ struct BodyRotationHandles {
             let radius = (52.0 + 12 * Double(axis.rawValue)) / pixelsPerUnit
             let plane = Plane(pivot: pivot, normal: normal, u: u, v: v, radius: radius, screenCenter: center)
             let segments = Self.segments(for: plane, matrix: matrix, size: size)
-            let labels = result.map(\.labelPoint)
+            let labels = labelsToAvoid + result.map(\.labelPoint)
             let candidates = segments.map(\.start).filter { point in
                 viewport.insetBy(dx: 12, dy: 12).contains(point)
                     && labels.allSatisfy { hypot($0.x - point.x, $0.y - point.y) >= 23 }
