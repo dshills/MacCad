@@ -2062,6 +2062,11 @@ struct ModelCommand: Equatable {
     mutating func exactDimensionText(_ value: Double, for field: ModelInputError.Field, unit: LengthUnit) -> String {
         fields.setExact(value, for: field, ofAngle: isAngle(field), unit: unit)
     }
+
+    func hasLiteralLength(_ field: ModelInputError.Field, unit: LengthUnit) -> Bool {
+        let text = fields[field]
+        return fields.formula(for: text, field: field) == nil && Dimensions.isDimensionLiteral(text, kind: .length, unit: unit)
+    }
     fileprivate mutating func editStore(for field: ModelInputError.Field, _ body: (inout NumericFieldStore) -> Void) {
         if field.isHoleDimension { if var hole { body(&hole.fields); self.hole = hole } } else { body(&fields) }
     }

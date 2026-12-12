@@ -336,8 +336,12 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var exportedName: String?
     @Published private(set) var importIssues: [String] = []
     let viewportCamera = ViewportCamera()
-    @Published var blueprintSplit: Double?
-    @Published var viewportSection: ViewportSection?
+    @Published var blueprintSplit: Double? {
+        didSet { if blueprintSplit != nil { cancelExtrusionDepthDrag() } }
+    }
+    @Published var viewportSection: ViewportSection? {
+        didSet { if viewportSection != nil { cancelExtrusionDepthDrag() } }
+    }
     @Published private(set) var showsStudio = false
     @Published var studioSettings = StudioSettings()
     @Published private(set) var explodedEditorID: UUID?
@@ -485,6 +489,7 @@ final class SceneDocument: ObservableObject {
         didSet { if viewportGeneration != oldValue { cancelDirectBodyPlacement() } }
     }
     @Published private var directBodyPlacement: DirectBodyPlacementGesture?
+    @Published private var extrusionDepthDrag: ExtrusionDepthDrag?
     @Published private(set) var showsTangentEdges = false
     @Published private var solveDraft: Task<Void, Never>?
     @Published private var queuedSketchPreview: Task<Void, Never>?
@@ -526,6 +531,19 @@ final class SceneDocument: ObservableObject {
 
         var field: ModelInputError.Field { kind == .translation ? .translation(axis) : .rotation(axis) }
         var initialValue: Double { kind == .translation ? guide.translation[axis] : guide.rotation[axis] }
+    }
+
+    private struct ExtrusionDepthDrag {
+        let token = UUID()
+        let field: ModelInputError.Field
+        let startingDepth: Double
+        let start: ModelCommand
+        var latest: ModelCommand
+        let preview: PartHistory.Candidate
+        let automaticPreview: Bool
+        let evaluation: UUID
+        let documentID: CADID
+        let camera: Camera
     }
     private struct ProfileRepair {
         let command: ModelCommand; let selectedFeature: CADID?; let selectedBody: CADID?; let picks: [Pick]
@@ -657,6 +675,7 @@ final class SceneDocument: ObservableObject {
     var command: ModelCommand? {
         get { if case .command(let v) = editingMode { v } else { nil } }
         set {
+            if let drag = extrusionDepthDrag, newValue != drag.latest { extrusionDepthDrag = nil }
             if directBodyPlacement != nil, command != newValue { cancelDirectBodyPlacement() }
             if repeatDrag != nil, command != newValue { repeatDrag = nil }
             if command?.id != newValue?.id { linkedModelScrub = nil; inspectedLoftSection = nil }
@@ -811,12 +830,12 @@ final class SceneDocument: ObservableObject {
     var canUndo: Bool { sketch == nil ? !editing && history.canUndo : canTraverseSketchHistory && sketchHistory.canUndo }
     var canRedo: Bool { sketch == nil ? !editing && history.canRedo : canTraverseSketchHistory && sketchHistory.canRedo }
     var canApplyPreview: Bool {
-        repeatDrag == nil && !isDirectBodyPlacementActive && !isCapturingIntersectingProfileTargets && preview != nil && previewMatchesInputs
+        repeatDrag == nil && extrusionDepthDrag == nil && !isDirectBodyPlacementActive && !isCapturingIntersectingProfileTargets && preview != nil && previewMatchesInputs
             && !isWorking && confirmation == nil && inputIssue == nil
             && (inlineSolidDimensionDraft == nil || inlineSolidDimensionIsCurrent)
     }
     var canPreviewCommand: Bool {
-        repeatDrag == nil && !isDirectBodyPlacementActive && !isCapturingIntersectingProfileTargets && command != nil && !isWorking
+        repeatDrag == nil && extrusionDepthDrag == nil && !isDirectBodyPlacementActive && !isCapturingIntersectingProfileTargets && command != nil && !isWorking
             && !isPlacingHolePoint && modelPlacement == nil && confirmation == nil
             && command?.awaitsSketchHandoffChoice != true
             && !isCheckingVariableFilletEndpoints && (command?.kind != .shell || !isCheckingShellOpenings)
@@ -825,7 +844,7 @@ final class SceneDocument: ObservableObject {
     }
     var canPickInViewport: Bool {
         if assemblyMotionEditorID != nil { return assemblyMotionFaceRequest != nil && !isWorking }
-        return !isDirectBodyPlacementActive && !isShowingExplodedView && explodedEditorID == nil && !isEditingParameters && featureMove == nil
+        return extrusionDepthDrag == nil && !isDirectBodyPlacementActive && !isShowingExplodedView && explodedEditorID == nil && !isEditingParameters && featureMove == nil
             && inlineSolidDimensionDraft == nil
             && independentInstance == nil && nativeInsertion == nil && productConfigurationEditorID == nil && confirmation == nil
             && manufacturingChecksEditorID == nil && modelingPlan?.isActive != true
@@ -2055,6 +2074,110 @@ final class SceneDocument: ObservableObject {
 
     private func extrusionStartFrame(for command: ModelCommand, from frame: SketchFrame) -> SketchFrame? {
         try? ExtrudeParameters.startFrame(from: frame, offset: command.extrusionStartOffset(unit: unit))
+    }
+
+    var activeExtrusionDepthField: ModelInputError.Field? { extrusionDepthDrag?.field }
+
+    var extrusionDepthGuides: [ExtrusionDepthGuide] {
+        guard let draft = command, draft.enabled, draft.kind == .extrude, draft.extent == .distance,
+              blueprintSplit == nil, viewportSection == nil, confirmation == nil, !commandSearch,
+              !hasActiveModelPlacement, !fileFinalizing, !saving,
+              !draft.awaitsSketchHandoffChoice, let profile = draft.profile, let sketch = authoringPart.sketches[profile],
+              let preview, preview.result.states[draft.id] == .valid,
+              let frame = extrusionStartFrame(for: draft, from: sketch.frame),
+              let forward = try? draft.dimensionValue(.amount, unit: unit) else { return [] }
+        let curves = commandProfileCurves(from: sketch.solution.sketch, command: draft)
+        guard let bounds = Paper.Bounds(draft: SketchDraft(entities: curves)) else { return [] }
+        let anchor = frame.world((bounds.minimum + bounds.maximum) * 0.5)
+        func guide(_ field: ModelInputError.Field, depth: Double, sign: Double, scale: Double = 1) -> ExtrusionDepthGuide {
+            let direction = frame.normal * sign
+            return ExtrusionDepthGuide(field: field, end: anchor + direction * (depth / scale), direction: direction,
+                                       value: depth, depthScale: scale, isLinked: !draft.hasLiteralLength(field, unit: unit))
+        }
+        switch draft.direction {
+        case .normal: return [guide(.amount, depth: forward, sign: 1)]
+        case .reverse: return [guide(.amount, depth: forward, sign: -1)]
+        case .symmetric: return [guide(.amount, depth: forward, sign: 1, scale: 2)]
+        case .twoSides:
+            guard let reverse = try? draft.dimensionValue(.reverseDistance, unit: unit) else { return [] }
+            return [guide(.amount, depth: forward, sign: 1), guide(.reverseDistance, depth: reverse, sign: -1)]
+        }
+    }
+
+    func beginExtrusionDepthDrag(_ field: ModelInputError.Field) -> UUID? {
+        guard extrusionDepthDrag == nil, canApplyPreview, let draft = command, let preview = settledPreview,
+              let guide = extrusionDepthGuides.first(where: { $0.field == field && !$0.isLinked }) else { return nil }
+        let drag = ExtrusionDepthDrag(field: field, startingDepth: guide.value, start: draft, latest: draft,
+                                      preview: preview, automaticPreview: automaticPreview,
+                                      evaluation: part.evaluationID, documentID: part.package.manifest.documentId, camera: camera)
+        extrusionDepthDrag = drag
+        return drag.token
+    }
+
+    @discardableResult
+    func updateExtrusionDepthDrag(_ token: UUID, to value: Double) -> Bool {
+        guard var drag = extrusionDepthDrag, drag.token == token else { return false }
+        guard matchesExtrusionDepthDraft(drag), camera == drag.camera, !fileFinalizing, !commandSearch, !saving,
+              !isWorking || isPreviewing else {
+            cancelExtrusionDepthDrag(token); return false
+        }
+        guard value.isFinite else { return false }
+        let tolerance = 8 * max(1, abs(value), abs(drag.startingDepth)).ulp
+        let draft: ModelCommand
+        if abs(value - drag.startingDepth) <= tolerance { draft = drag.start }
+        else if let updated = draftAdjustingExtrusionDepth(drag.field, to: value, from: drag.latest) { draft = updated }
+        else { return false }
+        guard draft != drag.latest else { return true }
+        drag.latest = draft; extrusionDepthDrag = drag
+        changeCommand(livePreview: true, extrusionGesture: token) { $0 = draft }
+        return command == draft
+    }
+
+    func finishExtrusionDepthDrag(_ token: UUID) {
+        guard let drag = extrusionDepthDrag, drag.token == token else { return }
+        guard matchesExtrusionDepthDraft(drag), camera == drag.camera else { cancelExtrusionDepthDrag(token); return }
+        extrusionDepthDrag = nil
+    }
+
+    @discardableResult
+    func cancelExtrusionDepthDrag(_ token: UUID? = nil) -> Bool {
+        guard let drag = extrusionDepthDrag, token == nil || token == drag.token else { return false }
+        extrusionDepthDrag = nil
+        guard matchesExtrusionDepthDraft(drag), !fileFinalizing else { return true }
+        if isPreviewing { cancelLoad(keepingPreview: true) }
+        command = drag.start; settledPreview = drag.preview; transientPreview = nil
+        previewMatchesInputs = true; automaticPreview = drag.automaticPreview
+        error = nil; inputIssue = nil; profileIssues = []; viewportGeneration = UUID()
+        return true
+    }
+
+    private func matchesExtrusionDepthDraft(_ drag: ExtrusionDepthDrag) -> Bool {
+        part.evaluationID == drag.evaluation && part.package.manifest.documentId == drag.documentID && command == drag.latest
+    }
+
+    @discardableResult
+    func nudgeExtrusionDepth(_ field: ModelInputError.Field, by millimeters: Double) -> Bool {
+        guard extrusionDepthDrag == nil, !isWorking || isPreviewing, let draft = command,
+              let guide = extrusionDepthGuides.first(where: { $0.field == field && !$0.isLinked }),
+              let next = draftAdjustingExtrusionDepth(field, to: guide.value + millimeters, from: draft) else { return false }
+        changeCommand(livePreview: true) { $0 = next }
+        return true
+    }
+
+    private func draftAdjustingExtrusionDepth(_ field: ModelInputError.Field, to value: Double, from draft: ModelCommand) -> ModelCommand? {
+        guard value.isFinite, draft.hasLiteralLength(field, unit: unit),
+              let input = ModelNumericInput(field, for: draft, sketchSpace: .datum),
+              let starting = input.value(in: draft, unit: unit) else { return nil }
+        let limits = input.bounds(at: starting)
+        let opposite = field == .amount ? ModelInputError.Field.reverseDistance : .amount
+        let other = draft.usesTwoSidedDepth ? (try? draft.dimensionValue(opposite, unit: unit)) ?? 0 : 0
+        let upper = max(limits.lowerBound, limits.upperBound - other)
+        let clamped = min(upper, max(limits.lowerBound, value))
+        let quantized = min(upper, (clamped * 1_000).rounded() / 1_000)
+        guard starting != quantized else { return draft }
+        var adjusted = draft
+        input.setExact(quantized, unit: unit, in: &adjusted)
+        return adjusted
     }
 
     var viewportSketchPatternLayout: SketchPatternLayout? {
@@ -7378,7 +7501,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func scrubCommand(_ input: ModelNumericInput, to value: Double, gesture: UUID?) {
-        guard let current = command, !isWorking || isPreviewing, confirmation == nil else { return }
+        guard extrusionDepthDrag == nil, let current = command, !isWorking || isPreviewing, confirmation == nil else { return }
         var edited = current
         do {
             linkedModelScrub = try input.scrub(to: value, unit: unit, gesture: gesture, previous: linkedModelScrub, in: &edited)
@@ -7392,8 +7515,9 @@ final class SceneDocument: ObservableObject {
         }
     }
 
-    func changeCommand(livePreview: Bool = false, _ change: (inout ModelCommand) -> Void) {
-        guard let previous = command, !isWorking || isPreviewing, confirmation == nil else { return }
+    func changeCommand(livePreview: Bool = false, extrusionGesture: UUID? = nil, _ change: (inout ModelCommand) -> Void) {
+        guard extrusionDepthDrag?.token == extrusionGesture, let previous = command,
+              !isWorking || isPreviewing, confirmation == nil else { return }
         var value = previous
         change(&value)
         if let support = previous.sketchHandoffFaceTarget, value.target != support || value.isScopedProfileOperation { return }
@@ -8661,6 +8785,7 @@ final class SceneDocument: ObservableObject {
     func showCommandInputs() {
         guard command != nil, repeatDrag == nil, confirmation == nil, !isWorking || isPreviewing else { return }
         retireIntersectingProfileTargetCapture()
+        cancelExtrusionDepthDrag()
         cancelDirectBodyPlacement()
         cancelHolePointPlacement(); clearEdgeInspection(); automaticPreview = false
         if isPreviewing { cancelLoad() }
@@ -9163,6 +9288,7 @@ final class SceneDocument: ObservableObject {
         guard !fileFinalizing else { return }
         if cancelCurrentModelingPlan() { return }
         if cancelRepeatArrangementDrag() { return }
+        if cancelExtrusionDepthDrag() { return }
         if isCapturingIntersectingProfileTargets { cancelIntersectingProfileTargetCapture(); return }
         if cancelDirectBodyPlacement() { return }
         if assemblyMotionFaceRequest != nil { assemblyMotionFaceRequest = nil; viewportGeneration = UUID(); return }
@@ -11127,6 +11253,7 @@ final class SceneDocument: ObservableObject {
         }
         previousView = nil; reviewCamera = nil; reviewProfileFeature = nil; profileRepair = nil
         cancelDirectBodyPlacement()
+        extrusionDepthDrag = nil
         repeatDrag = nil
         linkedModelScrub = nil; inspectedLoftSection = nil
         sketchSupportScrub = nil

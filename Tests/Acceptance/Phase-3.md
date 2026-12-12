@@ -3259,6 +3259,14 @@ The geometry and drawing tests covered finite and reversed arc spans, intersecti
 
 The full Xcode suite passed 1,121 tests with three opt-in skips and zero failures in 298.26 seconds of testing. Source hashes matched. All test instances exited, managed scratch was empty, and the recovery and MacCad `/tmp` inventories matched their baselines.
 
+## Extrude depth handle
+
+The hosted native Metal viewport routed mouse-down, drag, and mouse-up to the arrow on a 30 × 20 mm XZ profile. Dragging changed the proposed depth from 8 to 12 mm without moving the camera. The Inspector and arrow showed 12 mm, and OCCT measured Y bounds of −12 to 0 mm and a volume of 7,200 mm³. Arrow-key steps moved the same depth by 1 mm and by 10 mm with Shift. Apply recorded one feature edit. Undo, Redo, and native reopening retained the expected solid and body version. STL had the same signed volume.
+
+A reverse extrusion with a 2 mm start offset spanned Y = −2 to 10 mm at 12 mm depth. Symmetric at 12 mm reached 6 mm on each side, and adjusting only the reverse handle preserved the 8 mm forward depth in Two Sides. A perspective test verified the same total-span scale. Linked depth stayed bound, and Through All offered no depth handle. Escape retired queued geometry work and restored the original 8 mm proof. The pointer check also exercised window focus loss and viewport resize during an unfinished drag.
+
+All five focused tests passed. The full Xcode suite passed 1,126 tests with three opt-in skips and zero failures in 297.75 seconds of testing. Source hashes matched. All test instances exited, managed scratch was empty, and the recovery and MacCad `/tmp` inventories matched their baselines.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

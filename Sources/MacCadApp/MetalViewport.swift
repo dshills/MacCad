@@ -155,6 +155,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     private enum PlacementDrag {
         case translation(BodyPlacementHandles.Drag)
         case rotation(BodyRotationHandles.Drag)
+        case extrusion(UUID, ExtrusionDepthHandles.Drag)
     }
     private struct AuxiliaryGesture {
         let button: Int, start: NSPoint
@@ -196,6 +197,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     }
     private var mouseDownPoint: NSPoint?, previousDragLocation: NSPoint?
     private var placementDrag: PlacementDrag?
+    private var keyboardDepth: (command: CADID, field: ModelInputError.Field)?
     private var pendingPlacement: PendingPlacement?
     private var auxiliaryDrag: AuxiliaryGesture?
     private var didDrag = false, orbitOnly = false
@@ -273,6 +275,16 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             ? Float(drawableSize.width / drawableSize.height) : nil
         return BodyRotationHandles(camera: camera, viewportSize: size, pivot: pivot + document.directBodyPlacementDelta,
                                    axes: guide.rotationAxes, aspect: aspect)
+    }
+
+    func extrusionDepthHandles(camera: Camera, size: CGSize) -> ExtrusionDepthHandles? {
+        guard let document else { return nil }
+        let guides = document.extrusionDepthGuides
+        guard !guides.isEmpty else { return nil }
+        let aspect = drawableSize.width > 0 && drawableSize.height > 0
+            ? Float(drawableSize.width / drawableSize.height) : nil
+        let projected = ExtrusionDepthHandles(camera: camera, guides: guides, size: size, aspect: aspect)
+        return projected.handles.isEmpty ? nil : projected
     }
 
     private var showsDirectPlacement: Bool {
@@ -468,7 +480,38 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         needsDisplay = true
     }
 
-    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) { needsDisplay = true }
+    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
+        cancelViewportExtrusionDepthDrag()
+        needsDisplay = true
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if let window {
+            NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: window)
+        }
+        if newWindow !== window { cancelViewportExtrusionDepthDrag() }
+        super.viewWillMove(toWindow: newWindow)
+        if let newWindow {
+            NotificationCenter.default.addObserver(self, selector: #selector(extrusionWindowDidResignKey(_:)),
+                                                   name: NSWindow.didResignKeyNotification, object: newWindow)
+        }
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned { cancelViewportExtrusionDepthDrag() }
+        return resigned
+    }
+
+    @objc private func extrusionWindowDidResignKey(_ notification: Notification) { cancelViewportExtrusionDepthDrag() }
+
+    @discardableResult
+    private func cancelViewportExtrusionDepthDrag() -> Bool {
+        guard case .extrusion(let token, _) = placementDrag else { return false }
+        placementDrag = nil
+        document?.cancelExtrusionDepthDrag(token)
+        return true
+    }
 
     func requestQualificationFrame() {
         guard let window else { return }
@@ -580,12 +623,23 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     override func hitTest(_ point: NSPoint) -> NSView? { document?.showsSketchCanvas == true ? nil : super.hitTest(point) }
 
     override func mouseDown(with event: NSEvent) {
+        cancelViewportExtrusionDepthDrag()
         window?.makeFirstResponder(self); document?.stopCameraTurn()
         let point = convert(event.locationInWindow, from: nil)
         let cursor = viewportPoint(point)
         if let document, !ViewportNavigation.spaceHeld, !renderingFailed,
            event.modifierFlags.intersection([.command, .shift, .control, .option]).isEmpty,
            showsDirectPlacement, displayedGeneration == document.viewportGeneration {
+            if let handles = extrusionDepthHandles(camera: document.camera, size: bounds.size),
+               let handle = handles.hitTest(cursor), let command = document.command {
+                keyboardDepth = (command.id, handle.guide.field)
+                if let drag = handles.beginDrag(on: handle.guide.field, at: cursor),
+                   let token = document.beginExtrusionDepthDrag(handle.guide.field) {
+                    placementDrag = .extrusion(token, drag)
+                }
+                mouseDownPoint = nil; previousDragLocation = nil
+                return
+            }
             if let handles = placementHandles(camera: document.camera, size: bounds.size), let axis = handles.axis(at: cursor),
                let drag = handles.beginDrag(on: axis, at: cursor), document.beginDirectBodyPlacement(axis: axis.rawValue) {
                 placementDrag = .translation(drag)
@@ -618,6 +672,12 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
 
     override func mouseUp(with event: NSEvent) {
         defer { mouseDownPoint = nil; previousDragLocation = nil; orbitOnly = false; placementDrag = nil }
+        if case .extrusion(let token, _) = placementDrag {
+            if updatePlacementDrag(at: viewportPoint(convert(event.locationInWindow, from: nil))) {
+                document?.finishExtrusionDepthDrag(token)
+            } else { cancelViewportExtrusionDepthDrag() }
+            return
+        }
         if let placementDrag {
             if let document, updatePlacementDrag(at: viewportPoint(convert(event.locationInWindow, from: nil))) {
                 let guide = document.directBodyPlacementGuide
@@ -627,6 +687,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 switch placementDrag {
                 case .translation: document.finishDirectBodyPlacement()
                 case .rotation: document.finishDirectBodyRotation()
+                case .extrusion: break
                 }
                 if delta != .zero || rotation != nil, let guide, let command = document.command, command != before,
                    let body = displayedBodies.first(where: { $0.id == guide.bodyID }) {
@@ -680,14 +741,18 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
 
     @discardableResult
     private func updatePlacementDrag(at cursor: CGPoint) -> Bool {
-        guard let document, document.isDirectBodyPlacementActive, showsDirectPlacement, let placementDrag else { return false }
+        guard let document, showsDirectPlacement, let placementDrag else { return false }
         switch placementDrag {
         case .translation(let drag):
-            guard let distance = drag.distance(to: cursor) else { return false }
+            guard document.isDirectBodyPlacementActive, let distance = drag.distance(to: cursor) else { return false }
             document.updateDirectBodyPlacement(offset: distance)
         case .rotation(var drag):
+            guard document.isDirectBodyPlacementActive else { return false }
             if let angle = drag.angle(to: cursor) { document.updateDirectBodyRotation(angle: angle) }
             self.placementDrag = .rotation(drag)
+        case .extrusion(let token, let drag):
+            guard let depth = drag.depth(at: cursor) else { return false }
+            return document.updateExtrusionDepthDrag(token, to: depth)
         }
         return true
     }
@@ -949,6 +1014,20 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
 
     override func keyDown(with event: NSEvent) {
         let modifiers = event.modifierFlags.intersection([.shift, .command, .control, .option])
+        if event.keyCode == kVK_Escape, modifiers.isEmpty, cancelViewportExtrusionDepthDrag() { return }
+        if !renderingFailed, window?.attachedSheet == nil, modifiers.isEmpty || modifiers == .shift,
+           let document, let command = document.command {
+            let direction: Double = switch Int(event.keyCode) {
+            case kVK_UpArrow, kVK_RightArrow: 1
+            case kVK_DownArrow, kVK_LeftArrow: -1
+            default: 0
+            }
+            if direction != 0 {
+                let field = keyboardDepth.flatMap { $0.command == command.id ? $0.field : nil }
+                    ?? document.extrusionDepthGuides.first { !$0.isLinked }?.field
+                if let field, document.nudgeExtrusionDepth(field, by: direction * (modifiers == .shift ? 10 : 1)) { return }
+            }
+        }
         if event.keyCode == kVK_F10, modifiers == .shift, !event.isARepeat,
            let document, !renderingFailed, window?.attachedSheet == nil,
            let generation = displayedGeneration, generation == document.viewportGeneration,

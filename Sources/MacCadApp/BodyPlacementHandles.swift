@@ -84,7 +84,7 @@ struct BodyPlacementHandles {
         hypot(first.x - second.x, first.y - second.y)
     }
 
-    fileprivate struct ProjectedAxis {
+    struct ProjectedAxis {
         let start: CGPoint
         let direction: SIMD2<Double>
         let pixelDerivative: Double

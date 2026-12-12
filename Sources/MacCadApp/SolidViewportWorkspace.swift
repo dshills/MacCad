@@ -148,6 +148,10 @@ struct SolidViewportWorkspace: View {
                     BodyPlacementHandleOverlay(handles: handles,
                                                activeAxis: document.directBodyPlacementActiveAxis.flatMap(BodyPlacementHandles.Axis.init(rawValue:)))
                 }
+                if !inspectingSketchGeometry, !exploded, !studio, comparison == nil, activeSection == nil,
+                   let handles = document.solidViewport?.extrusionDepthHandles(camera: viewportCamera.value, size: geometry.size) {
+                    ExtrusionDepthHandleOverlay(handles: handles, activeField: document.activeExtrusionDepthField, unit: document.unit)
+                }
                 if !exploded, !studio, !document.editing, let pitchCircle = document.viewportPitchCircle {
                     PitchCircleOverlay(measurement: pitchCircle, unit: document.unit, camera: viewportCamera.value,
                                        split: split, section: activeSection, style: style)

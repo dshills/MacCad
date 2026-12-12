@@ -41,6 +41,14 @@ Select a part to show its available actions. Right-click the part for the full m
 
 The viewport editor supports distance Extrude, Revolve angle, custom Hole diameter and blind depth, Fillet radii, and Chamfer distances and angle. Use **Edit Feature Details** for end faces, catalog hole sizes, selection, and other operation settings.
 
+### Drag the Extrude depth
+
+1. Open an **Extrude** with **Fixed Depth** and choose **Preview**. Drag the blue arrow along the sketch normal to change the depth. If the arrow is hidden because you are looking along it, orbit the view.
+2. In **Two Sides**, drag either arrow to edit its side. In **Symmetric**, the shown value is the total depth across both sides. With the viewport focused, arrow keys step the selected depth by 1 mm. Hold Shift for 10 mm steps.
+3. Release the arrow to keep the proposed depth in the editor. Press Escape during the drag to restore the starting preview. **Apply** commits the checked solid in one Undo step.
+
+Use the inspector to edit a linked depth or to set the termination for **Through All** or **To Face**.
+
 ### Compare product configurations
 
 1. Define the part's dimensions in **Parameters**. Use the lock control on parameters that should keep their current definitions across variants.
