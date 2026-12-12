@@ -55,6 +55,8 @@ For direct sketch drawing, drag a rectangle and circle on XZ, then verify the 8 
 
 For toolbar operation drops, drag Extrude onto one of two XZ sketch regions and verify the exact preview, Apply, Undo, and reopen. Drop Fillet and Chamfer onto the same persistent solid edge and compare the two previews with known volumes. Reject stale, hidden, and occluded targets. [Operation drop guide](docs/solid-modeling.md#drag-a-modeling-tool-onto-geometry)
 
+For native package drops, open a valid Finder item from a dirty document and edit the newly opened project. Preserve the original document and Undo. Verify duplicate focus and rejection of invalid, mixed, and multiple items. [Native file guide](docs/inspection-and-exchange.md#open-export-and-recover-files)
+
 For contextual sketch relations, preview the solved geometry and downstream solids before applying. Verify a skewed plate's changed exact volume, grouped constraints in one Sketch Undo, and rejection of conflicts, stale selections, and failed native rebuilds. [Sketch relation guide](docs/sketching.md#preview-a-sketch-relation)
 
 For analytic sketch snaps, use finite lines and arcs at two zooms, draw from an external anchor to a circular tangent, and hold Option to place the raw point. Verify that a retained Horizontal guide survives sketch Undo and Redo, a driving dimension edit, native replay, and reopening. [Drawing snap guide](docs/sketching.md#snap-while-drawing)

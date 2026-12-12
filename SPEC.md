@@ -427,6 +427,8 @@ A `spline` stores `start`, `control1`, `control2`, and `end` as two-component lo
 
 **FILE-10.** New from Template shall open a new unsaved part with independent feature and body identities and editable named dimensions. Parametric Box starts at 80 × 50 × 20 mm. Mounting Plate starts at 80 × 50 × 5 mm with four Ø3.2 mm through holes centered 10 mm from each adjoining edge. The holes shall follow the named outline, thickness, diameter, and edge-offset dimensions and remain available to associative drawing callouts. Validate the generated features before installing the template. The ordinary New command shall continue to open a blank part.
 
+**FILE-11.** A document window shall accept a drop of one local `.maccad` package. Use the ordinary native package opener to validate it and open a separate editable window or focus the already-open document. Decline a mixed, multiple, stale, or unsupported drop. Preserve the receiving document and its Undo history.
+
 ## 8. Import and export
 
 **XCHG-01.** Open STEP shall produce a new untitled MacCad document. Import STEP shall add one import feature to the active document as a single undoable transaction. Accept repeated imports as new independent features and bodies. Read STEP Part 21 files with extensions `.step` or `.stp`, targeting AP203, AP214, and the AP242 geometry, names, transforms, and colors supported by OCCT. Use OCCT Extended Data Exchange (XDE). Convert recognized source length units to millimeters. Fail if required unit information cannot be resolved. Successful import embeds the geometry and metadata needed to reopen.

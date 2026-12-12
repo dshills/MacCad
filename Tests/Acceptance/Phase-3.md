@@ -3267,6 +3267,14 @@ A reverse extrusion with a 2 mm start offset spanned Y = −2 to 10 mm at 12 mm 
 
 All five focused tests passed. The full Xcode suite passed 1,126 tests with three opt-in skips and zero failures in 297.75 seconds of testing. Source hashes matched. All test instances exited, managed scratch was empty, and the recovery and MacCad `/tmp` inventories matched their baselines.
 
+## Native project package drops
+
+The hosted app decoded a Finder-style AppKit pasteboard item over a dirty document with an uncommitted Move / Rotate preview. **Bearing Plate** opened in a separate native window at 800 mm³. Dropping the package again reused the pending or open document. Editing the new part from 4 to 6 mm thickness produced 1,200 mm³ and retained its body ID through save and reopen. The original document retained its preview, committed revision, and working Undo history.
+
+Mixed and multiple items, nonlocal URLs, STEP, canceled drops, and stale drag sequences created no window. The ordinary package opener reported malformed content and a regular file with the `.maccad` extension. Both focused native window tests passed.
+
+The full Xcode suite for package drops and feature comparisons passed 1,180 tests with three opt-in skips and zero failures in 309.71 seconds of testing. Build input checksums and the recovery inventory matched their baselines. The test hosts exited, and both managed scratch and MacCad entries in `/tmp` were empty.
+
 ## Direct sketch drawing and temporary pan
 
 The hosted native Sketch workspace routed AppKit press, drag, and release events onto XZ. Dragging opposite corners created a 60 × 40 mm rectangle. Dragging from the center to the rim created a circle with a 5 mm radius. The exact **Diameter** field also accepted the named 10 mm `bore` input. The 8 mm extrusion matched 8(2,400 − 25π) mm³, or 18,571.681 mm³, in OCCT. Reopening preserved its body version and dimensions. STL retained the opening and the matching signed volume within tessellation tolerance.

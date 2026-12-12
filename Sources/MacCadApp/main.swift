@@ -36,8 +36,55 @@ private extension NSAlert {
 }
 
 @MainActor
-private final class MacCadWindow: NSWindow {
+final class MacCadWindow: NSWindow, NSDraggingDestination {
     weak var sceneDocument: SceneDocument?
+    private struct ProjectDrop: Equatable {
+        let sequence: Int
+        let url: URL
+    }
+    private var pendingProjectDrop: ProjectDrop?
+    private var openDroppedProject: ((URL) -> Bool)?
+    fileprivate let projectDropFeedback = ProjectDropFeedback()
+
+    fileprivate func acceptProjectDrops(open: @escaping (URL) -> Bool) {
+        openDroppedProject = open
+        registerForDraggedTypes([.fileURL])
+    }
+
+    func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
+
+    func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        pendingProjectDrop = projectDrop(from: sender)
+        let title = pendingProjectDrop?.url.deletingPathExtension().lastPathComponent
+        if projectDropFeedback.title != title { projectDropFeedback.title = title }
+        return pendingProjectDrop == nil ? [] : .copy
+    }
+
+    func draggingExited(_ sender: NSDraggingInfo?) { clearProjectDrop() }
+
+    func draggingEnded(_ sender: NSDraggingInfo) { clearProjectDrop() }
+
+    func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        defer { clearProjectDrop() }
+        guard let drop = projectDrop(from: sender), drop == pendingProjectDrop else { return false }
+        return openDroppedProject?(drop.url) == true
+    }
+
+    private func projectDrop(from sender: NSDraggingInfo) -> ProjectDrop? {
+        let pasteboard = sender.draggingPasteboard
+        guard openDroppedProject != nil, attachedSheet == nil, sender.draggingSourceOperationMask.contains(.copy),
+              pasteboard.pasteboardItems?.count == 1,
+              let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
+              urls.count == 1, let url = urls.first, url.isFileURL,
+              url.host.map({ $0.isEmpty || $0.lowercased() == "localhost" }) ?? true,
+              url.pathExtension.lowercased() == "maccad" else { return nil }
+        return ProjectDrop(sequence: sender.draggingSequenceNumber, url: url)
+    }
+
+    private func clearProjectDrop() {
+        pendingProjectDrop = nil
+        if projectDropFeedback.title != nil { projectDropFeedback.title = nil }
+    }
 
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown, event.charactersIgnoringModifiers == "\u{1b}",
@@ -50,6 +97,29 @@ private final class MacCadWindow: NSWindow {
             return
         }
         super.sendEvent(event)
+    }
+}
+
+@MainActor
+fileprivate final class ProjectDropFeedback: ObservableObject {
+    @Published var title: String?
+}
+
+private struct ProjectDropBadge: View {
+    @ObservedObject var feedback: ProjectDropFeedback
+
+    var body: some View {
+        if let title = feedback.title {
+            Label("Open \(title)", systemImage: "doc")
+                .font(.callout.weight(.semibold))
+                .lineLimit(1)
+                .padding(.horizontal, 13)
+                .padding(.vertical, 8)
+                .background(.regularMaterial, in: Capsule())
+                .overlay { Capsule().strokeBorder(Color.accentColor.opacity(0.55), lineWidth: 1) }
+                .padding(.top, 104)
+                .allowsHitTesting(false)
+        }
     }
 }
 
@@ -82,6 +152,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
          openPartLibrary: @escaping (Bool) -> Void = { _ in },
          openModelingWorkflows: @escaping () -> Void = {},
          dropLibraryPart: @escaping (UUID, SIMD3<Double>) -> Bool = { _, _ in false },
+         openDroppedProject: ((URL) -> Bool)? = nil,
          save: @escaping () -> Task<Bool, Never>?, saveCopy: @escaping () -> Void = {},
          startsTutorial: Bool = false, templateName: String? = nil) {
         self.sceneDocument = document
@@ -96,6 +167,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
                                   backing: .buffered, defer: false)
         super.init(window: window)
         window.sceneDocument = document
+        if let openDroppedProject { window.acceptProjectDrops(open: openDroppedProject) }
         window.delegate = self
         window.title = "MacCad"
         window.minSize = NSSize(width: 790, height: 460)
@@ -110,7 +182,8 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
                           openPartLibrary: openPartLibrary, dropLibraryPart: dropLibraryPart,
                           chooseConfigurationSTLArchive: { [weak self] in self?.chooseConfigurationSTLArchive($0) },
                           chooseConfigurationFabricationPackage: { [weak self] in self?.chooseConfigurationFabricationPackage($0) },
-                          startsTutorial: startsTutorial))
+                          startsTutorial: startsTutorial)
+                .overlay(alignment: .top) { ProjectDropBadge(feedback: window.projectDropFeedback) })
         window.setContentSize(startingSize)
         window.center()
         document.$url.sink { [weak window] url in
@@ -415,6 +488,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var windows: [DocumentWindow] = []
     private var quitting = false
     private var opening: [URL: (location: NativeDocumentLocation, window: DocumentWindow)] = [:]
+    private let documentRecoveryRoot: URL
     private(set) lazy var modelingWorkflows: ModelingWorkflowLibrary = {
         #if DEBUG
         if let scratch = ProcessInfo.processInfo.environment["MACCAD_TEST_SCRATCH"], !scratch.isEmpty {
@@ -452,6 +526,11 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private lazy var geometry = GeometryService(
         resources: Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/OCCT", isDirectory: true)
     )
+
+    init(documentRecoveryRoot: URL = RecoveryStore.defaultRoot) {
+        self.documentRecoveryRoot = documentRecoveryRoot
+        super.init()
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildMenus()
@@ -526,7 +605,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             do {
                 var discards: [RecoveryStore.QuitDiscard] = []
                 for doc in locked { discards.append(contentsOf: try await doc.prepareRecoveryForQuit()) }
-                try await RecoveryStore.commitQuitDiscards(discards)
+                try await RecoveryStore.commitQuitDiscards(discards, in: documentRecoveryRoot)
             } catch {
                 deny()
                 (current?.sceneDocument ?? locked.last)?.report(error)
@@ -555,7 +634,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func createWindow(presentations: ViewportPresentations? = nil, startsTutorial: Bool = false,
                               templateName: String? = nil) -> DocumentWindow {
-        let document = SceneDocument(geometry: geometry)
+        let document = SceneDocument(geometry: geometry, recoveryRoot: documentRecoveryRoot)
         document.qualificationPresentations = presentations
         let controller = DocumentWindow(document: document, openSTEP: { [weak self] in self?.openSTEP() },
                                         exportToFile: { [weak self, weak document] job in
@@ -569,6 +648,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }, dropLibraryPart: { [weak self, weak document] id, origin in
             guard let self, let document else { return false }
             return self.dropLibraryPart(id, into: document, at: origin)
+        }, openDroppedProject: { [weak self] url in
+            guard let self, !self.quitting else { return false }
+            self.openFile(at: url)
+            return true
         }, save: { [weak self, weak document] in
             document.flatMap { self?.save($0) }
         }, saveCopy: { [weak self, weak document] in
@@ -700,7 +783,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func presentRecovery(automatically: Bool) async {
         guard !quitting else { return }
-        let offers = await RecoveryStore.offers()
+        let offers = await RecoveryStore.offers(in: documentRecoveryRoot)
         guard !quitting, !automatically || !offers.isEmpty else { return }
         guard !offers.isEmpty else {
             NSAlert.configured("No documents to recover.", buttons: [.init("OK")]).runModal()
@@ -716,7 +799,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                                         accessory: options, buttons: [.init("Recover"), .init("Discard Snapshot"), .init("Later")]).runModal()
         guard !quitting, action != .alertThirdButtonReturn, offers.indices.contains(options.indexOfSelectedItem) else { return }
         do {
-            let claim = try RecoveryStore.claim(offers[options.indexOfSelectedItem])
+            let claim = try RecoveryStore.claim(offers[options.indexOfSelectedItem], in: documentRecoveryRoot)
             if action == .alertFirstButtonReturn {
                 let package = try await claim.load()
                 if !quitting { createWindow().sceneDocument.openCopy(package, claim: claim) }
