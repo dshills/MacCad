@@ -59,13 +59,14 @@ enum MeasurementMode: String, CaseIterable {
 enum DistanceMeasurementSource: String, CaseIterable {
     case vertices = "Vertices", edges = "Edges", faces = "Faces"
     case vertexEdge = "Vertex and Edge", vertexFace = "Vertex and Face", edgeFace = "Edge and Face"
-    case circleCenters = "Circle Centers"
+    case circleCenters = "Circle Centers", sketchPoints = "Sketch Points"
 
-    var pickKind: SceneDocument.Pick.Kind {
+    var pickKind: SceneDocument.Pick.Kind? {
         switch self {
         case .vertices, .vertexEdge, .vertexFace: .vertex
         case .edges, .edgeFace, .circleCenters: .edge
         case .faces: .face
+        case .sketchPoints: nil
         }
     }
 
@@ -78,6 +79,7 @@ enum DistanceMeasurementSource: String, CaseIterable {
         case .vertexFace: "Minimum Vertex-to-Face Distance"
         case .edgeFace: "Minimum Edge-to-Face Distance"
         case .circleCenters: "Center-to-Center Distance"
+        case .sketchPoints: "Sketch Point Distance"
         }
     }
 
@@ -90,6 +92,7 @@ enum DistanceMeasurementSource: String, CaseIterable {
         case .vertexFace: "Select one vertex and one face."
         case .edgeFace: "Select one edge and one face."
         case .circleCenters: "Select two different circular edges."
+        case .sketchPoints: "Select two different sketch points."
         }
     }
 
@@ -113,11 +116,13 @@ enum DistanceMeasurementSource: String, CaseIterable {
             if first == partner { return "Shift-click \(subject) to measure the gap." }
             return "Select \(subject), then Shift-click \(target)."
         }
-        let element = switch self {
-        case .vertices, .vertexEdge, .vertexFace: "vertex"
-        case .edges, .edgeFace: "edge"
-        case .faces: "face"
-        case .circleCenters: "circular edge"
+        let element: String
+        switch self {
+        case .vertices, .vertexEdge, .vertexFace: element = "vertex"
+        case .edges, .edgeFace: element = "edge"
+        case .faces: element = "face"
+        case .circleCenters: element = "circular edge"
+        case .sketchPoints: return "Click two visible sketch points or choose them by name."
         }
         if first != nil { return "Shift-click another \(element)." }
         if self == .circleCenters { return "Select a hole rim or circular arc, then Shift-click another." }

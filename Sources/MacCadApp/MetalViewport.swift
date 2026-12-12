@@ -749,10 +749,13 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         selectedPath.formUnion(document.viewportSketchProjections.map(\.reference))
         let diagnostic = document.viewportProfileDiagnostic
         let pickableCurves = document.viewportPickableProfileContours.union(document.viewportSweepPathReplacements ?? [])
+        let measuredPoints = document.measuresSketchPoints && !document.editing && !document.isWorking
+            ? Set(document.sketchPointMeasurementSelection) : []
         try renderer.setSketchPaths(paths, profile: document.viewportHighlightedProfile,
                                     axis: document.viewportRevolveAxis, invalid: diagnostic.curves, invalidSketch: diagnostic.sketch,
                                     sweepPath: selectedPath,
                                     selectedContours: document.viewportSelectedProfileContours, pickableContours: pickableCurves,
+                                    measuredPoints: measuredPoints,
                                     loftSectionOutline: document.viewportLoftSectionOutline,
                                     layout: layout, light: light)
         sketchPaths = paths
@@ -956,7 +959,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             return
         }
         guard sectionAllowsPicking(atX: point.x) else { return }
-        if event.clickCount == 2, event.modifierFlags.intersection([.command, .shift, .control, .option]).isEmpty,
+        if !document.measuresSketchPoints, event.clickCount == 2,
+           event.modifierFlags.intersection([.command, .shift, .control, .option]).isEmpty,
            let target = canvasPartTarget(at: point), document.runCanvasPartAction(.editBaseFeature, on: target) { return }
         do { try updateSketchPaths(for: document) } catch { needsDisplay = true; return }
         performPick(at: cursor, event: event, document: document, generation: generation)
@@ -993,6 +997,18 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     }
 
     private func performPick(at cursor: CGPoint, event: NSEvent, document: SceneDocument, generation: UUID) {
+        if document.measuresSketchPoints {
+            let available = Set(document.sketchPointMeasurementOptions.map(\.reference))
+            let points = sketchPaths.filter { $0.isPoint && available.contains($0.reference) }
+            guard !points.isEmpty,
+                  case .sketch(let reference)? = ViewportPick.findSelection(
+                    point: SIMD2(Float(cursor.x), Float(bounds.height - cursor.y)),
+                    size: bounds.size, camera: document.camera, bodies: displayedBodies, sketches: points, sketchesOnly: true,
+                    split: blueprintSplit, section: section, sectionSurfaces: sectionGeometry?.surfaces ?? [], drawableSize: drawableSize
+                  ) else { return }
+            document.selectSketchPointForMeasurement(reference, additive: event.modifierFlags.contains(.shift), generation: generation)
+            return
+        }
         let command = document.command, angled = document.angledPlane, pathPlane = document.pathPlane
         let sketchPlane = document.isChoosingSketchPlane, midplane = document.midplane != nil
         let vertexPlane = document.vertexPlane != nil, modelPlane = document.isPickingModelPlaneFace

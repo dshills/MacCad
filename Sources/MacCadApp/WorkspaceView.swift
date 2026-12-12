@@ -2134,6 +2134,7 @@ struct WorkspaceView: View {
                     if mode == .distance {
                         enumPicker("Distance between", selection: Binding(get: { document.distanceSource }, set: { document.setDistanceSource($0) }))
                     }
+                    if document.measuresSketchPoints { sketchPointMeasurementPickers }
                     if mode == .angle {
                         enumPicker("Pick", selection: Binding(get: { document.angleSource }, set: { document.setAngleSource($0) })).pickerStyle(.segmented)
                     }
@@ -2160,11 +2161,12 @@ struct WorkspaceView: View {
                         Button("Fit Pair", systemImage: "viewfinder", action: document.fitSelection)
                             .disabled(document.clearanceBodies.first == nil || document.clearanceBodies.second == nil || !document.canFitSelection)
                     }
-                    switch document.measurement {
+                    switch document.measuresSketchPoints && document.isWorking ? .working : document.measurement {
                     case .ready:
-                        let hint: String = {
+                        let hint: String? = {
                             switch mode {
                             case .diameter: return document.diameterSource.hint
+                            case .distance where document.measuresSketchPoints: return nil
                             case .distance: return document.distanceSource.hint(after: document.picks.first?.kind)
                             case .angle: return document.angleSource.hint(selectingSecond: document.picks.count == 1)
                             case .pitchCircle where document.picks.count == 1: return "Shift-click two more rims on the same plane."
@@ -2172,7 +2174,9 @@ struct WorkspaceView: View {
                             default: return mode.hint
                             }
                         }()
-                        Text(hint).font(.caption).foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
+                        if let hint {
+                            Text(hint).font(.caption).foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
+                        }
                     case .working: ProgressView(mode == .clearance ? "Checking bodies…" : "Measuring…").controlSize(.small)
                     case .failed(let message): ErrorBanner(message: message, tint: style.invalid)
                     case .reading(let reading):
@@ -2203,7 +2207,7 @@ struct WorkspaceView: View {
                     }
                     if mode == .pitchCircle, !document.picks.isEmpty { pitchCircleRims }
                     unitPicker
-                    if mode.pickKind != .body, mode != .wallThickness, let body = document.focusedBody {
+                    if mode.pickKind != .body, mode != .wallThickness, !document.measuresSketchPoints, let body = document.focusedBody {
                         subshapeSelection(body, kind: document.measurementPickKind ?? subshape,
                                           showsType: mode == .automatic,
                                           addsByDefault: mode == .distance || mode == .angle || mode == .pitchCircle)
@@ -2213,11 +2217,41 @@ struct WorkspaceView: View {
             HStack {
                 Button("Clear Selection", action: document.clearMeasurementSelection)
                     .disabled(document.selectedBody == nil && document.selectedFeature == nil && document.picks.isEmpty
+                              && document.sketchPointMeasurementSelection.isEmpty
                               && document.clearanceBodies.first == nil && document.clearanceBodies.second == nil)
                 Spacer()
                 Button("Done", action: document.finishMeasurement).keyboardShortcut(.cancelAction)
             }
         }.padding(14)
+    }
+
+    @ViewBuilder private var sketchPointMeasurementPickers: some View {
+        let options = document.sketchPointMeasurementOptions
+        if document.isWorking {
+            EmptyView()
+        } else if options.isEmpty {
+            Text("Show a solved sketch with points to measure.")
+                .font(.caption).foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
+        } else {
+            let selected = document.sketchPointMeasurementSelection.count
+            if selected < 2 {
+                Text(selected == 0 ? document.distanceSource.hint(after: nil) : "Click the other point or choose it by name.")
+                    .font(.caption).foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(0..<2) { index in
+                let other = document.sketchPointMeasurementEndpoint(at: 1 - index)
+                Picker(index == 0 ? "First Point" : "Second Point", selection: Binding(
+                    get: { document.sketchPointMeasurementEndpoint(at: index) },
+                    set: { document.setSketchPointMeasurementEndpoint($0, at: index) }
+                )) {
+                    Text("Choose a sketch point").tag(nil as ViewportSketchPath.Reference?)
+                    ForEach(options.filter { $0.reference != other }, id: \.reference) { option in
+                        Text("\(option.sketchName) · \(option.pointName)").tag(Optional(option.reference))
+                    }
+                }
+                .accessibilityIdentifier(index == 0 ? "sketch-point-measurement-first" : "sketch-point-measurement-second")
+            }
+        }
     }
 
     private func pitchCircleReading(_ result: PitchCircleMeasurement) -> some View {

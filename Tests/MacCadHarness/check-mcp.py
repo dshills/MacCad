@@ -145,6 +145,7 @@ def check(client, scratch):
     check_pocket(client, scratch)
     check_modeling_plan(client, scratch)
     check_workflow(client, scratch)
+    check_world_sketch_point_measurement(client, scratch)
     check_face_modeling(client, scratch)
     check_sketch_region(client, scratch)
     check_curved_sketch_region(client, scratch)
@@ -591,6 +592,33 @@ def check_curved_sketch_region(client, scratch):
     result = client.call("get_sketch_regions", document=reopened["id"], sketch=sketch)
     assert any(item["reference"] == lens["reference"] for item in result["items"]), result
     client.call("close_document", document=reopened["id"])
+
+
+def check_world_sketch_point_measurement(client, scratch):
+    document = client.call("new_document")["id"]
+    revision = 0
+    points = []
+    for plane, offset, position in [("XY", 0, [2, 3]), ("XZ", -7, [5, 12])]:
+        created = client.call("create_sketch", document=document, revision=revision, plane=plane,
+                              offset=offset, shape="circle", radius=2)
+        feature = created["feature"]
+        point = str(uuid4())
+        feature["parameters"]["entities"] = [{"id": point, "kind": "point", "position": position, "construction": False}]
+        feature["parameters"]["constraints"] = []
+        edited = client.call("edit_feature", document=document, revision=created["revision"], action="replace",
+                             featureID=feature["id"], feature=feature)
+        revision = edited["revision"]
+        points.append({"sketch": feature["id"], "point": point})
+
+    first, second = points
+    result = client.call("measure_sketch_points", document=document, first=first, second=second)
+    assert math.isclose(result["distanceMM"], 13), result
+    for key, expected in [("firstPointMM", [2, 3, 0]), ("secondPointMM", [5, 7, 12]), ("deltaMM", [3, 4, 12])]:
+        assert all(math.isclose(a, b, abs_tol=1e-9) for a, b in zip(result[key], expected)), result
+    client.call("measure_sketch_points", document=document, first=first, second=first, error=True)
+    assert client.call("get_model", document=document)["manifest"]["revision"] == revision
+    client.call("save_document", document=document, path=str(scratch / "MCP Measured Layout.maccad"))
+    client.call("close_document", document=document)
 
 
 def check_face_modeling(client, scratch):

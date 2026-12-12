@@ -141,6 +141,10 @@ Use `preview: true` to inspect `insertedBodies` before committing a change. Comp
 
 Call `maccad_shop_drawing` with `action: "export"`, the active solid's ID as `body`, and an absolute `path` ending in `.pdf`, `.svg`, or `.dxf`. Omit `settings` to use the saved drawing layout, or pass a complete layout with the same `bodyId`. All three formats use the current verified sheet. The tool returns the destination and model revision. Set `overwrite: true` to replace an existing file. See the [shop drawing guide](shop-drawings.md) for format details.
 
+## Measure sketch points
+
+Call `maccad_measure_sketch_points` with `first` and `second`. Each accepts a `sketch` feature ID and a `point` entity ID from `maccad_get_model`. The sketches must be visible and solved. The result includes `distanceMM`, `firstPointMM`, `secondPointMM`, and signed `deltaMM` in world axes.
+
 ## Spindle cartridge walkthrough
 
 Copy the entire [Spindle Cartridge example](../Examples/16%20Spindle%20Cartridge.maccad) to a local working folder. Give your MCP client the absolute path to that copy and a new absolute path for the PDF. This keeps the original example at 88 mm.

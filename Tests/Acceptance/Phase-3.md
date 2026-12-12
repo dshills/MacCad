@@ -3500,6 +3500,14 @@ A reverse patterned Cut preview proved both copies. Moving the second copy over 
 
 The integrated full runner used two Xcode workers and reported 1,227 passes, three opt-in skips, and zero failures in 154.1 seconds. Source hashes and all 48 recovery entries matched the baseline. Both test hosts exited, managed scratch was empty, and the test-generated macOS window state was removed.
 
+## World-space sketch point measurement
+
+On December 12, 2026, the Solid viewport measured two points in a document with no solids. One point was at world (2, 3, 0) mm. The other was on an XZ sketch in a rotated and translated component at world (5, 7, 12) mm. Native point clicks and the named endpoint menus gave **13 mm** with signed differences of **+3, +4, and +12 mm**. The test clicked off the center of each mark to confirm that the reading used the solved point. A third click began a new pair.
+
+A parameter edit moved the second point to (5, 11, 12) mm and the live span changed to √217 mm. Undo and Redo restored the corresponding readings. Hiding the component or a sketch cleared only the affected endpoint. Measuring and choosing endpoints created no history edits. The local MCP harness returned the same 13 mm and world coordinates from a separate two-plane sketch fixture and rejected a repeated point ID.
+
+All six focused Xcode checks passed. The two-worker full suite passed 1,228 tests with three opt-in skips and zero failures in 149.9 seconds. Source hashes and all 48 recovery entries matched the baseline. Both test hosts exited, managed scratch was empty, and the test-generated window state was removed.
+
 ## Native STEP cancellation acknowledgment
 
 The development run measured 117 ms for Cancel Import and 101 ms for Cancel Export. The intervals start at the native pointer press and end at the first AppKit redraw of the changed progress overlay. The STEP reader and writer were held before the kernel call at both the press and redraw. The progress controls stayed above the visible feature trail during export. Clicking Fillet in the trail selected it while the writer remained held. After Cancel Export, the row showed **Canceling export…** and Fillet stayed selected. The committed plate and existing STEP destination stayed intact. The window closed normally.

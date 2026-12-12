@@ -44,7 +44,7 @@ struct CommandSearch: View {
         case modeling(ModelCommand.Kind)
         case sketchTool(SketchTools.Tool)
         case sketch, sketchPlane, faceSketch, pathSketch, midplaneSketch, angledSketch, edit, measure, measureAngle, measureFaceDistance, measureEdgeDistance, clearance, fit, fitSelection
-        case measureEdgeFaceDistance, measureVertexFaceDistance, measureVertexEdgeDistance
+        case measureEdgeFaceDistance, measureVertexFaceDistance, measureVertexEdgeDistance, measureSketchPointDistance
         case tangentEdges, projectEdge, sketchMirror, sketchMove, sketchRotate, sketchScale, sketchOutline, sketchFillet, sketchChamfer, featureMove, featureInsert
         case alignFaces, alignCircularEdges, moveBodies, addComponent, startNamedPart, moveComponent
         case thinExtrude, sketchPlaneHole, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
@@ -134,6 +134,9 @@ struct CommandSearch: View {
             case .measureVertexFaceDistance: Spec("Measure Vertex to Face", "minimum gap from vertex point corner to surface face clearance closest points", needSolid) { $0.measureVertexFaceDistance() }
             case .measureVertexEdgeDistance: Spec("Measure Vertex to Edge", "minimum gap from vertex point corner to finite edge line arc clearance closest points", needSolid) { $0.measureVertexEdgeDistance() }
             case .measureCenterDistance: Spec("Measure Center Distance", "hole spacing pitch chord between centers centre to centre rim arc", needSolid) { $0.measureCenterDistance() }
+            case .measureSketchPointDistance: Spec("Measure Sketch Points", "world distance between two points coordinate delta", {
+                $0.canMeasureSketchPoints ? nil : "Show a solved sketch with points"
+            }) { $0.measureSketchPointDistance() }
             case .measurePitchCircle: Spec("Measure Pitch Circle", "bolt circle diameter PCD fit hole pattern center circle rim inspect", needSolid) { $0.measurePitchCircle() }
             case .measureWallThickness: Spec("Measure Wall Thickness", "shell enclosure bore floor material thickness inspect", needSolid) { $0.measureWallThickness() }
             case .massProperties: Spec("Mass Properties", "measure center centre centroid gravity balance weight density inertia surface area volume", needSolid) { $0.measureMassProperties() }
@@ -304,7 +307,7 @@ struct CommandSearch: View {
                        .insertReusablePart, .partLibrary, .saveBodyToLibrary, .saveComponentToLibrary, .partsList, .measure,
                        .measureAngle, .measureFaceDistance, .measureEdgeDistance,
                        .measureEdgeFaceDistance, .measureVertexFaceDistance, .measureVertexEdgeDistance,
-                       .measureCenterDistance, .measurePitchCircle, .measureWallThickness, .massProperties, .clearance, .explodedView,
+                       .measureCenterDistance, .measureSketchPointDistance, .measurePitchCircle, .measureWallThickness, .massProperties, .clearance, .explodedView,
                        .assemblyMotion, .screwDrive, .productConfigurations, .manufacturingChecks, .modelingWorkflows, .dependencyInspector, .savedViews, .studio,
                        .saveOrExport, .imageExport(.viewport), .imageExport(.selectedPart), .imageExport(.sketch), .imageExport(.studio)] : []
                 entries = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch, .vertexPlaneSketch]

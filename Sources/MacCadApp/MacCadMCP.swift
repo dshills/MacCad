@@ -24,6 +24,8 @@ struct MacCadMCP {
     private static let faceArguments: Object = ["body": string, "featureID": string, "reference": string, "cap": choice(["start", "end"])]
     private static let faceSelector: Object = ["type": "object", "properties": faceArguments,
                                                "required": ["body"], "additionalProperties": false]
+    private static let sketchPointSelector: Object = ["type": "object", "properties": ["sketch": string, "point": string],
+                                                      "required": ["sketch", "point"], "additionalProperties": false]
     private static let sketchArguments: Object = ["revision": integer, "shape": choice(["rectangle", "circle"]),
         "origin": coordinates, "width": number, "height": number, "radius": number, "name": string, "preview": boolean]
 
@@ -125,6 +127,8 @@ struct MacCadMCP {
         tool("measure", "Measure exact B-rep mass properties, edge length, face area, vertex position, or body clearance. Results use millimeters.",
              ["body": string, "kind": choice(["mass", "length", "area", "vertex", "clearance"]),
               "reference": string, "otherBody": string], requiring: ["body", "kind"], readOnly: true),
+        tool("measure_sketch_points", "Measure two visible solved sketch points in world coordinates, including sketches on different planes. Results use millimeters.",
+             ["first": sketchPointSelector, "second": sketchPointSelector], requiring: ["first", "second"], readOnly: true),
         tool("select", "Select a feature, body, or persistent subshape in the visible MacCad window.",
              ["feature": string, "body": string, "kind": choice(["face", "edge", "vertex"]), "reference": string, "additive": boolean]),
         tool("set_view", "Set the native view orientation, projection, Blueprint divider, or world-axis section, and optionally fit the view. Use null to clear the divider or section.",
@@ -264,6 +268,7 @@ struct MacCadMCP {
             }
         case "maccad_export_model": return try await export(args, from: doc)
         case "maccad_measure": return try await measure(args, in: doc)
+        case "maccad_measure_sketch_points": return try measureSketchPoints(args, in: doc)
         case "maccad_select": try select(args, in: doc)
         case "maccad_set_view": try setView(args, in: doc)
         case "maccad_shop_drawing": return try await drawing(args, in: window)
@@ -920,6 +925,21 @@ struct MacCadMCP {
             return [kind == "area" ? "areaMM2" : "lengthMM": value, "pointMM": vector(point)]
         default: throw MCPFailure("Unknown measurement.")
         }
+    }
+
+    private func measureSketchPoints(_ args: Arguments, in doc: SceneDocument) throws -> Object {
+        guard !doc.editing, !doc.isWorking else {
+            throw MCPFailure("Finish the current edit before measuring sketch points.")
+        }
+        func reference(_ name: String) throws -> ViewportSketchPath.Reference {
+            let point = Arguments(values: try args.object(name))
+            return try .init(profile: point.required("sketch"), entity: point.required("point"), isAxis: false)
+        }
+        guard let reading = try doc.sketchPointDistance(reference("first"), reference("second")), let span = reading.span else {
+            throw MCPFailure("Choose two different points on visible, solved sketches.")
+        }
+        return ["distanceMM": reading.magnitude, "firstPointMM": vector(span.first), "secondPointMM": vector(span.second),
+                "deltaMM": vector(span.delta)]
     }
 
     private func select(_ args: Arguments, in doc: SceneDocument) throws {

@@ -9,6 +9,7 @@ import os
 import PDFKit
 import QuartzCore
 import simd
+import SwiftUI
 import XCTest
 
 final class PhaseThreeTests: XCTestCase {
@@ -9300,6 +9301,178 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertNil(document.measurementMode)
         XCTAssertEqual(document.measurement, .ready)
         XCTAssertEqual(document.picks.count, 1)
+    }
+
+    @MainActor func testWorldSketchPointMeasurementReplaysAcrossPlacedSketchesWithoutSolids() async throws {
+        let history = makeHistory()
+        let (createComponent, owner) = try await history.prepareCreateComponent(name: "Placed Bracket")
+        try history.commit(createComponent)
+        let parameter = try DocumentParameter(name: "locator_x", kind: .length, formula: .init("4 mm", unit: .mm))
+        try await setParameters([parameter], in: history)
+
+        var xy = try SketchDraft.rectangle(Point2(-2, -1), Point2(7, 7))
+        let firstPoint = try xy.addPoint(Point2(2, 3))
+        let firstSketch = try await add(.sketch(.init(frame: .init(.xy), draft: xy)), inputs: [.datum(.xy)],
+                                        name: "Base Layout", to: history)
+        var xz = try SketchDraft.rectangle(Point2(0, 4), Point2(12, 17))
+        let secondPoint = try xz.addPoint(Point2(4, 12))
+        let anchor = SketchConstraint(.fixPoint, [SketchRef(secondPoint, .point)], .point(Point2(4, 12)))
+        xz.constraints.append(anchor)
+        let secondSketch = try Feature(.sketch(.init(frame: .init(.xz), draft: xz)), inputs: [.datum(.xz)],
+                                       name: "Upright Layout",
+                                       expressions: [.init(field: .sketchDimension(.coordinate(anchor.id, 0)),
+                                                           formula: .init("locator_x", unit: .mm))],
+                                       componentID: owner)
+        try await append(secondSketch, to: history)
+        // A native document can retain the component placement after its final solid is removed.
+        try await edit(history) { package in
+            var components = package.manifest.components
+            let index = try XCTUnwrap(components.firstIndex { $0.id == owner })
+            components[index].placement = ComponentPlacement(translation: SIMD3(5, 3, 0), rotation: SIMD3(0, 0, .pi / 2))
+            package.manifest.components = components
+        }
+
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        let baseline = document.part.package.manifest
+        let first = ViewportSketchPath.Reference(profile: firstSketch.id, entity: firstPoint, isAxis: false)
+        let second = ViewportSketchPath.Reference(profile: secondSketch.id, entity: secondPoint, isAxis: false)
+        let firstWorld = SIMD3<Double>(2, 3, 0), secondWorld = SIMD3<Double>(5, 7, 12)
+        XCTAssertTrue(document.part.bodies.isEmpty)
+        XCTAssertTrue(document.visibleGeometry.isEmpty)
+        document.measure()
+        document.setMeasurementMode(.distance)
+        document.setDistanceSource(.sketchPoints)
+        XCTAssertTrue(document.measuresSketchPoints)
+        XCTAssertNil(document.measurementPickKind)
+        let options = document.sketchPointMeasurementOptions
+        XCTAssertEqual(Set(options.map(\.reference)), [first, second])
+        XCTAssertEqual(Set(options.map(\.sketchName)), ["Root · Base Layout", "Placed Bracket · Upright Layout"])
+        assertDistance(try XCTUnwrap(options.first { $0.reference == first }).position, firstWorld, accuracy: 1e-9)
+        assertDistance(try XCTUnwrap(options.first { $0.reference == second }).position, secondWorld, accuracy: 1e-9)
+
+        func checkReading(second expected: SIMD3<Double>, spanLength: Double) throws -> MeasurementReading {
+            guard case .reading(let reading) = document.measurement else {
+                return try XCTUnwrap(nil, "Expected a sketch point distance.")
+            }
+            let span = try XCTUnwrap(reading.span)
+            XCTAssertEqual(reading.mode, .distance)
+            XCTAssertEqual(reading.magnitude, spanLength, accuracy: 1e-9)
+            assertDistance(span.first, firstWorld, accuracy: 1e-9)
+            assertDistance(span.second, expected, accuracy: 1e-9)
+            assertDistance(span.delta, expected - firstWorld, accuracy: 1e-9)
+            XCTAssertEqual(document.sketchPointMeasurementSelection, [first, second])
+            return reading
+        }
+
+        let size = CGSize(width: 850, height: 600)
+        var camera = document.camera
+        camera.angles = Camera.angles(facing: SIMD3(1, -2, 1.3))
+        camera.fit(minimum: SIMD3(-2, -1, 0), maximum: SIMD3(7, 15, 17))
+        document.camera = camera
+        let frame = NSRect(origin: .zero, size: size)
+        let viewport = try DrawableViewport(document: document)
+        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = viewport
+        viewport.frame = frame
+        viewport.drawableSize = size
+        defer { window.close() }
+        func click(_ point: SIMD3<Double>) throws {
+            viewport.update(increasedContrast: false, light: false)
+            let matrix = camera.matrix(aspect: Float(size.width / size.height), relativeTo: camera.center)
+            let screen = try XCTUnwrap(camera.screenPoint(point, matrix: matrix, size: size))
+            // Hit the diamond off center to prove the span uses the solved point.
+            let local = CGPoint(x: screen.x + 2, y: viewport.isFlipped ? screen.y : size.height - screen.y)
+            func event(_ type: NSEvent.EventType) throws -> NSEvent {
+                try XCTUnwrap(NSEvent.mouseEvent(with: type, location: viewport.convert(local, to: nil),
+                                                modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                                                context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            }
+            viewport.mouseDown(with: try event(.leftMouseDown))
+            viewport.mouseUp(with: try event(.leftMouseUp))
+        }
+        try click(firstWorld)
+        XCTAssertEqual(document.sketchPointMeasurementSelection, [first])
+        XCTAssertEqual(document.measurement, .ready)
+        document.setSketchPointMeasurementEndpoint(second, at: 1)
+        _ = try checkReading(second: secondWorld, spanLength: 13)
+        try click(firstWorld)
+        XCTAssertEqual(document.sketchPointMeasurementSelection, [first])
+        try click(secondWorld)
+        let original = try checkReading(second: secondWorld, spanLength: 13)
+        XCTAssertEqual(original.formatted(in: .mm, locale: Locale(identifier: "en_US_POSIX")), "13 mm")
+        XCTAssertTrue(document.canFitMeasurementSpan)
+        try await captureWorldSketchMeasurementIfRequested(in: document, camera: camera, reading: original)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertFalse(document.canUndo)
+
+        var amended = baseline
+        amended.setParameters([try .init(name: "locator_x", kind: .length, formula: .init("8 mm", unit: .mm))])
+        document.beginParameterEditing()
+        await document.previewParametersAndWait(amended)
+        XCTAssertTrue(document.canApplyParameterPreview(amended), document.error ?? "")
+        XCTAssertNil(document.viewportReading)
+        document.applyParameterPreview(amended)
+        await document.waitUntilIdle()
+        let moved = SIMD3<Double>(5, 11, 12)
+        _ = try checkReading(second: moved, spanLength: sqrt(217))
+        XCTAssertEqual(document.part.package.manifest.revision, baseline.revision + 1)
+        document.undo()
+        _ = try checkReading(second: secondWorld, spanLength: 13)
+        document.redo()
+        _ = try checkReading(second: moved, spanLength: sqrt(217))
+
+        let beforeHide = document.part.package.manifest
+        document.setComponentVisible(false, for: owner)
+        XCTAssertEqual(document.sketchPointMeasurementOptions.map(\.reference), [first])
+        XCTAssertEqual(document.sketchPointMeasurementSelection, [first])
+        XCTAssertEqual(document.measurement, .ready)
+        XCTAssertNil(document.viewportReading)
+        document.setComponentVisible(true, for: owner)
+        XCTAssertEqual(document.sketchPointMeasurementSelection, [first])
+        document.setSketchPointMeasurementEndpoint(second, at: 1)
+        _ = try checkReading(second: moved, spanLength: sqrt(217))
+        XCTAssertEqual(document.part.package.manifest, beforeHide)
+
+        document.toggleSketchVisibility(firstSketch.id)
+        await document.waitUntilIdle()
+        XCTAssertEqual(document.sketchPointMeasurementSelection, [second])
+        XCTAssertNil(document.viewportReading)
+        document.toggleSketchVisibility(firstSketch.id)
+        await document.waitUntilIdle()
+        XCTAssertEqual(document.measurement, .ready)
+        document.setSketchPointMeasurementEndpoint(first, at: 0)
+        _ = try checkReading(second: moved, spanLength: sqrt(217))
+        document.finishMeasurement()
+        XCTAssertTrue(document.sketchPointMeasurementSelection.isEmpty)
+        XCTAssertEqual(document.measurement, .ready)
+    }
+
+    @MainActor private func captureWorldSketchMeasurementIfRequested(in document: SceneDocument, camera: Camera,
+                                                                    reading: MeasurementReading) async throws {
+        guard let path = ProcessInfo.processInfo.environment["MACCAD_WORLD_SKETCH_POINTS_SCREENSHOT"] else { return }
+        let size = CGSize(width: 1100, height: 680)
+        let projection = ViewportSketchProjection(camera: camera, size: size, aspect: Float(size.width / size.height),
+                                                  comparesBlueprint: false)
+        let renderer = try ViewportRenderer()
+        try renderer.setSketchPaths(document.viewportSketches.map { $0.tessellated(in: projection) },
+                                    measuredPoints: Set(document.sketchPointMeasurementSelection))
+        let background = StudioSettings.clearColor(nil, light: false, increasedContrast: false, forPNG: true)
+        let viewport = try await renderer.captureViewport(width: Int(size.width), height: Int(size.height), camera: camera,
+                                                          framing: nil, blueprintSplit: nil, section: nil, clearColor: background,
+                                                          contourWidth: 1)
+        let span = try XCTUnwrap(reading.span)
+        let composed = ImageRenderer(content:
+            ZStack {
+                Image(decorative: viewport, scale: 1)
+                MeasurementSpanOverlay(span: span, annotation: reading.formatted(in: document.unit), camera: camera,
+                                       split: nil, section: nil, style: WorkspaceStyle(light: false))
+            }.frame(width: size.width, height: size.height)
+        )
+        let image = try XCTUnwrap(composed.cgImage)
+        let data = try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
+        try data.write(to: URL(fileURLWithPath: path), options: .atomic)
     }
 
     @MainActor func testSketchOffsetEditorQueuesWithSketchEditsAndPreviewsItsWorldPlacement() async throws {

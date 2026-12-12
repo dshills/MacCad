@@ -510,6 +510,7 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var angleSource = AngleMeasurementSource.faces
     @Published private(set) var measurement: MeasurementState = .ready
     @Published private(set) var clearanceBodies = ClearanceBodyPair()
+    @Published private var sketchPointMeasurementEndpoints: [ViewportSketchPath.Reference?] = [nil, nil]
     @Published var massDensityText = ""
     @Published private(set) var isCheckingShellOpenings = false
     @Published private(set) var shellOpeningIssue: String?
@@ -1429,6 +1430,7 @@ final class SceneDocument: ObservableObject {
                 self.selectedFeature = nil
             }
         }
+        if measuresSketchPoints { refreshSketchPointMeasurement() }
         viewportGeneration = UUID()
     }
 
@@ -1621,7 +1623,8 @@ final class SceneDocument: ObservableObject {
     func beginParameterEditing() {
         guard canEditParameters else { return }
         dependencyParameterReveal = nil
-        finishMeasurement(); error = nil; reviewView = .proposed; isEditingParameters = true; viewportGeneration = UUID()
+        if !measuresSketchPoints { finishMeasurement() }
+        error = nil; reviewView = .proposed; isEditingParameters = true; viewportGeneration = UUID()
     }
 
     func previewParameterChanges(_ manifest: PartManifest) {
@@ -2588,6 +2591,7 @@ final class SceneDocument: ObservableObject {
         var bounds = ViewBounds()
         for body in bodies { bounds.include(body.scene.properties) }
         camera.fit(minimum: bounds.minimum, maximum: bounds.maximum)
+        if measuresSketchPoints { refreshSketchPointMeasurement() }
         viewportGeneration = UUID()
     }
 
@@ -12737,6 +12741,7 @@ final class SceneDocument: ObservableObject {
     func measureVertexEdgeDistance() { beginDistanceMeasurement(.vertexEdge) }
     func measureVertexFaceDistance() { beginDistanceMeasurement(.vertexFace) }
     func measureCenterDistance() { beginDistanceMeasurement(.circleCenters) }
+    func measureSketchPointDistance() { beginDistanceMeasurement(.sketchPoints) }
     func measureWallThickness() { beginMeasurementMode(.wallThickness) }
     func measurePitchCircle() { beginMeasurementMode(.pitchCircle) }
 
@@ -12762,12 +12767,14 @@ final class SceneDocument: ObservableObject {
     }
 
     var measuresCircleCenters: Bool { measurementMode == .distance && distanceSource == .circleCenters }
+    var measuresSketchPoints: Bool { measurementMode == .distance && distanceSource == .sketchPoints }
     private var measuresMixedDistance: Bool { measurementMode == .distance && distanceSource.partner != nil }
     private var browsesMeasurementSubshapes: Bool {
         measurementMode == .distance || measurementMode == .angle || measurementMode == .pitchCircle
     }
 
     private func acceptsMeasurementPick(_ pick: Pick) -> Bool {
+        if measuresSketchPoints { return false }
         if measuresMixedDistance { return distanceSource.supports(pick.kind) }
         if let kind = measurementPickKind, pick.kind != kind { return false }
         return !(measuresCircleCenters || measurementMode == .pitchCircle) || matchesMeasurementGeometry(pick)
@@ -12821,12 +12828,13 @@ final class SceneDocument: ObservableObject {
         guard let previous = measurementMode, previous != mode, !editing else { return }
         let first = focusedBody?.id
         measurementMode = mode; viewportGeneration = UUID()
+        sketchPointMeasurementEndpoints = [nil, nil]
         if mode == .clearance {
             picks = []; clearanceBodies = ClearanceBodyPair(first: first)
         } else {
             if mode == .wallThickness {
                 picks = Array(picks.filter { $0.kind == .face && $0.location != nil }.suffix(1))
-            } else if measurementPickKind != nil {
+            } else if measurementPickKind != nil || measuresSketchPoints {
                 picks = compatibleMeasurementPicks()
             }
             if previous == .clearance { clearanceBodies = ClearanceBodyPair() }
@@ -12855,6 +12863,105 @@ final class SceneDocument: ObservableObject {
         clearanceBodies = pair; viewportGeneration = UUID(); queueMeasurement()
     }
 
+    struct SketchPointMeasurementOption {
+        let reference: ViewportSketchPath.Reference
+        let sketchName: String
+        let pointName: String
+        let position: SIMD3<Double>
+    }
+
+    var canMeasureSketchPoints: Bool {
+        !editing && !isWorking && part.sketches.keys.contains { id in
+            visibleSketchForMeasurement(id)?.solution.sketch.entities.contains(where: { !$0.construction && $0.curve.kind == .point }) == true
+        }
+    }
+
+    var sketchPointMeasurementOptions: [SketchPointMeasurementOption] {
+        guard measuresSketchPoints, !editing, !isWorking else { return [] }
+        let manifest = part.package.manifest
+        let components = Dictionary(uniqueKeysWithValues: componentRows.map { ($0.id, $0.name) })
+        return manifest.features.flatMap { feature -> [SketchPointMeasurementOption] in
+            guard let sketch = visibleSketchForMeasurement(feature.id) else { return [] }
+            let owner = componentOwner(ofFeature: feature.id)
+            let name = if components.count > 1, let component = components[owner] { "\(component) · \(feature.name)" }
+                else { feature.name }
+            let pose = manifest.componentPlacement(feature.componentID).rigidPose
+            let points = sketch.solution.sketch.entities.compactMap { entity -> (CADID, Point2)? in
+                if !entity.construction, case .point(let local) = entity.curve { return (entity.id, local) }
+                return nil
+            }
+            return points.enumerated().map { index, point in
+                .init(reference: .init(profile: feature.id, entity: point.0, isAxis: false), sketchName: name,
+                      pointName: "Point \(index + 1)", position: pose.point(sketch.frame.world(point.1)))
+            }
+        }
+    }
+
+    var sketchPointMeasurementSelection: [ViewportSketchPath.Reference] {
+        sketchPointMeasurementEndpoints.compactMap { $0 }
+    }
+
+    func sketchPointMeasurementEndpoint(at index: Int) -> ViewportSketchPath.Reference? {
+        guard sketchPointMeasurementEndpoints.indices.contains(index) else { return nil }
+        return sketchPointMeasurementEndpoints[index]
+    }
+
+    func setSketchPointMeasurementEndpoint(_ reference: ViewportSketchPath.Reference?, at index: Int) {
+        guard measuresSketchPoints, !editing, !isWorking, sketchPointMeasurementEndpoints.indices.contains(index),
+              sketchPointMeasurementEndpoints[index] != reference else { return }
+        if let reference {
+            guard sketchPointMeasurementEndpoints[1 - index] != reference, sketchPointWorldPosition(reference) != nil else { return }
+        }
+        sketchPointMeasurementEndpoints[index] = reference
+        viewportGeneration = UUID()
+        queueMeasurement()
+    }
+
+    func selectSketchPointForMeasurement(_ reference: ViewportSketchPath.Reference, additive: Bool, generation: UUID) {
+        guard measuresSketchPoints, canPickInViewport, !editing, !isWorking, generation == viewportGeneration,
+              sketchPointWorldPosition(reference) != nil else { return }
+        if additive, let index = sketchPointMeasurementEndpoints.firstIndex(of: reference) {
+            setSketchPointMeasurementEndpoint(nil, at: index)
+        } else if let index = sketchPointMeasurementEndpoints.firstIndex(of: nil) {
+            setSketchPointMeasurementEndpoint(reference, at: index)
+        } else {
+            sketchPointMeasurementEndpoints = [reference, nil]
+            viewportGeneration = UUID()
+            queueMeasurement()
+        }
+    }
+
+    private func visibleSketchForMeasurement(_ id: CADID) -> EvaluatedSketch? {
+        let owner = componentOwner(ofFeature: id)
+        guard !isShowingExplodedView, !showsStudio, part.sketchVisible(id), componentIsVisible(owner),
+              !showsBodyIsolation || (showsComponentIsolation && bodyIsolation?.scope == .component(owner)) else { return nil }
+        return part.sketches[id]
+    }
+
+    private func sketchPointWorldPosition(_ reference: ViewportSketchPath.Reference) -> SIMD3<Double>? {
+        guard !reference.isAxis, let sketch = visibleSketchForMeasurement(reference.profile),
+              let entity = sketch.solution.sketch.entities.first(where: { $0.id == reference.entity }),
+              !entity.construction, case .point(let local) = entity.curve,
+              let feature = part.package.manifest.features.first(where: { $0.id == reference.profile }) else { return nil }
+        return part.package.manifest.componentPlacement(feature.componentID).rigidPose.point(sketch.frame.world(local))
+    }
+
+    func sketchPointDistance(_ first: ViewportSketchPath.Reference, _ second: ViewportSketchPath.Reference) -> MeasurementReading? {
+        guard first != second, let a = sketchPointWorldPosition(first), let b = sketchPointWorldPosition(second) else { return nil }
+        let span = MeasurementReading.Span(first: a, second: b)
+        let length = simd_length(span.delta)
+        guard length.isFinite else { return nil }
+        return .init(mode: .distance, magnitude: length, span: span)
+    }
+
+    private func refreshSketchPointMeasurement(sameDocument: Bool = true) {
+        let current = sketchPointMeasurementEndpoints.map { reference in
+            reference.flatMap { sameDocument && sketchPointWorldPosition($0) != nil ? $0 : nil }
+        }
+        if current != sketchPointMeasurementEndpoints { sketchPointMeasurementEndpoints = current }
+        queueMeasurement()
+    }
+
     var viewportClearance: BodyClearance? {
         guard case .clearance(let result) = measurement, let first = clearanceBodies.first, let second = clearanceBodies.second,
               visibleGeometry.contains(where: { $0.id == first }), visibleGeometry.contains(where: { $0.id == second }) else { return nil }
@@ -12862,7 +12969,7 @@ final class SceneDocument: ObservableObject {
     }
 
     var viewportReading: MeasurementReading? {
-        guard !editing else { return nil }
+        guard !editing, !measuresSketchPoints || !isWorking else { return nil }
         if case .reading(let reading) = measurement { return reading }
         guard let clearance = viewportClearance, clearance.overlapVolume == 0 else { return nil }
         return clearance.distanceReading
@@ -12914,6 +13021,7 @@ final class SceneDocument: ObservableObject {
 
     func setDistanceSource(_ source: DistanceMeasurementSource) {
         guard measurementMode == .distance, source != distanceSource else { return }
+        sketchPointMeasurementEndpoints = [nil, nil]
         distanceSource = source; viewportGeneration = UUID(); picks = compatibleMeasurementPicks(); queueMeasurement()
     }
 
@@ -12923,6 +13031,10 @@ final class SceneDocument: ObservableObject {
     }
 
     func clearMeasurementSelection() {
+        if !sketchPointMeasurementSelection.isEmpty {
+            sketchPointMeasurementEndpoints = [nil, nil]
+            viewportGeneration = UUID()
+        }
         setClearanceBodies(ClearanceBodyPair()); picks = []; selectedBody = nil; selectedFeature = nil; queueMeasurement()
     }
 
@@ -12930,12 +13042,20 @@ final class SceneDocument: ObservableObject {
         guard measurementMode != nil else { return }
         measurementTask?.cancel(); measurementTask = nil
         if measurementMode == .clearance { clearanceBodies = ClearanceBodyPair() }
+        sketchPointMeasurementEndpoints = [nil, nil]
         measurementMode = nil; measurement = .ready; viewportGeneration = UUID()
     }
 
     private func queueMeasurement() {
         measurementTask?.cancel()
         guard let mode = measurementMode else { return }
+        if measuresSketchPoints {
+            measurementTask = nil
+            if let first = sketchPointMeasurementEndpoints[0], let second = sketchPointMeasurementEndpoints[1] {
+                measurement = sketchPointDistance(first, second).map(MeasurementState.reading) ?? .ready
+            } else { measurement = .ready }
+            return
+        }
         measurement = .ready
         // Read after the selection transaction so the body and subshape list
         // describe the same click. A subsequent click cancels this request.
@@ -13028,6 +13148,7 @@ final class SceneDocument: ObservableObject {
             measurement = .working
             let a: SIMD3<Double>, b: SIMD3<Double>
             switch source {
+            case .sketchPoints: return nil
             case .faces:
                 let result = try await geometry.faceDistance(from, key: first.key, meshOrdinal: first.meshOrdinal,
                                                              to: to, targetKey: second.key, targetMeshOrdinal: second.meshOrdinal,
@@ -13443,6 +13564,10 @@ final class SceneDocument: ObservableObject {
 
     private func refreshMeasurement(from previous: PartEvaluation, focused priorBody: BodyVersion?) {
         let sameDocument = previous.package.manifest.documentId == part.package.manifest.documentId
+        if measuresSketchPoints {
+            refreshSketchPointMeasurement(sameDocument: sameDocument)
+            return
+        }
         if measurementMode == .clearance {
             var pair = sameDocument ? clearanceBodies : ClearanceBodyPair()
             for role in ClearanceBodyPair.Role.allCases where pair[role].map({ part.active[$0] == nil }) == true { pair[role] = nil }
