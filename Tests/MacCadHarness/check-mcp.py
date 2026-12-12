@@ -68,9 +68,8 @@ def check(client, scratch):
     tools = client.request("tools/list")["result"]["tools"]
     assert any(tool["name"] == "maccad_edit_feature" for tool in tools)
     assert any(tool["name"] == "maccad_reference_repair" for tool in tools)
-    assert {"maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole"} <= {
-        tool["name"] for tool in tools
-    }
+    assert {"maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole",
+            "maccad_create_sketch_geometry", "maccad_fillet", "maccad_chamfer"} <= {tool["name"] for tool in tools}
     assert client.call("list_documents") == {"documents": []}
 
     new = client.call("new_document")
@@ -147,6 +146,8 @@ def check(client, scratch):
     client.call("close_document", document=threaded)
     check_pocket(client, scratch)
     check_modeling_plan(client, scratch)
+    check_typed_sketch_geometry(client, scratch)
+    check_typed_edge_finishes(client, scratch)
     check_typed_revolve_and_hole(client, scratch)
     check_typed_face_hole(client, scratch)
     check_workflow(client, scratch)
@@ -681,21 +682,197 @@ def check_modeling_plan(client, scratch):
     client.call("close_document", document=reopened["id"])
 
 
+def check_typed_sketch_geometry(client, scratch):
+    document = client.call("new_document")["id"]
+    radius_parameter = {"name": "window_radius", "kind": "length", "formula": {"text": "2 mm", "lengthUnit": "mm"}}
+    entities = [
+        {"id": "spline", "type": "spline", "start": [0, 0], "control1": [10, 20], "control2": [20, 20], "end": [30, 0]},
+        {"id": "chord", "type": "line", "start": [30, 0], "end": [0, 0]},
+        {"id": "window", "type": "circle", "center": [15, 6], "radius": 2},
+        {"id": "arc", "type": "arc", "center": [40, 10], "radius": 5,
+         "startAngleDegrees": 20, "sweepDegrees": -120, "construction": True},
+        {"id": "datum", "type": "point", "position": [45, 20], "construction": True},
+    ]
+    constraints = [
+        {"id": "closeLeft", "type": "coincident", "references": [{"entity": "spline", "role": "start"},
+                                                                 {"entity": "chord", "role": "end"}]},
+        {"id": "closeRight", "type": "coincident", "references": [{"entity": "spline", "role": "end"},
+                                                                  {"entity": "chord", "role": "start"}]},
+        {"id": "chordLeft", "type": "coincident", "references": [{"entity": "chord", "role": "end"}, {"role": "origin"}]},
+        {"id": "chordRight", "type": "fixPoint", "references": [{"entity": "chord", "role": "start"}], "value": [30, 0]},
+        {"id": "windowCenter", "type": "fixPoint", "references": [{"entity": "window", "role": "center"}]},
+        {"id": "windowRadius", "type": "radius", "references": [{"entity": "window", "role": "entity"}],
+         "value": 2, "formula": "window_radius"},
+    ]
+    sketch_step = {"command": "maccad_create_sketch_geometry", "as": "outline",
+                   "arguments": {"plane": "XY", "name": "Spline plate outline", "entities": entities, "constraints": constraints}}
+    parameter_step = {"command": "maccad_set_parameters", "arguments": {"parameters": [radius_parameter]}}
+    extrusion_step = {"command": "maccad_extrude", "arguments": {"sketch": "$outline", "distance": 8}}
+
+    def preview(steps, status):
+        receipt = client.call("preview_plan", document=document, revision=0, steps=steps)
+        return wait_for_plan(client, document, receipt, status)
+
+    bad_constraint = {"id": "orphan", "type": "fixPoint", "references": [{"entity": "missing", "role": "point"}]}
+    invalid_sketch = {**sketch_step, "arguments": {**sketch_step["arguments"], "constraints": [bad_constraint]}}
+    empty = client.call("get_model", document=document)["manifest"]
+    failed = preview([parameter_step, invalid_sketch, extrusion_step], "failed")
+    assert failed["completedSteps"] == 1 and "Step 2" in failed["message"], failed
+    client.call("apply_plan", document=document, planId=failed["planId"], error=True)
+    assert client.call("get_model", document=document)["manifest"] == empty
+
+    steps = [parameter_step, sketch_step, extrusion_step]
+    canceled = preview(steps, "ready")
+    client.call("cancel_plan", document=document, planId=canceled["planId"])
+    client.call("apply_plan", document=document, planId=canceled["planId"], error=True)
+    assert client.call("get_model", document=document)["manifest"] == empty
+
+    ready = preview(steps, "ready")
+    _, sketch, extrusion = ready["results"]
+    (body,) = ready["bodies"]
+    assert extrusion["bodyID"] == body["id"] and body["solidCount"] == 1, ready
+    assert math.isclose(body["volumeMM3"], 2400 - 32 * math.pi, abs_tol=1e-6), body
+    assert set(sketch["entityIDs"]) == {entity["id"] for entity in entities}, sketch
+    assert set(sketch["constraintIDs"]) == {constraint["id"] for constraint in constraints}, sketch
+    assert client.call("get_model", document=document)["manifest"] == empty
+    applied = client.call("apply_plan", document=document, planId=ready["planId"])
+    assert applied["revision"] == 1 and applied["canUndo"] and applied["bodies"] == [body], applied
+    undone = client.call("history", document=document, revision=1, action="undo")
+    assert undone["bodies"] == [] and not undone["canUndo"] and undone["canRedo"], undone
+    redone = client.call("history", document=document, revision=undone["revision"], action="redo")
+    assert redone["bodies"] == [body], redone
+
+    radius_parameter = {**radius_parameter, "formula": {"text": "3 mm", "lengthUnit": "mm"}}
+    resized = client.call("set_parameters", document=document, revision=redone["revision"], parameters=[radius_parameter])
+    (wider_window,) = resized["bodies"]
+    assert wider_window["id"] == body["id"] and wider_window["featureID"] == body["featureID"], resized
+    assert math.isclose(wider_window["volumeMM3"], 2400 - 72 * math.pi, abs_tol=1e-6), wider_window
+
+    # Offset the native planar support to prove face sketches use the committed body reference and frame.
+    face = client.call("get_planar_face", document=document, body=body["id"], cap="end")
+    support = {"body": body["id"], "featureID": face["featureID"], "reference": face["reference"]}
+    face_preview = client.call("create_sketch_geometry", document=document, revision=resized["revision"],
+                               support=support, offset=2, entities=[
+                                   {"id": "first", "type": "point", "position": [0, 0]},
+                                   {"id": "second", "type": "point", "position": [3, 0]},
+                               ])
+    face_ready = wait_for_plan(client, document, face_preview, "ready")
+    (layout,) = face_ready["results"]
+    committed = client.call("apply_plan", document=document, planId=face_ready["planId"])
+    assert committed["revision"] == resized["revision"] + 1 and committed["bodies"] == [wider_window], committed
+    points = {alias: {"sketch": layout["featureID"], "point": layout["entityIDs"][alias]} for alias in ("first", "second")}
+    span = client.call("measure_sketch_points", document=document, **points)
+    assert math.isclose(span["distanceMM"], 3), span
+    assert all(math.isclose(span[key][2], 10) for key in ("firstPointMM", "secondPointMM")), span
+
+    model = client.call("get_model", document=document)
+    outline, _, face_sketch = model["manifest"]["features"]
+    assert outline["id"] == sketch["featureID"] and face_sketch["id"] == layout["featureID"], model
+    assert {entry["id"] for entry in outline["parameters"]["entities"]} == set(sketch["entityIDs"].values()), outline
+    assert {entry["id"] for entry in outline["parameters"]["constraints"]} == set(sketch["constraintIDs"].values()), outline
+    assert outline["expressions"][0]["formula"]["text"] == "window_radius", outline
+    assert face_sketch["inputs"][0]["provenanceKey"] == face["reference"], face_sketch
+    path = str(scratch / "MCP Spline Plate.maccad")
+    client.call("save_document", document=document, path=path)
+    client.call("close_document", document=document)
+    reopened = client.call("open_document", path=path)
+    assert reopened["bodies"] == [wider_window], reopened
+    assert client.call("get_model", document=reopened["id"])["manifest"]["features"] == model["manifest"]["features"]
+    client.call("close_document", document=reopened["id"])
+
+
+def check_typed_edge_finishes(client, scratch):
+    document = client.call("new_document")["id"]
+    outline = client.call("create_sketch", document=document, revision=0, plane="XY", shape="rectangle", width=20, height=12)
+    plate = client.call("extrude", document=document, revision=outline["revision"], sketch=outline["feature"]["id"], distance=8)
+    (stock,) = plate["bodies"]
+    body, revision = stock["id"], plate["revision"]
+    top = {"body": body, "featureID": stock["featureID"], "cap": "end"}
+    edges = client.call("get_topology", document=document, body=body, kind="edge")["items"]
+    edge_lengths = [(edge["reference"], client.call("measure", document=document, body=body, kind="length",
+                                                   reference=edge["reference"])) for edge in edges if edge["curve"] == "line"]
+    (front_top,) = [reference for reference, reading in edge_lengths if math.isclose(reading["lengthMM"], 20)
+                    and all(math.isclose(a, b, abs_tol=1e-8) for a, b in zip(reading["pointMM"], [10, 0, 8]))]
+    stock_model = client.call("get_model", document=document)["manifest"]
+
+    def proof(tool, status="ready", **settings):
+        request = {"target": body, "featureID": stock["featureID"], "edges": [front_top], **settings}
+        preview = client.call(tool, document=document, revision=revision, **request)
+        return wait_for_plan(client, document, preview, status)
+
+    for settings in ({"edges": [front_top, front_top]}, {"edges": ["ordinal:1"]}, {"featureID": outline["feature"]["id"]}):
+        failed = proof("fillet", "failed", radius=1, **settings)
+        assert failed["completedSteps"] == 0, failed
+        client.call("apply_plan", document=document, planId=failed["planId"], error=True)
+    failed = proof("chamfer", "failed", distance=3, otherDistance=1, face={**top, "cap": "start"})
+    assert failed["completedSteps"] == 0, failed
+    assert client.call("get_model", document=document)["manifest"] == stock_model
+
+    vertices = client.call("get_topology", document=document, body=body, kind="vertex")["items"]
+    points = [(client.call("measure", document=document, body=body, kind="vertex",
+                           reference=vertex["reference"])["positionMM"], vertex["reference"]) for vertex in vertices]
+    start, end = [reference for point, reference in sorted(points) if all(
+        math.isclose(a, b, abs_tol=1e-8) for a, b in zip(point[1:], [0, 8]))]
+
+    roundover_factor = 1 - math.pi / 4
+    for tool, settings, removed in (
+        ("fillet", {"radius": 1}, 20 * roundover_factor),
+        ("fillet", {"radius": 1, "endRadius": 2, "startVertex": start, "endVertex": end}, (20 / 3) * 7 * roundover_factor),
+        ("chamfer", {"distance": 1}, 10),
+        ("chamfer", {"distance": 1, "angleDegrees": 45, "face": top}, 10),
+    ):
+        ready = proof(tool, **settings)
+        (finished,) = ready["bodies"]
+        assert finished["id"] == body and finished["solidCount"] == 1, ready
+        assert math.isclose(finished["volumeMM3"], 1920 - removed, abs_tol=1e-3 if "endRadius" in settings else 1e-6), ready
+        client.call("cancel_plan", document=document, planId=ready["planId"])
+    assert client.call("get_model", document=document)["manifest"] == stock_model
+
+    side = {"name": "side_setback", "kind": "length", "formula": {"text": "1 mm", "lengthUnit": "mm"}}
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": {"parameters": [side]}},
+        {"command": "maccad_chamfer", "as": "bevel", "arguments": {
+            "target": body, "featureID": stock["featureID"], "edges": [front_top], "face": top,
+            "distance": 3, "otherDistance": 1, "formulas": {"otherDistance": "side_setback"}, "name": "Oriented bevel",
+        }},
+    ]
+    ready = wait_for_plan(client, document, client.call("preview_plan", document=document, revision=revision, steps=steps), "ready")
+    (beveled,) = ready["bodies"]
+    bevel = ready["results"][-1]
+    assert beveled["id"] == body and beveled["featureID"] == bevel["featureID"], ready
+    assert math.isclose(beveled["volumeMM3"], 1890, abs_tol=1e-6), ready
+    assert client.call("get_model", document=document)["manifest"] == stock_model
+    applied = client.call("apply_plan", document=document, planId=ready["planId"])
+    assert applied["revision"] == revision + 1 and applied["bodies"] == [beveled], applied
+    undone = client.call("history", document=document, revision=applied["revision"], action="undo")
+    assert undone["bodies"] == [stock], undone
+    redone = client.call("history", document=document, revision=undone["revision"], action="redo")
+    assert redone["bodies"] == [beveled], redone
+    side = {**side, "formula": {"text": "2 mm", "lengthUnit": "mm"}}
+    updated = client.call("set_parameters", document=document, revision=redone["revision"], parameters=[side])
+    (deeper,) = updated["bodies"]
+    assert deeper["id"] == body and deeper["featureID"] == bevel["featureID"], deeper
+    assert math.isclose(deeper["volumeMM3"], 1860, abs_tol=1e-6), deeper
+    path = str(scratch / "MCP Oriented Chamfer.maccad")
+    client.call("save_document", document=document, path=path)
+    client.call("close_document", document=document)
+    reopened = client.call("open_document", path=path)
+    assert reopened["bodies"] == [deeper], reopened
+    record = client.call("get_model", document=reopened["id"])["manifest"]["features"][-1]
+    assert record["id"] == bevel["featureID"] and record["type"] == "chamfer", record
+    assert record["parameters"]["distance"] == 3 and record["parameters"]["otherDistance"] == 2, record
+    assert record["expressions"][0]["formula"]["text"] == "side_setback", record
+    client.call("close_document", document=reopened["id"])
+
+
 def check_typed_revolve_and_hole(client, scratch):
     document = client.call("new_document")["id"]
-    point_ids = [str(uuid4()) for _ in range(6)]
-    hole_centers = [point_ids[index] for index in [2, 0, 3, 1]]
+    center_indices = [2, 0, 3, 1]
     layout_points = [[12, 0], [0, 12], [-12, 0], [0, -12], [9, 9], [30, 0]]
     layout = {
-        "type": "sketch", "name": "Flange hole layout",
-        "inputs": [{"role": "support", "kind": "datum", "plane": "XY"}],
-        "parameters": {
-            "frame": {"origin": [0, 0, 0], "xDirection": [1, 0, 0], "yDirection": [0, 1, 0]},
-            "planeOffset": 20,
-            "entities": [{"id": point_id, "kind": "point", "position": point, "construction": False}
-                         for point_id, point in zip(point_ids, layout_points)],
-            "constraints": [],
-        },
+        "plane": "XY", "offset": 20, "name": "Flange hole layout",
+        "entities": [{"id": f"p{index}", "type": "point", "position": point}
+                     for index, point in enumerate(layout_points)],
     }
     axis = {"type": "sketchY"}
     steps = [
@@ -711,10 +888,10 @@ def check_typed_revolve_and_hole(client, scratch):
          "arguments": {"plane": "XY", "shape": "circle", "radius": 3}},
         {"command": "maccad_extrude", "as": "hub",
          "arguments": {"sketch": "$hubProfile", "distance": 16, "name": "Clearance hub"}},
-        {"command": "maccad_edit_feature", "as": "layout", "arguments": {"action": "append", "feature": layout}},
+        {"command": "maccad_create_sketch_geometry", "as": "layout", "arguments": layout},
         {"command": "maccad_hole", "as": "drilled",
-         "arguments": {"placement": {"type": "sketchPlane", "sketch": "$layout", "centers": hole_centers,
-                                     "direction": "reverse"},
+         "arguments": {"placement": {"type": "sketchPlane", "sketch": "$layout", "direction": "reverse",
+                                     "centers": [f"$layout.entityIDs.p{index}" for index in center_indices]},
                        "diameter": 4, "depth": {"type": "throughAll"},
                        "targets": ["$upper.bodyID", "$lower.bodyID"], "name": "Four flange holes"}},
     ]
@@ -730,6 +907,8 @@ def check_typed_revolve_and_hole(client, scratch):
 
     ready = preview()
     lower_profile, lower, _, upper, _, hub, hole_layout, drill = ready["results"]
+    point_ids = [hole_layout["entityIDs"][f"p{index}"] for index in range(len(layout_points))]
+    hole_centers = [point_ids[index] for index in center_indices]
     expected_stock = [{"bodyID": entry["bodyID"], "featureID": entry["featureID"]} for entry in (upper, lower)]
     assert drill["targetVersions"] == expected_stock, drill
     final_bodies = {body["id"]: body for body in ready["bodies"]}
@@ -1387,4 +1566,4 @@ if __name__ == "__main__":
             client.process.wait()
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
-    print("MacCad MCP verified: sketch regions, face sketch, sketch DXF, typed Revolve and Hole, pocket, scoped and associative modeling, component insertion, reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+    print("MacCad MCP verified: sketch regions, face sketch, sketch DXF, typed sketch geometry, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")

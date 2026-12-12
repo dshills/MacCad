@@ -1,3 +1,4 @@
+import AppKit
 import MacCadSketch
 import simd
 import XCTest
@@ -5,6 +6,86 @@ import XCTest
 @testable import MacCadCore
 
 final class ModelingPlanTests: XCTestCase {
+    @MainActor func testTypedSketchAndEdgeFinishesShareTheNativePlanReview() async throws {
+        let (history, roundStock, _) = try await makeStockHistory(size: Point2(20, 12), origin: Point2(0, 20), thickness: 8)
+        let bevelProfile = try await add(Feature.rectSketch(Point2(0, -20), Point2(20, -8), on: .xy), to: history)
+        let bevelExtrusion = try await add(Feature.extrude(bevelProfile.id, distance: 8), to: history)
+        let bevelStock = try bodyFor(bevelExtrusion.id, in: history)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        let baseline = document.part.package.manifest
+
+        func topEdge(_ body: EvaluatedBody, y: Double) throws -> String {
+            let mesh = body.scene.mesh
+            let edge = try XCTUnwrap(mesh.edges.first { edge in
+                let points = mesh.edgePoints[edge.points].map(mesh.worldPoint)
+                return edge.isStraight && !points.isEmpty && points.allSatisfy { abs($0.y - y) < 1e-7 && abs($0.z - 8) < 1e-7 }
+            })
+            return try XCTUnwrap(mesh.edgeReferences[edge.key])
+        }
+
+        let plan = try MacCadModelingPlan(label: "Compare Curved Profiles and Edge Finishes", objects: [
+            ["command": "maccad_create_sketch_geometry", "as": "outline",
+             "arguments": ["plane": "XY", "name": "Curved Profile", "entities": [
+                ["id": "curve", "type": "spline", "start": [0, 0], "control1": [10, 20],
+                 "control2": [20, 20], "end": [30, 0]],
+                ["id": "base", "type": "line", "start": [30, 0], "end": [0, 0]]
+             ]]],
+            ["command": "maccad_extrude", "arguments": ["sketch": "$outline", "distance": 8]],
+            ["command": "maccad_fillet",
+             "arguments": ["target": roundStock.id.description, "edges": [try topEdge(roundStock, y: 20)], "radius": 3]],
+            ["command": "maccad_chamfer",
+             "arguments": ["target": bevelStock.id.description, "edges": [try topEdge(bevelStock, y: -20)],
+                           "distance": 3, "otherDistance": 2,
+                           "face": ["body": bevelStock.id.description, "cap": "end"]]]
+        ])
+        try MacCadMCP(application: Application()).beginPlan(plan, in: document, revision: baseline.revision)
+        try await waitUntil(iterations: 600) { document.modelingPlan?.phase != .preparing }
+        XCTAssertEqual(document.modelingPlan?.phase, .ready, document.modelingPlan?.issue ?? "")
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        document.setReviewView(.current)
+        XCTAssertEqual(document.visibleGeometry.count, 2)
+        document.setReviewView(.proposed)
+        let geometry = document.visibleGeometry
+        XCTAssertEqual(geometry.count, 3)
+        let rounded = try XCTUnwrap(geometry.first { $0.id == roundStock.id })
+        let beveled = try XCTUnwrap(geometry.first { $0.id == bevelStock.id })
+        let curved = try XCTUnwrap(geometry.first { $0.id != roundStock.id && $0.id != bevelStock.id })
+        XCTAssertEqual(rounded.scene.properties.volume, 1920 - 180 * (1 - .pi / 4), accuracy: 1e-6)
+        XCTAssertEqual(beveled.scene.properties.volume, 1860, accuracy: 1e-6)
+        let bevelMesh = beveled.scene.mesh
+        let corners = bevelMesh.corners.map(bevelMesh.worldPoint)
+        for x in [0.0, 20] {
+            XCTAssertTrue(corners.contains { simd_distance($0, SIMD3(x, -17, 8)) < 1e-8 })
+            XCTAssertTrue(corners.contains { simd_distance($0, SIMD3(x, -20, 6)) < 1e-8 })
+        }
+        XCTAssertEqual(curved.scene.properties.volume, 2400, accuracy: 1e-6)
+        try await captureEdgeFinishesIfRequested([rounded, curved, beveled])
+
+        document.keepChange()
+        XCTAssertEqual(document.modelingPlan?.phase, .applied)
+        XCTAssertEqual(document.part.package.manifest.revision, baseline.revision + 1)
+        document.undo()
+        XCTAssertEqual(document.part.package.manifest.features, baseline.features)
+        document.redo()
+        XCTAssertEqual(document.part.active, Dictionary(uniqueKeysWithValues: geometry.map { ($0.id, $0.version) }))
+        await document.discardRecovery()
+    }
+
+    @MainActor private func captureEdgeFinishesIfRequested(_ bodies: [EvaluatedBody]) async throws {
+        guard let path = ProcessInfo.processInfo.environment["MACCAD_MCP_EDGE_FINISH_SCREENSHOT"] else { return }
+        let renderer = try ViewportRenderer()
+        try renderer.setMeshes(bodies.map(\.scene.mesh), colors: [SIMD3(0.3, 0.62, 0.82), SIMD3(0.57, 0.72, 0.52), SIMD3(0.87, 0.59, 0.33)])
+        var camera = Camera()
+        camera.angles = Camera.angles(facing: SIMD3(1.25, -1.75, 2.1))
+        camera.fit(minimum: SIMD3(0, -20, 0), maximum: SIMD3(30, 32, 8))
+        let background = StudioSettings.clearColor(nil, light: false, increasedContrast: false, forPNG: true)
+        let image = try await renderer.captureViewport(width: 1100, height: 720, camera: camera, framing: nil,
+                                                       blueprintSplit: nil, section: nil, clearColor: background, contourWidth: 1)
+        let data = try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
+        try data.write(to: URL(fileURLWithPath: path), options: .atomic)
+    }
+
     @MainActor func testNativeReviewComparesAndAppliesAllStepsInOneUndo() async throws {
         let document = try makeDocument()
         let plan = try platePlan()

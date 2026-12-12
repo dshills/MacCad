@@ -23,7 +23,7 @@ MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/spec
 
 1. Call `maccad_new_document` or `maccad_open_document`. Pass the returned `id` as `document` to later tools. Use `maccad_list_documents` to find windows opened by hand in the same instance.
 2. Call `maccad_get_model` for the current revision, feature records, body versions, named parameters, and saved drawing layouts. Pass that revision to model-editing tools. A successful change returns the updated revision. Refresh the model after a stale revision error.
-3. Use `maccad_create_sketch` to create a dimensioned rectangle or circle and `maccad_extrude` for a fixed-depth solid, join, or cut. Use `maccad_edit_feature` for the complete set of [native modeling features and sketches](../SPEC.md#7-native-file-format-saving-and-recovery), including threads, splines, lofts, sweeps, patterns, and shells.
+3. Use `maccad_create_sketch` for a dimensioned rectangle or circle, or `maccad_create_sketch_geometry` for editable curves, points, and constraints. Use `maccad_extrude` for a solid, join, or cut and `maccad_fillet` or `maccad_chamfer` to finish persistent edges. The generic `maccad_edit_feature` can edit saved [native feature records](../SPEC.md#7-native-file-format-saving-and-recovery).
 4. Use `maccad_get_topology` to find persistent face, edge, and vertex references and their producing feature version. Pass those references to a feature input, measurement, or selection. Use `maccad_set_view` for orientation, projection, fit, Blueprint, and Section.
 5. Save the editable package with `maccad_save_document`. Use `maccad_import_step` and `maccad_export_model` for solids, or `maccad_shop_drawing` for PDF, SVG, DXF, and drawing layouts.
 
@@ -63,6 +63,31 @@ Use `maccad_preview_plan` to evaluate a sequence of edits against the current do
 Use **Current** and **Proposed** to compare the model in the native viewport. Click **Apply Plan** or call `maccad_apply_plan` with the matching `document` and `planId`. One Undo reverses the whole plan. Use **Cancel**, Escape, or `maccad_cancel_plan` to discard it. Changes to the accepted model or selection invalidate the preview. Saving during review saves the accepted model.
 
 Plans allow the sketch, extrusion, feature, parameter, body metadata, sketch visibility, and units tools. Put named result aliases in `as` and refer to earlier IDs with `$outline`, or specify a named field such as `$plate.bodyID`. Use `{"$result":{"step":1,"path":["bodies",0,"id"]}}` to reference a typed value by zero-based step number and field path. The preview owns the document, revision, and commit settings for every step. MacCad stops on the first invalid edit. A plan can use up to 256 KiB of JSON, 100 total steps, and 16 edits while active solids exist. Preview preparation has a 90-second deadline.
+
+### Author a constrained sketch
+
+Call `maccad_create_sketch_geometry` with the current revision to preview a finished, editable sketch. In a multi-step plan, add the command under an alias and omit the step's revision. Supply one `plane` (`XY`, `XZ`, or `YZ`) or a persistent planar face as `support`. On a face, coordinates use the exact local frame from `maccad_get_planar_face`. Use a signed `offset` in millimeters, optionally driven by `offsetFormula`.
+
+| Entity `type` | Required geometry fields |
+| --- | --- |
+| `point` | `position` |
+| `line` | `start`, `end` |
+| `circle` | `center`, `radius` |
+| `arc` | `center`, `radius`, `startAngleDegrees`, `sweepDegrees` |
+| `spline` | `start`, `control1`, `control2`, `end` |
+
+Give each entity a unique local `id` and set `construction: true` for guides. Coordinates are `[x, y]` in millimeters. An optional `constraints` array gives each constraint an `id`, native `type`, and ordered `references`. A reference can name an alias and the whole `entity`, its `point`, `start`, `end`, `center`, `control1`, or `control2`, as supported by the curve. Use `{"role":"origin"}` for the sketch origin. For example, `{"id":"boreSize","type":"radius","references":[{"entity":"bore","role":"entity"}],"value":2,"formula":"bore_radius"}` drives a circular entity's radius from a named parameter.
+
+Lengths use millimeters and angle constraints use degrees. Omit a dimension's `value` to seed it from the supplied geometry. Use `formula` for a scalar dimension and `xFormula` or `yFormula` for a Fix Point coordinate. MacCad checks reference compatibility and solves the sketch during Preview. The receipt maps aliases to saved IDs in `entityIDs` and `constraintIDs`. A later plan step can pass `$outline.entityIDs.bore` to Hole or pass `$outline` to Extrude.
+
+### Round or bevel solid edges
+
+Use `maccad_get_topology` with `kind: "edge"` on the target body and copy the persistent keys into `edges` in selection order. Pass the body ID as `target` and include its producing `featureID` to require that version. The preview keeps the target body ID. Call `maccad_fillet` or `maccad_chamfer` with the current revision, or include the commands in a modeling plan. Use the native plan status, Apply, and Cancel tools.
+
+- **Fillet.** Use `radius` in millimeters for a constant roundover. Add `endRadius` for a variable radius on one open tangent contour. Supply one seed edge and optionally both persistent endpoints as `startVertex` and `endVertex` to set the direction of the radius change. Omit both to use the native contour orientation.
+- **Chamfer.** Use `distance` in millimeters for an equal-distance bevel. Add `otherDistance` or `angleDegrees` and a same-body planar `face` selector for an unequal-distance or distance-angle bevel. The selected face is the reference for the primary distance.
+
+The optional `formulas` object binds active fields by name, such as `{"radius":"roundover"}` or `{"distance":"bevel","angleDegrees":"bevel_angle"}`. Keep numeric fields as the initial values. A named-parameter edit rebuilds the accepted treatment.
 
 ### Sketch on a face and cut a pocket
 

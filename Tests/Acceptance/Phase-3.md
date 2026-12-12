@@ -3532,6 +3532,14 @@ The stdio harness also verified exact target capture for sketch-plane drilling a
 
 All 19 focused native checks and the MCP stdio harness passed. The full two-worker Xcode suite passed 1,234 tests with three opt-in skips and zero failures in 150.5 seconds. Both test hosts exited, managed scratch and MacCad artifacts in `/private/tmp` were clear, and all 48 recovery entries matched the baseline. The test-generated window state was removed.
 
+## Local MCP sketch geometry and edge finishes
+
+On December 12, 2026, the live MCP stdio harness staged a cubic profile with a circular opening plus a construction arc and point. It preserved the aliases for all five entities and six native constraints. Changing the named opening radius from 2 to 3 mm reduced the 8 mm extrusion from (2,400 − 32π) to (2,400 − 72π) mm³ and preserved its body and feature IDs. The harness saved and reopened the sketch, verified a 2 mm face offset and a 3 mm point span, and reused typed sketch point aliases in a later Hole step. Invalid references and canceled previews left accepted history untouched.
+
+The native review showed the curved profile and two separate edge finishes. The Fillet kept the original body ID and removed 180 × (1 − π/4) mm³. The asymmetric Chamfer kept its body ID, put the 3 mm setback on the top face and the 2 mm setback on the side, and left 1,860 mm³. Current and Proposed showed two and three solids respectively. Apply committed all four steps as one edit. Undo and Redo restored the corresponding geometry. The stdio harness also verified variable-radius Fillet, equal-distance and distance-angle Chamfer, and named unequal bevel dimensions through save and reopen.
+
+All 12 focused Xcode tests and the native stdio harness passed. The full Xcode suite used two workers and passed 1,235 tests with three opt-in skips and zero failures in 151.6 seconds. Both hosts exited, managed scratch and MacCad artifacts in `/private/tmp` were clear, and all 48 recovery files matched the baseline. The Debug test host replaced two shared AppKit window-restoration files. The test-generated files were removed after verifying their executable identity. The existing release app stayed open.
+
 ## Native STEP cancellation acknowledgment
 
 The development run measured 117 ms for Cancel Import and 101 ms for Cancel Export. The intervals start at the native pointer press and end at the first AppKit redraw of the changed progress overlay. The STEP reader and writer were held before the kernel call at both the press and redraw. The progress controls stayed above the visible feature trail during export. Clicking Fillet in the trail selected it while the writer remained held. After Cancel Export, the row showed **Canceling export…** and Fillet stayed selected. The committed plate and existing STEP destination stayed intact. The window closed normally.

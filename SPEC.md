@@ -353,6 +353,8 @@ New projected sketch links shall record their entity IDs in the optional `worldP
 
 **HIST-21.** Typed MCP Revolve and Hole shall support native modeling plans and their staged Preview, Apply, Cancel, and Undo. Revolve shall resolve sketch and persistent straight-edge axes with native geometry. Hole shall support face and sketch-plane layouts with their native placement, depth, and entrance choices. Explicit or captured stock shall be stored as ordered authored body versions. Capture shall use the current plan prefix and the same native overlap checks as the desktop. Plan receipts shall report the input stock order and verified resulting bodies.
 
+**HIST-22.** Typed MCP sketch creation shall author native points, lines, circles, arcs, and cubic splines on a datum plane or persistent planar face. Use native constraints, named dimensions, and signed sketch-plane offsets. Return stable entity and constraint identities so later plan steps can reference them. Typed Fillet and Chamfer shall use persistent edges and native constant, variable, and asymmetric dimensions where supported. Apply shall commit the accepted plan in one Undo step and preserve the identities of finished bodies.
+
 ## 7. Native file format, saving, and recovery
 
 **FILE-01.** Use a macOS file package with extension `.maccad`. Its required root entry is `manifest.json`, UTF-8 JSON. Package-relative OCCT shape payloads shall be listed by path, byte length, and SHA-256 digest. Imported geometry requires matching payloads to reopen. Computed geometry and tessellation are disposable caches. Editability comes from the parametric manifest and required imported payloads.

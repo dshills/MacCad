@@ -71,12 +71,13 @@ struct MacCadMCP {
               "choiceIds": ["type": "array", "items": integer, "minItems": 1, "maxItems": 2, "uniqueItems": true],
               "offset": ["type": "integer", "minimum": 0, "default": 0],
               "limit": ["type": "integer", "minimum": 1, "maximum": 100, "default": 50]], requiring: ["action"]),
-        tool("create_sketch", "Create a dimensioned datum-plane rectangle or circle. Use edit_feature for general sketches and constraints.",
+        tool("create_sketch", "Create a dimensioned datum-plane rectangle or circle. Use create_sketch_geometry for general sketches and constraints.",
              sketchArguments.merging(["plane": choice(["XY", "XZ", "YZ"]), "offset": number], uniquingKeysWith: { existing, _ in existing }),
              requiring: ["revision", "plane", "shape"]),
         tool("create_face_sketch", "Create a dimensioned rectangle or circle attached to a persistent planar face. Defaults to the face centroid; explicit origins use local millimeters.",
              sketchArguments.merging(["support": faceSelector], uniquingKeysWith: { existing, _ in existing }),
              requiring: ["revision", "support", "shape"]),
+        sketchGeometryTool,
         tool("import_sketch_dxf", "Preview a local sketch DXF as an editable sketch in the active component. Omit units or use file to use declared units. Apply or cancel the returned modeling plan.",
              ["revision": integer, "path": string, "plane": choice(DatumPlane.allCases.map(\.rawValue)),
               "units": choice(["file"] + sketchDXFUnits), "name": string], requiring: ["revision", "path", "plane"]),
@@ -90,6 +91,8 @@ struct MacCadMCP {
                               "required": ["type"], "additionalProperties": false]], requiring: ["revision", "sketch"]),
         revolveTool,
         holeTool,
+        filletTool,
+        chamferTool,
         tool("pocket", "Cut inward from a finished face sketch and verify that the target remains one solid with less volume.",
              ["revision": integer, "sketch": string, "target": string, "distance": number, "throughAll": boolean,
               "distanceFormula": string, "profileCurves": strings, "profileRegion": object, "name": string, "preview": boolean],
@@ -230,10 +233,13 @@ struct MacCadMCP {
         case "maccad_create_face_sketch":
             try requireRevision(args, in: doc)
             return try await append(faceSketch(args, in: doc.part, geometry: doc.geometry), args: args, in: doc)
+        case "maccad_create_sketch_geometry": return try previewSingleStep(.createSketchGeometry, args, in: doc)
         case "maccad_import_sketch_dxf": return try previewSingleStep(.importSketchDXF, args, in: doc)
         case "maccad_extrude": return try await append(extrusion(args, in: doc.part), args: args, in: doc)
         case "maccad_revolve": return try previewSingleStep(.revolve, args, in: doc)
         case "maccad_hole": return try previewSingleStep(.hole, args, in: doc)
+        case "maccad_fillet": return try previewSingleStep(.fillet, args, in: doc)
+        case "maccad_chamfer": return try previewSingleStep(.chamfer, args, in: doc)
         case "maccad_pocket":
             try requireRevision(args, in: doc)
             return try await evaluate(pocket(args, in: doc.part, geometry: doc.geometry), args: args, in: doc)
@@ -596,10 +602,13 @@ struct MacCadMCP {
 
     private func previewSingleStep(_ command: MacCadModelingPlan.Command, _ args: Arguments, in document: SceneDocument) throws -> Object {
         let revision: UInt64 = try args.required("revision")
-        var arguments = args.values.filter { !MacCadModelingPlan.planOwnedArguments.contains($0.key) }
-        if let name = arguments["name"] as? String, name.hasPrefix("$") {
-            arguments["name"] = ["$literal": name]
+        func literalArgument(_ value: Any) -> Any {
+            if let string = value as? String, string.hasPrefix("$") { return ["$literal": string] }
+            if let object = value as? Object { return object.mapValues(literalArgument) }
+            if let array = value as? [Any] { return array.map(literalArgument) }
+            return value
         }
+        let arguments = args.values.filter { !MacCadModelingPlan.planOwnedArguments.contains($0.key) }.mapValues(literalArgument)
         let plan = try MacCadModelingPlan(label: command.title, objects: [
             ["command": command.rawValue, "arguments": arguments] as Object
         ])
@@ -884,13 +893,21 @@ struct MacCadMCP {
                 }
                 let args = Arguments(values: arguments), part = history.current
                 let edit: NativeEdit
+                var receipt: Object = [:]
                 switch step.command {
                 case .createSketch: edit = nativeAppend(try sketch(args), in: part)
                 case .createFaceSketch: edit = try await nativeAppend(faceSketch(args, in: part, geometry: geometry), in: part)
+                case .createSketchGeometry:
+                    let sketch = try await sketchGeometry(args, in: part, geometry: geometry, componentID: componentID)
+                    edit = nativeAppend(sketch.feature, in: part)
+                    receipt["entityIDs"] = sketch.entityIDs.mapValues(\.description)
+                    receipt["constraintIDs"] = sketch.constraintIDs.mapValues(\.description)
                 case .importSketchDXF: edit = try await sketchDXFImport(args, in: part, componentID: componentID)
                 case .extrude: edit = nativeAppend(try extrusion(args, in: part), in: part)
                 case .revolve: edit = try await nativeAppend(revolve(args, in: part, geometry: geometry), in: part)
                 case .hole: edit = try await nativeAppend(hole(args, in: part, geometry: geometry), in: part)
+                case .fillet: edit = try await nativeAppend(fillet(args, in: part, geometry: geometry), in: part)
+                case .chamfer: edit = nativeAppend(try chamfer(args, in: part), in: part)
                 case .pocket: edit = try await pocket(args, in: part, geometry: geometry)
                 case .setExtrusionDepth: edit = try extrusionDepth(args, in: part)
                 case .editFeature: edit = try nativeFeatureEdit(args, in: part)
@@ -906,7 +923,9 @@ struct MacCadMCP {
                 var ids = Set(declaredOutputs.map(\.bodyId))
                 if let id = edit.bodyID { ids.insert(id) }
                 let outputs = current.assembledBodies.filter { ids.contains($0.id) }
-                var result: Object = ["command": step.command.rawValue, "bodies": outputs.map(Self.bodySummary)]
+                var result = receipt
+                result["command"] = step.command.rawValue
+                result["bodies"] = outputs.map(Self.bodySummary)
                 if step.command == .revolve || step.command == .hole, let editedFeature {
                     result["targetVersions"] = editedFeature.inputs.compactMap { input -> Object? in
                         guard case .target(let version) = input else { return nil }
