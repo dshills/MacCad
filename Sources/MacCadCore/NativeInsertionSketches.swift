@@ -58,7 +58,7 @@ struct NativeInsertionSketches {
                 depth: hole.depth, entrance: hole.entrance, pattern: hole.pattern, pitchCircle: hole.pitchCircle,
                 placementOrigin: hole.placementOrigin, omittedPositions: hole.omittedPositions, drillPointAngle: hole.drillPointAngle,
                 sketchCenters: newCenters, endOffset: hole.endOffset, preset: hole.preset,
-                multipleTargets: hole.multipleTargets).preservingLegacyPlacement(from: hole))
+                multipleTargets: hole.multipleTargets, sketchDirection: hole.sketchDirection).preservingLegacyPlacement(from: hole))
         // Loft's stations and projected/path-normal sketch links are represented by FeatureInput.
         // The importer remaps import occurrences and their immutable payload paths separately.
         case .loft, .hollowLoft, .loftOnBody, .thread, .socketHeadFastener, .leadScrew, .matchingNut,

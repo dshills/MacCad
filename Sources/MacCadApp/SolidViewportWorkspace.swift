@@ -352,7 +352,9 @@ struct SolidViewportWorkspace: View {
         if let pick = document.holePatternPick { return (pick.prompt, "scope", style.count) }
         if document.isPickingBooleanTools { return ("Click a body to include or remove it. Choose Done Picking to finish.", "cursorarrow", style.count) }
         if document.isPickingProfileCutTargets { return ("Click bodies to add or remove cut targets. Choose Done Picking to finish.", "cursorarrow", style.linear) }
-        if document.isPickingHoleStock { return ("Click bodies to add or remove stock. Choose Done Picking to finish.", "cursorarrow", style.linear) }
+        if document.isPickingHoleStock || document.isPickingSketchHoleStock {
+            return ("Click bodies to add or remove stock. Choose Done Picking to finish.", "cursorarrow", style.linear)
+        }
         if document.isPickingProfileJoinTargets {
             return ("Click stock to include or remove it. Choose the primary body in the inspector.", "cursorarrow", style.count)
         }
@@ -1214,7 +1216,7 @@ struct BlueprintHolePath: Sendable {
         let targets = feature.repeatSourceID == nil ? feature.holeTargets : feature.repeatTargets
         guard let target = targets.first(where: { $0.bodyId == source.bodyId }),
               let stock = part.versions[target] else { return nil }
-        let requiresLocalMouth = hole.multipleTargets || feature.repeatSourceID != nil
+        let requiresLocalMouth = hole.multipleTargets || feature.isSketchPlaneHole || feature.repeatSourceID != nil
         stackedStock = requiresLocalMouth ? StackedStock(original: stock.scene.mesh, drilled: drilled.scene.mesh) : nil
         diagnostics = part.drawingHoleDiagnostics(for: feature, on: target)
         self.body = body
@@ -1327,7 +1329,7 @@ struct BlueprintHolePath: Sendable {
         if feature.repeatSourceID != nil {
             guard let proved = part.repeatResults[feature.id]?.first(where: { $0.target == target })?.positions else { return nil }
             offsets = guide.centers.indices.filter(proved.contains)
-        } else if hole.multipleTargets {
+        } else if hole.multipleTargets || feature.isSketchPlaneHole {
             guard let proved = part.holeCutPositionOffsets[source] else { return nil }
             offsets = guide.centers.indices.filter(proved.contains)
         } else {
@@ -2003,7 +2005,7 @@ struct BlueprintHoleCallout: Sendable {
                                                      includesExistingSeed: includesExistingSeed)
             let measuredLines = if let style = opening.stackedStyle, !style.usesAuthoredDimensions {
                 style.measuredLines(count: opening.retainedCount ?? 1, unit: unit,
-                                    label: includesExistingSeed ? "Repeated Hole" : "Stacked Hole")
+                                    label: includesExistingSeed ? "Repeated Hole" : hole.sketchDirection == nil ? "Stacked Hole" : "Sketch Plane Hole")
             } else { annotation.lines }
             let lines = opening.copyLabels.isEmpty ? measuredLines
                 : [opening.copyLabels.joined(separator: " · ")] + measuredLines

@@ -780,12 +780,13 @@ final class ViewportRenderer {
         let omittedColor: SIMD3<Float> = light ? SIMD3(0.31, 0.36, 0.42) : SIMD3(0.62, 0.68, 0.74)
         let outlines = placement?.lines ?? [], orbit = placement?.orbitLines ?? []
         let reference = placement?.referenceOriginLines ?? [], omitted = placement?.omittedLines ?? []
-        guard let origin = outlines.first ?? orbit.first else {
+        let direction = placement?.directionLines ?? []
+        guard let origin = outlines.first ?? orbit.first ?? direction.first else {
             holePlacement = nil; origins[OriginBatch.holeGuide.rawValue] = []; return
         }
         var grid = GridOrigins(), vertices: [Vertex] = []
-        vertices.reserveCapacity(orbit.count + outlines.count + reference.count + omitted.count)
-        for (points, tint) in [(orbit, orbitColor), (outlines, color), (reference, referenceColor), (omitted, omittedColor)] {
+        vertices.reserveCapacity(orbit.count + outlines.count + reference.count + omitted.count + direction.count)
+        for (points, tint) in [(orbit, orbitColor), (outlines, color), (reference, referenceColor), (omitted, omittedColor), (direction, referenceColor)] {
             for point in points { vertices.append(grid.vertex(point - origin, relativeTo: origin, color: tint)) }
         }
         holePlacement = try? makeOverlay(vertices, primitive: .line)

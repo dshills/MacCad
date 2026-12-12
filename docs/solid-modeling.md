@@ -99,6 +99,15 @@ After **Preview**, the **Cut positions** count shows how many copies remove mate
 
 When you edit the Hole, change the depth, dimensions, or stock selection in the same inspector. **To Face** uses the single entry body. Switching back to **Blind** or **Through All** during the edit restores the selected additional stock.
 
+### Drill from a sketch plane
+
+1. Finish a sketch with circles or circular arcs at the desired hole centers. Select it and choose **Model → Hole**, or open **Model → Hole from Sketch Plane** and choose the layout in the inspector. A sketch on a datum, a raised construction plane, or a supported face can be used.
+2. Check the centers to drill. **Plane Normal** sends the drill along the plane’s positive normal. **Reverse** sends it the other way. The arrows start at the selected centers and point in the drill direction.
+3. Choose **Stock Bodies** in the viewport or use **Add Body** to include them by name. Each chosen center must remove material somewhere in the selected stock, and each selected body must be cut. Unselected bodies are ignored.
+4. Choose the diameter and **Blind** or **Through All**. The blind depth starts at the sketch plane, including any air gap. A blind hole can have a flat bottom or a drill point. Check the per-body volumes in **Preview**, then **Apply**. A failed depth, direction, or stock edit leaves the last valid preview available.
+
+Editing the source plane or its selected curves moves the holes on replay. To repair a missing plane, choose an earlier solved sketch and reselect the centers in **Edit Feature**. Use a face-based Hole for counterbores, countersinks, or To Face depth.
+
 ### Use a fastener hole size
 
 In **Hole Size**, choose a metric coarse, UNC, or UNF size. Use **Preset Type → Clearance** for a normal clearance bore or **Tap Drill** for a smooth pilot bore before tapping. For example, M3 clearance is 3.4 mm, while the 1/4-20 UNC tap drill is 0.201 in (5.1054 mm). The preset uses its catalog diameter in either document unit system. Depth, entrance, and placement remain editable, including sketch centers and rectangular and circular patterns.
@@ -259,11 +268,11 @@ Changing the **Source** of a **New Body** mirror creates a separate copy. Return
 
 ## Split a solid
 
-1. Select a body and choose **Model → Split Body**. The YZ datum starts centered on the target bounds. Choose another datum or **Pick Planar Face**. Use **Center on Target** to center the chosen datum on the current target.
-2. Use **Plane offset** to place the split along the displayed normal. A picked face uses its outward normal, so a negative offset moves inward from that face.
+1. Select a body and choose **Model → Split Body**. The YZ datum starts centered on the target bounds. Choose another datum, an earlier solved sketch under **Sketch Planes**, or **Pick Planar Face**. A hidden sketch can serve as the plane. Use **Center on Target** to center a datum on the current target.
+2. Use **Plane offset** to place the split along the displayed normal. A picked face uses its outward normal. A sketch uses its own normal and follows edits to its plane. Its drawn outline does not limit the split.
 3. Choose **Keep Both**, **Keep Positive**, or **Keep Negative** under **Sides to keep**. The positive side follows the plane normal. Use **Preview** to check the retained volumes and **Fit Split** above the Apply row to frame the result. Choose **Apply** to keep the split. The negative side keeps the target's name and history. The positive side keeps its own body identity. If a later edit discards a side, restore it or replace the affected downstream references.
 
-**Pick Planar Face** shows the input solid. Press Escape to return to the ready preview. If the new plane misses the solid or lies on its boundary, the last valid split stays visible with Apply disabled.
+**Pick Planar Face** shows the input solid. Press Escape to return to the ready preview. If the new plane misses the solid or lies on its boundary, the last valid split stays visible with Apply disabled. If the sketch reference is lost, open **Edit Feature** and choose another plane.
 
 ## Combine or intersect solids
 

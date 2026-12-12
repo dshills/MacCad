@@ -1,0 +1,147 @@
+import AppKit
+import MacCadCore
+import MacCadSketch
+import PDFKit
+import simd
+import XCTest
+@testable import MacCad
+
+final class SketchPlaneHoleViewportTests: XCTestCase {
+    @MainActor func testNativeSketchPlaneHoleScopeDirectionPreviewAndLocalDrawing() async throws {
+        let service = geometry
+        let history = makeHistory(geometry: service)
+        let first = try await plate("Front Plate", x: 0, z: -8, thickness: 6, in: history)
+        let second = try await plate("Rear Plate", x: 20, z: -14, thickness: 5, in: history)
+        let untouched = try await plate("Other Stock", x: 50, z: 2, thickness: 4, in: history)
+        var circles = SketchDraft()
+        let frontCenter = try circles.positionedCircle(center: Point2(10, 10), radius: 1)
+        let rearCenter = try circles.positionedCircle(center: Point2(30, 10), radius: 1)
+        let layout = try await add(Feature.sketch(circles, name: "Drill Layout"), to: history)
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        let frame = NSRect(x: 0, y: 0, width: 720, height: 420)
+        let viewport = try DrawableViewport(document: document)
+        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = viewport
+        viewport.frame = frame
+        viewport.drawableSize = frame.size
+        defer { window.close(); document.cancelOperations() }
+        let baseline = document.part.package.manifest
+
+        document.selectFeature(layout.id)
+        XCTAssertEqual(CommandSearch.Command.search("Hole from Sketch Plane", in: document).defaultCommand, .sketchPlaneHole)
+        XCTAssertTrue(document.canBegin(.hole))
+        document.beginCommand(.hole)
+        XCTAssertEqual(document.command?.hole?.layoutSketch, layout.id)
+        XCTAssertEqual(document.command?.hole?.sketchCenters, [frontCenter, rearCenter])
+        XCTAssertEqual(document.command?.sketchHoleTargets, [])
+        XCTAssertTrue(document.command?.isSketchPlaneHole == true)
+
+        document.changeCommand {
+            $0.hole?.sketchDirection = .reverse
+            $0.hole?.depthKind = .throughAll
+            $0.hole?.diameter = "4"
+        }
+        let guide = try XCTUnwrap(document.holeGuide(for: try XCTUnwrap(document.command)))
+        XCTAssertFalse(guide.directionLines.isEmpty)
+        XCTAssertTrue(guide.directionLines.contains { $0.z < guide.frame.origin.z })
+        document.orient(.top, animated: false)
+        document.toggleSketchHoleStockPicking()
+        XCTAssertTrue(document.isPickingSketchHoleStock)
+        try click(SIMD3(10, 10, -2), in: viewport, document: document, window: window)
+        try click(SIMD3(30, 10, -9), in: viewport, document: document, window: window)
+        XCTAssertEqual(document.command?.sketchHoleTargets, [first, second])
+        document.toggleSketchHoleStockPicking()
+        await document.previewAndAssert()
+        try assertVolumes(document, stock: [first, second], expected: [24 * .pi, 20 * .pi])
+
+        document.changeCommand {
+            $0.hole?.depthKind = .blind
+            $0.hole?.depth = "11"
+        }
+        await document.waitUntilIdle()
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        try assertVolumes(document, stock: [first, second], expected: [24 * .pi, 8 * .pi])
+        let ready = try XCTUnwrap(document.preview?.result.evaluationID)
+        document.changeCommand { $0.hole?.sketchDirection = .normal }
+        await document.waitUntilIdle()
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertEqual(document.preview?.result.evaluationID, ready)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+
+        document.changeCommand {
+            $0.hole?.sketchDirection = .reverse
+            $0.hole?.depthKind = .throughAll
+        }
+        await document.waitUntilIdle()
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        let id = try XCTUnwrap(document.command?.id)
+        document.applyPreview()
+        let front = BodyVersion(first.bodyId, id), rear = BodyVersion(second.bodyId, id)
+        XCTAssertEqual(document.part.active[first.bodyId], front)
+        XCTAssertEqual(document.part.active[second.bodyId], rear)
+        XCTAssertEqual(document.part.active[untouched.bodyId], untouched)
+        document.undo()
+        XCTAssertEqual(document.part.active[first.bodyId], first)
+        XCTAssertEqual(document.part.active[second.bodyId], second)
+        document.redo()
+        XCTAssertEqual(document.part.active[first.bodyId], front)
+        XCTAssertEqual(document.part.active[second.bodyId], rear)
+
+        let url = try temporaryFolder().appendingPathComponent("Sketch Plane Drilling.maccad")
+        await document.saveAndAssert(to: url, asCopy: true)
+        let reopened = try await openDocument(at: url, geometry: service)
+        defer { reopened.cancelOperations() }
+        let body = try XCTUnwrap(reopened.part.versions[rear])
+        let sheet = try await ShopDrawingSheet.prepare(for: body, named: "Rear Plate", sectionFraction: 0.5,
+                                                        in: reopened.part, geometry: service)
+        let hole = try XCTUnwrap(sheet.holes.first { $0.id == id })
+        XCTAssertNil(hole.issue)
+        XCTAssertEqual(hole.lines, ["Entry Ø4 mm", "Sketch Plane Hole"])
+        let opening = try XCTUnwrap(hole.centers.first)
+        assertDistance(opening.world, SIMD3(30, 10, -9), accuracy: 1e-7)
+        XCTAssertNotNil(sheet.visibleEntries[.top]?[opening.id])
+        let pdf = try ShopDrawingPDF.render(sheet)
+        let text = try XCTUnwrap(PDFDocument(data: pdf.data)?.page(at: 0)?.string)
+        XCTAssertTrue(text.contains("Entry Ø4 mm"))
+
+        reopened.editFeature(id)
+        XCTAssertEqual(reopened.command?.hole?.sketchDirection, .reverse)
+        XCTAssertEqual(reopened.command?.hole?.layoutSketch, layout.id)
+        XCTAssertEqual(reopened.command?.sketchHoleTargets, [first, second])
+    }
+
+    @MainActor private func plate(_ name: String, x: Double, z: Double, thickness: Double,
+                                  in history: PartHistory) async throws -> BodyVersion {
+        let blank = try await geometry.box(width: 20, depth: 20, height: thickness)
+        let placed = try await geometry.transform(blank, by: .init(translation: SIMD3(x, 0, z)))
+        return try await addImportedBody(placed, name: name, to: history, geometry: geometry).0
+    }
+
+    @MainActor private func assertVolumes(_ document: SceneDocument, stock: [BodyVersion], expected: [Double],
+                                          file: StaticString = #filePath, line: UInt = #line) throws {
+        let removals = document.previewScopedCutRemovals
+        XCTAssertEqual(removals.map(\.target), stock, file: file, line: line)
+        for (removal, volume) in zip(removals, expected) {
+            XCTAssertEqual(removal.removedVolume, volume, accuracy: 1e-6, file: file, line: line)
+        }
+        XCTAssertEqual(try XCTUnwrap(document.previewRemovedVolume, file: file, line: line), expected.reduce(0, +),
+                       accuracy: 1e-6, file: file, line: line)
+    }
+
+    @MainActor private func click(_ point: SIMD3<Double>, in viewport: DrawableViewport, document: SceneDocument,
+                                  window: NSWindow) throws {
+        viewport.update(increasedContrast: false, light: false)
+        let size = viewport.bounds.size, camera = document.camera
+        let matrix = camera.matrix(aspect: Float(size.width / size.height), relativeTo: camera.center)
+        let screen = try XCTUnwrap(camera.screenPoint(point, matrix: matrix, size: size))
+        let local = CGPoint(x: screen.x, y: viewport.isFlipped ? screen.y : size.height - screen.y)
+        func event(_ type: NSEvent.EventType) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: viewport.convert(local, to: nil),
+                                            modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                                            context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        }
+        viewport.mouseDown(with: try event(.leftMouseDown))
+        viewport.mouseUp(with: try event(.leftMouseUp))
+    }
+}

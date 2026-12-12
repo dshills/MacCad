@@ -908,6 +908,7 @@ struct ModelCommand: Equatable {
     var usesMultipleCutTargets = false, profileCutTargets: [BodyVersion] = []
     var usesMultipleJoinTargets = false, profileJoinTargets: [BodyVersion] = []
     var usesMultipleHoleTargets = false, additionalHoleTargets: [BodyVersion] = []
+    var sketchHoleTargets: [BodyVersion] = []
     var repeatSource: CADID?, repeatTargets: [BodyVersion] = []
     var repeatMode = FeatureRepeatParameters.Mode.cut
     var repeatArrangement = FeatureRepeatParameters.Arrangement.linearX
@@ -1135,6 +1136,10 @@ struct ModelCommand: Equatable {
     var joinsCopySource: Bool { joinsMirrorSource || joinsPatternSource }
     var alignsReferences: Bool { transformMode != .axes }
     var solidPlaneDatum: DatumPlane? { if case .datum(let plane) = solidPlane { plane } else { nil } }
+    var splitSketchPlane: CADID? {
+        guard kind == .bodySplit, case .profile(let sketch) = solidPlane else { return nil }
+        return sketch
+    }
 
     var modelFaceSupport: FeatureInput? {
         if kind.usesSolidPlane { return solidPlane }
@@ -1178,16 +1183,18 @@ struct ModelCommand: Equatable {
     }
     var hasInactiveExtrudeDraftAngle: Bool { acceptsSweepExtent && !acceptsExtrudeDraftAngle && fields[.extrudeDraftAngle] != "0" }
     var isThroughCut: Bool { sweepExtent == .throughAll }
-    var isToFace: Bool { (acceptsSweepExtent && sweepExtent == .toFace) || hole?.depthKind == .toFace }
+    var isToFace: Bool { (acceptsSweepExtent && sweepExtent == .toFace) || (!isSketchPlaneHole && hole?.depthKind == .toFace) }
     var endFaceField: ModelInputError.Field { kind == .hole ? .endFace : .support }
     var picksModelFace: Bool {
         kind.usesSolidPlane || kind == .bodyPattern || kind == .shell || kind == .draft || isToFace
             || (kind == .transform && alignsReferences) || usesChamferReferenceFace
     }
     var usesHoleSketchCenters: Bool { kind == .hole && hole?.usesSketchCenters == true }
-    var supportsMultipleHoleTargets: Bool { kind == .hole && hole.map { $0.depthKind != .toFace } == true }
+    var isSketchPlaneHole: Bool { kind == .hole && hole?.sketchDirection != nil }
+    var supportsMultipleHoleTargets: Bool { kind == .hole && !isSketchPlaneHole && hole.map { $0.depthKind != .toFace } == true }
     var isScopedHole: Bool { supportsMultipleHoleTargets && usesMultipleHoleTargets }
     var holeTargetVersions: [BodyVersion] {
+        if isSketchPlaneHole { return sketchHoleTargets }
         guard kind == .hole, let target else { return [] }
         return [target] + (isScopedHole ? additionalHoleTargets : [])
     }
@@ -1212,6 +1219,12 @@ struct ModelCommand: Equatable {
     }
 
     mutating func loadHoleScope(_ feature: Feature) {
+        sketchHoleTargets = feature.isSketchPlaneHole ? feature.holeTargets : []
+        if feature.isSketchPlaneHole {
+            usesMultipleHoleTargets = false
+            additionalHoleTargets = []
+            return
+        }
         usesMultipleHoleTargets = feature.isScopedHole
         additionalHoleTargets = usesMultipleHoleTargets ? Array(feature.holeTargets.dropFirst()) : []
     }
@@ -1375,7 +1388,7 @@ struct ModelCommand: Equatable {
         if selectedCurves?.isEmpty == true { throw ModelInputError("Choose at least one closed contour.", fields: .profile) }
         let multipleTargets = isScopedProfileOperation && !capturingProfileTargets
         let targetInput: FeatureInput?
-        if capturingProfileTargets || kind == .repeatFeature {
+        if capturingProfileTargets || kind == .repeatFeature || isSketchPlaneHole {
             targetInput = nil
         } else if multipleTargets {
             let targets = profileOperationTargets
@@ -1434,6 +1447,21 @@ struct ModelCommand: Equatable {
                                   endOffset: try resolvedEndOffset(unit: unit), multipleTargets: multipleTargets))
         case .hole:
             guard let hole else { throw ModelInputError("Select a planar face to place the hole.", fields: .support) }
+            if isSketchPlaneHole {
+                guard hole.usesSketchCenters, let layout = hole.layoutSketch else {
+                    throw ModelInputError("Choose a finished sketch with circles or arcs.", fields: .profile)
+                }
+                let limit = HoleParameters.sketchTargetCount
+                guard limit.contains(sketchHoleTargets.count) else {
+                    throw ModelInputError("Choose 1 to \(limit.upperBound) stock bodies.", fields: .target)
+                }
+                var distinct: Set<CADID> = []
+                for stock in sketchHoleTargets where !distinct.insert(stock.bodyId).inserted {
+                    throw ModelInputError("Choose each stock body once.", fields: [.target], subshapeKey: stock.bodyId.description)
+                }
+                inputs = sketchHoleTargets.map(FeatureInput.target) + [.profile(layout)]
+                return .hole(try hole.parameters(unit: unit, pattern: nil, multipleTargets: sketchHoleTargets.count > 1))
+            }
             inputs.append(hole.support)
             if isScopedHole {
                 guard let target, case .face(let owner, let key) = hole.support, owner == target, key.isProvenanceKey else {
@@ -1854,7 +1882,8 @@ struct ModelCommand: Equatable {
         if hole.usesSketchCenters {
             guard let sketchCenters, !sketchCenters.isEmpty else { return nil }
             return HolePlacementGuide(center: .zero, diameter: shaft, entranceDiameter: entrance, pattern: nil,
-                                      frame: hole.layoutFrame, placementOrigin: .authoredFrame, explicitCenters: sketchCenters)
+                                      frame: hole.layoutFrame, placementOrigin: .authoredFrame, explicitCenters: sketchCenters,
+                                      sketchDirection: hole.sketchDirection)
         }
         let center: Point2
         if usesPitchCircle {
@@ -2239,6 +2268,7 @@ struct HoleCommandDraft: Equatable {
     private var preservesLegacyPlacement = false
     fileprivate var fields: NumericFieldStore
     var usesSketchCenters = false, layoutSketch: CADID?, sketchCenters: [CADID] = []
+    var sketchDirection: HoleParameters.SketchDirection?
     var seedPlacement = SeedPlacement.cartesian, depthKind = Depth.blind, usesDrillPoint = false
     var hasActiveDrillPoint: Bool { depthKind == .blind && usesDrillPoint }
     var entrance = Entrance.standard, omittedPositions: Set<HolePatternPosition> = []
@@ -2278,6 +2308,7 @@ struct HoleCommandDraft: Equatable {
         preset = parameters.preset
         placementOrigin = parameters.placementOrigin; omittedPositions = parameters.omittedPositions
         usesSketchCenters = parameters.sketchCenters != nil
+        sketchDirection = parameters.sketchDirection
         self.layoutSketch = layoutSketch; sketchCenters = parameters.sketchCenters ?? []
         fields.setLoaded(parameters.center.x, for: .centerX, unit: unit)
         fields.setLoaded(parameters.center.y, for: .centerY, unit: unit)
@@ -2305,6 +2336,24 @@ struct HoleCommandDraft: Equatable {
             entrance = .countersink
             fields.setLoaded(diameter, for: .entranceDiameter, unit: unit)
             fields.setLoaded(angle, for: .entranceAngle, ofAngle: true, unit: unit)
+        }
+    }
+
+    init(sketchLayout: CADID, frame: SketchFrame, direction: HoleParameters.SketchDirection = .normal, unit: LengthUnit) {
+        self.init(frame: frame, support: .profile(sketchLayout), unit: unit)
+        usesSketchCenters = true
+        layoutSketch = sketchLayout
+        sketchDirection = direction
+    }
+
+    mutating func setSketchPlaneLayout(_ id: CADID?, frame: SketchFrame?) {
+        guard sketchDirection != nil else { return }
+        if layoutSketch != id { sketchCenters = [] }
+        layoutSketch = id
+        if let id { support = .profile(id) }
+        if let frame {
+            self.frame = frame
+            layoutFrame = frame
         }
     }
 
@@ -2374,6 +2423,11 @@ struct HoleCommandDraft: Equatable {
 
     func parameters(unit: LengthUnit, pattern: CutPattern?, endOffset: Double? = nil,
                     multipleTargets: Bool = false) throws -> HoleParameters {
+        if sketchDirection != nil {
+            guard usesSketchCenters else { throw ModelInputError("Select sketch centers for the hole.", fields: .profile) }
+            guard depthKind != .toFace else { throw ModelInputError("Choose Blind or Through All from a sketch plane.", fields: .endFace) }
+            guard entrance == .standard else { throw ModelInputError("Choose a standard hole from the sketch plane.", fields: .entranceDiameter) }
+        }
         let depth: HoleParameters.Depth = switch depthKind {
         case .blind: .blind(try dimensionValue(.blindDepth, unit: unit))
         case .throughAll: .throughAll; case .toFace: .toFace
@@ -2390,7 +2444,7 @@ struct HoleCommandDraft: Equatable {
         if usesSketchCenters {
             return try HoleParameters(frame: frame, center: .zero, diameter: diameter, depth: depth, entrance: entrance,
                                       drillPointAngle: pointAngle, sketchCenters: sketchCenters, endOffset: endOffset, preset: preset,
-                                      multipleTargets: multipleTargets)
+                                      multipleTargets: multipleTargets, sketchDirection: sketchDirection)
         }
         if seedPlacement == .pitchCircle, case .circular(let circular)? = pattern {
             return try HoleParameters(frame: frame, pitchCircle: pitchCircle(unit: unit), diameter: diameter,
@@ -2450,6 +2504,7 @@ struct HolePlacementGuide: Equatable {
     private let orbit: Curve?
     private let positions: [HolePatternPosition]
     private let omittedPositions: Set<HolePatternPosition>
+    private let sketchDirection: HoleParameters.SketchDirection?
 
     init(parameters: HoleParameters, frame: SketchFrame, sketchCenters: [Point2]? = nil) {
         let entrance: Double? = switch parameters.entrance {
@@ -2459,12 +2514,12 @@ struct HolePlacementGuide: Equatable {
         self.init(center: parameters.center, diameter: parameters.diameter, entranceDiameter: entrance,
                   pattern: parameters.pattern, frame: frame, placementOrigin: parameters.placementOrigin,
                   omittedPositions: parameters.omittedPositions,
-                  explicitCenters: parameters.sketchCenters == nil ? nil : sketchCenters ?? [])
+                  explicitCenters: parameters.sketchCenters == nil ? nil : sketchCenters ?? [], sketchDirection: parameters.sketchDirection)
     }
 
     fileprivate init(center: Point2, diameter: Double, entranceDiameter: Double?, pattern: CutPattern?, frame: SketchFrame,
                      placementOrigin: HoleParameters.PlacementOrigin, omittedPositions: Set<HolePatternPosition> = [],
-                     explicitCenters: [Point2]? = nil) {
+                     explicitCenters: [Point2]? = nil, sketchDirection: HoleParameters.SketchDirection? = nil) {
         centers = pattern?.instanceTransforms.map { $0.apply(to: center) } ?? explicitCenters ?? [center]
         if case .circular(let circle)? = pattern {
             let offset = center - circle.center, radius = simd_length(offset)
@@ -2475,6 +2530,7 @@ struct HolePlacementGuide: Equatable {
         }
         radii = [diameter / 2] + (entranceDiameter.map { [$0 / 2] } ?? [])
         self.frame = frame; self.placementOrigin = placementOrigin
+        self.sketchDirection = sketchDirection
         positions = pattern?.holePositions ?? []; self.omittedPositions = omittedPositions
     }
 
@@ -2491,6 +2547,18 @@ struct HolePlacementGuide: Equatable {
     }
 
     var referenceOriginLines: [SIMD3<Double>] { placementOrigin == .faceCentroid ? crossLines(around: .zero, span: radii[0] * 0.65) : [] }
+
+    var directionLines: [SIMD3<Double>] {
+        guard let sketchDirection else { return [] }
+        let axis = sketchDirection == .normal ? frame.normal : -frame.normal
+        let length = min(24, max(2, radii[0] * 4))
+        let wingX = frame.xDirection * (length * 0.14), wingY = frame.yDirection * (length * 0.14)
+        return includedCenters.flatMap { center in
+            let origin = frame.world(center), tip = origin + axis * length
+            let head = tip - axis * (length * 0.28)
+            return [origin, tip, tip, head + wingX, tip, head - wingX, tip, head + wingY, tip, head - wingY]
+        }
+    }
 
     var orbitLines: [SIMD3<Double>] {
         guard let patternCenter else { return [] }

@@ -9,7 +9,7 @@ struct CommandSearch: View {
         case measureEdgeFaceDistance, measureVertexFaceDistance, measureVertexEdgeDistance
         case tangentEdges, projectEdge, sketchMirror, sketchMove, sketchRotate, sketchScale, sketchOutline, sketchFillet, sketchChamfer, featureMove, featureInsert
         case alignFaces, alignCircularEdges
-        case thinExtrude, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
+        case thinExtrude, sketchPlaneHole, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
         case vertexPlaneSketch, explodedView, assemblyMotion, screwDrive
         case makeInstanceIndependent, insertReusablePart, partLibrary, saveBodyToLibrary, partsList
         case savedViews, studio, imageExport(SceneDocument.ImageExportSubject)
@@ -73,6 +73,8 @@ struct CommandSearch: View {
             case .sketch: Spec("New Sketch", "draw plane profile") { $0.beginSketch(plane: $0.sketchDatum) }
             case .sketchPlane: Spec("Pick Sketch Plane", "datum xy xz yz support") { $0.chooseSketchPlane() }
             case .faceSketch: Spec("Sketch on Face", "draw plane profile", { $0.canSketchOnFace ? nil : "Select one planar face" }) { $0.beginSketch(onFace: true) }
+            case .sketchPlaneHole: Spec("Hole from Sketch Plane", "drill projected center layout normal reverse blind through stock",
+                { $0.canBeginSketchPlaneHole ? nil : "Create a solid and finish a sketch with a circle or arc" }) { $0.beginSketchPlaneHole() }
             case .pathSketch: Spec("Sketch Normal to Path", "plane perpendicular tangent endpoint sweep circle spline", { $0.canChoosePathPlane ? nil : "Finish a sketch with a line, arc, or spline" }) { $0.choosePathPlane() }
             case .midplaneSketch: Spec("Sketch on Midplane", "construction halfway center centre between parallel faces symmetric", { $0.canChooseMidplane ? nil : "Create two planar faces" }) { $0.chooseMidplane() }
             case .angledSketch: Spec("Sketch at Angle", "construction plane angled hinge straight edge tilt rotate", { $0.canChooseAngledPlane ? nil : "Create a planar face with a straight edge" }) { $0.chooseAngledPlane() }
@@ -220,7 +222,7 @@ struct CommandSearch: View {
                        .imageExport(.viewport), .imageExport(.selectedPart), .imageExport(.sketch), .imageExport(.studio)] : []
                 entries = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch, .vertexPlaneSketch]
                     + ModelCommand.Kind.allCases.map(Self.modeling) + historyAndInspection
-                    + [.thinExtrude, .alignFaces, .alignCircularEdges, .fit, .fitSelection, .tangentEdges]
+                    + [.thinExtrude, .sketchPlaneHole, .alignFaces, .alignCircularEdges, .fit, .fitSelection, .tangentEdges]
             } else { return .init(rows: [], defaultCommand: nil) }
             let words = query.split(whereSeparator: \.isWhitespace)
             let titleQuery = words.joined(separator: " ")

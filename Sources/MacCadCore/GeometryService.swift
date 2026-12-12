@@ -1005,8 +1005,8 @@ public final class GeometryService: Sendable {
     func cutGroupedHole(_ targets: [Solid], cutter: Solid, at locations: [HoleSketchLocation],
                         origin: SIMD3<Double>, preservingSeedIdentity: Bool = false) async throws
         -> (solids: [Solid], positions: [Set<Int>]) {
-        guard (2...64).contains(targets.count) else {
-            throw GeometryFailure(.invalidInput, "Choose from 2 to 64 target bodies for the hole.", fields: .target)
+        guard HoleParameters.sketchTargetCount.contains(targets.count) else {
+            throw GeometryFailure(.invalidInput, "Choose from 1 to 64 target bodies for the hole.", fields: .target)
         }
         guard HoleParameters.sketchCenterCount.contains(locations.count) else {
             throw GeometryFailure(.invalidInput, "Choose from 1 to 100 hole positions.", fields: .profile)

@@ -33,6 +33,8 @@ The first integration path is P01 → P02 → P04 → P05 → P06 → P08. P03 a
 
 Use the working features in PlainCAD's `specs/working-cad/CAPABILITY_MATRIX.md` as the functional baseline. The initial comparison used PlainCAD commit `5cc47dc`. Recheck the matrix and its linked workflow specs before claiming parity. Verify each MacCad increment through the native application, model replay, and the full hosted suite. Keep MacCad's existing solid-modeling, exact inspection, and repair workflows available.
 
+For the sketch-plane modeling milestone, drill from a finished layout in either direction and split a body with an associative construction plane. Verify the stock volumes, native reference repair, and save and reopen. [Sketch-plane modeling acceptance](Tests/Acceptance/Phase-3.md#sketch-plane-hole-and-split-body)
+
 | Priority | MacCad milestone | Acceptance |
 | --- | --- | --- |
 | 1 | Editable sketch DXF and drawing tolerances. Begin with full-scale planar ASCII sketch exchange and saved overall tolerances, then add placed hole and pocket dimensions, detail crops, and drawing SVG/DXF. | Import an inch profile with openings, edit it, build a solid, and export the corrected profile at full scale. Rebuild a part and confirm its symmetric and asymmetric tolerances remain on the PDF. |

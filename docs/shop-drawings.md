@@ -42,6 +42,8 @@ For a **Stacked Stock** Hole, the drawing uses the openings verified on the sele
 
 For a **Repeat Feature** based on a Hole, the original opening and the repeated openings get separate callouts. The repeated callout counts the openings verified on the drawing’s body. Its planned pattern includes the existing source position.
 
+For a Hole drilled from a sketch plane, the leader points to the verified rim on the selected body. The opening is dimensioned at the actual stock surface, including when the drill started across a gap.
+
 After **Scale Body**, MacCad verifies the original holes on the resized solid. The drawing updates diameters, depths, linear pattern spacing, bolt circles, and saved center dimensions. Angles and pattern counts retain their values. If another operation changes or fills a cavity, the drawing identifies the affected Hole and disables drawing export until it can verify it again.
 
 Choose a **New Body** result from **Mirror Body** or **Body Pattern** to draw the copy. The sheet follows verified holes on the source at the copy feature’s position in the history. Hole locations and leaders follow the copied rims. Reflecting a bolt circle reverses the signed angular step and sweep. Use **Hole Dimensions** to place the copy’s own center dimensions and save them with its drawing layout.

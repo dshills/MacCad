@@ -203,7 +203,8 @@ struct IndependentInstance {
                 depth: hole.depth, entrance: hole.entrance, pattern: hole.pattern, pitchCircle: hole.pitchCircle,
                 placementOrigin: hole.placementOrigin, omittedPositions: hole.omittedPositions, drillPointAngle: hole.drillPointAngle,
                 sketchCenters: centers.map { try sketchID($0, in: profile) }, endOffset: hole.endOffset,
-                preset: hole.preset).preservingLegacyPlacement(from: hole))
+                preset: hole.preset, multipleTargets: hole.multipleTargets,
+                sketchDirection: hole.sketchDirection).preservingLegacyPlacement(from: hole))
         case .importSTEP(let label, let parts):
             parameters = .importSTEP(label, parts.map { $0.assigningBodyID(occurrence.bodyId) })
         default: break

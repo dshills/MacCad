@@ -26,7 +26,7 @@ extension PartEvaluation {
 
     func drawingHoleDiagnostics(for feature: Feature, on stock: BodyVersion? = nil) -> CutPatternDiagnostics? {
         if feature.repeatSourceID != nil { return repeatDrawingCutDiagnostics(for: feature.id, on: stock) }
-        if feature.isScopedHole, let stock {
+        if feature.isScopedHole || feature.isSketchPlaneHole, let stock {
             return scopedCutRemovals[feature.id]?.first { $0.target == stock }?.patternDiagnostics
         }
         return patternCutDiagnostics[feature.id]
@@ -596,7 +596,8 @@ enum ShopDrawingHoles {
                 continue
             }
 
-            let localStock = feature.repeatTargets.first { $0.bodyId == drilled.bodyId }
+            let targets = feature.repeatSourceID == nil ? feature.holeTargets : feature.repeatTargets
+            let localStock = targets.first { $0.bodyId == drilled.bodyId }
             let diagnostics = part.drawingHoleDiagnostics(for: feature, on: localStock)
             let positions = HoleCutPositions(hole: hole, diagnostics: diagnostics)
             let references: [ShopDrawingHoleCenter.Position]
@@ -716,7 +717,8 @@ enum ShopDrawingHoles {
                     for group in BlueprintHolePath.StackedMouth.groups(mouths) {
                         guard let first = group.first else { continue }
                         let style = first.style
-                        let measuredLabel = feature.repeatSourceID == nil ? "Stacked Hole" : "Repeated Hole"
+                        let measuredLabel = if feature.repeatSourceID != nil { "Repeated Hole" }
+                            else if feature.isSketchPlaneHole { "Sketch Plane Hole" } else { "Stacked Hole" }
                         let lines = style.usesAuthoredDimensions ? authoredLines(count: group.count)
                             : style.measuredLines(count: group.count, unit: unit, label: measuredLabel)
                         let centers = group.map { center(at: $0.position, world: $0.world) }

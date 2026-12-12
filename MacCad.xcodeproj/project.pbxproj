@@ -157,6 +157,10 @@
 		51A74C170000000000000182 /* GroupedProfileJoinTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000181 /* GroupedProfileJoinTests.swift */; };
 		51A74C1700000000000001C2 /* GroupedHoleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C1700000000000001C1 /* GroupedHoleTests.swift */; };
 		51A74C170000000000000202 /* FeatureRepeatTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000201 /* FeatureRepeatTests.swift */; };
+		51A74C170000000000000242 /* SketchPlaneSplitTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000241 /* SketchPlaneSplitTests.swift */; };
+		51A74C170000000000000232 /* SketchPlaneHoleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000231 /* SketchPlaneHoleTests.swift */; };
+		51A74C170000000000000222 /* SketchPlaneHoleDraftTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000221 /* SketchPlaneHoleDraftTests.swift */; };
+		51A74C170000000000000212 /* SketchPlaneHoleViewportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000211 /* SketchPlaneHoleViewportTests.swift */; };
 		51A74C1700000000000001F2 /* FeatureRepeatDraftTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C1700000000000001F1 /* FeatureRepeatDraftTests.swift */; };
 		51A74C1700000000000001E2 /* FeatureRepeatKernelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C1700000000000001E1 /* FeatureRepeatKernelTests.swift */; };
 		51A74C1700000000000001D2 /* FeatureRepeatViewportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C1700000000000001D1 /* FeatureRepeatViewportTests.swift */; };
@@ -376,6 +380,10 @@
 		51A74C170000000000000181 /* GroupedProfileJoinTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupedProfileJoinTests.swift; sourceTree = "<group>"; };
 		51A74C1700000000000001C1 /* GroupedHoleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupedHoleTests.swift; sourceTree = "<group>"; };
 		51A74C170000000000000201 /* FeatureRepeatTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeatureRepeatTests.swift; sourceTree = "<group>"; };
+		51A74C170000000000000241 /* SketchPlaneSplitTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchPlaneSplitTests.swift; sourceTree = "<group>"; };
+		51A74C170000000000000231 /* SketchPlaneHoleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchPlaneHoleTests.swift; sourceTree = "<group>"; };
+		51A74C170000000000000221 /* SketchPlaneHoleDraftTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchPlaneHoleDraftTests.swift; sourceTree = "<group>"; };
+		51A74C170000000000000211 /* SketchPlaneHoleViewportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchPlaneHoleViewportTests.swift; sourceTree = "<group>"; };
 		51A74C1700000000000001F1 /* FeatureRepeatDraftTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeatureRepeatDraftTests.swift; sourceTree = "<group>"; };
 		51A74C1700000000000001E1 /* FeatureRepeatKernelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeatureRepeatKernelTests.swift; sourceTree = "<group>"; };
 		51A74C1700000000000001D1 /* FeatureRepeatViewportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeatureRepeatViewportTests.swift; sourceTree = "<group>"; };
@@ -461,6 +469,10 @@
 				51A74C170000000000000181 /* GroupedProfileJoinTests.swift */,
 				51A74C1700000000000001C1 /* GroupedHoleTests.swift */,
 				51A74C170000000000000201 /* FeatureRepeatTests.swift */,
+				51A74C170000000000000241 /* SketchPlaneSplitTests.swift */,
+				51A74C170000000000000231 /* SketchPlaneHoleTests.swift */,
+				51A74C170000000000000221 /* SketchPlaneHoleDraftTests.swift */,
+				51A74C170000000000000211 /* SketchPlaneHoleViewportTests.swift */,
 				51A74C1700000000000001F1 /* FeatureRepeatDraftTests.swift */,
 				51A74C1700000000000001E1 /* FeatureRepeatKernelTests.swift */,
 				51A74C1700000000000001D1 /* FeatureRepeatViewportTests.swift */,
@@ -1055,6 +1067,10 @@
 				51A74C170000000000000182 /* GroupedProfileJoinTests.swift in Sources */,
 				51A74C1700000000000001C2 /* GroupedHoleTests.swift in Sources */,
 				51A74C170000000000000202 /* FeatureRepeatTests.swift in Sources */,
+				51A74C170000000000000242 /* SketchPlaneSplitTests.swift in Sources */,
+				51A74C170000000000000232 /* SketchPlaneHoleTests.swift in Sources */,
+				51A74C170000000000000222 /* SketchPlaneHoleDraftTests.swift in Sources */,
+				51A74C170000000000000212 /* SketchPlaneHoleViewportTests.swift in Sources */,
 				51A74C1700000000000001F2 /* FeatureRepeatDraftTests.swift in Sources */,
 				51A74C1700000000000001E2 /* FeatureRepeatKernelTests.swift in Sources */,
 				51A74C1700000000000001D2 /* FeatureRepeatViewportTests.swift in Sources */,

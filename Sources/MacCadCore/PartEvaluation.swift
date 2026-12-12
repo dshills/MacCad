@@ -522,7 +522,9 @@ public struct PartEvaluation: Sendable {
 
     public func sketchVisible(_ id: CADID) -> Bool {
         if let preference = package.manifest.sketchVisibility[id.description] { return preference }
-        return !package.manifest.features.contains { states[$0.id] == .valid && $0.inputs.contains(.profile(id)) }
+        return !package.manifest.features.contains {
+            states[$0.id] == .valid && $0.splitSketchPlane != id && $0.inputs.contains(.profile(id))
+        }
     }
 
     public func sweepPathStation(for section: CADID?, on path: CADID)
@@ -764,7 +766,7 @@ public struct PartEvaluation: Sendable {
                 guard produced.count == feature.repeatTargets.count,
                       previous.repeatResults[feature.id]?.count == produced.count else { return false }
             }
-            if feature.isScopedHole {
+            if feature.isScopedHole || feature.isSketchPlaneHole {
                 guard produced.count == feature.holeTargets.count,
                       produced.allSatisfy({ previous.holeCutPositionOffsets[$0.version] != nil }) else { return false }
                 for body in produced { holeCutPositionOffsets[body.version] = previous.holeCutPositionOffsets[body.version] }
@@ -1260,7 +1262,21 @@ public struct PartEvaluator: Sendable {
             } catch let error as ModelInputError {
                 throw GeometryFailure(.reference, error.message, fields: error.fields.first ?? .support)
             }
-            let version = inputs.owner, key = inputs.entry
+            if let direction = parameters.sketchDirection, let sketchID = inputs.sketch, let centers = parameters.sketchCenters {
+                let layout = try sketchHoleLayout(sketchID, in: result)
+                let start = sketchHoleCutter(on: layout, center: layout.origin, direction: direction)
+                result.holeLayoutFrames[feature.id] = layout
+                result.holeOutwardNormals[feature.id] = start.normal
+                let locations = try await holeSketchLocations(centers, sketchID: sketchID, on: layout, requiringEntry: nil, in: result)
+                let cutter = sketchHoleCutter(on: layout, center: locations[0].center, direction: direction)
+                let targets = try scopedTargets(for: inputs.targets, in: result)
+                try await publishGroupedHole(parameters, layout: layout, cutterFrame: cutter, sketchLocations: locations,
+                                             targets: targets, feature: feature, index: index, result: &result)
+                return
+            }
+            guard let (version, key) = inputs.entry else {
+                throw GeometryFailure(.reference, "Choose a planar face on the target body.", fields: .support)
+            }
             let body = if parameters.multipleTargets {
                 try scopedTargets(for: [version], in: result)[0].body
             } else {
@@ -1487,8 +1503,17 @@ public struct PartEvaluator: Sendable {
             }
         case .bodySplit(let parameters):
             let source = try requireTarget(feature, in: result, role: .source, message: "Select a body to split.")
-            let plane = try await modelPlane(for: feature, in: result,
-                                             missing: "Select a datum or a persistent planar face to split along.")
+            let plane: (origin: SIMD3<Double>, normal: SIMD3<Double>)
+            if let sketch = feature.splitSketchPlane {
+                guard let frame = result.sketches[sketch]?.frame else {
+                    throw GeometryFailure.unavailableInput("Choose another earlier solved sketch for the split plane.",
+                                                           producer: sketch, field: .support)
+                }
+                plane = (frame.origin, frame.normal)
+            } else {
+                plane = try await modelPlane(for: feature, in: result,
+                    missing: "Choose a datum, planar face, or earlier solved sketch for the split plane.")
+            }
             let origin = plane.origin + parameters.offset * plane.normal
             let halves = try await geometry.split(source.scene.solid, origin: origin, normal: plane.normal, id: feature.id)
             let positiveKey = BodySplitParameters.positiveOutputKey(for: source.id)
@@ -1706,6 +1731,19 @@ public struct PartEvaluator: Sendable {
         return locations
     }
 
+    private func sketchHoleLayout(_ sketch: CADID, in result: PartEvaluation) throws -> SketchFrame {
+        guard let frame = result.sketches[sketch]?.frame else {
+            throw GeometryFailure.unavailableInput("Choose an available layout sketch for the Hole.", producer: sketch, field: .profile)
+        }
+        return frame
+    }
+
+    private func sketchHoleCutter(on layout: SketchFrame, center: SIMD3<Double>, direction: HoleParameters.SketchDirection) -> SketchFrame {
+        // The native cutter advances along the negative normal of its input frame.
+        SketchFrame(origin: center, xDirection: layout.xDirection,
+                    yDirection: direction == .normal ? -layout.yDirection : layout.yDirection)
+    }
+
     private func holeCutterLength(_ parameters: HoleParameters, in frame: SketchFrame, targets: [SolidProperties]) -> Double {
         if case .blind(let depth) = parameters.depth { return depth }
         let through = ExtrudeParameters(distance: 1, direction: .reverse, mode: .cut, extent: .throughAll)
@@ -1730,20 +1768,27 @@ public struct PartEvaluator: Sendable {
             return (placed, pose.repeatFrame(prepared.frame))
         case .hole(let parameters):
             let inputs = try seed.validatedHoleInputs(parameters)
-            guard let stock = result.versions[inputs.owner] else {
-                throw GeometryFailure.unavailableInput("The original Hole entry stock is unavailable.", producer: seed.id, field: .profile)
+            let layout: SketchFrame, cutter: SketchFrame
+            if let direction = parameters.sketchDirection, let sketchID = inputs.sketch, let centers = parameters.sketchCenters {
+                layout = try sketchHoleLayout(sketchID, in: result)
+                let locations = try await holeSketchLocations(centers, sketchID: sketchID, on: layout, requiringEntry: nil, in: result)
+                cutter = sketchHoleCutter(on: layout, center: locations[0].center, direction: direction)
+            } else {
+                guard let entry = inputs.entry, let stock = result.versions[entry.owner] else {
+                    throw GeometryFailure.unavailableInput("The original Hole entry stock is unavailable.", producer: seed.id, field: .profile)
+                }
+                let frames = try await geometry.holeFrames(of: entry.key, on: stock.scene.solid, preserving: parameters)
+                layout = frames.layout
+                if let sketchID = inputs.sketch, let centers = parameters.sketchCenters {
+                    let locations = try await holeSketchLocations(centers, sketchID: sketchID, on: layout, requiringEntry: nil, in: result)
+                    cutter = SketchFrame(origin: locations[0].center, xDirection: frames.cutter.xDirection, yDirection: frames.cutter.yDirection)
+                } else { cutter = frames.cutter }
             }
-            let frames = try await geometry.holeFrames(of: inputs.entry, on: stock.scene.solid, preserving: parameters)
-            let cutter: SketchFrame
-            if let layout = inputs.sketch, let centers = parameters.sketchCenters {
-                let locations = try await holeSketchLocations(centers, sketchID: layout, on: frames.layout, requiringEntry: nil, in: result)
-                cutter = SketchFrame(origin: locations[0].center, xDirection: frames.cutter.xDirection, yDirection: frames.cutter.yDirection)
-            } else { cutter = frames.cutter }
             // Every copy starts in the posed entry plane and keeps its inward axis.
             // Bound the temporary drilling tool by the current stocks; the original Hole is never reapplied.
             let placedCutter = pose.repeatFrame(cutter)
             let length = holeCutterLength(parameters, in: placedCutter, targets: stocks)
-            return (try await geometry.holeTool(parameters, frame: placedCutter, length: length, id: id), pose.repeatFrame(frames.layout))
+            return (try await geometry.holeTool(parameters, frame: placedCutter, length: length, id: id), pose.repeatFrame(layout))
         default:
             throw GeometryFailure(.invalidInput, "Choose an earlier single-position Hole or distance Extrude.", fields: .profile)
         }

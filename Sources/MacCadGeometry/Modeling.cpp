@@ -9656,9 +9656,9 @@ MCGStatus mcg_cut_grouped_hole(const MCGShape *const *targets, size_t targetCoun
                               const MCGHolePlacement *placements, size_t placementCount,
                               int32_t preserveSeedKey, MCGShouldCancel shouldCancel, const void *context,
                               MCGShape **outputs, uint8_t *hits) {
-    if (targetCount < 2 || targetCount > 64 || placementCount < 1 || placementCount > maximumPatternPositions
+    if (targetCount < 1 || targetCount > 64 || placementCount < 1 || placementCount > maximumPatternPositions
         || !outputs || !hits) {
-        return status(MCG_INVALID_INPUT, "Choose 2 to 64 target bodies and 1 to 100 hole positions.");
+        return status(MCG_INVALID_INPUT, "Choose 1 to 64 target bodies and 1 to 100 hole positions.");
     }
     std::fill_n(outputs, targetCount, nullptr);
     std::fill_n(hits, targetCount * placementCount, 0);

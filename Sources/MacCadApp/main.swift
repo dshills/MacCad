@@ -868,6 +868,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc private func model(_ sender: NSMenuItem) { current?.sceneDocument.beginCommand(ModelCommand.Kind.allCases[sender.tag]) }
+    @objc private func sketchPlaneHole() { current?.sceneDocument.beginSketchPlaneHole() }
     @objc private func captureIntersectingProfileTargets() { current?.sceneDocument.captureIntersectingProfileTargets() }
     @objc private func findCommand() { current?.sceneDocument.showCommandSearch() }
     @objc private func findInNavigator() { current?.sceneDocument.findInNavigator() }
@@ -994,6 +995,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(findInNavigator): return doc?.canFindInNavigator == true
         case #selector(newSketch): return doc?.canStartFeature == true && doc?.commandSearch == false
         case #selector(model): return doc?.canBegin(ModelCommand.Kind.allCases[menuItem.tag]) == true
+        case #selector(sketchPlaneHole):
+            return current?.window?.attachedSheet == nil && doc?.canBeginSketchPlaneHole == true && doc?.commandSearch == false
         case #selector(captureIntersectingProfileTargets):
             return current?.window?.attachedSheet == nil && doc?.canCaptureIntersectingProfileTargets == true
         case #selector(makeInstanceIndependent):
@@ -1073,6 +1076,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                   ("New Sketch", #selector(newSketch), ""), nil], to: modeling)
         for (index, kind) in ModelCommand.Kind.allCases.enumerated() {
             add(kind.rawValue + "…", #selector(model(_:)), tag: index, to: modeling)
+            if kind == .hole { add("Hole from Sketch Plane…", #selector(sketchPlaneHole), to: modeling) }
         }
         modeling.addItem(.separator())
         add("Capture Intersecting Targets", #selector(captureIntersectingProfileTargets), to: modeling)

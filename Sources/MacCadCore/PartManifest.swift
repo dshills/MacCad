@@ -1322,11 +1322,14 @@ public struct PartManifest: Codable, Equatable, Sendable {
                       validCopyUpdates(feature.outputs, result: parameters.result, target: target) else { throw invalidRoles() }
             case .bodySplit:
                 guard feature.inputs.count == 2, case .target(let target) = feature.inputs[0],
-                      Self.validModelPlane(feature.inputs[1]),
+                      Self.validModelPlane(feature.inputs[1]) || feature.splitSketchPlane != nil,
                       validUpdate(feature.outputs.filter { $0.disposition == .update }, target),
                       feature.outputs.filter({ $0.disposition == .create }).allSatisfy({
                           Self.validDerivedOutput($0, prefix: "split/", suffix: "/positive")
                       }) else { throw invalidRoles() }
+                if let sketch = feature.splitSketchPlane, let sourceIndex = indexById[sketch] {
+                    guard case .sketch = features[sourceIndex].parameters else { throw invalidRoles() }
+                }
             case .fillet(let radius), .chamfer(let radius):
                 let edgeOp = try feature.validatedEdgeInputs()
                 guard ModelLimits.positiveLength.contains(radius), validUpdate(feature.outputs, edgeOp.target) else { throw invalidRoles() }

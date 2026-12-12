@@ -288,6 +288,7 @@ struct FeatureReferences {
             case (.face, .bodyMirror): "Mirror face"
             case (.datum, .bodySplit): "Split plane"
             case (.face, .bodySplit): "Split face"
+            case (.profile, .bodySplit): "Split sketch plane"
             case (.face, .shell): "Opening face"
             case (.face, .draft): index == 1 ? "Neutral face" : "Drafted wall"
             case (.face, .thread): "Cylindrical wall"
@@ -306,6 +307,7 @@ struct FeatureReferences {
                 index == 1 ? "Primary Body" : "Absorbed Body \(index - 1)"
             case (.target, .extrude(let p)) where p.multipleTargets: "Target \(index)"
             case (.target, .revolve(let p)) where p.multipleTargets: "Target \(index)"
+            case (.target, .hole) where feature.isSketchPlaneHole: "Stock \(index + 1)"
             case (.target, .hole(let p)) where p.multipleTargets:
                 index == 0 ? "Entry Body" : "Additional Stock \(index - 1)"
             case (.target, .repeatFeature) where feature.repeatTargets.count > 1: "Target \(index)"
@@ -1275,6 +1277,12 @@ struct WorkspaceView: View {
                 }
             }
             if document.canStartFeature, case .sketch = feature.parameters {
+                if document.canDrillSketchPlane(feature.id) {
+                    Button("Hole from Sketch Plane…", systemImage: "circle.dotted.circle") {
+                        document.beginSketchPlaneHole(from: feature.id)
+                    }
+                        .accessibilityIdentifier("hole-from-selected-sketch")
+                }
                 if !document.editing, case .pathNormal? = feature.inputs.first, part.states[feature.id]?.title != "Blocked" {
                     Button("Edit Path Position", action: document.replaceSketchPathPlane)
                 }
@@ -1554,7 +1562,10 @@ struct WorkspaceView: View {
         case .hole(let h):
             var values: [FeatureValue] = [.init("Diameter", .length(h.diameter), input: .diameter)]
             if let preset = h.preset { values.insert(.init("Hole Size Preset", .text(preset.label)), at: 0) }
-            if h.multipleTargets { values.append(.init("Additional Stock", .count(feature.holeTargets.dropFirst().count))) }
+            if let direction = h.sketchDirection {
+                values += [.init("Placement", .text("Sketch Plane")), .init("Direction", .text(direction == .normal ? "Plane Normal" : "Reverse")),
+                           .init("Stock Bodies", .count(feature.holeTargets.count))]
+            } else if h.multipleTargets { values.append(.init("Additional Stock", .count(feature.holeTargets.dropFirst().count))) }
             if let centers = h.sketchCenters {
                 let layoutName: String = if case .profile(let id)? = feature.inputs.last {
                     document.authoringPart.package.manifest.features.first { $0.id == id }?.name ?? "Missing sketch"
@@ -2362,9 +2373,10 @@ private struct ModelingInspectorView: View {
                             scroll.scrollTo("profile-join-primary", anchor: .center)
                         } else { scroll.scrollTo(target, anchor: .center) }
                     } else if command.kind == .hole, let issue, issue.fields.contains(.target) {
-                        if let target = command.additionalHoleTargets.first(where: { $0.bodyId.description == issue.subshapeKey }) {
+                        let stocks = command.isSketchPlaneHole ? command.sketchHoleTargets : command.additionalHoleTargets
+                        if let target = stocks.first(where: { $0.bodyId.description == issue.subshapeKey }) {
                             scroll.scrollTo(target, anchor: .center)
-                        } else if command.isScopedHole && issue.subshapeKey == nil {
+                        } else if command.isSketchPlaneHole || (command.isScopedHole && issue.subshapeKey == nil) {
                             scroll.scrollTo("hole-stock", anchor: .center)
                         } else { scroll.scrollTo("hole-entry", anchor: .center) }
                     } else if command.kind == .repeatFeature, let issue, issue.fields.contains(.target) {
@@ -2419,7 +2431,7 @@ private struct ModelingInspectorView: View {
     }
 
     private var fitPreviewTitle: String? {
-        if command.isScopedHole { return "Fit Hole Stock" }
+        if command.isScopedHole || command.isSketchPlaneHole { return "Fit Hole Stock" }
         if command.isScopedProfileCut { return "Fit Cut Targets" }
         if command.isScopedProfileJoin { return "Fit Join Bodies" }
         return switch command.kind {
@@ -3287,20 +3299,39 @@ private struct ModelingInspectorView: View {
         }
     }
 
-    private func holeFields(_ hole: HoleCommandDraft) -> some View {
-        let picking = document.isPickingHoleStock
-        return VStack(alignment: .leading, spacing: 8) {
-            holeEntryFields(hole).disabled(picking)
-            Picker("Hole Scope", selection: Binding(get: { command.isScopedHole }, set: document.setHoleScope)) {
-                Text("Single Body").tag(false)
-                Text("Stacked Stock").tag(true).disabled(!command.supportsMultipleHoleTargets)
-            }.help("Drill the entry body and additional bodies from the same face.").disabled(picking)
-            if command.isScopedHole {
-                holeStockFields
-            } else if hole.depthKind == .toFace && command.usesMultipleHoleTargets {
-                Text("To Face cuts the entry body. Switch to Blind or Through All to use the selected additional stock.")
-                    .font(.caption).foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
+    @ViewBuilder private func holeFields(_ hole: HoleCommandDraft) -> some View {
+        if command.isSketchPlaneHole {
+            sketchPlaneHoleFields(hole)
+        } else {
+            let picking = document.isPickingHoleStock
+            VStack(alignment: .leading, spacing: 8) {
+                holeEntryFields(hole).disabled(picking)
+                Picker("Hole Scope", selection: Binding(get: { command.isScopedHole }, set: document.setHoleScope)) {
+                    Text("Single Body").tag(false)
+                    Text("Stacked Stock").tag(true).disabled(!command.supportsMultipleHoleTargets)
+                }.help("Drill the entry body and additional bodies from the same face.").disabled(picking)
+                if command.isScopedHole {
+                    holeStockFields
+                } else if hole.depthKind == .toFace && command.usesMultipleHoleTargets {
+                    Text("To Face cuts the entry body. Switch to Blind or Through All to use the selected additional stock.")
+                        .font(.caption).foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                holeMachiningFields(hole).disabled(picking)
             }
+        }
+    }
+
+    private func sketchPlaneHoleFields(_ hole: HoleCommandDraft) -> some View {
+        let picking = document.isPickingSketchHoleStock
+        return VStack(alignment: .leading, spacing: 8) {
+            holeLayoutFields(hole).disabled(picking)
+            Picker("Drill Direction", selection: Binding(get: { hole.sketchDirection ?? .normal }, set: { direction in
+                document.changeCommand { $0.hole?.sketchDirection = direction }
+            })) {
+                Text("Plane Normal").tag(HoleParameters.SketchDirection.normal)
+                Text("Reverse").tag(HoleParameters.SketchDirection.reverse)
+            }.pickerStyle(.segmented).disabled(picking).accessibilityIdentifier("sketch-hole-direction")
+            holeStockFields
             holeMachiningFields(hole).disabled(picking)
         }
     }
@@ -3318,71 +3349,89 @@ private struct ModelingInspectorView: View {
     }
 
     private var holeStockFields: some View {
-        let picking = document.isPickingHoleStock
+        let fromSketch = command.isSketchPlaneHole
+        let picking = fromSketch ? document.isPickingSketchHoleStock : document.isPickingHoleStock
         let names = document.bodyDisplayNames
-        let options = document.holeStockChoices(in: command)
-        let held = Set(command.additionalHoleTargets)
+        let options = fromSketch ? document.sketchHoleStockChoices(in: command) : document.holeStockChoices(in: command)
+        let targets = fromSketch ? command.sketchHoleTargets : command.additionalHoleTargets
+        let limit = fromSketch ? HoleParameters.sketchTargetCount.upperBound : HoleParameters.targetCount.upperBound - 1
         let visible = Set(document.authoringPart.package.manifest.bodies.filter(\.visible).map(\.id))
-        let canPick = !held.isEmpty || options.contains { visible.contains($0.id) }
+        let canPick = !targets.isEmpty || options.contains { visible.contains($0.id) }
         let issue = document.inputIssue?.subshapeKey == nil ? document.inputIssue : nil
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Additional Stock").font(.callout.weight(.medium))
-                Text("\(command.additionalHoleTargets.count)").monospacedDigit().foregroundStyle(style.secondary)
+                Text(fromSketch ? "Stock Bodies" : "Additional Stock").font(.callout.weight(.medium))
+                Text("\(targets.count)").monospacedDigit().foregroundStyle(style.secondary)
                 Spacer()
-                PickToggleButton(active: picking, title: "Pick Additional Stock", activeTitle: "Done Picking", activeIcon: "checkmark",
-                                 action: document.toggleHoleStockPicking).disabled(!picking && !canPick)
+                PickToggleButton(active: picking, title: fromSketch ? "Pick Stock Bodies" : "Pick Additional Stock",
+                                 activeTitle: "Done Picking", activeIcon: "checkmark",
+                                 action: fromSketch ? document.toggleSketchHoleStockPicking : document.toggleHoleStockPicking)
+                    .disabled(!picking && !canPick)
             }
-            ForEach(command.additionalHoleTargets.indices, id: \.self) { index in
-                holeStockRow(index).id(command.additionalHoleTargets[index])
+            ForEach(Array(targets.enumerated()), id: \.element) { index, target in
+                holeStockRow(target, at: index, fromSketch: fromSketch).id(target)
             }
             Menu("Add Body", systemImage: "plus") {
                 ForEach(options, id: \.version) { body in
-                    Button(names.label(for: body.id, includingVisibility: true)) { document.setHoleStock(body.version) }
+                    Button(names.label(for: body.id, includingVisibility: true)) { updateHoleStock(body.version, fromSketch: fromSketch) }
                 }
-            }.disabled(options.isEmpty || command.additionalHoleTargets.count >= HoleParameters.targetCount.upperBound - 1)
-            if command.additionalHoleTargets.isEmpty {
-                Text("Choose a body behind the entry face.").font(.caption).foregroundStyle(style.secondary)
+            }.disabled(options.isEmpty || targets.count >= limit)
+            if targets.isEmpty {
+                Text(fromSketch ? "Choose stock along the drill direction." : "Choose a body behind the entry face.")
+                    .font(.caption).foregroundStyle(style.secondary)
             }
         }.modelInput(.target, issue: issue, tint: style.invalid).id("hole-stock")
     }
 
-    private func holeStockRow(_ index: Int) -> some View {
-        let version = command.additionalHoleTargets[index]
-        let choices = document.holeStockChoices(in: command, replacing: index)
+    private func updateHoleStock(_ version: BodyVersion?, at index: Int? = nil, fromSketch: Bool) {
+        if fromSketch { document.setSketchHoleStock(version, at: index) }
+        else { document.setHoleStock(version, at: index) }
+    }
+
+    private func holeStockRow(_ version: BodyVersion, at index: Int, fromSketch: Bool) -> some View {
+        let choices = fromSketch ? document.sketchHoleStockChoices(in: command, replacing: index)
+            : document.holeStockChoices(in: command, replacing: index)
         let names = document.bodyDisplayNames
         let issue = document.inputIssue?.subshapeKey == version.bodyId.description ? document.inputIssue : nil
         return HStack(spacing: 7) {
-            Picker("Stock \(index + 1)", selection: Binding(get: { version }, set: { document.setHoleStock($0, at: index) })) {
+            Picker("Stock \(index + 1)", selection: Binding(get: { version }, set: { updateHoleStock($0, at: index, fromSketch: fromSketch) })) {
                 if !choices.contains(where: { $0.version == version }) {
                     Text("Unavailable · \(names.label(for: version.bodyId))").tag(version).disabled(true)
                 }
                 ForEach(choices, id: \.version) { Text(names.label(for: $0.id, includingVisibility: true)).tag($0.version) }
             }
-            Button("Remove Stock \(index + 1)", systemImage: "minus.circle") { document.setHoleStock(nil, at: index) }
+            Button("Remove Stock \(index + 1)", systemImage: "minus.circle") { updateHoleStock(nil, at: index, fromSketch: fromSketch) }
                 .labelStyle(.iconOnly).help("Remove this body from the hole scope")
         }.inputFeedback(issue?.fields.contains(.target) == true ? issue?.message : nil, tint: style.invalid)
     }
 
     private func holeMachiningFields(_ hole: HoleCommandDraft) -> some View {
         let unit = document.unit
+        let fromSketch = command.isSketchPlaneHole
         return VStack(alignment: .leading, spacing: 8) {
-            Picker("Placement", selection: Binding(get: { hole.usesSketchCenters }, set: document.setUsesHoleSketchCenters)) {
-                Text("Face Coordinates").tag(false); Text("Sketch Centers").tag(true)
+            if !fromSketch {
+                Picker("Placement", selection: Binding(get: { hole.usesSketchCenters }, set: document.setUsesHoleSketchCenters)) {
+                    Text("Face Coordinates").tag(false); Text("Sketch Centers").tag(true)
+                }
+                if hole.usesSketchCenters { holeLayoutFields(hole) } else { holeCoordinateFields(hole) }
             }
-            if hole.usesSketchCenters { holeLayoutFields(hole) } else { holeCoordinateFields(hole) }
             holePresetFields(hole)
             labeledDimension("Diameter (\(unit.rawValue))", label: "Hole diameter", input: .diameter)
                 .help("A custom diameter clears the preset")
-            enumPicker("Depth", selection: holeField(hole, \.depthKind))
+            Picker("Depth", selection: holeField(hole, \.depthKind)) {
+                ForEach(HoleCommandDraft.Depth.allCases.filter { !fromSketch || $0 != .toFace }, id: \.self) { depth in
+                    Text(depth.rawValue).tag(depth)
+                }
+            }.modelInput(.endFace, issue: fromSketch ? document.inputIssue : nil, tint: style.invalid)
             if hole.depthKind == .blind {
                 Picker("Bottom", selection: holeField(hole, \.usesDrillPoint)) {
                     Text("Flat").tag(false); Text("Drill Point").tag(true)
                 }.pickerStyle(.segmented)
                 let depthLabel = hole.hasActiveDrillPoint ? "Cylindrical depth" : "Blind depth"
+                let origin = fromSketch ? "sketch plane" : "support face"
                 labeledDimension("\(depthLabel) (\(unit.rawValue))", label: depthLabel, input: .blindDepth)
-                    .help(hole.hasActiveDrillPoint ? "Distance from the support face to the start of the point."
-                          : "Distance from the support face to the flat bottom.")
+                    .help(hole.hasActiveDrillPoint ? "Distance from the \(origin) to the start of the point."
+                          : "Distance from the \(origin) to the flat bottom.")
                 if hole.hasActiveDrillPoint {
                     labeledDimension("Drill point angle (°)", label: "Drill point angle", input: .drillPointAngle)
                         .help("Included angle at the tip of the drill.")
@@ -3390,14 +3439,16 @@ private struct ModelingInspectorView: View {
                         LabeledContent("Total depth to tip", value: unit.formatEditableLength(total)).font(.caption).monospacedDigit()
                     }
                 }
-            } else if hole.depthKind == .toFace { sweepEndFaceFields }
-            enumPicker("Entrance", selection: holeField(hole, \.entrance))
-            if hole.entrance != .standard {
-                labeledDimension("Entrance diameter (\(unit.rawValue))", label: "Entrance diameter", input: .entranceDiameter)
-                if hole.entrance == .counterbore {
-                    labeledDimension("Counterbore depth (\(unit.rawValue))", label: "Counterbore depth", input: .entranceDepth)
-                } else {
-                    labeledDimension("Included angle (°)", label: "Countersink included angle", input: .entranceAngle)
+            } else if !fromSketch && hole.depthKind == .toFace { sweepEndFaceFields }
+            if !fromSketch {
+                enumPicker("Entrance", selection: holeField(hole, \.entrance))
+                if hole.entrance != .standard {
+                    labeledDimension("Entrance diameter (\(unit.rawValue))", label: "Entrance diameter", input: .entranceDiameter)
+                    if hole.entrance == .counterbore {
+                        labeledDimension("Counterbore depth (\(unit.rawValue))", label: "Counterbore depth", input: .entranceDepth)
+                    } else {
+                        labeledDimension("Included angle (°)", label: "Countersink included angle", input: .entranceAngle)
+                    }
                 }
             }
         }
@@ -3483,7 +3534,8 @@ private struct ModelingInspectorView: View {
         let replacements = choices.filter { !selected.contains($0.id) }
         let limit = HoleParameters.sketchCenterCount.upperBound, issue = document.inputIssue
         return VStack(alignment: .leading, spacing: 8) {
-            Picker("Layout Sketch", selection: Binding(get: { hole.layoutSketch }, set: document.setHoleLayoutSketch)) {
+            Picker(command.isSketchPlaneHole ? "Sketch Plane" : "Layout Sketch",
+                   selection: Binding(get: { hole.layoutSketch }, set: document.setHoleLayoutSketch)) {
                 Text("Select a sketch").tag(nil as CADID?)
                 if let current = hole.layoutSketch, !layouts.contains(where: { $0.id == current }) {
                     let name = document.authoringPart.package.manifest.features.first { $0.id == current }?.name
@@ -3496,7 +3548,11 @@ private struct ModelingInspectorView: View {
                     } else { Text(layout.name).tag(Optional(layout.id)) }
                 }
             }.modelInput(.profile, issue: issue?.subshapeKey == nil ? issue : nil, tint: style.invalid)
-            if layouts.isEmpty { Text("Finish a parallel sketch with a circle or arc to place hole centers.").font(.caption).foregroundStyle(.secondary) }
+            if layouts.isEmpty {
+                Text(command.isSketchPlaneHole ? "Finish a sketch with a circle or arc to place hole centers."
+                     : "Finish a parallel sketch with a circle or arc to place hole centers.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             if !curves.isEmpty || !missing.isEmpty {
                 HStack {
                     Text("\(selected.count.formatted()) selected").font(.caption).foregroundStyle(.secondary).monospacedDigit()
@@ -3892,6 +3948,46 @@ private struct ModelingInspectorView: View {
         }
     }
 
+    private enum SplitPlaneChoice: Hashable {
+        case datum(DatumPlane), sketch(CADID), face
+    }
+
+    private var splitPlanePicker: some View {
+        let sketches = document.splitSketchPlaneChoices(before: command.id)
+        let selection: SplitPlaneChoice = if let datum = command.solidPlaneDatum {
+            .datum(datum)
+        } else if let sketch = command.splitSketchPlane {
+            .sketch(sketch)
+        } else {
+            .face
+        }
+        return Picker(command.kind.solidPlaneTitle, selection: Binding(get: { selection }, set: { choice in
+            switch choice {
+            case .datum(let datum): document.setModelPlaneDatum(datum)
+            case .sketch(let sketch): document.setSplitSketchPlane(sketch)
+            case .face: break
+            }
+        })) {
+            if selection == .face {
+                Text(document.modelPlaneLabel(command.solidPlane)).tag(SplitPlaneChoice.face)
+            } else if let sketch = command.splitSketchPlane, !sketches.contains(where: { $0.id == sketch }) {
+                Text(document.modelPlaneLabel(command.solidPlane)).tag(SplitPlaneChoice.sketch(sketch)).disabled(true)
+            }
+            Section("Origin Planes") {
+                ForEach(DatumPlane.allCases, id: \.self) { plane in
+                    Text(plane.rawValue + " datum").tag(SplitPlaneChoice.datum(plane))
+                }
+            }
+            if !sketches.isEmpty {
+                Section("Sketch Planes") {
+                    ForEach(sketches, id: \.id) { sketch in Text(sketch.label).tag(SplitPlaneChoice.sketch(sketch.id)) }
+                }
+            }
+        }
+        .help("Choose a solved sketch earlier in the timeline to use its plane, including hidden sketches.")
+        .accessibilityIdentifier("split-plane-selector")
+    }
+
     private func copyResultPicker(_ selection: Binding<BodyCopyResult>, newBodyLabel: String) -> some View {
         Picker("Result", selection: selection) {
             Text(newBodyLabel).tag(BodyCopyResult.newBody); Text(BodyCopyResult.joinSource.title).tag(BodyCopyResult.joinSource)
@@ -3912,8 +4008,12 @@ private struct ModelingInspectorView: View {
                     }
                 }
             }
-            datumPlanePicker(selection: command.solidPlaneDatum,
-                             fallback: command.solidPlaneDatum == nil ? document.modelPlaneLabel(command.solidPlane) : nil)
+            if command.kind == .bodySplit {
+                splitPlanePicker.modelInput(.support, issue: document.inputIssue, tint: style.invalid)
+            } else {
+                datumPlanePicker(selection: command.solidPlaneDatum,
+                                 fallback: command.solidPlaneDatum == nil ? document.modelPlaneLabel(command.solidPlane) : nil)
+            }
             HStack(spacing: 8) {
                 PickToggleButton(active: document.isPickingModelPlaneFace, title: "Pick Planar Face",
                                  activeTitle: "Cancel Face Pick", action: document.toggleModelPlaneFacePicking)
@@ -3923,7 +4023,8 @@ private struct ModelingInspectorView: View {
                 }
             }.modelInput(.support, issue: document.inputIssue, tint: style.invalid)
             labeledDimension("Plane offset (\(document.unit.rawValue))", label: "Plane offset", input: .amount, maxWidth: 130)
-            let normal = command.solidPlaneDatum?.normalAxisLabel ?? "the selected face’s outward normal"
+            let normal = command.solidPlaneDatum?.normalAxisLabel
+                ?? (command.splitSketchPlane == nil ? "the selected face’s outward normal" : "the sketch plane’s normal (local +Z)")
             if command.kind == .bodySplit {
                 if command.solidPlaneDatum != nil {
                     Button("Center on Target", systemImage: "scope", action: document.centerSplitPlane)

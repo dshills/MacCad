@@ -577,6 +577,14 @@ The stack removed approximately 125.66 mm³ from the entry plate and 50.27 mm³ 
 
 The generated lower-plate PDF contains the Ø4 mm entry callout. Its leader resolves to the visible entry in the Top view. The final full Xcode suite passed 1,010 tests, including 16 new Stacked Stock tests, with three opt-in skips and zero failures in 282.39 seconds. Source checksums matched. No test hosts or managed scratch remained, the 96 recovery paths matched their baseline, and the test-generated macOS window state was removed.
 
+## Sketch Plane Hole and Split Body
+
+In the native app, a two-center XY layout drove two holes in Reverse on selected stock below the plane. The viewport showed the drill direction and selected both bodies by click. Through All removed 24π and 20π mm³. An 11 mm blind cut removed 24π and 8π mm³ measured from the same sketch plane. Switching to Plane Normal identified the missed stock and kept the last valid preview. Apply, Undo, Redo, and save and reopen kept both body identities. The rear plate drawing showed the verified Ø4 mm opening on the stock surface at Z = −9 mm.
+
+The angled split fixture used the same saved plane and offset as its source moved from X + Z = 12 mm to X + Z = 16 mm. Native half volumes changed from 2,100 and 9,900 mm³ to 3,300 and 8,700 mm³. Both half identities and a dependent sketch attached to the cut face survived the edit. The native inspector selected a hidden sketch by name, excluded a later sketch from the choices, and repaired a suppressed source. **Keep Positive** retained the positive body through save and reopen.
+
+All 10 focused tests passed in 0.67 seconds. The full Xcode suite passed 1,034 tests with three opt-in skips and zero failures in 283.76 seconds. Source checksums matched. No test hosts or managed scratch remained, the 96 recovery paths matched their baseline, and the test-generated macOS window state was removed.
+
 ## Face distance
 
 ### Native workflow

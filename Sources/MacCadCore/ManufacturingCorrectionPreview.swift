@@ -33,7 +33,7 @@ public struct ManufacturingCorrectionPreview: Sendable {
                 depth: hole.depth, entrance: hole.entrance, pattern: hole.pattern, pitchCircle: hole.pitchCircle,
                 placementOrigin: hole.placementOrigin, omittedPositions: hole.omittedPositions,
                 drillPointAngle: hole.drillPointAngle, sketchCenters: hole.sketchCenters, endOffset: hole.endOffset,
-                multipleTargets: hole.multipleTargets)
+                multipleTargets: hole.multipleTargets, sketchDirection: hole.sketchDirection)
                 .preservingLegacyPlacement(from: hole))
         default:
             throw SketchError.invalid("This finding requires a manual edit.")

@@ -174,13 +174,14 @@ final class SceneDocument: ObservableObject {
     }
 
     private enum StockScope: Equatable {
-        case cut, join, hole
+        case cut, join, hole, sketchHole
 
         func isActive(in command: ModelCommand) -> Bool {
             switch self {
             case .cut: command.isScopedProfileCut
             case .join: command.isScopedProfileJoin
             case .hole: command.isScopedHole
+            case .sketchHole: command.isSketchPlaneHole
             }
         }
 
@@ -189,6 +190,7 @@ final class SceneDocument: ObservableObject {
             case .cut: command.profileCutTargets
             case .join: command.profileJoinTargets
             case .hole: command.additionalHoleTargets
+            case .sketchHole: command.sketchHoleTargets
             }
         }
 
@@ -202,6 +204,9 @@ final class SceneDocument: ObservableObject {
                 command.target = targets.first
             case .hole:
                 command.additionalHoleTargets = targets
+            case .sketchHole:
+                command.sketchHoleTargets = targets
+                command.target = targets.first
             }
         }
     }
@@ -613,6 +618,7 @@ final class SceneDocument: ObservableObject {
     var isPickingProfileCutTargets: Bool { stockScopeBeingPicked == .cut }
     var isPickingProfileJoinTargets: Bool { stockScopeBeingPicked == .join }
     var isPickingHoleStock: Bool { stockScopeBeingPicked == .hole }
+    var isPickingSketchHoleStock: Bool { stockScopeBeingPicked == .sketchHole }
     var holePatternPick: HolePatternPick? {
         get { if case .holePattern(let p) = modelPlacement { p } else { nil } }
         set { if let newValue { modelPlacement = .holePattern(newValue) } else if case .holePattern = modelPlacement { modelPlacement = nil } }
@@ -1403,8 +1409,8 @@ final class SceneDocument: ObservableObject {
                 let targets = Set(command.repeatTargets)
                 return available.filter { visible.contains($0.id) || targets.contains($0.version) }
             }
-            if command.isScopedProfileOperation || command.isScopedHole {
-                let targets = Set(command.isScopedHole ? command.holeTargetVersions : command.profileOperationTargets)
+            if command.isScopedProfileOperation || command.isScopedHole || command.isSketchPlaneHole {
+                let targets = Set(command.isScopedHole || command.isSketchPlaneHole ? command.holeTargetVersions : command.profileOperationTargets)
                 let axisOwner = command.kind == .revolve && command.revolveAxisSource == .referenceEdge && !isPickingRevolveAxisEdge
                     ? command.revolveAxisEdge?.body : nil
                 return available.filter { visible.contains($0.id) || targets.contains($0.version) || $0.version == axisOwner }
@@ -1481,7 +1487,7 @@ final class SceneDocument: ObservableObject {
         if command.kind == .repeatFeature, command.repeatMode == .cut, !previewFeatureRepeats.isEmpty {
             return -previewFeatureRepeats.reduce(0) { $0 + $1.volumeChange }
         }
-        if command.isScopedProfileCut || command.isScopedHole {
+        if command.isScopedProfileCut || command.isScopedHole || command.isSketchPlaneHole {
             let removals = previewScopedCutRemovals
             return removals.isEmpty ? nil : removals.reduce(0) { $0 + $1.removedVolume }
         }
@@ -1495,7 +1501,7 @@ final class SceneDocument: ObservableObject {
     }
 
     var previewScopedCutRemovals: [ScopedCutRemoval] {
-        guard canApplyPreview, let command, command.isScopedProfileCut || command.isScopedHole else { return [] }
+        guard canApplyPreview, let command, command.isScopedProfileCut || command.isScopedHole || command.isSketchPlaneHole else { return [] }
         return preview?.result.scopedCutRemovals[command.id] ?? []
     }
 
@@ -1506,6 +1512,7 @@ final class SceneDocument: ObservableObject {
 
     var modelTargetVersions: Set<BodyVersion> {
         guard let command else { return [] }
+        if command.isSketchPlaneHole { return Set(command.sketchHoleTargets) }
         if command.kind == .repeatFeature { return Set(command.repeatTargets) }
         if command.isScopedProfileCut { return Set(command.profileCutTargets) }
         if command.isScopedProfileJoin { return Set(command.profileJoinTargets.prefix(1)) }
@@ -1566,6 +1573,7 @@ final class SceneDocument: ObservableObject {
             guard let sketch = source.sketches[id],
                   displayed.sketchVisible(id) || diagnosed == id || inspectedSection == id || inputCommand?.editingProfile == id ||
                   pathPlane?.path == id || inputCommand?.profile == id || inputCommand?.sweep.pathSketch == id ||
+                  (inputCommand?.isSketchPlaneHole == true && inputCommand?.hole?.layoutSketch == id) ||
                   inputCommand?.loftProfiles.contains(Optional(id)) == true else { return nil }
             return (id, sketch)
         }
@@ -4737,7 +4745,7 @@ final class SceneDocument: ObservableObject {
         case .loft: return authoringPart.sketches.count >= Feature.loftSectionCount.lowerBound
         case .sweep: return authoringPart.sketches.count >= 2
         case .cut: return !authoringPart.sketches.isEmpty && !authoringPart.bodies.isEmpty
-        case .hole: return planarSupport != nil
+        case .hole: return planarSupport != nil || selectedFeature.map(canDrillSketchPlane) == true
         case .repeatFeature: return !eligibleRepeatSources(limit: 1).isEmpty
         case .thread: return authoringPart.bodies.contains { !threadWallChoices(on: $0.version).isEmpty }
         case .shell: return authoringPart.bodies.contains { canShell($0.version) }
@@ -5412,6 +5420,12 @@ final class SceneDocument: ObservableObject {
     func modelPlaneLabel(_ support: FeatureInput) -> String {
         switch support {
         case .datum(let plane): return plane.rawValue + " datum"
+        case .profile(let sketch):
+            guard let source = authoringPart.package.manifest.features.first(where: { $0.id == sketch }),
+                  case .sketch = source.parameters else {
+                return "Missing sketch plane"
+            }
+            return authoringPart.sketches[sketch] == nil ? "Unavailable · " + source.name : source.name
         case .face(let version, let reference):
             let name = bodyDisplayNames.label(for: version.bodyId)
             guard let body = part.versions[version], let key = modelPlaneFaceKey(reference, on: body),
@@ -5433,7 +5447,10 @@ final class SceneDocument: ObservableObject {
     }
 
     private func beginHole() {
-        guard let pick = planarSupport, let body = part.versions[pick.version] else { return }
+        guard let pick = planarSupport, let body = part.versions[pick.version] else {
+            beginSketchPlaneHole()
+            return
+        }
         run { document in
             let frame: SketchFrame
             do { frame = try await document.geometry.frame(of: pick.key, on: body.scene.solid) }
@@ -5458,6 +5475,45 @@ final class SceneDocument: ObservableObject {
             command.loadPattern(nil, unit: document.unit)
             document.command = command.usingParameters(document.parameterValues)
         }
+    }
+
+    private func isSketchHoleLayout(_ id: CADID, in evaluation: PartEvaluation) -> Bool {
+        evaluation.sketches[id]?.solution.sketch.entities.contains { HoleParameters.sketchCenter(in: $0.curve) != nil } == true
+    }
+
+    var canBeginSketchPlaneHole: Bool {
+        guard canStartFeature, !authoringPart.bodies.isEmpty else { return false }
+        return authoringPart.package.manifest.features.contains { isSketchHoleLayout($0.id, in: authoringPart) }
+    }
+
+    func canDrillSketchPlane(_ id: CADID) -> Bool {
+        canStartFeature && !authoringPart.bodies.isEmpty && isSketchHoleLayout(id, in: authoringPart)
+    }
+
+    func beginSketchPlaneHole(from preferred: CADID? = nil) {
+        guard canBeginSketchPlaneHole else { return }
+        if let preferred, !canDrillSketchPlane(preferred) { return }
+        let model = authoringPart
+        let layout = (preferred ?? selectedFeature).flatMap { isSketchHoleLayout($0, in: model) ? $0 : nil }
+            ?? model.package.manifest.features.last(where: { isSketchHoleLayout($0.id, in: model) })?.id
+        guard let layout, let solved = model.sketches[layout] else { return }
+        finishMeasurement()
+        let available = Set(model.bodies.map(\.version))
+        let selected = focusedBodies.map(\.version).filter(available.contains)
+        let targets = selected.count <= HoleParameters.sketchTargetCount.upperBound ? selected : []
+        var draft = ModelCommand(kind: .hole, target: targets.first, amount: "")
+        var hole = HoleCommandDraft(sketchLayout: layout, frame: solved.frame, unit: unit)
+        hole.sketchCenters = defaultHoleCenterIDs(in: solved)
+        draft.hole = hole
+        draft.sketchHoleTargets = targets
+        command = draft.usingParameters(parameterValues)
+        error = nil
+        viewportGeneration = UUID()
+    }
+
+    private func defaultHoleCenterIDs(in sketch: EvaluatedSketch) -> [CADID] {
+        let centers = sketch.solution.sketch.entities.compactMap { HoleParameters.sketchCenter(in: $0.curve) == nil ? nil : $0.id }
+        return centers.count <= HoleParameters.sketchCenterCount.upperBound ? centers : []
     }
 
     func setHolePreset(_ preset: HolePreset?) {
@@ -5516,7 +5572,7 @@ final class SceneDocument: ObservableObject {
     }
 
     var canChangeHoleSupport: Bool {
-        command?.hole != nil && !isPickingHoleOmissions && !isPickingModelPlaneFace && !isPickingHoleStock
+        command?.hole != nil && command?.isSketchPlaneHole == false && !isPickingHoleOmissions && !isPickingModelPlaneFace && !isPickingHoleStock
             && confirmation == nil && !fileFinalizing && (!isWorking || isPreviewing)
     }
 
@@ -5548,13 +5604,13 @@ final class SceneDocument: ObservableObject {
         let part = authoringPart
         return part.package.manifest.features.prefix { $0.id != command.id }.filter { feature in
             guard let sketch = part.sketches[feature.id],
-                  HoleParameters.canProjectSketchCenters(from: sketch.frame, onto: hole.layoutFrame) else { return false }
-            return sketch.solution.sketch.entities.contains { HoleParameters.sketchCenter(in: $0.curve) != nil }
+                  command.isSketchPlaneHole || HoleParameters.canProjectSketchCenters(from: sketch.frame, onto: hole.layoutFrame) else { return false }
+            return isSketchHoleLayout(feature.id, in: part)
         }
     }
 
     func setUsesHoleSketchCenters(_ enabled: Bool) {
-        guard let command, let hole = command.hole, hole.usesSketchCenters != enabled else { return }
+        guard let command, !command.isSketchPlaneHole, let hole = command.hole, hole.usesSketchCenters != enabled else { return }
         cancelHolePointPlacement()
         if stopModelPlacement() { automaticPreview = true }
         changeCommand { $0.hole?.usesSketchCenters = enabled }
@@ -5563,11 +5619,15 @@ final class SceneDocument: ObservableObject {
     func setHoleLayoutSketch(_ id: CADID?) {
         guard let command, let hole = command.hole, hole.usesSketchCenters, hole.layoutSketch != id,
               id.map({ selected in holeLayoutOptions(for: command).contains { $0.id == selected } }) ?? true else { return }
-        let curves = id.flatMap { authoringPart.sketches[$0] }?.solution.sketch.entities ?? []
-        let centers = curves.compactMap { HoleParameters.sketchCenter(in: $0.curve) == nil ? nil : $0.id }
+        let solved = id.flatMap { authoringPart.sketches[$0] }
+        let centers = solved.map(defaultHoleCenterIDs(in:)) ?? []
         changeCommand {
-            $0.hole?.layoutSketch = id
-            $0.hole?.sketchCenters = centers.count <= HoleParameters.sketchCenterCount.upperBound ? centers : []
+            if command.isSketchPlaneHole {
+                $0.hole?.setSketchPlaneLayout(id, frame: solved?.frame)
+            } else {
+                $0.hole?.layoutSketch = id
+            }
+            $0.hole?.sketchCenters = centers
         }
     }
 
@@ -5587,10 +5647,12 @@ final class SceneDocument: ObservableObject {
     }
 
     func holeGuide(for command: ModelCommand) -> HolePlacementGuide? {
+        var command = command
         var centers: [Point2]?
         if let hole = command.hole, hole.usesSketchCenters {
             guard let id = hole.layoutSketch, let sketch = authoringPart.sketches[id] else { return nil }
-            centers = Self.projectedHoleCenters(hole.sketchCenters, from: sketch, onto: hole.layoutFrame)
+            if command.isSketchPlaneHole { command.hole?.setSketchPlaneLayout(id, frame: sketch.frame) }
+            centers = Self.projectedHoleCenters(hole.sketchCenters, from: sketch, onto: command.hole?.layoutFrame ?? hole.layoutFrame)
         }
         return command.holePlacementGuide(unit: unit, sketchCenters: centers)
     }
@@ -5607,6 +5669,10 @@ final class SceneDocument: ObservableObject {
 
     func lookAtHoleLayout() {
         guard let command, let hole = command.hole, hole.usesSketchCenters else { return }
+        if let direction = hole.sketchDirection, let id = hole.layoutSketch, let frame = authoringPart.sketches[id]?.frame {
+            lookAt(normal: direction == .normal ? -frame.normal : frame.normal, animated: true)
+            return
+        }
         lookAt(normal: authoringPart.holeOutwardNormals[command.id] ?? hole.frame.normal, animated: true)
     }
 
@@ -5801,7 +5867,7 @@ final class SceneDocument: ObservableObject {
                 } else if draft.isScopedProfileOperation, issue.fields.contains(.target),
                           let index = part.blockedInputIndex(for: feature.id), draft.profileOperationTargets.indices.contains(index) {
                     inputIssue = ModelInputError(issue.message, fields: issue.fields, subshapeKey: draft.profileOperationTargets[index].bodyId.description)
-                } else if draft.isScopedHole, issue.fields.contains(.target),
+                } else if draft.isScopedHole || draft.isSketchPlaneHole, issue.fields.contains(.target),
                           let index = part.blockedInputIndex(for: feature.id), draft.holeTargetVersions.indices.contains(index) {
                     inputIssue = ModelInputError(issue.message, fields: issue.fields, subshapeKey: draft.holeTargetVersions[index].bodyId.description)
                 } else if draft.kind == .repeatFeature, issue.fields.contains(.target),
@@ -5871,6 +5937,10 @@ final class SceneDocument: ObservableObject {
             if p.extent == .toFace { draft.endFace = feature.inputs.last }
             draft.loadPattern(p.pattern, unit: unit); return ready(draft)
         case .hole(let p):
+            if feature.isSketchPlaneHole, let target, case .profile(let layout)? = feature.inputs.last {
+                let frame = authoringPart.sketches[layout]?.frame ?? p.frame
+                return holeDraft(feature, p, frame: frame, layoutFrame: frame, support: .profile(layout), target: target)
+            }
             guard let target, let support = feature.inputs.dropFirst().first, let layout = part.holeLayoutFrames[feature.id] else { return nil }
             return holeDraft(feature, p, layoutFrame: layout, support: support, target: target)
         case .repeatFeature:
@@ -5954,7 +6024,10 @@ final class SceneDocument: ObservableObject {
             var draft = editor(kind, amount: Dimensions.format(offset, unit: unit), value: offset)
             draft.solidPlane = plane
             if case .bodyMirror(let p) = feature.parameters { draft.mirrorResult = p.result }
-            if case .bodySplit(let p) = feature.parameters { draft.splitResult = p.result }
+            if case .bodySplit(let p) = feature.parameters {
+                draft.profile = nil
+                draft.splitResult = p.result
+            }
             return ready(draft)
         case .shell(let p):
             var draft = editor(.shell, amount: Dimensions.format(p.thickness, unit: unit), value: p.thickness)
@@ -6070,7 +6143,7 @@ final class SceneDocument: ObservableObject {
         let layoutSketch: CADID? = if case .profile(let id)? = feature.inputs.last { id } else { nil }
         editor.hole = HoleCommandDraft(parameters, frame: frame, layoutFrame: layoutFrame, support: support, unit: unit, layoutSketch: layoutSketch)
         editor.loadHoleScope(feature)
-        updateHoleEntry(target, replacing: feature.holeTargets.first, in: &editor)
+        if !feature.isSketchPlaneHole { updateHoleEntry(target, replacing: feature.holeTargets.first, in: &editor) }
         if parameters.depth == .toFace { editor.endFace = feature.inputs.dropFirst(2).first }
         if let offset = parameters.endOffset { editor.loadEndOffset(offset, unit: unit) }
         editor.loadPattern(parameters.pattern, unit: unit)
@@ -6140,6 +6213,7 @@ final class SceneDocument: ObservableObject {
                               previous.isScopedProfileCut != value.isScopedProfileCut || previous.profileCutTargets != value.profileCutTargets ||
                               previous.isScopedProfileJoin != value.isScopedProfileJoin || previous.profileJoinTargets != value.profileJoinTargets ||
                               previous.isScopedHole != value.isScopedHole || previous.additionalHoleTargets != value.additionalHoleTargets ||
+                              previous.sketchHoleTargets != value.sketchHoleTargets || previous.hole?.layoutSketch != value.hole?.layoutSketch ||
                               previous.repeatSource != value.repeatSource || previous.repeatTargets != value.repeatTargets ||
                               previous.edgeSlots != value.edgeSlots || previous.profile != value.profile || previous.axis != value.axis
                               || previous.revolveAxisSource != value.revolveAxisSource || previous.revolveAxisEdge != value.revolveAxisEdge
@@ -7096,6 +7170,37 @@ final class SceneDocument: ObservableObject {
         }
     }
 
+    func splitSketchPlaneChoices(before feature: CADID) -> [(id: CADID, label: String)] {
+        let part = authoringPart
+        let earlier = part.package.manifest.features.prefix { $0.id != feature }.enumerated()
+            .filter { part.sketches[$0.element.id] != nil }
+        let counts = Dictionary(grouping: earlier, by: { $0.element.name }).mapValues(\.count)
+        return earlier.map { index, sketch in
+            let label = counts[sketch.name, default: 0] > 1 ? "\(sketch.name) · Feature \(index + 1)" : sketch.name
+            return (sketch.id, label)
+        }
+    }
+
+    func setSplitSketchPlane(_ sketch: CADID) {
+        guard let command, command.kind == .bodySplit, !isWorking || isPreviewing, confirmation == nil,
+              splitSketchPlaneChoices(before: command.id).contains(where: { $0.id == sketch }) else { return }
+        commitPlacementChange { $0.solidPlane = .profile(sketch) }
+    }
+
+    var viewportSplitSketchPlane: ViewportPlaneGuide? {
+        guard let command, let sketch = command.splitSketchPlane, confirmation == nil, !isPickingModelPlaneFace,
+              let frame = authoringPart.sketches[sketch]?.frame,
+              let offset = try? command.dimensionValue(.amount, unit: unit), BodySplitParameters.offsetRange.contains(offset),
+              let target = command.target, let stock = authoringPart.versions[target] else { return nil }
+        let plane = frame.offsetAlongNormal(by: offset)
+        let properties = stock.scene.properties
+        let center = (properties.minimum + properties.maximum) / 2
+        let guideCenter = center - simd_dot(center - plane.origin, plane.normal) * plane.normal
+        let guide = SketchFrame(origin: guideCenter, xDirection: plane.xDirection, yDirection: plane.yDirection)
+        let halfWidth = max(0.0005, simd_length(properties.maximum - properties.minimum) / 2)
+        return ViewportPlaneGuide(frame: guide, halfWidth: halfWidth, showsThroughBodies: true)
+    }
+
     func setModelPlaneFace(_ version: BodyVersion, key: String) {
         guard let command, command.kind.usesSolidPlane, canPickModelPlaneFace,
               let body = authoringPart.bodies(before: command.id).first(where: { $0.version == version }),
@@ -7306,12 +7411,16 @@ final class SceneDocument: ObservableObject {
                 guard expected == command.repeatTargets else {
                     throw ModelInputError("Refresh the source stock to use its current body versions.", fields: .target)
                 }
+            case .profile(let sketch) where command.kind == .bodySplit:
+                guard splitSketchPlaneChoices(before: command.id).contains(where: { $0.id == sketch }) else {
+                    throw ModelInputError("Choose another earlier solved sketch for the split plane.", fields: .support)
+                }
             case .profile(let profile) where part.sketches[profile] == nil:
                 if command.kind == .sweep && index == 1 { throw ModelInputError("Choose an available sweep path sketch.", fields: .path) }
                 if command.usesHoleSketchCenters { throw ModelInputError("Choose an available layout sketch.", fields: .profile) }
                 throw ModelInputError("Select an available sketch profile.", fields: .profile)
             case .target(let target) where !available.contains(where: { $0.version == target }):
-                if command.isScopedHole && index > 0 {
+                if command.isSketchPlaneHole || (command.isScopedHole && index > 0) {
                     throw ModelInputError("Replace the unavailable stock \(bodyDisplayNames.label(for: target.bodyId)) or remove it from the hole.",
                                           fields: [.target], subshapeKey: target.bodyId.description)
                 }
@@ -7410,7 +7519,8 @@ final class SceneDocument: ObservableObject {
                     } else if feature.isScopedProfileOperation, failure.fields.contains(.target), let index = failure.inputIndex {
                         let targets = feature.profileOperationTargets
                         if targets.indices.contains(index) { key = targets[index].bodyId.description }
-                    } else if feature.isScopedHole, failure.fields.contains(.target), let index = failure.inputIndex,
+                    } else if feature.isScopedHole || feature.isSketchPlaneHole,
+                              failure.fields.contains(.target), let index = failure.inputIndex,
                               feature.holeTargets.indices.contains(index) {
                         key = feature.holeTargets[index].bodyId.description
                     } else if feature.repeatSourceID != nil, failure.fields.contains(.target), let index = failure.inputIndex,
@@ -8548,6 +8658,35 @@ final class SceneDocument: ObservableObject {
         toggleStockPicking(for: .hole)
     }
 
+    func sketchHoleStockChoices(in command: ModelCommand, replacing index: Int? = nil) -> [EvaluatedBody] {
+        scopedStockChoices(in: command, for: .sketchHole, replacing: index)
+    }
+
+    func setSketchHoleStock(_ version: BodyVersion?, at index: Int? = nil) {
+        guard let command, command.isSketchPlaneHole, confirmation == nil, !fileFinalizing,
+              !isWorking || isPreviewing else { return }
+        var stock = command.sketchHoleTargets
+        if let index {
+            guard stock.indices.contains(index) else { return }
+        } else {
+            guard version != nil, stock.count < HoleParameters.sketchTargetCount.upperBound else { return }
+        }
+        if let version, !sketchHoleStockChoices(in: command, replacing: index).contains(where: { $0.version == version }) {
+            reportInputIssue("Choose a distinct body from the current stock.", field: .target)
+            return
+        }
+        if let index {
+            if let version { stock[index] = version } else { stock.remove(at: index) }
+        } else if let version {
+            stock.append(version)
+        }
+        changeCommand { StockScope.sketchHole.setTargets(stock, in: &$0) }
+    }
+
+    func toggleSketchHoleStockPicking() {
+        toggleStockPicking(for: .sketchHole)
+    }
+
     func setProfileCutTarget(_ version: BodyVersion?, at index: Int? = nil) {
         guard let command, command.isScopedProfileCut, confirmation == nil, !fileFinalizing,
               !isWorking || isPreviewing else { return }
@@ -8931,6 +9070,7 @@ final class SceneDocument: ObservableObject {
             case .cut: setProfileCutTarget(version, at: index)
             case .join: if index != 0 { setProfileJoinTarget(version, at: index) }
             case .hole: if pick.version.bodyId != command.target?.bodyId { setHoleStock(version, at: index) }
+            case .sketchHole: setSketchHoleStock(version, at: index)
             }
             return
         }
@@ -9485,7 +9625,7 @@ final class SceneDocument: ObservableObject {
             case .bodyPattern(let pattern): pattern.result == .joinSource
             default: true
             }
-            if feature.isScopedProfileOperation || feature.isScopedHole || feature.repeatSourceID != nil {
+            if feature.isScopedProfileOperation || feature.isScopedHole || feature.isSketchPlaneHole || feature.repeatSourceID != nil {
                 edited.outputs = []
             } else {
                 edited.outputs = package.manifest.features[index].outputs.filter {
