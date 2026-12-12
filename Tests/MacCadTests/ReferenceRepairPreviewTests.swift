@@ -114,6 +114,37 @@ final class ReferenceRepairPreviewTests: XCTestCase {
         XCTAssertEqual(document.part.states[fixture.result.id]?.title, "Blocked")
     }
 
+    @MainActor func testMCPRepairUsesTheNativePreviewAndRetiresAClosedEditor() async throws {
+        let fixture = try await faceFixture()
+        let document = try await openDocument(copyOf: fixture.history.current.package)
+        defer { document.cancelOperations() }
+        let body = try bodyFor(fixture.result.id, in: document.part)
+        let face = try await fixture.spare.topFace(at: 14, geometry: geometry)
+        await suppress(fixture.original, in: document)
+        let baseline = document.part.package.manifest
+        try document.openMCPReferenceRepair(featureID: fixture.sketch.id, at: baseline.revision, edgeSlot: nil)
+        let opened = try document.mcpReferenceRepairStatus()
+        let id = try XCTUnwrap((opened["repairId"] as? String).flatMap(UUID.init(uuidString:)))
+        let choices = try XCTUnwrap(opened["choices"] as? [MCPServer.Object])
+        let cap = try XCTUnwrap(choices.first { $0["reference"] as? String == face.key && $0["bodyID"] as? String == fixture.spare.id.description })
+        try document.selectMCPReferenceRepair(id: id, choice: XCTUnwrap(cap["id"] as? Int))
+        await document.waitUntilIdle()
+        try document.previewMCPReferenceRepair(id: id)
+        await document.waitUntilIdle()
+        let status = try document.mcpReferenceRepairStatus(id: id)
+        XCTAssertEqual(status["status"] as? String, "ready", document.error ?? "")
+        let proof = try XCTUnwrap((status["proofId"] as? String).flatMap(UUID.init(uuidString:)))
+        XCTAssertTrue(document.canApplyFaceRepair)
+        try assertRaisedPart(document.displayPart, body: body)
+        try await captureIfRequested(document, overlay: XCTUnwrap(document.viewportReferenceRepairOverlay),
+                                     environmentKey: "MACCAD_MCP_REFERENCE_REPAIR_SCREENSHOT")
+
+        document.cancelFaceRepair()
+        XCTAssertThrowsError(try document.applyMCPReferenceRepair(id: id, proof: proof))
+        XCTAssertEqual(try document.mcpReferenceRepairStatus()["status"] as? String, "closed")
+        XCTAssertEqual(document.part.package.manifest, baseline)
+    }
+
     @MainActor func testLostFilletEdgeUsesRecentNativeTraceAndNeverGuessesAfterReopening() async throws {
         let (history, stock, extrusion) = try await makeStockHistory(thickness: 8)
         let profile = try await add(Feature.sketch(.circle(center: Point2(30, 20), radius: 6)), to: history)
@@ -157,6 +188,21 @@ final class ReferenceRepairPreviewTests: XCTestCase {
         reopened.editFeature(fillet.id)
         XCTAssertEqual(reopened.command?.replacingEdgeIndex, 0)
         XCTAssertTrue(reopened.viewportReferenceRepairOverlay?.original.isEmpty ?? true)
+        reopened.cancelEditing()
+
+        let revision = reopened.part.package.manifest.revision
+        try reopened.openMCPReferenceRepair(featureID: fillet.id, at: revision, edgeSlot: 0)
+        let ticket = try reopened.mcpReferenceRepairStatus()
+        let id = try XCTUnwrap((ticket["repairId"] as? String).flatMap(UUID.init(uuidString:)))
+        reopened.selectCommandEdge(replacement, toggling: true)
+        XCTAssertNotNil(try reopened.mcpReferenceRepairStatus(id: id)["choiceId"])
+        try reopened.previewMCPReferenceRepair(id: id)
+        await reopened.waitUntilIdle()
+        let proof = try reopened.mcpReferenceRepairStatus(id: id)["proofId"] as? String
+        let proofID = try XCTUnwrap(proof.flatMap(UUID.init(uuidString:)))
+        reopened.changeCommand { $0.amount = "0.5 mm" }
+        XCTAssertThrowsError(try reopened.applyMCPReferenceRepair(id: id, proof: proofID))
+        XCTAssertEqual(reopened.part.package.manifest.revision, revision)
     }
 
     private struct FaceFixture {
@@ -203,8 +249,9 @@ final class ReferenceRepairPreviewTests: XCTestCase {
         XCTAssertEqual(raised.scene.properties.maximum.z, 19, accuracy: 1e-7, file: file, line: line)
     }
 
-    @MainActor private func captureIfRequested(_ document: SceneDocument, overlay: ViewportReferenceRepairOverlay) async throws {
-        guard let path = ProcessInfo.processInfo.environment["MACCAD_REFERENCE_REPAIR_SCREENSHOT"] else { return }
+    @MainActor private func captureIfRequested(_ document: SceneDocument, overlay: ViewportReferenceRepairOverlay,
+                                               environmentKey: String = "MACCAD_REFERENCE_REPAIR_SCREENSHOT") async throws {
+        guard let path = ProcessInfo.processInfo.environment[environmentKey] else { return }
         let bodies = document.visibleGeometry
         let points = bodies.flatMap { [$0.scene.properties.minimum, $0.scene.properties.maximum] }
             + (overlay.original + overlay.replacement).flatMap { $0 }

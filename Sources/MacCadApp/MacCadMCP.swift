@@ -53,6 +53,11 @@ struct MacCadMCP {
              ["revision": integer, "action": choice(["append", "replace", "suppress", "restore", "move", "delete"]),
               "featureID": string, "feature": object, "index": integer, "preview": boolean,
               "allowDownstreamProblems": boolean], requiring: ["revision", "action"]),
+        tool("reference_repair", "Open, inspect, select, preview, apply, or cancel a native reference repair. Open with revision and featureID. Select with repairId and choiceId. Preview or cancel with repairId. Apply with repairId and the current proofId.",
+             ["action": choice(ReferenceRepairAction.allCases.map(\.rawValue)), "revision": integer,
+              "featureID": string, "edgeSlot": integer, "repairId": string, "choiceId": integer, "proofId": string,
+              "offset": ["type": "integer", "minimum": 0, "default": 0],
+              "limit": ["type": "integer", "minimum": 1, "maximum": 100, "default": 50]], requiring: ["action"]),
         tool("create_sketch", "Create a dimensioned datum-plane rectangle or circle. Use edit_feature for general sketches and constraints.",
              sketchArguments.merging(["plane": choice(["XY", "XZ", "YZ"]), "offset": number], uniquingKeysWith: { existing, _ in existing }),
              requiring: ["revision", "plane", "shape"]),
@@ -194,6 +199,7 @@ struct MacCadMCP {
         case "maccad_get_planar_face": return try await planarFaceSummary(args, in: doc.part, geometry: doc.geometry)
         case "maccad_get_sketch_regions": return try await sketchRegions(args, in: doc.part)
         case "maccad_edit_feature": return try await editFeature(args, in: doc)
+        case "maccad_reference_repair": return try referenceRepair(args, in: doc)
         case "maccad_insert_reusable_part": return try await insertReusablePart(args, into: doc)
         case "maccad_create_sketch": return try await append(sketch(args), args: args, in: doc)
         case "maccad_create_face_sketch":
@@ -269,14 +275,15 @@ struct MacCadMCP {
         let doc = window.sceneDocument, manifest = doc.part.package.manifest
         return ["id": window.automationID, "documentID": manifest.documentId.description, "revision": manifest.revision,
                 "path": doc.url.map { $0.path as Any } ?? NSNull(), "dirty": doc.dirty, "canUndo": doc.canUndo, "canRedo": doc.canRedo,
-                "bodies": doc.part.assembledBodies.map(bodySummary), "selectedFeature": doc.selectedFeature.map { $0.description as Any } ?? NSNull(),
+                "bodies": doc.part.assembledBodies.map(Self.bodySummary), "selectedFeature": doc.selectedFeature.map { $0.description as Any } ?? NSNull(),
                 "selectedBody": doc.selectedBody.map { $0.description as Any } ?? NSNull()]
     }
 
-    private func bodySummary(_ body: EvaluatedBody) -> Object {
+    static func bodySummary(_ body: EvaluatedBody) -> Object {
         let p = body.scene.properties
         return ["id": body.id.description, "featureID": body.version.featureId.description, "volumeMM3": p.volume,
-                "solidCount": p.solidCount, "minimumMM": vector(p.minimum), "maximumMM": vector(p.maximum)]
+                "solidCount": p.solidCount, "minimumMM": [p.minimum.x, p.minimum.y, p.minimum.z],
+                "maximumMM": [p.maximum.x, p.maximum.y, p.maximum.z]]
     }
 
     private func activeBody(_ args: Arguments, _ key: String = "body", in doc: SceneDocument, authored: Bool = false) throws -> EvaluatedBody {
@@ -441,6 +448,57 @@ struct MacCadMCP {
         }
     }
 
+    private enum ReferenceRepairAction: String, CaseIterable, Decodable {
+        case open, status, select, preview, apply, cancel
+
+        var arguments: Set<String> {
+            switch self {
+            case .open: ["revision", "featureID", "edgeSlot", "offset", "limit"]
+            case .status: ["repairId", "offset", "limit"]
+            case .select: ["repairId", "choiceId"]
+            case .preview, .cancel: ["repairId"]
+            case .apply: ["repairId", "proofId"]
+            }
+        }
+    }
+
+    private func referenceRepair(_ args: Arguments, in doc: SceneDocument) throws -> Object {
+        let action: ReferenceRepairAction = try args.required("action")
+        let allowed = action.arguments.union(["action", "document"])
+        if let unsupported = args.values.keys.filter({ !allowed.contains($0) }).min() {
+            throw MCPFailure("Argument \(unsupported) is unavailable for reference repair \(action.rawValue).")
+        }
+        let offset: Int = try args.optional("offset") ?? 0
+        let limit: Int = try args.optional("limit") ?? 50
+        guard offset >= 0, (1...100).contains(limit) else {
+            throw MCPFailure("Use a nonnegative offset and a limit from 1 to 100.")
+        }
+        switch action {
+        case .open:
+            let edgeSlot: Int? = try args.optional("edgeSlot")
+            if let edgeSlot, edgeSlot < 0 { throw MCPFailure("Use a nonnegative edgeSlot.") }
+            try doc.openMCPReferenceRepair(featureID: args.required("featureID"), at: args.required("revision"), edgeSlot: edgeSlot)
+            return try doc.mcpReferenceRepairStatus(offset: offset, limit: limit)
+        case .status:
+            return try doc.mcpReferenceRepairStatus(id: args.optional("repairId"), offset: offset, limit: limit)
+        case .select:
+            let id: UUID = try args.required("repairId"), choice: Int = try args.required("choiceId")
+            guard choice >= 0 else { throw MCPFailure("Use a nonnegative choiceId from reference repair status.") }
+            try doc.selectMCPReferenceRepair(id: id, choice: choice)
+            return try doc.mcpReferenceRepairStatus(id: id)
+        case .preview:
+            let id: UUID = try args.required("repairId")
+            try doc.previewMCPReferenceRepair(id: id)
+            return try doc.mcpReferenceRepairStatus(id: id)
+        case .apply:
+            try doc.applyMCPReferenceRepair(id: args.required("repairId"), proof: args.required("proofId"))
+            return try doc.mcpReferenceRepairStatus()
+        case .cancel:
+            try doc.cancelMCPReferenceRepair(id: args.required("repairId"))
+            return try doc.mcpReferenceRepairStatus()
+        }
+    }
+
     private func editFeature(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
         try await evaluate(try nativeFeatureEdit(args, in: doc.part), args: args, in: doc)
     }
@@ -455,7 +513,7 @@ struct MacCadMCP {
             feature = try json(result.package.manifest.features.first { $0.id == appended.id } ?? appended)
         } else { feature = edit.featureID.map { $0.description as Any } ?? NSNull() }
         return ["feature": feature, "revision": doc.part.package.manifest.revision,
-                "preview": preview, "bodies": result.assembledBodies.map(bodySummary)]
+                "preview": preview, "bodies": result.assembledBodies.map(Self.bodySummary)]
     }
 
     private func feature(_ args: Arguments, replacing prior: Feature? = nil) throws -> Feature {
@@ -731,7 +789,7 @@ struct MacCadMCP {
                 var ids = Set(declaredOutputs.map(\.bodyId))
                 if let id = edit.bodyID { ids.insert(id) }
                 let outputs = current.assembledBodies.filter { ids.contains($0.id) }
-                var result: Object = ["command": step.command.rawValue, "bodies": outputs.map(bodySummary)]
+                var result: Object = ["command": step.command.rawValue, "bodies": outputs.map(Self.bodySummary)]
                 if !declaredOutputs.isEmpty {
                     result["outputIDs"] = Dictionary(uniqueKeysWithValues: declaredOutputs.map { ($0.provenanceKey, $0.bodyId.description) })
                 }
@@ -756,7 +814,7 @@ struct MacCadMCP {
         return ["planId": plan.id.uuidString.lowercased(), "status": plan.phase.rawValue, "label": plan.label,
                 "revision": plan.revision, "stepCount": plan.stepCount, "completedSteps": plan.completedSteps,
                 "message": plan.issue.map { $0 as Any } ?? NSNull(), "results": plan.results,
-                "bodies": candidate?.result.assembledBodies.map(bodySummary) ?? []]
+                "bodies": candidate?.result.assembledBodies.map(Self.bodySummary) ?? []]
     }
 
     private func requireRevision(_ args: Arguments, in doc: SceneDocument) throws {
@@ -816,7 +874,7 @@ struct MacCadMCP {
         }
         let manifest = result.package.manifest
         var response: Object = ["revision": manifest.revision, "preview": preview,
-                                "insertedBodies": result.assembledBodies.filter { !existing.contains($0.id) }.map(bodySummary)]
+                                "insertedBodies": result.assembledBodies.filter { !existing.contains($0.id) }.map(Self.bodySummary)]
         if component != nil {
             let existingOwners = Set(previous.components.map(\.id))
             response["insertedComponents"] = manifest.components.filter {

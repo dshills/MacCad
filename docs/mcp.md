@@ -29,6 +29,15 @@ MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/spec
 
 For STEP, `maccad_export_model` reads the generated file back and verifies each selected occurrence before publishing it. It supports up to 256 bodies and a 64 MiB STEP stream.
 
+### Repair a native reference
+
+Use `maccad_reference_repair` to open and control MacCad's native repair editor. The tool handles a sketch with one face support or a Fillet or Chamfer with one edge to replace. Other edge slots must already resolve. Keep the returned `repairId` for that open editor.
+
+1. Send `action: "open"` with `document`, the current `revision`, and `featureID`. For an edge treatment, include a zero-based `edgeSlot` when choosing among retained edges. MacCad returns `choices` and their `total`. Use `action: "status"` with `offset` and `limit` to page choices. The default page has up to 50 entries and the maximum is 100.
+2. Send `action: "select"` with `document`, `repairId`, and a chosen `choiceId`. Face choices include the earlier `bodyID`, `featureID`, and persistent `reference`. Datum choices include their plane. Poll `status` if MacCad is still checking the selection.
+3. Send `action: "preview"` with `document` and `repairId`. `status` returns `working` while the native preview runs, `failed` with a diagnostic on error, or `ready` with the `proofId` and verified `bodies`. The preview appears in the native window.
+4. Send `action: "apply"` with `document`, `repairId`, and the current `proofId` to commit one Undo edit. Changing or reselecting a choice retires its earlier proof. Use `action: "cancel"` with `repairId` to discard the editor and preview.
+
 ### Preview and apply a modeling plan
 
 Use `maccad_preview_plan` to evaluate a sequence of edits against the current document revision. MacCad checks each intermediate rebuild and opens **Review Modeling Plan** in the native inspector. The tool returns a `planId` while the preview is preparing. Poll `maccad_plan_status` for progress, the failing step if a rebuild fails, or the verified body IDs, bounds, solid counts, and volumes when the plan is ready.

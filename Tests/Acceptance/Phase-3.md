@@ -2093,6 +2093,12 @@ Reducing a pocketed stock's height recovered the lost circular Fillet edge from 
 
 All nine focused Xcode checks passed. The December 12, 2026 full suite reported 1,221 passes, three opt-in skips, and zero failures in 323.22 seconds of testing. Source, recovery, and MacCad `/tmp` inventories matched. All test instances exited, managed scratch was empty, and the temporary AppKit state was removed.
 
+### Repair through local MCP
+
+The stdio harness discovered the repair tool, paged choices from the feature's earlier history, and opened the same native repair editor. The face repair rebuilt the 144 mm³ body at Z = 14–17 mm. Applying committed one edit and kept the sketch, feature, and body IDs. Undo restored the blocked sketch, and Redo and native reopening restored the repaired body. The Fillet fixture repaired a lost pocket-floor rim with a top stock edge and rebuilt 11,432.453 mm³. Stale revisions, repair IDs, and proof IDs were rejected. Cancel preserved the committed manifest.
+
+The hosted app rendered the stdio-driven preview and confirmed that closing the native editor retired its proof. A manual edge pick updated the open MCP repair, and changing the Fillet radius made the earlier proof unavailable. All four focused Xcode checks and the complete stdio harness passed. The December 12, 2026 full Xcode suite reported 1,222 passes, three opt-in skips, and zero failures in 314.30 seconds of testing. Source, recovery, and MacCad `/tmp` inventories matched. All test instances exited, managed scratch was empty, and the temporary AppKit state was removed.
+
 ## Preserve the shoulder of an oblique counterbore
 
 In MacCad, editing a rectangular pair of To Face holes with Ø8 mm shafts and Ø12 × 2 mm counterbores to an end offset of 0.178438225 mm produced a 37,243.844 mm³ plate. An offset of 0.179332652 mm identified the clipped shoulder at Column 1, Row 1, kept the previous volume visible, and disabled Apply. Restoring the valid offset, applying, saving, and reopening kept the Hole and the sketch attached to its floor valid at the same volume.

@@ -83,6 +83,8 @@ For named part creation, choose XZ on a blank model, verify that one Undo remove
 
 For reference-repair comparison, recover a suppressed sketch support and a lost fillet edge from recent Undo geometry. Verify the saved and replacement guides at their native positions. Preview the replacement support through the dependent solid before applying once. Reject an obsolete choice and a proposed repair that breaks its downstream join. [Repair guide](docs/solid-modeling.md#edit-feature-history-and-repair-references)
 
+Exercise those repairs through local MCP stdio. Discover the earlier replacements, page the choices, preview in the native app, and reject stale revision, repair, and proof IDs. Apply one edit, Undo, Redo, and reopen. Validate the repaired face and edge volumes through the same native kernel. [MCP repair guide](docs/mcp.md#repair-a-native-reference)
+
 For guided sketch repair, reopen a solid with one missing profile edge and review the dashed closure and its endpoints. Cancel a preview, then add the verified line in one Sketch Undo step. Check the newly joined endpoints, exact rebuilt volume, saved geometry, and positive STL volume. Reject ambiguous or crossing closures. [Closing edge guide](docs/sketching.md#close-a-gap-in-a-profile)
 
 For analytic sketch snaps, use finite lines and arcs at two zooms, draw from an external anchor to a circular tangent, and hold Option to place the raw point. Verify that a retained Horizontal guide survives sketch Undo and Redo, a driving dimension edit, native replay, and reopening. [Drawing snap guide](docs/sketching.md#snap-while-drawing)

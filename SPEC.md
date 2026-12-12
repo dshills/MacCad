@@ -348,6 +348,8 @@ New projected sketch links shall record their entity IDs in the optional `worldP
 
 **HIST-19.** Face and edge repair shall show recoverable original geometry and the chosen replacement with distinct viewport markers. Original geometry may come from the current native evaluation or either of the two nearest Undo snapshots with the same saved reference. Face sketch repair shall offer a private downstream preview with the current candidate, preserve the sketch's identities, offsets and dimensions, and gate one undoable Apply on a successful rebuild. Changing the reference or canceling shall retire its proof. Keep the sketch editor available for combined support, projection, and constraint repairs.
 
+**HIST-20.** The local MCP reference repair command shall open the same native face-sketch or edge-treatment editor against the current document revision. List bounded pages of selectable earlier references. Select and Preview shall leave committed history unchanged. Apply shall require the repair session and exact current preview identities, keep unrelated feature settings and references, and publish one Undo edit. A choice change, canceled editor, or replaced revision shall retire obsolete proof tokens and prevent later application.
+
 ## 7. Native file format, saving, and recovery
 
 **FILE-01.** Use a macOS file package with extension `.maccad`. Its required root entry is `manifest.json`, UTF-8 JSON. Package-relative OCCT shape payloads shall be listed by path, byte length, and SHA-256 digest. Imported geometry requires matching payloads to reopen. Computed geometry and tessellation are disposable caches. Editability comes from the parametric manifest and required imported payloads.

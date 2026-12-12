@@ -67,6 +67,7 @@ def check(client, scratch):
     client.send({"method": "notifications/initialized"})
     tools = client.request("tools/list")["result"]["tools"]
     assert any(tool["name"] == "maccad_edit_feature" for tool in tools)
+    assert any(tool["name"] == "maccad_reference_repair" for tool in tools)
     assert client.call("list_documents") == {"documents": []}
 
     new = client.call("new_document")
@@ -148,6 +149,8 @@ def check(client, scratch):
     check_sketch_region(client, scratch)
     check_curved_sketch_region(client, scratch)
     check_component_insertion(client, scratch)
+    check_face_reference_repair(client, scratch)
+    check_edge_reference_repair(client, scratch)
     assert client.call("list_documents") == {"documents": []}
 
 
@@ -182,6 +185,203 @@ def check_component_insertion(client, scratch):
     assert client.call("get_model", document=dest)["manifest"]["features"][0]["id"] == copy["id"]
     client.call("save_document", document=dest, path=str(scratch / "MCP Copied Sketch.maccad"))
     client.call("close_document", document=dest)
+
+
+def wait_for_reference_repair(repair, receipt, expected):
+    repair_id = receipt["repairId"]
+    deadline = time.monotonic() + 15
+    while receipt["status"] == "working" and time.monotonic() < deadline:
+        time.sleep(0.02)
+        receipt = repair("status", repairId=repair_id)
+    assert receipt["repairId"] == repair_id, receipt
+    assert receipt["status"] == expected, receipt
+    return receipt
+
+
+def assert_body_bounds(body, minimum, maximum):
+    for key, expected in (("minimumMM", minimum), ("maximumMM", maximum)):
+        assert len(body[key]) == len(expected) and all(
+            math.isclose(actual, target, abs_tol=1e-7) for actual, target in zip(body[key], expected)
+        ), body
+
+
+def check_face_reference_repair(client, scratch):
+    document = client.call("new_document")["id"]
+
+    def repair(action, **arguments):
+        return client.call("reference_repair", document=document, action=action, **arguments)
+
+    assert repair("status")["status"] == "closed"
+    outline = client.call("create_sketch", document=document, revision=0, plane="XY",
+                          shape="rectangle", width=20, height=12)
+    original = client.call("extrude", document=document, revision=outline["revision"],
+                           sketch=outline["feature"]["id"], distance=5, name="Original Stock")
+    (stock,) = original["bodies"]
+    spare_outline = client.call("create_sketch", document=document, revision=original["revision"], plane="XY",
+                                shape="rectangle", width=20, height=12, offset=10)
+    spare = client.call("extrude", document=document, revision=spare_outline["revision"],
+                        sketch=spare_outline["feature"]["id"], distance=4, name="Replacement Stock")
+    spare_body = next(body for body in spare["bodies"] if body["featureID"] == spare["feature"]["id"])
+    top = client.call("get_planar_face", document=document, body=spare_body["id"], cap="end")
+    bottom = client.call("get_planar_face", document=document, body=spare_body["id"], cap="start")
+
+    face = client.call("create_face_sketch", document=document, revision=spare["revision"],
+                       support={"body": stock["id"], "cap": "end"},
+                       shape="rectangle", width=8, height=6, name="Mounted Outline")
+    feature = face["feature"]
+    mounted = client.call("extrude", document=document, revision=face["revision"],
+                          sketch=feature["id"], distance=3, name="Mounted Part")
+    mounted_body = next(body for body in mounted["bodies"] if body["featureID"] == mounted["feature"]["id"])
+    assert_body_bounds(mounted_body, [6, 3, 5], [14, 9, 8])
+    later = client.call("extrude", document=document, revision=mounted["revision"],
+                        sketch=outline["feature"]["id"], distance=1, name="Later Timeline Body")
+    later_body = next(body for body in later["bodies"] if body["featureID"] == later["feature"]["id"])
+    suppressed = client.call("edit_feature", document=document, revision=later["revision"],
+                             action="suppress", featureID=original["feature"]["id"], allowDownstreamProblems=True)
+    blocked = client.call("get_model", document=document)
+    states = {item["id"]: item["state"] for item in blocked["featureStates"]}
+    assert states[feature["id"]] == states[mounted["feature"]["id"]] == "Blocked", states
+
+    repair("open", revision=later["revision"], featureID=feature["id"], error=True)
+    opened = repair("open", revision=suppressed["revision"], featureID=feature["id"], limit=1)
+    assert opened["status"] == "open" and opened["kind"] == "face" and opened["featureID"] == feature["id"], opened
+    assert len(opened["choices"]) == 1 and 1 < opened["total"] <= 100, opened
+    repair_id = opened["repairId"]
+    remaining = repair("status", repairId=repair_id, offset=1, limit=100)
+    choices = opened["choices"] + remaining["choices"]
+    assert len({entry["id"] for entry in choices}) == opened["total"] == remaining["total"], choices
+    assert all(entry.get("bodyID") != later_body["id"] for entry in choices), choices
+    options = {entry["reference"]: entry["id"] for entry in choices
+               if entry["kind"] == "face" and entry.get("bodyID") == spare_body["id"]
+               and entry.get("featureID") == spare_body["featureID"]}
+    first, second = options[top["reference"]], options[bottom["reference"]]
+    assert first != second
+    repair("select", repairId=repair_id, choiceId=max(entry["id"] for entry in choices) + 1, error=True)
+    repair("status", repairId=repair_id, revision=suppressed["revision"], error=True)
+    selected = wait_for_reference_repair(repair, repair("select", repairId=repair_id, choiceId=first), "open")
+    assert selected["choiceId"] == first and not selected.get("proofId"), selected
+
+    def assert_mounted_part(bodies):
+        part = next(body for body in bodies if body["id"] == mounted_body["id"])
+        assert part["featureID"] == mounted_body["featureID"] and part["solidCount"] == 1, part
+        assert math.isclose(part["volumeMM3"], 144, abs_tol=1e-7), part
+        assert_body_bounds(part, [6, 3, 14], [14, 9, 17])
+
+    ready = wait_for_reference_repair(repair, repair("preview", repairId=repair_id), "ready")
+    assert_mounted_part(ready["bodies"])
+    assert ready["revision"] == suppressed["revision"], ready
+    assert client.call("get_model", document=document)["manifest"] == blocked["manifest"]
+    stale = ready["proofId"]
+    wait_for_reference_repair(repair, repair("select", repairId=repair_id, choiceId=second), "open")
+    selected = wait_for_reference_repair(repair, repair("select", repairId=repair_id, choiceId=first), "open")
+    assert not selected.get("proofId"), selected
+    repair("apply", repairId=repair_id, proofId=stale, error=True)
+    ready = wait_for_reference_repair(repair, repair("preview", repairId=repair_id), "ready")
+    assert ready["proofId"] != stale, ready
+    assert repair("cancel", repairId=repair_id)["status"] == "closed"
+    assert client.call("get_model", document=document)["manifest"] == blocked["manifest"]
+
+    reopened_repair = repair("open", revision=suppressed["revision"], featureID=feature["id"])
+    assert reopened_repair["repairId"] != repair_id
+    repair("cancel", repairId=repair_id, error=True)
+    repair_id = reopened_repair["repairId"]
+    replacement = next(entry["id"] for entry in reopened_repair["choices"]
+                       if entry.get("bodyID") == spare_body["id"] and entry.get("reference") == top["reference"])
+    wait_for_reference_repair(repair, repair("select", repairId=repair_id, choiceId=replacement), "open")
+    ready = wait_for_reference_repair(repair, repair("preview", repairId=repair_id), "ready")
+    assert repair("apply", repairId=repair_id, proofId=ready["proofId"])["status"] == "closed"
+    applied = client.call("get_model", document=document)
+    assert applied["document"]["revision"] == suppressed["revision"] + 1
+    assert_mounted_part(applied["document"]["bodies"])
+    assert [item["id"] for item in applied["manifest"]["features"]] == [item["id"] for item in blocked["manifest"]["features"]]
+    repaired = next(item for item in applied["manifest"]["features"] if item["id"] == feature["id"])
+    assert repaired["inputs"][0]["provenanceKey"] == top["reference"]
+    assert repaired["parameters"]["constraints"] == feature["parameters"]["constraints"]
+    assert repaired["parameters"]["entities"] == feature["parameters"]["entities"]
+
+    undone = client.call("history", document=document, revision=applied["document"]["revision"], action="undo")
+    assert client.call("get_model", document=document)["manifest"]["features"] == blocked["manifest"]["features"]
+    assert all(body["id"] != mounted_body["id"] for body in undone["bodies"])
+    redone = client.call("history", document=document, revision=undone["revision"], action="redo")
+    assert_mounted_part(redone["bodies"])
+    output = str(scratch / "MCP Repaired Face.maccad")
+    client.call("save_document", document=document, path=output)
+    client.call("close_document", document=document)
+    reopened = client.call("open_document", path=output)
+    assert_mounted_part(reopened["bodies"])
+    client.call("close_document", document=reopened["id"])
+
+
+def check_edge_reference_repair(client, scratch):
+    document = client.call("new_document")["id"]
+
+    def repair(action, **arguments):
+        return client.call("reference_repair", document=document, action=action, **arguments)
+
+    outline = client.call("create_sketch", document=document, revision=0, plane="XY",
+                          shape="rectangle", width=60, height=40)
+    stock = client.call("extrude", document=document, revision=outline["revision"],
+                        sketch=outline["feature"]["id"], distance=8)
+    (body,) = stock["bodies"]
+    circle = client.call("create_sketch", document=document, revision=stock["revision"], plane="XY",
+                         shape="circle", origin=[30, 20], radius=6)
+    pocket = client.call("extrude", document=document, revision=circle["revision"],
+                         sketch=circle["feature"]["id"], distance=6, mode="cut", target=body["id"])
+    (pocket_body,) = pocket["bodies"]
+    topology = client.call("get_topology", document=document, body=body["id"], kind="edge")
+    (floor,) = [edge["reference"] for edge in topology["items"] if edge["curve"] == "circle"
+                and math.isclose(edge["centerMM"][2], 6, abs_tol=1e-7)]
+    version = {"bodyId": body["id"], "featureId": pocket_body["featureID"]}
+    fillet = client.call("edit_feature", document=document, revision=pocket["revision"], action="append",
+                         feature={"type": "fillet", "name": "Fillet the pocket floor",
+                                  "inputs": [{"role": "target", "kind": "body", **version},
+                                             {"role": "edge", "kind": "subshape", "subshapeType": "edge",
+                                              "provenanceKey": floor, **version}],
+                                  "parameters": {"radius": 0.4}})
+    shorter = {**stock["feature"], "parameters": {**stock["feature"]["parameters"], "distance": 5}}
+    reduced = client.call("edit_feature", document=document, revision=fillet["revision"], action="replace",
+                          featureID=stock["feature"]["id"], feature=shorter, allowDownstreamProblems=True)
+    blocked = client.call("get_model", document=document)
+    fillet_id = fillet["feature"]["id"]
+    assert next(item["state"] for item in blocked["featureStates"] if item["id"] == fillet_id) == "Blocked"
+    current = client.call("get_topology", document=document, body=body["id"], kind="edge")["items"]
+    assert all(edge["reference"] != floor for edge in current)
+    front_top = None
+    for edge in current:
+        if edge["curve"] != "line":
+            continue
+        reading = client.call("measure", document=document, body=body["id"], kind="length", reference=edge["reference"])
+        if math.isclose(reading["lengthMM"], 60, abs_tol=1e-7) and all(
+                math.isclose(actual, expected, abs_tol=1e-7)
+                for actual, expected in zip(reading["pointMM"], [30, 0, 5])):
+            assert front_top is None, reading
+            front_top = edge["reference"]
+    assert front_top is not None
+    opened = repair("open", revision=reduced["revision"], featureID=fillet_id, edgeSlot=0)
+    assert opened["status"] == "open" and opened["kind"] == "edge" and opened["featureID"] == fillet_id, opened
+    replacement = next(entry["id"] for entry in opened["choices"] if entry["reference"] == front_top
+                       and entry["bodyID"] == body["id"] and entry["featureID"] == pocket_body["featureID"])
+    repair_id = opened["repairId"]
+    wait_for_reference_repair(repair, repair("select", repairId=repair_id, choiceId=replacement), "open")
+    ready = wait_for_reference_repair(repair, repair("preview", repairId=repair_id), "ready")
+    (repaired,) = ready["bodies"]
+    assert repaired["id"] == body["id"] and repaired["featureID"] == fillet_id and repaired["solidCount"] == 1, repaired
+    assert_body_bounds(repaired, [0, 0, 0], [60, 40, 5])
+    expected_volume = 12000 - 180 * math.pi - 60 * 0.4**2 * (1 - math.pi / 4)
+    assert math.isclose(repaired["volumeMM3"], expected_volume, abs_tol=1e-6), repaired
+    assert client.call("get_model", document=document)["manifest"] == blocked["manifest"]
+    assert repair("apply", repairId=repair_id, proofId=ready["proofId"])["status"] == "closed"
+    model = client.call("get_model", document=document)
+    assert model["document"]["revision"] == reduced["revision"] + 1
+    assert model["document"]["bodies"] == [repaired]
+    committed = next(item for item in model["manifest"]["features"] if item["id"] == fillet_id)
+    assert committed["inputs"][1]["provenanceKey"] == front_top and committed["parameters"]["radius"] == 0.4, committed
+    undone = client.call("history", document=document, revision=model["document"]["revision"], action="undo")
+    assert client.call("get_model", document=document)["manifest"]["features"] == blocked["manifest"]["features"]
+    redone = client.call("history", document=document, revision=undone["revision"], action="redo")
+    assert redone["bodies"] == [repaired]
+    client.call("save_document", document=document, path=str(scratch / "MCP Repaired Fillet.maccad"))
+    client.call("close_document", document=document)
 
 
 def wait_for_plan(client, document, preview, expected):
@@ -603,4 +803,4 @@ if __name__ == "__main__":
             client.process.wait()
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
-    print("MacCad MCP verified: sketch regions, face sketch, pocket, scoped and associative modeling, component insertion, workflow replay, native save, STEP, PDF, SVG and DXF")
+    print("MacCad MCP verified: sketch regions, face sketch, pocket, scoped and associative modeling, component insertion, reference repair, workflow replay, native save, STEP, PDF, SVG and DXF")
