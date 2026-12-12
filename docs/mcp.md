@@ -218,6 +218,16 @@ To change the angle in [Altair Tilt Table](../Examples/README.md#33-altair-tilt-
 
 Call `maccad_replace_vertex_plane` with `document`, `revision`, `sketch` and the three ordered `vertices`. Check the preview with `maccad_plan_status`. The index table's maximum Z changes from 18.8 to 34 mm with unchanged volume. Apply or cancel the plan. The edit keeps the sketch ID, dimensions, offset and projected links.
 
+### Model a thread from a cylindrical wall
+
+1. Call `maccad_get_topology` with the body ID, `kind: "face"`, `space: "authored"` and `filter: {"surface":"cylinder"}`. Pass a face's `selector` as `wall` to `maccad_get_thread_rims`. Both queries work in a modeling plan.
+2. Inspect `isInternal`, `stockDiameterMM`, `availableLengthMM`, `centerMM` and the `inward` direction. `matchingSizes` compares the stock diameter with catalog drill or shaft sizes. The native preview checks the selected entry, runout and remaining material.
+3. Call `maccad_thread` with the document, revision, chosen rim's `selector` as `support` and `length` in mm. Use a catalog `size` such as `m10` or `1/4-20`, or specify both `nominalDiameter` and `pitch` in mm. Review and apply or cancel the plan.
+
+Catalog and left-hand threads have entry relief. For custom right-hand threads, include `startOffset` (even zero) for relief or omit it to start at the rim. Formula keys are `length`, `startOffset` with relief, and `nominalDiameter` and `pitch` with custom sizes. See [thread length and runout](solid-modeling.md#model-a-thread).
+
+To reverse [both threads in example 10](../Examples/README.md#reverse-the-metric-thread-pair), pass each saved thread's feature ID as `beforeFeatureID` on both queries. Match the saved rim reference. Create two `maccad_thread` steps with their respective `support`, `replace` set to the original thread feature ID, `size: "m10"`, `hand: "left"`, `length: 4.5`, `startOffset: 0.5` and `formulas: {"length":"engagement"}`. Apply both changes together. To clear existing formulas during replacement, explicitly pass `formulas: {}`.
+
 ### Fit a part around a source body
 
 `maccad_fitted_part` builds a separate solid around the source's local rectangular bounds. Choose `enclosure` for an open top, `bracket` for a floor and back, or `sleeve` for two open ends. Send the document and revision with the source body ID, optionally pinning its version with `featureID`.

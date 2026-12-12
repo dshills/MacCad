@@ -76,6 +76,7 @@ struct MacCadMCP {
              ["path": string, "overwrite": boolean]),
         tool("get_model", "Read the exact native manifest, feature states, active body IDs and versions, and model revision.", readOnly: true),
         topologyTool, measureGeometryTool, manufacturingChecksTool,
+        threadRimsTool, threadTool,
         tool("get_planar_face", "Read the exact native sketch frame and trimmed-face centroid using a persistent face reference or an extrusion cap. Pass hinges: {} for straight hinge selectors and directed endpoints, paginated by offset and limit.",
              faceArguments.merging(["hinges": modelingObject(["offset": integer, "limit": integer], requiring: [])]) { _, value in value }, requiring: ["body"], readOnly: true),
         tool("get_sketch_regions", "List bounded regions of a solved sketch with persistent references, areas, and local bounds. Available as a read-only modeling plan step.",
@@ -301,6 +302,8 @@ struct MacCadMCP {
             }
             return try ["document": summary(window), "manifest": json(doc.part.package.manifest), "featureStates": features]
         case "maccad_get_topology": return try await topology(args, in: doc.part, geometry: doc.geometry)
+        case "maccad_get_thread_rims": return try await threadRims(args, in: doc.part, geometry: doc.geometry)
+        case "maccad_thread": return try previewSingleStep(.thread, args, in: doc)
         case "maccad_get_planar_face": return try await planarFaceSummary(args, in: doc.part, geometry: doc.geometry)
         case "maccad_get_sketch_regions": return try await sketchRegions(args, in: doc.part)
         case "maccad_edit_feature": return try await editFeature(args, in: doc)
@@ -1162,6 +1165,7 @@ struct MacCadMCP {
                     }
                 case .measureGeometry: result = try await measureGeometry(args, in: part, geometry: geometry)
                 case .getTopology: result = try await topology(args, in: part, geometry: geometry)
+                case .getThreadRims: result = try await threadRims(args, in: part, geometry: geometry)
                 case .getPlanarFace: result = try await planarFaceSummary(args, in: part, geometry: geometry)
                 case .getSketchRegions: result = try await sketchRegions(args, in: part)
                 case .createSketch: edit = nativeAppend(try sketch(args, in: part), in: part)
@@ -1227,10 +1231,11 @@ struct MacCadMCP {
                     result["copiedFeatureIDs"] = after.features.filter { !oldIDs.contains($0.id) }.map { $0.id.description }
                     result["copiedParameters"] = (after.parameters ?? []).map(\.name).filter { !oldNames.contains($0) }
                     edit = NativeEdit(featureID: id, selection: id) { _ in candidate }
-                case .repeatFeature, .linkedInstance, .fittedPart:
+                case .repeatFeature, .linkedInstance, .fittedPart, .thread:
                     let feature: Feature
                     switch step.command {
                     case .linkedInstance: feature = try linkedInstance(args, in: part)
+                    case .thread: feature = try threadFeature(args, in: part)
                     case .fittedPart: feature = try fittedPart(args, in: part)
                     default: feature = try featureRepeat(args, in: part)
                     }
@@ -1336,7 +1341,7 @@ struct MacCadMCP {
             receipt["fit"] = ["kind": fit.kind.rawValue, "clearanceMM": fit.clearance, "thicknessMM": fit.thickness,
                               "followsSource": fit.followsSource] as Object
         }
-        if [.extrude, .revolve, .hole, .captureTargets, .repeatFeature, .linkedInstance, .fittedPart].contains(command), let editedFeature {
+        if [.extrude, .revolve, .hole, .captureTargets, .repeatFeature, .linkedInstance, .fittedPart, .thread].contains(command), let editedFeature {
             receipt["targetVersions"] = editedFeature.inputs.compactMap { input -> Object? in
                 guard case .target(let version) = input else { return nil }
                 return ["bodyID": version.bodyId.description, "featureID": version.featureId.description]

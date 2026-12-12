@@ -3072,19 +3072,40 @@ def check_thread(client, scratch):
     profile = client.call("create_sketch", document=document, revision=0, plane="XY", shape="circle", radius=5)
     stock = client.call("extrude", document=document, revision=profile["revision"], sketch=profile["feature"]["id"], distance=6)
     (body,) = stock["bodies"]
-    faces = client.call("get_topology", document=document, body=body["id"], kind="face")["items"]
-    edges = client.call("get_topology", document=document, body=body["id"], kind="edge")["items"]
-    (wall,) = [face["reference"] for face in faces if face["surface"] == "cylinder"]
-    (rim,) = [edge["reference"] for edge in edges if edge["curve"] == "circle" and abs(edge["centerMM"][2]) < 1e-7]
-    version = {"bodyId": body["id"], "featureId": body["featureID"]}
-    result = client.call("edit_feature", document=document, revision=stock["revision"], action="append",
-                         feature={"type": "thread", "name": "M10 × 1.5 thread",
-                                  "inputs": [{"role": "target", "kind": "body", **version},
-                                             {"role": "support", "kind": "subshape", "subshapeType": "face",
-                                              "provenanceKey": wall, **version},
-                                             {"role": "edge", "kind": "subshape", "subshapeType": "edge",
-                                              "provenanceKey": rim, **version}],
-                                  "parameters": {"nominalDiameter": 10, "pitch": 1.5, "length": 6}})
+    def call(tool, **args):
+        return client.call(tool, document=document, **args)
+
+    def preview(expected, **args):
+        return wait_for_plan(client, document, call("thread", revision=stock["revision"], **args), expected)
+
+    wall, = call("get_topology", body=body["id"], kind="face", space="authored",
+                 filter=dict(surface="cylinder"), expectedCount=1)["items"]
+    rims = call("get_thread_rims", wall=wall["selector"])
+    assert rims["total"] == 2 and all(item["matchingSizes"] == ["m10"] for item in rims["items"])
+    bottom, top = sorted(rims["items"], key=lambda item: item["centerMM"][2])
+    assert bottom["inward"][2] == 1 and top["inward"][2] == -1
+    assert not bottom["isInternal"] and math.isclose(bottom["availableLengthMM"], 6)
+    support = bottom["selector"]
+    preview("failed", support=support, size="m8", length=3)
+    preview("failed", support=support, size="m10", length=6)
+    preview("failed", support=support, size="m10", length=3, pitch=1.5)
+    preview("failed", support=support, size="m10", length=3, formulas=dict(pitch="1.5 mm"))
+    preview("failed", support=dict(support, featureID=profile["feature"]["id"]), size="m10", length=3)
+    proposed = preview("ready", support=support, size="m10", length=3, hand="left", startOffset=0.5)
+    call("cancel_plan", planId=proposed["planId"])
+    assert call("get_model")["document"]["revision"] == stock["revision"]
+    steps = [
+        {"command": "maccad_get_thread_rims", "as": "starts", "arguments": {"wall": wall["selector"]}},
+        {"command": "maccad_thread", "arguments": {
+            "support": f"$starts.items.{rims['items'].index(bottom)}.selector", "nominalDiameter": 10,
+            "pitch": 1.5, "length": 6, "name": "M10 × 1.5 thread"}}]
+    request = call("preview_plan", steps=steps, revision=stock["revision"])
+    ready = wait_for_plan(client, document, request, "ready")
+    thread = ready["results"][-1]
+    assert thread["bodyID"] == body["id"] and thread["targetVersions"][0]["featureID"] == body["featureID"]
+    result = call("apply_plan", planId=ready["planId"])
+    call("get_thread_rims", wall=wall["selector"], error=True)
+    assert call("get_thread_rims", wall=wall["selector"], beforeFeatureID=thread["featureID"]) == rims
     assert math.isclose(result["bodies"][0]["volumeMM3"], math.pi * 25 * 6 - 83.9075640312, abs_tol=.02)
     client.call("save_document", document=document, path=str(scratch / "MCP Thread.maccad"))
     pdf_path = scratch / "MCP Thread Drawing.pdf"
@@ -3521,4 +3542,4 @@ if __name__ == "__main__":
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
     if not benchmark_only:
-        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, thread discovery and machining, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")

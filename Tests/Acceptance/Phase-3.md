@@ -3730,3 +3730,8 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 - Run `check_fitted_parts` through stdio. Change one fit from an open enclosure to a bracket and then a sleeve while retaining both IDs. For 20 × 10 × 5 mm stock, 2 mm clearance and 2 mm thickness, verify volumes of 2,520, 1,400 and 1,512 mm³, zero overlap and exact clearance.
 - Check cancellation and stale versions. Move the stock 30 mm, freeze the sleeve, then move the source another 40 mm. Change the depth to 8 mm. Verify independent position and linked height through Undo, Redo and reopen.
 - On [Kepler](../../Examples/README.md#36-kepler-fit-kit), measure all three clearances before and after the parameter change. Verify 3 mm gaps and no overlap after reopening.
+
+## Local MCP thread rims
+
+- Run `check_thread` through stdio. Check opposite inward directions, M10 diameter matching, rejected sizes, insufficient runout, inactive formulas and a stale body. Cancel a left-hand preview and reuse the result of a rim query in a new custom right-hand thread step. Confirm exact material removal and shop drawing export.
+- On [Metric Thread Pair](../../Examples/README.md#reverse-the-metric-thread-pair), discover both rims of the 10 mm shaft and the 8.5 mm bore at their historical versions. Replace both operations in one plan. Verify left-hand cuts, retained shared length expression, original support and body IDs and one solid each after reopening.

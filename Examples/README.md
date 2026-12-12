@@ -38,6 +38,18 @@ Use a **Y** section at **12 mm** to see the shoulders in the front row. [Hole gu
 | [17 Cyclone Reducer](17%20Cyclone%20Reducer.maccad)<br><a href="screenshots/17-cyclone-reducer.png"><img src="screenshots/17-cyclone-reducer.png" width="420" alt="Cyclone reducer in a split Solid and Blueprint view with a hatched cut through the assembly"></a> | Very complex | Requires a MacCad build with Exploded View support. Choose **View → Show Exploded View** to see the six saved groups. Open **File → Exploded Assembly Drawing…**, choose **Presentation** or **Engineering**, then choose **Export PDF…**. Section the assembled model through **XZ** at **Y = 0** to see both eccentric races. [Presentation PDF](drawings/cyclone-presentation.pdf) · [Engineering PDF](drawings/cyclone-engineering.pdf) · [Four-sheet drawing set](drawings/cyclone-drawing-set.pdf) |
 | [18 Meridian Screw Lift](18%20Meridian%20Screw%20Lift.maccad)<br><a href="screenshots/18-meridian-screw-lift.png"><img src="screenshots/18-meridian-screw-lift.png" width="420" alt="Assembled Meridian Screw Lift in MacCad with a scalloped handwheel, two guide rods, and a teal guard on the moving carriage"></a> | Very complex | Turn the two-start screw to move the carriage through its guides, then compare the two saved guard fits. [Try the screw drive and guard configurations](#try-the-meridian-screw-lift) · [Presentation PDF](drawings/meridian-presentation.pdf) |
 
+### Reverse the Metric Thread Pair
+
+[Editable model](10%20Metric%20Thread%20Pair.maccad) · [Model a thread](../docs/solid-modeling.md#model-a-thread) · [Find rims and thread through MCP](../docs/mcp.md#model-a-thread-from-a-cylindrical-wall)
+
+1. On a copy of example 10, switch to **Front** and set a **Y** section at **0 mm**. Note which way the groove slopes inside the nut.
+2. Edit **External M10 × 1.5** and **Internal M10 × 1.5**. Choose catalog size **M10**, **Left** hand and a **0.5 mm** start offset on both. Keep the original start rims and `engagement` at **4.5 mm**.
+3. Both grooves reverse direction. Look for the entry relief at the lower rims and the change in slope across the bore.
+
+| Original right-hand pair | Left-hand pair with entry relief |
+| --- | --- |
+| [![Section through the right-hand shaft and bore](screenshots/10-metric-right.png)](screenshots/10-metric-right.png) | [![Both left-hand grooves start above a relieved rim](screenshots/10-metric-left.png)](screenshots/10-metric-left.png) |
+
 ### Try the Meridian Screw Lift
 
 Open a copy of [18 Meridian Screw Lift](18%20Meridian%20Screw%20Lift.maccad) and switch to **Front**. Watch the teal guard and the plate beneath it. One turn of the handwheel exposes more of the screw above the guard.
