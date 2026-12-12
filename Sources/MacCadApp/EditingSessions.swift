@@ -506,6 +506,24 @@ extension SketchPathEndpoint {
     }
 }
 
+struct ConstructionReferenceRepair {
+    enum Guide {
+        case face(BodyVersion, SketchFrame)
+        case edge(BodyVersion, [SIMD3<Double>])
+    }
+
+    struct Preview {
+        let candidate: PartHistory.Candidate
+        let replacement: [Guide]
+        let pickingCamera: Camera
+    }
+
+    let id = UUID()
+    let evaluationID: UUID
+    var original: [Guide] = []
+    var preview: Preview?
+}
+
 struct MidplaneDraft {
     enum Slot: String, CaseIterable { case first = "First", second = "Second" }
     struct Side: Equatable {
@@ -514,6 +532,7 @@ struct MidplaneDraft {
     }
     var sketchToReplace: CADID?, first = Side(), second = Side(), focus = Slot.first
     var frame: SketchFrame?, spacing: Double?
+    var repair: ConstructionReferenceRepair?
     subscript(_ slot: Slot) -> Side {
         get { slot == .first ? first : second }
         set { if slot == .first { first = newValue } else { second = newValue } }
@@ -525,6 +544,7 @@ struct AngledPlaneDraft {
     var sketchToReplace: CADID?, body: BodyVersion?, face: String?, edge: String?
     var picking = Picking.face, eligibleEdges: [UInt32] = [], hinge: SketchHinge?
     var angle = SketchDimensionInput(value: 0), angleText = "0", angleIssue: String?
+    var repair: ConstructionReferenceRepair?
     var frame: SketchFrame? { try? hinge?.frame(angle: angle.value) }
 }
 

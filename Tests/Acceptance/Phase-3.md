@@ -3474,6 +3474,12 @@ TEST_RUNNER_MACCAD_NATIVE_RESPONSE_ROOT="$response_root" Scripts/test-maccad.sh 
 
 After `hide-body-ready` appears in the output directory, click the eye beside Body 1 in the **Hide Body** test window. After `cancel-ready` appears, click **Cancel** in the **Cancel Preparation** test window. The driver writes `report.json`, closes its windows, and exits with the hosted test process.
 
+## Native midplane and angled sketch reference repair
+
+On December 12, 2026, the hosted native checks recovered both supports of a blocked midplane and the planar face and straight hinge of a blocked angled sketch. The Metal preview showed the midplane's original supports at 4 and 10 mm in magenta and the replacements at 8 and 18 mm in cyan. Its dependent extrusion rebuilt in the preview. Both repairs kept sketch and body IDs, constraints, signed offsets, and the angled sketch's named 30° parameter. A preview that broke a dependent join reported that feature and kept Apply unavailable. Back to References discarded the proof. Cancel restored the committed model and camera. Apply, Undo, Redo, and save/reopen retained the expected references and geometry.
+
+The 12 focused Xcode tests passed. The full Xcode suite passed 1,225 tests with three opt-in skips and zero failures in 320.9 seconds. Tested inputs and all 48 recovery entries matched the baseline. The test app exited, managed scratch was empty, and no MacCad files appeared in `/private/tmp`.
+
 ## Native STEP cancellation acknowledgment
 
 The development run measured 117 ms for Cancel Import and 101 ms for Cancel Export. The intervals start at the native pointer press and end at the first AppKit redraw of the changed progress overlay. The STEP reader and writer were held before the kernel call at both the press and redraw. The progress controls stayed above the visible feature trail during export. Clicking Fillet in the trail selected it while the writer remained held. After Cancel Export, the row showed **Canceling export…** and Fillet stayed selected. The committed plate and existing STEP destination stayed intact. The window closed normally.

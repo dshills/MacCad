@@ -18,6 +18,12 @@ Choose **Finish & Model** to finish an unused sketch and open its Extrude task. 
 
 Use **Pick Sketch Plane** beside New Sketch to choose the support directly from the Solid viewport. Click an origin datum or a planar face. If the datum is edge-on or outside the view, choose **XY**, **XZ**, or **YZ** in the Sketch Plane inspector. A new face-supported sketch fits the selected face and shows its outline as a drawing reference, including any openings.
 
+### Repair a midplane or angled sketch
+
+1. Select the sketch in History and choose **Replace Reference**. For a midplane, choose the **First** and **Second** supports independently. They must be on separate, parallel planes. For an angled sketch, choose a planar face and a straight hinge edge on its boundary. The saved angle is already filled in, including any named parameter expression.
+2. Choose **Preview Repair** to rebuild the sketch and its dependent features. Where the saved references can be recovered, dashed magenta marks the previous supports. Cyan marks the proposed supports in the preview. Use **Fit References** if a marker is off-screen.
+3. Choose **Apply Repair** to keep the change as one Undo step. The sketch keeps its entities, constraints, and signed offset. If a dependent feature fails to rebuild, the inspector names it and keeps Apply unavailable. Use **Back to References** to try another choice after a successful preview, or **Edit Sketch** before previewing to adjust the profile as part of the repair.
+
 ## Place a sketch point
 
 Choose **Point** in the Sketch toolbar and click to place a diamond marker. Snap to an endpoint or center for Coincident, or to a line midpoint for Midpoint. Press Escape to return to Select. In **Entities**, choose the point and use **Constrain → Fix Point** to give it editable X and Y coordinates. The coordinates accept named length parameters.

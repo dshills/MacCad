@@ -1105,8 +1105,10 @@ struct WorkspaceView: View {
 
     private func midplaneInspector(_ draft: MidplaneDraft) -> some View {
         let bodies = document.midplaneBodies(before: draft.sketchToReplace), names = document.bodyDisplayNames
-        return VStack(alignment: .leading, spacing: 11) {
-            Text(draft.sketchToReplace == nil ? "Sketch on Midplane" : "Replace Midplane Faces").font(.headline).accessibilityAddTraits(.isHeader)
+        let repairing = draft.sketchToReplace != nil
+        return constructionPlaneInspector(title: repairing ? "Replace Midplane Faces" : "Sketch on Midplane",
+                                          repairing: repairing, canOpen: draft.frame != nil,
+                                          checkingInputs: "Checking faces…", openSketch: document.openMidplaneSketch) {
             Text("Choose two parallel faces. The first sets the sketch’s initial normal.").font(.caption).foregroundStyle(style.secondary)
             if bodies.isEmpty {
                 Label("No earlier body has a planar face.", systemImage: "exclamationmark.triangle").font(.callout)
@@ -1125,13 +1127,8 @@ struct WorkspaceView: View {
                     }.disabled(document.isWorking)
                 }
             }
-            if document.isWorking { ProgressView("Checking faces…").controlSize(.small) }
-            else if let spacing = draft.spacing { LabeledContent("Face separation", value: document.unit.formatLength(spacing)).monospacedDigit() }
-            if let error = document.error { commandErrorBanner(error) }
-            Spacer()
-            InspectorFooter(cancel: document.cancelEditing, primaryTitle: "Open Sketch",
-                            primaryDisabled: draft.frame == nil || document.isWorking, primary: document.openMidplaneSketch)
-        }.padding(14)
+            if let spacing = draft.spacing { LabeledContent("Face separation", value: document.unit.formatLength(spacing)).monospacedDigit() }
+        }
     }
 
     private func vertexPlaneInspector(_ draft: VertexPlaneDraft) -> some View {
@@ -1190,8 +1187,11 @@ struct WorkspaceView: View {
         let bodies = document.angledPlaneBodies(before: draft.sketchToReplace)
         let mesh = bodies.first { $0.version == draft.body }?.scene.mesh
         let face = draft.face.map { mesh?.preferredFaceReference($0) ?? $0 }, edge = draft.edge.map { mesh?.preferredEdgeReference($0) ?? $0 }
-        return VStack(alignment: .leading, spacing: 11) {
-            Text(draft.sketchToReplace == nil ? "Sketch at Angle" : "Edit Angled Plane").font(.headline).accessibilityAddTraits(.isHeader)
+        let repairing = draft.sketchToReplace != nil
+        let submit = repairing ? document.previewConstructionRepair : document.openAngledPlaneSketch
+        return constructionPlaneInspector(title: repairing ? "Edit Angled Plane" : "Sketch at Angle", repairing: repairing,
+                                          canOpen: draft.frame != nil && draft.angleIssue == nil, checkingInputs: "Checking hinge…",
+                                          inputIssue: draft.angleIssue, openSketch: document.openAngledPlaneSketch) {
             Text("Choose a planar face and a straight edge on its boundary.").font(.caption).foregroundStyle(style.secondary)
             if bodies.isEmpty {
                 Text("No earlier body has a selectable planar face.").font(.callout).foregroundStyle(style.secondary)
@@ -1214,19 +1214,55 @@ struct WorkspaceView: View {
                     }.disabled(draft.eligibleEdges.isEmpty)
                 }.disabled(document.isWorking)
             }
-            if document.isWorking { ProgressView("Checking hinge…").controlSize(.small) }
-            else if draft.face != nil && draft.eligibleEdges.isEmpty && document.error == nil {
+            if !document.isWorking && draft.face != nil && draft.eligibleEdges.isEmpty && document.error == nil {
                 Text("Choose a face with a persistent straight edge.").font(.caption).foregroundStyle(style.secondary)
             }
             Divider()
             planeAngleField(label: "Plane angle", field: .planeAngle, angle: draft.angle, text: draft.angleText,
                             issue: draft.angleIssue, bounds: SketchParameters.planeAngleRange,
-                            set: { document.setAngledPlaneAngle($0) }, submit: document.openAngledPlaneSketch)
+                            set: { document.setAngledPlaneAngle($0) }, submit: submit)
             if draft.hinge != nil { Text("Positive angles follow the right-hand rule along the arrow.").font(.caption).foregroundStyle(style.secondary) }
-            if let message = draft.angleIssue ?? document.error { commandErrorBanner(message) }
-            Spacer()
-            InspectorFooter(cancel: document.cancelEditing, primaryTitle: "Open Sketch",
-                            primaryDisabled: draft.frame == nil || draft.angleIssue != nil || document.isWorking, primary: document.openAngledPlaneSketch)
+        }
+    }
+
+    private func constructionPlaneInspector<Inputs: View>(title: String, repairing: Bool, canOpen: Bool,
+                                                          checkingInputs: String, inputIssue: String? = nil,
+                                                          openSketch: @escaping () -> Void,
+                                                          @ViewBuilder inputs: () -> Inputs) -> some View {
+        let hasPreview = repairing && document.hasConstructionRepairPreview
+        return VStack(alignment: .leading, spacing: 11) {
+            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 11) {
+                    if hasPreview {
+                        Label("Repair preview ready", systemImage: "checkmark.circle").font(.callout)
+                        Text("The viewport shows the rebuilt model.").font(.caption).foregroundStyle(style.secondary)
+                        Button("Back to References", systemImage: "arrow.uturn.backward", action: document.showConstructionRepairInputs)
+                    } else {
+                        inputs()
+                    }
+                    if repairing, let overlay = document.viewportReferenceRepairOverlay {
+                        ReferenceRepairLegend(overlay: overlay)
+                        Button("Fit References", systemImage: "viewfinder", action: document.fitConstructionRepairReferences)
+                    }
+                    if document.isWorking {
+                        ProgressView(document.isPreviewing ? "Checking downstream geometry…" : checkingInputs).controlSize(.small)
+                    }
+                    if let message = inputIssue ?? document.error { commandErrorBanner(message) }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if repairing {
+                if !hasPreview {
+                    Button("Edit Sketch", action: openSketch).disabled(!canOpen || document.isWorking)
+                        .help("Open the sketch editor to repair sketch links or constraints.")
+                }
+                InspectorFooter(cancel: document.cancelEditing, primaryTitle: hasPreview ? "Apply Repair" : "Preview Repair",
+                                primaryDisabled: hasPreview ? !document.canApplyConstructionRepair : !document.canPreviewConstructionRepair,
+                                primary: hasPreview ? document.applyConstructionRepair : document.previewConstructionRepair)
+            } else {
+                InspectorFooter(cancel: document.cancelEditing, primaryTitle: "Open Sketch",
+                                primaryDisabled: !canOpen || document.isWorking, primary: openSketch)
+            }
         }.padding(14)
     }
 

@@ -666,7 +666,7 @@ final class SceneDocument: ObservableObject {
     private var linkedModelScrub: ModelNumericInput.LinkedScrub?
     private var sketchSupportScrub: SketchSupportScrub?
     private var edgeInspectionTask: Task<Void, Never>?, export: Task<Void, Never>?
-    private var faceRepairGuideTask: Task<Void, Never>?
+    private var referenceRepairGuideTask: Task<Void, Never>?
     @Published private var edgeRepairTrace: EdgeRepairTrace?
     private var mcpReferenceRepair: MCPReferenceRepair?
     private var configurationArchiveRequest: ConfigurationArchiveRequest?
@@ -1530,7 +1530,7 @@ final class SceneDocument: ObservableObject {
     }
     var canPickInViewport: Bool {
         if assemblyMotionEditorID != nil { return assemblyMotionFaceRequest != nil && !isWorking }
-        if faceRepair?.preview != nil { return false }
+        if faceRepair?.preview != nil || hasConstructionRepairPreview { return false }
         return extrusionDepthDrag == nil && !isDirectBodyPlacementActive && !isShowingExplodedView && explodedEditorID == nil && !isEditingParameters && featureMove == nil
             && inlineSolidDimensionDraft == nil && componentPlacementDraft == nil
             && independentInstance == nil && nativeInsertion == nil && productConfigurationEditorID == nil && confirmation == nil
@@ -2215,7 +2215,7 @@ final class SceneDocument: ObservableObject {
         if let sketchProjectionVisit { return [sketchProjectionVisit.source.pick] }
         if isShowingSketchSolidPreview { return [] }
         if let pick = assemblyMotionFaceSelection?.pick { return [pick] }
-        guard showsModelInputs, !isChoosingSketchPlane, !isEditingParameters,
+        guard showsModelInputs, !isChoosingSketchPlane, !isEditingParameters, !hasConstructionRepairPreview,
               productConfigurationEditorID == nil, manufacturingChecksEditorID == nil else { return [] }
         if let projection = sketchEdgeProjection { return [projection.source].compactMap { $0 } }
         switch editingMode {
@@ -2268,7 +2268,7 @@ final class SceneDocument: ObservableObject {
 
     var showsUncommittedGeometry: Bool {
         if assemblyMotionCandidate != nil || nativeInsertion?.candidate != nil || productConfigurationPreview != nil
-            || faceRepair?.preview != nil { return true }
+            || faceRepair?.preview != nil || hasConstructionRepairPreview { return true }
         if showsManufacturingCorrection && currentManufacturingCorrection != nil { return true }
         if inlineSolidDimensionDraft != nil && !inlineSolidDimensionIsCurrent { return false }
         return confirmation != nil || isEditingParameters || inlineSolidDimensionDraft != nil
@@ -2276,6 +2276,7 @@ final class SceneDocument: ObservableObject {
     }
     var displayPart: PartEvaluation {
         if let preview = faceRepair?.preview { return preview.result }
+        if let preview = constructionRepair?.preview { return preview.candidate.result }
         if let assemblyMotionCandidate { return assemblyMotionCandidate.result }
         if let candidate = nativeInsertion?.candidate { return candidate.result }
         if let preview = productConfigurationPreview { return preview }
@@ -2632,6 +2633,11 @@ final class SceneDocument: ObservableObject {
             }
             return faceRepair.body.map { [$0] } ?? []
         }
+        if let preview = constructionRepair?.preview {
+            return preview.candidate.result.visibleAssembledBodies.filter {
+                !temporarilyHiddenBodyIDs.contains($0.id) && isBodyComponentVisible($0.id)
+            }
+        }
         var visible = authoringVisibleBodyIDs.subtracting(temporarilyHiddenBodyIDs)
         if !hiddenComponentIDs.isEmpty { visible = visible.filter(isBodyComponentVisible) }
         if let projection = sketchEdgeProjection, let sketch {
@@ -2730,8 +2736,8 @@ final class SceneDocument: ObservableObject {
         case .sketch(let sketch): boundary = sketch.id
         case .faceRepair(let repair) where repair.preview == nil: boundary = selectedFeature
         case .pathPlane(let draft): boundary = draft.sketchToReplace
-        case .midplane(let draft): boundary = draft.sketchToReplace
-        case .angledPlane(let draft): boundary = draft.sketchToReplace
+        case .midplane(let draft) where draft.repair?.preview == nil: boundary = draft.sketchToReplace
+        case .angledPlane(let draft) where draft.repair?.preview == nil: boundary = draft.sketchToReplace
         case .vertexPlane(let draft): boundary = draft.sketchToReplace
         case .sketchPlane(_, nil): boundary = nil
         case .none where featureInsertion != nil: boundary = featureInsertion?.anchor
@@ -5068,7 +5074,9 @@ final class SceneDocument: ObservableObject {
         if midplaneBodies(before: feature.id).contains(where: { $0.version == first && modelPlaneFaceKey(firstFace, on: $0) != nil }) {
             draft.focus = .second
         }
+        draft.repair = .init(evaluationID: part.evaluationID)
         showMidplane(draft)
+        loadConstructionRepairGuides(for: feature)
     }
 
     private func showMidplane(_ draft: MidplaneDraft) {
@@ -5077,18 +5085,18 @@ final class SceneDocument: ObservableObject {
     }
 
     func focusMidplane(_ slot: MidplaneDraft.Slot) {
-        guard midplane != nil, !isWorking else { return }
+        guard midplane != nil, !isWorking, !hasConstructionRepairPreview else { return }
         midplane?.focus = slot; viewportGeneration = UUID()
     }
 
     func setMidplaneBody(_ version: BodyVersion?, for slot: MidplaneDraft.Slot) {
-        guard let draft = midplane, !isWorking, draft[slot].body != version,
+        guard let draft = midplane, !isWorking, !hasConstructionRepairPreview, draft[slot].body != version,
               version.map({ v in midplaneBodies(before: draft.sketchToReplace).contains { $0.version == v } }) ?? true else { return }
         midplane?[slot] = .init(body: version); midplane?.focus = slot; resolveMidplane()
     }
 
     func setMidplaneFace(_ reference: String?, for slot: MidplaneDraft.Slot) {
-        guard let draft = midplane, !isWorking, let version = draft[slot].body,
+        guard let draft = midplane, !isWorking, !hasConstructionRepairPreview, let version = draft[slot].body,
               let body = midplaneBodies(before: draft.sketchToReplace).first(where: { $0.version == version }) else { return }
         let key = reference.flatMap { modelPlaneFaceKey($0, on: body) }
         guard reference == nil || key != nil else { return }
@@ -5122,18 +5130,18 @@ final class SceneDocument: ObservableObject {
         }
         run { document in
             let proposed = try await document.geometry.midplane(first: firstFace, on: firstBody.scene.solid,
-                                                                 second: secondFace, on: secondBody.scene.solid)
+                                                                 second: secondFace, on: secondBody.scene.solid, preserving: previousFrame)
             try Task.checkCancellation()
-            document.midplane?.frame = try previousFrame?.reattached(to: proposed.frame) ?? proposed.frame
+            document.midplane?.frame = proposed.frame
             document.midplane?.spacing = proposed.spacing; document.viewportGeneration = UUID()
         }
     }
 
-    var viewportMidplane: ViewportPlaneGuide? { planeGuide(midplane?.frame) }
+    var viewportMidplane: ViewportPlaneGuide? { hasConstructionRepairPreview ? nil : planeGuide(midplane?.frame) }
 
     func openMidplaneSketch() {
         guard let draft = midplane, let frame = draft.frame, let first = draft.first.support,
-              let second = draft.second.support, !isWorking else { return }
+              let second = draft.second.support, !isWorking, !hasConstructionRepairPreview else { return }
         openResolvedSketch(replacing: draft.sketchToReplace, frame: frame, support: first, secondSupport: second)
     }
 
@@ -5264,7 +5272,9 @@ final class SceneDocument: ObservableObject {
         let formula = feature.expressions.first { $0.field == .planeAngle }?.formula
         showAngledPlane(AngledPlaneDraft(sketchToReplace: feature.id, body: body, face: face, edge: edge,
                                          angle: SketchDimensionInput(value: angle, formula: formula),
-                                         angleText: formula?.localized() ?? Dimensions.formatAngle(angle)))
+                                         angleText: formula?.localized() ?? Dimensions.formatAngle(angle),
+                                         repair: .init(evaluationID: part.evaluationID)))
+        loadConstructionRepairGuides(for: feature)
     }
 
     private func showAngledPlane(_ draft: AngledPlaneDraft) {
@@ -5273,18 +5283,18 @@ final class SceneDocument: ObservableObject {
     }
 
     func focusAngledPlane(_ picking: AngledPlaneDraft.Picking) {
-        guard let draft = angledPlane, !isWorking, picking == .face || !draft.eligibleEdges.isEmpty else { return }
+        guard let draft = angledPlane, !isWorking, !hasConstructionRepairPreview, picking == .face || !draft.eligibleEdges.isEmpty else { return }
         angledPlane?.picking = picking; viewportGeneration = UUID()
     }
 
     func setAngledPlaneBody(_ version: BodyVersion?) {
-        guard let draft = angledPlane, !isWorking, draft.body != version,
+        guard let draft = angledPlane, !isWorking, !hasConstructionRepairPreview, draft.body != version,
               version.map({ id in angledPlaneBodies(before: draft.sketchToReplace).contains { $0.version == id } }) ?? true else { return }
         angledPlane?.body = version; angledPlane?.face = nil; angledPlane?.edge = nil; resolveAngledPlaneFace()
     }
 
     func setAngledPlaneFace(_ key: String?) {
-        guard let draft = angledPlane, !isWorking, let version = draft.body,
+        guard let draft = angledPlane, !isWorking, !hasConstructionRepairPreview, let version = draft.body,
               let body = angledPlaneBodies(before: draft.sketchToReplace).first(where: { $0.version == version }) else { return }
         let face = key.flatMap { modelPlaneFaceKey($0, on: body) }
         guard key == nil || face != nil else { return }
@@ -5324,7 +5334,8 @@ final class SceneDocument: ObservableObject {
     }
 
     func setAngledPlaneEdge(_ reference: String?) {
-        guard let draft = angledPlane, !isWorking, let version = draft.body, let face = draft.face, let body = part.versions[version] else { return }
+        guard let draft = angledPlane, !isWorking, !hasConstructionRepairPreview, let version = draft.body, let face = draft.face,
+              let body = part.versions[version] else { return }
         let key = reference.map(body.scene.mesh.preferredEdgeReference)
         guard key != draft.edge, key.map(angledPlaneEdgeKeys.contains) ?? true else { return }
         angledPlane?.edge = key; angledPlane?.hinge = nil; error = nil; viewportGeneration = UUID()
@@ -5349,7 +5360,8 @@ final class SceneDocument: ObservableObject {
     }
 
     func setAngledPlaneAngle(_ text: String, resolved: SketchDimensionInput? = nil) {
-        guard let draft = angledPlane, resolved != nil || text != draft.angleText else { return }
+        guard let draft = angledPlane, !isPreviewing, !hasConstructionRepairPreview,
+              resolved != nil || text != draft.angleText else { return }
         if resolved == nil { sketchSupportScrub = nil }
         angledPlane?.angleText = text
         let result = parsePlaneAngle(text, resolved: resolved, validate: SketchParameters.validatePlaneAngle)
@@ -5358,13 +5370,149 @@ final class SceneDocument: ObservableObject {
         viewportGeneration = UUID()
     }
 
-    var viewportAngledPlane: ViewportPlaneGuide? { planeGuide(angledPlane?.frame, marksPositiveX: true) }
+    var viewportAngledPlane: ViewportPlaneGuide? {
+        hasConstructionRepairPreview ? nil : planeGuide(angledPlane?.frame, marksPositiveX: true)
+    }
 
     func openAngledPlaneSketch() {
         guard let draft = angledPlane, let version = draft.body, let face = draft.face, let edge = draft.edge,
-              let frame = draft.frame, draft.angleIssue == nil, !isWorking else { return }
+              let frame = draft.frame, draft.angleIssue == nil, !isWorking, !hasConstructionRepairPreview else { return }
         openResolvedSketch(replacing: draft.sketchToReplace, frame: frame, support: .face(version, face),
                            secondSupport: .edge(version, edge), planeAngle: draft.angle)
+    }
+
+    private var constructionRepair: ConstructionReferenceRepair? {
+        get { midplane?.repair ?? angledPlane?.repair }
+        set {
+            if midplane != nil { midplane?.repair = newValue }
+            else if angledPlane != nil { angledPlane?.repair = newValue }
+        }
+    }
+
+    var hasConstructionRepairPreview: Bool { constructionRepair?.preview != nil }
+
+    private var constructionRepairFeature: Feature? {
+        guard let id = midplane?.sketchToReplace ?? angledPlane?.sketchToReplace else { return nil }
+        return part.package.manifest.features.first { $0.id == id }
+    }
+
+    private var constructionRepairIsIdle: Bool {
+        guard constructionRepair?.evaluationID == part.evaluationID else { return false }
+        return !isWorking && !commandSearch && !saving && !isExporting && !fileFinalizing && !openingNativeFile
+    }
+
+    var canPreviewConstructionRepair: Bool {
+        guard constructionRepairIsIdle, !hasConstructionRepairPreview else { return false }
+        return proposedConstructionRepair != nil
+    }
+
+    var canApplyConstructionRepair: Bool {
+        constructionRepairIsIdle && hasConstructionRepairPreview
+    }
+
+    private var proposedConstructionRepair: Feature? {
+        guard var feature = constructionRepairFeature, case .sketch(var parameters) = feature.parameters else { return nil }
+        let inputs: [FeatureInput]
+        if let draft = midplane, let frame = draft.frame,
+           let first = draft.first.support, let second = draft.second.support {
+            inputs = [first, second]
+            parameters.frame = frame
+        } else if let draft = angledPlane, draft.angleIssue == nil,
+                  let frame = draft.frame, let body = draft.body, let face = draft.face, let edge = draft.edge {
+            inputs = [.face(body, face), .edge(body, edge)]
+            parameters.frame = frame
+            parameters.planeAngle = draft.angle.value
+            if feature.expressions.first(where: { $0.field == .planeAngle })?.formula != draft.angle.formula {
+                feature.expressions.removeAll { $0.field == .planeAngle }
+                if let formula = draft.angle.formula { feature.expressions.append(.init(field: .planeAngle, formula: formula)) }
+            }
+        } else { return nil }
+        feature.inputs = inputs + feature.projectedEdgeInputs
+        feature.parameters = .sketch(parameters)
+        return feature
+    }
+
+    private func loadConstructionRepairGuides(for feature: Feature) {
+        guard let repair = constructionRepair else { return }
+        referenceRepairGuideTask?.cancel()
+        referenceRepairGuideTask = Task { [weak self] in
+            guard let self else { return }
+            var guides: [ConstructionReferenceRepair.Guide] = []
+            for input in feature.sketchPlaneInputs {
+                switch input {
+                case .face(let version, _):
+                    if let frame = try? await history.referenceRepairFaceFrame(for: feature.id, input: input) {
+                        guides.append(.face(version, frame))
+                    }
+                case .edge(let version, _):
+                    if let path = history.referenceRepairEdgePath(for: feature.id, input: input) {
+                        guides.append(.edge(version, path))
+                    }
+                default: break
+                }
+                guard !Task.isCancelled, constructionRepair?.id == repair.id, part.evaluationID == repair.evaluationID else { return }
+            }
+            constructionRepair?.original = guides
+            referenceRepairGuideTask = nil
+        }
+    }
+
+    func previewConstructionRepair() {
+        guard constructionRepairIsIdle, !hasConstructionRepairPreview, let repair = constructionRepair,
+              let edited = proposedConstructionRepair, let saved = constructionRepairFeature,
+              case .sketch(let previous) = saved.parameters, case .sketch(let proposed) = edited.parameters else { return }
+        guard saved.sketchPlaneInputs != edited.sketchPlaneInputs || previous.planeAngle != proposed.planeAngle ||
+              saved.expressions != edited.expressions else {
+            report(SketchError.invalid("Choose a different reference or change the plane angle."))
+            return
+        }
+        run(previewing: true) { document in
+            let candidate = try await document.prepareCandidate(for: edited)
+            try document.validateReferenceRepair(candidate, feature: edited.id)
+            var replacement: [ConstructionReferenceRepair.Guide] = []
+            for input in edited.sketchPlaneInputs {
+                switch input {
+                case .face(let version, let key):
+                    if let body = candidate.result.versions[version],
+                       let frame = try? await document.geometry.patternFaceFrame(of: key, on: body.scene.solid) {
+                        replacement.append(.face(version, frame))
+                    }
+                case .edge(let version, let key):
+                    if let path = document.repairEdgePath(.init(body: version, key: key)) {
+                        replacement.append(.edge(version, path))
+                    }
+                default: break
+                }
+                try Task.checkCancellation()
+            }
+            guard var current = document.constructionRepair, current.id == repair.id,
+                  document.part.evaluationID == repair.evaluationID, document.proposedConstructionRepair == edited else { return }
+            current.preview = .init(candidate: candidate, replacement: replacement, pickingCamera: document.camera)
+            document.constructionRepair = current
+            document.viewportGeneration = UUID()
+            document.fitConstructionRepairReferences()
+        }
+    }
+
+    func showConstructionRepairInputs() {
+        guard constructionRepairIsIdle, var repair = constructionRepair, let preview = repair.preview else { return }
+        repair.preview = nil
+        constructionRepair = repair
+        stopCameraAnimations()
+        camera = preview.pickingCamera
+        error = nil
+        viewportGeneration = UUID()
+    }
+
+    func applyConstructionRepair() {
+        guard canApplyConstructionRepair, let preview = constructionRepair?.preview, let feature = constructionRepairFeature?.id else { return }
+        do { try accept(preview.candidate, selection: feature) }
+        catch { report(error) }
+    }
+
+    func fitConstructionRepairReferences() {
+        guard constructionRepair != nil else { return }
+        fitReferenceRepairMarkers()
     }
 
     func selectSketchSupport(_ selection: ViewportPick.Selection, generation: UUID) {
@@ -8586,15 +8734,15 @@ final class SceneDocument: ObservableObject {
         if let preferred = bodies.first(where: { $0.id == preferredBody }) ?? bodies.first { repair.support = .body(preferred.version) }
         else if repair.allowsDatum { repair.support = .datum(.xy); repair.frame = SketchFrame(.xy) }
         saveViewForEditing(); faceRepair = repair; picks = []; error = nil; viewportGeneration = UUID(); fit()
-        faceRepairGuideTask?.cancel(); faceRepairGuideTask = nil
+        referenceRepairGuideTask?.cancel(); referenceRepairGuideTask = nil
         if let input = repair.originalInput {
             let repairID = repair.id
-            faceRepairGuideTask = Task { [weak self] in
+            referenceRepairGuideTask = Task { [weak self] in
                 guard let self else { return }
                 let guide = try? await history.referenceRepairFaceFrame(for: feature, input: input)
                 guard !Task.isCancelled, faceRepair?.id == repairID else { return }
                 faceRepair?.originalGuide = guide
-                faceRepairGuideTask = nil
+                referenceRepairGuideTask = nil
             }
         }
     }
@@ -8766,6 +8914,23 @@ final class SceneDocument: ObservableObject {
             } else { replacement = [] }
             return original.isEmpty && replacement.isEmpty ? nil : .init(original: original, replacement: replacement)
         }
+        if let repair = constructionRepair {
+            func paths(for guides: [ConstructionReferenceRepair.Guide]) -> [[SIMD3<Double>]] {
+                guides.flatMap { guide in
+                    switch guide {
+                    case .face(let version, let frame):
+                        let span = part.versions[version].map { $0.scene.properties.maximum - $0.scene.properties.minimum }
+                        let halfWidth = max(0.001, span.map { simd_length($0) * 0.16 } ?? 8)
+                        return repairGuidePlane(repairGuideFrame(frame, on: version), halfWidth: halfWidth)
+                    case .edge(let version, let points):
+                        return [repairGuidePath(points, on: version)]
+                    }
+                }
+            }
+            let original = paths(for: repair.original)
+            let replacement = paths(for: repair.preview?.replacement ?? [])
+            return original.isEmpty && replacement.isEmpty ? nil : .init(original: original, replacement: replacement)
+        }
         guard let command, let trace = edgeRepairTrace, command.id == trace.commandID,
               command.edgeSlots.indices.contains(trace.index) else { return nil }
         let slot: ModelCommand.EdgeSlot?
@@ -8781,7 +8946,12 @@ final class SceneDocument: ObservableObject {
     }
 
     func fitFaceRepairReferences() {
-        guard faceRepair != nil, let overlay = viewportReferenceRepairOverlay else { fit(); return }
+        guard faceRepair != nil else { return }
+        fitReferenceRepairMarkers()
+    }
+
+    private func fitReferenceRepairMarkers() {
+        guard let overlay = viewportReferenceRepairOverlay else { fit(); return }
         var bounds = ViewBounds()
         for body in visibleGeometry { bounds.include(body.scene.properties) }
         for path in overlay.original + overlay.replacement { for point in path { bounds.include(point) } }
@@ -8848,7 +9018,7 @@ final class SceneDocument: ObservableObject {
         guard !fileFinalizing else { return }
         guard let repair = faceRepair, case .hole(let parked) = repair.source else { cancelEditing(); return }
         cancelLoad(); stopCameraTurn(); cancelProjectionTransition()
-        faceRepairGuideTask?.cancel(); faceRepairGuideTask = nil
+        referenceRepairGuideTask?.cancel(); referenceRepairGuideTask = nil
         camera = parked.camera; command = parked.command
         modelPlacement = parked.patternPick.map(ModelPlacement.holePattern)
         automaticPreview = parked.automaticPreview; error = parked.error; inputIssue = parked.inputIssue
@@ -13040,7 +13210,7 @@ final class SceneDocument: ObservableObject {
         if manufacturingChecksEditorID != nil { clearManufacturingChecks() }
         if explodedEditorID != nil || isShowingExplodedView { closeExplodedEditor() }
         clearEdgeInspection(); retireSketchSolves()
-        edgeRepairTrace = nil; faceRepairGuideTask?.cancel(); faceRepairGuideTask = nil
+        edgeRepairTrace = nil; referenceRepairGuideTask?.cancel(); referenceRepairGuideTask = nil
         mcpReferenceRepair = nil
         canceledSketchGestures.removeAll()
         sketchHistory = SketchDraftHistory()
