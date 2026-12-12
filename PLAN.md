@@ -495,6 +495,7 @@ The Lathe guide informs the Sketch and Solid workspaces within the part-modeling
 | SK-40 | P05, P08 | [Sketch-to-solid handoff](Tests/Acceptance/Phase-3.md#sketch-to-solid-handoff) |
 | SK-46 | P05, P08 | [Connected sketch Translate and Deform](Tests/Acceptance/Phase-3.md#connected-sketch-translate-and-deform) |
 | SK-47 | P05 | [Movable sketch labels](Tests/Acceptance/Phase-3.md#movable-sketch-labels) |
+| SK-48 | P05 | [Sketch reference dimensions](Tests/Acceptance/Phase-3.md#sketch-reference-dimensions) |
 | SK-41 | P05, P08 | [Projected sketch source navigation](Tests/Acceptance/Phase-3.md#projected-sketch-source-navigation) |
 | SK-42 | P05, P08 | [Automatic sketch previews](Tests/Acceptance/Phase-3.md#automatic-sketch-previews) |
 | UI-26, SK-43 | P03, P05, P08 | [Canvas selection actions](Tests/Acceptance/Phase-3.md#canvas-selection-actions) |

@@ -711,6 +711,8 @@ final class SketchTools: ObservableObject {
     @Published var usesTangentArcJoin = false
     @Published var keepsLineSnapConstraints = true
     @Published var snapsToGrid = false
+    @Published var referenceDimensions: SketchReferenceDimension.Visibility = .selected
+    @Published var positionsReferenceLabels = false
     @Published private var pendingCurveSpan: PendingCurveSpan?
     var guideSnaps: [SketchSnap?] = []
     var placingCurveSpan: Bool { pendingCurveSpan != nil }
@@ -750,6 +752,7 @@ final class SketchTools: ObservableObject {
     func reset() {
         choose(.select); dimensionRequest = nil; clearSelection()
         keepsLineSnapConstraints = true; snapsToGrid = false
+        referenceDimensions = .selected; positionsReferenceLabels = false
     }
     func clearSelection() { replaceSelection([]) }
 
@@ -1085,7 +1088,10 @@ private final class SketchCanvasCache {
     struct MarkKey: Equatable {
         let draft: SketchDraft, projected: Set<CADID>, framing: Paper.Framing, size: CGSize, unit: LengthUnit, active: CADID?
         let overlays: [CGRect]
-        let manualPositions: [CADID: Point2]
+        let manualPositions: [SketchAnnotationID: Point2]
+        let references: SketchReferenceDimension.Visibility
+        let selected: Set<CADID>
+        let includesConstraints: Bool
     }
     struct HandlesKey: Equatable { let entities: [SketchEntity], tool: SketchTools.Tool, revealed: Set<CADID> }
 
@@ -1094,15 +1100,19 @@ private final class SketchCanvasCache {
 
     func marks(for session: SketchSession, framing: Paper.Framing, plane: Paper,
                unit: LengthUnit, active: CADID?, avoiding overlays: [CGRect],
-               manualPositions: [CADID: Point2]) -> SketchDimensionMark.Layout {
+               manualPositions: [SketchAnnotationID: Point2], references: SketchReferenceDimension.Visibility,
+               selected: Set<CADID>, includesConstraints: Bool) -> SketchDimensionMark.Layout {
         let key = MarkKey(draft: session.draft, projected: session.projectedEntities,
                           framing: framing, size: plane.size, unit: unit, active: active, overlays: overlays,
-                          manualPositions: manualPositions)
+                          manualPositions: manualPositions, references: references,
+                          selected: references == .selected ? selected : [], includesConstraints: includesConstraints)
         if markKey != key {
             let display = SketchDraft(entities: session.draft.entities, constraints: session.visibleConstraints,
                                       coordinateSpace: session.draft.coordinateSpace)
+            let measurements = SketchReferenceDimension.measure(in: session.draft, visibility: references, selection: selected)
             cachedMarks = SketchDimensionMark.canvasLayout(for: display, in: plane, unit: unit, active: active,
-                                                            avoiding: overlays, manualPositions: manualPositions)
+                                                            avoiding: overlays, manualPositions: manualPositions,
+                                                            references: measurements, includesConstraints: includesConstraints)
             markKey = key
         }
         return cachedMarks
@@ -1173,9 +1183,11 @@ struct SketchCanvas: View {
     @State private var toolPillFrame = CGRect.null
     @State private var navigationFrame = CGRect.null
     @State private var selectionActionsFrame = CGRect.null
+    @State private var referenceActionsFrame = CGRect.null
     @State private var annotationPlacement = SketchLabelPlacement()
-    @State private var annotationPointerFocus: CADID?
-    @FocusState private var focusedAnnotation: CADID?
+    @State private var annotationPointerFocus: SketchAnnotationID?
+    @State private var newDrivingConstraint: CADID?
+    @FocusState private var focusedAnnotation: SketchAnnotationID?
     @Environment(\.colorScheme) private var colorScheme
     private var style: WorkspaceStyle { WorkspaceStyle(light: colorScheme == .light) }
 
@@ -1183,9 +1195,12 @@ struct SketchCanvas: View {
         GeometryReader { proxy in
             let plane = framing.paper(in: proxy.size)
             let showsMarks = tools.tool == .select && !document.hasSketchPreviewCommand
-            let labelLayout = showsMarks ? cache.marks(for: session, framing: framing, plane: plane,
-                                                       unit: document.unit, active: activeConstraint, avoiding: annotationOverlays,
-                                                       manualPositions: annotationPlacement.displayedPositions) : .init()
+            let referenceVisibility = visibleReferenceDimensions
+            let labelLayout = showsMarks || referenceVisibility != .hidden
+                ? cache.marks(for: session, framing: framing, plane: plane, unit: document.unit, active: activeConstraint,
+                              avoiding: annotationOverlays, manualPositions: annotationPlacement.displayedPositions,
+                              references: referenceVisibility, selected: selectedReferenceEntities, includesConstraints: showsMarks)
+                : .init()
             let marks = labelLayout.marks
             let currentHandles = cache.handles(for: session.draft, tool: tools.tool, selection: tools.selection,
                                                activeConstraint: activeConstraint, hover: interaction.hover,
@@ -1200,13 +1215,7 @@ struct SketchCanvas: View {
             ZStack(alignment: .topLeading) {
                 drawing(plane, handles: currentHandles, marks: marks, trim: trim,
                         extensionPreview: extensionPreview, rejection: rejection, relation: relation, relationChanges: relationChanges)
-                if showsMarks {
-                    ForEach(marks) { mark in
-                        annotationLabel(mark, rejected: rejection?.constraints.contains(mark.id) == true)
-                            .position(mark.labelPosition)
-                            .zIndex(annotationPriority(mark))
-                    }
-                }
+                annotations(marks, rejection: rejection)
             }
             .background {
                 if active {
@@ -1243,7 +1252,7 @@ struct SketchCanvas: View {
                                 .foregroundStyle(style.count)
                         }
                         if labelLayout.hiddenCount > 0 {
-                            Text("\(labelLayout.hiddenCount) more in the ledger").foregroundStyle(style.secondary)
+                            Text("\(labelLayout.hiddenCount) labels hidden").foregroundStyle(style.secondary)
                         }
                     }.lineLimit(1).allowsHitTesting(false)
                     if !relationChanges.isEmpty {
@@ -1300,6 +1309,11 @@ struct SketchCanvas: View {
                     if (tools.tool.pointCount > 0 || tools.tool.directTransform != nil), !document.hasSketchPreviewCommand {
                         drawingSnapControls
                     }
+                    if showsMarks, let reference = selectedReferenceDimension {
+                        referenceInspector(reference)
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("Sketch canvas")) } action: { referenceActionsFrame = $0 }
+                            .onDisappear { referenceActionsFrame = .null }
+                    }
                 }.font(.caption.weight(.medium)).padding(12)
             }
             .overlay(alignment: .bottom) {
@@ -1319,6 +1333,7 @@ struct SketchCanvas: View {
                     Button { updateViewport(plane.magnified(by: 1.25, around: midpoint)) } label: { Image(systemName: "plus.magnifyingglass") }
                         .accessibilityLabel("Zoom sketch in")
                     Button("Fit", action: fitAll).accessibilityLabel("Fit sketch").help("Fit all displayed sketch geometry")
+                    if showsMarks { referenceDimensionMenu }
                     if showsMarks && !annotationPlacement.positions.isEmpty { annotationResetMenu }
                 }
                 .padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
@@ -1368,8 +1383,17 @@ struct SketchCanvas: View {
         .onChange(of: session.draft) { _, draft in
             interaction.trim = nil; interaction.extend = nil; cancelMarqueeDrag(); cancelDirectCanvasDrag()
             releasedDirectPreview = nil
-            annotationPlacement.retain(Set(draft.constraints.map(\.id)))
+            annotationPlacement.retain(annotationIDs(in: draft))
+            if let id = newDrivingConstraint, draft.constraints.contains(where: { $0.id == id }) {
+                newDrivingConstraint = nil
+                tools.focus(id)
+            }
             tools.refreshCurveStart(in: draft)
+        }
+        .onChange(of: tools.referenceDimensions) { _, _ in cancelReferencePlacement() }
+        .onChange(of: tools.positionsReferenceLabels) { _, _ in cancelReferencePlacement() }
+        .onChange(of: selectedReferenceEntities) { _, _ in
+            if tools.referenceDimensions == .selected { cancelReferencePlacement() }
         }
         .onChange(of: document.hasSketchPreviewCommand) { _, previewing in
             if previewing { cancelMarqueeDrag(); cancelDirectCanvasDrag(); interaction.clearHover(); annotationPlacement.cancel() }
@@ -1394,8 +1418,51 @@ struct SketchCanvas: View {
 
     private var activeConstraint: CADID? { tools.highlightedConstraint ?? tools.focusedConstraint }
 
-    private var annotationOverlays: [CGRect] { [toolPillFrame, navigationFrame, selectionActionsFrame] }
-    private var annotationFocus: CADID? { focusedAnnotation ?? annotationPointerFocus }
+    private var annotationOverlays: [CGRect] { [toolPillFrame, navigationFrame, selectionActionsFrame, referenceActionsFrame] }
+    private var annotationFocus: SketchAnnotationID? { focusedAnnotation ?? annotationPointerFocus }
+    private var selectedReferenceEntities: Set<CADID> { Set(tools.selection.compactMap(\.entityId)) }
+
+    private var visibleReferenceDimensions: SketchReferenceDimension.Visibility {
+        guard session.status?.accepted == true, !document.isSolvingSketchDraft,
+              !document.isWorking, !document.hasSketchPreviewCommand else { return .hidden }
+        return tools.referenceDimensions
+    }
+
+    private var selectedReferenceDimension: SketchReferenceDimension? {
+        let selected = selectedReferenceEntities
+        guard visibleReferenceDimensions != .hidden, selected.count == 1 else { return nil }
+        return SketchReferenceDimension.measure(in: session.draft, visibility: .selected, selection: selected).first
+    }
+
+    private var referenceDimensionMenu: some View {
+        Menu("References") {
+            Picker("Reference Dimensions", selection: $tools.referenceDimensions) {
+                ForEach(SketchReferenceDimension.Visibility.allCases, id: \.self) { visibility in
+                    Text(visibility.title).tag(visibility)
+                }
+            }
+            Toggle("Position Reference Labels", isOn: $tools.positionsReferenceLabels)
+                .disabled(tools.referenceDimensions == .hidden)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help("Show measured sketch lengths and radii")
+    }
+
+    private func referenceInspector(_ reference: SketchReferenceDimension) -> some View {
+        HStack(spacing: 8) {
+            Text("\(reference.label(in: document.unit)) · Reference")
+                .foregroundStyle(style.secondary)
+            if reference.drivingChoice(in: session) != nil {
+                Button("Make Driving") { newDrivingConstraint = reference.makeDriving(in: document) }
+                    .controlSize(.small)
+                    .disabled(!canPlaceAnnotations)
+            }
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 4)
+        .background(style.paper.opacity(0.96), in: RoundedRectangle(cornerRadius: 5))
+    }
 
     private var canPlaceAnnotations: Bool {
         active && tools.tool == .select && document.canChooseSketchTool && !document.isSolvingSketchDraft
@@ -1405,11 +1472,12 @@ struct SketchCanvas: View {
     private var annotationResetMenu: some View {
         Menu("Labels") {
             ForEach(SketchLabelPlacement.Family.allCases, id: \.self) { family in
-                let ids = Set(session.visibleConstraints.filter {
-                    SketchDimensionMark.family(for: $0.kind) == family
-                }.map(\.id))
-                Button(family.resetTitle) { annotationPlacement.reset(ids) }
-                    .disabled(ids.isDisjoint(with: annotationPlacement.positions.keys))
+                if family != .references || annotationPlacement.positions.keys.contains(where: {
+                    if case .reference = $0 { true } else { false }
+                }) {
+                    let ids = positionedAnnotationIDs(in: family)
+                    Button(family.resetTitle) { annotationPlacement.reset(ids) }.disabled(ids.isEmpty)
+                }
             }
         }
         .menuStyle(.borderlessButton)
@@ -1417,40 +1485,105 @@ struct SketchCanvas: View {
         .help("Restore automatic sketch label placement")
     }
 
+    private func positionedAnnotationIDs(in family: SketchLabelPlacement.Family) -> Set<SketchAnnotationID> {
+        let constraintIDs = Set(session.visibleConstraints.filter {
+            SketchDimensionMark.family(for: $0.kind) == family
+        }.map { SketchAnnotationID.constraint($0.id) })
+        return Set(annotationPlacement.positions.keys.filter { id in
+            if case .reference = id { return family == .references }
+            return constraintIDs.contains(id)
+        })
+    }
+
+    private func annotationIDs(in draft: SketchDraft) -> Set<SketchAnnotationID> {
+        var ids = Set(draft.constraints.map { SketchAnnotationID.constraint($0.id) })
+        for entity in draft.entities {
+            switch entity.curve {
+            case .line: ids.insert(.reference(entity.id, .length))
+            case .circle, .arc: ids.insert(.reference(entity.id, .radius))
+            default: break
+            }
+        }
+        return ids
+    }
+
+    private func cancelReferencePlacement() {
+        if case .reference? = annotationFocus {
+            annotationPlacement.cancel(); annotationPointerFocus = nil; focusedAnnotation = nil
+        }
+    }
+
     private func annotationPriority(_ mark: SketchDimensionMark) -> Double {
-        if annotationFocus == mark.id { return 3 }
-        if annotationPlacement.isPositioned(mark.id) { return 2 }
+        if annotationFocus == mark.annotationID { return 3 }
+        if annotationPlacement.isPositioned(mark.annotationID) { return 2 }
         return 1
     }
 
-    private func annotationLabel(_ mark: SketchDimensionMark, rejected: Bool) -> some View {
-        let emphasized = mark.id == activeConstraint || mark.id == annotationFocus
-        return Button { tools.focus(mark.id) } label: {
-            Group {
-                if mark.fixedPoint { Image(systemName: "lock") }
-                else { Text(mark.label).lineLimit(1).padding(.horizontal, 5).padding(.vertical, 3) }
-            }
-            .font(.system(.caption, design: .monospaced).weight(emphasized ? .semibold : .regular))
-            .foregroundStyle(rejected ? style.invalid : mark.angular ? style.count : style.linear)
-            .frame(width: mark.labelSize.width, height: mark.labelSize.height)
-            .background(emphasized ? style.window : style.paper.opacity(0.96), in: RoundedRectangle(cornerRadius: 4))
-            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(mark.crowded ? style.count.opacity(0.6) : .clear))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .focusable(interactions: .activate)
-        .focused($focusedAnnotation, equals: mark.id)
-        .help("Click to inspect. Drag to reposition. Arrow keys move the focused label, Shift takes larger steps, and Home resets it.")
-        .accessibilityLabel(mark.fixedPoint ? "Edit fixed point coordinates" : mark.kind.hasScalar ? mark.label : mark.kind.title)
-        .onHover { hovering in
-            if hovering { tools.highlightedConstraint = mark.id }
-            else if tools.highlightedConstraint == mark.id { tools.highlightedConstraint = nil }
+    private func annotations(_ marks: [SketchDimensionMark], rejection: RejectedSketchEdit?) -> some View {
+        ForEach(marks, id: \.annotationID) { mark in
+            annotationLabel(mark, rejected: mark.reference == nil && rejection?.constraints.contains(mark.id) == true)
+                .position(mark.labelPosition)
+                .zIndex(annotationPriority(mark))
         }
     }
 
+    @ViewBuilder
+    private func annotationLabel(_ mark: SketchDimensionMark, rejected: Bool) -> some View {
+        if mark.reference != nil, !positionsReferenceLabels {
+            annotationText(mark, rejected: rejected)
+                .accessibilityLabel("\(mark.label), reference measurement")
+                .allowsHitTesting(false)
+        } else {
+            Button { inspectAnnotation(mark) } label: { annotationText(mark, rejected: rejected) }
+                .buttonStyle(.plain)
+                .focusable(interactions: .activate)
+                .focused($focusedAnnotation, equals: mark.annotationID)
+                .help("Click to inspect. Drag to reposition. Arrow keys move the focused label, Shift takes larger steps, and Home resets it.")
+                .accessibilityLabel(mark.fixedPoint ? "Edit fixed point coordinates"
+                                     : mark.reference != nil ? "\(mark.label), reference measurement"
+                                     : mark.kind.hasScalar ? mark.label : mark.kind.title)
+                .onHover { hovering in
+                    guard mark.reference == nil else { return }
+                    if hovering { tools.highlightedConstraint = mark.id }
+                    else if tools.highlightedConstraint == mark.id { tools.highlightedConstraint = nil }
+                }
+        }
+    }
+
+    private func annotationText(_ mark: SketchDimensionMark, rejected: Bool) -> some View {
+        let emphasized = mark.annotationID == annotationFocus || mark.annotationID == activeConstraint.map(SketchAnnotationID.constraint)
+        return Group {
+            if mark.fixedPoint { Image(systemName: "lock") }
+            else { Text(mark.label).lineLimit(1).padding(.horizontal, 5).padding(.vertical, 3) }
+        }
+        .font(.system(.caption, design: .monospaced).weight(emphasized ? .semibold : .regular))
+        .foregroundStyle(rejected ? style.invalid : annotationColor(mark, active: emphasized))
+        .frame(width: mark.labelSize.width, height: mark.labelSize.height)
+        .background(emphasized ? style.window : style.paper.opacity(0.96), in: RoundedRectangle(cornerRadius: 4))
+        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(mark.crowded ? style.count.opacity(0.6) : .clear))
+        .contentShape(Rectangle())
+    }
+
+    private func annotationColor(_ mark: SketchDimensionMark, active: Bool) -> Color {
+        if mark.reference != nil { return active ? style.count : style.secondary }
+        return mark.angular ? style.count : style.linear
+    }
+
+    private func inspectAnnotation(_ mark: SketchDimensionMark) {
+        if let reference = mark.reference {
+            let target = SketchRef(reference.entity, .entity)
+            if tools.selection != [target] { tools.replaceSelection([target]) }
+        } else {
+            tools.focus(mark.id)
+        }
+    }
+
+    private var positionsReferenceLabels: Bool { tools.tool == .select && tools.positionsReferenceLabels }
+
     private func moveFocusedAnnotation(_ direction: SketchLabelPlacement.KeyMove, largeStep: Bool,
                                        in plane: Paper, marks: [SketchDimensionMark]) -> Bool {
-        guard canPlaceAnnotations, let mark = marks.first(where: { $0.id == annotationFocus }) else { return false }
+        guard canPlaceAnnotations, let mark = marks.first(where: { $0.annotationID == annotationFocus }),
+              mark.reference == nil || positionsReferenceLabels else { return false }
         annotationPlacement.move(mark, by: direction, largeStep: largeStep, in: plane, avoiding: annotationOverlays)
         return true
     }
@@ -1460,10 +1593,11 @@ struct SketchCanvas: View {
         guard canPlaceAnnotations else { annotationPlacement.cancel(); return false }
         switch event {
         case .leftMouseDown:
-            let hit = marks.reversed().filter { $0.labelFrame.contains(point) }.max { annotationPriority($0) < annotationPriority($1) }
+            let hit = marks.reversed().filter { ($0.reference == nil || positionsReferenceLabels) && $0.labelFrame.contains(point) }
+                .max { annotationPriority($0) < annotationPriority($1) }
             guard let hit else { focusedAnnotation = nil; return false }
-            annotationPointerFocus = hit.id
-            focusedAnnotation = hit.id
+            annotationPointerFocus = hit.annotationID
+            focusedAnnotation = hit.annotationID
             annotationPlacement.begin(hit, at: point)
             return true
         case .leftMouseDragged:
@@ -1472,7 +1606,7 @@ struct SketchCanvas: View {
             return true
         case .leftMouseUp:
             guard annotationPlacement.isDragging else { return false }
-            if let clicked = annotationPlacement.finish(at: point, in: plane, avoiding: annotationOverlays) { tools.focus(clicked) }
+            if let clicked = annotationPlacement.finish(at: point, in: plane, avoiding: annotationOverlays) { inspectAnnotation(clicked) }
             return true
         default: return false
         }
@@ -1838,12 +1972,12 @@ struct SketchCanvas: View {
             if let inference = interaction.inference, let target = inference.target {
                 drawSnapMarker(target, at: inference.point, in: plane, context: context)
             }
-            if tools.tool == .select && !document.hasSketchPreviewCommand {
-                for mark in marks {
-                    let color = rejection?.constraints.contains(mark.id) == true ? style.invalid : (mark.angular ? style.count : style.linear)
-                    let active = mark.id == activeConstraint
-                    context.stroke(mark.path, with: .color(color.opacity(active ? 1 : 0.68)), lineWidth: active ? 1.5 : 1)
-                }
+            for mark in marks {
+                let active = mark.annotationID == annotationFocus || mark.annotationID == activeConstraint.map(SketchAnnotationID.constraint)
+                let rejected = mark.reference == nil && rejection?.constraints.contains(mark.id) == true
+                let color = rejected ? style.invalid : annotationColor(mark, active: active)
+                let stroke = StrokeStyle(lineWidth: active ? 1.5 : 1, dash: mark.reference == nil ? [] : [3, 3])
+                context.stroke(mark.path, with: .color(color.opacity(active ? 1 : 0.68)), style: stroke)
             }
             let tangentGuide: (anchor: Point2, direction: Point2)? = if tools.usesTangentArcJoin { tools.arcJoin(in: session.draft) }
                 else if tools.usesTangentSplineJoin { tools.splineJoin(in: session.draft) }

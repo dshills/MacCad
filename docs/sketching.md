@@ -42,6 +42,14 @@ In **Select**, drag a driving dimension, fixed-point lock, or constraint label t
 
 Automatic labels move around manually placed labels and the floating controls. When labels still overlap, the canvas reports **Crowded labels** and outlines the affected labels. The canvas shows up to 128 labels per group. The sketch ledger keeps the remaining dimensions and constraints available. Positions last for the open sketch session, including a temporary switch to Solid. Moving a label leaves the sketch geometry, document history, and exported sketch PNG unaltered.
 
+### Measure reference dimensions
+
+Select a line, circle, or arc to see its solved length or radius in the document’s units. Reference measurements appear in parentheses. Use **References** beside **Fit** to switch among selected geometry, all geometry, and hidden measurements. Construction curves and curves with a driving dimension of the same kind omit the corresponding reference label.
+
+The labels let pointer gestures pass through to the canvas. Turn on **References → Position Reference Labels** to drag one, then use the arrow keys, **Shift**, **Home**, and **Escape** as with other sketch labels. Use **Labels → Reset Reference Labels** to restore the group. The labels retain their placement when their display is toggled during the same sketch session.
+
+For a single selected editable curve, choose **Make Driving** beside its reference value. MacCad adds a length or radius constraint at the exact solved measurement. Use the normal driving field to change it or link it to a named parameter. **Sketch Undo** removes the new driving constraint and restores the reference label.
+
 To let a point slide along another curve, select the point and Shift-click the whole line, arc, or circle. Choose **Constrain → Point on Curve**. The point follows edits to the guide and can slide as far as either endpoint of a line or arc. Use **Entities** to select the exact point or curve when handles overlap.
 
 Select two points and choose **Horizontal Distance** or **Vertical Distance** in **Constrain** to drive their X or Y spacing independently. The value is the second point’s coordinate minus the first’s. For example, `-8 mm` in Horizontal Distance puts the second point 8 mm to the left of the first. Use the origin as the first point for a dimension from the sketch origin. Enter zero to align the points on that axis, or enter a named length parameter to adjust spacing later. Click the **X** or **Y** dimension on the canvas to edit it.

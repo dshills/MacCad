@@ -3295,6 +3295,12 @@ The annotation layout kept manual labels clear of reserved controls and placed a
 
 All eight focused annotation tests passed. The integrated Xcode suite passed 1,150 tests with three opt-in skips and zero failures in 302.87 seconds. All test instances exited. Build input checksums and the recovery catalog matched their baselines, and managed scratch and MacCad entries in `/tmp` were empty.
 
+## Sketch reference dimensions
+
+The hosted native Sketch workspace showed measured line lengths and an undriven R5 bore with dashed reference leaders. The other R5 bore already had a driving dimension and did not receive a duplicate reference. The Sketch References menu changed selection scope, and positioning used the same AppKit canvas path as existing label placement.
+
+Make Driving adopted the current R5 geometry. A later edit to R6 reduced the exact 8 mm plate volume by 88π mm³ with the same body identity. All 11 focused checks passed, covering display units, construction geometry, positioning, the plot used by Sketch PNG, and preservation of the sketch on passive inspection.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

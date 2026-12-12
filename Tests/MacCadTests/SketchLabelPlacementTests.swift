@@ -17,7 +17,7 @@ final class SketchLabelPlacementTests: XCTestCase {
         let originalWidth = try XCTUnwrap(initial.first { $0.id == width.id })
 
         let moved = SketchDimensionMark.canvasLayout(for: draft, in: paper, unit: .mm, active: nil,
-                                                     manualPositions: [horizontal.id: paper.world(originalWidth.labelPosition)]).marks
+                                                     manualPositions: [.constraint(horizontal.id): paper.world(originalWidth.labelPosition)]).marks
         let relation = try XCTUnwrap(moved.first { $0.id == horizontal.id })
         let relocatedWidth = try XCTUnwrap(moved.first { $0.id == width.id })
         XCTAssertEqual(relation.labelPosition, originalWidth.labelPosition)
@@ -27,7 +27,7 @@ final class SketchLabelPlacementTests: XCTestCase {
         XCTAssertTrue(relation.path.boundingRect.insetBy(dx: -0.01, dy: -0.01).contains(relation.labelPosition))
 
         let crowded = SketchDimensionMark.canvasLayout(for: draft, in: paper, unit: .mm, active: nil,
-                                                       manualPositions: [horizontal.id: .zero, width.id: .zero]).marks
+                                                       manualPositions: [.constraint(horizontal.id): .zero, .constraint(width.id): .zero]).marks
         XCTAssertEqual(Set(crowded.filter(\.crowded).map(\.id)), [horizontal.id, width.id])
         let automatic = SketchDimensionMark.layout(for: draft, in: paper, unit: .mm, active: nil)
         XCTAssertEqual(automatic.map(\.labelPosition), initial.map(\.labelPosition))
@@ -41,12 +41,12 @@ final class SketchLabelPlacementTests: XCTestCase {
         let overlays = [CGRect(x: 300, y: 26, width: 104, height: 47)]
         var placement = SketchLabelPlacement()
         placement.begin(mark, at: mark.labelPosition)
-        XCTAssertEqual(placement.finish(at: CGPoint(x: 201, y: 126), in: paper, avoiding: overlays), id)
+        XCTAssertEqual(placement.finish(at: CGPoint(x: 201, y: 126), in: paper, avoiding: overlays)?.id, id)
         XCTAssertTrue(placement.positions.isEmpty)
 
         placement.begin(mark, at: mark.labelPosition)
         placement.update(to: CGPoint(x: 520, y: -100), in: paper, avoiding: overlays)
-        let reachable = paper.screen(try XCTUnwrap(placement.displayedPositions[id]))
+        let reachable = paper.screen(try XCTUnwrap(placement.displayedPositions[.constraint(id)]))
         let frame = CGRect(x: reachable.x - mark.labelSize.width / 2, y: reachable.y - mark.labelSize.height / 2,
                            width: mark.labelSize.width, height: mark.labelSize.height)
         XCTAssertTrue(CGRect(x: 4, y: 29, width: 422, height: 245).contains(frame))
@@ -56,13 +56,13 @@ final class SketchLabelPlacementTests: XCTestCase {
         XCTAssertNil(placement.finish(at: CGPoint(x: 520, y: -100), in: paper, avoiding: overlays))
 
         placement.move(mark, by: .right, largeStep: true, in: paper, avoiding: overlays)
-        let moved = paper.screen(try XCTUnwrap(placement.positions[id]))
+        let moved = paper.screen(try XCTUnwrap(placement.positions[.constraint(id)]))
         XCTAssertEqual(moved.x, 220, accuracy: 1e-8)
         placement.move(relation, by: .up, largeStep: false, in: paper, avoiding: overlays)
-        XCTAssertEqual(paper.screen(try XCTUnwrap(placement.positions[relationID])).y, 154, accuracy: 1e-8)
-        placement.reset([relationID])
-        XCTAssertNil(placement.positions[relationID])
-        XCTAssertNotNil(placement.positions[id])
+        XCTAssertEqual(paper.screen(try XCTUnwrap(placement.positions[.constraint(relationID)])).y, 154, accuracy: 1e-8)
+        placement.reset([.constraint(relationID)])
+        XCTAssertNil(placement.positions[.constraint(relationID)])
+        XCTAssertNotNil(placement.positions[.constraint(id)])
         placement.move(mark, by: .reset, largeStep: false, in: paper, avoiding: overlays)
         XCTAssertTrue(placement.positions.isEmpty)
     }
@@ -78,7 +78,7 @@ final class SketchLabelPlacementTests: XCTestCase {
         let focus = try XCTUnwrap(dimensions.last?.id)
         let manual = paper.world(CGPoint(x: 420, y: 42))
         let layout = SketchDimensionMark.canvasLayout(for: draft, in: paper, unit: .mm, active: focus,
-                                                       avoiding: [overlay], manualPositions: [retained: manual])
+                                                       avoiding: [overlay], manualPositions: [.constraint(retained): manual])
         XCTAssertEqual(layout.hiddenCount, 4)
         XCTAssertEqual(layout.marks.filter { $0.kind.hasScalar }.count, 128)
         XCTAssertEqual(layout.marks.filter { !$0.kind.hasScalar }.count, 128)
