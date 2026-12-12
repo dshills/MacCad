@@ -3787,3 +3787,9 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 
 - Run `check_dependencies` through stdio. Inspect staged geometry, cancel the plan and verify unchanged history. Compare a new preview with the applied model. Trace by name, ID and curve. Check shortest paths, pagination, invalid roots, Undo and reopened results.
 - Trace `mounting_pcd` on [example 16](../../Examples/README.md#trace-the-bolt-circle-on-example-16). Confirm the four outputs and trace the drawing back to the same parameter ID. Compare the entire model before and after inspection.
+
+## Local MCP feature comparison
+
+- Run `check_solid_operations` through stdio. Confirm the first extrusion has only an after image. Compare a staged union and verify the tool is consumed while the stock changes. Cancel without committing.
+- Verify a saved pattern has two distinct PNGs, matching text and structured output, and the same measured volume with images disabled. Reject image requests inside plans.
+- Compare the two [Lyra cuts](../../Examples/README.md#compare-the-radial-cut). Verify the before PNGs match exactly, the after images differ and the volume deltas agree with slot width × count × length × depth.

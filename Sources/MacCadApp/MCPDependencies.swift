@@ -3,6 +3,24 @@ import MacCadCore
 import MacCadSketch
 
 extension MacCadMCP {
+    func compareFeature(_ args: Arguments, in part: PartEvaluation) async throws -> MCPServer.ToolResult {
+        let id: CADID = try args.required("featureID")
+        let render: Bool = try args.optional("includeImages") ?? false
+        let story = try await TimelineBuildStory.build(part: part, featureID: id, includingImages: render)
+        func summary(_ state: TimelineBuildStory.Summary) -> Object {
+            ["bodyCount": state.bodyCount, "solidCount": state.solidCount, "volumeMM3": state.volume]
+        }
+        var pngs = [Data](), frames = [String]()
+        if let data = story.beforeImage { pngs.append(data); frames.append("before") }
+        if let data = story.afterImage { pngs.append(data); frames.append("after") }
+        let value: Object = ["featureID": id.description, "revision": part.package.manifest.revision,
+                             "before": summary(story.before), "after": summary(story.after),
+                             "addedBodyIDs": story.added.map(\.description), "changedBodyIDs": story.changed.map(\.description),
+                             "removedBodyIDs": story.removed.map(\.description), "volumeChangeMM3": story.volumeChange,
+                             "imageFrames": frames]
+        return .init(value: value, pngs: pngs)
+    }
+
     static var traceDependenciesTool: Tool {
         let root = modelingObject([
             "feature": string, "body": string, "entity": string, "parameter": string, "parameterID": string,

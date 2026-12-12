@@ -428,6 +428,14 @@ In **Saved Views**, recall **Coil bank HD**. Choose **Fit** for the wider view, 
 2. On a copy change `slot_count` to **44** and `slot_width` to **1.8 mm**. The combined area of the slots grows from **1,075.2** to **2,534.4 mm²**. The eight recessed mounting holes stay put.
 3. Select **Vent face** and check its volume. It should drop from **36,574.36** to **31,467.16 mm³**.
 
+#### Compare the radial cut
+
+Right-click **Radial slots** and choose **Compare Before and After…**. The cut removes **3,763.2 mm³** at the original settings and **8,870.4 mm³** with 44 wider slots. The comparison stops before the mounting holes are drilled. [History comparison](../docs/solid-modeling.md#compare-a-features-before-and-after) · [Request these images through MCP](../docs/mcp.md#compare-a-feature)
+
+| Before the cut | Original cut | Wider cut |
+| --- | --- | --- |
+| ![Uncut grille blank](screenshots/40-lyra-blank.png) | ![28 radial slots](screenshots/40-lyra-slots.png) | ![44 radial slots](screenshots/40-lyra-wide-slots.png) |
+
 ### 41 Rigel Index Fixture
 
 [Editable model](41%20Rigel%20Index%20Fixture.maccad) · [Circular rims](../docs/solid-modeling.md#align-a-shaft-with-a-bore) · [Planar faces](../docs/solid-modeling.md#align-two-planar-faces) · [Alignment through MCP](../docs/mcp.md#align-two-bodies)

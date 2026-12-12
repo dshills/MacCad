@@ -1,5 +1,6 @@
 """Exercise the MacCad app across the actual MCP stdio transport."""
 
+import base64
 import csv
 import json
 import math
@@ -96,7 +97,7 @@ def check(client, scratch):
             "maccad_get_draft_walls", "maccad_draft_faces",
             "maccad_sweep",
             "maccad_align_body",
-            "maccad_trace_dependencies",
+            "maccad_trace_dependencies", "maccad_compare_feature",
             "maccad_capture_targets", "maccad_boolean", "maccad_split_body", "maccad_body_mirror", "maccad_body_pattern", "maccad_list_motions", "maccad_set_motion",
             "maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole",
             "maccad_create_sketch_geometry", "maccad_edit_sketch_geometry", "maccad_fillet", "maccad_chamfer"} <= {
@@ -3837,6 +3838,38 @@ def check_solid_operations(client, scratch):
         client.call("cancel_plan", document=document, planId=proof["planId"])
         assert client.call("get_model", document=document)["manifest"] == baseline
 
+    def compare(feature, frames):
+        response = client.request("tools/call", name="maccad_compare_feature",
+                                  arguments=dict(document=document, featureID=feature, includeImages=True))
+        reply = response["result"]
+        text, *images = reply["content"]
+        result = reply["structuredContent"]
+        assert text["type"] == "text" and json.loads(text["text"]) == result
+        assert result["imageFrames"] == frames and len(images) == len(frames)
+        for image in images:
+            assert image["type"] == "image" and image["mimeType"] == "image/png"
+            data = base64.b64decode(image["data"], validate=True)
+            assert data[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", data[16:24]) == (192, 192)
+        if len(images) == 2:
+            assert images[0]["data"] != images[1]["data"]
+        return result
+
+    seed = compare(ready["results"][1]["id"], ["after"])
+    assert seed["before"]["bodyCount"] == 0 and seed["addedBodyIDs"] == [plate]
+    assert math.isclose(seed["volumeChangeMM3"], 1600)
+    client.call("compare_feature", document=document, featureID=plate, error=True)
+    operations = [{"command": "maccad_boolean", "as": "merged",
+                   "arguments": dict(target=plate, operation="union", tools=[tool])},
+                  {"command": "maccad_compare_feature", "arguments": dict(featureID="$merged.featureID")}]
+    proof = wait_for_plan(client, document, client.call("preview_plan", document=document, revision=revision, steps=operations), "ready")
+    report = proof["results"][1]
+    assert not report["imageFrames"] and report["changedBodyIDs"] == [plate] and report["removedBodyIDs"] == [tool]
+    assert report["before"]["bodyCount"] == 2 and report["after"]["solidCount"] == 1
+    assert math.isclose(report["volumeChangeMM3"], -400)
+    cancel(proof)
+    operations[1]["arguments"]["includeImages"] = True
+    wait_for_plan(client, document, client.call("preview_plan", document=document, revision=revision, steps=operations), "failed")
+
     stage("boolean", "failed", operation="cut", tools=[tool, tool])
     stage("boolean", "failed", operation="union", tools=[plate])
     stage("split_body", "failed", plane="XY", sketch=ready["results"][0]["id"], offset=3)
@@ -3870,6 +3903,10 @@ def check_solid_operations(client, scratch):
     assert result["bodyID"] == plate and not result["copyBodyIDs"]
     assert math.isclose(result["bodies"][0]["volumeMM3"], 32 * 10 * 8)
     applied = client.call("apply_plan", document=document, planId=proof["planId"])
+    comparison = compare(result["featureID"], ["before", "after"])
+    assert comparison["changedBodyIDs"] == [plate] and comparison["revision"] == applied["revision"]
+    assert math.isclose(comparison["volumeChangeMM3"], 12 * 10 * 8)
+    assert client.call("compare_feature", document=document, featureID=result["featureID"]) == dict(comparison, imageFrames=[])
     path = str(scratch / "Joined pattern.maccad")
     client.call("save_document", document=document, path=path)
     client.call("close_document", document=document)
@@ -4035,4 +4072,4 @@ if __name__ == "__main__":
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
     if not benchmark_only:
-        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, thread discovery and machining, catalog hardware, Draft Faces, Sweep, Thin Wall Extrude, body alignment, dependency tracing, Mirror Body, body placement and scale, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, thread discovery and machining, catalog hardware, Draft Faces, Sweep, Thin Wall Extrude, body alignment, dependency tracing, native before/after images, Mirror Body, body placement and scale, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")

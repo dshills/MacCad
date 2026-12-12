@@ -26,9 +26,12 @@ enum TimelineBuildStory {
     struct Story: Sendable {
         let before: Summary
         let after: Summary
-        let addedCount: Int
-        let changedCount: Int
-        let removedCount: Int
+        let added: [CADID]
+        let changed: [CADID]
+        let removed: [CADID]
+        var addedCount: Int { added.count }
+        var changedCount: Int { changed.count }
+        var removedCount: Int { removed.count }
         let beforeImage: Data?
         let afterImage: Data?
 
@@ -40,7 +43,7 @@ enum TimelineBuildStory {
         var errorDescription: String? { message }
     }
 
-    static func build(part: PartEvaluation, featureID: CADID) async throws -> Story {
+    static func build(part: PartEvaluation, featureID: CADID, includingImages: Bool = true) async throws -> Story {
         try Task.checkCancellation()
         let steps = part.package.manifest.features
         guard let index = steps.firstIndex(where: { $0.id == featureID }) else {
@@ -66,30 +69,33 @@ enum TimelineBuildStory {
 
         let before = part.bodies(before: featureID)
         let after = index + 1 < steps.endIndex ? part.bodies(before: steps[index + 1].id) : part.bodies
-        let beforeSummary = try summarize(before)
-        let afterSummary = try summarize(after)
+        let beforeSummary = try summarize(before, rendering: includingImages)
+        let afterSummary = try summarize(after, rendering: includingImages)
         let previous = Dictionary(uniqueKeysWithValues: before.map { ($0.id, $0) })
         let nextIDs = Set(after.map(\.id))
-        var added = 0, changed = 0
+        var added = [CADID](), changed = [CADID]()
         let visibleAfter = try after.map { body in
             let affected: Bool
             if let old = previous[body.id] {
                 affected = try geometryChanged(from: old, to: body)
-                if affected { changed += 1 }
+                if affected { changed.append(body.id) }
             } else {
-                added += 1
+                added.append(body.id)
                 affected = true
             }
             return (mesh: body.scene.mesh, affected: affected)
         }
-        let removed = previous.keys.filter { !nextIDs.contains($0) }.count
-        let images = try await PartLibraryThumbnail.renderStory(before: before.map { $0.scene.mesh }, after: visibleAfter)
+        let removed = before.map(\.id).filter { !nextIDs.contains($0) }
+        var images: (before: Data?, after: Data?) = (nil, nil)
+        if includingImages {
+            images = try await PartLibraryThumbnail.renderStory(before: before.map { $0.scene.mesh }, after: visibleAfter)
+        }
         try Task.checkCancellation()
-        return Story(before: beforeSummary, after: afterSummary, addedCount: added, changedCount: changed, removedCount: removed,
+        return Story(before: beforeSummary, after: afterSummary, added: added, changed: changed, removed: removed,
                      beforeImage: images.before, afterImage: images.after)
     }
 
-    private static func summarize(_ bodies: [EvaluatedBody]) throws -> Summary {
+    private static func summarize(_ bodies: [EvaluatedBody], rendering: Bool) throws -> Summary {
         var solidCount = 0, volume = 0.0, triangles = 0, vertices = 0
         for body in bodies {
             try Task.checkCancellation()
@@ -108,10 +114,10 @@ enum TimelineBuildStory {
             vertices += mesh.vertices.count
         }
         guard volume.isFinite else { throw Unavailable(message: "The native volume exceeds the history preview limit.") }
-        guard triangles <= 25_000 else {
+        guard !rendering || triangles <= 25_000 else {
             throw Unavailable(message: "This history frame exceeds 25,000 triangles. Inspect an earlier feature.")
         }
-        guard vertices <= 400_000 else {
+        guard !rendering || vertices <= 400_000 else {
             throw Unavailable(message: "This history frame has too many display vertices. Inspect an earlier feature.")
         }
         return .init(bodyCount: bodies.count, solidCount: solidCount, volume: volume)

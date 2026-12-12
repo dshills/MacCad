@@ -11,6 +11,11 @@ struct MCPFailure: LocalizedError {
 final class MCPServer {
     typealias Object = [String: Any]
 
+    struct ToolResult {
+        let value: Object
+        let pngs: [Data]
+    }
+
     struct Tool {
         let name: String
         let description: String
@@ -74,11 +79,11 @@ final class MCPServer {
     private var phase = Phase.new
     private var structuredOutput = true
     private let tools: [Tool]
-    private let invoke: @MainActor (String, Object) async throws -> Object
+    private let invoke: @MainActor (String, Object) async throws -> ToolResult
     private static let versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
     nonisolated private static let messageLimit = 8 * 1024 * 1024
 
-    init(tools: [Tool], invoke: @escaping @MainActor (String, Object) async throws -> Object) {
+    init(tools: [Tool], invoke: @escaping @MainActor (String, Object) async throws -> ToolResult) {
         self.tools = tools
         self.invoke = invoke
     }
@@ -186,10 +191,14 @@ final class MCPServer {
                 return failure(-32602, "Arguments do not match the tool's input schema.", id: id)
             }
             do {
-                let value = try await invoke(name, arguments)
-                let data = try JSONSerialization.data(withJSONObject: value, options: .sortedKeys)
-                var payload: Object = ["content": [["type": "text", "text": String(decoding: data, as: UTF8.self)]]]
-                if structuredOutput { payload["structuredContent"] = value }
+                let response = try await invoke(name, arguments)
+                let data = try JSONSerialization.data(withJSONObject: response.value, options: .sortedKeys)
+                var content = [["type": "text", "text": String(decoding: data, as: UTF8.self)]]
+                for png in response.pngs {
+                    content.append(["type": "image", "mimeType": "image/png", "data": png.base64EncodedString()])
+                }
+                var payload: Object = ["content": content]
+                if structuredOutput { payload["structuredContent"] = response.value }
                 return result(payload, id: id)
             } catch {
                 return result(["content": [["type": "text", "text": error.localizedDescription]], "isError": true], id: id)

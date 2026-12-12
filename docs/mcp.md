@@ -29,6 +29,14 @@ MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/spec
 
 For STEP, `maccad_export_model` reads the generated file back and verifies each selected occurrence before publishing it. It supports up to 256 bodies and a 64 MiB STEP stream.
 
+### Compare a feature
+
+Use `maccad_compare_feature` with the document handle and a `featureID` from `maccad_get_model`. The two snapshots show authored solids immediately before and after that step, excluding later operations and assembly poses. Each reports body count, solid count and total volume in mm³. The result lists added, changed and removed body IDs separately. A rigid move can change a body without changing its volume.
+
+Set `includeImages: true` on a direct call to receive matching 192 × 192 PNGs as MCP image blocks after the text. `imageFrames` lists their order. An empty stage has no image. The changed bodies appear in cyan. If geometry exceeds the native thumbnail limits, omit images to get numeric results. Use numeric comparisons inside a modeling plan.
+
+On [Lyra](../Examples/README.md#compare-the-radial-cut), compare **Radial slots**. Expect `volumeChangeMM3` of approximately −3,763.2. Increase the slot count and width as shown in the exercise and compare the same feature again. The blank stays the same and the cut removes 8,870.4 mm³.
+
 ### Trace dependencies
 
 Use `maccad_trace_dependencies` to follow inputs upstream or affected outputs downstream. It reads committed history directly, or the proposed model when included as a step in `maccad_preview_plan`. For the [spindle cartridge](../Examples/README.md#trace-the-bolt-circle-on-example-16), pass these arguments after opening a copy.

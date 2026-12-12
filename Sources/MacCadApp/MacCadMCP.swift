@@ -74,6 +74,8 @@ struct MacCadMCP {
         tool("close_document", "Close a saved or unchanged document. Save edits first."),
         tool("save_document", "Save to the current location or an absolute .maccad path. Overwrite at a new location requires explicit permission.",
              ["path": string, "overwrite": boolean]),
+        tool("compare_feature", "Compare authored geometry immediately before and after one valid feature. Returns counts, body IDs and volume in cubic mm. Direct calls can request includeImages for matching native PNG thumbnails. Use numeric comparisons in plans.",
+             ["featureID": string, "includeImages": boolean], requiring: ["featureID"], readOnly: true),
         traceDependenciesTool,
         tool("get_model", "Read the exact native manifest, feature states, active body IDs and versions, and model revision.", readOnly: true),
         topologyTool, measureGeometryTool, manufacturingChecksTool,
@@ -242,7 +244,13 @@ struct MacCadMCP {
               "useCurrentSection": boolean, "revision": integer, "path": string, "overwrite": boolean], requiring: ["body", "action"])
     ] + configurationTools + libraryTools + explodedTools + partsListTools
 
-    func call(_ name: String, _ values: Object) async throws -> Object {
+    func call(_ name: String, _ values: Object) async throws -> MCPServer.ToolResult {
+        var pngs: [Data] = []
+        let value = try await dispatch(name, values, pngs: &pngs)
+        return .init(value: value, pngs: pngs)
+    }
+
+    private func dispatch(_ name: String, _ values: Object, pngs: inout [Data]) async throws -> Object {
         let args = Arguments(values: values)
         switch name {
         case "maccad_list_library_parts", "maccad_rename_library_part", "maccad_remove_library_part",
@@ -306,6 +314,10 @@ struct MacCadMCP {
                         "message": state?.message.map { $0 as Any } ?? NSNull()]
             }
             return try ["document": summary(window), "manifest": json(doc.part.package.manifest), "featureStates": features]
+        case "maccad_compare_feature":
+            let comparison = try await compareFeature(args, in: doc.part)
+            pngs = comparison.pngs
+            return comparison.value
         case "maccad_trace_dependencies": return try await traceDependencies(args, in: doc.part)
         case "maccad_get_topology": return try await topology(args, in: doc.part, geometry: doc.geometry)
         case "maccad_get_draft_walls": return try await draftWalls(args, in: doc.part, geometry: doc.geometry)
@@ -1188,6 +1200,9 @@ struct MacCadMCP {
                         try await history.prepareAssemblyConfiguration(move.configuration)
                     }
                 case .measureGeometry: result = try await measureGeometry(args, in: part, geometry: geometry)
+                case .compareFeature:
+                    guard try args.optional("includeImages") != true else { throw MCPFailure("Request comparison images outside the plan.") }
+                    result = try await compareFeature(args, in: part).value
                 case .traceDependencies: result = try await traceDependencies(args, in: part)
                 case .getTopology: result = try await topology(args, in: part, geometry: geometry)
                 case .hardwareCatalog: result = try hardwareCatalog(args)
