@@ -376,6 +376,13 @@ typedef struct {
     MCGPoint2 sketchCenter;
     MCGFrame sketchFrame;
 } MCGCutCircle;
+// Measures each stock against the union of the cutters, in stock order.
+// A contact or volume below Cut's material-removal tolerance returns zero.
+// Pass at most one pattern. A failed or canceled proof publishes no volumes.
+MCGStatus mcg_profile_cut_overlap_volumes(const MCGShape *const *targets, size_t targetCount,
+                                         const MCGShape *const *tools, size_t toolCount,
+                                         const MCGCutGrid *grid, const MCGCutCircle *circle,
+                                         MCGShouldCancel shouldCancel, const void *context, double *volumes);
 MCGStatus mcg_cut_circle(const MCGShape *target, const MCGShape *const *tools,
                          size_t count, MCGCutCircle circle, MCGShape **out);
 // Omitted positions are zero-based positions in sweep order. The seed remains active.

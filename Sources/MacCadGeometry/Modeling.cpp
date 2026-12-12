@@ -8447,9 +8447,7 @@ MCGStatus joinPattern(const MCGShape *target, const MCGShape *const *tools, size
 }
 
 template <typename Apply>
-MCGStatus gridPositions(MCGCutGrid grid, MCGShape **out, Apply apply) {
-    if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
-    *out = nullptr;
+MCGStatus gridPositions(MCGCutGrid grid, Apply apply) {
     if (grid.columns == 0 || grid.rows == 0 || grid.columns > maximumPatternPositions || grid.rows > maximumPatternPositions) {
         return status(MCG_INVALID_INPUT, "Enter valid row and column counts.");
     }
@@ -8470,9 +8468,14 @@ MCGStatus gridPositions(MCGCutGrid grid, MCGShape **out, Apply apply) {
 }
 
 template <typename Apply>
-MCGStatus circularPositions(MCGCutCircle circle, MCGShape **out, Apply apply) {
+MCGStatus gridPositions(MCGCutGrid grid, MCGShape **out, Apply apply) {
     if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
     *out = nullptr;
+    return gridPositions(grid, apply);
+}
+
+template <typename Apply>
+MCGStatus circularPositions(MCGCutCircle circle, Apply apply) {
     if (circle.positions < 2 || circle.positions > maximumPatternPositions) {
         return status(MCG_INVALID_INPUT, "Enter between 2 and 100 circular pattern positions.");
     }
@@ -8495,6 +8498,13 @@ MCGStatus circularPositions(MCGCutCircle circle, MCGShape **out, Apply apply) {
         };
         return apply(circle.positions, place);
     });
+}
+
+template <typename Apply>
+MCGStatus circularPositions(MCGCutCircle circle, MCGShape **out, Apply apply) {
+    if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
+    *out = nullptr;
+    return circularPositions(circle, apply);
 }
 
 template <typename Apply>
@@ -8729,6 +8739,124 @@ std::string gridPositionLabel(uint32_t columns, uint32_t position) {
     return "Column " + std::to_string(position % columns + 1) + ", Row " + std::to_string(position / columns + 1);
 }
 std::string instancePositionLabel(uint32_t position) { return "Instance " + std::to_string(position + 1); }
+
+struct CutProofTool {
+    TopoDS_Shape solid;
+    Bnd_Box bounds;
+};
+
+template <typename Place>
+MCGStatus profileCutOverlapVolumes(const MCGShape *const *targets, size_t targetCount,
+                                   const MCGShape *const *tools, size_t toolCount,
+                                   uint32_t positions, Place place, const MCGCutCircle *circle,
+                                   const occ::handle<LeadProgress> &progress, double *volumes) {
+    constexpr auto canceled = "Capture Intersecting Targets was canceled.";
+    if (positions > 1 && (positions > maximumPatternPositions || toolCount > maximumPatternTools / positions)) {
+        return status(MCG_INVALID_INPUT, "Reduce the pattern to at most 100 positions and 256 cut profiles.");
+    }
+
+    const double toolEnvelope = sweepCoordinateLimit(MCG_SWEEP_THROUGH_CUT);
+    std::vector<bool> coincides(toolCount);
+    for (size_t seed = 0; seed < toolCount; ++seed) {
+        if (leadCancelled(progress)) { return status(MCG_CANCELLED, canceled); }
+        if (!tools[seed]) { return status(MCG_MISSING_INPUT, "A cutter profile is missing.", MCG_INPUT_PROFILE, seed + 1); }
+        MCGProperties measured{};
+        if (const auto check = oneValidSolid(tools[seed]->solid, measured, toolEnvelope); check.code != MCG_OK) {
+            return status(check.code, check.message, MCG_INPUT_PROFILE, seed + 1);
+        }
+        coincides[seed] = isCoincidentRoundCopy(*tools[seed], circle);
+    }
+
+    ShapeMap uniqueTools;
+    std::vector<CutProofTool> placed;
+    for (uint32_t position = 0; position < positions; ++position) {
+        const auto placement = position == 0 ? ProfilePlacement{} : place(position);
+        for (size_t seed = 0; seed < toolCount; ++seed) {
+            if (leadCancelled(progress)) { return status(MCG_CANCELLED, canceled); }
+            if (position && coincides[seed]) { continue; }
+            const auto solid = tools[seed]->solid.Moved(placement.location);
+            if (uniqueTools.Contains(solid)) { continue; }
+            uniqueTools.Add(solid);
+            Bnd_Box bounds;
+            BRepBndLib::AddOptimal(solid, bounds, false, false);
+            if (bounds.IsVoid() || bounds.IsOpen() || !inEnvelope(toPoint(bounds.CornerMin()), toolEnvelope)
+                || !inEnvelope(toPoint(bounds.CornerMax()), toolEnvelope)) {
+                return status(MCG_INVALID_SHAPE, "A placed cutter exceeds the transient geometry envelope.", MCG_INPUT_PROFILE, seed + 1);
+            }
+            placed.push_back({solid, bounds});
+        }
+    }
+
+    std::vector<double> proved(targetCount, 0);
+    for (size_t index = 0; index < targetCount; ++index) {
+        if (leadCancelled(progress)) { return status(MCG_CANCELLED, canceled); }
+        const auto *target = targets[index];
+        if (!target) { return status(MCG_MISSING_INPUT, "A candidate target body is missing.", MCG_INPUT_TARGET, index + 1); }
+        MCGProperties stock{};
+        if (const auto check = oneValidSolid(target->solid, stock); check.code != MCG_OK) {
+            return status(check.code, check.message, MCG_INPUT_TARGET, index + 1);
+        }
+        Bnd_Box stockBounds;
+        stockBounds.Update(stock.minimum.x, stock.minimum.y, stock.minimum.z, stock.maximum.x, stock.maximum.y, stock.maximum.z);
+        const auto local = localCenterLocation(roundedCenter(stock.minimum, stock.maximum));
+        NCollection_List<TopoDS_Shape> arguments, profiles;
+        for (const auto &tool : placed) {
+            if (leadCancelled(progress)) { return status(MCG_CANCELLED, canceled); }
+            if (!stockBounds.IsOut(tool.bounds)) { profiles.Append(BRepBuilderAPI_Copy(tool.solid.Moved(local), false, false).Shape()); }
+        }
+        if (profiles.IsEmpty()) { continue; }
+        arguments.Append(BRepBuilderAPI_Copy(target->solid.Moved(local), false, false).Shape());
+        // Common intersects the two operand groups. Tools in the same group
+        // contribute their union, so intersecting cutter copies count only once.
+        BRepAlgoAPI_Common common;
+        common.SetArguments(arguments); common.SetTools(profiles); common.SetNonDestructive(true);
+        common.SetRunParallel(false); common.SetToFillHistory(false);
+        common.Build(Message_ProgressIndicator::Start(progress));
+        if (leadCancelled(progress)) { return status(MCG_CANCELLED, canceled); }
+        if (!common.IsDone() || common.HasErrors() || common.HasWarnings() || common.Shape().IsNull()) {
+            return status(MCG_KERNEL_ERROR, "OCCT could not prove the cutter overlap.", MCG_INPUT_TARGET, index + 1);
+        }
+        const auto solids = mapShapes(common.Shape(), TopAbs_SOLID);
+        if (solids.IsEmpty()) { continue; }
+        const auto region = solids.Extent() > 1 ? TopoDS_Shape(makeCompound(solids)) : solids(1);
+        MCGProperties shared{};
+        if (const auto check = properties(region, shared, 2 * kEnvelopeLimit); check.code != MCG_OK) {
+            return status(check.code, check.message, MCG_INPUT_TARGET, index + 1);
+        }
+        const double minimum = std::max(1e-6, stock.volume * 1e-9);
+        if (shared.volume - stock.volume > std::max(minimum, stock.volume * 1e-7)) {
+            return status(MCG_INVALID_SHAPE, "The proved overlap exceeds the target volume.", MCG_INPUT_TARGET, index + 1);
+        }
+        if (shared.volume > minimum) { proved[index] = shared.volume; }
+    }
+    if (leadCancelled(progress)) { return status(MCG_CANCELLED, canceled); }
+    std::copy(proved.begin(), proved.end(), volumes);
+    return status();
+}
+}
+
+MCGStatus mcg_profile_cut_overlap_volumes(const MCGShape *const *targets, size_t targetCount,
+                                         const MCGShape *const *tools, size_t toolCount,
+                                         const MCGCutGrid *grid, const MCGCutCircle *circle,
+                                         MCGShouldCancel shouldCancel, const void *context, double *volumes) {
+    if (!targets || !targetCount || !volumes) { return status(MCG_INVALID_INPUT, "Target bodies and a volume output are required."); }
+    std::fill_n(volumes, targetCount, 0);
+    if (!tools || !toolCount) { return status(MCG_MISSING_INPUT, "Select a cutter profile.", MCG_INPUT_PROFILE); }
+    if (grid && circle) { return status(MCG_INVALID_INPUT, "Choose one cutter pattern."); }
+    return guarded([&] {
+        const auto progress = shouldCancel ? occ::handle<LeadProgress>(new LeadProgress(shouldCancel, context)) : occ::handle<LeadProgress>{};
+        const auto measure = [&](uint32_t positions, auto place) {
+            return profileCutOverlapVolumes(targets, targetCount, tools, toolCount, positions, place, circle, progress, volumes);
+        };
+        if (grid) {
+            return gridPositions(*grid, [&](uint32_t positions, auto place) {
+                if (positions < 2) { return status(MCG_INVALID_INPUT, "Choose at least two cutter positions."); }
+                return measure(positions, place);
+            });
+        }
+        if (circle) { return circularPositions(*circle, measure); }
+        return measure(1, [](uint32_t) { return ProfilePlacement{}; });
+    });
 }
 
 MCGStatus mcg_cut_grid(const MCGShape *target, const MCGShape *const *tools, size_t count, MCGCutGrid grid, MCGShape **out) {

@@ -714,6 +714,48 @@ public struct PartEvaluator: Sendable {
 
     public func evaluate(_ package: PartPackage) async throws -> PartEvaluation { try await evaluate(package, reusing: nil) }
 
+    /// Captures overlapping active authored bodies in document order without changing the evaluation.
+    /// The recipe contains one profile and the reference axis edge when applicable, with no saved targets.
+    public func captureIntersectedProfileCutTargets(_ feature: Feature, in prefix: PartEvaluation) async throws -> [BodyVersion] {
+        try Task.checkCancellation()
+        let prefix = prefix.historyPrefix(before: feature.id) ?? prefix
+        var recipe = feature
+        if !recipe.expressions.isEmpty {
+            recipe.parameters = try recipe.parameters.resolving(recipe.expressions, parameters: prefix.package.manifest.parameterValues())
+        }
+        _ = try recipe.validatedScopedProfileCutInputs(capturing: true)
+        let targets = prefix.bodies
+        let tools: [GeometryService.ExtrudedBody], pattern: CutPattern?, frame: SketchFrame
+        switch recipe.parameters {
+        case .extrude(let parameters) where parameters.mode == .cut && parameters.extent != .toFace:
+            try parameters.validate()
+            let prepared = try extrudeProfile(for: recipe, parameters: parameters, in: prefix)
+            frame = prepared.frame
+            pattern = parameters.pattern
+            tools = try await extrudeProfileTools(prepared.draft, frame: frame, parameters: parameters,
+                                                targets: targets.map { $0.scene.properties }, outputs: [])
+        case .revolve(let parameters) where parameters.mode == .cut:
+            try parameters.validate()
+            let prepared = try await revolveProfileTools(for: recipe, parameters: parameters, in: prefix)
+            frame = prepared.frame
+            pattern = parameters.pattern
+            tools = prepared.solids
+        default:
+            throw GeometryFailure(.invalidInput, "Capture requires Revolve Cut or a Fixed Depth or Through All Extrude Cut.", fields: .target)
+        }
+        guard !targets.isEmpty else { return [] }
+        let indices = try await geometry.intersectedProfileCutTargetIndices(targets.map { $0.scene.solid },
+                                                                           tools: tools.map(\.solid), pattern: pattern, frame: frame)
+        try Task.checkCancellation()
+        guard indices.count <= Feature.profileCutTargetCount.upperBound else {
+            throw GeometryFailure(.invalidInput, "The cut intersects more than \(Feature.profileCutTargetCount.upperBound) bodies. Narrow the cutter or pick targets explicitly.", fields: .target)
+        }
+        guard indices.allSatisfy(targets.indices.contains), indices == Array(Set(indices)).sorted() else {
+            throw GeometryFailure(.kernel, "The native overlap results do not match the candidate bodies.", fields: .target)
+        }
+        return indices.map { targets[$0].version }
+    }
+
     private func resolvingReference<T>(from producer: CADID, role: ModelInputError.Field,
                                        _ resolve: () async throws -> T) async throws -> T {
         do { return try await resolve() }

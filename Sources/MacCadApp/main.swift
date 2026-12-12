@@ -868,6 +868,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc private func model(_ sender: NSMenuItem) { current?.sceneDocument.beginCommand(ModelCommand.Kind.allCases[sender.tag]) }
+    @objc private func captureIntersectingCutTargets() { current?.sceneDocument.captureIntersectingCutTargets() }
     @objc private func findCommand() { current?.sceneDocument.showCommandSearch() }
     @objc private func findInNavigator() { current?.sceneDocument.findInNavigator() }
 
@@ -993,6 +994,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(findInNavigator): return doc?.canFindInNavigator == true
         case #selector(newSketch): return doc?.canStartFeature == true && doc?.commandSearch == false
         case #selector(model): return doc?.canBegin(ModelCommand.Kind.allCases[menuItem.tag]) == true
+        case #selector(captureIntersectingCutTargets):
+            return current?.window?.attachedSheet == nil && doc?.canCaptureIntersectingCutTargets == true
         case #selector(makeInstanceIndependent):
             return doc?.canMakeInstanceIndependent == true && current?.window?.attachedSheet == nil
         case #selector(switchWorkspace):
@@ -1072,6 +1075,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             add(kind.rawValue + "…", #selector(model(_:)), tag: index, to: modeling)
         }
         modeling.addItem(.separator())
+        add("Capture Intersecting Targets", #selector(captureIntersectingCutTargets), to: modeling)
         add("Make Independent…", #selector(makeInstanceIndependent), to: modeling)
         add("Assembly Motion…", #selector(editAssemblyMotion), to: modeling)
         add("Manufacturing Checks…", #selector(manufacturingChecks), to: modeling)

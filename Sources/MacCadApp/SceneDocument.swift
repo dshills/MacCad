@@ -173,6 +173,12 @@ final class SceneDocument: ObservableObject {
         case threadReference(ModelCommand.ThreadReference)
     }
 
+    private struct IntersectingCutTargetCapture {
+        let id: UUID
+        let work: Task<Void, Never>
+        let deadline: Task<Void, Never>
+    }
+
     private enum CameraAnimation: Sendable { case turn, projection }
 
     private struct CommandFraming {
@@ -249,6 +255,10 @@ final class SceneDocument: ObservableObject {
         didSet {
             let oldCommand: ModelCommand? = if case .command(let v) = oldValue { v } else { nil }
             let newCommand: ModelCommand? = if case .command(let v) = editingMode { v } else { nil }
+            if oldCommand != newCommand {
+                retireIntersectingCutTargetCapture()
+                intersectingCutTargetCaptureFeedback = nil
+            }
             if oldCommand?.id != newCommand?.id {
                 commandFraming = newCommand != nil && previousView == nil ? CommandFraming(original: camera) : nil
             }
@@ -271,6 +281,8 @@ final class SceneDocument: ObservableObject {
     }
     @Published private(set) var sketchDraftRestore = UUID()
     @Published private var modelPlacement: ModelPlacement?
+    @Published private var intersectingCutTargetCapture: IntersectingCutTargetCapture?
+    @Published private(set) var intersectingCutTargetCaptureFeedback: String?
     @Published private var threadRimState: ThreadRimState?
     @Published private var holePointPlacement: Task<Void, Never>?
     @Published private(set) var selectedFeature: CADID? {
@@ -615,10 +627,12 @@ final class SceneDocument: ObservableObject {
     var canUndo: Bool { sketch == nil ? !editing && history.canUndo : canTraverseSketchHistory && sketchHistory.canUndo }
     var canRedo: Bool { sketch == nil ? !editing && history.canRedo : canTraverseSketchHistory && sketchHistory.canRedo }
     var canApplyPreview: Bool {
-        !isDirectBodyPlacementActive && preview != nil && previewMatchesInputs && !isWorking && confirmation == nil && inputIssue == nil
+        !isDirectBodyPlacementActive && !isCapturingIntersectingCutTargets && preview != nil && previewMatchesInputs
+            && !isWorking && confirmation == nil && inputIssue == nil
     }
     var canPreviewCommand: Bool {
-        !isDirectBodyPlacementActive && command != nil && !isWorking && !isPlacingHolePoint && modelPlacement == nil && confirmation == nil
+        !isDirectBodyPlacementActive && !isCapturingIntersectingCutTargets && command != nil && !isWorking
+            && !isPlacingHolePoint && modelPlacement == nil && confirmation == nil
             && !isCheckingVariableFilletEndpoints && (command?.kind != .shell || !isCheckingShellOpenings)
             && (command?.kind != .draft || (command?.draftNeutral != nil && command?.draftWalls.isEmpty == false))
             && (command?.kind != .thread || (command?.threadWall != nil && command?.threadRim != nil))
@@ -2458,6 +2472,7 @@ final class SceneDocument: ObservableObject {
 
     func cancelLoad(keepingPreview: Bool = false) {
         guard !fileFinalizing else { return }
+        retireIntersectingCutTargetCapture()
         cancelHolePointPlacement()
         revision += 1; load?.cancel(); load = nil
         openingNativeFile = false; importingSTEP = false; pendingPreview = nil
@@ -4619,6 +4634,7 @@ final class SceneDocument: ObservableObject {
     }
 
     private func beginModelPlacement(_ placement: ModelPlacement, preservingResume: Bool = true, includingAutomatic: Bool = false) {
+        retireIntersectingCutTargetCapture()
         let resume = (preservingResume && resumesPreviewAfterPlacement) || (includingAutomatic && automaticPreview)
             || preview != nil || isPreviewing
         _ = stopModelPlacement(); cancelHolePointPlacement()
@@ -6975,6 +6991,7 @@ final class SceneDocument: ObservableObject {
 
     func showCommandInputs() {
         guard command != nil, confirmation == nil, !isWorking || isPreviewing else { return }
+        retireIntersectingCutTargetCapture()
         cancelDirectBodyPlacement()
         cancelHolePointPlacement(); clearEdgeInspection(); automaticPreview = false
         if isPreviewing { cancelLoad() }
@@ -7439,6 +7456,7 @@ final class SceneDocument: ObservableObject {
 
     func cancelCommand() {
         guard !fileFinalizing else { return }
+        if isCapturingIntersectingCutTargets { cancelIntersectingCutTargetCapture(); return }
         if cancelDirectBodyPlacement() { return }
         if assemblyMotionFaceRequest != nil { assemblyMotionFaceRequest = nil; viewportGeneration = UUID(); return }
         if explodedEditorID != nil { closeExplodedEditor(); return }
@@ -8073,6 +8091,85 @@ final class SceneDocument: ObservableObject {
         guard let command, canPickBody(for: .tool), !fileFinalizing else { return }
         beginModelPlacement(.booleanTools(command.booleanTools, previewCommand: canApplyPreview ? command : nil),
                             includingAutomatic: true)
+    }
+
+    var isCapturingIntersectingCutTargets: Bool { intersectingCutTargetCapture != nil }
+
+    var canCaptureIntersectingCutTargets: Bool {
+        command?.canCaptureProfileCutTargets == true && !isCapturingIntersectingCutTargets && !hasActiveModelPlacement
+            && !commandSearch && !isWorking && !saving && !fileFinalizing && confirmation == nil
+    }
+
+    @discardableResult
+    func captureIntersectingCutTargets() -> Task<Void, Never>? {
+        guard canCaptureIntersectingCutTargets, let draft = command else { return nil }
+        let recipe: Feature
+        do { recipe = try draft.profileCutCaptureFeature(unit: unit) }
+        catch {
+            intersectingCutTargetCaptureFeedback = error.localizedDescription
+            return nil
+        }
+
+        let base = authoringPart
+        let evaluator = PartEvaluator(geometry: geometry)
+        let documentID = part.package.manifest.documentId
+        let documentRevision = part.package.manifest.revision
+        let evaluationID = part.evaluationID
+        let id = UUID()
+        intersectingCutTargetCaptureFeedback = nil
+        let work = Task { [weak self] in
+            let result: Result<[BodyVersion], Error>
+            do {
+                let targets = try await evaluator.captureIntersectedProfileCutTargets(recipe, in: base)
+                try Task.checkCancellation()
+                result = .success(targets)
+            } catch { result = .failure(error) }
+            guard let self, self.intersectingCutTargetCapture?.id == id else { return }
+            self.intersectingCutTargetCapture?.deadline.cancel()
+            self.intersectingCutTargetCapture = nil
+            guard self.command == draft, self.part.package.manifest.documentId == documentID,
+                  self.part.package.manifest.revision == documentRevision, self.part.evaluationID == evaluationID,
+                  self.authoringPart.evaluationID == base.evaluationID,
+                  !self.hasActiveModelPlacement, !self.isWorking, !self.fileFinalizing, self.confirmation == nil else { return }
+            switch result {
+            case .success(let targets) where targets.isEmpty:
+                self.intersectingCutTargetCaptureFeedback = String(localized: "The cut removes no measurable material from the available bodies.")
+            case .success(let targets):
+                self.changeCommand { value in
+                    value.target = targets.first
+                    value.usesMultipleCutTargets = targets.count > 1
+                    value.profileCutTargets = targets.count > 1 ? targets : []
+                }
+                let found = targets.count == 1
+                    ? String(localized: "Captured 1 target.")
+                    : String(localized: "Captured \(targets.count) targets.")
+                self.intersectingCutTargetCaptureFeedback = self.canApplyPreview || self.isWorking
+                    ? found : String(localized: "\(found) Choose Preview to verify the cuts.")
+            case .failure(let error):
+                self.intersectingCutTargetCaptureFeedback = error.localizedDescription
+            }
+        }
+        let deadline = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(15)) } catch { return }
+            guard let self, self.intersectingCutTargetCapture?.id == id else { return }
+            self.retireIntersectingCutTargetCapture()
+            self.intersectingCutTargetCaptureFeedback = String(localized: "The target check timed out. Choose targets by name or in the viewport.")
+        }
+        intersectingCutTargetCapture = .init(id: id, work: work, deadline: deadline)
+        return work
+    }
+
+    func cancelIntersectingCutTargetCapture() {
+        guard isCapturingIntersectingCutTargets else { return }
+        retireIntersectingCutTargetCapture()
+        intersectingCutTargetCaptureFeedback = String(localized: "Target check canceled.")
+    }
+
+    private func retireIntersectingCutTargetCapture() {
+        guard let capture = intersectingCutTargetCapture else { return }
+        intersectingCutTargetCapture = nil
+        capture.work.cancel()
+        capture.deadline.cancel()
     }
 
     func setProfileCutScope(_ multiple: Bool) {

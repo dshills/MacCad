@@ -2669,7 +2669,29 @@ private struct ModelingInspectorView: View {
             .help(command.isExtrudedCut ? "Choose the bodies this profile cuts. Multiple Bodies uses Fixed Depth or Through All."
                                        : "Choose the bodies this Revolve cuts.")
             .disabled(picking)
+            profileCutCaptureControls
             if command.isScopedProfileCut { profileCutTargetFields }
+        }
+    }
+
+    private var profileCutCaptureControls: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if document.isCapturingIntersectingCutTargets {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Checking intersections…").font(.caption).foregroundStyle(style.secondary)
+                    Spacer()
+                    Button("Cancel Capture", action: document.cancelIntersectingCutTargetCapture)
+                }
+            } else {
+                Button("Capture Intersecting Targets", systemImage: "scope") { _ = document.captureIntersectingCutTargets() }
+                    .help("Find earlier bodies that overlap the cutting tool. Preview checks the resulting cuts.")
+                    .disabled(!document.canCaptureIntersectingCutTargets)
+                    .accessibilityIdentifier("capture-intersecting-cut-targets")
+            }
+            if let feedback = document.intersectingCutTargetCaptureFeedback {
+                Text(feedback).font(.caption).foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 

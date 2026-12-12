@@ -681,6 +681,14 @@ A 90° Revolve Cut used the direction of an exact off-origin B-rep edge. Two dis
 
 Rectangular pattern copies cut separate selected disks. Each disk reported the copy position that missed it. A patterned Extrude Through All also cut at its shifted start plane and reported missed positions by target.
 
+## Capture intersecting targets
+
+The hosted document captured one plate at Fixed Depth and two at Through All, including a hidden plate. It excluded face-only contact and stock added later in the timeline. A captured Revolve scope excluded stock inside the tool's bore and axial face contact. Preview and Apply cut the two selected solids and saved the ordered scope. Canceling a check restored ready Preview, changing the draft discarded the pending result, and a reverse cut with no hits retained the earlier scope and preview.
+
+Native proofs measured 128 mm³ for overlapping and duplicate cutters, counted tangent contact as zero, and reset all outputs on cancellation. The transient Through All cutter spanned ±160,000 mm and verified 125.664 mm³ of overlap with stock 99,500 mm from the origin. The 65-target fixture diagnosed the limit without truncating the selection.
+
+The 19 focused tests passed in 1.40 seconds. The integrated December 11, 2026 Xcode run covered both milestones with 981 passes, three opt-in skips, and zero failures in 281.07 seconds of testing. Source checksums matched. The test host exited, managed scratch was empty, and the recovery inventory matched its baseline. Removed the test-generated macOS window state.
+
 ## Offset start planes for Extrude and Cut
 
 ### Native workflow

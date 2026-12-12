@@ -71,7 +71,7 @@ final class ScopedRevolveCutTests: XCTestCase {
         XCTAssertEqual(reopened.scopedCutRemovals[cut.id]?.map(\.target), scope)
     }
 
-    @MainActor func testPatternedRevolveCutKeepsEachTargetsActualCopyResults() async throws {
+    @MainActor func testPatternedRevolveCaptureAndCutKeepEachTargetsActualCopyResults() async throws {
         let history = makeHistory()
         let axis = try await referenceAxis(in: history)
         let seed = try await disk(at: 0, depth: 1, name: "Seed Material", in: history)
@@ -80,12 +80,14 @@ final class ScopedRevolveCutTests: XCTestCase {
         let far = try await disk(at: 0, depth: 1, centerX: 40, name: "Disjoint", in: history)
         let profile = try await turningProfile(in: history)
         let grid = try CutPattern.rectangular(.init(columns: 1, rows: 2, columnSpacing: 0, rowSpacing: 9))
+        let pattern = revolve(profile.id, axis: axis, targets: [], pattern: grid)
         var hidden = history.current.package
         let copyIndex = try XCTUnwrap(hidden.manifest.bodies.firstIndex { $0.id == copy.id })
         hidden.manifest.bodies[copyIndex].visible = false
         let evaluator = PartEvaluator(geometry: geometry)
         let prefix = try await evaluator.evaluate(hidden)
-        let order = [seed.version, copy.version]
+        let order = try await evaluator.captureIntersectedProfileCutTargets(pattern, in: prefix)
+        XCTAssertEqual(order, [seed.version, copy.version])
         XCTAssertEqual(prefix.active[faceContact.id], faceContact.version)
         XCTAssertEqual(prefix.active[far.id], far.version)
         XCTAssertFalse(prefix.visibleBodies.contains { $0.id == copy.id })
@@ -102,9 +104,13 @@ final class ScopedRevolveCutTests: XCTestCase {
         XCTAssertNil(result.patternCutDiagnostics[scoped.id])
         XCTAssertEqual(result.active[faceContact.id], faceContact.version)
 
+        // An existing feature ID limits capture to its historical inputs even when given the whole model.
+        let recapture = revolve(profile.id, axis: axis, targets: [], pattern: grid, id: scoped.id)
+        let current = try await evaluator.captureIntersectedProfileCutTargets(recapture, in: result)
+        XCTAssertEqual(current, order)
     }
 
-    @MainActor func testPatternedExtrudeScopeUsesShiftedThroughAll() async throws {
+    @MainActor func testPatternedExtrudeScopeAndShiftedCaptureUseTheSameTool() async throws {
         let history = makeHistory()
         let seed = try await disk(at: 3, depth: 1, name: "Seed", in: history)
         let copy = try await disk(at: 3, depth: 1, centerX: 24, name: "Copy", in: history)
@@ -112,7 +118,11 @@ final class ScopedRevolveCutTests: XCTestCase {
         let profile = try await add(Feature.rectSketch(Point2(3, -1), Point2(5, 1)), to: history)
         let grid = try CutPattern.rectangular(.init(columns: 2, rows: 1, columnSpacing: 20, rowSpacing: 0))
         var parameters = ExtrudeParameters(distance: 1, mode: .cut, extent: .throughAll, pattern: grid, startOffset: 2)
-        let targets = [seed.version, copy.version]
+        let evaluator = PartEvaluator(geometry: geometry)
+        let prefix = history.current
+        let recipe = Feature(.extrude(parameters), inputs: [.profile(profile.id)])
+        let targets = try await evaluator.captureIntersectedProfileCutTargets(recipe, in: prefix)
+        XCTAssertEqual(targets, [seed.version, copy.version])
         parameters.multipleTargets = true
         let scoped = Feature(.extrude(parameters), inputs: [.profile(profile.id)] + targets.map(FeatureInput.target))
         try await append(scoped, to: history)
@@ -121,6 +131,28 @@ final class ScopedRevolveCutTests: XCTestCase {
         XCTAssertEqual(rows[1].patternDiagnostics?.positionsWithoutMaterial, [1])
         for row in rows { XCTAssertEqual(row.removedVolume, 4, accuracy: 1e-8) }
         XCTAssertEqual(history.current.active[behind.id], behind.version)
+    }
+
+    @MainActor func testCaptureRejectsMoreThanSixtyFourPositiveTargets() async throws {
+        let history = makeHistory()
+        let seed = try await disk(at: 0, depth: 1, name: "One of Many", in: history)
+        let profile = try await add(Feature.rectSketch(Point2(3, -1), Point2(5, 1)), to: history)
+        var package = history.current.package
+        for index in 1...64 {
+            let placement = RigidTransform(translation: SIMD3(0, 0, Double(index) * 2))
+            package.manifest.features.append(Feature(.bodyInstance(placement), inputs: [.target(seed.version)]))
+        }
+        let evaluator = PartEvaluator(geometry: geometry)
+        let evaluated = try await evaluator.evaluate(package)
+        XCTAssertEqual(evaluated.active.count, 65)
+        let cut = Feature(.extrude(.init(distance: 1, mode: .cut, extent: .throughAll)), inputs: [.profile(profile.id)])
+        do {
+            _ = try await evaluator.captureIntersectedProfileCutTargets(cut, in: evaluated)
+            XCTFail("Capture silently truncated 65 matching bodies.")
+        } catch let failure as GeometryFailure {
+            XCTAssertEqual(failure.fields, [.target])
+            XCTAssertTrue(failure.message.contains("64"), failure.message)
+        }
     }
 
     private struct Axis {

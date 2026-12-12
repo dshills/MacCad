@@ -1029,6 +1029,53 @@ public final class GeometryService: Sendable {
         }
     }
 
+    /// Proves measurable overlap against the combined cutter without creating a Cut result.
+    func intersectedProfileCutTargetIndices(_ targets: [Solid], tools: [Solid], pattern: CutPattern?, frame: SketchFrame) async throws -> [Int] {
+        let volumes = try await profileCutOverlapVolumes(targets, tools: tools, pattern: pattern, frame: frame)
+        return volumes.indices.filter { volumes[$0] > 0 }
+    }
+
+    func profileCutOverlapVolume(of target: Solid, with tools: [Solid], pattern: CutPattern? = nil,
+                                 frame: SketchFrame? = nil) async throws -> Double {
+        let volumes = try await profileCutOverlapVolumes([target], tools: tools, pattern: pattern, frame: frame)
+        return volumes[0]
+    }
+
+    private func profileCutOverlapVolumes(_ targets: [Solid], tools: [Solid], pattern: CutPattern?,
+                                          frame: SketchFrame?) async throws -> [Double] {
+        guard !targets.isEmpty else { return [] }
+        return try await runCancellable { cancellation in
+            try withUnsafePointer(to: cancellation) { context in
+                try Self.withSolidPointers(targets) { stocks in
+                    try Self.withSolidPointers(tools) { cutters in
+                        var volumes = [Double](repeating: 0, count: stocks.count)
+                        let status = try volumes.withUnsafeMutableBufferPointer { output in
+                            func measure(grid: UnsafePointer<MCGCutGrid>? = nil,
+                                         circle: UnsafePointer<MCGCutCircle>? = nil) -> MCGStatus {
+                                mcg_profile_cut_overlap_volumes(stocks.baseAddress, stocks.count, cutters.baseAddress,
+                                                                cutters.count, grid, circle,
+                                                                WorkerCancellation.nativeCheck, context, output.baseAddress)
+                            }
+                            guard let pattern else { return measure() }
+                            guard let frame else { throw GeometryFailure(.invalidInput, "A cutter pattern needs a sketch plane.", fields: .profile) }
+                            switch pattern {
+                            case .rectangular(let pattern):
+                                var grid = Self.patternGrid(pattern, in: frame)
+                                return measure(grid: &grid)
+                            case .circular(let pattern):
+                                var circle = Self.patternCircle(pattern, in: frame)
+                                return measure(circle: &circle)
+                            }
+                        }
+                        if status.code == MCG_CANCELLED { throw CancellationError() }
+                        try Self.check(status)
+                        return volumes
+                    }
+                }
+            }
+        }
+    }
+
     func applySweep(_ sweep: Solid, to target: Solid, mode: ExtrudeParameters.Mode) async throws -> Solid {
         try await runSolid { mcg_apply_sweep(target.pointer, sweep.pointer, mode.nativeSweepMode, $0) }
     }

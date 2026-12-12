@@ -296,6 +296,12 @@ While replacing either face, the viewport shows the bodies in their input positi
 
 Use **Single Body** for **To Face**.
 
+### Capture intersecting targets
+
+Set the sketch, extent or angle, and pattern for the cut. Choose **Capture Intersecting Targets** in the inspector or the **Model** menu. MacCad checks native common volume against the bodies available before the cut, including hidden ones. A touching face or edge contributes zero volume.
+
+Capture fills the editable scope with eligible bodies. Choose **Preview** to verify the actual cuts, then **Apply**. If no bodies qualify, the check fails, or you cancel it, you can continue with the previous selections.
+
 ## Extrude or cut to a face
 
 1. Choose **To Face** in Extrude's **Extent** or Cut's **Depth**. Set the sweep direction to **Normal** or **Reverse**.
