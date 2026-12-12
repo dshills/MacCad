@@ -1329,6 +1329,10 @@ struct ModelCommand: Equatable {
     var supportsMultipleProfileJoinTargets: Bool { isProfileJoin && (kind == .revolve || sweepExtent == .distance) }
     var canCaptureProfileCutTargets: Bool { supportsMultipleProfileCutTargets && hasProfileCaptureInputs }
     var canCaptureProfileJoinTargets: Bool { supportsMultipleProfileJoinTargets && hasProfileCaptureInputs }
+    var canCaptureSketchHoleTargets: Bool {
+        enabled && isSketchPlaneHole && hole?.layoutSketch != nil && hole?.usesSketchCenters == true
+            && hole?.sketchCenters.isEmpty == false && hole?.depthKind != .toFace
+    }
     private var hasProfileCaptureInputs: Bool {
         guard enabled, profile != nil,
               !acceptsSelectedContours || (profileCurveIDs?.isEmpty != true && (!usesProfileRegion || profileRegion != nil)) else { return false }
@@ -1548,6 +1552,13 @@ struct ModelCommand: Equatable {
         return try feature(unit: unit, capturingProfileTargets: true)
     }
 
+    func sketchHoleCaptureFeature(unit: LengthUnit) throws -> Feature {
+        guard canCaptureSketchHoleTargets else {
+            throw ModelInputError("Choose sketch centers and a Blind or Through All hole before capturing stock.", fields: .profile)
+        }
+        return try feature(unit: unit, capturingProfileTargets: true)
+    }
+
     private func feature(unit: LengthUnit, capturingProfileTargets: Bool) throws -> Feature {
         var inputs: [FeatureInput] = []
         if kind == .loft {
@@ -1597,14 +1608,15 @@ struct ModelCommand: Equatable {
             else if kind != .sweep { inputs.append(targetInput) }
         }
         let parameters = try buildParameters(inputs: &inputs, targetInput: targetInput, selectedCurves: selectedCurves,
-                                             selectedRegion: selectedRegion, multipleTargets: multipleTargets, unit: unit)
+                                             selectedRegion: selectedRegion, multipleTargets: multipleTargets,
+                                             capturingProfileTargets: capturingProfileTargets, unit: unit)
         let expressions = try buildExpressions(for: parameters, unit: unit)
         return Feature(parameters, inputs: inputs, name: name, id: id, enabled: enabled, expressions: expressions)
     }
 
     private func buildParameters(inputs: inout [FeatureInput], targetInput: FeatureInput?,
                                  selectedCurves: [CADID]?, selectedRegion: SketchRegionReference?,
-                                 multipleTargets: Bool, unit: LengthUnit) throws -> Feature.Parameters {
+                                 multipleTargets: Bool, capturingProfileTargets: Bool, unit: LengthUnit) throws -> Feature.Parameters {
         switch kind {
         case .extrude, .cut:
             let mode = kind == .cut ? .cut : self.mode
@@ -1634,6 +1646,10 @@ struct ModelCommand: Equatable {
             if isSketchPlaneHole {
                 guard hole.usesSketchCenters, let layout = hole.layoutSketch else {
                     throw ModelInputError("Choose a finished sketch with circles or arcs.", fields: .profile)
+                }
+                if capturingProfileTargets {
+                    inputs = [.profile(layout)]
+                    return .hole(try hole.parameters(unit: unit, pattern: nil))
                 }
                 let limit = HoleParameters.sketchTargetCount
                 guard limit.contains(sketchHoleTargets.count) else {

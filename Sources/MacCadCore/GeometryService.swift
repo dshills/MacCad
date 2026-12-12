@@ -1073,6 +1073,29 @@ public final class GeometryService: Sendable {
         }
     }
 
+    /// Proves which candidates overlap at least one Hole position without cutting them.
+    func intersectedHoleTargetIndices(_ targets: [Solid], cutter: Solid, at locations: [HoleSketchLocation],
+                                      origin: SIMD3<Double>) async throws -> [Int] {
+        guard !targets.isEmpty else { return [] }
+        return try await runCancellable { cancellation in
+            try withUnsafePointer(to: cancellation) { context in
+                try Self.withSolidPointers(targets) { stocks in
+                    try Self.withHoleSketchPlacements(locations, origin: origin) { placements in
+                        var captured = [UInt8](repeating: 0, count: stocks.count)
+                        let status = captured.withUnsafeMutableBufferPointer { proof in
+                            mcg_capture_grouped_hole_targets(stocks.baseAddress, stocks.count, cutter.pointer,
+                                                             placements.baseAddress, placements.count,
+                                                             WorkerCancellation.nativeCheck, context, proof.baseAddress)
+                        }
+                        if status.code == MCG_CANCELLED { throw CancellationError() }
+                        try Self.check(status)
+                        return captured.indices.filter { captured[$0] == 1 }
+                    }
+                }
+            }
+        }
+    }
+
     /// Replays only the new positions. The identity at index zero proves separation from the source tool.
     func repeatFeature(stocks: [Solid], seed: Solid, placements: [ResolvedFaceMove], mode: ExtrudeParameters.Mode,
                        id: CADID) async throws -> (solids: [Solid], positions: [Set<Int>]) {

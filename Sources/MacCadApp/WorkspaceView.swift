@@ -3515,7 +3515,19 @@ private struct ModelingInspectorView: View {
     }
 
     private var profileCaptureControls: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        let help: String
+        let identifier: String
+        if command.isSketchPlaneHole {
+            help = "Find earlier stock that overlaps the drill volume from the selected centers. Preview checks the holes in each body."
+            identifier = "capture-intersecting-hole-targets"
+        } else if command.isProfileJoin {
+            help = "Find earlier bodies that overlap the profile tool. Pick bodies that only touch it by hand."
+            identifier = "capture-intersecting-join-targets"
+        } else {
+            help = "Find earlier bodies that overlap the cutting tool. Preview checks the resulting cuts."
+            identifier = "capture-intersecting-cut-targets"
+        }
+        return VStack(alignment: .leading, spacing: 5) {
             if document.isCapturingIntersectingProfileTargets {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
@@ -3525,10 +3537,9 @@ private struct ModelingInspectorView: View {
                 }
             } else {
                 Button("Capture Intersecting Targets", systemImage: "scope") { _ = document.captureIntersectingProfileTargets() }
-                    .help(command.isProfileJoin ? "Find earlier bodies that overlap the profile tool. Pick bodies that only touch it by hand."
-                                               : "Find earlier bodies that overlap the cutting tool. Preview checks the resulting cuts.")
+                    .help(help)
                     .disabled(!document.canCaptureIntersectingProfileTargets)
-                    .accessibilityIdentifier(command.isProfileJoin ? "capture-intersecting-join-targets" : "capture-intersecting-cut-targets")
+                    .accessibilityIdentifier(identifier)
             }
             if let feedback = document.intersectingProfileTargetCaptureFeedback {
                 Text(feedback).font(.caption).foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
@@ -4084,8 +4095,9 @@ private struct ModelingInspectorView: View {
                 Text("Plane Normal").tag(HoleParameters.SketchDirection.normal)
                 Text("Reverse").tag(HoleParameters.SketchDirection.reverse)
             }.pickerStyle(.segmented).disabled(picking).accessibilityIdentifier("sketch-hole-direction")
-            holeStockFields
             holeMachiningFields(hole).disabled(picking)
+            holeStockFields
+            profileCaptureControls
         }
     }
 

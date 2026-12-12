@@ -942,7 +942,7 @@ public struct PartEvaluator: Sendable {
     public func evaluate(_ package: PartPackage) async throws -> PartEvaluation { try await evaluate(package, reusing: nil) }
 
     /// Captures overlapping active authored bodies in document order without changing the evaluation.
-    /// The recipe contains one profile and the reference axis edge when applicable, with no saved targets.
+    /// The recipe contains a profile or Hole layout and the reference axis edge when applicable, with no saved targets.
     public func captureIntersectedProfileTargets(_ feature: Feature, in prefix: PartEvaluation) async throws -> [BodyVersion] {
         try Task.checkCancellation()
         let savedOwner = prefix.package.manifest.componentOwner(ofFeature: feature.id)
@@ -954,13 +954,22 @@ public struct PartEvaluator: Sendable {
             recipe.parameters = try recipe.parameters.resolving(recipe.expressions, parameters: manifest.parameterResolution().values,
                                                                   namesByID: manifest.parameterNamesByID)
         }
-        _ = try recipe.validatedScopedProfileInputs(capturing: true)
+        if !recipe.isSketchPlaneHole { _ = try recipe.validatedScopedProfileInputs(capturing: true) }
         let owner = manifest.normalizedComponentOwner(recipe.componentID)
         let ownership = manifest.componentOwnership
         try manifest.validateComponentScope(of: recipe, componentIDs: Set(manifest.components.map(\.id)),
                                             knownFeatures: Set(manifest.features.map(\.id)), knownBodies: Set(prefix.active.keys),
                                             ownership: ownership)
         let targets = prefix.bodies.filter { ownership.bodies[$0.id] == owner }
+        if case .hole(let parameters) = recipe.parameters, let direction = parameters.sketchDirection {
+            guard recipe.enabled, recipe.inputs.count == 1, case .profile(let sketch)? = recipe.inputs.first,
+                  let centers = parameters.sketchCenters else {
+                throw GeometryFailure(.invalidInput, "Capture requires a sketch-plane Hole with a layout and no saved targets.",
+                                      fields: .profile)
+            }
+            return try await captureSketchHoleTargets(parameters, direction: direction, sketch: sketch, centers: centers,
+                                                      candidates: targets, feature: recipe.id, in: prefix)
+        }
         let tools: [GeometryService.ExtrudedBody], pattern: CutPattern?, frame: SketchFrame
         switch recipe.parameters {
         case .extrude(let parameters) where parameters.mode != .newBody && parameters.extent != .toFace:
@@ -992,6 +1001,26 @@ public struct PartEvaluator: Sendable {
             throw GeometryFailure(.kernel, "The native overlap results do not match the candidate bodies.", fields: .target)
         }
         return indices.map { targets[$0].version }
+    }
+
+    private func captureSketchHoleTargets(_ parameters: HoleParameters, direction: HoleParameters.SketchDirection,
+                                          sketch: CADID, centers: [CADID], candidates: [EvaluatedBody],
+                                          feature: CADID, in result: PartEvaluation) async throws -> [BodyVersion] {
+        let layout = try sketchHoleLayout(sketch, in: result)
+        let locations = try await holeSketchLocations(centers, sketchID: sketch, on: layout, requiringEntry: nil, in: result)
+        guard !candidates.isEmpty else { return [] }
+        let frame = sketchHoleCutter(on: layout, center: locations[0].center, direction: direction)
+        let length = holeCutterLength(parameters, in: frame, targets: candidates.map { $0.scene.properties })
+        let cutter = try await geometry.holeTool(parameters, frame: frame, length: length, id: feature)
+        let indices = try await geometry.intersectedHoleTargetIndices(candidates.map { $0.scene.solid }, cutter: cutter,
+                                                                      at: locations, origin: frame.origin)
+        try Task.checkCancellation()
+        let limit = HoleParameters.sketchTargetCount.upperBound
+        guard indices.count <= limit else {
+            throw GeometryFailure(.invalidInput, "The drill intersects more than \(limit) bodies. Adjust the layout or pick stock explicitly.",
+                                  fields: .target)
+        }
+        return indices.map { candidates[$0].version }
     }
 
     public func captureIntersectedProfileCutTargets(_ feature: Feature, in prefix: PartEvaluation) async throws -> [BodyVersion] {

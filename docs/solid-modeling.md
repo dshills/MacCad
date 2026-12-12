@@ -175,8 +175,9 @@ When you edit the Hole, change the depth, dimensions, or stock selection in the 
 
 1. Finish a sketch with points, circles, or circular arcs at the desired hole centers. Select it and choose **Model → Hole**, or open **Model → Hole from Sketch Plane** and choose the layout in the inspector. A sketch on a datum, a raised construction plane, or a supported face can be used.
 2. Check the centers to drill. **Plane Normal** sends the drill along the plane’s positive normal. **Reverse** sends it the other way. The arrows start at the selected centers and point in the drill direction.
-3. Choose **Stock Bodies** in the viewport or use **Add Body** to include them by name. Each chosen center must remove material somewhere in the selected stock, and each selected body must be cut. Unselected bodies are ignored.
-4. Choose the diameter and **Blind** or **Through All**. The blind depth starts at the sketch plane, including any air gap. A blind hole can have a flat bottom or a drill point. Check the per-body volumes in **Preview**, then **Apply**. A failed depth, direction, or stock edit leaves the last valid preview available.
+3. Choose the diameter and **Blind** or **Through All**. The blind depth starts at the sketch plane, including any air gap. A blind hole can have a flat bottom or a drill point.
+4. Choose **Capture Intersecting Targets** to fill **Stock Bodies** with the earlier bodies the drill would enter, including hidden bodies in the active component. Capture uses the selected direction, depth, and drill point. You can also pick stock in the viewport or use **Add Body** to choose it by name.
+5. Check the per-body volumes in **Preview**, then **Apply**. Each chosen center must remove material somewhere in the selected stock, and each selected body must be cut. Apply saves the chosen bodies in the Hole feature. Use Capture again to refresh the list after changing the layout or depth. A failed depth, direction, or stock edit leaves the last valid preview available.
 
 Editing the source plane or moving its selected centers moves the holes on replay. To repair a missing plane, choose an earlier solved sketch and reselect the centers in **Edit Feature**. Use a face-based Hole for counterbores, countersinks, or To Face depth.
 

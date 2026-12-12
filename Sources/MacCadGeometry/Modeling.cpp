@@ -8509,10 +8509,8 @@ MCGStatus circularPositions(MCGCutCircle circle, MCGShape **out, Apply apply) {
 }
 
 template <typename Apply>
-MCGStatus holeLayoutPositions(const MCGHolePlacement *positions, size_t count, MCGFrame frame, MCGShape **out, Apply apply,
+MCGStatus holeLayoutPositions(const MCGHolePlacement *positions, size_t count, MCGFrame frame, Apply apply,
                               bool allowsCoincident = false) {
-    if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
-    *out = nullptr;
     if (!positions || count < 1 || count > maximumPatternPositions) {
         return status(MCG_INVALID_INPUT, "Select from 1 to 100 sketch centers.", MCG_INPUT_PROFILE);
     }
@@ -8539,6 +8537,14 @@ MCGStatus holeLayoutPositions(const MCGHolePlacement *positions, size_t count, M
         }
         return apply(static_cast<uint32_t>(count), [&](uint32_t index) { return placements[index]; });
     });
+}
+
+template <typename Apply>
+MCGStatus holeLayoutPositions(const MCGHolePlacement *positions, size_t count, MCGFrame frame, MCGShape **out, Apply apply,
+                              bool allowsCoincident = false) {
+    if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
+    *out = nullptr;
+    return holeLayoutPositions(positions, count, frame, apply, allowsCoincident);
 }
 
 template <bool joining>
@@ -9166,9 +9172,9 @@ MCGStatus buildGroupedHoleStock(const MCGShape &stock, const GroupedHoleStock &p
 }
 
 template <typename Place>
-MCGStatus cutGroupedHole(const MCGShape *const *targets, size_t targetCount, const MCGShape &seed, uint32_t placementCount,
-                         Place place, bool preserveSeedKey, const occ::handle<LeadProgress> &progress,
-                         MCGShape **outputs, uint8_t *hits) {
+MCGStatus evaluateGroupedHole(const MCGShape *const *targets, size_t targetCount, const MCGShape &seed, uint32_t placementCount,
+                              Place place, bool preserveSeedKey, const occ::handle<LeadProgress> &progress,
+                              MCGShape **outputs, uint8_t *hits, uint8_t *captured = nullptr) {
     constexpr double toolEnvelope = 800000;
     if (leadCancelled(progress)) { return status(MCG_CANCELLED, groupedHoleCanceled); }
     MCGProperties toolProperties{};
@@ -9229,9 +9235,17 @@ MCGStatus cutGroupedHole(const MCGShape *const *targets, size_t targetCount, con
                 effectiveAnywhere[index] = true;
             }
         }
-        if (proof.effectiveTools.empty()) {
+        if (!captured && proof.effectiveTools.empty()) {
             return status(MCG_NO_MATERIAL_EFFECT, "The hole layout does not cut this body.", MCG_INPUT_TARGET, target + 1);
         }
+    }
+
+    if (captured) {
+        if (leadCancelled(progress)) { return status(MCG_CANCELLED, groupedHoleCanceled); }
+        for (size_t target = 0; target < targetCount; ++target) {
+            captured[target] = !stocks[target].effectiveTools.empty();
+        }
+        return status();
     }
 
     for (size_t position = 0; position < placementCount; ++position) {
@@ -9670,8 +9684,24 @@ MCGStatus mcg_cut_grouped_hole(const MCGShape *const *targets, size_t targetCoun
     }
     return holeLayoutPositions(placements, placementCount, *tool->holeAxisFrame, outputs, [&](uint32_t positions, auto place) {
         const auto progress = shouldCancel ? occ::handle<LeadProgress>(new LeadProgress(shouldCancel, context)) : occ::handle<LeadProgress>{};
-        return cutGroupedHole(targets, targetCount, *tool, positions, place, preserveSeedKey != 0, progress, outputs, hits);
+        return evaluateGroupedHole(targets, targetCount, *tool, positions, place, preserveSeedKey != 0, progress, outputs, hits);
     }, true);
+}
+
+MCGStatus mcg_capture_grouped_hole_targets(const MCGShape *const *targets, size_t targetCount, const MCGShape *tool,
+                                          const MCGHolePlacement *placements, size_t placementCount,
+                                          MCGShouldCancel shouldCancel, const void *context, uint8_t *captured) {
+    if (!targets || !targetCount || !captured) {
+        return status(MCG_INVALID_INPUT, "Candidate stock and an overlap output are required.", MCG_INPUT_TARGET);
+    }
+    std::fill_n(captured, targetCount, 0);
+    if (!tool || !tool->holeAxisFrame) {
+        return status(MCG_INVALID_INPUT, "Build a valid hole cutter for the layout.", MCG_INPUT_PROFILE);
+    }
+    return holeLayoutPositions(placements, placementCount, *tool->holeAxisFrame, [&](uint32_t positions, auto place) {
+        const auto progress = shouldCancel ? occ::handle<LeadProgress>(new LeadProgress(shouldCancel, context)) : occ::handle<LeadProgress>{};
+        return evaluateGroupedHole(targets, targetCount, *tool, positions, place, false, progress, nullptr, nullptr, captured);
+    });
 }
 
 MCGStatus mcg_cut_hole_layout_to_plane(const MCGShape *target, MCGFrame frame, MCGHoleTool hole, MCGPlane end,

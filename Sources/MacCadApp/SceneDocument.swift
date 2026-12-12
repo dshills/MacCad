@@ -11970,7 +11970,8 @@ final class SceneDocument: ObservableObject {
     var isCapturingIntersectingProfileTargets: Bool { intersectingProfileTargetCapture != nil }
 
     var canCaptureIntersectingProfileTargets: Bool {
-        (command?.canCaptureProfileCutTargets == true || command?.canCaptureProfileJoinTargets == true)
+        (command?.canCaptureProfileCutTargets == true || command?.canCaptureProfileJoinTargets == true
+            || command?.canCaptureSketchHoleTargets == true)
             && !isCapturingIntersectingProfileTargets && !hasActiveModelPlacement
             && !commandSearch && !isWorking && !saving && !fileFinalizing && confirmation == nil
     }
@@ -11979,8 +11980,11 @@ final class SceneDocument: ObservableObject {
     func captureIntersectingProfileTargets() -> Task<Void, Never>? {
         guard canCaptureIntersectingProfileTargets, let draft = command else { return nil }
         var recipe: Feature
-        do { recipe = try draft.isProfileJoin ? draft.profileJoinCaptureFeature(unit: unit) : draft.profileCutCaptureFeature(unit: unit) }
-        catch {
+        do {
+            if draft.isSketchPlaneHole { recipe = try draft.sketchHoleCaptureFeature(unit: unit) }
+            else if draft.isProfileJoin { recipe = try draft.profileJoinCaptureFeature(unit: unit) }
+            else { recipe = try draft.profileCutCaptureFeature(unit: unit) }
+        } catch {
             intersectingProfileTargetCaptureFeedback = error.localizedDescription
             return nil
         }
@@ -12009,9 +12013,13 @@ final class SceneDocument: ObservableObject {
                   !self.hasActiveModelPlacement, !self.isWorking, !self.fileFinalizing, self.confirmation == nil else { return }
             switch result {
             case .success(let targets) where targets.isEmpty:
-                self.intersectingProfileTargetCaptureFeedback = draft.isProfileJoin
-                    ? String(localized: "The sweep has no measurable overlap. You can select bodies that meet at a face by name or in the viewport.")
-                    : String(localized: "The cut removes no measurable material from the available bodies.")
+                self.intersectingProfileTargetCaptureFeedback = if draft.isProfileJoin {
+                    String(localized: "The sweep has no measurable overlap. You can select bodies that meet at a face by name or in the viewport.")
+                } else if draft.isSketchPlaneHole {
+                    String(localized: "The holes remove no measurable material from the available stock. Check the drill direction and depth.")
+                } else {
+                    String(localized: "The cut removes no measurable material from the available bodies.")
+                }
             case .success(let targets):
                 self.stageCapturedProfileTargets(targets, for: draft)
             case .failure(let error):
@@ -12037,11 +12045,14 @@ final class SceneDocument: ObservableObject {
             ordered.insert(retained, at: 0)
         }
         changeCommand { value in
-            value.target = ordered.first
-            if draft.isProfileJoin {
+            if draft.isSketchPlaneHole {
+                StockScope.sketchHole.setTargets(ordered, in: &value)
+            } else if draft.isProfileJoin {
+                value.target = ordered.first
                 value.usesMultipleJoinTargets = ordered.count > 1
                 value.profileJoinTargets = ordered.count > 1 ? ordered : []
             } else {
+                value.target = ordered.first
                 value.usesMultipleCutTargets = ordered.count > 1
                 value.profileCutTargets = ordered.count > 1 ? ordered : []
             }
