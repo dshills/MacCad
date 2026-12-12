@@ -210,7 +210,7 @@ struct MacCadMCP {
              ["revision": integer, "name": string], requiring: ["revision", "name"]),
         tool("rename_component", "Preview renaming a component while retaining its bodies and placement. Apply or cancel the returned plan.",
              ["revision": integer, "componentID": string, "name": string], requiring: ["revision", "componentID", "name"]),
-        placeComponentTool,
+        placeComponentTool, alignComponentTool,
         tool("list_motions", "List saved hinges, sliders and screw drives with current positions, units, travel limits and any diagnostics.", readOnly: true),
         tool("set_motion", "Preview an absolute position on a saved motion from maccad_list_motions. Use mm for sliders and radians for hinges or screw drives. Check travel separately for collisions. Apply or cancel the returned plan.",
              ["motionID": string, "target": number, "revision": integer], requiring: ["motionID", "target", "revision"]),
@@ -393,6 +393,7 @@ struct MacCadMCP {
         case "maccad_create_component": return try previewSingleStep(.createComponent, args, in: doc)
         case "maccad_rename_component": return try previewSingleStep(.renameComponent, args, in: doc)
         case "maccad_place_component": return try previewSingleStep(.placeComponent, args, in: doc)
+        case "maccad_align_component": return try previewSingleStep(.alignComponent, args, in: doc)
         case "maccad_list_motions": return motionList(in: doc.part)
         case "maccad_set_motion": return try previewSingleStep(.setMotion, args, in: doc)
         case "maccad_check_travel": return try await checkTravel(args, in: doc)
@@ -1027,7 +1028,7 @@ struct MacCadMCP {
                 var result: Object = [:]
                 switch step.command {
                 case .listComponents: result = componentList(in: part)
-                case .createComponent, .renameComponent, .placeComponent:
+                case .createComponent, .renameComponent, .placeComponent, .alignComponent:
                     result = try await componentStep(step.command, args: args, history: history)
                 case .listMotions: result = motionList(in: part)
                 case .setMotion:

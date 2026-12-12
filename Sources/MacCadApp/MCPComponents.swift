@@ -11,6 +11,48 @@ extension MacCadMCP {
                     requiring: ["revision", "componentID"])
     }
 
+    static var alignComponentTool: Tool {
+        let selector = modelingObject(["body": string, "featureID": string, "reference": string],
+                                      requiring: ["body", "featureID", "reference"])
+        return tool("align_component", "Preview a static placement using two maccad_get_topology item selectors of the same kind on different components. Planar faces oppose with optional signed gapMM. Straight edges match at their midpoints. Use flip to match face normals or reverse edge direction. Vertices coincide without rotating. Apply or cancel the returned plan.",
+                    ["revision": integer, "componentID": string, "kind": choice(["face", "edge", "vertex"]),
+                     "source": selector, "destination": selector, "gapMM": number, "flip": boolean],
+                    requiring: ["revision", "componentID", "kind", "source", "destination"])
+    }
+
+    private func alignedComponent(_ owner: CADID?, args: Arguments, history: PartHistory) async throws -> PartHistory.Candidate {
+        let part = history.current
+        let kind: String = try args.required("kind")
+        let geometry: ComponentAlignmentReference.Kind
+        switch kind {
+        case "face": geometry = .face
+        case "edge": geometry = .edge
+        case "vertex": geometry = .point
+        default: throw MCPFailure("Choose face, edge or vertex for alignment.")
+        }
+        guard geometry == .face || args.values["gapMM"] == nil else {
+            throw MCPFailure("Only planar faces accept a gap.")
+        }
+        guard geometry != .point || args.values["flip"] == nil else {
+            throw MCPFailure("Vertex alignment preserves rotation. Omit flip.")
+        }
+        func reference(_ role: String) throws -> ComponentAlignmentReference {
+            let selector = Arguments(values: try args.object(role))
+            let body = try activeBody(selector.required("body"), in: part, authored: false)
+            let producer: CADID = try selector.required("featureID")
+            let key: String = try selector.required("reference")
+            guard producer == body.version.featureId, try refs(kind, of: body.scene.mesh).values.contains(key) else {
+                throw MCPFailure("Choose a current \(role) \(kind) selector from maccad_get_topology.")
+            }
+            return ComponentAlignmentReference(version: body.version, key: key, kind: geometry)
+        }
+        let aligned = try await history.prepareComponentAlignment(
+            owner, moving: reference("source"), fixed: reference("destination"),
+            from: part.package.manifest.componentPlacement(owner),
+            gap: args.optional("gapMM") ?? 0, flip: args.optional("flip") ?? false)
+        return aligned.candidate
+    }
+
     // The implicit root uses the same handle as native component insertion until it gets a saved ID.
     private func componentRecords(_ manifest: PartManifest) -> [PartComponent] {
         manifest.components.isEmpty ? [PartComponent(id: manifest.documentId, name: PartComponent.rootName)] : manifest.components
@@ -57,6 +99,9 @@ extension MacCadMCP {
         case .renameComponent:
             owner = try componentOwner(args, in: history.current)
             candidate = try await history.prepareRenameComponent(owner, name: args.required("name"))
+        case .alignComponent:
+            owner = try componentOwner(args, in: history.current)
+            candidate = try await alignedComponent(owner, args: args, history: history)
         case .placeComponent:
             owner = try componentOwner(args, in: history.current)
             let previous = history.current.package.manifest.componentPlacement(owner)
@@ -77,7 +122,9 @@ extension MacCadMCP {
         let ownership = manifest.componentOwnership.bodies
         let bodies = part.assembledBodies.filter { ownership[$0.id] == owner }
         var result = componentSummary(record, root: owner == nil, bodies: bodies.map(\.id))
-        if command == .placeComponent { result["bodies"] = bodies.map(Self.bodySummary) }
+        if command == .placeComponent || command == .alignComponent {
+            result["bodies"] = bodies.map(Self.bodySummary)
+        }
         return result
     }
 }

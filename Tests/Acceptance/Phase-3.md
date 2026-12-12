@@ -3548,6 +3548,14 @@ The same plan applied a 3 mm top setback and a 1 mm front setback, preserving th
 
 All eight focused native Xcode tests and the live MCP harness passed. The full Xcode suite used two workers and passed 1,236 tests with three opt-in skips and zero failures in 149.82 seconds. Both test hosts exited. Managed scratch and MacCad entries in `/private/tmp` were clear. The release app remained open, all 48 recovery files matched the baseline, and AppKit window-restoration state matched after cleanup.
 
+## Local MCP component alignment
+
+Run `NativeComponentTests` and `ModelingPlanTests`. Translate the bracket in a plan, find the placed extrusion caps, then align the bottom face 2.5 mm above its neighbor. Check that the proposed minimum is (39, 15, 8.5) mm and that one Undo restores both steps.
+
+The [MCP harness](../../docs/mcp.md#verify-a-build) checks opposing and matching face normals, reversed straight edges, vertex translation, cancellation and saved placement after reopening. Reject stale feature IDs, mismatched geometry, same-component references and gap options on vertices.
+
+On a disposable copy of [Kestrel Rail Vise](../../Examples/README.md#22-kestrel-rail-vise), set the opening to 12 mm. All seven sliding solids must move −44 mm along X. Verify the 13 fixed solids and 60 feature records stay unchanged. Undo restores the 56 mm opening. Redo, save and reopen to check the 12 mm result.
+
 ## Local MCP component placement
 
 Run `NativeComponentTests` and `ModelingPlanTests`. Moving the bracket by (40, 10, 3) mm and then setting Z rotation to 90° must preserve its authored coordinates and its neighbor’s bounds. One Undo restores the original placement.

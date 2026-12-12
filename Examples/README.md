@@ -82,4 +82,19 @@ The outer ring has 24 holes spaced 15° apart. Move the blue arm and its four ha
 2. Under **Rotation**, set **Z** to **90°**. Leave **World Position** at **0, 0, 19 mm**. Choose **Preview** and compare **Current** with **Proposed**.
 3. The handle moves six holes around the dial. Choose **Apply Placement**, then **Undo** to return all five moving solids to their starting positions.
 
+### 22 Kestrel Rail Vise
+
+[Open the editable model](22%20Kestrel%20Rail%20Vise.maccad) · [Align to geometry](../docs/solid-modeling.md#align-a-component-to-geometry) · [Try it through MCP](../docs/mcp.md#align-components-to-geometry)
+
+| Saved opening · 56 mm | Aligned opening · 12 mm |
+| --- | --- |
+| [![Blue vise jaws with brass liners at opposite ends of the steel guideways](screenshots/22-kestrel-open.png)](screenshots/22-kestrel-open.png) | [![Sliding jaw moved toward the fixed jaw, exposing the guideways on the right](screenshots/22-kestrel-aligned.png)](screenshots/22-kestrel-aligned.png) |
+
+Set the opening by picking the two brass faces that would touch the workpiece.
+
+1. Open a copy, select **Sliding jaw** in the navigator and choose **Model → Move Component… → Align to Component**.
+2. Choose **Faces**, set **Gap** to **12 mm** and press Return. Leave **Match Face Normals** off.
+3. Pick the inner face of **Sliding brass liner** as **Source** and the opposing face of **Fixed brass liner** as **Destination**. Orbit the view to see each face.
+4. Compare **Current** and **Proposed**. The sliding jaw and its hardware move **44 mm** along the rails. Choose **Apply Placement**, then **Undo** to restore the original opening.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

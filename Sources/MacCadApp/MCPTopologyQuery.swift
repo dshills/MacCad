@@ -76,7 +76,10 @@ extension MacCadMCP {
         let references = try refs(kind.rawValue, of: mesh)
         let edges = kind == .edge ? Dictionary(mesh.edges.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first }) : [:]
         let circles = kind == .edge ? Dictionary(mesh.circularEdges.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first }) : [:]
-        let caps = kind == .face ? part.shellOpenings(for: body.version) : (start: nil, end: nil)
+        // Shell openings use authored keys. A placed solid publishes its own keys for the same faces.
+        let authoredCaps = kind == .face ? part.shellOpenings(for: body.version) : (start: nil, end: nil)
+        let caps = (start: authoredCaps.start.map(mesh.preferredFaceReference),
+                    end: authoredCaps.end.map(mesh.preferredFaceReference))
         let bodyID = body.id.description, featureID = body.version.featureId.description
         var count = 0
         var pageReferences: [String] = [], items: [Object] = []

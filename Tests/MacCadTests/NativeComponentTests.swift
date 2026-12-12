@@ -8,6 +8,43 @@ import XCTest
 @testable import MacCad
 
 final class NativeComponentTests: XCTestCase {
+    @MainActor func testMCPFaceAlignmentUsesTheStagedPoseAndAppliesInOneUndo() async throws {
+        let fixture = try await componentPlacementFixture()
+        let document = try await openDocument(copyOf: fixture.history.current.package)
+        defer { document.cancelOperations() }
+        let baseline = document.part.package.manifest
+        func cap(_ body: EvaluatedBody, _ end: String, as alias: String) -> MacCadMCP.Object {
+            ["command": "maccad_get_topology", "as": alias, "arguments": [
+                "body": body.id.description, "kind": "face", "filter": ["extrusionCap": end], "expectedCount": 1]]
+        }
+        let steps: [MacCadMCP.Object] = [
+            ["command": "maccad_place_component", "as": "bracket", "arguments": [
+                "componentID": fixture.component.description, "translationMM": [36, 13, 20]]],
+            cap(fixture.bracket, "start", as: "bottom"),
+            cap(fixture.neighbor, "end", as: "top"),
+            ["command": "maccad_align_component", "arguments": [
+                "componentID": "$bracket", "kind": "face", "gapMM": 2.5,
+                "source": "$bottom.items.0.selector", "destination": "$top.items.0.selector"]]
+        ]
+        let plan = try MacCadModelingPlan(label: "Seat bracket above stock", objects: steps)
+        try MacCadMCP(application: Application()).beginPlan(plan, in: document, revision: baseline.revision)
+        try await waitUntil(iterations: 600) { document.modelingPlan?.phase != .preparing }
+        let ready = try XCTUnwrap(document.modelingPlan)
+        guard ready.phase == .ready else { return XCTFail(ready.issue ?? "Alignment did not finish") }
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        document.setReviewView(.proposed)
+        let moved = try XCTUnwrap(document.visibleGeometry.first { $0.id == fixture.bracket.id })
+        check(moved, volume: 800, minimum: SIMD3(39, 15, 8.5), maximum: SIMD3(59, 25, 12.5))
+        let fixed = try XCTUnwrap(document.visibleGeometry.first { $0.id == fixture.neighbor.id })
+        check(fixed, volume: 576, minimum: SIMD3(43, 16, 0), maximum: SIMD3(55, 24, 6))
+        try document.applyModelingPlan(id: ready.id)
+        XCTAssertEqual(document.part.package.manifest.revision, baseline.revision + 1)
+        XCTAssertEqual(document.part.package.manifest.features, baseline.features)
+        document.undo()
+        XCTAssertEqual(document.part.package.manifest.components, baseline.components)
+        await document.discardRecovery()
+    }
+
     @MainActor func testMCPComponentPreviewKeepsLocalCoordinatesAndNeighborFixed() async throws {
         let fixture = try await componentPlacementFixture()
         let document = try await openDocument(copyOf: fixture.history.current.package)

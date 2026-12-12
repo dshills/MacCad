@@ -283,6 +283,25 @@ To build a component from scratch, use the following `steps` in `maccad_preview_
 
 Use `maccad_rename_component` with `componentID` and `name` to rename a component. The create, rename and placement tools also work individually with a document and revision. Each starts a reviewable plan. You can target `"root"` even before the root has a saved ID. Refresh the list after the first component edit. Datum sketches, including `maccad_create_sketch_geometry` and `maccad_import_sketch_dxf`, accept an explicit `componentID`. Face sketches inherit their support's component.
 
+### Align components to geometry
+
+Use `maccad_align_component` to position a component from two pieces of geometry. It saves a static placement. For a mechanism that needs to move through a range, see [assembly motion](#check-assembly-travel).
+
+Try a copy of the [Kestrel Rail Vise](../Examples/README.md#22-kestrel-rail-vise). To set the opening to 12 mm, ask your MCP client to follow these steps.
+
+1. Call `maccad_list_components` and keep the **Sliding jaw** ID and document revision. Find the body IDs for **Sliding brass liner** and **Fixed brass liner** in `maccad_get_model` under `manifest.bodies`.
+2. Call `maccad_get_topology` on each liner with `kind: "face"`, `space: "assembled"` and `expectedCount: 1`. Use the filter `{"surface":"plane","nearPointMM":[19,0,34],"withinMM":0.001}` for the sliding liner. For the fixed liner, change the point to `[-37,0,34]`.
+3. Call `maccad_align_component` with `document`, `revision`, the sliding jaw's `componentID`, `kind: "face"` and `gapMM: 12`. Pass the sliding result's `items[0].selector` as `source` and the fixed result's selector as `destination`. Each selector includes the body, feature version and persistent reference.
+4. Poll `maccad_plan_status`. When ready, the step should report `translationMM: [-25,0,0]` and seven moving bodies. The two inside faces are now at X = −25 and −37 mm. Use `maccad_apply_plan` or `maccad_cancel_plan` with the matching `planId`.
+
+| `kind` | Placement | Options |
+| --- | --- | --- |
+| `face` | Oppose planar face normals and keep the position along the destination plane. | `gapMM` defaults to zero. Positive values offset along the destination's outward normal. Set `flip` to true to match normals. |
+| `edge` | Align straight edges at their midpoints. | Set `flip` to true to reverse the direction. |
+| `vertex` | Bring two corners together while preserving rotation. | Omit `gapMM` and `flip`. |
+
+For a multi-step plan, query the geometry after any step that changes a body's shape or placement. Pass each complete selector by alias, such as `"$moving.items.0.selector"`. MacCad verifies the alignment after rebuilding both bodies. It does not check clearance against the rest of the assembly.
+
 ### Insert editable history from another model
 
 Call `maccad_insert_reusable_part` with the destination `document`, its current `revision`, and the source package's absolute `.maccad` `path`. Pass `sourceComponent` to copy a complete component, including unused sketches. Get its ID from the source manifest returned by `maccad_get_model`. For a source with an implicit Root, use its manifest's `documentId`. Alternatively, pass a `bodies` array of distinct active source IDs for a self-contained solid group or `body` for a single solid. Omit selection to copy the full model and its assembly relationships.

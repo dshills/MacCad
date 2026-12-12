@@ -77,6 +77,7 @@ def check(client, scratch):
     assert any(tool["name"] == "maccad_reference_repair" for tool in tools)
     assert {"maccad_studio", "maccad_saved_view", "maccad_export_image", "maccad_check_travel",
             "maccad_list_components", "maccad_create_component", "maccad_rename_component", "maccad_place_component",
+            "maccad_align_component",
             "maccad_boolean", "maccad_split_body", "maccad_body_pattern", "maccad_list_motions", "maccad_set_motion",
             "maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole",
             "maccad_create_sketch_geometry", "maccad_edit_sketch_geometry", "maccad_fillet", "maccad_chamfer"} <= {
@@ -175,6 +176,7 @@ def check(client, scratch):
     check_solid_operations(client, scratch)
     check_component_insertion(client, scratch)
     check_component_placement(client, scratch)
+    check_component_alignment(client, scratch)
     if os.environ.get("MACCAD_CHECK_MERIDIAN") == "1":
         check_assembly_travel(client, scratch)
         print("MacCad MCP verified Meridian adaptive travel, motion preview, Undo and reopen")
@@ -272,6 +274,77 @@ def check_component_placement(client, scratch):
     components = client.call("list_components", document=reopened["id"])["components"]
     assert components[1] == {**arm, "name": "Index arm", "rotationDegrees": [0, 0, 0]}
     client.call("close_document", document=reopened["id"])
+
+
+def check_component_alignment(client, scratch):
+    document = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=document, **args)
+
+    steps = [
+        {"command": "maccad_create_sketch", "as": "base", "arguments": {
+            "plane": "XY", "shape": "rectangle", "width": 24, "height": 12}},
+        {"command": "maccad_extrude", "arguments": {"sketch": "$base", "distance": 4}},
+        {"command": "maccad_create_component", "as": "jaw", "arguments": {"name": "Jaw"}},
+        {"command": "maccad_create_sketch", "as": "profile", "arguments": {
+            "componentID": "$jaw", "plane": "XY", "shape": "rectangle", "width": 12, "height": 6}},
+        {"command": "maccad_extrude", "arguments": {"sketch": "$profile", "distance": 8}},
+        {"command": "maccad_place_component", "arguments": {"componentID": "$jaw", "translationMM": [40, 0, 0]}},
+    ]
+    plan = call("preview_plan", revision=0, steps=steps)
+    wait_for_plan(client, document, plan, "ready")
+    initial = call("apply_plan", planId=plan["planId"])
+    base, jaw = call("list_components")["components"]
+
+    def selector(component, kind, point):
+        return call("get_topology", body=component["bodyIDs"][0], kind=kind, expectedCount=1,
+                    filter={"nearPointMM": point, "withinMM": 1e-5})["items"][0]["selector"]
+
+    def align(kind, source, destination, expected="ready", **options):
+        preview = call("align_component", revision=initial["revision"], componentID=jaw["id"],
+                       kind=kind, source=source, destination=destination, **options)
+        return wait_for_plan(client, document, preview, expected)
+
+    left = selector(jaw, "face", [40, 3, 4])
+    right = selector(base, "face", [24, 6, 2])
+    align("face", {**left, "featureID": right["featureID"]}, right, "failed")
+    align("face", left, left, "failed")
+    align("edge", left, right, "failed")
+    corner = selector(jaw, "vertex", [40, 0, 0])
+    target = selector(base, "vertex", [24, 12, 4])
+    align("vertex", corner, target, "failed", gapMM=1)
+    points = align("vertex", corner, target)
+    assert_body_bounds(points["results"][0]["bodies"][0], [24, 12, 4], [36, 18, 12])
+    call("cancel_plan", planId=points["planId"])
+    source = selector(jaw, "edge", [46, 0, 0])
+    destination = selector(base, "edge", [12, 0, 4])
+    edge_rotations = []
+    for flip in (False, True):
+        edges = align("edge", source, destination, flip=flip)
+        edge_rotations.append(edges["results"][0]["rotationDegrees"])
+        body = edges["results"][0]["bodies"][0]
+        assert math.isclose((body["minimumMM"][0] + body["maximumMM"][0]) / 2, 12, abs_tol=1e-7)
+        assert min(abs(body[k][2] - 4) for k in ("minimumMM", "maximumMM")) < 1e-7
+        call("cancel_plan", planId=edges["planId"])
+    assert edge_rotations[0] != edge_rotations[1]
+    outside = selector(jaw, "face", [52, 3, 4])
+    matched = align("face", outside, right, gapMM=15, flip=True)
+    assert_body_bounds(matched["results"][0]["bodies"][0], [27, 0, 0], [39, 6, 8])
+    call("cancel_plan", planId=matched["planId"])
+    assert call("list_components")["components"] == [base, jaw]
+    ready = align("face", left, right, gapMM=2.5)
+    assert_body_bounds(ready["results"][0]["bodies"][0], [26.5, 0, 0], [38.5, 6, 8])
+    applied = call("apply_plan", planId=ready["planId"])
+    undone = call("history", revision=applied["revision"], action="undo")
+    assert call("list_components")["components"] == [base, jaw]
+    call("history", revision=undone["revision"], action="redo")
+    path = str(scratch / "Aligned jaw.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    document = client.call("open_document", path=path)["id"]
+    assert call("list_components")["components"][1]["translationMM"] == [26.5, 0, 0]
+    call("close_document")
 
 
 def wait_for_reference_repair(repair, receipt, expected):
