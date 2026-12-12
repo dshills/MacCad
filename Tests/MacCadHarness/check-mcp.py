@@ -146,6 +146,7 @@ def check(client, scratch):
     check_workflow(client, scratch)
     check_face_modeling(client, scratch)
     check_sketch_region(client, scratch)
+    check_curved_sketch_region(client, scratch)
     assert client.call("list_documents") == {"documents": []}
 
 
@@ -317,6 +318,44 @@ def check_sketch_region(client, scratch):
     client.call("close_document", document=document)
     reopened = client.call("open_document", path=output)
     assert reopened["bodies"] == [cut_body]
+    client.call("close_document", document=reopened["id"])
+
+
+def check_curved_sketch_region(client, scratch):
+    document = client.call("new_document")["id"]
+    created = client.call("create_sketch", document=document, revision=0, plane="XY",
+                          shape="circle", radius=10, origin=[15, 20])
+    feature = created["feature"]
+    sketch = feature["id"]
+    second = {"id": str(uuid4()), "kind": "circle", "center": [25, 20], "radius": 10, "construction": False}
+    feature["parameters"]["entities"].append(second)
+    edited = client.call("edit_feature", document=document, revision=created["revision"],
+                         action="replace", featureID=sketch, feature=feature)
+    options = client.call("get_sketch_regions", document=document, sketch=sketch)
+    assert options["total"] == 3, options
+    lens = min(options["items"], key=lambda region: region["areaMM2"])
+    expected = 200 * math.pi / 3 - 50 * math.sqrt(3)
+    assert math.isclose(lens["areaMM2"], expected, abs_tol=1e-8), lens
+    assert all(math.isclose(actual, expected, abs_tol=1e-8)
+               for actual, expected in zip(lens["minimumLocalMM"], [15, 20 - math.sqrt(75)])), lens
+    extruded = client.call("extrude", document=document, revision=edited["revision"], sketch=sketch,
+                           distance=6, profileRegion=lens["reference"])
+    (first,) = extruded["bodies"]
+    assert math.isclose(first["volumeMM3"], 6 * expected, abs_tol=1e-7), first
+    second["radius"] = 12
+    resized = client.call("edit_feature", document=document, revision=extruded["revision"],
+                          action="replace", featureID=sketch, feature=feature)
+    (body,) = resized["bodies"]
+    assert body["id"] == first["id"] and body["featureID"] == first["featureID"], body
+    assert math.isclose(body["volumeMM3"], 6 * (100 * math.acos(0.28) + 144 * math.acos(0.6) - 96),
+                        abs_tol=1e-6), body
+    output = str(scratch / "MCP Curved Sketch Region.maccad")
+    client.call("save_document", document=document, path=output)
+    client.call("close_document", document=document)
+    reopened = client.call("open_document", path=output)
+    assert reopened["bodies"] == [body], reopened
+    result = client.call("get_sketch_regions", document=reopened["id"], sketch=sketch)
+    assert any(item["reference"] == lens["reference"] for item in result["items"]), result
     client.call("close_document", document=reopened["id"])
 
 
@@ -530,4 +569,4 @@ if __name__ == "__main__":
             client.process.wait()
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
-    print("MacCad MCP verified: selectable sketch regions, face sketch, pocket, scoped and associative modeling, workflow replay, native save, STEP, PDF, SVG and DXF")
+    print("MacCad MCP verified: straight and curved sketch regions, face sketch, pocket, scoped and associative modeling, workflow replay, native save, STEP, PDF, SVG and DXF")

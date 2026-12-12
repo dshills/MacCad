@@ -83,7 +83,7 @@ Use `target` for a single Join or Cut target. Use `targets` for an ordered list 
 
 For To Face, use a face selector in `termination`, for example `{"type":"toFace","face":{"body":"stop-body-id","cap":"start"},"endOffset":1}`. A positive end offset stops short of the face in millimeters. The end plane follows its supporting face after upstream edits. A plan can refer to an extrusion created earlier using a selector such as `{"body":"$stock.bodyID","cap":"end"}`.
 
-Call `maccad_get_sketch_regions` with a solved sketch ID to discover straight-line regions, their exact sketch-plane areas, and their local bounds. Pass the chosen item's `reference` object as `profileRegion` to `maccad_extrude` or `maccad_pocket` to use that region. The reference follows its source curves and junctions when dimensions change. Read the regions again if a topology edit removes the selected boundary.
+Call `maccad_get_sketch_regions` with a solved sketch ID to discover regions formed by lines, circles, and arcs, along with their exact sketch-plane areas and local bounds. Pass the chosen item's `reference` object as `profileRegion` to `maccad_extrude` or `maccad_pocket` to use that region. The reference follows its source curves and junctions when dimensions change. Read the regions again if a topology edit removes the selected boundary.
 
 ### Record and reuse a workflow
 

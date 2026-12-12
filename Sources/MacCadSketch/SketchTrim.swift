@@ -1321,8 +1321,8 @@ private enum SketchExtensionRay {
     }
 }
 
-private extension Curve {
-    var trimLength: Double {
+extension Curve {
+    fileprivate var trimLength: Double {
         switch self {
         case .point: 0
         case .line(let a, let b): simd_distance(a, b)
@@ -1332,7 +1332,7 @@ private extension Curve {
         }
     }
 
-    var trimBounds: (low: Point2, high: Point2) {
+    fileprivate var trimBounds: (low: Point2, high: Point2) {
         switch self {
         case .point(let position): (position, position)
         case .line(let a, let b): (simd_min(a, b), simd_max(a, b))
@@ -1343,7 +1343,7 @@ private extension Curve {
         }
     }
 
-    var trimSupport: TrimSupport? {
+    fileprivate var trimSupport: TrimSupport? {
         switch self {
         case .point: nil
         case .line(let a, let b): .line(a, b - a)
@@ -1364,7 +1364,7 @@ private extension Curve {
         return (0...1).contains(parameter) ? parameter : nil
     }
 
-    func closestTrimParameter(to point: Point2) -> Double {
+    fileprivate func closestTrimParameter(to point: Point2) -> Double {
         let parameter = trimParameter(for: point)
         if (0...1).contains(parameter) { return parameter }
         if case .line = self { return min(1, max(0, parameter)) }
@@ -1372,7 +1372,7 @@ private extension Curve {
         return simd_distance(point, start) <= simd_distance(point, end) ? 0 : 1
     }
 
-    func trimParameter(for point: Point2) -> Double {
+    fileprivate func trimParameter(for point: Point2) -> Double {
         switch self {
         case .point: return .infinity
         case .line(let a, let b):
@@ -1388,7 +1388,7 @@ private extension Curve {
         }
     }
 
-    func trimmed(from start: Double, to end: Double) -> Curve {
+    fileprivate func trimmed(from start: Double, to end: Double) -> Curve {
         switch self {
         case .point: return self
         case .line(let a, let b): return .line(a + (b - a) * start, a + (b - a) * end)
@@ -1401,6 +1401,11 @@ private extension Curve {
             let (_, fragment) = prefix.split(at: start / end)
             return .spline(start: fragment.a, control1: fragment.b, control2: fragment.c, end: fragment.d)
         }
+    }
+
+    func supportIntersections(with other: Curve) throws -> [Point2] {
+        guard let first = trimSupport, let second = other.trimSupport else { return [] }
+        return try first.intersections(with: second)
     }
 }
 

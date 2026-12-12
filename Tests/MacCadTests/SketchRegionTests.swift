@@ -47,6 +47,157 @@ final class SketchRegionTests: XCTestCase {
         }
     }
 
+    func testCircleDividerKeepsTwoExactRegionsAndPicksNearTheArc() throws {
+        let round = SketchEntity(.circle(center: .zero, radius: 10))
+        let divider = SketchEntity(.line(Point2(-12, 0), Point2(12, 0)))
+        let draft = SketchDraft(entities: [round, divider])
+        let regions = try SketchRegions.find(in: draft)
+        XCTAssertEqual(regions.count, 2)
+        XCTAssertEqual(Set(regions.map(\.reference)).count, 2)
+        let upper = try XCTUnwrap(regions.first { $0.contains(Point2(0, 5)) })
+        XCTAssertEqual(upper.area, 50 * .pi, accuracy: 1e-8)
+        XCTAssertEqual(Set(upper.draft.entities.map(\.curve.kind)), [.arc, .line])
+        let direction = Point2(cos(0.17), sin(0.17))
+        XCTAssertTrue(upper.contains(9.999 * direction))
+        XCTAssertFalse(upper.contains(10.001 * direction))
+        XCTAssertFalse(upper.contains(Point2(0, 0)))
+
+        let rotated = SketchDraft(entities: [
+            SketchEntity(.line(Point2(0, -12), Point2(0, 12)), id: divider.id), round
+        ])
+        let rebuilt = try XCTUnwrap(SketchRegions.find(in: rotated).first { $0.reference == upper.reference })
+        XCTAssertTrue(rebuilt.contains(Point2(-5, 0)))
+        XCTAssertEqual(rebuilt.draft.entities.map(\.id), upper.draft.entities.map(\.id))
+    }
+
+    func testSignedArcJoinsKeepACircularOpeningAndStableEndpointReferences() throws {
+        let top = SketchEntity(.arc(center: .zero, radius: 10, startAngle: .pi, sweep: -.pi))
+        let bottom = SketchEntity(.arc(center: .zero, radius: 10, startAngle: .pi, sweep: .pi))
+        let hole = SketchEntity(.circle(center: .zero, radius: 2))
+        let draft = SketchDraft(entities: [top, bottom, hole])
+        let regions = try SketchRegions.find(in: draft)
+        XCTAssertEqual(regions.count, 2)
+        let ring = try XCTUnwrap(regions.first { $0.contains(Point2(5, 0)) })
+        XCTAssertEqual(ring.boundaries.count, 2)
+        XCTAssertEqual(ring.area, 96 * .pi, accuracy: 1e-8)
+        XCTAssertFalse(ring.contains(Point2(2, 0)))
+        XCTAssertFalse(ring.contains(.zero))
+        XCTAssertEqual(ring.draft.entities.filter { $0.curve.kind == .arc }.count, 2)
+        XCTAssertEqual(ring.draft.entities.filter { $0.curve.kind == .circle }.count, 1)
+        let reversed = SketchEntity(.arc(center: .zero, radius: 10, startAngle: 0, sweep: .pi), id: top.id)
+        let sameRing = try XCTUnwrap(SketchRegions.find(in: SketchDraft(entities: [hole, reversed, bottom]))
+            .first { $0.reference == ring.reference })
+        XCTAssertEqual(sameRing.draft.entities.map(\.id), ring.draft.entities.map(\.id))
+    }
+
+    func testCircularContactsRejectTangencyAndCoincidentOverlap() throws {
+        let round = SketchEntity(.circle(center: .zero, radius: 10))
+        let tangent = SketchEntity(.line(Point2(-12, 10), Point2(12, 10)))
+        let touching = SketchEntity(.circle(center: Point2(20, 0), radius: 10))
+        let overlappingArc = SketchEntity(.arc(center: .zero, radius: 10, startAngle: 0, sweep: .pi))
+        for (other, message) in [(tangent, "touch tangentially"), (touching, "touch tangentially"),
+                                 (overlappingArc, "Overlapping circular")] {
+            XCTAssertThrowsError(try SketchRegions.find(in: SketchDraft(entities: [round, other]))) {
+                XCTAssertTrue($0.localizedDescription.contains(message))
+            }
+        }
+        let disjointTangent = SketchEntity(.line(Point2(25, 10), Point2(30, 10)))
+        XCTAssertEqual(try SketchRegions.find(in: SketchDraft(entities: [round, disjointTangent])).count, 1)
+    }
+
+    @MainActor func testCircularRegionDrivesAnExactCutAndRevolveAndReportsLostBoundary() async throws {
+        let round = SketchEntity(.circle(center: Point2(20, 20), radius: 8))
+        let divider = SketchEntity(.line(Point2(10, 20), Point2(30, 20)))
+        let draft = SketchDraft(entities: [round, divider])
+        let upper = try XCTUnwrap(SketchRegions.find(in: draft).first { $0.contains(Point2(20, 25)) })
+        let (history, stock, _) = try await makeStockHistory(thickness: 6)
+        let sketch = try await add(.sketch(.init(frame: SketchFrame(.xy), draft: draft)), inputs: [.datum(.xy)], to: history)
+        let cut = try await add(.extrude(.init(distance: 6, mode: .cut, profileRegion: upper.reference)),
+                                inputs: [.profile(sketch.id), .target(stock.version)], to: history)
+        let cutBody = try bodyFor(cut.id, in: history)
+        XCTAssertEqual(cutBody.id, stock.id)
+        XCTAssertEqual(cutBody.scene.properties.volume, 6 * (2_400 - 32 * .pi), accuracy: 1e-7)
+        let revolve = try await add(.revolve(.init(angle: 2 * .pi, axis: .sketchY, profileRegion: upper.reference)),
+                                    inputs: [.profile(sketch.id)], to: history)
+        let turned = try bodyFor(revolve.id, in: history)
+        XCTAssertEqual(turned.scene.properties.volume, 1_280 * .pi * .pi, accuracy: 1e-6)
+
+        let changed = try await prepareFeatureEdit(sketch.id, in: history) { feature in
+            guard case .sketch(var parameters) = feature.parameters else { return }
+            parameters.entities.removeAll { $0.id == divider.id }
+            feature.parameters = .sketch(parameters)
+        }
+        for operation in [cut, revolve] {
+            XCTAssertEqual(changed.result.blockingReference(for: operation.id)?.featureID, sketch.id)
+            XCTAssertTrue(changed.result.states[operation.id]?.message?.contains("Choose a replacement") == true)
+        }
+        XCTAssertEqual(history.current.active[cutBody.id], cutBody.version)
+        XCTAssertEqual(history.current.active[turned.id], turned.version)
+    }
+
+    @MainActor func testNativeCurvedRegionPicksExtrudesEditsAndReopensTheLens() async throws {
+        var source = SketchDraft()
+        let left = try source.positionedCircle(center: Point2(15, 20), radius: 10)
+        let right = try source.positionedCircle(center: Point2(25, 20), radius: 10)
+        let radius = try XCTUnwrap(source.constraints.first { $0.kind == .radius && $0.refs.first?.entityId == right })
+        let regions = try SketchRegions.find(in: source)
+        XCTAssertEqual(regions.count, 3)
+        XCTAssertEqual(Set(regions.map(\.reference)).count, 3)
+        let lens = try XCTUnwrap(regions.first { $0.contains(Point2(20, 20)) })
+        let swapped = [left: right, right: left]
+        let renamed = SketchDraft(entities: source.entities.map { SketchEntity($0.curve, id: swapped[$0.id] ?? $0.id) })
+        let remapped = try XCTUnwrap(SketchRegions.find(in: renamed).first { $0.contains(Point2(20, 20)) })
+        XCTAssertEqual(remapped.reference, lens.reference.remappingCurves { swapped[$0] ?? $0 })
+
+        let history = makeHistory()
+        let profile = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: source)), inputs: [.datum(.xy)])
+        try await append(profile, to: history)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        document.selectFeature(profile.id)
+        document.beginCommand(.extrude)
+        document.changeCommand { $0.amount = "6" }
+        document.setProfileGeometry(.region)
+        document.orient(.top, animated: false)
+        document.fit()
+        document.toggleProfileRegionPicking()
+        XCTAssertTrue(document.isPickingProfileRegion)
+        try click(in: document, at: SIMD3(20, 20, 0))
+        XCTAssertEqual(document.command?.profileRegion, lens.reference)
+        XCTAssertEqual(document.viewportSelectedProfileContours.count, 2)
+        try await waitUntil(iterations: 600) { document.canApplyPreview }
+        let beforeVolume = 6 * (200 * .pi / 3 - 50 * sqrt(3.0))
+        XCTAssertEqual(try XCTUnwrap(document.preview?.result.bodies.first).scene.properties.volume, beforeVolume, accuracy: 1e-7)
+        document.applyPreview()
+        try await waitUntil { !document.editing }
+        let body = try document.firstBody()
+
+        document.editFeature(profile.id)
+        XCTAssertNotNil(document.sketch)
+        document.finishSketch(applying: [radius.id: .scalar(12)])
+        try await waitUntil(iterations: 600) { !document.editing }
+        XCTAssertNil(document.error)
+        let a = acos(0.28), b = acos(0.6)
+        let afterVolume = 6 * (100 * a + 144 * b - 96)
+        XCTAssertEqual(try document.firstBody().version, body.version)
+        XCTAssertEqual(try document.firstBody().scene.properties.volume, afterVolume, accuracy: 1e-6)
+        document.undo()
+        XCTAssertEqual(try document.firstBody().scene.properties.volume, beforeVolume, accuracy: 1e-7)
+        document.redo()
+        XCTAssertEqual(try document.firstBody().scene.properties.volume, afterVolume, accuracy: 1e-6)
+
+        let reopened = try await saveAndReopenDocument(document, named: "Circular lens.maccad").document
+        defer { reopened.cancelOperations() }
+        XCTAssertEqual(try reopened.firstBody().version, body.version)
+        XCTAssertEqual(try reopened.firstBody().scene.properties.volume, afterVolume, accuracy: 1e-6)
+        reopened.editFeature(body.version.featureId)
+        XCTAssertEqual(reopened.command?.profileRegion, lens.reference)
+        XCTAssertEqual(reopened.profileRegionOptions.count, 3)
+        reopened.cancelEditing()
+        await document.discardRecovery()
+        await reopened.discardRecovery()
+    }
+
     @MainActor func testNativeViewportPicksExtrudesAndReopensOnlyTheClickedRegion() async throws {
         let history = makeHistory()
         let source = dividedRectangle(at: 20)

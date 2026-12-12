@@ -154,13 +154,13 @@ Use a 0.5–6 mm pitch and a diameter from three pitches to 50 mm. The shaft is 
 
 For a turned shaft, draw the blank and groove sections in one sketch with a straight construction axis. Use the blank contour in **Revolve → New Body**, then use the groove contour in **Revolve → Cut** with the same axis.
 
-## Model a region bounded by intersecting lines
+## Model a region bounded by intersecting curves
 
-1. Draw a closed outline and a straight divider that ends on or crosses both sides. Finish the sketch. Leave the divider as a regular line so it can bound the new regions.
+1. Draw two overlapping circles, or add a divider across an outline made from lines and arcs. Leave the boundaries as regular sketch geometry and finish the sketch.
 2. Open **Extrude**, **Cut**, or **Revolve** and set **Profile Geometry** to **Selected Region**. Choose a region from the area list or click **Pick Region** and click inside it in the viewport. For an enclosed opening, pick the material around the opening to keep it hollow.
-3. Review the native preview and choose **Apply**. Use the same sketch in another feature to model the other region. Each feature follows its saved source curves and junctions when a divider moves. If a junction disappears, use **Edit Feature** to choose a replacement region.
+3. For overlapping circles, click inside their shared lens. Review the curved preview and choose **Apply**. Edit a source circle’s radius to see the result rebuild. Use the same sketch in another feature to model a different region. If an intersection disappears, use **Edit Feature** to choose a replacement region.
 
-Selected Region uses straight profile lines, including shared boundaries and T-junctions. Use **Whole Sketch** or **Selected Contours** for ordinary curved profiles. Construction lines and standalone points stay outside the region boundaries.
+Selected Region uses lines, circles, and arcs. It keeps circular edges exact, including circular openings. Separate overlapping edges and curves that just touch away from a shared endpoint. Use **Whole Sketch** or **Selected Contours** for closed spline contours. Construction geometry and standalone points stay outside region boundaries.
 
 ## Choose an axis for Revolve
 

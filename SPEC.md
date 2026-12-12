@@ -135,6 +135,8 @@ The reference workload and response targets in Section 11 define the 1.0 size en
 
 **SK-38.** Sketch Point shall place an entity with a stable ID, two independently driven coordinates, and a visible marker. It shall support compatible point constraints, named fixed coordinates, drag, copy, selected layout transforms, linked patterns, Undo and Redo, and save and reopen. Allow points-only sketches as Hole layouts. Exclude points from profile boundaries, sweep paths, Trim, Offset Outline, and DXF profile output.
 
+**SK-39.** Selected Region shall let Extrude, Cut, and Revolve use one bounded cell of a solved sketch. Split profile lines, circles, and arcs analytically while preserving the source curves and their constraints. Include enclosed openings in the selected boundary. Offer selection by sketch-plane area or by picking inside a cell in the viewport. Store source spans and distinguish the branches of multiple intersections so ordinary dimensional edits can rebuild a chosen cell. Report overlapping or ambiguous tangent boundaries, and offer a replacement when the saved region disappears. Preserve the selection through Undo, Redo, and native reopening.
+
 ## 5. Modeling commands
 
 All operations shall require the inputs listed below. Normal orientation for a sketch comes from its frame. Result validity is defined in GEO-03. A profile feature in **New Body** mode shall accept one or more disjoint solids and assign a distinct body to each. Each other mode that targets one existing body shall publish exactly one resulting solid. Operations that fail to yield their required number of solids shall fail as a whole, with the previous document revision intact.
