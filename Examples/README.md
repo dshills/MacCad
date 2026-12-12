@@ -43,4 +43,19 @@ A 160 × 112 × 45 mm housing built as one solid with 22 editable features. It c
 2. Change `crown_height` from 20 to 22 mm. The crown face rises from Z45 to Z47 while **To Face** holds the upper bearing seat floor at Z32.
 3. Open **File → Shop Drawing…** to see the saved XZ section at Y = 0, hole callouts, and pocket dimensions. Export the refreshed drawing from that window. Page two of the supplied PDF records the original model's bearing seat dimensions, locating coordinates, and machining sequence.
 
+### 20 Solstice R9
+
+[Open the editable model](20%20Solstice%20R9.maccad) · [Assembled](../docs/screenshots/solstice-r9.png) · [Exploded](../docs/screenshots/solstice-exploded.png) · [Blueprint section](../docs/screenshots/solstice-blueprint-section.png)
+
+| 12 · Gear detail | 06 · Backplate |
+| --- | --- |
+| [![Scalloped propeller flange above the brass cam ring, copper gallery and paired steel pushrods](screenshots/20-solstice-r9.png)](screenshots/20-solstice-r9.png) | [![Rear view of the blue crankcase, induction drum and copper return pipes between the finned cylinders](screenshots/20-solstice-r9-rear.png)](screenshots/20-solstice-r9-rear.png) |
+
+Solstice is a static study of a nine-cylinder radial engine. Its 116 features build 249 solids, from the hollow crankshaft to the 45-tooth brass cam ring. Look for **Inlet return** and **Outlet return** in the feature history. Each starts as a hollow sweep, then a circular pattern repeats it every 40° around the shaft.
+
+1. **Recreate the cover.** Open **Saved Views → 10 · Brass and cobalt**. MacCad recalls the camera, softbox lighting and midnight backdrop. Try **12 · Gear detail** and **06 · Backplate** for the two views above.
+2. **Reveal the pistons.** Recall **07 · Radial spread** first, then choose **View → Show Exploded View**. Zoom in until the retaining nut and the bottom of the spindle sit just inside the frame. The saved layout moves each cylinder 130 mm outward while the pistons stay in place.
+3. **Cut through the cylinders.** Choose **Return to Assembled**, switch to **Model**, then recall **11 · Cross section**. Choose **Views → Section**, select **XY** at **Z = 0 mm** and keep the negative Z side. Turn on **Views → Blueprint** and move the divider to the center to compare the intact engine with the cut.
+4. **Thicken all 18 pipes.** Close Section and Blueprint. In **Model → Parameters…**, change `tube_wall` from 1.4 to 1.8 mm. Preview and apply the change. A new **XY** section at **Z = −40 mm** cuts across the straight runs of all 18 pipes. Each bore shrinks from 13.2 to 12.4 mm while the outside diameter stays at 16 mm.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

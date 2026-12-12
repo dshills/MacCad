@@ -6,13 +6,13 @@ The Apple-notarized app requires an Apple Silicon Mac running macOS 15 or later.
 
 MacCad is open-source parametric mechanical CAD. Use it to design brackets, fixtures, enclosures, and turned parts. If a prototype needs a thicker wall or a wider bolt circle, change the dimension and rebuild the part from its editable feature history.
 
-![Cyclone’s native MacCad Presentation sheet with shaded amber and cyan discs, six labeled assembly groups, and an assembled inset on a navy background](docs/screenshots/cyclone-presentation.png)
+[![Solstice R9 in MacCad Photo Studio, with nine finned cylinders, paired copper pipes and a brass cam ring around a cobalt blue crankcase](docs/screenshots/solstice-r9.png)](docs/screenshots/solstice-r9.png)
 
-**Cyclone** is a dual-disc cycloidal reducer with 46 solids, 32 editable features, and 120 spline segments. [Open the editable model](Examples/17%20Cyclone%20Reducer.maccad) · [View the native Presentation PDF](Examples/drawings/cyclone-presentation.pdf) · [View the four-sheet drawing set](Examples/drawings/cyclone-drawing-set.pdf)
+**Solstice R9** is a nine-cylinder radial engine study built in MacCad. Pull the cylinders away to reveal the pistons, slice through the cooling fins, or change one dimension to thicken all 18 copper pipes. All three images come from the same [editable model](Examples/20%20Solstice%20R9.maccad). [Try the saved views →](Examples/README.md#20-solstice-r9)
 
-| Native Engineering drawing | Section in Blueprint |
+| Exploded view in Photo Studio | Blueprint section through the pistons |
 | --- | --- |
-| [![Cyclone’s native A3 vector drawing with six labeled assembly groups and their offset distances](docs/screenshots/cyclone-engineering.png)](Examples/drawings/cyclone-engineering.pdf) | [![Cyclone in MacCad with a shaded view on the left and a hatched XZ section through the housing, shaft, and discs on the right](docs/screenshots/cyclone-blueprint-section.png)](docs/screenshots/cyclone-blueprint-section.png) |
+| [![Nine cylinders spread around the pistons, with the flange, cam ring and spindle separated along the shaft axis](docs/screenshots/solstice-exploded.png)](docs/screenshots/solstice-exploded.png) | [![Shaded engine on the left and a hatched cut through the pistons, connecting rods and cooling fins on the right](docs/screenshots/solstice-blueprint-section.png)](docs/screenshots/solstice-blueprint-section.png) |
 
 ## What you can do
 
@@ -42,7 +42,7 @@ open .build/DerivedData/Build/Products/Debug/MacCad.app
 | Guide | What it covers |
 | --- | --- |
 | <a name="build-an-editable-bracket"></a>[Getting started](docs/getting-started.md) | Start the in-app tutorial from Help or build and save your first bracket |
-| [Example models](Examples/README.md) | Open native MacCad documents, from a first extrusion to modeled threads and a 100-body assembly |
+| [Example models](Examples/README.md) | Open editable models from a first extrusion to the Cyclone reducer and the 249-solid Solstice R9 |
 | [Sketching](docs/sketching.md) | Sketch planes, constraints, dimensions, and curve editing |
 | [Solid modeling](docs/solid-modeling.md) | Parameters, modeling commands, body appearances, and feature history |
 | <a name="model-inspect-and-exchange"></a>[Inspection and file exchange](docs/inspection-and-exchange.md) | View controls, Blueprint, Section, measurements, STEP, and STL |
