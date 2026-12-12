@@ -86,6 +86,90 @@ final class ModelingPlanTests: XCTestCase {
         try data.write(to: URL(fileURLWithPath: path), options: .atomic)
     }
 
+    @MainActor func testStagedTopologyDiscoversAndChamfersANewBodyInOneUndo() async throws {
+        let document = try makeDocument()
+        defer { document.cancelOperations() }
+        let endFace: MCPServer.Object = ["body": "$block.bodyID", "featureID": "$block.featureID", "cap": "end"]
+        var steps: [MCPServer.Object] = [
+            ["command": "maccad_create_sketch", "as": "outline",
+             "arguments": ["plane": "XY", "shape": "rectangle", "width": 20, "height": 12]],
+            ["command": "maccad_extrude", "as": "block", "arguments": ["sketch": "$outline", "distance": 8]],
+            ["command": "maccad_get_topology", "as": "frontEdge",
+             "arguments": ["body": "$block.bodyID", "featureID": "$block.featureID", "kind": "edge", "space": "authored",
+                           "filter": ["curve": "line", "nearPointMM": [10, 0, 8], "withinMM": 0.000_01], "expectedCount": 1]],
+            ["command": "maccad_get_topology", "as": "top",
+             "arguments": ["body": "$block.bodyID", "kind": "face",
+                           "filter": ["surface": "plane", "extrusionCap": "end"], "expectedCount": 1]],
+            ["command": "maccad_get_planar_face", "as": "capFrame", "arguments": endFace]
+        ]
+        // Read-only steps after the extrusion must not spend the modeling edit allowance.
+        steps += Array(repeating: ["command": "maccad_get_planar_face", "arguments": endFace],
+                       count: MacCadModelingPlan.maximumModeledEdits)
+        steps.append(["command": "maccad_chamfer", "arguments": ["target": "$block.bodyID", "featureID": "$block.featureID",
+                      "edges": "$frontEdge.references", "face": "$top.items.0.selector", "distance": 3, "otherDistance": 1]])
+
+        let plan = try MacCadModelingPlan(label: "Discover and chamfer a new block", objects: steps)
+        try MacCadMCP(application: Application()).beginPlan(plan, in: document, revision: 0)
+        try await waitUntil(iterations: 600) { document.modelingPlan?.phase != .preparing }
+        let review = try XCTUnwrap(document.modelingPlan)
+        XCTAssertEqual(review.phase, .ready, review.issue ?? "")
+        XCTAssertEqual(review.completedSteps, steps.count)
+        let results = review.results
+        XCTAssertEqual(results.count, steps.count)
+        let stockID = try XCTUnwrap(results.dropFirst().first?["bodyID"] as? String)
+        let face = try XCTUnwrap(results.first { $0["as"] as? String == "capFrame" })
+        XCTAssertEqual(face["normal"] as? [Double], [0, 0, 1])
+        let centroid = try XCTUnwrap(face["centroidMM"] as? [Double])
+        XCTAssertEqual(centroid.count, 3)
+        for (coordinate, expected) in zip(centroid, [10.0, 6.0, 8.0]) {
+            XCTAssertEqual(coordinate, expected, accuracy: 1e-8)
+        }
+        XCTAssertTrue(document.part.package.manifest.features.isEmpty)
+        XCTAssertFalse(document.dirty)
+        document.setReviewView(.current)
+        XCTAssertTrue(document.visibleGeometry.isEmpty)
+        document.setReviewView(.proposed)
+        XCTAssertEqual(document.visibleGeometry.count, 1)
+        let beveled = try XCTUnwrap(document.visibleGeometry.first)
+        XCTAssertEqual(beveled.id.description, stockID)
+        XCTAssertEqual(beveled.scene.properties.volume, 1_890, accuracy: 1e-7)
+        let mesh = beveled.scene.mesh
+        let corners = mesh.corners.map(mesh.worldPoint)
+        for x in [0.0, 20] {
+            XCTAssertTrue(corners.contains { simd_distance($0, SIMD3(x, 3, 8)) < 1e-8 })
+            XCTAssertTrue(corners.contains { simd_distance($0, SIMD3(x, 0, 7)) < 1e-8 })
+        }
+        try await captureStagedTopologyIfRequested(beveled)
+
+        document.keepChange()
+        XCTAssertEqual(document.modelingPlan?.phase, .applied)
+        XCTAssertEqual(document.part.package.manifest.revision, 1)
+        XCTAssertEqual(document.part.package.manifest.features.count, 3)
+        XCTAssertEqual(document.part.active, [beveled.id: beveled.version])
+        document.undo()
+        XCTAssertTrue(document.part.active.isEmpty)
+        XCTAssertTrue(document.part.package.manifest.features.isEmpty)
+        XCTAssertFalse(document.canUndo)
+        document.redo()
+        XCTAssertEqual(document.part.active, [beveled.id: beveled.version])
+        let discardedRecovery = await document.discardRecovery()
+        XCTAssertTrue(discardedRecovery)
+    }
+
+    @MainActor private func captureStagedTopologyIfRequested(_ body: EvaluatedBody) async throws {
+        guard let path = ProcessInfo.processInfo.environment["MACCAD_MCP_TOPOLOGY_SCREENSHOT"] else { return }
+        let renderer = try ViewportRenderer()
+        try renderer.setMeshes([body.scene.mesh], colors: [SIMD3(0.87, 0.59, 0.33)])
+        var camera = Camera()
+        camera.angles = Camera.angles(facing: SIMD3(0.75, -1.75, 1.35))
+        camera.fit(minimum: body.scene.properties.minimum, maximum: body.scene.properties.maximum)
+        let background = StudioSettings.clearColor(nil, light: false, increasedContrast: false, forPNG: true)
+        let image = try await renderer.captureViewport(width: 1100, height: 720, camera: camera, framing: nil,
+                                                       blueprintSplit: nil, section: nil, clearColor: background, contourWidth: 1)
+        let data = try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
+        try data.write(to: URL(fileURLWithPath: path), options: .atomic)
+    }
+
     @MainActor func testNativeReviewComparesAndAppliesAllStepsInOneUndo() async throws {
         let document = try makeDocument()
         let plan = try platePlan()

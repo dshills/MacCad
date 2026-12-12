@@ -355,6 +355,8 @@ New projected sketch links shall record their entity IDs in the optional `worldP
 
 **HIST-22.** Typed MCP sketch creation shall author native points, lines, circles, arcs, and cubic splines on a datum plane or persistent planar face. Use native constraints, named dimensions, and signed sketch-plane offsets. Return stable entity and constraint identities so later plan steps can reference them. Typed Fillet and Chamfer shall use persistent edges and native constant, variable, and asymmetric dimensions where supported. Apply shall commit the accepted plan in one Undo step and preserve the identities of finished bodies.
 
+**HIST-23.** MCP modeling plans shall discover bounded sketch regions, persistent topology, and exact planar-face frames from the evaluated plan prefix. Later steps shall accept their native references and version-pinned selectors. Region and topology queries shall support a full match count check before pagination. Topology proximity shall use native geometric centroids or vertex positions in the chosen coordinate frame. Reads shall consume no edit slot, leave the committed document unchanged, and fail the entire candidate when a required count or version does not match.
+
 ## 7. Native file format, saving, and recovery
 
 **FILE-01.** Use a macOS file package with extension `.maccad`. Its required root entry is `manifest.json`, UTF-8 JSON. Package-relative OCCT shape payloads shall be listed by path, byte length, and SHA-256 digest. Imported geometry requires matching payloads to reopen. Computed geometry and tessellation are disposable caches. Editability comes from the parametric manifest and required imported payloads.

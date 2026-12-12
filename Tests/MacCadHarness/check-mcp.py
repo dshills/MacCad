@@ -146,6 +146,7 @@ def check(client, scratch):
     client.call("close_document", document=threaded)
     check_pocket(client, scratch)
     check_modeling_plan(client, scratch)
+    check_staged_candidate_discovery(client, scratch)
     check_typed_sketch_geometry(client, scratch)
     check_typed_edge_finishes(client, scratch)
     check_typed_revolve_and_hole(client, scratch)
@@ -679,6 +680,134 @@ def check_modeling_plan(client, scratch):
     model = client.call("get_model", document=reopened["id"])
     (record,) = model["manifest"]["bodies"]
     assert record["name"] == "MCP Planned Plate" and record["appearance"] == "aluminum"
+    client.call("close_document", document=reopened["id"])
+
+
+def check_staged_candidate_discovery(client, scratch):
+    document = client.call("new_document")["id"]
+    empty = client.call("get_model", document=document)["manifest"]
+    outline = [[0, 0], [60, 0], [60, 12], [0, 12]]
+    geometry = [{"id": f"side{index}", "type": "line", "start": start, "end": end}
+                for index, (start, end) in enumerate(zip(outline, outline[1:] + outline[:1]))]
+    geometry.append({"id": "divider", "type": "line", "start": [20, -5], "end": [20, 17]})
+    steps = [
+        {"command": "maccad_create_sketch_geometry", "as": "profile",
+         "arguments": {"plane": "XY", "entities": geometry, "name": "Divided stock outline"}},
+        {"command": "maccad_get_sketch_regions", "as": "left",
+         "arguments": {"sketch": "$profile", "expectedCount": 2, "limit": 1}},
+        {"command": "maccad_get_sketch_regions", "as": "right",
+         "arguments": {"sketch": "$profile", "expectedCount": 2, "offset": 1, "limit": 1}},
+        {"command": "maccad_extrude", "as": "stock",
+         "arguments": {"sketch": "$profile", "profileRegion": "$left.items.0.reference", "distance": 8}},
+        {"command": "maccad_get_topology", "as": "edgePage", "arguments": {
+            "body": "$stock.bodyID", "featureID": "$stock.featureID", "kind": "edge", "expectedCount": 12,
+            "filter": {"curve": "line"}, "offset": 5, "limit": 2,
+        }},
+        {"command": "maccad_get_topology", "as": "front", "arguments": {
+            "body": "$stock.bodyID", "featureID": "$stock.featureID", "kind": "edge", "expectedCount": 1,
+            "filter": {"curve": "line", "nearPointMM": [10, 0, 8], "withinMM": 1e-5},
+        }},
+        {"command": "maccad_get_topology", "as": "top", "arguments": {
+            "body": "$stock.bodyID", "kind": "face", "expectedCount": 1,
+            "filter": {"surface": "plane", "extrusionCap": "end"},
+        }},
+        {"command": "maccad_get_planar_face", "as": "topPlane", "arguments": {
+            "body": "$top.items.0.selector.body", "featureID": "$top.items.0.selector.featureID",
+            "reference": "$top.items.0.selector.reference",
+        }},
+        {"command": "maccad_chamfer", "as": "bevel", "arguments": {
+            "target": "$stock.bodyID", "featureID": "$stock.featureID", "edges": ["$front.items.0.reference"],
+            "face": "$topPlane.selector", "distance": 3, "otherDistance": 1, "name": "Discovered front bevel",
+        }},
+    ]
+    def preview(requested, status):
+        response = client.call("preview_plan", document=document, revision=0, label="Discover and bevel new stock", steps=requested)
+        return wait_for_plan(client, document, response, status)
+
+    for index, wrong_count in ((1, 1), (5, 2)):
+        step = steps[index]
+        invalid = {**step, "arguments": {**step["arguments"], "expectedCount": wrong_count}}
+        failed = preview(steps[:index] + [invalid] + steps[index + 1:], "failed")
+        assert failed["completedSteps"] == index and f"Step {index + 1}" in failed["message"], failed
+        client.call("apply_plan", document=document, planId=failed["planId"], error=True)
+        assert client.call("get_model", document=document)["manifest"] == empty
+
+    stale = {"command": "maccad_get_topology", "arguments": {
+        "body": "$stock.bodyID", "featureID": "$stock.featureID", "kind": "edge",
+    }}
+    failed = preview(steps + [stale], "failed")
+    assert failed["completedSteps"] == len(steps) and f"Step {len(steps) + 1}" in failed["message"], failed
+    client.call("apply_plan", document=document, planId=failed["planId"], error=True)
+    assert client.call("get_model", document=document)["manifest"] == empty
+
+    def verify_private(candidate):
+        profile = candidate["results"][0]["featureID"]
+        (body,) = candidate["bodies"]
+        client.call("get_sketch_regions", document=document, sketch=profile, error=True)
+        client.call("get_topology", document=document, body=body["id"], kind="edge", error=True)
+        client.call("get_planar_face", document=document, body=body["id"], cap="end", error=True)
+        current = client.call("get_model", document=document)
+        assert current["manifest"] == empty and current["document"]["revision"] == 0, current
+        assert not current["document"]["dirty"] and not current["document"]["canUndo"], current
+
+    canceled = preview(steps, "ready")
+    verify_private(canceled)
+    assert client.call("cancel_plan", document=document, planId=canceled["planId"])["status"] == "canceled"
+    verify_private(canceled)
+    client.call("apply_plan", document=document, planId=canceled["planId"], error=True)
+
+    ready = preview(steps, "ready")
+    verify_private(ready)
+    profile, left, right, stock, edge_page, front, top, plane, bevel = ready["results"]
+    for page, offset, area in ((left, 0, 240), (right, 1, 480)):
+        assert page["sketch"] == profile["featureID"] and page["total"] == 2 and page["offset"] == offset, page
+        (item,) = page["items"]
+        assert item["index"] == offset and math.isclose(item["areaMM2"], area, abs_tol=1e-8), page
+    assert left["items"][0]["reference"] != right["items"][0]["reference"]
+    (plate,) = stock["bodies"]
+    assert math.isclose(plate["volumeMM3"], 1920, abs_tol=1e-6), plate
+    assert_body_bounds(plate, [0, 0, 0], [20, 12, 8])
+
+    assert edge_page["total"] == 12 and edge_page["offset"] == 5 and len(edge_page["items"]) == 2, edge_page
+    for query in (edge_page, front, top):
+        assert query["body"] == stock["bodyID"] and query["featureID"] == stock["featureID"], query
+        assert query["references"] == [item["reference"] for item in query["items"]], query
+    assert all("revision" not in query for query in (left, right, edge_page, front, top, plane))
+    (edge,) = front["items"]
+    (face,) = top["items"]
+    assert front["total"] == 1 and edge["curve"] == "line", front
+    assert all(math.isclose(a, b, abs_tol=1e-8) for a, b in zip(edge["pointMM"], [10, 0, 8])), edge
+    assert math.isclose(edge["distanceToPointMM"], 0, abs_tol=1e-8), edge
+    assert top["total"] == 1 and face["extrusionCap"] == "end" and face["surface"] == "plane", top
+    assert plane["selector"] == face["selector"] and plane["reference"] == face["reference"], plane
+    assert plane["normal"] == [0, 0, 1] and math.isclose(plane["originMM"][2], 8), plane
+    assert all(math.isclose(a, b, abs_tol=1e-8) for a, b in zip(plane["centroidMM"], [10, 6, 8])), plane
+
+    (body,) = ready["bodies"]
+    assert body["id"] == stock["bodyID"] and body["featureID"] == bevel["featureID"] and body["solidCount"] == 1, ready
+    assert math.isclose(body["volumeMM3"], 1890, abs_tol=1e-6), body
+    applied = client.call("apply_plan", document=document, planId=ready["planId"])
+    assert applied["revision"] == 1 and applied["bodies"] == [body] and applied["canUndo"], applied
+    committed_regions = client.call("get_sketch_regions", document=document, sketch=profile["featureID"])
+    assert committed_regions["revision"] == 1 and committed_regions["items"] == left["items"] + right["items"], committed_regions
+    client.call("get_topology", document=document, body=body["id"], featureID=stock["featureID"], kind="edge", error=True)
+    committed_edges = client.call("get_topology", document=document, body=body["id"], featureID=bevel["featureID"],
+                                  kind="edge", space="authored", limit=1)
+    assert committed_edges["total"] == 15 and len(committed_edges["items"]) == 1 and committed_edges["space"] == "authored", committed_edges
+    undone = client.call("history", document=document, revision=1, action="undo")
+    assert not undone["bodies"] and not undone["canUndo"] and undone["canRedo"], undone
+    redone = client.call("history", document=document, revision=undone["revision"], action="redo")
+    assert redone["bodies"] == [body], redone
+
+    path = str(scratch / "MCP Discovered Front Bevel.maccad")
+    client.call("save_document", document=document, path=path)
+    client.call("close_document", document=document)
+    reopened = client.call("open_document", path=path)
+    assert reopened["bodies"] == [body], reopened
+    saved_profile, saved_stock, saved_bevel = client.call("get_model", document=reopened["id"])["manifest"]["features"]
+    assert [saved_profile["id"], saved_stock["id"], saved_bevel["id"]] == [profile["featureID"], stock["featureID"], bevel["featureID"]]
+    assert saved_stock["parameters"]["profileRegion"] == left["items"][0]["reference"], saved_stock
+    assert [item["provenanceKey"] for item in saved_bevel["inputs"][1:]] == [face["reference"], edge["reference"]], saved_bevel
     client.call("close_document", document=reopened["id"])
 
 
@@ -1566,4 +1695,4 @@ if __name__ == "__main__":
             client.process.wait()
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
-    print("MacCad MCP verified: sketch regions, face sketch, sketch DXF, typed sketch geometry, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+    print("MacCad MCP verified: sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch geometry, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")

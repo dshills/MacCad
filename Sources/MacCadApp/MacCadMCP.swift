@@ -54,13 +54,12 @@ struct MacCadMCP {
         tool("save_document", "Save to the current location or an absolute .maccad path. Overwrite at a new location requires explicit permission.",
              ["path": string, "overwrite": boolean]),
         tool("get_model", "Read the exact native manifest, feature states, active body IDs and versions, and model revision.", readOnly: true),
-        tool("get_topology", "List persistent B-rep references by kind for one active body. Use offset and limit for large parts.",
-             ["body": string, "kind": choice(["face", "edge", "vertex"]), "offset": integer, "limit": integer],
-             requiring: ["body", "kind"], readOnly: true),
-        tool("get_planar_face", "Read the exact native sketch frame and trimmed-face centroid using a persistent face reference or an extrusion cap.",
+        topologyTool,
+        tool("get_planar_face", "Read the exact native sketch frame and trimmed-face centroid using a persistent face reference or an extrusion cap. Available as a read-only modeling plan step.",
              faceArguments, requiring: ["body"], readOnly: true),
-        tool("get_sketch_regions", "List bounded regions of a solved sketch with persistent references, areas, and local bounds.",
-             ["sketch": string, "offset": integer, "limit": integer], requiring: ["sketch"], readOnly: true),
+        tool("get_sketch_regions", "List bounded regions of a solved sketch with persistent references, areas, and local bounds. Available as a read-only modeling plan step.",
+             ["sketch": string, "offset": integer, "limit": integer, "expectedCount": integer],
+             requiring: ["sketch"], readOnly: true),
         tool("edit_feature", "Preview or apply a native feature edit. Append, replace, suppress, restore, move, or delete. Feature objects use the native manifest format.",
              ["revision": integer, "action": choice(["append", "replace", "suppress", "restore", "move", "delete"]),
               "featureID": string, "feature": object, "index": integer, "preview": boolean,
@@ -109,7 +108,7 @@ struct MacCadMCP {
              ["revision": integer, "sketch": string, "visible": boolean], requiring: ["revision", "sketch", "visible"]),
         tool("set_units", "Set the document display length unit.", ["revision": integer, "unit": choice(["mm", "cm", "m", "in"])],
              requiring: ["revision", "unit"]),
-        tool("preview_plan", "Start a cancellable native preview of 1–100 modeling steps. Each step uses a listed command, arguments, and an optional result alias.",
+        tool("preview_plan", "Start a cancellable native preview of 1–100 modeling or discovery steps. Each step uses a listed command, arguments, and an optional result alias.",
              ["revision": integer, "label": string, "steps": ["type": "array", "minItems": 1, "maxItems": MacCadModelingPlan.maximumSteps,
                 "items": ["type": "object", "properties": ["command": choice(MacCadModelingPlan.Command.allCases.map(\.rawValue)),
                                    "arguments": object, "as": string], "required": ["command", "arguments"], "additionalProperties": false]]],
@@ -223,7 +222,7 @@ struct MacCadMCP {
                         "message": state?.message.map { $0 as Any } ?? NSNull()]
             }
             return try ["document": summary(window), "manifest": json(doc.part.package.manifest), "featureStates": features]
-        case "maccad_get_topology": return try topology(args, of: activeBody(args, in: doc), in: doc.part)
+        case "maccad_get_topology": return try await topology(args, in: doc.part, geometry: doc.geometry)
         case "maccad_get_planar_face": return try await planarFaceSummary(args, in: doc.part, geometry: doc.geometry)
         case "maccad_get_sketch_regions": return try await sketchRegions(args, in: doc.part)
         case "maccad_edit_feature": return try await editFeature(args, in: doc)
@@ -379,6 +378,8 @@ struct MacCadMCP {
         let local = faceCoordinates(centroid, in: frame)
         return ["body": selected.body.id.description, "featureID": selected.body.version.featureId.description,
                 "reference": selected.key, "revision": part.package.manifest.revision,
+                "selector": ["body": selected.body.id.description, "featureID": selected.body.version.featureId.description,
+                             "reference": selected.key],
                 "originMM": vector(frame.origin), "xDirection": vector(frame.xDirection),
                 "yDirection": vector(frame.yDirection), "normal": vector(frame.normal),
                 "centroidMM": vector(centroid), "centroidLocalMM": [local.x, local.y]]
@@ -400,6 +401,9 @@ struct MacCadMCP {
         let regions = try await withTaskCancellationHandler {
             try await calculation.value
         } onCancel: { calculation.cancel() }
+        if let expected: Int = try args.optional("expectedCount"), regions.count != expected {
+            throw MCPFailure("Expected \(expected) sketch regions, but found \(regions.count).")
+        }
         let page = regions.enumerated().dropFirst(min(offset, regions.count)).prefix(limit)
         let items: [Object] = try page.map { index, region in
             let boundary = region.boundaries[0]
@@ -412,35 +416,7 @@ struct MacCadMCP {
                 "offset": offset, "total": regions.count, "items": items]
     }
 
-    private func topology(_ args: Arguments, of body: EvaluatedBody, in part: PartEvaluation) throws -> Object {
-        let mesh = body.scene.mesh
-        let kind: String = try args.required("kind")
-        let references = try refs(kind, of: mesh)
-        let offset: Int = try args.optional("offset") ?? 0
-        let limit: Int = try args.optional("limit") ?? 100
-        guard offset >= 0, (1...500).contains(limit) else { throw MCPFailure("Use a nonnegative offset and a limit from 1 to 500.") }
-        let page = references.sorted { $0.key < $1.key }.dropFirst(min(offset, references.count)).prefix(limit)
-        let caps = part.shellOpenings(for: body.version)
-        let items = page.map { ordinal, reference -> Object in
-            var entry: Object = ["ordinal": ordinal, "reference": reference]
-            if kind == "face" {
-                entry["surface"] = mesh.planarFaceKeys.contains(ordinal) ? "plane" : mesh.cylindricalFaceKeys.contains(ordinal) ? "cylinder" : "other"
-                if reference == caps.start { entry["extrusionCap"] = "start" }
-                if reference == caps.end { entry["extrusionCap"] = "end" }
-            } else if kind == "edge", let edge = mesh.edges.first(where: { $0.key == ordinal }) {
-                entry["curve"] = edge.isStraight ? "line" : edge.isCircular ? "circle" : edge.isSpline ? "spline" : "other"
-                if let circle = mesh.circularEdges.first(where: { $0.key == ordinal }) {
-                    entry["radiusMM"] = circle.radius
-                    entry["centerMM"] = vector(mesh.worldPoint(circle.center))
-                }
-            }
-            return entry
-        }
-        return ["body": body.id.description, "featureID": body.version.featureId.description, "kind": kind,
-                "total": references.count, "offset": offset, "items": items]
-    }
-
-    private func refs(_ kind: String, of mesh: DisplayMesh) throws -> [UInt32: String] {
+    func refs(_ kind: String, of mesh: DisplayMesh) throws -> [UInt32: String] {
         switch kind {
         case "face": mesh.faceReferences
         case "edge": mesh.edgeReferences
@@ -880,28 +856,31 @@ struct MacCadMCP {
         for (index, step) in plan.steps.enumerated() {
             try Task.checkCancellation()
             do {
-                if !history.current.active.isEmpty {
-                    modeledEdits += 1
-                    guard modeledEdits <= MacCadModelingPlan.maximumModeledEdits else {
-                        throw MCPFailure("A plan can make at most 16 edits while solids are present.")
-                    }
-                }
                 let arguments = try plan.resolvedArguments(for: step, results: results, aliases: aliases)
                 guard let tool = Self.tools.first(where: { $0.name == step.command.rawValue }),
                       tool.accepts(arguments, excluding: MacCadModelingPlan.planOwnedArguments) else {
                     throw MCPFailure("The arguments do not match the command's schema.")
                 }
                 let args = Arguments(values: arguments), part = history.current
-                let edit: NativeEdit
-                var receipt: Object = [:]
+                if !tool.readOnly, !part.active.isEmpty {
+                    modeledEdits += 1
+                    guard modeledEdits <= MacCadModelingPlan.maximumModeledEdits else {
+                        throw MCPFailure("A plan can make at most 16 edits while solids are present.")
+                    }
+                }
+                var edit: NativeEdit? = nil
+                var result: Object = [:]
                 switch step.command {
+                case .getTopology: result = try await topology(args, in: part, geometry: geometry)
+                case .getPlanarFace: result = try await planarFaceSummary(args, in: part, geometry: geometry)
+                case .getSketchRegions: result = try await sketchRegions(args, in: part)
                 case .createSketch: edit = nativeAppend(try sketch(args), in: part)
                 case .createFaceSketch: edit = try await nativeAppend(faceSketch(args, in: part, geometry: geometry), in: part)
                 case .createSketchGeometry:
                     let sketch = try await sketchGeometry(args, in: part, geometry: geometry, componentID: componentID)
                     edit = nativeAppend(sketch.feature, in: part)
-                    receipt["entityIDs"] = sketch.entityIDs.mapValues(\.description)
-                    receipt["constraintIDs"] = sketch.constraintIDs.mapValues(\.description)
+                    result["entityIDs"] = sketch.entityIDs.mapValues(\.description)
+                    result["constraintIDs"] = sketch.constraintIDs.mapValues(\.description)
                 case .importSketchDXF: edit = try await sketchDXFImport(args, in: part, componentID: componentID)
                 case .extrude: edit = nativeAppend(try extrusion(args, in: part), in: part)
                 case .revolve: edit = try await nativeAppend(revolve(args, in: part, geometry: geometry), in: part)
@@ -914,30 +893,17 @@ struct MacCadMCP {
                 case .setParameters, .setBody, .setSketchVisibility, .setUnits:
                     edit = try nativeMetadataEdit(step.command.rawValue, args: args, in: part)
                 }
-                let candidate = try await edit.prepare(history)
+                if let edit {
+                    let candidate = try await edit.prepare(history)
+                    try Task.checkCancellation()
+                    try history.acceptModelingPlanStep(candidate)
+                    result.merge(editReceipt(edit, command: step.command, in: history.current)) { _, native in native }
+                } else {
+                    // The outer plan reports the accepted revision. This query sees its private prefix.
+                    result.removeValue(forKey: "revision")
+                }
                 try Task.checkCancellation()
-                try history.acceptModelingPlanStep(candidate)
-                let current = history.current
-                let editedFeature = current.package.manifest.features.first { $0.id == edit.featureID }
-                let declaredOutputs = editedFeature?.outputs ?? []
-                var ids = Set(declaredOutputs.map(\.bodyId))
-                if let id = edit.bodyID { ids.insert(id) }
-                let outputs = current.assembledBodies.filter { ids.contains($0.id) }
-                var result = receipt
                 result["command"] = step.command.rawValue
-                result["bodies"] = outputs.map(Self.bodySummary)
-                if step.command == .revolve || step.command == .hole, let editedFeature {
-                    result["targetVersions"] = editedFeature.inputs.compactMap { input -> Object? in
-                        guard case .target(let version) = input else { return nil }
-                        return ["bodyID": version.bodyId.description, "featureID": version.featureId.description]
-                    }
-                }
-                if !declaredOutputs.isEmpty {
-                    result["outputIDs"] = Dictionary(uniqueKeysWithValues: declaredOutputs.map { ($0.provenanceKey, $0.bodyId.description) })
-                }
-                if let id = edit.featureID { result["featureID"] = id.description }
-                if let id = edit.bodyID ?? (outputs.count == 1 ? outputs.first?.id : nil) { result["bodyID"] = id.description }
-                if let id = edit.featureID ?? edit.bodyID { result["id"] = id.description }
                 if let alias = step.alias { aliases[alias] = index; result["as"] = alias }
                 results.append(result)
                 guard try JSONSerialization.data(withJSONObject: results).count <= MacCadModelingPlan.maximumBytes else {
@@ -948,6 +914,28 @@ struct MacCadMCP {
             catch { throw MacCadModelingPlan.describe(step, at: index, error: error) }
         }
         return results
+    }
+
+    private func editReceipt(_ edit: NativeEdit, command: MacCadModelingPlan.Command, in part: PartEvaluation) -> Object {
+        let editedFeature = part.package.manifest.features.first { $0.id == edit.featureID }
+        let declaredOutputs = editedFeature?.outputs ?? []
+        var ids = Set(declaredOutputs.map(\.bodyId))
+        if let id = edit.bodyID { ids.insert(id) }
+        let outputs = part.assembledBodies.filter { ids.contains($0.id) }
+        var receipt: Object = ["bodies": outputs.map(Self.bodySummary)]
+        if command == .revolve || command == .hole, let editedFeature {
+            receipt["targetVersions"] = editedFeature.inputs.compactMap { input -> Object? in
+                guard case .target(let version) = input else { return nil }
+                return ["bodyID": version.bodyId.description, "featureID": version.featureId.description]
+            }
+        }
+        if !declaredOutputs.isEmpty {
+            receipt["outputIDs"] = Dictionary(uniqueKeysWithValues: declaredOutputs.map { ($0.provenanceKey, $0.bodyId.description) })
+        }
+        if let id = edit.featureID { receipt["featureID"] = id.description }
+        if let id = edit.bodyID ?? (outputs.count == 1 ? outputs.first?.id : nil) { receipt["bodyID"] = id.description }
+        if let id = edit.featureID ?? edit.bodyID { receipt["id"] = id.description }
+        return receipt
     }
 
     private func planStatus(in document: SceneDocument) -> Object {

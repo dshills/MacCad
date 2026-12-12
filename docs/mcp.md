@@ -64,6 +64,30 @@ Use **Current** and **Proposed** to compare the model in the native viewport. Cl
 
 Plans allow the sketch, extrusion, feature, parameter, body metadata, sketch visibility, and units tools. Put named result aliases in `as` and refer to earlier IDs with `$outline`, or specify a named field such as `$plate.bodyID`. Use `{"$result":{"step":1,"path":["bodies",0,"id"]}}` to reference a typed value by zero-based step number and field path. The preview owns the document, revision, and commit settings for every step. MacCad stops on the first invalid edit. A plan can use up to 256 KiB of JSON, 100 total steps, and 16 edits while active solids exist. Preview preparation has a 90-second deadline.
 
+### Find geometry created earlier in a plan
+
+Run `maccad_get_sketch_regions`, `maccad_get_topology`, and `maccad_get_planar_face` as read-only plan steps. They see the successful steps before them. A normal tool call reads the committed document. Discovery steps count toward the total step limit and take no edit or Undo slot. Use `expectedCount` on a region or topology query to fail the plan if the full match count differs, even when `limit` only returns the first page.
+
+For topology, pass the current body ID and optionally pin its producing `featureID`. Filter edges by `curve`, or faces by `surface` and `extrusionCap`. To match by position, give `nearPointMM: [x, y, z]` and a positive `withinMM`. The distance is to the exact edge or face centroid or vertex position. Coordinates default to the assembled model. Set `space: "authored"` to use the body’s component frame. A topology result exposes the ordered page of `references` and a `selector` with `body`, `featureID`, and `reference` for each item.
+
+After extruding a 20 × 12 × 8 mm block under the alias `stock`, the following steps find its top front edge and use the top cap as the primary Chamfer face.
+
+```json
+[
+  {"command": "maccad_get_topology", "as": "edge",
+   "arguments": {"body": "$stock.bodyID", "featureID": "$stock.featureID", "kind": "edge",
+                 "filter": {"curve": "line", "nearPointMM": [10, 0, 8], "withinMM": 0.00001},
+                 "expectedCount": 1}},
+  {"command": "maccad_get_planar_face", "as": "cap",
+   "arguments": {"body": "$stock.bodyID", "featureID": "$stock.featureID", "cap": "end"}},
+  {"command": "maccad_chamfer",
+   "arguments": {"target": "$edge.body", "featureID": "$edge.featureID", "edges": "$edge.references",
+                 "face": "$cap.selector", "distance": 3, "otherDistance": 1}}
+]
+```
+
+A region query can feed `$regions.items.0.reference` to an Extrude or Pocket as `profileRegion`. Use a count check to guard the number of bounded regions before selecting by index.
+
 ### Author a constrained sketch
 
 Call `maccad_create_sketch_geometry` with the current revision to preview a finished, editable sketch. In a multi-step plan, add the command under an alias and omit the step's revision. Supply one `plane` (`XY`, `XZ`, or `YZ`) or a persistent planar face as `support`. On a face, coordinates use the exact local frame from `maccad_get_planar_face`. Use a signed `offset` in millimeters, optionally driven by `offsetFormula`.
