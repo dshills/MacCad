@@ -127,6 +127,7 @@ struct MacCadMCP {
                               "required": ["type"], "additionalProperties": false]], requiring: ["revision", "sketch"]),
         revolveTool,
         holeTool,
+        booleanTool, splitBodyTool, bodyPatternTool,
         filletTool,
         chamferTool,
         tool("pocket", "Cut inward from a finished face sketch and verify that the target remains one solid with less volume.",
@@ -310,6 +311,9 @@ struct MacCadMCP {
         case "maccad_extrude": return try await append(extrusion(args, in: doc.part), args: args, in: doc)
         case "maccad_revolve": return try previewSingleStep(.revolve, args, in: doc)
         case "maccad_hole": return try previewSingleStep(.hole, args, in: doc)
+        case "maccad_boolean": return try previewSingleStep(.boolean, args, in: doc)
+        case "maccad_split_body": return try previewSingleStep(.splitBody, args, in: doc)
+        case "maccad_body_pattern": return try previewSingleStep(.bodyPattern, args, in: doc)
         case "maccad_fillet": return try previewSingleStep(.fillet, args, in: doc)
         case "maccad_chamfer": return try previewSingleStep(.chamfer, args, in: doc)
         case "maccad_pocket":
@@ -1041,6 +1045,9 @@ struct MacCadMCP {
                 case .extrude: edit = nativeAppend(try extrusion(args, in: part), in: part)
                 case .revolve: edit = try await nativeAppend(revolve(args, in: part, geometry: geometry), in: part)
                 case .hole: edit = try await nativeAppend(hole(args, in: part, geometry: geometry), in: part)
+                case .boolean: edit = nativeAppend(try booleanFeature(args, in: part), in: part)
+                case .splitBody: edit = nativeAppend(try splitBody(args, in: part), in: part)
+                case .bodyPattern: edit = try await nativeAppend(bodyPattern(args, in: part, geometry: geometry), in: part)
                 case .fillet: edit = try await nativeAppend(fillet(args, in: part, geometry: geometry), in: part)
                 case .chamfer: edit = nativeAppend(try chamfer(args, in: part), in: part)
                 case .pocket: edit = try await pocket(args, in: part, geometry: geometry)
@@ -1079,6 +1086,24 @@ struct MacCadMCP {
         if let id = edit.bodyID { ids.insert(id) }
         let outputs = part.assembledBodies.filter { ids.contains($0.id) }
         var receipt: Object = ["bodies": outputs.map(Self.bodySummary)]
+        if command == .splitBody || command == .bodyPattern || command == .boolean, let editedFeature {
+            let published = Set(outputs.map(\.id))
+            let live = declaredOutputs.filter { published.contains($0.bodyId) }
+            if command == .splitBody {
+                for output in live {
+                    receipt[output.disposition == .update ? "negativeBodyID" : "positiveBodyID"] = output.bodyId.description
+                }
+            } else if command == .bodyPattern {
+                receipt["copyBodyIDs"] = live.filter { $0.disposition == .create }.map { $0.bodyId.description }
+            }
+            receipt["inputVersions"] = editedFeature.inputs.compactMap { input -> Object? in
+                switch input {
+                case .target(let v), .tool(let v):
+                    return ["bodyID": v.bodyId.description, "featureID": v.featureId.description]
+                default: return nil
+                }
+            }
+        }
         if command == .revolve || command == .hole, let editedFeature {
             receipt["targetVersions"] = editedFeature.inputs.compactMap { input -> Object? in
                 guard case .target(let version) = input else { return nil }

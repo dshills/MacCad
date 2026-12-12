@@ -6,6 +6,49 @@ import XCTest
 @testable import MacCadCore
 
 final class ModelingPlanTests: XCTestCase {
+    @MainActor func testPatternedBooleanToolsAndSplitSidesShareOneReviewAndUndo() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(24, 12), origin: .zero, thickness: 8)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        let baseline = document.part.package.manifest
+        let steps: [MacCadMCP.Object] = [
+            ["command": "maccad_create_sketch", "as": "circle",
+             "arguments": ["shape": "circle", "plane": "XY", "origin": [4, 6], "radius": 2]],
+            ["command": "maccad_extrude", "as": "tool", "arguments": ["sketch": "$circle", "distance": 10]],
+            ["command": "maccad_body_pattern", "as": "copies", "arguments": [
+                "target": "$tool.bodyID", "plane": "XY",
+                "pattern": ["type": "rectangular", "columns": 3, "rows": 1, "columnSpacing": 8]]],
+            ["command": "maccad_boolean", "as": "drilled", "arguments": [
+                "target": stock.id.description, "operation": "cut",
+                "tools": ["$tool.bodyID", "$copies.copyBodyIDs.0", "$copies.copyBodyIDs.1"]]],
+            ["command": "maccad_split_body", "as": "halves", "arguments": [
+                "target": "$drilled.bodyID", "featureID": "$drilled.featureID", "plane": "YZ", "offset": 8]],
+            ["command": "maccad_set_body", "arguments": ["body": "$halves.positiveBodyID", "name": "Two holes"]]
+        ]
+        let plan = try MacCadModelingPlan(label: "Drill and split", objects: steps)
+        try MacCadMCP(application: Application()).beginPlan(plan, in: document, revision: baseline.revision)
+        try await waitUntil(iterations: 600) { document.modelingPlan?.phase != .preparing }
+        XCTAssertEqual(document.modelingPlan?.phase, .ready, document.modelingPlan?.issue ?? "")
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        document.setReviewView(.proposed)
+        let halves = document.visibleGeometry
+        XCTAssertEqual(halves.count, 2)
+        let one = try XCTUnwrap(halves.first { $0.id == stock.id })
+        let two = try XCTUnwrap(halves.first { $0.id != stock.id })
+        let unitVolume = (8 * 12 - 4 * Double.pi) * 8
+        XCTAssertEqual(one.scene.properties.volume, unitVolume, accuracy: 1e-6)
+        XCTAssertEqual(two.scene.properties.volume, 2 * unitVolume, accuracy: 1e-6)
+        document.keepChange()
+        XCTAssertEqual(document.part.active[two.id], two.version)
+        XCTAssertEqual(document.part.package.manifest.bodies.first { $0.id == two.id }?.name, "Two holes")
+        document.undo()
+        XCTAssertEqual(document.part.package.manifest.features, baseline.features)
+        XCTAssertEqual(document.part.active, [stock.id: stock.version])
+        document.redo()
+        XCTAssertEqual(document.part.active, [one.id: one.version, two.id: two.version])
+        await document.discardRecovery()
+    }
+
     @MainActor func testTypedSketchAndEdgeFinishesShareTheNativePlanReview() async throws {
         let (history, roundStock, _) = try await makeStockHistory(size: Point2(20, 12), origin: Point2(0, 20), thickness: 8)
         let bevelProfile = try await add(Feature.rectSketch(Point2(0, -20), Point2(20, -8), on: .xy), to: history)

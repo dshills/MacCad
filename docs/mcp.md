@@ -169,6 +169,29 @@ The command opens a native modeling-plan preview. Read `maccad_plan_status`, the
 
 To export, call `maccad_export_sketch_dxf` with the current `revision`, the finished `sketch` ID, an absolute `path`, and output `units`. Omit the profile fields to export complete sketch contours, pass `profileCurves` for a subset of complete contours, or pass `profileRegion` from `maccad_get_sketch_regions` to export one bounded region with its openings. The file has full-scale analytic lines, arcs, and circles in the sketch's local coordinates. Set `overwrite: true` to replace an existing destination.
 
+### Pattern cutters, cut a plate and split the result
+
+`maccad_body_pattern`, `maccad_boolean` and `maccad_split_body` each start a native preview. Pass the document, revision and target body ID. Optionally pin the target's current `featureID`. Review the proposed geometry with `maccad_plan_status`, then apply or cancel the plan. Use `maccad_preview_plan` to combine the operations into one Undo step.
+
+In a new document, pass these `steps` to `maccad_preview_plan`. The plate is 24 × 12 × 8 mm. A row of three 4 mm cutters drills the stock. Splitting at X = 8 mm leaves one hole on the negative side and two on the positive side.
+
+```json
+[
+  {"command":"maccad_create_sketch","as":"outline","arguments":{"plane":"XY","shape":"rectangle","width":24,"height":12}},
+  {"command":"maccad_extrude","as":"plate","arguments":{"sketch":"$outline","distance":8}},
+  {"command":"maccad_create_sketch","as":"circle","arguments":{"plane":"XY","shape":"circle","origin":[4,6],"radius":2}},
+  {"command":"maccad_extrude","as":"tool","arguments":{"sketch":"$circle","distance":10}},
+  {"command":"maccad_body_pattern","as":"row","arguments":{"target":"$tool.bodyID","plane":"XY","pattern":{"type":"rectangular","columns":3,"rows":1,"columnSpacing":8}}},
+  {"command":"maccad_boolean","as":"drilled","arguments":{"target":"$plate.bodyID","operation":"cut","tools":["$tool.bodyID","$row.copyBodyIDs.0","$row.copyBodyIDs.1"]}},
+  {"command":"maccad_split_body","as":"halves","arguments":{"target":"$drilled.bodyID","featureID":"$drilled.featureID","plane":"YZ","offset":8}},
+  {"command":"maccad_set_body","arguments":{"body":"$halves.positiveBodyID","name":"Two holes"}}
+]
+```
+
+- **Body Pattern** takes one datum `plane` or a planar `face` selector. Counts include the source. For a circular pattern use `{"type":"circular","count":6,"center":[0,0],"sweepDegrees":360}`. The default `newBody` result returns only the new copies in `copyBodyIDs`. Choose `joinSource` for overlapping copies. The optional `formulas` object accepts `columns`, `rows`, `columnSpacing`, `rowSpacing` for grids or `instances`, `patternCenterX`, `patternCenterY`, `sweep` for circles.
+- **Boolean** accepts `union`, `cut` or `intersect` and 1–32 distinct tool body IDs. The target retains its ID. Set `keepTools` to true to preserve the tools.
+- **Split Body** takes one `plane`, `face` or earlier `sketch` ID. The signed `offset` follows the support normal in millimeters and defaults to zero. Use `offsetFormula` for a named length. Set `result` to `both` (default), `keepPositive` or `keepNegative`. Only retained sides have a `negativeBodyID` or `positiveBodyID`. The negative half keeps the target ID.
+
 ### Loft along a guide and shell a solid
 
 Call `maccad_loft` with the document, revision and an ordered `sections` array of two to eight sketch IDs. Give `guideRail` the ID of a single-spline sketch to bend a loft between two circles. The [guide rail example](solid-modeling.md#bend-a-round-loft-with-a-guide-rail) shows the endpoint and control positions. Omit `wallThickness` for a solid. Use `mode` of `join` or `cut` with one `target` body ID to change an existing body.

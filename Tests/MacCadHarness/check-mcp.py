@@ -76,6 +76,7 @@ def check(client, scratch):
     assert any(tool["name"] == "maccad_edit_feature" for tool in tools)
     assert any(tool["name"] == "maccad_reference_repair" for tool in tools)
     assert {"maccad_studio", "maccad_saved_view", "maccad_export_image", "maccad_check_travel",
+            "maccad_boolean", "maccad_split_body", "maccad_body_pattern",
             "maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole",
             "maccad_create_sketch_geometry", "maccad_edit_sketch_geometry", "maccad_fillet", "maccad_chamfer"} <= {
         tool["name"] for tool in tools
@@ -170,6 +171,7 @@ def check(client, scratch):
     check_sketch_dxf(client, scratch)
     check_guided_loft_and_shell(client, scratch)
     check_sheet_metal(client, scratch)
+    check_solid_operations(client, scratch)
     check_component_insertion(client, scratch)
     if os.environ.get("MACCAD_CHECK_MERIDIAN") == "1":
         check_assembly_travel(client, scratch)
@@ -1922,6 +1924,71 @@ def check_guided_loft_and_shell(client, scratch):
     assert math.isclose(shell["bodies"][0]["volumeMM3"], 20 * 14 * 8 - 18 * 12 * 7, abs_tol=1e-5), shell
     client.call("save_document", document=document, path=str(scratch / "offset.maccad"))
     client.call("close_document", document=document)
+
+
+def check_solid_operations(client, scratch):
+    document = client.call("new_document")["id"]
+    steps = [
+        {"command": "maccad_create_sketch", "as": "a",
+         "arguments": {"plane": "XY", "shape": "rectangle", "width": 20, "height": 10}},
+        {"command": "maccad_extrude", "as": "plate", "arguments": {"sketch": "$a", "distance": 8}},
+        {"command": "maccad_create_sketch", "as": "b",
+         "arguments": {"plane": "XY", "shape": "rectangle", "origin": [15, 0], "width": 10, "height": 10}},
+        {"command": "maccad_extrude", "arguments": {"sketch": "$b", "distance": 8}},
+    ]
+    ready = wait_for_plan(client, document, client.call("preview_plan", document=document, revision=0, steps=steps), "ready")
+    initial = client.call("apply_plan", document=document, planId=ready["planId"])
+    plate, tool = [ready["results"][i]["bodyID"] for i in (1, 3)]
+    revision = initial["revision"]
+    baseline = client.call("get_model", document=document)["manifest"]
+
+    def stage(command, expected="ready", **fields):
+        preview = client.call(command, document=document, revision=revision, target=plate, **fields)
+        return wait_for_plan(client, document, preview, expected)
+
+    def cancel(proof):
+        client.call("cancel_plan", document=document, planId=proof["planId"])
+        assert client.call("get_model", document=document)["manifest"] == baseline
+
+    stage("boolean", "failed", operation="cut", tools=[tool, tool])
+    stage("boolean", "failed", operation="union", tools=[plate])
+    stage("split_body", "failed", plane="XY", sketch=ready["results"][0]["id"], offset=3)
+    stage("split_body", "failed", plane="XY", offset=3, featureID=ready["results"][3]["id"])
+    for op, volume in [("union", 2000), ("intersect", 400), ("cut", 1200)]:
+        proof = stage("boolean", operation=op, tools=[tool], keepTools=True)
+        bodies = {body["id"]: body for body in proof["bodies"]}
+        assert set(bodies) == {plate, tool} and math.isclose(bodies[plate]["volumeMM3"], volume)
+        cancel(proof)
+    face = {"body": plate, "featureID": ready["results"][1]["id"], "cap": "end"}
+    proof = stage("split_body", face=face, offset=-3, result="keepPositive")
+    result = proof["results"][0]
+    assert "negativeBodyID" not in result and result["positiveBodyID"] != plate
+    assert math.isclose(result["bodies"][0]["volumeMM3"], 600)
+    cancel(proof)
+    proof = stage("split_body", sketch=ready["results"][0]["id"], offsetFormula="3 mm", result="keepNegative")
+    result = proof["results"][0]
+    assert "positiveBodyID" not in result and result["negativeBodyID"] == plate
+    assert math.isclose(result["bodies"][0]["volumeMM3"], 600)
+    cancel(proof)
+    circle = dict(type="circular", center=[0, 0], count=4, sweepDegrees=360)
+    stage("body_pattern", "failed", plane="XY", face=face, pattern=circle)
+    stage("body_pattern", "failed", plane="XY", pattern=circle, formulas={"rows": "2"})
+    proof = stage("body_pattern", face=face, pattern=circle)
+    copies = proof["results"][0]["copyBodyIDs"]
+    assert len(set(copies)) == 3 and plate not in copies
+    cancel(proof)
+    proof = stage("body_pattern", plane="XY", result="joinSource", formulas={"columnSpacing": "12 mm"},
+                  pattern=dict(type="rectangular", columns=2, rows=1, columnSpacing=10))
+    result = proof["results"][0]
+    assert result["bodyID"] == plate and not result["copyBodyIDs"]
+    assert math.isclose(result["bodies"][0]["volumeMM3"], 32 * 10 * 8)
+    applied = client.call("apply_plan", document=document, planId=proof["planId"])
+    path = str(scratch / "Joined pattern.maccad")
+    client.call("save_document", document=document, path=path)
+    client.call("close_document", document=document)
+    reopened = client.call("open_document", path=path)
+    assert reopened["bodies"] == applied["bodies"]
+    client.call("close_document", document=reopened["id"])
 
 
 def check_sheet_metal(client, scratch):
