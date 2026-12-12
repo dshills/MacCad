@@ -4009,7 +4009,7 @@ final class SceneDocument: ObservableObject {
         startFileExport(to: url) { try await STEPDestination.write(to: url, afterReplacement: afterReplacement, using: writer) }
     }
 
-    private func startFileExport(to url: URL, activity: String? = nil,
+    private func startFileExport(to url: URL, activity: String? = nil, onFailure: ((Error) -> Void)? = nil,
                                  using writer: @escaping @Sendable () async throws -> Void) -> Task<Void, Never>? {
         guard !isExporting else { return nil }
         exportProgress = .writing; exportActivity = activity; error = nil; exportedName = nil
@@ -4022,8 +4022,13 @@ final class SceneDocument: ObservableObject {
             do {
                 try await writer()
                 self?.exportedName = url.path
-            } catch is CancellationError { self?.exportedName = nil }
-            catch { if !Task.isCancelled { self?.error = error.localizedDescription } }
+            } catch is CancellationError {
+                self?.exportedName = nil
+                onFailure?(CancellationError())
+            } catch {
+                if !Task.isCancelled { self?.error = error.localizedDescription }
+                onFailure?(Task.isCancelled ? CancellationError() : error)
+            }
         }
         export = operation; return operation
     }
@@ -5640,43 +5645,130 @@ final class SceneDocument: ObservableObject {
         }
     }
 
-    private var sketchDXFSource: (name: String, draft: SketchDraft)? {
-        guard !commandSearch, !isExporting, exportRequest == nil else { return nil }
+    fileprivate struct SketchDXFSource: Equatable, Sendable {
+        let id: CADID, name: String, editing: Bool
+        let profile: SketchDraft, selection: Set<CADID>
+        var contours: SketchDraft {
+            guard !selection.isEmpty else { return profile }
+            return SketchDraft(entities: profile.entities.filter { selection.contains($0.id) },
+                               coordinateSpace: profile.coordinateSpace)
+        }
+    }
+
+    struct SketchDXFRegionOption: Sendable {
+        let reference: SketchRegionReference
+        let title: String
+        fileprivate let draft: SketchDraft
+    }
+
+    struct SketchDXFExportOptions: Sendable {
+        let name: String
+        let regions: [SketchDXFRegionOption]
+        let contourScopeTitle: String
+        fileprivate let source: SketchDXFSource
+        fileprivate let evaluationID: UUID
+    }
+
+    private var sketchDXFSource: SketchDXFSource? {
+        guard !commandSearch, !isWorking, !saving, !fileFinalizing, !isExporting, exportRequest == nil else { return nil }
         if let sketch, canChooseSketchTool, !isSolvingSketchDraft, sketchEditFeedback.summary == nil {
-            let selected = selectedSketchCurveIDs
-            let editable = sketch.draft.entities.filter { $0.contributesToProfile && (selected.isEmpty || selected.contains($0.id)) }
-            return (sketch.name, SketchDraft(entities: editable))
+            return .init(id: sketch.id, name: sketch.name, editing: true,
+                         profile: SketchDraft(entities: sketch.draft.entities.filter(\.contributesToProfile),
+                                              coordinateSpace: sketch.draft.coordinateSpace),
+                         selection: selectedSketchCurveIDs)
         }
         guard !editing, let id = selectedFeature, let feature = part.package.manifest.features.first(where: { $0.id == id }),
               let solution = part.sketches[id]?.solution, solution.status.accepted else { return nil }
-        return (feature.name, SketchDraft(entities: solution.sketch.entities.filter(\.contributesToProfile)))
+        return .init(id: id, name: feature.name, editing: false,
+                     profile: SketchDraft(entities: solution.sketch.entities.filter(\.contributesToProfile),
+                                          coordinateSpace: solution.sketch.coordinateSpace),
+                     selection: [])
     }
 
     var sketchDXFExportName: String? {
-        guard let source = sketchDXFSource, !source.draft.entities.isEmpty else { return nil }
+        guard let source = sketchDXFSource, !source.contours.entities.isEmpty else { return nil }
         return source.name
+    }
+
+    func sketchDXFExportOptions() async -> SketchDXFExportOptions? {
+        guard let source = sketchDXFSource, !source.contours.entities.isEmpty else { return nil }
+        let evaluationID = part.evaluationID
+        let regions = (try? await runDetached { try SketchRegions.find(in: source.profile) }) ?? []
+        guard !Task.isCancelled, part.evaluationID == evaluationID, sketchDXFSource == source else { return nil }
+        let units = unit
+        let options = regions.enumerated().compactMap { index, region -> SketchDXFRegionOption? in
+            guard let outline = region.boundaries.first, let first = outline.first else { return nil }
+            let minimum = outline.reduce(first, simd_min)
+            let maximum = outline.reduce(first, simd_max)
+            let size = maximum - minimum, center = (maximum + minimum) / 2
+            let width = units.formatLength(size.x, fractionDigits: 3)
+            let height = units.formatLength(size.y, fractionDigits: 3)
+            let x = Dimensions.formatMeasurement(center.x / units.multiplier, fractionDigits: 3)
+            let y = Dimensions.formatMeasurement(center.y / units.multiplier, fractionDigits: 3)
+            let title = "Region \(index + 1) · \(width) × \(height) · at (\(x), \(y))"
+            return .init(reference: region.reference, title: title, draft: region.draft)
+        }
+        return .init(name: source.name, regions: options, contourScopeTitle: source.selection.isEmpty ? "All Contours" : "Selected Contours",
+                     source: source, evaluationID: evaluationID)
+    }
+
+    func exportSketchDXF(to url: URL, unit: SketchDXF.Unit, options: SketchDXFExportOptions,
+                         region: SketchRegionReference?) async throws {
+        let message = "The sketch changed. Reopen Export Sketch DXF to choose a current profile."
+        guard part.evaluationID == options.evaluationID, sketchDXFSource == options.source else { throw SketchError.invalid(message) }
+        let draft: SketchDraft
+        if let region {
+            guard let choice = options.regions.first(where: { $0.reference == region }) else {
+                throw SketchError.invalid("Choose a region from the current sketch.")
+            }
+            draft = choice.draft
+        } else { draft = options.source.contours }
+        try Self.validateSketchDXFContours(draft)
+        try Task.checkCancellation()
+        let ticket = ExportTicket(staleMessage: message)
+        let changes = $part.dropFirst().map { _ in () }.eraseToAnyPublisher()
+        let editor = $editingMode.dropFirst().map { _ in () }.eraseToAnyPublisher()
+        let selection = $selectedFeature.dropFirst().map { _ in () }.eraseToAnyPublisher()
+        fileExportObservation = Publishers.MergeMany([changes, editor, selection]).sink { ticket.invalidate() }
+        let geometry = geometry
+        var failure: Error?
+        guard let operation = startFileExport(to: url, onFailure: { failure = $0 }, using: {
+            try await STEPDestination.write(to: url, beforeReplacement: { try ticket.validate() }) { stagedFile in
+                try ticket.validate()
+                try await Self.writeSketchDXF(draft, unit: unit, geometry: geometry, to: stagedFile)
+            }
+        }) else { throw SketchError.invalid("Finish the current export before starting another.") }
+        await withTaskCancellationHandler { await operation.value } onCancel: { operation.cancel() }
+        if let failure { throw failure }
     }
 
     @discardableResult
     func exportSketchDXF(to url: URL, unit: SketchDXF.Unit) -> Task<Void, Never>? {
-        guard let source = sketchDXFSource, !source.draft.entities.isEmpty else { return nil }
-        let draft = source.draft
-        guard draft.entities.count <= SketchDXF.maximumCurveCount else {
-            report(SketchError.invalid("Select up to \(SketchDXF.maximumCurveCount) curves to export."))
-            return nil
-        }
-        guard ProfileContour.closed(in: draft).reduce(0, { $0 + $1.entities.count }) == draft.entities.count else {
-            report(SketchError.invalid("DXF export requires closed contours. Select complete outlines or mark open guides as construction."))
-            return nil
-        }
+        guard let draft = sketchDXFSource?.contours, !draft.entities.isEmpty else { return nil }
+        do { try Self.validateSketchDXFContours(draft) }
+        catch { report(error); return nil }
         let geometry = geometry
         return writeExchange(to: url) { stagedFile in
-            let data = try SketchDXF.encode(draft.entities.map(\.curve), unit: unit)
-            // Use the same exact intersection and nesting checks as a solid profile.
-            _ = try await geometry.extrude(draft, frame: SketchFrame(.xy), distance: 1)
-            try Task.checkCancellation()
-            try data.write(to: stagedFile)
+            try await Self.writeSketchDXF(draft, unit: unit, geometry: geometry, to: stagedFile)
         }
+    }
+
+    private static func validateSketchDXFContours(_ draft: SketchDraft) throws {
+        guard draft.entities.count <= SketchDXF.maximumCurveCount else {
+            throw SketchError.invalid("Select up to \(SketchDXF.maximumCurveCount) curves to export.")
+        }
+        guard ProfileContour.closed(in: draft).reduce(0, { $0 + $1.entities.count }) == draft.entities.count else {
+            throw SketchError.invalid("DXF export requires closed contours. Select complete outlines or mark open guides as construction.")
+        }
+    }
+
+    private nonisolated static func writeSketchDXF(_ draft: SketchDraft, unit: SketchDXF.Unit,
+                                                    geometry: GeometryService, to stagedFile: URL) async throws {
+        let data = try SketchDXF.encode(draft.entities.map(\.curve), unit: unit)
+        // Use the same exact intersection and nesting checks as a solid profile.
+        _ = try await geometry.extrude(draft, frame: SketchFrame(.xy), distance: 1)
+        try Task.checkCancellation()
+        try data.write(to: stagedFile)
     }
 
     private func beginSketch(on pick: Pick, in body: EvaluatedBody) {

@@ -480,7 +480,7 @@ A `spline` stores `start`, `control1`, `control2`, and `end` as two-component lo
 
 **XCHG-07.** Import Sketch DXF shall read planar ASCII LINE, ARC, CIRCLE, and zero-width LWPOLYLINE entities, including signed bulge arcs, from model space. Bound input to 512 KiB and 180 resulting curves. Honor declared insertion units or an explicit mm, cm, m, inch, or foot override. An absent, ambiguous, or unsupported declaration requires an override. Preserve local coordinates and physical size on the chosen XY, XZ, or YZ datum. Report unsupported or invalid geometry. Import opens a normal editable sketch draft. Finish Sketch commits it in one Undo step.
 
-**XCHG-08.** Export Sketch DXF shall write a selected current sketch or complete curves selected within a live sketch as full-size model-space LINE, ARC, and CIRCLE geometry. Preserve closed outlines and included openings, omit construction geometry, write the chosen insertion units, and validate the profiles against the same geometry rules used by solid features. Unsupported or invalid profiles shall leave the destination file intact.
+**XCHG-08.** Export Sketch DXF shall write complete contours or one solved bounded region from a selected finished sketch or a live sketch as full-size model-space LINE, ARC, and CIRCLE geometry. A bounded region shall preserve its exact trimmed curves and inner loops. Preserve closed outlines and included openings, omit construction geometry, write the chosen insertion units, and validate the profiles against the same geometry rules used by solid features. A stale selection or an unsupported or invalid profile shall leave the destination file intact.
 
 ### Associative shop drawings
 

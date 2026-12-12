@@ -1020,21 +1020,46 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc private func exportSketchDXF() {
-        guard let current, let window = current.window, window.attachedSheet == nil,
-              let name = current.sceneDocument.sketchDXFExportName else { return }
-        let document = current.sceneDocument
+        guard !quitting, let target = current, let window = target.window, window.attachedSheet == nil else { return }
+        Task { [weak self, weak target, weak window] in
+            guard let target, let window else { return }
+            let document = target.sceneDocument
+            guard let options = await document.sketchDXFExportOptions(), let self, !quitting,
+                  current === target, window.attachedSheet == nil else { return }
+            showSketchDXFSavePanel(for: document, in: window, options: options)
+        }
+    }
+
+    private func showSketchDXFSavePanel(for document: SceneDocument, in window: NSWindow,
+                                       options: SceneDocument.SketchDXFExportOptions) {
         let units = SketchDXF.Unit.allCases
         let unit = NSPopUpButton()
         unit.addItems(withTitles: units.map(\.rawValue))
         unit.selectItem(withTitle: document.unit.rawValue)
+        let profile = NSPopUpButton()
+        var rows = [("Output units", unit)]
+        if !options.regions.isEmpty {
+            profile.addItems(withTitles: [options.contourScopeTitle] + options.regions.map(\.title))
+            profile.selectItem(at: 0)
+            rows.insert(("Profile", profile), at: 0)
+        }
         let panel = NSSavePanel()
         panel.title = "Export Sketch DXF"
+        panel.prompt = "Export"
         panel.allowedContentTypes = [sketchDXFType]
-        panel.nameFieldStringValue = name + ".dxf"
-        panel.accessoryView = sketchDXFOptions([("Output units", unit)])
+        panel.nameFieldStringValue = options.name + ".dxf"
+        panel.accessoryView = sketchDXFOptions(rows)
         panel.beginSheetModal(for: window) { [weak document] response in
-            guard response == .OK, let url = panel.url, units.indices.contains(unit.indexOfSelectedItem) else { return }
-            document?.exportSketchDXF(to: url, unit: units[unit.indexOfSelectedItem])
+            guard response == .OK, let document, let url = panel.url, units.indices.contains(unit.indexOfSelectedItem) else { return }
+            let outputUnit = units[unit.indexOfSelectedItem]
+            let index = options.regions.isEmpty ? 0 : profile.indexOfSelectedItem
+            guard (0...options.regions.count).contains(index) else { return }
+            let region = index == 0 ? nil : options.regions[index - 1].reference
+            Task {
+                do { try await document.exportSketchDXF(to: url, unit: outputUnit, options: options, region: region) }
+                catch is CancellationError { return }
+                catch { document.report(error) }
+            }
         }
     }
 

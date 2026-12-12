@@ -6,7 +6,9 @@
 
 Choose **File → Import Sketch DXF…** to turn an ASCII DXF profile into a regular sketch on the XY, XZ, or YZ datum. Use the file's units or choose the source units explicitly when the file lacks a usable declaration. MacCad opens lines, arcs, circles, and zero-width lightweight polylines with their original scale and local coordinates. Edit the curves and choose **Finish Sketch** to commit them as one undoable change.
 
-To send a cutting profile, select a finished sketch or leave the sketch editor open and choose **File → Export Sketch DXF…**. All non-construction contours are included by default. To export a subset from the editor, select every curve of each outline and opening to include. Choose the output units in the save panel. Export uses the sketch's local XY coordinates at actual size and checks that the contours can form a solid profile. Open guides and splines require editing or omission before export.
+To send a cutting profile, select a finished sketch or leave the sketch editor open and choose **File → Export Sketch DXF…**. **All Contours** exports the non-construction outlines. If you selected whole curves in the sketch editor, **Selected Contours** exports the chosen outlines and expects each to be complete.
+
+In **Profile**, choose a numbered region to export one bounded area, including its inner loops. The menu lists each region's size and the center of its bounding box in sketch coordinates. For two overlapping circles, you can export the lens as two analytic arcs. The original sketch stays editable. Choose the output units in the save panel. Export writes local XY coordinates at actual size and checks that the contours can form a solid profile. DXF output supports straight lines, circular arcs, and circles.
 
 Use **Command-1** for Sketch and **Command-2** for Solid, or use the workspace switch in the toolbar. Sketch resumes an open draft, edits a selected sketch, or starts on the selected planar face or datum. You can inspect the committed solid during a sketch edit and return to the same draft and framing. **Finish Sketch** applies the draft to the model.
 
