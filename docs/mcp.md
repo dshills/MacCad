@@ -343,6 +343,21 @@ In a new document, pass these `steps` to `maccad_preview_plan`. The plate is 24 
 - **Boolean** accepts `union`, `cut` or `intersect` and 1–32 distinct tool body IDs. The target retains its ID. Set `keepTools` to true to preserve the tools.
 - **Split Body** takes one `plane`, `face` or earlier `sketch` ID. The signed `offset` follows the support normal in millimeters and defaults to zero. Use `offsetFormula` for a named length. Set `result` to `both` (default), `keepPositive` or `keepNegative`. Only retained sides have a `negativeBodyID` or `positiveBodyID`. The negative half keeps the target ID.
 
+### Draft faces before Shell
+
+Open a copy of the [rounded enclosure](../Examples/README.md#taper-the-walls-on-example-04). Read `maccad_get_model` and find the body ID, the **Enclosure Blank** feature ID and the **Open-Top Shell** feature ID.
+
+1. Call `maccad_get_draft_walls` with `beforeFeatureID` set to the Shell feature and `neutral` set to the blank's `body`, `featureID` and `cap: "start"`. Expect four planar walls and four cylindrical corners.
+2. In `maccad_preview_plan`, use this step after substituting the three IDs. The insertion point belongs on the step. Keep the default continuation so Shell rebuilds on the tapered blank.
+
+```json
+{"command":"maccad_draft_faces","beforeFeatureID":"SHELL_ID","arguments":{"neutral":{"body":"BODY_ID","featureID":"BLANK_ID","cap":"start"},"allWalls":true,"angleDegrees":8}}
+```
+
+3. Review, apply and measure the floor and side wall. The **4 mm** floor and **3 mm** wall remain independent.
+
+For a selection, omit `allWalls` and pass `walls` as distinct reference strings from the discovery result. Positive angles narrow the solid away from the neutral face. Negative angles widen it. Use a nonzero angle up to 30° in magnitude. Supply `angleFormula` alongside `angleDegrees` for a named angle. To replace a saved draft, inspect its input with `beforeFeatureID`, then pass its ID as `replace` with the complete new definition, including any formula to keep.
+
 ### Loft along a guide and shell a solid
 
 Call `maccad_loft` with the document, revision and an ordered `sections` array of two to eight sketch IDs. Give `guideRail` the ID of a single-spline sketch to bend a loft between two circles. The [guide rail example](solid-modeling.md#bend-a-round-loft-with-a-guide-rail) shows the endpoint and control positions. Omit `wallThickness` for a solid. Use `mode` of `join` or `cut` with one `target` body ID to change an existing body.

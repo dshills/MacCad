@@ -7,7 +7,7 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | [01 First Plate](01%20First%20Plate.maccad)<br><a href="screenshots/01-first-plate.png"><img src="screenshots/01-first-plate.png" width="420" alt="Isometric view of the extruded rectangular plate in MacCad"></a> | Beginner | Inspect the dimensioned 60 × 40 mm sketch and its extrusion. Change `plate_thickness` from 8 to 12 mm. |
 | [02 Counterbored Mounting Plate](02%20Counterbored%20Mounting%20Plate.maccad)<br><a href="screenshots/02-counterbored-mounting-plate.png"><img src="screenshots/02-counterbored-mounting-plate.png" width="420" alt="Aluminum mounting plate with four counterbored holes"></a> | Beginner | Change `bore_diameter` from 5.2 to 6 mm to update all four through holes. Use **Section** to see the counterbore seats. |
 | [03 Steel Bolt-Circle Flange](03%20Steel%20Bolt-Circle%20Flange.maccad)<br><a href="screenshots/03-steel-bolt-circle-flange.png"><img src="screenshots/03-steel-bolt-circle-flange.png" width="420" alt="MacCad shop drawing of the steel flange with orthographic views, six-hole bolt circle, and section"></a> | Intermediate | Open **File → Shop Drawing…** to see the saved sheet layout with a section, a countersunk-hole callout, center marks, and a bolt circle. Edit the hole pattern to see the drawing update. |
-| [04 Rounded Aluminum Enclosure](04%20Rounded%20Aluminum%20Enclosure.maccad)<br><a href="screenshots/04-rounded-aluminum-enclosure.png"><img src="screenshots/04-rounded-aluminum-enclosure.png" width="420" alt="Open-top aluminum enclosure with rounded corners and a thin wall"></a> | Intermediate | Change `wall_thickness` from 3 to 4 mm. The rounded enclosure retains its exterior dimensions and independent 4 mm floor. |
+| [04 Rounded Aluminum Enclosure](04%20Rounded%20Aluminum%20Enclosure.maccad)<br><a href="screenshots/04-rounded-aluminum-enclosure.png"><img src="screenshots/04-rounded-aluminum-enclosure.png" width="420" alt="Open-top aluminum enclosure with rounded corners and a thin wall"></a> | Intermediate | Change `wall_thickness` from 3 to 4 mm. The rounded enclosure retains its exterior dimensions and independent 4 mm floor. [Taper the walls before Shell](#taper-the-walls-on-example-04) |
 | [05 Hollow Tube Elbow](05%20Hollow%20Tube%20Elbow.maccad)<br><a href="screenshots/05-hollow-tube-elbow.png"><img src="screenshots/05-hollow-tube-elbow.png" width="420" alt="Shaded steel tube elbow with a smooth 90-degree bend"></a> | Intermediate | Follow a path-normal circle along two straight runs and a tangent 90° bend. Change `tube_wall` from 1.5 to 2 mm. |
 | [06 Modular Pin Fixture](06%20Modular%20Pin%20Fixture.maccad)<br><a href="screenshots/06-modular-pin-fixture.png"><img src="screenshots/06-modular-pin-fixture.png" width="420" alt="Twelve steel pins arranged in a grid on the aluminum fixture base"></a> | Advanced | Change `column_pitch` from 23 to 25 mm. The base's clearance holes and the 12 separate steel pins share the same spacing. |
 | [07 Machining Plate](07%20Machining%20Plate.maccad)<br><a href="screenshots/07-machining-plate.png"><img src="screenshots/07-machining-plate.png" width="420" alt="Steel machining plate with eleven holes and a finished edge"></a> | Advanced | Trace a 25-feature history with 11 cuts and a finishing fillet. Suppress the final **Fillet** to see the plate before edge finishing. |
@@ -23,6 +23,16 @@ Open a copy of [Counterbored Mounting Plate](02%20Counterbored%20Mounting%20Plat
 | [![Section through the two front counterbores with the seats at the top](screenshots/02-entry-top.png)](screenshots/02-entry-top.png) | [![Section showing the same counterbores entering from below](screenshots/02-entry-underside.png)](screenshots/02-entry-underside.png) |
 
 Use a **Y** section at **12 mm** to see the shoulders in the front row. [Hole guide](../docs/solid-modeling.md#drill-a-hole-or-bolt-circle) · [Repair through MCP](../docs/mcp.md#repair-a-native-reference)
+
+### Taper the walls on example 04
+
+[Editable enclosure](04%20Rounded%20Aluminum%20Enclosure.maccad) · [Draft Faces](../docs/solid-modeling.md#draft-solid-walls) · [Insert the taper through MCP](../docs/mcp.md#draft-faces-before-shell)
+
+On a fresh copy, insert **Draft Faces** just before **Open-Top Shell**. Choose the bottom of **Enclosure Blank** as the neutral face. Select all eight walls and enter **8°**. The opening narrows while the footprint stays 84 × 54 mm. Compare a **Front** section at **Y = 27 mm**. Measure perpendicular to a side wall for **3 mm** and through the base for **4 mm**.
+
+| Straight walls | 8° inward taper |
+| --- | --- |
+| [![Straight enclosure section](screenshots/04-enclosure-straight.png)](screenshots/04-enclosure-straight.png) | [![Tapered enclosure section with unchanged floor](screenshots/04-enclosure-taper.png)](screenshots/04-enclosure-taper.png) |
 
 ## Recent modeling and drawing features
 

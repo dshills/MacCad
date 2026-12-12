@@ -3752,3 +3752,9 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 - Run `check_body_mirror` through stdio. Reject a stale input, ambiguous support, disconnected halves and a join that adds no material. Cancel a cap-based join without changing the source.
 - Join across YZ and create a second body across an offset XY datum. Move the copy by alias and replace the earlier mirror. Verify the copy ID, downstream bounds, Undo, Redo and reopen.
 - Open [Aquila](../../Examples/README.md#38-aquila-bridge-clamp) on a copy. Verify the gap changes from 8 to 26 mm and the four sliding collars follow after saving and reopening.
+
+## Local MCP Draft Faces
+
+- Run `check_draft_faces` through stdio. Reject ambiguous, missing, duplicate and neutral wall selections, stale versions and a zero taper. Confirm one wall follows a named angle using the volume of the removed wedge.
+- Replace the draft with a negative taper on all four walls. Compare expanded extents and verify Undo, Redo and reopen.
+- On [example 04](../../Examples/README.md#taper-the-walls-on-example-04), discover four planar and four cylindrical walls before Shell. Insert an 8° draft and measure both the floor and a sloping wall before and after reopening.
