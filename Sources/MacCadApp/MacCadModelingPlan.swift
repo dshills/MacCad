@@ -1,0 +1,141 @@
+import CoreFoundation
+import Foundation
+
+struct MacCadModelingPlan {
+    typealias Object = MCPServer.Object
+
+    enum Command: String, CaseIterable {
+        case createSketch = "maccad_create_sketch"
+        case extrude = "maccad_extrude"
+        case editFeature = "maccad_edit_feature"
+        case setParameters = "maccad_set_parameters"
+        case setBody = "maccad_set_body"
+        case setSketchVisibility = "maccad_set_sketch_visibility"
+        case setUnits = "maccad_set_units"
+
+        var title: String {
+            switch self {
+            case .createSketch: "Create Sketch"
+            case .extrude: "Extrude"
+            case .editFeature: "Edit Feature"
+            case .setParameters: "Set Parameters"
+            case .setBody: "Edit Body"
+            case .setSketchVisibility: "Set Sketch Visibility"
+            case .setUnits: "Set Units"
+            }
+        }
+    }
+
+    struct Step {
+        let command: Command
+        let arguments: Object
+        let alias: String?
+    }
+
+    static let maximumBytes = 256 * 1024
+    static let maximumSteps = 100
+    static let maximumModeledEdits = 16
+    static let timeout: Duration = .seconds(90)
+    static let planOwnedArguments: Set<String> = ["document", "revision", "preview", "allowDownstreamProblems"]
+
+    let label: String
+    let steps: [Step]
+
+    init(label: String, objects: [Any]) throws {
+        let label = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !label.isEmpty, label.utf8.count <= 128, !label.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else {
+            throw MCPFailure("Enter a plan label of 1 to 128 UTF-8 bytes without control characters.")
+        }
+        guard (1...Self.maximumSteps).contains(objects.count),
+              try JSONSerialization.data(withJSONObject: objects).count <= Self.maximumBytes else {
+            throw MCPFailure("A modeling plan needs 1 to 100 steps and at most 256 KiB of JSON.")
+        }
+        var aliases: Set<String> = []
+        steps = try objects.enumerated().map { index, value in
+            guard let object = value as? Object, Set(object.keys).isSubset(of: ["command", "arguments", "as"]),
+                  let name = object["command"] as? String, let command = Command(rawValue: name),
+                  let arguments = object["arguments"] as? Object else {
+                throw MCPFailure("Step \(index + 1) needs a listed modeling command and an arguments object.")
+            }
+            guard Self.planOwnedArguments.isDisjoint(with: arguments.keys) else {
+                throw MCPFailure("Step \(index + 1) includes an argument controlled by the plan.")
+            }
+            var alias: String?
+            if let value = object["as"] {
+                guard let text = value as? String,
+                      text.wholeMatch(of: #/[A-Za-z_][A-Za-z0-9_]{0,47}/#) != nil, aliases.insert(text).inserted else {
+                    throw MCPFailure("Step \(index + 1) needs a unique alias of up to 48 ASCII letters, digits, or underscores.")
+                }
+                alias = text
+            }
+            return Step(command: command, arguments: arguments, alias: alias)
+        }
+        self.label = label
+    }
+
+    static func describe(_ step: Step, at index: Int, error: Error) -> MCPFailure {
+        MCPFailure("Step \(index + 1) (\(step.command.rawValue)) · \(error.localizedDescription)")
+    }
+
+    func resolvedArguments(for step: Step, results: [Object], aliases: [String: Int]) throws -> Object {
+        var referenceBytesRemaining = Self.maximumBytes
+        let arguments = try step.arguments.mapValues {
+            try Self.resolve($0, results: results, aliases: aliases, depth: 0, remaining: &referenceBytesRemaining)
+        }
+        guard try JSONSerialization.data(withJSONObject: arguments).count <= Self.maximumBytes else {
+            throw MCPFailure("Resolved step arguments exceed 256 KiB.")
+        }
+        return arguments
+    }
+
+    private static func resolve(_ value: Any, results: [Object], aliases: [String: Int],
+                                depth: Int, remaining: inout Int) throws -> Any {
+        guard depth <= 32 else { throw MCPFailure("Plan arguments exceed the nesting limit.") }
+        if let string = value as? String, string.hasPrefix("$") {
+            let path = string.dropFirst().split(separator: ".", omittingEmptySubsequences: false).map(String.init)
+            guard let name = path.first, let source = aliases[name], results.indices.contains(source) else {
+                throw MCPFailure("Unknown or forward plan reference \(string).")
+            }
+            let keys = path.count == 1 ? ["id"] : Array(path.dropFirst())
+            return try reference(in: results[source], path: keys, remaining: &remaining)
+        }
+        if let object = value as? Object {
+            if let target = object["$result"] {
+                guard object.count == 1, let descriptor = target as? Object,
+                      Set(descriptor.keys) == ["step", "path"], let index = integer(descriptor["step"]),
+                      results.indices.contains(index), let path = descriptor["path"] as? [Any] else {
+                    throw MCPFailure("A result reference needs an earlier zero-based step and a path.")
+                }
+                return try reference(in: results[index], path: path, remaining: &remaining)
+            }
+            return try object.mapValues { try resolve($0, results: results, aliases: aliases, depth: depth + 1, remaining: &remaining) }
+        }
+        if let array = value as? [Any] {
+            return try array.map { try resolve($0, results: results, aliases: aliases, depth: depth + 1, remaining: &remaining) }
+        }
+        return value
+    }
+
+    private static func reference(in result: Object, path: [Any], remaining: inout Int) throws -> Any {
+        guard path.count <= 16 else { throw MCPFailure("Result references can contain at most 16 path components.") }
+        var value: Any = result
+        for part in path {
+            if let object = value as? Object, let key = part as? String, let child = object[key] {
+                value = child
+            } else if let array = value as? [Any], let index = integer(part) ?? (part as? String).flatMap(Int.init),
+                      array.indices.contains(index) {
+                value = array[index]
+            } else {
+                throw MCPFailure("A plan result reference points to an absent field or array item.")
+            }
+        }
+        remaining -= try JSONSerialization.data(withJSONObject: value, options: .fragmentsAllowed).count
+        guard remaining >= 0 else { throw MCPFailure("Resolved step arguments exceed 256 KiB.") }
+        return value
+    }
+
+    private static func integer(_ value: Any?) -> Int? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+        return Int(exactly: number.doubleValue)
+    }
+}

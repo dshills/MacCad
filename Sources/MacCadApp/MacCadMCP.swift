@@ -59,6 +59,14 @@ struct MacCadMCP {
              ["revision": integer, "sketch": string, "visible": boolean], requiring: ["revision", "sketch", "visible"]),
         tool("set_units", "Set the document display length unit.", ["revision": integer, "unit": choice(["mm", "cm", "m", "in"])],
              requiring: ["revision", "unit"]),
+        tool("preview_plan", "Start a cancellable native preview of 1–100 modeling steps. Each step uses a listed command, arguments, and an optional result alias.",
+             ["revision": integer, "label": string, "steps": ["type": "array", "minItems": 1, "maxItems": MacCadModelingPlan.maximumSteps,
+                "items": ["type": "object", "properties": ["command": choice(MacCadModelingPlan.Command.allCases.map(\.rawValue)),
+                                   "arguments": object, "as": string], "required": ["command", "arguments"], "additionalProperties": false]]],
+             requiring: ["revision", "steps"]),
+        tool("plan_status", "Read the current modeling plan status, verified bodies and step results.", readOnly: true),
+        tool("apply_plan", "Apply the matching ready modeling plan as one Undo action.", ["planId": string], requiring: ["planId"]),
+        tool("cancel_plan", "Cancel the matching model plan and discard its preview.", ["planId": string], requiring: ["planId"]),
         tool("history", "Undo or redo one committed edit.", ["revision": integer, "action": choice(["undo", "redo"])],
              requiring: ["revision", "action"]),
         tool("import_step", "Import a STEP file as native editable body references. A partial import leaves the document unchanged.",
@@ -121,9 +129,22 @@ struct MacCadMCP {
         case "maccad_edit_feature": return try await editFeature(args, in: doc)
         case "maccad_insert_reusable_part": return try await insertReusablePart(args, into: doc)
         case "maccad_create_sketch": return try await append(sketch(args), args: args, in: doc)
-        case "maccad_extrude": return try await append(extrusion(args, in: doc), args: args, in: doc)
+        case "maccad_extrude": return try await append(extrusion(args, in: doc.part), args: args, in: doc)
         case "maccad_set_parameters", "maccad_set_body", "maccad_set_sketch_visibility", "maccad_set_units":
             try await editMetadata(name, args: args, in: doc)
+        case "maccad_preview_plan":
+            let steps = try args.array("steps")
+            let plan = try MacCadModelingPlan(label: args.optional("label") ?? "Modeling Plan", objects: steps)
+            try doc.beginModelingPlan(plan, revision: args.required("revision")) { history, progress in
+                try await execute(plan, in: history, progress: progress)
+            }
+            return planStatus(in: doc)
+        case "maccad_plan_status": return planStatus(in: doc)
+        case "maccad_apply_plan":
+            try doc.applyModelingPlan(id: args.required("planId"))
+        case "maccad_cancel_plan":
+            try doc.cancelModelingPlan(id: args.required("planId"))
+            return planStatus(in: doc)
         case "maccad_history":
             try requireRevision(args, in: doc)
             switch try args.required("action") as String {
@@ -164,12 +185,16 @@ struct MacCadMCP {
     private func bodySummary(_ body: EvaluatedBody) -> Object {
         let p = body.scene.properties
         return ["id": body.id.description, "featureID": body.version.featureId.description, "volumeMM3": p.volume,
-                "minimumMM": vector(p.minimum), "maximumMM": vector(p.maximum)]
+                "solidCount": p.solidCount, "minimumMM": vector(p.minimum), "maximumMM": vector(p.maximum)]
     }
 
     private func activeBody(_ args: Arguments, _ key: String = "body", in doc: SceneDocument, authored: Bool = false) throws -> EvaluatedBody {
+        try activeBody(args, key, in: doc.part, authored: authored)
+    }
+
+    private func activeBody(_ args: Arguments, _ key: String = "body", in part: PartEvaluation, authored: Bool = false) throws -> EvaluatedBody {
         let id: CADID = try args.required(key)
-        guard let version = doc.part.active[id], let body = authored ? doc.part.versions[version] : doc.part.assembledBody(version) else {
+        guard let version = part.active[id], let body = authored ? part.versions[version] : part.assembledBody(version) else {
             throw MCPFailure("There is no active body with ID \(id). Read the current model.")
         }
         return body
@@ -212,39 +237,55 @@ struct MacCadMCP {
         }
     }
 
-    private func editFeature(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
-        let action: String = try args.required("action"), revision: UInt64 = try args.required("revision")
-        var package = doc.part.package
-        if action == "append" { return try await append(feature(args), args: args, in: doc) }
+    private struct NativeEdit {
+        var featureID: CADID?
+        var bodyID: CADID?
+        var selection: CADID?
+        var appended: Feature?
+        let prepare: (PartHistory) async throws -> PartHistory.Candidate
+    }
+
+    private func nativeFeatureEdit(_ args: Arguments, in part: PartEvaluation) throws -> NativeEdit {
+        let action: String = try args.required("action")
+        if action == "append" { return nativeAppend(try feature(args), in: part) }
+        var package = part.package
         let id: CADID = try args.required("featureID")
         guard let index = package.manifest.features.firstIndex(where: { $0.id == id }) else {
             throw MCPFailure("Unknown feature ID.")
         }
         let prior = package.manifest.features[index]
-        let allow = try args.optional("allowDownstreamProblems") ?? false
-        let preview = try args.optional("preview") ?? false
-        let result: PartEvaluation
         if action == "move" {
             let destination: Int = try args.required("index")
-            result = try await doc.evaluateMCPModel(at: revision, selection: id, preview: preview, allowDownstreamProblems: allow) {
-                try await $0.prepareMove(id, to: destination)
-            }
-        } else {
-            switch action {
-            case "replace":
-                if case .importSTEP = prior.parameters { throw MCPFailure("Use import_step to create imported geometry.") }
-                package.manifest.features[index] = try feature(args, replacing: prior)
-            case "suppress", "restore": package.manifest.features[index].enabled = action == "restore"
-            case "delete": SceneDocument.remove(prior, from: &package)
-            default: throw MCPFailure("Unknown feature edit.")
-            }
-            let removesResult = action == "suppress" || action == "delete"
-            result = try await doc.evaluateMCPModel(at: revision, selection: action == "delete" ? nil : id,
-                                                   preview: preview, allowDownstreamProblems: allow) {
-                try await $0.prepare(package, editing: removesResult ? nil : id, deletingOrSuppressing: removesResult ? id : nil)
-            }
+            return NativeEdit(featureID: id, selection: id) { try await $0.prepareMove(id, to: destination) }
         }
-        return ["feature": id.description, "revision": doc.part.package.manifest.revision,
+        switch action {
+        case "replace":
+            if case .importSTEP = prior.parameters { throw MCPFailure("Use import_step to create imported geometry.") }
+            package.manifest.features[index] = try feature(args, replacing: prior)
+        case "suppress", "restore": package.manifest.features[index].enabled = action == "restore"
+        case "delete": SceneDocument.remove(prior, from: &package)
+        default: throw MCPFailure("Unknown feature edit.")
+        }
+        let removesResult = action == "suppress" || action == "delete"
+        return NativeEdit(featureID: id, selection: action == "delete" ? nil : id) { history in
+            try await history.prepare(package, editing: removesResult ? nil : id, deletingOrSuppressing: removesResult ? id : nil)
+        }
+    }
+
+    private func editFeature(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
+        try await evaluate(try nativeFeatureEdit(args, in: doc.part), args: args, in: doc)
+    }
+
+    private func evaluate(_ edit: NativeEdit, args: Arguments, in doc: SceneDocument) async throws -> Object {
+        let preview = try args.optional("preview") ?? false
+        let allow = try args.optional("allowDownstreamProblems") ?? false
+        let result = try await doc.evaluateMCPModel(at: args.required("revision"), selection: edit.selection, preview: preview,
+                                                     allowDownstreamProblems: allow, prepare: edit.prepare)
+        let feature: Any
+        if let appended = edit.appended {
+            feature = try json(result.package.manifest.features.first { $0.id == appended.id } ?? appended)
+        } else { feature = edit.featureID.map { $0.description as Any } ?? NSNull() }
+        return ["feature": feature, "revision": doc.part.package.manifest.revision,
                 "preview": preview, "bodies": result.assembledBodies.map(bodySummary)]
     }
 
@@ -265,16 +306,16 @@ struct MacCadMCP {
         return feature
     }
 
-    private func append(_ feature: Feature, args: Arguments, in doc: SceneDocument) async throws -> Object {
-        let revision: UInt64 = try args.required("revision")
-        let preview = try args.optional("preview") ?? false
-        var package = doc.part.package
+    private func nativeAppend(_ feature: Feature, in part: PartEvaluation) -> NativeEdit {
+        var package = part.package
         package.manifest.features.append(feature)
-        let result = try await doc.evaluateMCPModel(at: revision, selection: feature.id, preview: preview) {
-            try await $0.prepare(package, editing: feature.id)
+        return NativeEdit(featureID: feature.id, selection: feature.id, appended: feature) { history in
+            try await history.prepare(package, editing: feature.id)
         }
-        return try ["feature": json(result.package.manifest.features.last ?? feature), "revision": doc.part.package.manifest.revision,
-                    "preview": preview, "bodies": result.assembledBodies.map(bodySummary)]
+    }
+
+    private func append(_ feature: Feature, args: Arguments, in doc: SceneDocument) async throws -> Object {
+        try await evaluate(nativeAppend(feature, in: doc.part), args: args, in: doc)
     }
 
     private func sketch(_ args: Arguments) throws -> Feature {
@@ -293,29 +334,30 @@ struct MacCadMCP {
                            inputs: [.datum(plane)], name: args.optional("name"))
     }
 
-    private func extrusion(_ args: Arguments, in doc: SceneDocument) throws -> Feature {
+    private func extrusion(_ args: Arguments, in part: PartEvaluation) throws -> Feature {
         let sketch: CADID = try args.required("sketch")
         let mode: ExtrudeParameters.Mode = try args.optional("mode") ?? .newBody
         var inputs: [FeatureInput] = [.profile(sketch)]
-        if mode != .newBody { inputs.append(.target(try activeBody(args, "target", in: doc).version)) }
+        if mode != .newBody { inputs.append(.target(try activeBody(args, "target", in: part).version)) }
         let angle: Double? = try args.optional("draftAngle")
         let parameters = try ExtrudeParameters(distance: args.required("distance"), direction: args.optional("direction") ?? .normal,
                                                mode: mode, startOffset: args.optional("startOffset"),
                                                reverseDistance: args.optional("reverseDepth"), draftAngle: angle.map { $0 * .pi / 180 })
         let formula: String? = try args.optional("distanceFormula")
         let expressions: [FeatureExpression] = try formula.map {
-            [FeatureExpression(field: .amount, formula: try ParameterFormula($0, unit: doc.unit, locale: Locale(identifier: "en_US_POSIX")))]
+            [FeatureExpression(field: .amount, formula: try ParameterFormula($0, unit: part.package.manifest.displayLengthUnit, locale: Locale(identifier: "en_US_POSIX")))]
         } ?? []
         return Feature(.extrude(parameters), inputs: inputs, name: try args.optional("name"), expressions: expressions)
     }
 
-    private func editMetadata(_ name: String, args: Arguments, in doc: SceneDocument) async throws {
-        let revision: UInt64 = try args.required("revision")
-        var package = doc.part.package
+    private func nativeMetadataEdit(_ name: String, args: Arguments, in part: PartEvaluation) throws -> NativeEdit {
+        var package = part.package
+        var featureID: CADID?, bodyID: CADID?
         switch name {
         case "maccad_set_parameters": package.manifest.setParameters(try args.required("parameters"))
         case "maccad_set_body":
-            let body = try activeBody(args, in: doc)
+            let body = try activeBody(args, in: part)
+            bodyID = body.id
             guard let index = package.manifest.bodies.firstIndex(where: { $0.id == body.id }) else { throw MCPFailure("Unknown body.") }
             let record = package.manifest.bodies[index]
             package.manifest.bodies[index] = try BodyRecord(id: body.id, name: args.optional("name") ?? record.name,
@@ -327,14 +369,80 @@ struct MacCadMCP {
                 guard $0.id == sketch, case .sketch = $0.parameters else { return false }
                 return true
             }) else { throw MCPFailure("Unknown sketch.") }
+            featureID = sketch
             package.manifest.sketchVisibility[sketch.description] = try args.required("visible")
         case "maccad_set_units": package.manifest.displayLengthUnit = try args.required("unit")
         default: throw MCPFailure("Unknown metadata edit.")
         }
-        try await doc.evaluateMCPModel(at: revision) { history in
+        return NativeEdit(featureID: featureID, bodyID: bodyID) { history in
             if name == "maccad_set_parameters" { return try await history.prepareParameterEdit(package) }
             return try await history.prepare(package)
         }
+    }
+
+    private func editMetadata(_ name: String, args: Arguments, in doc: SceneDocument) async throws {
+        let edit = try nativeMetadataEdit(name, args: args, in: doc.part)
+        try await doc.evaluateMCPModel(at: args.required("revision"), prepare: edit.prepare)
+    }
+
+    private func execute(_ plan: MacCadModelingPlan, in history: PartHistory,
+                         progress: (Int) -> Void) async throws -> [Object] {
+        var results: [Object] = []
+        var aliases: [String: Int] = [:]
+        var modeledEdits = 0
+        for (index, step) in plan.steps.enumerated() {
+            try Task.checkCancellation()
+            do {
+                if !history.current.active.isEmpty {
+                    modeledEdits += 1
+                    guard modeledEdits <= MacCadModelingPlan.maximumModeledEdits else {
+                        throw MCPFailure("A plan can make at most 16 edits while solids are present.")
+                    }
+                }
+                let arguments = try plan.resolvedArguments(for: step, results: results, aliases: aliases)
+                guard let tool = Self.tools.first(where: { $0.name == step.command.rawValue }),
+                      tool.accepts(arguments, excluding: MacCadModelingPlan.planOwnedArguments) else {
+                    throw MCPFailure("The arguments do not match the command's schema.")
+                }
+                let args = Arguments(values: arguments), part = history.current
+                let edit: NativeEdit
+                switch step.command {
+                case .createSketch: edit = nativeAppend(try sketch(args), in: part)
+                case .extrude: edit = nativeAppend(try extrusion(args, in: part), in: part)
+                case .editFeature: edit = try nativeFeatureEdit(args, in: part)
+                case .setParameters, .setBody, .setSketchVisibility, .setUnits:
+                    edit = try nativeMetadataEdit(step.command.rawValue, args: args, in: part)
+                }
+                let candidate = try await edit.prepare(history)
+                try Task.checkCancellation()
+                try history.acceptModelingPlanStep(candidate)
+                let current = history.current
+                var ids = Set(current.package.manifest.features.first { $0.id == edit.featureID }?.outputs.map(\.bodyId) ?? [])
+                if let id = edit.bodyID { ids.insert(id) }
+                let outputs = current.assembledBodies.filter { ids.contains($0.id) }
+                var result: Object = ["command": step.command.rawValue, "bodies": outputs.map(bodySummary)]
+                if let id = edit.featureID { result["featureID"] = id.description }
+                if let id = edit.bodyID ?? (outputs.count == 1 ? outputs.first?.id : nil) { result["bodyID"] = id.description }
+                if let id = edit.featureID ?? edit.bodyID { result["id"] = id.description }
+                if let alias = step.alias { aliases[alias] = index; result["as"] = alias }
+                results.append(result)
+                guard try JSONSerialization.data(withJSONObject: results).count <= MacCadModelingPlan.maximumBytes else {
+                    throw MCPFailure("The plan results exceed 256 KiB. Split the plan into smaller sequences.")
+                }
+                progress(index + 1)
+            } catch is CancellationError { throw CancellationError() }
+            catch { throw MacCadModelingPlan.describe(step, at: index, error: error) }
+        }
+        return results
+    }
+
+    private func planStatus(in document: SceneDocument) -> Object {
+        guard let plan = document.modelingPlan else { return ["status": "idle"] }
+        let candidate = plan.phase == .ready ? document.confirmation : nil
+        return ["planId": plan.id.uuidString.lowercased(), "status": plan.phase.rawValue, "label": plan.label,
+                "revision": plan.revision, "stepCount": plan.stepCount, "completedSteps": plan.completedSteps,
+                "message": plan.issue.map { $0 as Any } ?? NSNull(), "results": plan.results,
+                "bodies": candidate?.result.assembledBodies.map(bodySummary) ?? []]
     }
 
     private func requireRevision(_ args: Arguments, in doc: SceneDocument) throws {
@@ -549,6 +657,11 @@ struct MacCadMCP {
 
         func object(_ name: String) throws -> Object {
             guard let value = values[name] as? Object else { throw MCPFailure("Expected an object for \(name).") }
+            return value
+        }
+
+        func array(_ name: String) throws -> [Any] {
+            guard let value = values[name] as? [Any] else { throw MCPFailure("Expected an array for \(name).") }
             return value
         }
 

@@ -42,7 +42,8 @@ private final class MacCadWindow: NSWindow {
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown, event.charactersIgnoringModifiers == "\u{1b}",
            event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
-           attachedSheet == nil, let document = sceneDocument, document.sketch != nil || document.command != nil {
+           attachedSheet == nil, let document = sceneDocument,
+           document.sketch != nil || document.command != nil || document.modelingPlan?.isActive == true {
             if !event.isARepeat, document.isRebuildingSketch || !ModelDimensionField.cancelFocusedValue(in: self) {
                 document.cancelCommand()
             }

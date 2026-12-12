@@ -29,6 +29,30 @@ MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/spec
 
 For STEP, `maccad_export_model` reads the generated file back and verifies each selected occurrence before publishing it. It supports up to 256 bodies and a 64 MiB STEP stream.
 
+### Preview and apply a modeling plan
+
+Use `maccad_preview_plan` to evaluate a sequence of edits against the current document revision. MacCad checks each intermediate rebuild and opens **Review Modeling Plan** in the native inspector. The tool returns a `planId` while the preview is preparing. Poll `maccad_plan_status` for progress, the failing step if a rebuild fails, or the verified body IDs, bounds, solid counts, and volumes when the plan is ready.
+
+```json
+{
+  "document": "window-id",
+  "revision": 0,
+  "label": "Build a 30 × 20 × 4 mm plate",
+  "steps": [
+    {"command": "maccad_create_sketch", "as": "outline",
+     "arguments": {"plane": "XY", "shape": "rectangle", "width": 30, "height": 20}},
+    {"command": "maccad_extrude", "as": "plate",
+     "arguments": {"sketch": "$outline", "distance": 4}},
+    {"command": "maccad_set_body",
+     "arguments": {"body": "$plate.bodyID", "name": "Mounting Plate", "appearance": "aluminum"}}
+  ]
+}
+```
+
+Use **Current** and **Proposed** to compare the model in the native viewport. Click **Apply Plan** or call `maccad_apply_plan` with the matching `document` and `planId`. One Undo reverses the whole plan. Use **Cancel**, Escape, or `maccad_cancel_plan` to discard it. Changes to the accepted model or selection invalidate the preview. Saving during review saves the accepted model.
+
+Plans allow the sketch, extrusion, feature, parameter, body metadata, sketch visibility, and units tools. Put named result aliases in `as` and refer to earlier IDs with `$outline`, or specify a named field such as `$plate.bodyID`. Use `{"$result":{"step":1,"path":["bodies",0,"id"]}}` to reference a typed value by zero-based step number and field path. The preview owns the document, revision, and commit settings for every step. MacCad stops on the first invalid edit. A plan can use up to 256 KiB of JSON, 100 total steps, and 16 edits while active solids exist. Preview preparation has a 90-second deadline.
+
 ### Example native feature edit
 
 This tool call appends a 2 mm shell. Read the document revision and use the active body's ID, the feature version, and an opening face reference from `maccad_get_topology`. Rectangular extrusions mark their start and end caps in the face results.
@@ -80,4 +104,4 @@ python3 Scripts/with-maccad-scratch.py python3 Tests/MacCadHarness/check-mcp.py 
   .build/DerivedData/Build/Products/Debug/MacCad.app/Contents/MacOS/MacCad
 ```
 
-The harness creates and reopens a disposable part, edits a named dimension, checks an exact measurement, and exercises solid and drawing exchange through MCP. It exports a sampled threaded drawing at the current model revision and a pocket drawing as PDF, SVG, and DXF. It also verifies that a suppressed pocket blocks all three exports and preserves the existing files even when overwrite is allowed.
+The harness previews, cancels, applies, undoes, and reopens a multi-step modeling plan. It also edits a named dimension, checks an exact measurement, and exercises solid and drawing exchange through MCP. It exports a sampled threaded drawing at the current model revision and a pocket drawing as PDF, SVG, and DXF. It verifies that a suppressed pocket blocks all three exports and preserves the existing files even when overwrite is allowed.

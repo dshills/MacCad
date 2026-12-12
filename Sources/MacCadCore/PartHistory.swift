@@ -24,12 +24,63 @@ public final class PartHistory {
     private var past: [PartEvaluation] = []
     private var future: [PartEvaluation] = []
     private let evaluator: PartEvaluator
+    private let retainsUndoHistory: Bool
     private var generation = UUID()
     private var configurationComparisonRequest: UUID?
 
     public init(evaluator: PartEvaluator) {
         self.evaluator = evaluator
+        retainsUndoHistory = true
         current = PartEvaluation(package: PartPackage(manifest: PartManifest(occt: evaluator.geometry.version)))
+    }
+
+    private init(evaluator: PartEvaluator, planSource: PartEvaluation) {
+        self.evaluator = evaluator
+        current = planSource
+        retainsUndoHistory = false
+    }
+
+    /// Evaluates a sequence against an isolated history and returns one candidate for this history.
+    public func prepareModelingPlan<Result>(_ execute: (PartHistory) async throws -> Result) async throws -> (Candidate, Result) {
+        let base = current, evaluating = generation
+        guard base.package.manifest.revision < UInt64.max else {
+            throw SketchError.invalid("The document revision limit has been reached.")
+        }
+        let working = PartHistory(evaluator: evaluator, planSource: base)
+        let value = try await execute(working)
+        try Task.checkCancellation()
+        guard generation == evaluating else { throw SketchError.invalid("The model changed during the modeling plan.") }
+        let result = working.current
+        guard result.package.manifest != base.package.manifest || result.package.geometry != base.package.geometry else {
+            throw SketchError.invalid("The plan made no document changes.")
+        }
+        return (Candidate(generation: evaluating, result: result, downstreamProblems: [], insertionContinuation: nil), value)
+    }
+
+    /// Checks each intermediate result before a later plan step can overwrite it.
+    public func acceptModelingPlanStep(_ candidate: Candidate) throws {
+        guard !retainsUndoHistory else { throw SketchError.invalid("A plan step requires a private history.") }
+        let result = candidate.result
+        for feature in result.package.manifest.features where feature.enabled {
+            guard result.states[feature.id] == .valid else {
+                let reason = result.states[feature.id]?.message ?? "Its native rebuild did not finish."
+                throw SketchError.invalid("\(feature.name): \(reason)")
+            }
+        }
+        if let problem = candidate.downstreamProblems.first(where: \.isFailure) {
+            throw SketchError.invalid("\(problem.name): \(problem.message)")
+        }
+        for version in result.active.values {
+            guard let body = result.assembledBody(version) else {
+                throw SketchError.invalid("An active body is unavailable after rebuilding the plan.")
+            }
+            let properties = body.scene.properties
+            guard properties.solidCount == 1, properties.volume.isFinite, properties.volume > 0,
+                  (0..<3).allSatisfy({ properties.minimum[$0].isFinite && properties.maximum[$0].isFinite }) else {
+                throw SketchError.invalid("A modeled body did not rebuild as one solid with finite bounds and positive volume.")
+            }
+        }
+        try commit(candidate)
     }
 
     public var canUndo: Bool { !past.isEmpty && current.package.manifest.revision < UInt64.max }
@@ -612,8 +663,10 @@ public final class PartHistory {
             throw SketchError.invalid("The document revision limit has been reached.")
         }
         try candidate.result.package.manifest.validateResolved()
-        past.append(current)
-        if past.count > 100 { past.removeFirst() }
+        if retainsUndoHistory {
+            past.append(current)
+            if past.count > 100 { past.removeFirst() }
+        }
         future.removeAll()
         advance(to: candidate.result)
     }
@@ -702,7 +755,7 @@ public final class PartHistory {
     }
 
     private func advance(to result: PartEvaluation) {
-        let revision = current.package.manifest.revision + 1
+        let revision = current.package.manifest.revision + (retainsUndoHistory ? 1 : 0)
         current = result; current.setRevision(revision); generation = UUID()
         invalidateConfigurationComparison()
     }

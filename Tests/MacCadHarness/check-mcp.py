@@ -7,6 +7,7 @@ from pathlib import Path
 import selectors
 import subprocess
 import sys
+import time
 from uuid import uuid4
 from xml.etree import ElementTree
 
@@ -141,7 +142,76 @@ def check(client, scratch):
     threaded = check_thread(client, scratch)
     client.call("close_document", document=threaded)
     check_pocket(client, scratch)
+    check_modeling_plan(client, scratch)
     assert client.call("list_documents") == {"documents": []}
+
+
+def check_modeling_plan(client, scratch):
+    document = client.call("new_document")["id"]
+    assert client.call("plan_status", document=document) == {"status": "idle"}
+    steps = [
+        {"command": "maccad_create_sketch", "as": "outline",
+         "arguments": {"shape": "rectangle", "plane": "XY", "width": 30, "height": 20}},
+        {"command": "maccad_extrude", "as": "stock", "arguments": {"sketch": "$outline", "distance": 4}},
+        {"command": "maccad_set_body", "arguments": {
+            "body": {"$result": {"step": 1, "path": ["bodies", 0, "id"]}},
+            "name": "MCP Planned Plate", "appearance": "aluminum"}},
+    ]
+
+    def begin(use_steps):
+        return client.call("preview_plan", document=document, revision=0, label="Build a plate", steps=use_steps)
+
+    def wait_for_receipt(preview, expected):
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            receipt = client.call("plan_status", document=document)
+            assert receipt["planId"] == preview["planId"], receipt
+            if receipt["status"] != "preparing":
+                assert receipt["status"] == expected, receipt
+                return receipt
+            time.sleep(0.02)
+        raise TimeoutError("Modeling plan did not finish in the visible app")
+
+    forbidden = [{"command": "maccad_export_model", "arguments": {}}]
+    rejected = client.request("tools/call", name="maccad_preview_plan",
+                              arguments={"document": document, "revision": 0, "steps": forbidden})
+    assert rejected["error"]["code"] == -32602, rejected
+    invalid_step = {"command": "maccad_extrude",
+                    "arguments": {"sketch": "$outline.featureID", "distance": -1}}
+    failed = wait_for_receipt(begin([steps[0], invalid_step]), "failed")
+    assert failed["completedSteps"] == 1 and "Step 2" in failed["message"], failed
+    assert client.call("get_model", document=document)["manifest"]["features"] == []
+    canceled = wait_for_receipt(begin(steps), "ready")
+    assert client.call("cancel_plan", document=document, planId=canceled["planId"])["status"] == "canceled"
+    client.call("apply_plan", error=True, document=document, planId=canceled["planId"])
+
+    preview = begin(steps)
+    assert preview["status"] == "preparing"
+    ready = wait_for_receipt(preview, "ready")
+    (proof,) = ready["bodies"]
+    assert proof["solidCount"] == 1 and math.isclose(proof["volumeMM3"], 2400, abs_tol=1e-7), ready
+    assert proof["id"] == ready["results"][1]["bodyID"]
+    assert ready["results"][2]["bodyID"] == proof["id"]
+    model = client.call("get_model", document=document)
+    assert model["document"]["revision"] == 0 and not model["document"]["dirty"] and not model["document"]["canUndo"]
+    assert model["manifest"]["features"] == []
+    client.call("apply_plan", error=True, document=document, planId=canceled["planId"])
+    applied = client.call("apply_plan", document=document, planId=ready["planId"])
+    assert applied["revision"] == 1 and applied["canUndo"] and applied["bodies"] == [proof]
+    assert client.call("plan_status", document=document)["status"] == "applied"
+    undone = client.call("history", document=document, revision=1, action="undo")
+    assert not undone["bodies"] and not undone["canUndo"] and undone["canRedo"]
+    redone = client.call("history", document=document, revision=undone["revision"], action="redo")
+    assert redone["bodies"] == [proof]
+    path = str(scratch / "MCP Modeling Plan.maccad")
+    client.call("save_document", document=document, path=path)
+    client.call("close_document", document=document)
+    reopened = client.call("open_document", path=path)
+    assert reopened["bodies"] == [proof]
+    model = client.call("get_model", document=reopened["id"])
+    (record,) = model["manifest"]["bodies"]
+    assert record["name"] == "MCP Planned Plate" and record["appearance"] == "aluminum"
+    client.call("close_document", document=reopened["id"])
 
 
 def check_thread(client, scratch):
@@ -256,4 +326,4 @@ if __name__ == "__main__":
             client.process.wait()
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
-    print("MacCad MCP verified: model, topology, history, viewport, threading, pocket dimensions, native save, STEP, PDF, SVG and DXF")
+    print("MacCad MCP verified: modeling plans, model, topology, history, viewport, threading, pocket dimensions, native save, STEP, PDF, SVG and DXF")

@@ -763,7 +763,9 @@ struct WorkspaceView: View {
     }
 
     @ViewBuilder private var inspector: some View {
-        if let insertion = document.nativeInsertion {
+        if let plan = document.modelingPlan, plan.isActive {
+            modelingPlanInspector(plan)
+        } else if let insertion = document.nativeInsertion {
             NativeInsertionEditor(document: document, draft: insertion).id(insertion.id)
         } else if let configurationEditorID = document.productConfigurationEditorID {
             ProductConfigurationsEditor(document: document, chooseSTLArchive: chooseConfigurationSTLArchive,
@@ -1096,6 +1098,35 @@ struct WorkspaceView: View {
                 }
             }
         }
+    }
+
+    private func modelingPlanInspector(_ plan: SceneDocument.ModelingPlanStatus) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Review Modeling Plan", systemImage: "list.bullet.rectangle").font(.headline)
+            Text(plan.label).font(.subheadline.weight(.medium)).lineLimit(2)
+            if plan.phase == .preparing {
+                ProgressView(value: Double(plan.completedSteps), total: Double(plan.stepCount)) {
+                    Text(plan.completedSteps == plan.stepCount
+                         ? "Preparing review" : "Checking step \(plan.completedSteps + 1) of \(plan.stepCount)")
+                }.font(.caption)
+            } else {
+                ReviewGeometryPicker(title: "Review geometry", document: document)
+                LabeledContent("Visible bodies", value: document.visibleGeometry.count.formatted()).font(.caption)
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 6) {
+                        ForEach(Array(plan.commands.enumerated()), id: \.offset) { index, command in
+                            Label("\(index + 1). \(command.title)", systemImage: "checkmark").font(.caption)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(maxHeight: 160)
+            }
+            HStack {
+                Button("Cancel") { document.cancelEditing() }.keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("Apply Plan") { document.keepChange() }
+                    .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).disabled(plan.phase != .ready)
+            }
+        }.padding(14)
     }
 
     private func downstreamReview(_ candidate: PartHistory.Candidate) -> some View {

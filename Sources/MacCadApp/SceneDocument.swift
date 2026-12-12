@@ -294,6 +294,24 @@ final class SceneDocument: ObservableObject {
     @Published private var transientPreview: PartHistory.Candidate?
     @Published private(set) var confirmation: PartHistory.Candidate?
     @Published private(set) var reviewView = ReviewView.proposed
+    struct ModelingPlanStatus {
+        enum Phase: String { case preparing, ready, failed, canceled, invalidated, applied }
+        let id = UUID()
+        let label: String
+        let revision: UInt64
+        let commands: [MacCadModelingPlan.Command]
+        var stepCount: Int { commands.count }
+        var completedSteps = 0
+        var phase = Phase.preparing
+        var issue: String?
+        var results: [MCPServer.Object] = []
+
+        var isActive: Bool { phase == .preparing || phase == .ready }
+    }
+    @Published private(set) var modelingPlan: ModelingPlanStatus?
+    private var modelingPlanTask: Task<Void, Never>?
+    private var modelingPlanDeadline: Task<Void, Never>?
+    private var modelingPlanObservation: AnyCancellable?
     private var reviewProfileFeature: CADID?
     @Published private(set) var featureInsertion: FeatureInsertionDraft?
     @Published private var editingMode = EditingMode.none {
@@ -669,6 +687,7 @@ final class SceneDocument: ObservableObject {
         if case .none = editingMode {
             return !isWorking && confirmation == nil && pendingImport == nil && !fileFinalizing
                 && explodedEditorID == nil && !isShowingExplodedView && assemblyMotionEditorID == nil
+                && modelingPlan?.isActive != true
         }
         return false
     }
@@ -694,7 +713,7 @@ final class SceneDocument: ObservableObject {
         if assemblyMotionEditorID != nil { return assemblyMotionFaceRequest != nil && !isWorking }
         return !isDirectBodyPlacementActive && !isShowingExplodedView && explodedEditorID == nil && !isEditingParameters && featureMove == nil
             && independentInstance == nil && nativeInsertion == nil && productConfigurationEditorID == nil && confirmation == nil
-            && manufacturingChecksEditorID == nil
+            && manufacturingChecksEditorID == nil && modelingPlan?.isActive != true
             && (faceRepair != nil || (!isWorking && preview == nil && (sketch == nil || sketchEdgeProjection != nil)))
     }
     var unit: LengthUnit { part.package.manifest.displayLengthUnit }
@@ -7796,15 +7815,16 @@ final class SceneDocument: ObservableObject {
         commit(candidate)
     }
 
-    private func review(_ candidate: PartHistory.Candidate) {
+    private func review(_ candidate: PartHistory.Candidate, fitComparison: Bool = false) {
         var saved = camera; saved.projection = camera.projection
         reviewProfileFeature = nil
         reviewCamera = saved; reviewView = .proposed; confirmation = candidate
-        if featureInsertion != nil, command != nil {
+        if fitComparison || (featureInsertion != nil && command != nil) {
             stopCameraTurn(); cancelProjectionTransition(); camera = saved
             var bounds = ViewBounds()
             for body in part.visibleBodies + candidate.result.visibleBodies { bounds.include(body.scene.properties) }
             if let minimum = bounds.minimum, let maximum = bounds.maximum { camera.fit(minimum: minimum, maximum: maximum) }
+            else if fitComparison { fit() }
         }
         viewportGeneration = UUID()
     }
@@ -8045,10 +8065,17 @@ final class SceneDocument: ObservableObject {
         return visible.filter { inputs.contains($0.id) }
     }
 
-    func keepChange() { if let confirmation { commit(confirmation) } }
+    func keepChange() {
+        if let plan = modelingPlan, plan.isActive {
+            guard plan.phase == .ready else { return }
+            do { try applyModelingPlan(id: plan.id) }
+            catch { self.error = error.localizedDescription }
+        } else if let confirmation { commit(confirmation) }
+    }
 
     func cancelCommand() {
         guard !fileFinalizing else { return }
+        if cancelCurrentModelingPlan() { return }
         if cancelRepeatArrangementDrag() { return }
         if isCapturingIntersectingProfileTargets { cancelIntersectingProfileTargetCapture(); return }
         if cancelDirectBodyPlacement() { return }
@@ -8114,6 +8141,7 @@ final class SceneDocument: ObservableObject {
 
     func cancelEditing() {
         guard !fileFinalizing else { return }
+        if cancelCurrentModelingPlan() { return }
         if commandSearch { commandSearch = false; return }
         if assemblyMotionEditorID != nil { cancelAssemblyMotion(); return }
         if productConfigurationEditorID != nil { cancelProductConfigurations(); return }
@@ -9880,12 +9908,113 @@ final class SceneDocument: ObservableObject {
         return part
     }
 
+    func beginModelingPlan(
+        _ plan: MacCadModelingPlan, revision: UInt64,
+        execute: @escaping @MainActor (PartHistory, (Int) -> Void) async throws -> [MCPServer.Object]
+    ) throws {
+        guard revision == part.package.manifest.revision, !editing, !saving, !openingNativeFile,
+              !waitingForInitialContents, !isExporting, !commandSearch, exportRequest == nil, entry == nil || !part.bodies.isEmpty,
+              productConfigurationEditorID == nil, manufacturingChecksEditorID == nil else {
+            throw MCPFailure("Read the current revision and finish any active operation before previewing a plan.")
+        }
+        let status = ModelingPlanStatus(label: plan.label, revision: revision, commands: plan.steps.map(\.command))
+        error = nil
+        modelingPlan = status
+        let changes = [
+            $part.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            $selectedFeature.removeDuplicates().dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            $selectedBody.removeDuplicates().dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            $picks.removeDuplicates().dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            $bodyIsolation.map { $0?.ids }.removeDuplicates().dropFirst().map { _ in () }.eraseToAnyPublisher()
+        ]
+        modelingPlanObservation = Publishers.MergeMany(changes).sink { [weak self] in
+            self?.finishModelingPlan(status.id, phase: .invalidated, issue: "The document or selection changed. Preview the plan again.")
+        }
+        modelingPlanDeadline = Task { [weak self] in
+            do { try await Task.sleep(for: MacCadModelingPlan.timeout) } catch { return }
+            self?.finishModelingPlan(status.id, phase: .failed, issue: "The modeling plan exceeded 90 seconds.")
+        }
+        modelingPlanTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let (candidate, results) = try await history.prepareModelingPlan { history in
+                    try await execute(history) { count in
+                        guard self.modelingPlan?.id == status.id, self.modelingPlan?.phase == .preparing else { return }
+                        self.modelingPlan?.completedSteps = count
+                    }
+                }
+                try Task.checkCancellation()
+                guard modelingPlan?.id == status.id, modelingPlan?.phase == .preparing else { return }
+                review(candidate, fitComparison: true)
+                var ready = status
+                ready.phase = .ready
+                ready.completedSteps = status.stepCount
+                ready.results = results
+                modelingPlan = ready
+                modelingPlanTask = nil
+                modelingPlanDeadline?.cancel()
+                modelingPlanDeadline = nil
+            } catch is CancellationError {
+                finishModelingPlan(status.id, phase: .canceled)
+            } catch {
+                finishModelingPlan(status.id, phase: .failed, issue: error.localizedDescription)
+            }
+        }
+    }
+
+    func applyModelingPlan(id: UUID) throws {
+        guard let plan = modelingPlan, plan.id == id, plan.phase == .ready, let confirmation,
+              !isWorking, !saving, !fileFinalizing else {
+            throw MCPFailure("The matching modeling plan must be ready before it can be applied.")
+        }
+        do { try history.commit(confirmation) }
+        catch {
+            finishModelingPlan(id, phase: .invalidated, issue: error.localizedDescription)
+            throw error
+        }
+        finishModelingPlan(id, phase: .applied)
+        refresh(retainingVisiblePicks: true)
+    }
+
+    func cancelModelingPlan(id: UUID) throws {
+        guard let plan = modelingPlan, plan.id == id, plan.isActive else {
+            throw MCPFailure("There is no active modeling plan with that ID.")
+        }
+        finishModelingPlan(id, phase: .canceled)
+    }
+
+    @discardableResult private func cancelCurrentModelingPlan() -> Bool {
+        guard let plan = modelingPlan, plan.isActive else { return false }
+        finishModelingPlan(plan.id, phase: .canceled)
+        return true
+    }
+
+    private func finishModelingPlan(_ id: UUID, phase: ModelingPlanStatus.Phase, issue: String? = nil) {
+        guard var plan = modelingPlan, plan.id == id, plan.isActive else { return }
+        modelingPlanObservation = nil
+        modelingPlanTask?.cancel()
+        modelingPlanTask = nil
+        modelingPlanDeadline?.cancel()
+        modelingPlanDeadline = nil
+        if plan.phase == .ready {
+            confirmation = nil
+            if phase == .applied { reviewCamera = nil } else { restoreReviewCamera() }
+            viewportGeneration = UUID()
+        }
+        plan.phase = phase
+        plan.issue = issue
+        plan.results = []
+        modelingPlan = plan
+        if let issue { error = issue }
+    }
+
     private func retireSketchSolves() {
         sketchRevision += 1; solveDraft?.cancel(); solveDraft = nil
         pendingSketchEdits.removeAll(); solvingSketchGesture = nil
     }
 
     private func closeEditor(restoringSketchSelection: Bool = false) {
+        cancelCurrentModelingPlan()
         if assemblyMotionEditorID != nil { cancelAssemblyMotion() }
         if productConfigurationEditorID != nil { clearProductConfigurationComparison() }
         if manufacturingChecksEditorID != nil { clearManufacturingChecks() }

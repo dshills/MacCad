@@ -33,9 +33,9 @@ final class MCPServer {
                     "annotations": ["readOnlyHint": readOnly, "openWorldHint": false]]
         }
 
-        func accepts(_ arguments: Object) -> Bool {
-            required.allSatisfy { arguments[$0] != nil } && arguments.allSatisfy { key, value in
-                guard let schema = properties[key] as? Object else { return false }
+        func accepts(_ arguments: Object, excluding excluded: Set<String> = []) -> Bool {
+            required.allSatisfy { excluded.contains($0) || arguments[$0] != nil } && arguments.allSatisfy { key, value in
+                guard !excluded.contains(key), let schema = properties[key] as? Object else { return false }
                 return Self.matches(value, schema: schema)
             }
         }
@@ -57,6 +57,8 @@ final class MCPServer {
                 }
             }
             if types.contains("array"), let list = value as? [Any], let item = schema["items"] as? Object {
+                guard list.count >= (schema["minItems"] as? Int ?? 0),
+                      list.count <= (schema["maxItems"] as? Int ?? Int.max) else { return false }
                 return list.allSatisfy { matches($0, schema: item) }
             }
             guard let number = value as? NSNumber else { return false }

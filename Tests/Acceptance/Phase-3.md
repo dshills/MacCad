@@ -3133,6 +3133,14 @@ The Metal test compared the drag frames with a separately rebuilt OCCT solid at 
 
 The 18 focused tests passed in 0.70 seconds of testing. The integrated December 11, 2026 Xcode run covered rotation rings and Studio ground shadows with 959 passes, three opt-in skips, and zero failures in 279.37 seconds of testing. Source checksums matched before and after the suite. The test host exited, managed scratch was empty, and the recovery inventory matched its baseline. Removed the test-generated macOS window state.
 
+## Transactional modeling plans
+
+The visible MacCad MCP process staged a 30 × 20 × 4 mm plate and named and colored it aluminum. An alias supplied the profile ID to Extrude, and a typed result path supplied the new body ID to the metadata edit. The preview reported one solid at 2,400 mm³ while the accepted document stayed empty at revision 0. An invalid second step left revision 0 intact. Cancel discarded the staged body, and Apply rejected the canceled token. Applying a new preview advanced the document to revision 1. One Undo returned to the empty model, and Redo and native save and reopen preserved the body ID and finish.
+
+The hosted AppKit document tests compared **Current** and **Proposed** through the same actions used by the inspector. They also verified a selection change invalidated a ready preview, and cancellation during preparation discarded a private step that had already rebuilt. A second live preview built a 62 × 42 × 10 mm plate with an 18 mm through-bore and reported 23,495.309951 mm³. The desktop session did not expose this window to the pointer tool, so Apply was verified through the hosted action and MCP.
+
+The full Xcode suite passed 1,059 tests with three opt-in skips and zero failures in 281.84 seconds of testing. Source hashes matched before and after. Both Cyclone exploded drawing tests passed. All test processes exited, managed scratch was empty, and the recovery, macOS saved window state, and MacCad `/tmp` inventories matched their baselines after cleanup.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.
