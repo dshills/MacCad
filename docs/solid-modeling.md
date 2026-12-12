@@ -289,12 +289,12 @@ While replacing either face, the viewport shows the bodies in their input positi
 
 ## Cut several bodies with one sketch
 
-1. Select a finished sketch and choose **Model → Cut**, or choose **Cut** as the result of **Extrude**. Set **Cut Scope** to **Multiple Bodies**.
+1. Select a finished sketch and choose **Model → Cut**, or choose **Cut** as the result of **Extrude** or **Revolve**. Set **Cut Scope** to **Multiple Bodies**.
 2. Add two to 64 targets by name, or use the viewport picker and click the bodies to include or remove. The list includes available hidden bodies. Escape restores the selections you had when you opened the viewport picker.
-3. Choose **Fixed Depth** or **Through All** and set the direction. Preview lists the removed volume for each target. Every target must lose material and yield one valid solid. If a target fails, replace or remove its row and preview again.
+3. For Extrude, choose **Fixed Depth** or **Through All** and set the direction. For Revolve, choose the rotation axis and signed angle. Both support rectangular and circular patterns. Preview lists the removed volume and any pattern positions that missed each target. Every target must lose material and yield one valid solid. If a target fails, replace or remove its row and preview again.
 4. Choose **Apply** to update all selected bodies in one Undo step. **Edit Feature** reopens the saved list at that feature's position in the history.
 
-Use a **Single Body** scope for **To Face** and patterned cuts.
+Use **Single Body** for **To Face**.
 
 ## Extrude or cut to a face
 

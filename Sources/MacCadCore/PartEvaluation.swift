@@ -56,6 +56,7 @@ public struct ResolvedAxisMove: Sendable {
 public struct ScopedCutRemoval: Sendable {
     public let target: BodyVersion
     public let removedVolume: Double
+    public let patternDiagnostics: CutPatternDiagnostics?
     public var bodyID: CADID { target.bodyId }
 }
 
@@ -623,8 +624,7 @@ public struct PartEvaluation: Sendable {
                !parts.allSatisfy({ package.geometry[$0.payloadPath] == previous.package.geometry[$0.payloadPath] }) { return false }
             let produced = feature.outputs.compactMap { previous.versions[BodyVersion($0.bodyId, feature.id)] }
             guard !produced.isEmpty else { return false }
-            if case .extrude(let p) = feature.parameters, p.multipleTargets,
-               produced.count != feature.profileCutTargets.count { return false }
+            if feature.isScopedProfileCut, produced.count != feature.profileCutTargets.count { return false }
             publish(produced, replacing: feature.updatedTargets, consuming: feature.consumedTools, by: feature.id)
             for body in produced { authoredPlacements[body.version] = previous.authoredPlacements[body.version] }
             if case .fittedPart = feature.parameters { fittedPartFeatures.append(feature.id) }
@@ -926,21 +926,16 @@ public struct PartEvaluator: Sendable {
         case .extrude(let parameters):
             let target = parameters.multipleTargets ? nil : try sweepTarget(feature, mode: parameters.mode, in: result)
             if parameters.multipleTargets { try parameters.validate() }
-            let (producer, sketch) = try profile(feature, in: result)
-            let frame: SketchFrame
-            do {
-                frame = try ExtrudeParameters.startFrame(from: sketch.frame, offset: parameters.startOffset)
-            } catch let issue as ModelInputError {
-                throw GeometryFailure(.invalidInput, issue.message, fields: .startOffset)
-            }
-            let source = try selectedProfile(sketch.solution.sketch, selecting: parameters.profileCurveIDs, producer: producer)
-            let draft = try parameters.thinWallThickness.map { try thinWallProfile(of: source, thickness: $0) } ?? source
+            let (draft, frame) = try extrudeProfile(for: feature, parameters: parameters, in: result)
+            let pattern = parameters.pattern.map { ($0, frame) }
             if parameters.multipleTargets {
-                try await publishScopedProfileCut(draft, frame: frame, parameters: parameters, feature: feature, index: index, result: &result)
+                let targets = try scopedProfileCutTargets(for: feature, in: result)
+                let solids = try await extrudeProfileTools(draft, frame: frame, parameters: parameters,
+                                                          targets: targets.map { $0.body.scene.properties }, outputs: [])
+                try await publishScopedProfileCut(solids, for: targets, pattern: pattern, feature: feature, index: index, result: &result)
                 return
             }
             let outputs = parameters.mode == .newBody ? feature.outputs : []
-            let pattern = parameters.pattern.map { ($0, frame) }
             let solids: [GeometryService.ExtrudedBody]
             if parameters.extent == .toFace {
                 let direction = parameters.direction == .reverse ? -1.0 : 1.0
@@ -964,30 +959,24 @@ public struct PartEvaluator: Sendable {
                     throw GeometryFailure(failure.kind, failure.message, fields: .support, .endOffset, inputIndex: failure.inputIndex)
                 }
             } else {
-                let range = parameters.sweepRange(frame: frame, target: target?.scene.properties)
-                solids = try await geometry.extrude(draft, frame: frame,
-                                                    start: range.start, distance: range.distance,
-                                                    mode: parameters.mode, extent: parameters.extent, outputs: outputs,
-                                                    draftAngle: parameters.draftAngle ?? 0)
+                solids = try await extrudeProfileTools(draft, frame: frame, parameters: parameters,
+                                                      targets: target.map { [$0.scene.properties] } ?? [], outputs: outputs)
             }
             try await publishSweep(solids, mode: parameters.mode, target: target, feature: feature, index: index, result: &result,
                                    pattern: pattern)
         case .revolve(let parameters):
-            let target = try sweepTarget(feature, mode: parameters.mode, in: result)
-            let (producer, sketch) = try profile(feature, in: result)
-            do {
-                try parameters.validatePattern(in: sketch.solution.sketch.coordinateSpace)
-            } catch let issue as ModelInputError {
-                throw GeometryFailure(.invalidInput, issue.message, fields: issue.fields.first ?? .profile)
+            if parameters.multipleTargets {
+                try parameters.validate()
+                let targets = try scopedProfileCutTargets(for: feature, in: result)
+                let (solids, frame) = try await revolveProfileTools(for: feature, parameters: parameters, in: result)
+                try await publishScopedProfileCut(solids, for: targets, pattern: parameters.pattern.map { ($0, frame) },
+                                                  feature: feature, index: index, result: &result)
+                return
             }
-            let draft = try selectedProfile(sketch.solution.sketch, selecting: parameters.profileCurveIDs, producer: producer)
-            let axis = try await revolveAxis(for: feature, parameters: parameters, sketch: sketch,
-                                              profileID: producer, in: result)
-            let solids = try await geometry.revolve(draft, frame: sketch.frame, axis: axis, angle: parameters.angle,
-                                                   mode: parameters.mode,
-                                                   outputs: parameters.mode == .newBody ? feature.outputs : [])
+            let target = try sweepTarget(feature, mode: parameters.mode, in: result)
+            let (solids, frame) = try await revolveProfileTools(for: feature, parameters: parameters, in: result)
             try await publishSweep(solids, mode: parameters.mode, target: target, feature: feature, index: index, result: &result,
-                                   pattern: parameters.pattern.map { ($0, sketch.frame) })
+                                   pattern: parameters.pattern.map { ($0, frame) })
         case .loft, .hollowLoft, .loftOnBody:
             let inputs = try feature.validatedLoftInputs()
             let target = try inputs.target.map { try result.targetBody($0) }
@@ -1530,28 +1519,69 @@ public struct PartEvaluator: Sendable {
         return try result.targetBody(version)
     }
 
-    private func publishScopedProfileCut(_ draft: SketchDraft, frame: SketchFrame, parameters: ExtrudeParameters,
-                                        feature: Feature, index: Int, result: inout PartEvaluation) async throws {
+    private func extrudeProfile(for feature: Feature, parameters: ExtrudeParameters, in result: PartEvaluation) throws
+        -> (draft: SketchDraft, frame: SketchFrame) {
+        let (producer, sketch) = try profile(feature, in: result)
+        let frame: SketchFrame
+        do {
+            frame = try ExtrudeParameters.startFrame(from: sketch.frame, offset: parameters.startOffset)
+        } catch let issue as ModelInputError {
+            throw GeometryFailure(.invalidInput, issue.message, fields: .startOffset)
+        }
+        let source = try selectedProfile(sketch.solution.sketch, selecting: parameters.profileCurveIDs, producer: producer)
+        let draft = try parameters.thinWallThickness.map { try thinWallProfile(of: source, thickness: $0) } ?? source
+        return (draft, frame)
+    }
+
+    private func extrudeProfileTools(_ draft: SketchDraft, frame: SketchFrame, parameters: ExtrudeParameters,
+                                     targets: [SolidProperties], outputs: [FeatureOutput]) async throws -> [GeometryService.ExtrudedBody] {
+        let range = parameters.sweepRange(frame: frame, targets: targets)
+        return try await geometry.extrude(draft, frame: frame, start: range.start, distance: range.distance,
+                                          mode: parameters.mode, extent: parameters.extent, outputs: outputs,
+                                          draftAngle: parameters.draftAngle ?? 0)
+    }
+
+    private func revolveProfileTools(for feature: Feature, parameters: RevolveParameters, in result: PartEvaluation) async throws
+        -> (solids: [GeometryService.ExtrudedBody], frame: SketchFrame) {
+        let (producer, sketch) = try profile(feature, in: result)
+        do {
+            try parameters.validatePattern(in: sketch.solution.sketch.coordinateSpace)
+        } catch let issue as ModelInputError {
+            throw GeometryFailure(.invalidInput, issue.message, fields: issue.fields.first ?? .profile)
+        }
+        let draft = try selectedProfile(sketch.solution.sketch, selecting: parameters.profileCurveIDs, producer: producer)
+        let axis = try await revolveAxis(for: feature, parameters: parameters, sketch: sketch, profileID: producer, in: result)
+        let solids = try await geometry.revolve(draft, frame: sketch.frame, axis: axis, angle: parameters.angle,
+                                               mode: parameters.mode, outputs: parameters.mode == .newBody ? feature.outputs : [])
+        return (solids, sketch.frame)
+    }
+
+    private func scopedProfileCutTargets(for feature: Feature, in result: PartEvaluation) throws -> [(body: EvaluatedBody, label: String)] {
         let versions = try feature.validatedScopedProfileCutInputs()
         let names = Dictionary(uniqueKeysWithValues: result.package.manifest.bodies.map { ($0.id, $0.name) })
-        let labels = versions.enumerated().map { offset, version in
-            let label = "target \(offset + 1)"
-            return names[version.bodyId].map { "\(label) (\($0))" } ?? label
+        return try versions.enumerated().map { offset, version in
+            let slot = "target \(offset + 1)"
+            let label = names[version.bodyId].map { "\(slot) (\($0))" } ?? slot
+            return (try result.targetBody(version, inputIndex: offset, label: label), label)
         }
-        let targets = try versions.enumerated().map { offset, version in
-            try result.targetBody(version, inputIndex: offset, label: labels[offset])
-        }
-        let range = parameters.sweepRange(frame: frame, targets: targets.map { $0.scene.properties })
-        let tools = try await geometry.extrude(draft, frame: frame, start: range.start, distance: range.distance,
-                                               mode: .cut, extent: parameters.extent, outputs: [],
-                                               draftAngle: parameters.draftAngle ?? 0).map(\.solid)
+    }
+
+    private func publishScopedProfileCut(_ solids: [GeometryService.ExtrudedBody], for targets: [(body: EvaluatedBody, label: String)],
+                                         pattern: (CutPattern, SketchFrame)?, feature: Feature, index: Int,
+                                         result: inout PartEvaluation) async throws {
+        let tools = solids.map(\.solid)
         var updates: [EvaluatedBody] = [], removals: [ScopedCutRemoval] = []
         updates.reserveCapacity(targets.count)
         removals.reserveCapacity(targets.count)
-        for (offset, target) in targets.enumerated() {
+        for (offset, selected) in targets.enumerated() {
             try Task.checkCancellation()
+            let target = selected.body
             do {
-                let cut = try await geometry.cut(target.scene.solid, with: tools)
+                let cut = if let (pattern, frame) = pattern {
+                    try await geometry.cut(target.scene.solid, with: tools, pattern: pattern, frame: frame)
+                } else {
+                    try await geometry.cut(target.scene.solid, with: tools)
+                }
                 let scene = try await geometry.scene(for: cut)
                 let removed = target.scene.properties.volume - scene.properties.volume
                 // The native Cut has already checked measurable removal and exactly one valid solid.
@@ -1559,14 +1589,16 @@ public struct PartEvaluator: Sendable {
                     throw GeometryFailure(.noMaterialEffect, "The Cut must remove measurable material and leave one solid.")
                 }
                 updates.append(EvaluatedBody(version: BodyVersion(target.id, feature.id), scene: scene, rgba: target.rgba))
-                removals.append(ScopedCutRemoval(target: target.version, removedVolume: removed))
+                removals.append(ScopedCutRemoval(target: target.version, removedVolume: removed,
+                                                patternDiagnostics: pattern == nil ? nil : geometry.cutPatternDiagnostics(of: cut)))
             } catch let failure as GeometryFailure {
-                throw GeometryFailure(failure.kind, "Could not cut \(labels[offset]). \(failure.message)",
+                throw GeometryFailure(failure.kind, "Could not cut \(selected.label). \(failure.message)",
                                       fields: .target, inputIndex: offset, blockingReference: failure.blockingReference)
             }
         }
         try Task.checkCancellation()
         // A late no-op, invalid solid, tessellation failure, or cancellation leaves every input active.
+        let versions = targets.map { $0.body.version }
         result.package.manifest.features[index].outputs = versions.map { .updating($0.bodyId) }
         result.publish(updates, replacing: versions, by: feature.id)
         result.scopedCutRemovals[feature.id] = removals

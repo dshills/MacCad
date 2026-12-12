@@ -291,6 +291,7 @@ struct FeatureReferences {
             case (.profile, .sweep): index == 0 ? "Section sketch" : "Path sketch"
             case (.face, .extrude(let p)) where p.extent == .toFace: "End face"
             case (.target, .extrude(let p)) where p.multipleTargets: "Target \(index)"
+            case (.target, .revolve(let p)) where p.multipleTargets: "Target \(index)"
             case (.face, .hole): index == 2 ? "End face" : "Entry face"
             case (.tool, .boolean) where feature.booleanTools.count > 1: "Tool \(index)"
             case (.edge, _) where edgeInputs.count > 1: "\(edgeInputs.count) edge references"
@@ -1505,9 +1506,10 @@ struct WorkspaceView: View {
             let axis = if r.axis == .referenceEdge, case .edge(let body, let key)? = feature.inputs.last {
                 document.revolveAxisEdgeLabel(.init(body: body, key: key))
             } else { ModelCommand.RevolveAxisSource(r.axis).rawValue }
+            let scope: [FeatureValue] = r.multipleTargets ? [.init("Target Bodies", .count(feature.profileCutTargets.count))] : []
             return profileGeometryValues(r.profileCurveIDs)
                 + [.init("Axis", .text(axis)), .init("Angle", .angle(r.angle), input: .amount), .init("Result", .text(r.mode.title))]
-                + patternValues(r.pattern)
+                + scope + patternValues(r.pattern)
         case .hole(let h):
             var values: [FeatureValue] = [.init("Diameter", .length(h.diameter), input: .diameter)]
             if let preset = h.preset { values.insert(.init("Hole Size Preset", .text(preset.label)), at: 0) }
@@ -2232,7 +2234,7 @@ private struct ModelingInspectorView: View {
                         if command.kind == .loft { loftFields }
                         else if command.kind == .sweep { sweepFields }
                         else if command.kind.usesProfile { profileFields.disabled(document.isPickingProfileCutTargets) }
-                        if command.isExtrudedCut { profileCutScopeFields }
+                        if command.isProfileCut { profileCutScopeFields }
                         if command.kind != .sweep && command.kind != .loft && command.accepts(.target) {
                             bodyRoleField(.target).disabled(document.isPickingBooleanTools)
                         }
@@ -2659,13 +2661,13 @@ private struct ModelingInspectorView: View {
 
     private var profileCutScopeFields: some View {
         let picking = document.isPickingProfileCutTargets
-        let allowsMultiple = command.sweepExtent != .toFace && command.patternKind == .none
         return VStack(alignment: .leading, spacing: 8) {
             Picker("Cut Scope", selection: Binding(get: { command.isScopedProfileCut }, set: document.setProfileCutScope)) {
                 Text("Single Body").tag(false)
-                Text("Multiple Bodies").tag(true).disabled(!allowsMultiple)
+                Text("Multiple Bodies").tag(true).disabled(!command.supportsMultipleProfileCutTargets)
             }
-            .help("Choose the bodies this profile cuts. Multiple Bodies uses Fixed Depth or Through All without a pattern.")
+            .help(command.isExtrudedCut ? "Choose the bodies this profile cuts. Multiple Bodies uses Fixed Depth or Through All."
+                                       : "Choose the bodies this Revolve cuts.")
             .disabled(picking)
             if command.isScopedProfileCut { profileCutTargetFields }
         }
@@ -2675,7 +2677,7 @@ private struct ModelingInspectorView: View {
         let picking = document.isPickingProfileCutTargets
         let names = document.bodyDisplayNames
         let options = document.profileCutTargetChoices(in: command)
-        let limit = ExtrudeParameters.multipleTargetCount
+        let limit = Feature.profileCutTargetCount
         let visible = Set(document.authoringPart.package.manifest.bodies.filter(\.visible).map(\.id))
         let held = Set(command.profileCutTargets)
         let canPick = document.commandBodies(for: command).contains { visible.contains($0.id) || held.contains($0.version) }
@@ -2721,11 +2723,17 @@ private struct ModelingInspectorView: View {
     }
 
     private var scopedCutPreviewFeedback: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        let pattern = try? command.repetitionPattern(unit: document.unit)
+        return VStack(alignment: .leading, spacing: 5) {
             Text("Material Removed by Body").font(.callout.weight(.medium))
             ForEach(document.previewScopedCutRemovals, id: \.target) { removal in
-                LabeledContent(document.bodyDisplayNames.label(for: removal.bodyID), value: document.unit.formatVolume(removal.removedVolume))
-                    .font(.caption).monospacedDigit()
+                VStack(alignment: .leading, spacing: 4) {
+                    LabeledContent(document.bodyDisplayNames.label(for: removal.bodyID), value: document.unit.formatVolume(removal.removedVolume))
+                        .font(.caption).monospacedDigit()
+                    if let pattern, let feedback = removal.patternDiagnostics {
+                        PatternFeedbackView(feedback: feedback, pattern: pattern, tint: style.count)
+                    }
+                }
             }
         }
     }

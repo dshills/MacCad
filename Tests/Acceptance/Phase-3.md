@@ -675,6 +675,12 @@ Selected a second plate with native AppKit pointer events during **Cut → Multi
 
 OCCT replay verified reverse Fixed Depth and symmetric Through All. A named slot width edit increased removal on the stacked plates from 280 and 200 mm³ to 420 and 300 mm³. The scope kept each body's authored placement, retargeted both downstream features after historical insertion, and retained a verified drawing hole callout on the second target. A separate OCCT probe completed 64 selected cuts in 0.30 seconds. A disjoint final target in that fixture published none of the preceding 63 feasible cuts.
 
+## Multi-body Revolve Cut
+
+A 90° Revolve Cut used the direction of an exact off-origin B-rep edge. Two disks lost (4\pi) and (8\pi) mm³. Native overlap probes found the cut on the intended side of the axis and stock on the opposite side. Undo, Redo, and a cold reopen retained the ordered targets and the reference edge. Adding a disjoint final target identified its row and published none of the earlier cuts.
+
+Rectangular pattern copies cut separate selected disks. Each disk reported the copy position that missed it. A patterned Extrude Through All also cut at its shifted start plane and reported missed positions by target.
+
 ## Offset start planes for Extrude and Cut
 
 ### Native workflow

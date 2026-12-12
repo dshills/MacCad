@@ -407,8 +407,8 @@ public final class PartHistory {
     }
 
     private func insertionTargets(of feature: Feature) -> [BodyVersion] {
+        if feature.isScopedProfileCut { return feature.profileCutTargets }
         switch feature.parameters {
-        case .extrude(let p) where p.multipleTargets: return feature.profileCutTargets
         case .extrude(let p) where p.mode != .newBody: break
         case .revolve(let p) where p.mode != .newBody: break
         case .sweep(let p) where p.mode != .newBody: break

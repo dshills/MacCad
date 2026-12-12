@@ -1348,7 +1348,9 @@ final class SceneDocument: ObservableObject {
             let available = authoringPart.bodies(before: command.id)
             if command.isScopedProfileCut {
                 let targets = Set(command.profileCutTargets)
-                return available.filter { visible.contains($0.id) || targets.contains($0.version) }
+                let axisOwner = command.kind == .revolve && command.revolveAxisSource == .referenceEdge && !isPickingRevolveAxisEdge
+                    ? command.revolveAxisEdge?.body : nil
+                return available.filter { visible.contains($0.id) || targets.contains($0.version) || $0.version == axisOwner }
             }
             if command.kind == .boolean && bodyPickRole != .target {
                 let operands = Set(command.booleanTools + [command.target].compactMap { $0 })
@@ -5652,6 +5654,7 @@ final class SceneDocument: ObservableObject {
             var draft = editor(.revolve, amount: ModelCommand.angleText(p.angle), value: p.angle)
             draft.profileCurveIDs = p.profileCurveIDs; draft.mode = p.mode; draft.axis = p.axisEntityId; draft.revolveAxisSource = .init(p.axis)
             if p.axis == .referenceEdge, case .edge(let b, let k)? = feature.inputs.last { draft.revolveAxisEdge = .init(body: b, key: k) }
+            draft.loadProfileCutScope(feature)
             draft.loadPattern(p.pattern, unit: unit); return ready(draft)
         case .fillet(let r), .chamfer(let r):
             return ready(edgeFinish({ if case .fillet = feature.parameters { .fillet } else { .chamfer } }(), distance: r))
@@ -7107,8 +7110,7 @@ final class SceneDocument: ObservableObject {
                     } else if failure.fields.contains(.path), let index = failure.inputIndex,
                               case .sweep(let p) = feature.parameters, p.pathEntityIds.indices.contains(index) {
                         key = p.pathEntityIds[index].description
-                    } else if case .extrude(let p) = feature.parameters, p.multipleTargets,
-                              failure.fields.contains(.target), let index = failure.inputIndex {
+                    } else if feature.isScopedProfileCut, failure.fields.contains(.target), let index = failure.inputIndex {
                         let targets = feature.profileCutTargets
                         if targets.indices.contains(index) { key = targets[index].bodyId.description }
                     } else if case .hole(let p) = feature.parameters, let centers = p.sketchCenters {
@@ -8074,8 +8076,8 @@ final class SceneDocument: ObservableObject {
     }
 
     func setProfileCutScope(_ multiple: Bool) {
-        guard let command, command.isExtrudedCut, command.isScopedProfileCut != multiple,
-              !multiple || (command.extent != .toFace && command.patternKind == .none) else { return }
+        guard let command, command.isProfileCut, command.isScopedProfileCut != multiple,
+              !multiple || command.supportsMultipleProfileCutTargets else { return }
         let available = Set(commandBodies(for: command).map(\.version))
         let initialTargets = ([command.target].compactMap { $0 } + focusedBodies.map(\.version)).filter(available.contains)
         changeCommand { draft in
@@ -8083,7 +8085,7 @@ final class SceneDocument: ObservableObject {
             if multiple {
                 var seen = Set<CADID>()
                 draft.profileCutTargets = Array(initialTargets.filter { seen.insert($0.bodyId).inserted }
-                    .prefix(ExtrudeParameters.multipleTargetCount.upperBound))
+                    .prefix(Feature.profileCutTargetCount.upperBound))
                 draft.target = draft.profileCutTargets.first
             } else {
                 draft.target = draft.profileCutTargets.first
@@ -8105,7 +8107,7 @@ final class SceneDocument: ObservableObject {
         if let index {
             guard command.profileCutTargets.indices.contains(index) else { return }
         } else {
-            guard version != nil, command.profileCutTargets.count < ExtrudeParameters.multipleTargetCount.upperBound else { return }
+            guard version != nil, command.profileCutTargets.count < Feature.profileCutTargetCount.upperBound else { return }
         }
         if let version, !profileCutTargetChoices(in: command, replacing: index).contains(where: { $0.version == version }) {
             reportInputIssue("Choose an available body that is outside the cut scope.", field: .target)
@@ -8967,7 +8969,7 @@ final class SceneDocument: ObservableObject {
             case .bodyPattern(let pattern): pattern.result == .joinSource
             default: true
             }
-            if case .extrude(let p) = feature.parameters, p.multipleTargets {
+            if feature.isScopedProfileCut {
                 edited.outputs = []
             } else {
                 edited.outputs = package.manifest.features[index].outputs.filter {

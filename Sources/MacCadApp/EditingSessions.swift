@@ -1136,10 +1136,19 @@ struct ModelCommand: Equatable {
     var acceptsSweepExtent: Bool { kind == .extrude || kind == .cut }
     var acceptsSelectedContours: Bool { kind == .revolve || (acceptsSweepExtent && !usesThinWall) }
     var isExtrudedCut: Bool { kind == .cut || (kind == .extrude && mode == .cut) }
-    var isScopedProfileCut: Bool { isExtrudedCut && usesMultipleCutTargets }
-    var supportsProfilePattern: Bool {
-        !isScopedProfileCut && (kind == .cut || ((kind == .extrude || kind == .revolve) && mode != .newBody))
+    var isProfileCut: Bool { isExtrudedCut || (kind == .revolve && mode == .cut) }
+    var isScopedProfileCut: Bool { isProfileCut && usesMultipleCutTargets }
+    var supportsMultipleProfileCutTargets: Bool { isProfileCut && (kind == .revolve || sweepExtent != .toFace) }
+    var canCaptureProfileCutTargets: Bool {
+        guard enabled, supportsMultipleProfileCutTargets, profile != nil,
+              !acceptsSelectedContours || profileCurveIDs?.isEmpty != true else { return false }
+        if kind == .revolve {
+            if revolveAxisSource == .constructionLine { return axis != nil }
+            if revolveAxisSource == .referenceEdge { return revolveAxisEdge != nil }
+        }
+        return true
     }
+    var supportsProfilePattern: Bool { kind == .cut || ((kind == .extrude || kind == .revolve) && mode != .newBody) }
     var sweepExtent: ExtrudeParameters.Extent { extent == .throughAll && !isExtrudedCut ? .distance : extent }
     var usesTwoSidedDepth: Bool { acceptsSweepExtent && sweepExtent == .distance && direction == .twoSides }
     var acceptsExtrudeDraftAngle: Bool {
@@ -1163,7 +1172,11 @@ struct ModelCommand: Equatable {
     func accepts(_ role: BodyRole) -> Bool { role == .target ? needsTarget && kind != .hole && !isScopedProfileCut : kind == .boolean }
 
     mutating func loadProfileCutScope(_ feature: Feature) {
-        usesMultipleCutTargets = if case .extrude(let extrusion) = feature.parameters { extrusion.multipleTargets } else { false }
+        usesMultipleCutTargets = switch feature.parameters {
+        case .extrude(let extrusion): extrusion.multipleTargets
+        case .revolve(let revolution): revolution.multipleTargets
+        default: false
+        }
         profileCutTargets = usesMultipleCutTargets ? feature.profileCutTargets : []
     }
 
@@ -1211,6 +1224,19 @@ struct ModelCommand: Equatable {
     }
 
     func feature(unit: LengthUnit) throws -> Feature {
+        try feature(unit: unit, capturingProfileCutTargets: false)
+    }
+
+    /// A transient tool recipe. The native probe supplies upstream candidate stock separately.
+    func profileCutCaptureFeature(unit: LengthUnit) throws -> Feature {
+        guard enabled, isProfileCut else { throw ModelInputError("Choose an enabled profile cut.", fields: .target) }
+        guard supportsMultipleProfileCutTargets else {
+            throw ModelInputError("Choose Fixed Depth or Through All to capture intersecting bodies.", fields: .support)
+        }
+        return try feature(unit: unit, capturingProfileCutTargets: true)
+    }
+
+    private func feature(unit: LengthUnit, capturingProfileCutTargets: Bool) throws -> Feature {
         var inputs: [FeatureInput] = []
         if kind == .loft {
             let sections = loftProfiles.compactMap { $0 }
@@ -1227,9 +1253,12 @@ struct ModelCommand: Equatable {
         }
         let selectedCurves = acceptsSelectedContours ? profileCurveIDs : nil
         if selectedCurves?.isEmpty == true { throw ModelInputError("Choose at least one closed contour.", fields: .profile) }
+        let multipleCutTargets = isScopedProfileCut && !capturingProfileCutTargets
         let targetInput: FeatureInput?
-        if isScopedProfileCut {
-            let count = ExtrudeParameters.multipleTargetCount
+        if capturingProfileCutTargets {
+            targetInput = nil
+        } else if multipleCutTargets {
+            let count = Feature.profileCutTargetCount
             guard count.contains(profileCutTargets.count) else {
                 throw ModelInputError("Choose \(count.lowerBound) to \(count.upperBound) target bodies.", fields: .target)
             }
@@ -1247,18 +1276,19 @@ struct ModelCommand: Equatable {
             if kind == .loft { inputs.insert(targetInput, at: 0) }
             else if kind != .sweep { inputs.append(targetInput) }
         }
-        let parameters = try buildParameters(inputs: &inputs, targetInput: targetInput, selectedCurves: selectedCurves, unit: unit)
+        let parameters = try buildParameters(inputs: &inputs, targetInput: targetInput, selectedCurves: selectedCurves,
+                                             multipleCutTargets: multipleCutTargets, unit: unit)
         let expressions = try buildExpressions(for: parameters, unit: unit)
         return Feature(parameters, inputs: inputs, name: name, id: id, enabled: enabled, expressions: expressions)
     }
 
     private func buildParameters(inputs: inout [FeatureInput], targetInput: FeatureInput?,
-                                 selectedCurves: [CADID]?, unit: LengthUnit) throws -> Feature.Parameters {
+                                 selectedCurves: [CADID]?, multipleCutTargets: Bool, unit: LengthUnit) throws -> Feature.Parameters {
         switch kind {
         case .extrude, .cut:
             let mode = kind == .cut ? .cut : self.mode
-            if isScopedProfileCut, sweepExtent == .toFace || patternKind != .none {
-                throw ModelInputError("A cut across multiple bodies uses Fixed Depth or Through All with no pattern.", fields: .target)
+            if multipleCutTargets, sweepExtent == .toFace {
+                throw ModelInputError("A cut across multiple bodies uses Fixed Depth or Through All.", fields: .target)
             }
             if isToFace {
                 guard case .face? = endFace, let endFace else { throw ModelInputError("Select a planar end face.", fields: .support) }
@@ -1275,7 +1305,7 @@ struct ModelCommand: Equatable {
                                   pattern: try repetitionPattern(unit: unit), thinWallThickness: thickness,
                                   startOffset: try extrusionStartOffset(unit: unit), reverseDistance: reverse,
                                   profileCurveIDs: selectedCurves, draftAngle: try extrusionDraftAngle(unit: unit),
-                                  endOffset: try resolvedEndOffset(unit: unit), multipleTargets: isScopedProfileCut))
+                                  endOffset: try resolvedEndOffset(unit: unit), multipleTargets: multipleCutTargets))
         case .hole:
             guard let hole else { throw ModelInputError("Select a planar face to place the hole.", fields: .support) }
             inputs.append(hole.support)
@@ -1310,7 +1340,7 @@ struct ModelCommand: Equatable {
             let angle = try dimensionValue(.amount, unit: unit)
             guard (1e-6...2 * Double.pi).contains(abs(angle)) else { throw ModelInputError("Enter a nonzero angle up to 360°.", fields: .amount) }
             return .revolve(.init(angle: angle, mode: mode, axis: revolveAxis, profileCurveIDs: selectedCurves,
-                                  pattern: try repetitionPattern(unit: unit)))
+                                  pattern: try repetitionPattern(unit: unit), multipleTargets: multipleCutTargets))
         case .fillet, .chamfer:
             guard let target, !edgeSlots.isEmpty else { throw ModelInputError("Select at least one edge.", fields: .edges) }
             guard edgeSlots.allSatisfy({ $0.body == target }) else {

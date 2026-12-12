@@ -1611,7 +1611,7 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
     public static let startOffsetRange = ModelLimits.signedOffset
     public static let endOffsetRange = ModelLimits.signedOffset
     public static let draftAngleRange = (-Double.pi / 6)...(Double.pi / 6)
-    public static let multipleTargetCount = 2...64
+    public static let multipleTargetCount = Feature.profileCutTargetCount
 
     public enum Direction: String, CaseIterable, Codable, Sendable {
         case normal, reverse, symmetric, twoSides
@@ -1671,8 +1671,8 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
     }
 
     func validate() throws {
-        guard !multipleTargets || (mode == .cut && extent != .toFace && pattern == nil) else {
-            throw ModelInputError("Multiple targets require an unpatterned Fixed Depth or Through All Cut.", fields: .target)
+        guard !multipleTargets || (mode == .cut && extent != .toFace) else {
+            throw ModelInputError("Multiple targets require a Fixed Depth or Through All Cut.", fields: .target)
         }
         guard ModelLimits.positiveLength.contains(distance) else { throw SketchError.invalid("Invalid extrusion distance.") }
         guard mode == .cut || extent != .throughAll else { throw SketchError.invalid("Through All requires a cut.") }
@@ -1811,20 +1811,22 @@ public struct RevolveParameters: Codable, Equatable, Sendable {
     public var axis: Axis
     public var profileCurveIDs: [CADID]?
     public var pattern: CutPattern?
+    public var multipleTargets: Bool
 
     public var axisEntityId: CADID? {
         if case .constructionLine(let id) = axis { id } else { nil }
     }
 
     public init(angle: Double, mode: ExtrudeParameters.Mode = .newBody, axisEntityId: CADID,
-                profileCurveIDs: [CADID]? = nil, pattern: CutPattern? = nil) {
+                profileCurveIDs: [CADID]? = nil, pattern: CutPattern? = nil, multipleTargets: Bool = false) {
         self.init(angle: angle, mode: mode, axis: .constructionLine(axisEntityId),
-                  profileCurveIDs: profileCurveIDs, pattern: pattern)
+                  profileCurveIDs: profileCurveIDs, pattern: pattern, multipleTargets: multipleTargets)
     }
 
     public init(angle: Double, mode: ExtrudeParameters.Mode = .newBody, axis: Axis,
-                profileCurveIDs: [CADID]? = nil, pattern: CutPattern? = nil) {
+                profileCurveIDs: [CADID]? = nil, pattern: CutPattern? = nil, multipleTargets: Bool = false) {
         self.angle = angle; self.mode = mode; self.axis = axis; self.profileCurveIDs = profileCurveIDs; self.pattern = pattern
+        self.multipleTargets = multipleTargets
     }
 
     /// Converts the directed world-space endpoints of a straight edge to the profile plane.
@@ -1860,6 +1862,9 @@ public struct RevolveParameters: Codable, Equatable, Sendable {
     }
 
     func validate() throws {
+        guard !multipleTargets || mode == .cut else {
+            throw ModelInputError("Multiple targets require Revolve Cut.", fields: .target)
+        }
         guard ModelLimits.sweepAngle.contains(abs(angle)) else { throw SketchError.invalid("Invalid revolve angle.") }
         try validatePattern()
         if let profileCurveIDs {
@@ -1873,7 +1878,7 @@ public struct RevolveParameters: Codable, Equatable, Sendable {
     }
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["angle", "mode", "axisEntityId", "axis", "profileCurveIDs", "pattern"])
+        let object = try decoder.wireContainer(requiring: ["angle", "mode", "axisEntityId", "axis", "profileCurveIDs", "pattern", "multipleTargets"])
         let axis: Axis
         if object.contains("axis") {
             guard !object.contains("axisEntityId") else { throw SketchError.invalid("A Revolve must have exactly one axis source.") }
@@ -1885,7 +1890,8 @@ public struct RevolveParameters: Codable, Equatable, Sendable {
             axis = .constructionLine(try object.get("axisEntityId"))
         }
         self.init(angle: try object.get("angle"), mode: try object.get("mode"), axis: axis,
-                  profileCurveIDs: try object.getPresent("profileCurveIDs"), pattern: try object.getPresent("pattern"))
+                  profileCurveIDs: try object.getPresent("profileCurveIDs"), pattern: try object.getPresent("pattern"),
+                  multipleTargets: try object.getPresent("multipleTargets") ?? false)
         try validate()
     }
 
@@ -1900,6 +1906,7 @@ public struct RevolveParameters: Codable, Equatable, Sendable {
         }
         try object.encodeIfPresent(profileCurveIDs, forKey: "profileCurveIDs")
         try object.encodeIfPresent(pattern, forKey: "pattern")
+        if multipleTargets { try object.encode(true, forKey: "multipleTargets") }
     }
 }
 
@@ -2285,20 +2292,45 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         return inputs.dropFirst().compactMap { if case .tool(let version) = $0 { version } else { nil } }
     }
 
+    public static let profileCutTargetCount = 2...64
+
+    public var isScopedProfileCut: Bool {
+        switch parameters {
+        case .extrude(let value): value.mode == .cut && value.multipleTargets
+        case .revolve(let value): value.mode == .cut && value.multipleTargets
+        default: false
+        }
+    }
+
     public var profileCutTargets: [BodyVersion] {
-        guard case .extrude(let parameters) = parameters, parameters.mode == .cut else { return [] }
+        switch parameters {
+        case .extrude(let parameters) where parameters.mode == .cut: break
+        case .revolve(let parameters) where parameters.mode == .cut: break
+        default: return []
+        }
         return inputs.dropFirst().compactMap { if case .target(let version) = $0 { version } else { nil } }
     }
 
-    func validatedScopedProfileCutInputs() throws -> [BodyVersion] {
+    func validatedScopedProfileCutInputs(capturing: Bool = false) throws -> [BodyVersion] {
         guard case .profile? = inputs.first else {
             throw GeometryFailure(.invalidInput, "Choose a sketch profile for the Cut.", fields: .profile)
         }
-        guard ExtrudeParameters.multipleTargetCount.contains(inputs.count - 1) else {
-            throw GeometryFailure(.invalidInput, "Choose between 2 and \(ExtrudeParameters.multipleTargetCount.upperBound) target bodies.", fields: .target)
+        var scope = inputs.dropFirst()
+        if case .revolve(let value) = parameters, value.axis == .referenceEdge {
+            guard case .edge(_, let key)? = scope.last, key.isProvenanceKey else {
+                throw GeometryFailure(.reference, "Choose a persistent straight edge for the revolve axis.", fields: .axis)
+            }
+            scope = scope.dropLast()
+        }
+        if capturing {
+            guard scope.isEmpty, outputs.isEmpty else {
+                throw GeometryFailure(.invalidInput, "Capture requires a profile recipe without saved target bodies.", fields: .target)
+            }
+        } else if !Self.profileCutTargetCount.contains(scope.count) {
+            throw GeometryFailure(.invalidInput, "Choose between 2 and \(Self.profileCutTargetCount.upperBound) target bodies.", fields: .target)
         }
         var bodies: Set<CADID> = []
-        return try inputs.dropFirst().enumerated().map { index, input in
+        return try scope.enumerated().map { index, input in
             guard case .target(let version) = input, bodies.insert(version.bodyId).inserted else {
                 throw GeometryFailure(.invalidInput, "Choose a distinct body for target \(index + 1).", fields: .target, inputIndex: index)
             }

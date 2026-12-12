@@ -1202,17 +1202,18 @@ public struct PartManifest: Codable, Equatable, Sendable {
             case .extrude(let parameters):
                 try parameters.validate()
                 if parameters.multipleTargets {
-                    let targets = try feature.validatedScopedProfileCutInputs()
-                    guard feature.outputs.isEmpty || feature.outputs == targets.map({ FeatureOutput.updating($0.bodyId) }) else {
-                        throw invalidRoles()
-                    }
+                    try validateScopedProfileCut(feature)
                 } else {
                     try validateProfile(feature, mode: parameters.mode, support: parameters.extent == .toFace ? .endFace : nil)
                 }
                 try validatePatternCenter(parameters.pattern, for: feature)
             case .revolve(let parameters):
                 try parameters.validate()
-                try validateProfile(feature, mode: parameters.mode, support: parameters.axis == .referenceEdge ? .axisEdge : nil)
+                if parameters.multipleTargets {
+                    try validateScopedProfileCut(feature)
+                } else {
+                    try validateProfile(feature, mode: parameters.mode, support: parameters.axis == .referenceEdge ? .axisEdge : nil)
+                }
                 try validatePatternCenter(parameters.pattern, for: feature)
             case .loft, .hollowLoft, .loftOnBody:
                 if let thickness = feature.parameters.loftWallThickness { try Feature.validateLoftWallThickness(thickness) }
@@ -1449,6 +1450,13 @@ public struct PartManifest: Codable, Equatable, Sendable {
     }
 
     private enum ProfileSupport { case endFace, axisEdge }
+
+    private func validateScopedProfileCut(_ feature: Feature) throws {
+        let targets = try feature.validatedScopedProfileCutInputs()
+        guard feature.outputs.isEmpty || feature.outputs == targets.map({ FeatureOutput.updating($0.bodyId) }) else {
+            throw invalidRoles()
+        }
+    }
 
     private func validateProfile(_ feature: Feature, mode: ExtrudeParameters.Mode, support: ProfileSupport?) throws {
         let sweepInputCount = mode == .newBody ? 1 : 2

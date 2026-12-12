@@ -150,6 +150,7 @@
 		51A74C1700000000000000E2 /* ScopedProfileCutViewportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C1700000000000000E1 /* ScopedProfileCutViewportTests.swift */; };
 		51A74C170000000000000102 /* ScopedProfileCutDraftTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000101 /* ScopedProfileCutDraftTests.swift */; };
 		51A74C170000000000000112 /* ScopedProfileCutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000111 /* ScopedProfileCutTests.swift */; };
+		51A74C170000000000000142 /* ScopedRevolveCutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000141 /* ScopedRevolveCutTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -354,6 +355,7 @@
 		51A74C1700000000000000E1 /* ScopedProfileCutViewportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScopedProfileCutViewportTests.swift; sourceTree = "<group>"; };
 		51A74C170000000000000101 /* ScopedProfileCutDraftTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScopedProfileCutDraftTests.swift; sourceTree = "<group>"; };
 		51A74C170000000000000111 /* ScopedProfileCutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScopedProfileCutTests.swift; sourceTree = "<group>"; };
+		51A74C170000000000000141 /* ScopedRevolveCutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScopedRevolveCutTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -424,6 +426,7 @@
 				51A74C1700000000000000E1 /* ScopedProfileCutViewportTests.swift */,
 				51A74C170000000000000101 /* ScopedProfileCutDraftTests.swift */,
 				51A74C170000000000000111 /* ScopedProfileCutTests.swift */,
+				51A74C170000000000000141 /* ScopedRevolveCutTests.swift */,
 				51A74C170000000000000071 /* DirectBodyPlacementTests.swift */,
 				51A74C170000000000000061 /* BodyPlacementHandlesTests.swift */,
 				51A74C1700000000000000A1 /* BodyRotationHandleTests.swift */,
@@ -1003,6 +1006,7 @@
 				51A74C1700000000000000E2 /* ScopedProfileCutViewportTests.swift in Sources */,
 				51A74C170000000000000102 /* ScopedProfileCutDraftTests.swift in Sources */,
 				51A74C170000000000000112 /* ScopedProfileCutTests.swift in Sources */,
+				51A74C170000000000000142 /* ScopedRevolveCutTests.swift in Sources */,
 				51A74C170000000000000072 /* DirectBodyPlacementTests.swift in Sources */,
 				51A74C170000000000000062 /* BodyPlacementHandlesTests.swift in Sources */,
 				51A74C1700000000000000A2 /* BodyRotationHandleTests.swift in Sources */,

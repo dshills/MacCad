@@ -34,7 +34,7 @@ struct CommandSearch: View {
             case .leadScrew: ("leadscrew acme trapezoidal threaded shaft power screw motion left hand starts", "Finish the current edit")
             case .matchingNut: ("nut acme trapezoidal lead screw threaded radial clearance", "Create a Lead Screw")
             case .fastenerBlank: ("insert bolt screw smooth socket head hex allen metric unc unf hardware", "Finish the current edit")
-            case .cut: ("pocket rectangular circular pattern array through face taper tapered draft angle multiple bodies multi body target scope", "Finish a closed sketch and create a body")
+            case .cut: ("pocket rectangular circular pattern array through face taper tapered draft angle multiple bodies multi body target scope capture intersecting", "Finish a closed sketch and create a body")
             case .fillet: ("round roundover radius edge variable radius taper blend", solid)
             case .chamfer: ("bevel edge two distances unequal asymmetric setback distance and angle slope", solid)
             case .boolean: ("join union cut subtract intersect intersection overlap common keep tool bodies", "Create or import two bodies")
@@ -50,7 +50,7 @@ struct CommandSearch: View {
             case .loft: ("transition reducer eccentric offset circle rectangle rounded corner adapter taper profiles sections hollow duct join boss cut tapered pocket", "Finish two sections on separate parallel planes")
             case .sweep: ("tube pipe routing tangent path hollow elbow torus circle rectangle rounded corners duct spline closed loop gasket channel groove rib", "Finish a section sketch and a path sketch")
             case .extrude: ("raise protrusion thickness face taper tapered draft angle", "Finish a closed sketch")
-            case .revolve: ("turn spin lathe axis reference edge groove radial port rectangular circular pattern", "Finish a profile sketch")
+            case .revolve: ("turn spin lathe axis reference edge groove radial port rectangular circular pattern cut multiple bodies target scope capture intersecting", "Finish a profile sketch")
             }
             return Spec(kind.rawValue, keywords, { $0.canBegin(kind) ? nil : missing }) { $0.beginCommand(kind) }
         }
