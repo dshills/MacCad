@@ -39,6 +39,69 @@ extension MacCadMCP {
         "instances": .instances, "patternCenterX": .patternCenterX, "patternCenterY": .patternCenterY, "sweep": .sweep
     ]
 
+    static var repeatFeatureTool: Tool {
+        let formulas = modelingObject(["count": string, "spacing": string, "centerX": string,
+                                       "centerY": string, "sweep": string], requiring: [])
+        return tool("repeat_feature", "Preview an associative repeat of a single-center Hole or fixed-depth Extrude Cut or single-stock Join. Source is the feature ID. Count includes the source. Use signed spacing in mm for linearX or linearY, center and sweepDegrees for circular. Optionally replace a saved repeat by ID with a complete new layout. Review changes before Apply.",
+                    ["revision": integer, "source": string, "replace": string, "name": string,
+                     "arrangement": choice(FeatureRepeatParameters.Arrangement.allCases.map(\.rawValue)),
+                     "count": integer, "spacing": number, "center": ["type": "array", "items": number, "minItems": 2, "maxItems": 2],
+                     "sweepDegrees": number, "formulas": formulas],
+                    requiring: ["revision", "source", "arrangement", "count"])
+    }
+
+    func featureRepeat(_ args: Arguments, in part: PartEvaluation) throws -> Feature {
+        let sourceID: CADID = try args.required("source")
+        let replaceID: CADID? = try args.optional("replace")
+        let manifest = part.package.manifest
+        guard let source = manifest.features.first(where: { $0.id == sourceID }), let mode = source.repeatSourceMode else {
+            throw MCPFailure("Choose a single-center Hole or a fixed-depth Extrude Cut or single-stock Join.")
+        }
+        let targets = try part.repeatTargetVersions(source: sourceID, mode: mode, before: replaceID)
+        let arrangement: FeatureRepeatParameters.Arrangement = try args.required("arrangement")
+        let count: Int = try args.required("count")
+        let fields: [String: ModelInputError.Field]
+        let parameters: FeatureRepeatParameters
+        switch arrangement {
+        case .linearX, .linearY:
+            guard args.values["center"] == nil, args.values["sweepDegrees"] == nil else {
+                throw MCPFailure("Use spacing alone with a linear repeat.")
+            }
+            parameters = try .init(mode: mode, arrangement: arrangement, count: count, spacing: args.required("spacing"))
+            fields = arrangement == .linearX ? ["count": .columns, "spacing": .columnSpacing] : ["count": .rows, "spacing": .rowSpacing]
+        case .circular:
+            guard args.values["spacing"] == nil else { throw MCPFailure("A circular repeat takes a center and sweep.") }
+            let degrees: Double = try args.required("sweepDegrees")
+            parameters = try .init(mode: mode, arrangement: arrangement, count: count,
+                                   center: point2(args, "center"), sweep: degrees * .pi / 180)
+            fields = ["count": .instances, "centerX": .patternCenterX, "centerY": .patternCenterY, "sweep": .sweep]
+        }
+        let formulas: [String: String] = try args.optional("formulas") ?? [:]
+        let expressions = try formulas.sorted { $0.key < $1.key }.map { name, value -> FeatureExpression in
+            guard let field = fields[name] else { throw MCPFailure("The \(name) formula does not apply to this repeat.") }
+            return .init(field: field, formula: try ParameterFormula(value, unit: .mm, locale: Locale(identifier: "en_US_POSIX")))
+        }
+        let inputs: [FeatureInput] = [.featureSource(sourceID)] + targets.map(FeatureInput.target)
+        let name: String? = try args.optional("name")
+        if let replaceID {
+            guard var existing = manifest.features.first(where: { $0.id == replaceID }), existing.enabled,
+                  case .repeatFeature(let saved) = existing.parameters, saved.mode == mode,
+                  existing.repeatTargets.map(\.bodyId) == targets.map(\.bodyId) else {
+                throw MCPFailure("Replace an enabled repeat of the same mode on the same stock.")
+            }
+            guard existing.expressions.isEmpty || args.values["formulas"] != nil else {
+                throw MCPFailure("Include the formulas to retain or pass an empty formulas object to remove all repeat formulas.")
+            }
+            existing.inputs = inputs
+            existing.parameters = .repeatFeature(parameters)
+            existing.expressions = expressions
+            if let name { existing.name = name }
+            return existing
+        }
+        return Feature(.repeatFeature(parameters), inputs: inputs, name: name, expressions: expressions,
+                       componentID: manifest.componentOwner(ofFeature: sourceID))
+    }
+
     static var bodyPatternTool: Tool {
         var fields = supportFields
         fields["pattern"] = cutPatternSelector

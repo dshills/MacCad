@@ -207,6 +207,7 @@ def check(client, scratch):
     if os.environ.get("MACCAD_CHECK_MERIDIAN") == "1":
         check_assembly_travel(client, scratch)
         print("MacCad MCP verified Meridian adaptive travel, motion preview, Undo and reopen")
+    check_feature_repeat(client, scratch)
     check_vertex_plane(client, scratch)
     check_target_capture(client, scratch)
     check_end_face_repair(client, scratch)
@@ -958,6 +959,80 @@ def assert_body_bounds(body, minimum, maximum):
         assert len(body[key]) == len(expected) and all(
             math.isclose(actual, target, abs_tol=1e-7) for actual, target in zip(body[key], expected)
         ), body
+
+
+def check_feature_repeat(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def edit(tool, **args):
+        return call(tool, revision=call("get_model")["document"]["revision"], **args)
+
+    def preview(tool, expected="ready", **args):
+        return wait_for_plan(client, doc, edit(tool, **args), expected)
+
+    def apply(plan):
+        return call("apply_plan", planId=plan["planId"])
+
+    def parameters(diameter, count):
+        return edit("set_parameters", parameters=[
+            dict(name="bore", kind="length", formula=dict(text=f"{diameter} mm", lengthUnit="mm")),
+            dict(name="stations", kind="number", formula=dict(text=str(count), lengthUnit="mm"))])
+
+    profile = edit("create_sketch", plane="XY", shape="circle", radius=30)["feature"]["id"]
+    stock = edit("extrude", sketch=profile, distance=6)["bodies"][0]
+    body = stock["id"]
+    parameters(4, 6)
+    hole = preview("hole", placement=dict(type="face", face=dict(body=body, cap="end"),
+                                         origin="faceCentroid", center=[18, 0]),
+                   diameter=4, formulas=dict(diameter="bore"), depth=dict(type="throughAll"))
+    source = hole["results"][0]["featureID"]
+    apply(hole)
+    ring = dict(source=source, arrangement="circular", count=4, center=[0, 0], sweepDegrees=360,
+                formulas={"count": "stations"})
+    baseline = call("get_model")["manifest"]
+    for invalid in [dict(source=stock["featureID"]), dict(spacing=2), dict(formulas={"spacing": "bore"}),
+                    dict(sweepDegrees=5), dict(count=33)]:
+        preview("repeat_feature", "failed", **{**ring, **invalid})
+    proposed = preview("repeat_feature", **ring)
+    proof = proposed["results"][0]
+    assert proof["targetVersions"] == [dict(bodyID=body, featureID=source)]
+    assert proof["count"] == 6 and proof["mode"] == "cut" and proof["source"] == source
+    change, = proof["changes"]
+    assert change["copyIndices"] == list(range(1, 6)) and math.isclose(change["volumeChangeMM3"], -120 * math.pi)
+    call("cancel_plan", planId=proposed["planId"])
+    assert call("get_model")["manifest"] == baseline
+
+    def volume(model, expected):
+        result, = model["bodies"]
+        assert result["id"] == body and math.isclose(result["volumeMM3"], expected * math.pi), result
+
+    saved = preview("repeat_feature", **ring)
+    repeat = saved["results"][0]["featureID"]
+    volume(apply(saved), 5400 - 144)
+    volume(parameters(6, 4), 5400 - 216)
+    line = dict(source=source, replace=repeat, arrangement="linearX", count=3, spacing=-12)
+    preview("repeat_feature", "failed", **line)
+    linear = preview("repeat_feature", **line, formulas={})
+    assert linear["results"][0]["featureID"] == repeat
+    volume(apply(linear), 5400 - 162)
+    volume(edit("history", action="undo"), 5400 - 216)
+    volume(edit("history", action="redo"), 5400 - 162)
+    for mode, x, z, depth, delta in [("cut", -12, 0, 2, -16), ("join", 12, 5, 4, 24)]:
+        sketch = edit("create_sketch", plane="XY", offset=z, shape="circle", radius=2, origin=[x, 8])
+        seed = edit("extrude", mode=mode, target=body, sketch=sketch["feature"]["id"], distance=depth)
+        copies = preview("repeat_feature", source=seed["feature"]["id"], arrangement="linearY", count=3, spacing=6)
+        step = copies["results"][0]
+        assert step["mode"] == mode and math.isclose(step["changes"][0]["volumeChangeMM3"], delta * math.pi)
+        apply(copies)
+    path = str(scratch / "Associative repeats.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    reopened = client.call("open_document", path=path)
+    volume(reopened, 5400 - 162 - 24 + 36)
+    client.call("close_document", document=reopened["id"])
 
 
 def check_vertex_plane(client, scratch):
@@ -3218,4 +3293,4 @@ if __name__ == "__main__":
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
     if not benchmark_only:
-        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")

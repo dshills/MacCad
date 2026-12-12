@@ -269,4 +269,16 @@ On a fresh copy, select **Base aperture plate**. Follow the [PNG export exercise
 | --- | --- |
 | [![Table sloping gently toward the low reference](screenshots/33-altair-low.png)](screenshots/33-altair-low.png) | [![Steeper table with the front edge fixed](screenshots/33-altair-high.png)](screenshots/33-altair-high.png) |
 
+### 34 Helios Impeller
+
+[Editable model](34%20Helios%20Impeller.maccad) · [Repeat a machining feature](../docs/solid-modeling.md#repeat-an-existing-machining-feature) · [Automate a repeat](../docs/mcp.md#repeat-a-machining-feature)
+
+| 12 vanes · 30° apart | 18 vanes · 20° apart |
+| --- | --- |
+| [![Twelve curved aluminum vanes around a brass hub in a blue carrier](screenshots/34-helios-impeller.png)](screenshots/34-helios-impeller.png) | [![Eighteen vanes on the same wheel with the carrier ports and hub pockets unchanged](screenshots/34-helios-eighteen.png)](screenshots/34-helios-eighteen.png) |
+
+1. In a copy, inspect **Radial vanes**. It repeats **Curved vane**, one spline profile joined to the rotor.
+2. In **Parameters**, change `vane_count` from **12** to **18** and apply. The wheel gains six vanes and **5,998.2 mm³** of aluminum. The vanes stay part of one rotor.
+3. Check the other two repeats. **Carrier ports** keeps 16 counterbored holes in the blue ring and **Hub recesses** keeps eight pockets in the brass flange.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

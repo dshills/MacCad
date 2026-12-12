@@ -3700,3 +3700,9 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 - Run `check_vertex_plane` through stdio. Create an offset plane on three corners, extrude a pad and cut the supporting stock afterward. Verify historical discovery, rejection of a later body version, repeated points and conflicting support types. Cancel leaves the model unchanged.
 - Apply the new side vertex, undo, redo and reopen. The same pad reaches 16.8 mm instead of 21 mm and retains 2π mm³.
 - On [Altair](../../Examples/README.md#33-altair-tilt-table), move the side vertex from the low bar to the left brass post. Check the 34 mm upper bound and 18,562.124 mm³ volume again after reopening.
+
+## Local MCP associative repeats
+
+- Run `check_feature_repeat` through stdio. Reject an invalid source, inactive formula, overlapping copies and conflicting arrangement inputs. Verify a canceled six-hole preview preserves the model and reports five additional cuts totaling −120π mm³.
+- Change source diameter and instance count. Replace the repeat with a negative-X line under the same ID, explicitly clearing the formula. Undo, redo, add linear Cut and Join repeats and reopen. Check stock identity and signed changes throughout.
+- On [Helios](../../Examples/README.md#34-helios-impeller), increase the count from 12 to 18. Verify rotor volume increases by 5,998.2 mm³ and survives reopening.

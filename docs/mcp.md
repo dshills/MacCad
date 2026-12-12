@@ -192,6 +192,29 @@ To change the angle in [Altair Tilt Table](../Examples/README.md#33-altair-tilt-
 
 Call `maccad_replace_vertex_plane` with `document`, `revision`, `sketch` and the three ordered `vertices`. Check the preview with `maccad_plan_status`. The index table's maximum Z changes from 18.8 to 34 mm with unchanged volume. Apply or cancel the plan. The edit keeps the sketch ID, dimensions, offset and projected links.
 
+### Repeat a machining feature
+
+`maccad_repeat_feature` creates an associative repeat from a single-center Hole (except To Face), a fixed-depth Extrude Cut or a single-stock fixed-depth Extrude Join. Use the source **feature** ID. The native evaluator follows the stock through intervening edits and rigid moves. Changing the original machining dimensions updates its copies.
+
+For a new circular repeat like **Radial vanes** in [Helios](../Examples/README.md#34-helios-impeller), supply the current document and revision with these arguments.
+
+~~~json
+{
+  "source": "<Curved vane feature ID>",
+  "arrangement": "circular",
+  "center": [0, 0],
+  "count": 12,
+  "sweepDegrees": 360,
+  "formulas": {"count": "vane_count"}
+}
+~~~
+
+For `linearX` or `linearY`, supply signed `spacing` in mm instead of the center and sweep. Dimensions use the source plane. Count includes the original and ranges from 2 to 32. Formula keys are `count`, `spacing` for lines and `centerX`, `centerY`, `sweep` for circles.
+
+Inspect `targetVersions` and `changes` in the ready plan. Each change lists a body ID, the affected `copyIndices` starting at 1 (the original is 0), and signed `volumeChangeMM3`. Pass the plan ID to Apply or Cancel. To replace a saved layout, pass its feature ID as `replace` and supply the complete new layout for the same stock and operation. Include all formulas to keep, or `formulas: {}` to clear them.
+
+Helios already contains the repeat. On a copy, use `maccad_set_parameters` to change `vane_count` to 18. The rotor should gain 5,998.2 mm³ and keep its ID.
+
 ### Capture intersecting stock
 
 For a new fixed-depth Extrude Join or Cut, Through All Cut, Revolve Join or Cut, or sketch-plane Hole, set `captureTargets: true` and omit `target`, `targets` and `preview`. MacCad opens a modeling plan. A Join can name a captured `primaryTarget` to keep its body ID.

@@ -130,7 +130,7 @@ struct MacCadMCP {
                               "required": ["type"], "additionalProperties": false]], requiring: ["revision", "sketch"]),
         revolveTool,
         holeTool,
-        booleanTool, splitBodyTool, bodyPatternTool,
+        booleanTool, splitBodyTool, bodyPatternTool, repeatFeatureTool,
         filletTool,
         chamferTool,
         tool("pocket", "Cut inward from a finished face sketch and verify that the target remains one solid with less volume.",
@@ -357,6 +357,7 @@ struct MacCadMCP {
         case "maccad_hole": return try previewSingleStep(.hole, args, in: doc)
         case "maccad_boolean": return try previewSingleStep(.boolean, args, in: doc)
         case "maccad_split_body": return try previewSingleStep(.splitBody, args, in: doc)
+        case "maccad_repeat_feature": return try previewSingleStep(.repeatFeature, args, in: doc)
         case "maccad_body_pattern": return try previewSingleStep(.bodyPattern, args, in: doc)
         case "maccad_fillet": return try previewSingleStep(.fillet, args, in: doc)
         case "maccad_chamfer": return try previewSingleStep(.chamfer, args, in: doc)
@@ -1176,6 +1177,17 @@ struct MacCadMCP {
                 case .hole: edit = try await nativeAppend(hole(args, in: part, geometry: geometry), in: part)
                 case .boolean: edit = nativeAppend(try booleanFeature(args, in: part), in: part)
                 case .splitBody: edit = nativeAppend(try splitBody(args, in: part), in: part)
+                case .repeatFeature:
+                    let feature = try featureRepeat(args, in: part)
+                    if args.values["replace"] != nil {
+                        var package = part.package
+                        guard let index = package.manifest.features.firstIndex(where: { $0.id == feature.id }),
+                              package.manifest.features[index] != feature else { throw MCPFailure("The repeat is unchanged.") }
+                        package.manifest.features[index] = feature
+                        edit = NativeEdit(featureID: feature.id, selection: feature.id) { try await $0.prepare(package, editing: feature.id) }
+                    } else {
+                        edit = nativeAppend(feature, in: part)
+                    }
                 case .bodyPattern: edit = try await nativeAppend(bodyPattern(args, in: part, geometry: geometry), in: part)
                 case .fillet: edit = try await nativeAppend(fillet(args, in: part, geometry: geometry), in: part)
                 case .chamfer: edit = nativeAppend(try chamfer(args, in: part), in: part)
@@ -1241,7 +1253,16 @@ struct MacCadMCP {
                 }
             }
         }
-        if [.extrude, .revolve, .hole, .captureTargets].contains(command), let editedFeature {
+        if command == .repeatFeature, let feature = editedFeature, case .repeatFeature(let layout) = feature.parameters {
+            receipt["count"] = layout.count
+            receipt["mode"] = layout.mode.rawValue
+            receipt["source"] = feature.repeatSourceID?.description
+            receipt["changes"] = part.repeatResults[feature.id]?.map { change -> Object in
+                ["bodyID": change.target.bodyId.description, "copyIndices": change.positions.sorted(),
+                 "volumeChangeMM3": change.volumeChange]
+            }
+        }
+        if [.extrude, .revolve, .hole, .captureTargets, .repeatFeature].contains(command), let editedFeature {
             receipt["targetVersions"] = editedFeature.inputs.compactMap { input -> Object? in
                 guard case .target(let version) = input else { return nil }
                 return ["bodyID": version.bodyId.description, "featureID": version.featureId.description]
