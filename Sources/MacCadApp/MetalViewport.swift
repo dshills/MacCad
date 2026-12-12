@@ -217,7 +217,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         clearColor = ViewportRenderer.background
         enableSetNeedsDisplay = true; isPaused = true
         setAccessibilityElement(true); setAccessibilityLabel("Solid viewport")
-        registerForDraggedTypes([PartLibraryWindow.entryDragType])
+        registerForDraggedTypes([PartLibraryWindow.entryDragType, SolidOperationDrop.pasteboardType])
         document.solidViewport = self
     }
 
@@ -296,13 +296,116 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         document?.directBodyPlacementWorldRotation.map { .init(pivot: $0.pivot, axis: $0.axis, angle: $0.angle) }
     }
 
-    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { libraryDrop(sender) == nil ? [] : .copy }
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
 
-    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { draggingEntered(sender) }
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if let source = (sender.draggingSource as? SolidOperationDragButton)?.operationSource {
+            let cursor = viewportPoint(convert(sender.draggingLocation, from: nil))
+            return updateSolidOperationDrop(source, at: cursor) ? .copy : []
+        }
+        return libraryDrop(sender) == nil ? [] : .copy
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        document?.solidOperationDropIndicator.clear()
+    }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        if let source = (sender.draggingSource as? SolidOperationDragButton)?.operationSource {
+            return performSolidOperationDrop(source, at: viewportPoint(convert(sender.draggingLocation, from: nil)))
+        }
         guard let drop = libraryDrop(sender) else { return false }
         return dropLibraryPart?(drop.id, drop.point) == true
+    }
+
+    @discardableResult
+    func updateSolidOperationDrop(_ source: SolidOperationDrop.Source, at cursor: CGPoint) -> Bool {
+        guard let document, let hit = solidOperationDropHit(source, at: cursor) else {
+            document?.solidOperationDropIndicator.clear()
+            return false
+        }
+        document.solidOperationDropIndicator.update(tool: source.tool, hit: hit)
+        return true
+    }
+
+    @discardableResult
+    func performSolidOperationDrop(_ source: SolidOperationDrop.Source, at cursor: CGPoint) -> Bool {
+        guard let document else { return false }
+        defer { document.solidOperationDropIndicator.clear() }
+        guard let hit = solidOperationDropHit(source, at: cursor) else { return false }
+        return document.beginSolidOperationDrop(source, on: hit.target)
+    }
+
+    private func solidOperationDropHit(_ source: SolidOperationDrop.Source, at cursor: CGPoint) -> SolidOperationDrop.Hit? {
+        guard let document, document.acceptsSolidOperationSource(source), displayedGeneration == source.generation,
+              !renderingFailed, orbit == nil, window?.attachedSheet == nil, bounds.contains(cursor),
+              drawableSize.width > 0, drawableSize.height > 0, sectionAllowsPicking(atX: cursor.x) else { return nil }
+        let camera = document.camera
+        let point = SIMD2(Float(cursor.x), Float(bounds.height - cursor.y))
+        let divider = ViewportDivider(blueprintSplit, drawableWidth: Int(drawableSize.width))
+        let isBlueprint = divider?.isBlueprint(atX: Double(cursor.x), width: Double(bounds.width)) == true
+        let matrix = camera.matrix(aspect: Float(drawableSize.width / drawableSize.height),
+                                   projection: isBlueprint ? .orthographic : nil, relativeTo: camera.center)
+        if source.tool != .extrude {
+            guard case .solid(let pick)? = ViewportPick.findSelection(
+                point: point, size: bounds.size, camera: camera, bodies: displayedBodies, kind: .edge,
+                split: blueprintSplit, section: section, sectionSurfaces: sectionGeometry?.surfaces ?? [],
+                persistentEdgesOnly: true, drawableSize: drawableSize, featureEdgesOnly: true) else { return nil }
+            let marker = pick.location.flatMap { camera.screenPoint($0, matrix: matrix, size: bounds.size) } ?? cursor
+            return .init(target: .edge(body: pick.version, key: pick.key),
+                         description: document.bodyDisplayNames.label(for: pick.version.bodyId), point: marker)
+        }
+
+        let profiles = document.solidOperationProfiles
+        guard !profiles.isEmpty else { return nil }
+        let cut = divider == nil || isBlueprint ? section : nil
+        let transform = ViewportClip.preciseTransform(matrix)
+        func depth(at world: SIMD3<Double>) -> Double {
+            let clip = transform * SIMD4(world - camera.center, 1)
+            return clip.z / clip.w
+        }
+        let obstruction: Double?
+        if case .solid(let body)? = ViewportPick.findSelection(
+            point: point, size: bounds.size, camera: camera, bodies: displayedBodies, kind: .body,
+            split: blueprintSplit, section: section, sectionSurfaces: sectionGeometry?.surfaces ?? [],
+            drawableSize: drawableSize, radius: 0), let location = body.location {
+            obstruction = depth(at: location)
+        } else { obstruction = nil }
+        var nearest: (profile: SolidOperationDrop.Profile, region: SketchRegion, depth: Double)?
+        var overlapsNearest = false
+        for profile in profiles {
+            let frame = profile.frame
+            guard let world = camera.point(onPlaneAt: frame.origin, normal: frame.normal, under: cursor,
+                                           size: bounds.size, matrix: matrix),
+                  cut?.retains(world, relativeTo: .zero) != false else { continue }
+            let distance = depth(at: world)
+            guard obstruction.map({ distance <= $0 + 1e-6 }) ?? true,
+                  nearest.map({ distance <= $0.depth + 1e-8 }) ?? true else { continue }
+            let offset = world - frame.origin
+            let coordinate = Point2(simd_dot(offset, frame.xDirection), simd_dot(offset, frame.yDirection))
+            if let region = profile.regions.first(where: { $0.contains(coordinate) }) {
+                if let nearest, abs(distance - nearest.depth) <= 1e-8 {
+                    overlapsNearest = true
+                } else {
+                    nearest = (profile, region, distance)
+                    overlapsNearest = false
+                }
+            }
+        }
+        guard let nearest, !overlapsNearest else { return nil }
+        let profile = nearest.profile, region = nearest.region
+        var hit = SolidOperationDrop.Hit(target: .region(sketch: profile.sketch, boundary: region.reference),
+                                         description: profile.name, point: cursor)
+        if displayedBodies.isEmpty, divider == nil {
+            let frame = profile.frame
+            hit.outline = region.boundaries.map { boundary in
+                boundary.compactMap { point in
+                    let world = frame.origin + frame.xDirection * point.x + frame.yDirection * point.y
+                    return camera.screenPoint(world, matrix: matrix, size: bounds.size)
+                }
+            }
+        }
+        return hit
     }
 
     private func libraryDrop(_ sender: NSDraggingInfo) -> (id: UUID, point: SIMD3<Double>)? {

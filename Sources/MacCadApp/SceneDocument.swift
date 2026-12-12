@@ -488,7 +488,12 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var saveConflict = false
     @Published private(set) var savedRevision: UInt64 = 0
     @Published private(set) var viewportGeneration = UUID() {
-        didSet { if viewportGeneration != oldValue { cancelDirectBodyPlacement() } }
+        didSet {
+            guard viewportGeneration != oldValue else { return }
+            cancelDirectBodyPlacement()
+            solidOperationDropIndicator.clear()
+            solidOperationProfileCache = nil
+        }
     }
     @Published private var directBodyPlacement: DirectBodyPlacementGesture?
     @Published private var extrusionDepthDrag: ExtrusionDepthDrag?
@@ -498,6 +503,8 @@ final class SceneDocument: ObservableObject {
 
     let geometry: GeometryService
     let sketchTools = SketchTools()
+    let solidOperationDropIndicator = SolidOperationDrop.Indicator()
+    private var solidOperationProfileCache: [SolidOperationDrop.Profile]?
     var qualificationPresentations: ViewportPresentations?
     var observeExchangeRedraw: ((ExchangeProgressStatus, TimeInterval) -> Void)?
     weak var solidViewport: DrawableViewport?
@@ -6207,6 +6214,60 @@ final class SceneDocument: ObservableObject {
         case .chamfer, .fillet, .transform, .bodyScale, .bodyPattern, .bodyMirror, .bodySplit, .bodyInstance, .fittedPart, .draft:
             return !authoringPart.bodies.isEmpty
         }
+    }
+
+    func solidOperationSource(for tool: SolidOperationTool) -> SolidOperationDrop.Source? {
+        guard canBegin(tool.kind), effectiveStudioSettings == nil else { return nil }
+        return .init(tool: tool, documentInstance: ObjectIdentifier(self), generation: viewportGeneration,
+                     revision: part.package.manifest.revision)
+    }
+
+    func acceptsSolidOperationSource(_ source: SolidOperationDrop.Source) -> Bool {
+        source.documentInstance == ObjectIdentifier(self) && source.generation == viewportGeneration
+            && source.revision == part.package.manifest.revision && canStartFeature && effectiveStudioSettings == nil
+    }
+
+    var solidOperationProfiles: [SolidOperationDrop.Profile] {
+        if let solidOperationProfileCache { return solidOperationProfileCache }
+        let profiles: [SolidOperationDrop.Profile] = visibleSketches.compactMap { id, sketch in
+            guard authoringPart.sketchVisible(id),
+                  let feature = authoringPart.package.manifest.features.first(where: { $0.id == id }),
+                  let regions = try? profileRegions(for: id).get(), !regions.isEmpty else { return nil }
+            return .init(sketch: id, name: feature.name, frame: sketch.frame, regions: regions)
+        }
+        solidOperationProfileCache = profiles
+        return profiles
+    }
+
+    @discardableResult
+    func beginSolidOperationDrop(_ source: SolidOperationDrop.Source, on target: SolidOperationDrop.Target) -> Bool {
+        guard acceptsSolidOperationSource(source) else { return false }
+        switch target {
+        case .region(let sketch, let boundary):
+            guard source.tool == .extrude, solidOperationProfiles.contains(where: { profile in
+                profile.sketch == sketch && profile.regions.contains { $0.reference == boundary }
+            }) else { return false }
+            beginCommand(source.tool.kind)
+            changeCommand {
+                $0.profile = sketch
+                $0.usesProfileRegion = true
+                $0.profileRegion = boundary
+            }
+        case .edge(let version, let key):
+            guard source.tool != .extrude, !key.isEmpty,
+                  let body = visibleGeometry.first(where: { $0.version == version }),
+                  body.scene.mesh.edges.contains(where: {
+                      $0.role == .feature && body.scene.mesh.edgeReferences[$0.key] == key
+                  }) else { return false }
+            beginCommand(source.tool.kind)
+            changeCommand {
+                $0.target = version
+                $0.edges = [key]
+            }
+        }
+        guard command?.kind == source.tool.kind else { return false }
+        previewCommand()
+        return true
     }
 
     struct ThreadWallRequest: Equatable, Hashable {

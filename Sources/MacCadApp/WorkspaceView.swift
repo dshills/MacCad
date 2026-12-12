@@ -758,8 +758,10 @@ struct WorkspaceView: View {
                 Button("Sketch on Face") { document.beginSketch(onFace: true) }
                     .disabled(!document.canStartFeature || !document.canSketchOnFace).help("Select one planar face to sketch on it")
                 Divider().frame(height: 18)
-                Button("Extrude") { document.beginCommand(.extrude) }.disabled(!document.canBegin(.extrude))
+                SolidOperationToolButton(tool: .extrude, document: document)
                 Button("Hole") { document.beginCommand(.hole) }.disabled(!document.canBegin(.hole)).help("Select one planar face to place a hole")
+                SolidOperationToolButton(tool: .fillet, document: document)
+                SolidOperationToolButton(tool: .chamfer, document: document)
                 Menu("Model") {
                     Button("Find Command…", action: document.showCommandSearch).disabled(!document.canFindCommand)
                     Button("Parameters…", action: document.beginParameterEditing).disabled(!document.canEditParameters)

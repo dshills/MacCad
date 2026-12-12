@@ -3267,6 +3267,16 @@ A reverse extrusion with a 2 mm start offset spanned Y = −2 to 10 mm at 12 mm 
 
 All five focused tests passed. The full Xcode suite passed 1,126 tests with three opt-in skips and zero failures in 297.75 seconds of testing. Source hashes matched. All test instances exited, managed scratch was empty, and the recovery and MacCad `/tmp` inventories matched their baselines.
 
+## Toolbar operation drops
+
+In the hosted MacCad window, clicking the native Extrude toolbar button opened the regular command. The drop workflow highlighted the smaller of two closed XZ regions and previewed only that region. Its exact bounds were X = 80–100 mm, Y = −8–0 mm, and Z = 0–10 mm, with a volume of 1,600 mm³. Cancel preserved the starting sketch and history. One Apply created the body, and Undo, Redo, and native reopening kept the expected region, body version, and dimensions.
+
+Fillet and Chamfer targeted the same persistent sharp edge of an XZ plate. The 1 mm Fillet preview matched the analytic volume of 1,600 − 20 × (1 − π/4) mm³. The 1 mm Chamfer preview removed exactly 10 mm³, and Apply preserved the body identity. Empty space, an ambiguous corner, a hidden or occluded sketch, and stale or other-document drag sources left the model untouched.
+
+All three focused tests passed. The hosted checks sent AppKit events to the actual toolbar button and exercised the viewport drop destination directly.
+
+The integrated full Xcode suite also covered direct sketch drawing and temporary panning. It passed 1,172 tests with three opt-in skips and zero failures in 306.27 seconds of testing. Build input checksums and the recovery inventory matched their baselines. Only the existing user MacCad instance remained, and the managed scratch folder and MacCad entries in `/tmp` were empty.
+
 ## Connected sketch Translate and Deform
 
 The hosted native canvas showed both tools in its floating toolbar. For the screenshot, the test drove the canvas gesture handlers to preview an XZ plate at 40 × 35 mm while its 25 mm original height remained dashed. The inspector showed the named `plate_width` still at 40 mm. The captured preview left the draft untouched.

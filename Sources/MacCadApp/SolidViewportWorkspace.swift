@@ -125,6 +125,7 @@ struct SolidViewportWorkspace: View {
                               changeSplit: comparesGeometry && dimensionDraft == nil ? { split = $0 } : nil,
                               toggleFeatureTrail: exploded || studio || solidPreview ? nil : { showHistory.toggle() },
                               dropLibraryPart: solidPreview ? nil : dropLibraryPart)
+                SolidOperationDropOverlay(indicator: document.solidOperationDropIndicator)
                 if !exploded, !studio, let reading = document.viewportReading, let span = reading.span {
                     MeasurementSpanOverlay(span: span, annotation: reading.formatted(in: document.unit),
                                            camera: viewportCamera.value, split: split, section: activeSection, style: style,

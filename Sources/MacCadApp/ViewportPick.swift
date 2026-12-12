@@ -516,7 +516,8 @@ enum ViewportPick {
                               allowedFaceKeys: Set<String>? = nil, allowedEdgeKeys: Set<String>? = nil,
                               allowedEdges: Set<ModelCommand.EdgeSlot>? = nil,
                               excludingBody: BodyVersion? = nil,
-                              showsTangentEdges: Bool = false, drawableSize: CGSize? = nil, radius requestedRadius: Double = 8) -> Selection? {
+                              showsTangentEdges: Bool = false, drawableSize: CGSize? = nil, radius requestedRadius: Double = 8,
+                              featureEdgesOnly: Bool = false) -> Selection? {
         // Thickness is measured at the clicked point, even beside an edge at a different depth.
         let radius = analyticFilter == .wallThicknessFace ? 0 : requestedRadius
         let projectionSize = drawableSize ?? size
@@ -706,6 +707,7 @@ enum ViewportPick {
             mesh.pickIndex.edges.forEach(overlapping: boundsPlanes) { index in
                 let edge = mesh.edges[index], key = mesh.edgeReferences[edge.key] ?? ""
                 guard !persistentEdgesOnly || !key.isEmpty, !projectableEdgesOnly || edge.isProjectable,
+                      !featureEdgesOnly || edge.role == .feature,
                       !circularEdgesOnly || edge.isCircular,
                       analyticFilter?.accepts(edge) ?? true,
                       allowedEdgeKeys?.contains(key) ?? true, edge.role != .seam,
@@ -785,8 +787,10 @@ enum ViewportPick {
         guard let nearest = visible.map(\.distance).min() else { return nil }
         let tied = visible.filter { $0.distance <= nearest + 1 }
         guard let frontmost = tied.map(\.depth).min() else { return nil }
+        let frontHits = tied.filter { $0.depth <= frontmost + surfaceTolerance }
+        if featureEdgesOnly, frontHits.count > 1 { return nil }
         let drawOrder = Dictionary(uniqueKeysWithValues: bodies.enumerated().map { ($0.element.version, $0.offset) })
-        guard let chosen = tied.filter({ $0.depth <= frontmost + surfaceTolerance }).min(by: { left, right in
+        guard let chosen = frontHits.min(by: { left, right in
             if left.priority != right.priority { return left.priority < right.priority }
             if case .solid(let a) = left.selection, case .solid(let b) = right.selection, a.version != b.version {
                 return (drawOrder[a.version] ?? -1) > (drawOrder[b.version] ?? -1)
@@ -795,7 +799,9 @@ enum ViewportPick {
         }) else { return nil }
         guard case .solid(var hit) = chosen.selection else { return chosen.selection }
         if hit.kind != .body { hit.meshOrdinal = UInt32(chosen.ordinal) }
-        if hit.kind == .face || hit.kind == .body { hit.location = unproject(chosen.location, depth: chosen.depth) }
+        if hit.kind == .face || hit.kind == .body || featureEdgesOnly {
+            hit.location = unproject(chosen.location, depth: chosen.depth)
+        }
         return .solid(hit)
     }
 

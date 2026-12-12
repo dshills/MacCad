@@ -15,6 +15,12 @@
 - An invalid number or selection is marked in the inspector. If a new input or solid fails, MacCad keeps the last successful preview visible and labels it **Previous preview**. **Apply** becomes available again after the current inputs produce a valid solid. A rejected sketch constraint highlights its dimension and affected geometry while keeping the last solved shape.
 - When a dragged value reaches its limit, drag back through the extra travel to lower or raise it again. Returning to the starting value during the drag restores its original expression and preview.
 
+## Drag a modeling tool onto geometry
+
+Drag **Extrude** from the toolbar into a closed region of a visible sketch. The viewport names the target at the pointer. If the sketch has several regions, MacCad uses the one you drop inside. Drop into the material around a hole to preserve the opening.
+
+Drag the **Fillet** or **Chamfer** icon next to **Hole** onto a visible sharp edge. The drop opens the normal preview with the picked edge and its body already selected. Edit the depth, radius, or distance in the inspector, then choose **Apply**. Press Escape to cancel. You can also click the toolbar controls or use **Model** and choose the inputs in the inspector.
+
 ## Act on a part in the viewport
 
 Select a part to show its available actions. Right-click the part for the full menu, or press **Shift-F10** with viewport focus to use the current selection. Double-click a part created by an Extrude or Revolve to open that base feature, even after a later operation moves or cuts it. **Sketch on Face** opens a sketch on a selected persistent planar face. A section cap supports part actions through the body it cuts.
