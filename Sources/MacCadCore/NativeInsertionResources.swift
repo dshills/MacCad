@@ -9,8 +9,9 @@ struct NativeInsertionResources {
     private let parameterNames: [String: String]
     private let payloadPaths: [String: String]
 
-    init(source: PartPackage, destination: PartPackage, selectedFeatures: [Feature]) throws {
-        let incoming = source.manifest.parameters ?? []
+    init(source: PartPackage, destination: PartPackage, selectedFeatures: [Feature], usesSelectedParameters: Bool) throws {
+        let sourceParameters = source.manifest.parameters ?? []
+        let incoming = usesSelectedParameters ? try Self.requiredParameters(sourceParameters, for: selectedFeatures) : sourceParameters
         let existing = destination.manifest.parameters ?? []
         guard existing.count + incoming.count <= 128 else {
             throw SketchError.invalid("Inserting this model would exceed the document's 128 named parameter limit.")
@@ -88,6 +89,21 @@ struct NativeInsertionResources {
             throw SketchError.invalid("Could not assign the embedded geometry to its copied body.")
         }
         return part.assigningBodyID(newBodyID, payloadPath: path)
+    }
+
+    private static func requiredParameters(_ source: [DocumentParameter], for features: [Feature]) throws -> [DocumentParameter] {
+        let definitions = Dictionary(uniqueKeysWithValues: source.map { ($0.name, $0) })
+        var pending = try features.flatMap(\.expressions).flatMap { try $0.formula.references() }
+        var names: Set<String> = []
+        while let name = pending.popLast() {
+            try Task.checkCancellation()
+            guard names.insert(name).inserted else { continue }
+            guard let definition = definitions[name] else {
+                throw SketchError.invalid("The selected history requires the missing parameter ‘\(name)’.")
+            }
+            pending.append(contentsOf: try definition.formula.references())
+        }
+        return source.filter { names.contains($0.name) }
     }
 
     private static func rewrite(_ formula: ParameterFormula, using names: [String: String]) throws -> ParameterFormula {

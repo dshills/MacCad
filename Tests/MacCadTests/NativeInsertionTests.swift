@@ -143,6 +143,96 @@ final class NativeInsertionTests: XCTestCase {
         XCTAssertEqual(reopened.bodies.filter { $0.rgba == [0.8, 0.3, 0.1, 1] }.count, 1)
     }
 
+    @MainActor func testNativeInsertionReplaysOnlyAClosedEditableFittedGroup() async throws {
+        let service = geometry
+        let source = makeHistory(geometry: service)
+        try await setParameters(try [parameter("plate_depth", "source_depth * 2"), parameter("source_depth", "2.5 mm"),
+                                     parameter("other_depth", "3 mm")], in: source)
+        let profile = try await add(Feature.rectSketch(.zero, Point2(20, 10), name: "Group Profile"), to: source)
+        let stockRow = try await add(Feature.extrude(profile.id, distance: 5, name: "Group Stock", expressions: [
+            .init(field: .amount, formula: .init("plate_depth", unit: .mm))
+        ]), to: source)
+        let stock = try bodyFor(stockRow.id, in: source)
+        let fitRow = try await add(.fittedPart(.init(kind: .sleeve, clearance: 2, thickness: 2)),
+                                   inputs: [.target(stock.version)], name: "Group Sleeve", to: source)
+        let sleeve = try bodyFor(fitRow.id, in: source)
+        let otherProfile = try await add(Feature.rectSketch(Point2(60, 0), Point2(64, 5), name: "Unrelated Profile"), to: source)
+        let otherRow = try await add(Feature.extrude(otherProfile.id, distance: 3, name: "Unrelated Stock", expressions: [
+            .init(field: .amount, formula: .init("other_depth", unit: .mm))
+        ]), to: source)
+        let other = try bodyFor(otherRow.id, in: source)
+        let original = source.current
+
+        let (destination, existing, _) = try await makeStockHistory(size: Point2(4, 5), origin: Point2(-30, 0),
+                                                                   thickness: 2, geometry: service)
+        try await setParameters(try [parameter("plate_depth", "13 mm"), parameter("source_depth", "9 mm")], in: destination)
+        let baseline = destination.current.package.manifest
+        do {
+            _ = try await destination.prepareNativeInsertion(original, selection: .bodies([sleeve.id, other.id]))
+            XCTFail("A selected group cannot omit the active stock used by its fitted sleeve.")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("Group Sleeve"), error.localizedDescription)
+        }
+        XCTAssertEqual(destination.current.package.manifest, baseline)
+
+        let candidate = try await destination.prepareNativeInsertion(original, selection: .bodies([stock.id, sleeve.id]))
+        XCTAssertEqual(destination.current.package.manifest, baseline)
+        XCTAssertEqual(candidate.result.active.count, 3)
+        let copies = Array(candidate.result.package.manifest.features.dropFirst(baseline.features.count))
+        XCTAssertEqual(copies.map(\.name), [profile.name, stockRow.name, fitRow.name])
+        XCTAssertTrue(Set(copies.map(\.id)).isDisjoint(with: original.package.manifest.features.map(\.id)))
+        let link = try XCTUnwrap(candidate.result.fitFollowLinks.first)
+        XCTAssertTrue(Set([link.source.bodyId, link.child.bodyId]).isDisjoint(with: original.active.keys))
+        let copiedStock = try XCTUnwrap(candidate.result.assembledBody(link.source))
+        let copiedSleeve = try XCTUnwrap(candidate.result.assembledBody(link.child))
+        try compare(copiedStock, stock)
+        try compare(copiedSleeve, sleeve)
+        let copiedStockRow = try XCTUnwrap(copies.first { $0.name == stockRow.name })
+        let copiedParameter = try XCTUnwrap(copiedStockRow.expressions.first?.formula.references().first)
+        XCTAssertNotEqual(copiedParameter, "plate_depth")
+        let copiedDefinition = try XCTUnwrap(candidate.result.package.manifest.parameters?.first { $0.name == copiedParameter })
+        let copiedSourceDepth = try XCTUnwrap(copiedDefinition.formula.references().first)
+        XCTAssertNotEqual(copiedSourceDepth, "source_depth")
+        XCTAssertEqual(try candidate.result.package.manifest.parameterValues()[copiedSourceDepth]?.value, 2.5)
+        XCTAssertNil(try candidate.result.package.manifest.parameterValues()["other_depth"])
+
+        try destination.commit(candidate)
+        XCTAssertEqual(destination.current.package.manifest.revision, baseline.revision + 1)
+        destination.undo()
+        XCTAssertEqual(Set(destination.current.active.keys), [existing.id])
+        XCTAssertEqual(destination.current.package.manifest.features, baseline.features)
+        XCTAssertEqual(destination.current.package.manifest.parameters, baseline.parameters)
+        destination.redo()
+        let definitions = try XCTUnwrap(destination.current.package.manifest.parameters)
+        try await setParameters(try definitions.map { $0.name == copiedParameter ? try parameter(copiedParameter, "8 mm") : $0 },
+                                in: destination)
+        let edited = destination.current
+        let editedStock = try XCTUnwrap(edited.assembledBody(link.source))
+        let editedSleeve = try XCTUnwrap(edited.assembledBody(link.child))
+        XCTAssertEqual(editedStock.scene.properties.maximum.z, 8, accuracy: 1e-7)
+        XCTAssertEqual(editedSleeve.scene.properties.volume, 2016, accuracy: 1e-6)
+        XCTAssertEqual(try edited.package.manifest.parameterValues()["plate_depth"]?.value, 13)
+        try compare(XCTUnwrap(edited.assembledBody(existing.version)), existing)
+        XCTAssertEqual(source.current.package.manifest, original.package.manifest)
+
+        let folder = try temporaryFolder(), url = folder.appendingPathComponent("Larger Fixture.maccad")
+        try await NativePackage.save(original.package, to: url)
+        let document = try makeDocument(geometry: service, recoveryRoot: folder)
+        defer { document.cancelOperations() }
+        let editorBaseline = document.part.package.manifest
+        await (try XCTUnwrap(document.beginNativeInsertion(from: url))).value
+        document.setNativeInsertionSelection(.bodies([stock.id, sleeve.id]))
+        await (try XCTUnwrap(document.previewNativeInsertion())).value
+        XCTAssertTrue(document.canApplyNativeInsertion, document.error ?? "")
+        XCTAssertEqual(document.nativeInsertionPreviewBodies.count, 2)
+        document.setNativeInsertionSelection(.bodies([]))
+        XCTAssertFalse(document.canPreviewNativeInsertion)
+        XCTAssertFalse(document.canApplyNativeInsertion)
+        XCTAssertTrue(document.nativeInsertionPreviewBodies.isEmpty)
+        XCTAssertEqual(document.part.package.manifest, editorBaseline)
+        document.cancelNativeInsertion()
+    }
+
     @MainActor func testNativeInsertionEditorStagesAndCancelsBeforeOneUndoableApply() async throws {
         let service = geometry
         let (source, first, _) = try await makeStockHistory(size: Point2(15, 10), thickness: 3, geometry: service)

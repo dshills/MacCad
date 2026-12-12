@@ -50,6 +50,58 @@ final class ComponentLibraryStoreTests: XCTestCase {
         XCTAssertEqual(exported.geometry, package.geometry)
     }
 
+    @MainActor func testPortableSolidGroupRetainsJointAndConsumedHistory() async throws {
+        let temporary = try temporaryFolder()
+        let source = ComponentLibraryStore(root: temporary.appendingPathComponent("source"), geometry: geometry)
+        let receiving = ComponentLibraryStore(root: temporary.appendingPathComponent("receiving"), geometry: geometry)
+        let history = makeHistory()
+        let (base, _) = try await makeStock(in: history, size: Point2(20, 10), thickness: 5, direction: .reverse)
+        let (_, tabFeature) = try await makeStock(in: history, size: Point2(8, 10), origin: Point2(18, 0),
+                                                 thickness: 5, direction: .reverse)
+        let tab = try bodyFor(tabFeature.id, in: history)
+        let jointBase = try await add(.boolean(.union), inputs: [.target(base.version), .tool(tab.version)], to: history)
+        let merged = try bodyFor(jointBase.id, in: history)
+        let (_, movingFeature) = try await makeStock(in: history, size: Point2(20, 10), origin: Point2(70, 0), thickness: 4)
+        let moving = try bodyFor(movingFeature.id, in: history)
+        func anchor(_ body: EvaluatedBody, normal: SIMD3<Double>) async throws -> AssemblyJoint.Anchor {
+            let face = try await body.planarFace(normal: normal, geometry: geometry)
+            return try await AssemblyJoint.Anchor(bodyID: body.id, faceKey: face).capturingClocking(for: body, using: geometry)
+        }
+        let parent = try await anchor(merged, normal: SIMD3(0, 0, 1))
+        let child = try await anchor(moving, normal: SIMD3(0, 0, -1))
+        let joint = try AssemblyJoint(name: "Travel", kind: .slider, parent: parent, child: child, position: 8, maximum: 12)
+        try history.commit(await history.prepareAssemblyJoints([joint]))
+        let package = history.current.package
+        XCTAssertEqual(package.manifest.bodies.count, 3)
+        XCTAssertEqual(Set(history.current.active.keys), [base.id, moving.id])
+
+        let saved = try await source.add(name: "Slide", package: package)
+        let pack = temporary.appendingPathComponent("Slide.maccadlib")
+        try await source.exportPack(to: pack)
+        let preview = try await receiving.previewImport(from: pack)
+        let applied = try await receiving.applyImport(preview)
+        let imported = try XCTUnwrap(applied.first)
+        XCTAssertNotEqual(imported.id, saved.id)
+        XCTAssertEqual(imported.package.manifest, package.manifest)
+        let result = try await PartEvaluator(geometry: geometry).evaluate(imported.package)
+        XCTAssertEqual(result.active, history.current.active)
+        let before = try XCTUnwrap(history.current.assembly.placements[moving.id])
+        let after = try XCTUnwrap(result.assembly.placements[moving.id])
+        XCTAssertTrue(before.matches(after))
+
+        let external = try AssemblyJoint.Anchor(bodyID: CADID(), faceKey: child.faceKey)
+        let consumed = try await anchor(tab, normal: SIMD3(0, 0, -1))
+        for invalidAnchor in [external, consumed] {
+            var invalid = package
+            try invalid.manifest.setAssemblyJoints([
+                AssemblyJoint(name: "Unavailable member", kind: .fixed, parent: parent, child: invalidAnchor)
+            ])
+            await assertLibraryRejects { _ = try await receiving.add(name: "Broken slide", package: invalid) }
+        }
+        let remaining = try await receiving.list()
+        XCTAssertEqual(remaining.map(\.id), [imported.id])
+    }
+
     @MainActor func testMalformedPacksAndUnbuildablePartsLeaveTheSavedSnapshotUntouched() async throws {
         let temporary = try temporaryFolder()
         let root = temporary.appendingPathComponent("library")

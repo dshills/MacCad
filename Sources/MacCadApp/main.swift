@@ -397,8 +397,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var libraryController: PartLibraryWindow?
     private var partLibraryWindow: PartLibraryWindow {
         if let libraryController { return libraryController }
-        let controller = PartLibraryWindow(store: componentLibrary, capture: { document, body in
-            try await document.captureLibraryPart(bodyID: body)
+        let controller = PartLibraryWindow(store: componentLibrary, capture: { document, bodies in
+            try await document.captureLibraryPart(bodyIDs: bodies)
         }, insert: { [weak self] document, entry in
             self?.insertLibraryPart(entry, into: document, at: .zero) == true
         })
@@ -1127,7 +1127,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                   ("Duplicate", #selector(duplicate), ""), ("Revert to Saved…", #selector(revert), ""),
                   ("Recover Unsaved Documents…", #selector(recovery), ""), nil,
                   ("Insert Reusable Part…", #selector(insertReusablePart), ""),
-                  ("Part Library…", #selector(showPartLibrary), ""), ("Save Body to Library…", #selector(saveBodyToLibrary), ""),
+                  ("Part Library…", #selector(showPartLibrary), ""), ("Save to Part Library…", #selector(saveBodyToLibrary), ""),
                   ("Open STEP…", #selector(openSTEP), ""), ("Import STEP…", #selector(importSTEP), ""),
                   ("Export STEP…", #selector(exportCurrent), "e"), ("Export STL…", #selector(exportSTL), ""),
                   ("Import Sketch DXF…", #selector(importSketchDXF), ""), ("Export Sketch DXF…", #selector(exportSketchDXF), ""),

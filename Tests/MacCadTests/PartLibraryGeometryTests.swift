@@ -3,6 +3,7 @@ import MacCadPersistence
 import MacCadSketch
 import simd
 import XCTest
+@testable import MacCad
 @testable import MacCadCore
 
 final class PartLibraryGeometryTests: XCTestCase {
@@ -119,6 +120,99 @@ final class PartLibraryGeometryTests: XCTestCase {
         let body = try XCTUnwrap(placed.result.assembledBodies.first)
         XCTAssertTrue(placed.result.resolvedPlacement(for: body.version).matches(.init(rotation: .init(real: 1, imag: .zero), translation: drop)))
         checkBounds(body, against: copy, delta: drop)
+    }
+
+    @MainActor func testLibraryGroupCaptureAndDropKeepTheInternalSliderInOneUndo() async throws {
+        let service = geometry
+        let (history, base, _) = try await makeStockHistory(size: Point2(20, 10), thickness: 5, direction: .reverse,
+                                                           geometry: service)
+        let savedOffset = SIMD3<Double>(10, -4, 6)
+        let move = try await add(.transform(.init(translation: savedOffset)), inputs: [.target(base.version)], to: history)
+        let parent = try bodyFor(move.id, in: history)
+        let (_, runnerRow) = try await makeStock(in: history, size: Point2(20, 10), origin: Point2(70, 0), thickness: 4)
+        let runner = try bodyFor(runnerRow.id, in: history)
+        let (_, spareRow) = try await makeStock(in: history, size: Point2(4, 3), origin: Point2(-60, 0), thickness: 2)
+        let spare = try bodyFor(spareRow.id, in: history)
+        let parentFace = try await parent.planarFace(normal: SIMD3(0, 0, 1), geometry: service)
+        let runnerFace = try await runner.planarFace(normal: SIMD3(0, 0, -1), geometry: service)
+        let parentAnchor = try await AssemblyJoint.Anchor(bodyID: parent.id, faceKey: parentFace)
+            .capturingClocking(for: parent, using: service)
+        let runnerAnchor = try await AssemblyJoint.Anchor(bodyID: runner.id, faceKey: runnerFace)
+            .capturingClocking(for: runner, using: service)
+        let joint = try AssemblyJoint(name: "Fixture Travel", kind: .slider, parent: parentAnchor, child: runnerAnchor,
+                                      position: 12, maximum: 20)
+        try history.commit(await history.prepareAssemblyJoints([joint]))
+        do {
+            _ = try await history.captureLibraryPart(bodyIDs: [runner.id, spare.id])
+            XCTFail("A library group cannot leave the selected runner's slider parent behind.")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.localizedCaseInsensitiveContains("joint"), error.localizedDescription)
+        }
+        XCTAssertEqual(Set(history.current.active.keys), [parent.id, runner.id, spare.id])
+
+        let source = try await openDocument(copyOf: history.current.package, geometry: service)
+        defer { source.cancelOperations() }
+        let original = source.part
+        let originalRunner = try XCTUnwrap(original.assembledBody(runner.version))
+        let capture = try await source.captureLibraryPart(bodyIDs: [parent.id, runner.id])
+        XCTAssertEqual(Array(try XCTUnwrap(capture.thumbnail).prefix(8)), [137, 80, 78, 71, 13, 10, 26, 10])
+        XCTAssertEqual(source.part.package.manifest, original.package.manifest)
+
+        let folder = try temporaryFolder()
+        let url = folder.appendingPathComponent("Editable Slider.maccad")
+        try await NativePackage.save(capture.package, to: url, expecting: .absent)
+        let reopened = try await history.prepareOpen(NativePackage.open(url))
+        XCTAssertEqual(reopened.active.count, 2)
+        XCTAssertTrue(Set(reopened.active.keys).isDisjoint(with: original.active.keys))
+        XCTAssertTrue(reopened.assembly.diagnostics.isEmpty)
+        let savedJoint = try XCTUnwrap(reopened.package.manifest.assemblyJoints.first)
+        XCTAssertNotEqual(savedJoint.id, joint.id)
+        XCTAssertEqual(savedJoint.position, joint.position)
+        let savedParentVersion = try XCTUnwrap(reopened.active[savedJoint.parent.bodyID])
+        let savedRunnerVersion = try XCTUnwrap(reopened.active[savedJoint.child.bodyID])
+        let savedParent = try XCTUnwrap(reopened.assembledBody(savedParentVersion))
+        let savedRunner = try XCTUnwrap(reopened.assembledBody(savedRunnerVersion))
+        checkBounds(savedParent, against: parent)
+        checkBounds(savedRunner, against: originalRunner)
+        let savedParentPose = reopened.resolvedPlacement(for: savedParentVersion)
+        checkPoint(savedParentPose.translation, equals: savedOffset)
+
+        let store = ComponentLibraryStore(root: try temporaryFolder())
+        let entry = try await store.add(name: "Editable Slider", package: reopened.package, thumbnail: capture.thumbnail)
+        let (receiving, existing, _) = try await makeStockHistory(size: Point2(4, 5), origin: Point2(-25, 12),
+                                                                 thickness: 2, geometry: service)
+        let destination = try await openDocument(copyOf: receiving.current.package, geometry: service)
+        defer { destination.cancelOperations() }
+        let baseline = destination.part.package.manifest
+        let drop = SIMD3<Double>(34, 29, 0), delta = drop - savedParentPose.translation
+        await (try XCTUnwrap(destination.beginLibraryInsertion(entry, at: drop))).value
+        XCTAssertTrue(destination.canApplyNativeInsertion, destination.error ?? "")
+        XCTAssertEqual(destination.part.package.manifest, baseline)
+        XCTAssertEqual(destination.nativeInsertionPreviewBodies.count, 2)
+
+        let preview = try XCTUnwrap(destination.nativeInsertion?.candidate?.result)
+        let placedJoint = try XCTUnwrap(preview.package.manifest.assemblyJoints.first)
+        XCTAssertNotEqual(placedJoint.id, savedJoint.id)
+        XCTAssertEqual(placedJoint.position, savedJoint.position)
+        XCTAssertTrue(preview.assembly.diagnostics.isEmpty)
+        let placedParentVersion = try XCTUnwrap(preview.active[placedJoint.parent.bodyID])
+        let placedRunnerVersion = try XCTUnwrap(preview.active[placedJoint.child.bodyID])
+        let placedParent = try XCTUnwrap(preview.assembledBody(placedParentVersion))
+        let placedRunner = try XCTUnwrap(preview.assembledBody(placedRunnerVersion))
+        checkBounds(placedParent, against: savedParent, delta: delta)
+        checkBounds(placedRunner, against: savedRunner, delta: delta)
+        checkPoint(preview.resolvedPlacement(for: placedParentVersion).translation, equals: drop)
+
+        destination.applyNativeInsertion()
+        XCTAssertEqual(destination.part.package.manifest.revision, baseline.revision + 1)
+        XCTAssertEqual(Set(destination.part.active.keys), [existing.id, placedParent.id, placedRunner.id])
+        destination.undo()
+        XCTAssertEqual(Set(destination.part.active.keys), [existing.id])
+        XCTAssertEqual(destination.part.package.manifest.features, baseline.features)
+        XCTAssertTrue(destination.part.package.manifest.assemblyJoints.isEmpty)
+        destination.redo()
+        XCTAssertEqual(destination.part.active[placedRunner.id], placedRunnerVersion)
+        XCTAssertEqual(destination.part.package.manifest.assemblyJoints, [placedJoint])
     }
 
     @MainActor func testLibraryRejectsCrossBodyDependenciesAndInvalidOrigins() async throws {

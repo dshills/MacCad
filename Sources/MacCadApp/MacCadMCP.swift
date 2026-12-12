@@ -111,8 +111,8 @@ struct MacCadMCP {
              requiring: ["revision", "action"]),
         tool("import_step", "Import a STEP file as native editable body references. A partial import leaves the document unchanged.",
              ["revision": integer, "path": string], requiring: ["revision", "path"]),
-        tool("insert_reusable_part", "Preview or insert an editable local MacCad model. Omit body to copy the full model and its assembly joints.",
-             ["revision": integer, "path": string, "body": string, "preview": boolean], requiring: ["revision", "path"]),
+        tool("insert_reusable_part", "Preview or insert editable history from a local MacCad model. Select a self-contained group with bodies, a single part with body, or omit both for the full model.",
+             ["revision": integer, "path": string, "body": string, "bodies": strings, "preview": boolean], requiring: ["revision", "path"]),
         tool("export_model", "Export visible or specified active bodies to STEP or STL. Set overwrite explicitly to replace a file.",
              ["format": choice(["step", "stl"]), "path": string, "bodies": strings, "overwrite": boolean], requiring: ["format", "path"]),
         tool("measure", "Measure exact B-rep mass properties, edge length, face area, vertex position, or body clearance. Results use millimeters.",
@@ -789,7 +789,17 @@ struct MacCadMCP {
         try requireRevision(args, in: doc)
         let revision: UInt64 = try args.required("revision")
         let body: CADID? = try args.optional("body")
-        let selection = body.map(NativePartInsertion.Selection.body) ?? .all
+        let bodies: [CADID]? = try args.optional("bodies")
+        let selection: NativePartInsertion.Selection
+        if let bodies {
+            let ids = Set(bodies)
+            guard body == nil, !ids.isEmpty, ids.count == bodies.count else {
+                throw MCPFailure("Use a nonempty list of distinct source bodies, or specify one source body separately.")
+            }
+            selection = .bodies(ids)
+        } else {
+            selection = body.map(NativePartInsertion.Selection.body) ?? .all
+        }
         let preview: Bool = try args.optional("preview") ?? false
         let package = try await NativePackage.open(args.path(extensions: ["maccad"]))
         try Task.checkCancellation()

@@ -2234,19 +2234,26 @@ final class SceneDocument: ObservableObject {
     }
 
     func captureLibraryPart(bodyID: CADID) async throws -> PartLibraryWindow.Capture {
-        guard canCaptureLibraryPart, !commandSearch, part.active[bodyID] != nil else {
-            throw SketchError.invalid("Choose an active solid body after finishing the current edit.")
+        try await captureLibraryPart(bodyIDs: [bodyID])
+    }
+
+    func captureLibraryPart(bodyIDs: Set<CADID>) async throws -> PartLibraryWindow.Capture {
+        guard canCaptureLibraryPart, !commandSearch, !bodyIDs.isEmpty,
+              bodyIDs.allSatisfy({ part.active[$0] != nil }) else {
+            throw SketchError.invalid("Choose active solids after finishing the current edit.")
         }
-        let source = part.evaluationID
-        let saved = try await history.captureLibraryPart(bodyID: bodyID)
-        guard let body = saved.assembledBodies.first else {
+        let source = part.evaluationID, revision = part.package.manifest.revision, document = part.package.manifest.documentId
+        let saved = try await history.captureLibraryPart(bodyIDs: bodyIDs)
+        let bodies = saved.assembledBodies
+        guard !bodies.isEmpty else {
             throw SketchError.invalid("The library copy has no active solid.")
         }
-        let preset = saved.package.manifest.bodies.first?.appearance ?? .default
-        let thumbnail = try await PartLibraryThumbnail.render(body, preset: preset)
+        let presets = Dictionary(uniqueKeysWithValues: saved.package.manifest.bodies.map { ($0.id, $0.appearance) })
+        let thumbnail = try await PartLibraryThumbnail.render(bodies, presets: presets)
         try Task.checkCancellation()
-        guard part.evaluationID == source, canCaptureLibraryPart else {
-            throw SketchError.invalid("The source document changed. Choose the body again to save its current version.")
+        guard part.evaluationID == source, part.package.manifest.revision == revision,
+              part.package.manifest.documentId == document, canCaptureLibraryPart else {
+            throw SketchError.invalid("The source document changed. Choose the bodies again to save their current version.")
         }
         return .init(package: saved.package, thumbnail: thumbnail)
     }
@@ -2311,7 +2318,11 @@ final class SceneDocument: ObservableObject {
     func setNativeInsertionSelection(_ selection: NativePartInsertion.Selection) {
         guard var draft = nativeInsertion, draft.libraryOrigin == nil,
               let source = draft.source, draft.selection != selection else { return }
-        if case .body(let id) = selection, source.active[id] == nil { return }
+        switch selection {
+        case .all: break
+        case .body(let id): guard source.active[id] != nil else { return }
+        case .bodies(let ids): guard ids.allSatisfy({ source.active[$0] != nil }) else { return }
+        }
         if isWorking { cancelLoad() }
         draft.selection = selection
         draft.candidate = nil
@@ -2320,7 +2331,11 @@ final class SceneDocument: ObservableObject {
         viewportGeneration = UUID()
     }
 
-    var canPreviewNativeInsertion: Bool { nativeInsertion?.source != nil && !isWorking && !fileFinalizing }
+    var canPreviewNativeInsertion: Bool {
+        guard let draft = nativeInsertion, draft.source != nil, !isWorking, !fileFinalizing else { return false }
+        if case .bodies(let ids) = draft.selection { return !ids.isEmpty }
+        return true
+    }
     var canApplyNativeInsertion: Bool { nativeInsertion?.candidate != nil && !isWorking && !saving && !fileFinalizing }
 
     var nativeInsertionPreviewBodies: [EvaluatedBody] {

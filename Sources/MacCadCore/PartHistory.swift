@@ -216,24 +216,36 @@ public final class PartHistory {
 
     /// Copy one committed, self-contained body into a fresh editable document.
     public func captureLibraryPart(bodyID: CADID) async throws -> PartEvaluation {
+        try await captureLibraryPart(bodyIDs: [bodyID])
+    }
+
+    /// Copy a closed set of committed solids and its editable history into a new document.
+    public func captureLibraryPart(bodyIDs: Set<CADID>) async throws -> PartEvaluation {
         let source = current, preparing = generation
-        guard let version = source.active[bodyID], source.assembledBody(version) != nil else {
-            throw SketchError.invalid("Choose one active solid to save to the part library.")
+        let selected = source.assembledBodies.filter { bodyIDs.contains($0.id) }
+        guard !bodyIDs.isEmpty, selected.count == bodyIDs.count else {
+            throw SketchError.invalid("Choose active solids to save to the part library.")
         }
         var manifest = PartManifest(occt: evaluator.geometry.version)
         manifest.displayLengthUnit = source.package.manifest.displayLengthUnit
         let empty = PartEvaluation(package: PartPackage(manifest: manifest))
-        let insertion = try NativePartInsertion(source: source, selection: .body(bodyID), destination: empty)
+        let selection: NativePartInsertion.Selection = selected.count == 1 ? .body(selected[0].id) : .bodies(bodyIDs)
+        let insertion = try NativePartInsertion(source: source, selection: selection, destination: empty)
         var captured = try await insertion.replay(using: evaluator)
         try Task.checkCancellation()
         guard generation == preparing else { throw SketchError.invalid("The document changed while capturing the library part.") }
-        guard captured.active.count == 1, captured.package.manifest.bodies.count == 1,
-              let copy = captured.assembledBodies.first, copy.id != bodyID,
-              captured.package.manifest.features.allSatisfy({ captured.states[$0.id] == .valid }),
-              source.resolvedPlacement(for: version).matches(captured.resolvedPlacement(for: copy.version)) else {
-            throw SketchError.invalid("The library capture did not preserve one editable solid and its saved reference frame.")
+        let copies = Set(bodyIDs.compactMap(insertion.copiedBodyID))
+        guard copies.count == bodyIDs.count, copies.isDisjoint(with: bodyIDs), copies == Set(captured.active.keys),
+              captured.package.manifest.features.allSatisfy({ captured.states[$0.id] == .valid }) else {
+            throw SketchError.invalid("The library capture did not preserve the selected editable solids.")
         }
-        _ = captured.setBodyVisibility(true, for: [copy.id])
+        for original in selected {
+            guard let id = insertion.copiedBodyID(original.id), let version = captured.active[id],
+                  source.resolvedPlacement(for: original.version).matches(captured.resolvedPlacement(for: version)) else {
+                throw SketchError.invalid("The library capture did not preserve the saved placement of every selected solid.")
+            }
+        }
+        _ = captured.setBodyVisibility(true, for: copies)
         try Self.checkSaveSize(captured.package.manifest, overLimit: "The library part would exceed the native manifest size limit.")
         return captured
     }

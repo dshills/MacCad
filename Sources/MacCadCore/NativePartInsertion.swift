@@ -7,6 +7,7 @@ public struct NativePartInsertion: Sendable {
     public enum Selection: Hashable, Sendable {
         case all
         case body(CADID)
+        case bodies(Set<CADID>)
     }
 
     private let source: PartEvaluation
@@ -18,36 +19,42 @@ public struct NativePartInsertion: Sendable {
     private let featureIDs: [CADID: CADID]
     private let bodyIDs: [CADID: CADID]
     private let relationshipIDs: [CADID: CADID]
-    private let libraryPlacement: (bodyID: CADID, origin: SIMD3<Double>)?
+    private let libraryPlacement: (bodies: [CADID], origin: SIMD3<Double>)?
+    private let usesSelectedParameters: Bool
 
     init(source: PartEvaluation, selection: Selection, destination: PartEvaluation, libraryOrigin: SIMD3<Double>? = nil) throws {
         try Task.checkCancellation()
         self.source = source
         self.destination = destination
+        let active = Set(source.active.keys)
+        let selected: Set<CADID> = switch selection {
+        case .all: active
+        case .body(let body): [body]
+        case .bodies(let bodies): bodies
+        }
         let scope: Selection
         if let libraryOrigin {
             guard (0..<3).allSatisfy({ ModelLimits.signedOffset.contains(libraryOrigin[$0]) }) else {
                 throw Self.invalid("Choose a library part origin within ±100,000 mm on each world axis.")
             }
-            let body: CADID
-            switch selection {
-            case .all:
-                guard source.active.count == 1, let only = source.active.keys.first else {
-                    throw Self.invalid("Choose one self-contained library body to place.")
-                }
-                body = only
-            case .body(let selected): body = selected
+            let ordered = source.package.manifest.bodies.map(\.id).filter(selected.contains)
+            guard !ordered.isEmpty, selected.isSubset(of: active), ordered.count == selected.count else {
+                throw Self.invalid("Choose active library solids to place.")
             }
-            libraryPlacement = (body, libraryOrigin)
-            scope = .body(body)
+            libraryPlacement = (ordered, libraryOrigin)
+            // Keep the existing single-body capture path, including its
+            // behavior with a source file that still has unrelated sketches.
+            scope = selection == .all && ordered.count == 1 ? .body(ordered[0]) : selection
         } else {
             libraryPlacement = nil
             scope = selection
         }
         features = try Self.select(scope, from: source)
+        if case .bodies = scope { usesSelectedParameters = true } else { usesSelectedParameters = false }
         guard !features.isEmpty else { throw Self.invalid("The source document has no editable features to insert.") }
-        joints = scope == .all ? source.package.manifest.assemblyJoints : []
-        drives = scope == .all ? source.package.manifest.screwDrives : []
+        let relations = try Self.selectAssembly(scope, bodies: selected, from: source.package.manifest)
+        joints = relations.joints
+        drives = relations.drives
         threadedBodies = Set(features.filter(\.buildsThreadedGeometry).flatMap { $0.outputs.map(\.bodyId) })
         let existing = destination.package.manifest.assemblyConfiguration
         guard existing.joints.count + existing.drives.count + joints.count + drives.count <= AssemblyJoint.maximumCount else {
@@ -65,9 +72,11 @@ public struct NativePartInsertion: Sendable {
         relationshipIDs = try Self.freshIDs(Set(joints.map(\.id) + drives.map(\.id)), occupied: &occupied)
     }
 
+    func copiedBodyID(_ sourceID: CADID) -> CADID? { bodyIDs[sourceID] }
+
     func replay(using evaluator: PartEvaluator) async throws -> PartEvaluation {
         let resources = try NativeInsertionResources(source: source.package, destination: destination.package,
-                                                     selectedFeatures: features)
+                                                     selectedFeatures: features, usesSelectedParameters: usesSelectedParameters)
         let sketches = try NativeInsertionSketches(features: features)
         var package = destination.package
         package.manifest.setParameters(resources.definitions)
@@ -103,58 +112,72 @@ public struct NativePartInsertion: Sendable {
         let candidate = try await evaluator.evaluate(package, reusing: previous)
         try await verifyFinal(candidate, copiedJoints: copiedJoints, copiedDrives: copiedDrives, using: evaluator.geometry)
         if let libraryPlacement {
-            return try await place(libraryPlacement.bodyID, at: libraryPlacement.origin, in: candidate, using: evaluator)
+            return try await place(libraryPlacement.bodies, at: libraryPlacement.origin, in: candidate, using: evaluator)
         }
         return candidate
     }
 
-    private func place(_ bodyID: CADID, at origin: SIMD3<Double>, in candidate: PartEvaluation,
+    private func place(_ selected: [CADID], at origin: SIMD3<Double>, in candidate: PartEvaluation,
                        using evaluator: PartEvaluator) async throws -> PartEvaluation {
         try Task.checkCancellation()
-        guard let original = source.active[bodyID], let copiedBodyID = bodyIDs[bodyID],
-              let copied = candidate.active[copiedBodyID], let before = candidate.assembledBody(copied) else {
-            throw Self.invalid("The library body could not be found in its editable copy.")
+        let bodies = try selected.map { id in
+            guard let original = source.active[id], let copyID = bodyIDs[id],
+                  let copied = candidate.active[copyID], let before = candidate.assembledBody(copied) else {
+                throw Self.invalid("A library solid could not be found in its editable copy.")
+            }
+            let savedPose = source.resolvedPlacement(for: original)
+            guard savedPose.matches(candidate.resolvedPlacement(for: copied)) else {
+                throw Self.invalid("A copied library solid lost its saved reference frame.")
+            }
+            return (sourceID: id, before: before, pose: savedPose)
         }
-        let savedPose = source.resolvedPlacement(for: original)
-        guard savedPose.matches(candidate.resolvedPlacement(for: copied)) else {
-            throw Self.invalid("The copied library body lost its saved reference frame.")
-        }
-        let delta = origin - savedPose.translation
+        guard let anchor = bodies.first else { throw Self.invalid("Choose active library solids to place.") }
+        let delta = origin - anchor.pose.translation
         guard delta != .zero else { return candidate }
 
-        // Put the exact, already-verified copied shape at its requested origin in
-        // the same candidate. The new feature can still be edited after insertion.
-        let move = Feature(.transform(.init(translation: delta)), inputs: [.target(copied)], name: "Place Library Part")
+        // Move the roots. Joint, screw-drive, and fitted children receive the
+        // same world translation through their placement relationships.
+        let followers = Set(joints.map(\.child.bodyID) + drives.map(\.nut.bodyID) + source.fitFollowLinks.map(\.child.bodyId))
         var package = candidate.package
-        package.manifest.features.append(move)
+        var expected = candidate.active
+        var moves: [CADID] = []
+        for member in bodies where !followers.contains(member.sourceID) {
+            let move = Feature(.transform(.init(translation: delta)), inputs: [.target(member.before.version)], name: "Place Library Part")
+            package.manifest.features.append(move)
+            expected[member.before.id] = BodyVersion(member.before.id, move.id)
+            moves.append(move.id)
+        }
         let result = try await evaluator.evaluate(package, reusing: candidate)
         try Task.checkCancellation()
-        if let issue = result.states[move.id]?.message { throw Self.invalid(issue) }
-        let expected = BodyVersion(copiedBodyID, move.id)
-        var active = candidate.active
-        active[copiedBodyID] = expected
-        guard result.states[move.id] == .valid, result.active == active,
-              let after = result.assembledBody(expected),
-              result.resolvedPlacement(for: expected).matches(.init(rotation: savedPose.rotation, translation: origin)),
+        if let issue = moves.lazy.compactMap({ result.states[$0]?.message }).first { throw Self.invalid(issue) }
+        guard !moves.isEmpty, moves.allSatisfy({ result.states[$0] == .valid }), result.active == expected,
               candidate.states.allSatisfy({ result.states[$0.key] == $0.value }),
               candidate.assembly.diagnostics == result.assembly.diagnostics,
               candidate.assembly.fittedDiagnostics == result.assembly.fittedDiagnostics,
               candidate.assembly.screwDriveDiagnostics == result.assembly.screwDriveDiagnostics else {
             throw Self.invalid("Placing the library part changed its reference frame or the existing model.")
         }
-        let sourceShape = before.scene.properties, placedShape = after.scene.properties
-        let tolerance = max(1e-10, sourceShape.volume * 1e-9)
-        guard placedShape.solidCount == sourceShape.solidCount, before.rgba == after.rgba,
-              abs(sourceShape.volume - placedShape.volume) <= tolerance,
-              IndependentReference.near(sourceShape.minimum + delta, placedShape.minimum),
-              IndependentReference.near(sourceShape.maximum + delta, placedShape.maximum) else {
-            throw Self.invalid("The native library placement changed the solid’s shape.")
+        for member in bodies {
+            let before = member.before, pose = member.pose
+            guard let version = result.active[before.id], let after = result.assembledBody(version),
+                  result.resolvedPlacement(for: version).matches(.init(rotation: pose.rotation, translation: pose.translation + delta)) else {
+                throw Self.invalid("Placing the library part changed a solid’s saved assembly position.")
+            }
+            let sourceShape = before.scene.properties, placedShape = after.scene.properties
+            let tolerance = max(1e-10, sourceShape.volume * 1e-9)
+            guard placedShape.solidCount == sourceShape.solidCount, before.rgba == after.rgba,
+                  abs(sourceShape.volume - placedShape.volume) <= tolerance,
+                  IndependentReference.near(sourceShape.minimum + delta, placedShape.minimum),
+                  IndependentReference.near(sourceShape.maximum + delta, placedShape.maximum) else {
+                throw Self.invalid("The native library placement changed a solid’s shape.")
+            }
         }
         return result
     }
 
     private static func select(_ selection: Selection, from source: PartEvaluation) throws -> [Feature] {
         let manifest = source.package.manifest
+        if case .bodies(let bodies) = selection { return try selectBodies(bodies, from: source) }
         guard case .body(let body) = selection else { return manifest.features }
         guard let final = source.active[body], source.versions[final] != nil else {
             throw invalid("Choose an active solid from the source document.")
@@ -189,6 +212,78 @@ public struct NativePartInsertion: Sendable {
             selected.outputs = feature.outputs.filter { $0.bodyId == body }
             return selected
         }
+    }
+
+    private static func selectBodies(_ bodies: Set<CADID>, from source: PartEvaluation) throws -> [Feature] {
+        let manifest = source.package.manifest, failures = source.upstreamFailures
+        let active = bodies.compactMap { source.active[$0] }
+        guard !bodies.isEmpty, active.count == bodies.count else {
+            throw invalid("Choose active solids from the source document.")
+        }
+        guard active.allSatisfy({ source.versions[$0] != nil && failures[$0] == nil }) else {
+            throw invalid("Repair the selected solids’ history before inserting them.")
+        }
+
+        let byID = Dictionary(uniqueKeysWithValues: manifest.features.map { ($0.id, $0) })
+        let names = Dictionary(uniqueKeysWithValues: manifest.bodies.map { ($0.id, $0.name) })
+        var closure: Set<CADID> = [], pending = active.map(\.featureId), requiredBodies = bodies
+        while let id = pending.popLast() {
+            try Task.checkCancellation()
+            guard closure.insert(id).inserted else { continue }
+            guard let feature = byID[id] else {
+                throw invalid("Repair a missing feature in the selected solids before inserting them.")
+            }
+            let inputBodies = feature.inputs.compactMap { $0.bodyVersion?.bodyId }
+            let related = feature.isNativeImport ? inputBodies : inputBodies + feature.outputs.map(\.bodyId)
+            if let outside = related.first(where: { source.active[$0] != nil && !bodies.contains($0) }) {
+                let name = names[outside] ?? "the other solid"
+                throw invalid("‘\(feature.name)’ requires ‘\(name)’. Include it in the solids to insert.")
+            }
+            requiredBodies.formUnion(inputBodies)
+            pending.append(contentsOf: feature.inputs.compactMap(\.producer))
+        }
+
+        var latest: [CADID: BodyVersion] = [:], selected: [Feature] = []
+        for original in manifest.features where closure.contains(original.id) {
+            var feature = original
+            if case .importSTEP(let name, let parts) = original.parameters {
+                // Independently embedded occurrences share a row but have separate history.
+                feature.parameters = .importSTEP(name, parts.filter { requiredBodies.contains($0.bodyId) })
+                feature.outputs = original.outputs.filter { requiredBodies.contains($0.bodyId) }
+            }
+            selected.append(feature)
+            for output in feature.outputs {
+                let version = BodyVersion(output.bodyId, feature.id)
+                if source.versions[version] != nil { latest[output.bodyId] = version }
+            }
+        }
+        for (body, version) in latest where !bodies.contains(body) {
+            guard let consumer = source.consumer(of: version), closure.contains(consumer) else {
+                let name = names[body] ?? "the other solid"
+                throw invalid("The selected history leaves ‘\(name)’ active. Include the feature that consumes it or insert the entire model.")
+            }
+        }
+        return selected
+    }
+
+    private static func selectAssembly(_ selection: Selection, bodies: Set<CADID>, from manifest: PartManifest) throws
+        -> (joints: [AssemblyJoint], drives: [ScrewDrive]) {
+        if selection == .all { return (manifest.assemblyJoints, manifest.screwDrives) }
+        guard case .bodies = selection else { return ([], []) }
+        func includes(_ first: CADID, _ second: CADID, kind: String, name: String) throws -> Bool {
+            let includesFirst = bodies.contains(first)
+            guard includesFirst == bodies.contains(second) else {
+                throw invalid("Include both bodies of \(kind) ‘\(name)’ to keep its relationship.")
+            }
+            return includesFirst
+        }
+        let joints = try manifest.assemblyJoints.filter {
+            try includes($0.parent.bodyID, $0.child.bodyID, kind: "joint", name: $0.name)
+        }
+        let drives = try manifest.screwDrives.filter {
+            try includes($0.shaft.bodyID, $0.nut.bodyID, kind: "screw drive", name: $0.name)
+        }
+        return (joints, drives)
     }
 
     private static func identities(in manifest: PartManifest) -> Set<CADID> {

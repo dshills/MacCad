@@ -124,7 +124,7 @@ For a replacement, start with a feature from `maccad_get_model`, keep its IDs an
 
 ### Insert editable history from another model
 
-Call `maccad_insert_reusable_part` with the destination `document`, its current `revision`, and the source package's absolute `.maccad` `path`. Pass a source `body` ID to insert just that self-contained body, or omit it to copy the full model and its assembly joints. Use `preview: true` to inspect the proposed `insertedBodies` without committing a change. Read the destination model after applying to get its final copied IDs and conflict-free parameter names.
+Call `maccad_insert_reusable_part` with the destination `document`, its current `revision`, and the source package's absolute `.maccad` `path`. Pass a `bodies` array of distinct active source IDs for a self-contained group. The `body` argument accepts a single source ID. Omit both to copy the full model and its assembly relationships. Use `preview: true` to inspect the proposed `insertedBodies` without committing a change. Read the destination model after applying to get its final copied IDs and conflict-free parameter names.
 
 ### Export a shop drawing
 

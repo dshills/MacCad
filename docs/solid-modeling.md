@@ -258,15 +258,15 @@ Save the native document to retain the drive. Use **Insert Reusable Part → All
 ## Insert a reusable part
 
 1. In the destination document, choose **File → Insert Reusable Part…** or search for **Insert Reusable Part** with Command-K. Choose a saved `.maccad` file.
-2. Choose **All Bodies** to bring in the entire model and any saved assembly joints, or choose one active body. A body that uses other bodies or participates in a joint needs **All Bodies**.
+2. Choose **All Bodies** to bring in the full model, or choose **Selected Bodies** and tick the solids you need. Include any active body required by the selected solids’ modeling history and both ends of any joint or screw drive they use. MacCad identifies a missing member during Preview so you can adjust the selection.
 3. Choose **Preview** to rebuild the source history with fresh identities. Use **Fit Preview** to frame the inserted geometry. The copy starts at the source coordinates, so existing bodies can overlap it. Choose **Apply** to append the copy, or **Cancel** to discard the preview.
 
 The copy has its own editable sketches, features, and named parameters. MacCad adds a numeric suffix when an incoming parameter name is already in use. The open document keeps its own units and camera. Use **Move / Rotate** or **Assembly Motion** to position the copy, and **Undo** to remove the entire insertion in one step.
 
 ## Keep a reusable Part Library
 
-1. In the source document, choose **File → Save Body to Library…**, select a solid, and give the copy a name. MacCad rebuilds its editable history and named parameters and shows a shaded thumbnail for meshes within the thumbnail budget. To reuse bodies that depend on one another or participate in an assembly joint or screw drive, save the whole `.maccad` model and use **Insert Reusable Part → All Bodies**.
-2. In the destination document, open **File → Part Library…**. Check the target document name, then choose **Insert at Origin**. Drag a part thumbnail into the solid viewport to place its authored origin on the world XY plane under the pointer. Both methods preserve the saved rotation and open a native preview. Choose **Fit Preview** to frame the part, then **Apply** to add its independent history in one undoable edit.
+1. In the source document, choose **File → Save to Part Library…**, select the solids to keep, and enter a name for the copy. Include the active dependencies and both endpoints of internal assembly relationships. MacCad rebuilds the selection’s editable history and named parameters and shows a shaded thumbnail of the group when its meshes fit the thumbnail budget.
+2. In the destination document, open **File → Part Library…**. Check the target document name, then choose **Insert at Origin** or drag the thumbnail onto the world XY plane in the solid viewport. MacCad anchors the group at the first saved body’s origin in source order and preserves each solid’s orientation and relative position. Choose **Fit Preview** to frame the group, then **Apply** to add its independent history in one undoable edit.
 3. Search the library by name. Rename or remove a saved copy from its row. Copies you already inserted keep their own histories. Use **Export MacCad Part…** to save an individual editable `.maccad` package.
 4. Use **Export Library Pack…** to back up the library to a `.maccadlib` file. In another MacCad library, use **Import Library Pack…**, review the part names and duplicate names, then apply the import. Each imported part becomes a new saved copy. Cancel the preview to leave the library as it was.
 

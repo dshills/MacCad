@@ -147,7 +147,7 @@ struct CommandSearch: View {
             }) { $0.requestNativeInsertionPicker() }
             case .partLibrary: Spec("Part Library", "browse saved reusable components insert import export backup") { $0.requestPartLibrary(capturing: false) }
             case .modelingWorkflows: Spec("Modeling Workflows", "automation record macro adjustable repeat replay command plan") { $0.requestModelingWorkflows() }
-            case .saveBodyToLibrary: Spec("Save Body to Library", "capture reusable editable component copy", {
+            case .saveBodyToLibrary: Spec("Save to Part Library", "save body to library capture reusable editable solid group component copy", {
                 $0.canCaptureLibraryPart ? nil : "Create or import a solid body"
             }) { $0.requestPartLibrary(capturing: true) }
             case .partsList: Spec("Parts List", "bill of materials BOM quantity linked occurrences hidden bodies CSV", {

@@ -20,7 +20,7 @@ final class PartLibraryWindow: NSWindowController, NSWindowDelegate {
     private let model: PartLibraryModel
 
     init(store: ComponentLibraryStore,
-         capture: @escaping @MainActor (SceneDocument, CADID) async throws -> Capture,
+         capture: @escaping @MainActor (SceneDocument, Set<CADID>) async throws -> Capture,
          insert: @escaping @MainActor (SceneDocument, ComponentLibraryStore.Entry) -> Bool) {
         model = PartLibraryModel(store: store, capture: capture, insert: insert)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 610, height: 556),
@@ -131,18 +131,15 @@ private final class PartLibraryModel: ObservableObject {
         let token: ComponentLibraryStore.ResetToken
     }
 
-    struct BodyChoice: Identifiable, Equatable {
-        let id: CADID
-        let name: String
-    }
-
     struct NameEditor: Identifiable {
-        enum Purpose { case capture(evaluationID: UUID), rename(entryID: UUID) }
+        enum Purpose { case capture(evaluationID: UUID, revision: UInt64), rename(entryID: UUID) }
         let id = UUID()
         let purpose: Purpose
         let initialName: String
-        let bodies: [BodyChoice]
-        let selectedBodyID: CADID?
+        let bodies: [ReusableBodiesPicker.Choice]
+        let selectedBodyIDs: Set<CADID>
+        var groupName = ""
+        var issue: String?
     }
 
     struct PackReview {
@@ -169,13 +166,13 @@ private final class PartLibraryModel: ObservableObject {
     @Published private var work: Work?
 
     private let store: ComponentLibraryStore
-    private let capture: @MainActor (SceneDocument, CADID) async throws -> PartLibraryWindow.Capture
+    private let capture: @MainActor (SceneDocument, Set<CADID>) async throws -> PartLibraryWindow.Capture
     private let insert: @MainActor (SceneDocument, Entry) -> Bool
     private weak var target: SceneDocument?
     private var targetChanges: AnyCancellable?
     private var task: Task<Void, Never>?
 
-    init(store: ComponentLibraryStore, capture: @escaping @MainActor (SceneDocument, CADID) async throws -> PartLibraryWindow.Capture,
+    init(store: ComponentLibraryStore, capture: @escaping @MainActor (SceneDocument, Set<CADID>) async throws -> PartLibraryWindow.Capture,
          insert: @escaping @MainActor (SceneDocument, Entry) -> Bool) {
         self.store = store; self.capture = capture; self.insert = insert
     }
@@ -251,36 +248,49 @@ private final class PartLibraryModel: ObservableObject {
 
     func startCapture() {
         guard canCapture, let target else { return }
-        let bodies = target.part.package.manifest.bodies.compactMap { body -> BodyChoice? in
+        let bodies = target.part.package.manifest.bodies.compactMap { body -> ReusableBodiesPicker.Choice? in
             guard target.part.active[body.id] != nil else { return nil }
-            return BodyChoice(id: body.id, name: target.bodyDisplayNames.label(for: body.id))
+            return .init(id: body.id, name: target.bodyDisplayNames.label(for: body.id, includingVisibility: true))
         }
-        let selected = target.selectedBody ?? target.focusedBody?.id
-        let initial = bodies.first(where: { $0.id == selected }) ?? (bodies.count == 1 ? bodies.first : nil)
-        nameEditor = NameEditor(purpose: .capture(evaluationID: target.part.evaluationID), initialName: initial?.name ?? "",
-                                bodies: bodies, selectedBodyID: initial?.id)
+        let selected = Set(target.picks.isEmpty ? target.focusedBodies.map(\.id) : target.picks.map(\.version.bodyId))
+        let initial = bodies.count == 1 ? bodies : bodies.filter { selected.contains($0.id) }
+        let groupName = target.url?.deletingPathExtension().lastPathComponent ?? target.recoveryTitle ?? ""
+        let initialName = initial.count > 1 ? groupName : initial.first?.name ?? ""
+        nameEditor = NameEditor(purpose: .capture(evaluationID: target.part.evaluationID, revision: target.part.package.manifest.revision),
+                                initialName: initialName, bodies: bodies, selectedBodyIDs: Set(initial.map(\.id)), groupName: groupName)
     }
 
     func startRename(_ entry: Entry) {
         guard canRename, entries.contains(where: { $0.id == entry.id }) else { return }
-        nameEditor = NameEditor(purpose: .rename(entryID: entry.id), initialName: entry.name, bodies: [], selectedBodyID: nil)
+        nameEditor = NameEditor(purpose: .rename(entryID: entry.id), initialName: entry.name, bodies: [], selectedBodyIDs: [])
     }
 
-    func submitName(_ name: String, body: CADID?, editor: NameEditor) {
+    func submitName(_ name: String, bodies: Set<CADID>, editor: NameEditor) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, nameEditor?.id == editor.id, work == nil, isHealthy else { return }
         nameEditor = nil
         switch editor.purpose {
-        case .capture(let evaluationID):
-            guard let body, let target, canUseTarget, target.part.active[body] != nil, target.part.evaluationID == evaluationID else {
-                error = "The source document changed. Choose the body again."
+        case .capture(let evaluationID, let revision):
+            guard let target, canUseTarget, !bodies.isEmpty, bodies.allSatisfy({ target.part.active[$0] != nil }),
+                  target.part.evaluationID == evaluationID, target.part.package.manifest.revision == revision else {
+                error = "The source document changed. Choose the bodies again."
                 return
             }
-            run("Rebuilding the saved body…", needsTarget: true) { model, id in
-                let result = try await model.capture(target, body)
+            run("Rebuilding the selected solids…", needsTarget: true) { model, id in
+                let result: PartLibraryWindow.Capture
+                do { result = try await model.capture(target, bodies) }
+                catch {
+                    if !(error is CancellationError), model.target === target, model.work?.id == id,
+                       target.part.evaluationID == evaluationID, target.part.package.manifest.revision == revision {
+                        model.nameEditor = NameEditor(purpose: editor.purpose, initialName: name, bodies: editor.bodies,
+                                                      selectedBodyIDs: bodies, groupName: editor.groupName, issue: error.localizedDescription)
+                    }
+                    throw error
+                }
                 try model.requireCurrent(id)
-                guard model.target === target, model.canUseTarget, target.part.evaluationID == evaluationID else {
-                    throw ModelInputError("The source document changed. Choose the body again.")
+                guard model.target === target, model.canUseTarget, target.part.evaluationID == evaluationID,
+                      target.part.package.manifest.revision == revision else {
+                    throw ModelInputError("The source document changed. Choose the bodies again.")
                 }
                 model.work?.canCancel = false; model.work?.title = "Saving part…"
                 let entry = try await model.store.add(name: name, package: result.package, thumbnail: result.thumbnail)
@@ -447,8 +457,8 @@ private struct PartLibraryEditor: View {
         }
         .background(style.window)
         .sheet(item: $model.nameEditor, onDismiss: loadAfterNameEditor) { editor in
-            PartLibraryNameEditor(editor: editor, cancel: { model.nameEditor = nil }) { name, body in
-                model.submitName(name, body: body, editor: editor)
+            PartLibraryNameEditor(editor: editor, cancel: { model.nameEditor = nil }) { name, bodies in
+                model.submitName(name, bodies: bodies, editor: editor)
             }
         }
         .sheet(item: $model.resetDraft) { draft in
@@ -484,7 +494,7 @@ private struct PartLibraryEditor: View {
             HStack(spacing: 12) {
                 TextField("Search Saved Parts", text: $model.query)
                     .textFieldStyle(.roundedBorder)
-                Button("Save Body to Library…", systemImage: "plus", action: model.startCapture)
+                Button("Save to Part Library…", systemImage: "plus", action: model.startCapture)
                     .disabled(!model.canCapture).help("Save a copy of a body and its editable features from the current document")
             }.padding(14)
             Divider()
@@ -750,48 +760,53 @@ private struct PartLibraryResetEditor: View {
 private struct PartLibraryNameEditor: View {
     let editor: PartLibraryModel.NameEditor
     let cancel: () -> Void
-    let submit: (String, CADID?) -> Void
+    let submit: (String, Set<CADID>) -> Void
     @State private var name: String
-    @State private var bodyID: CADID?
+    @State private var selectedBodies: Set<CADID>
     @State private var defaultName: String
+    @State private var issue: String?
     @FocusState private var nameFocused: Bool
 
-    init(editor: PartLibraryModel.NameEditor, cancel: @escaping () -> Void, submit: @escaping (String, CADID?) -> Void) {
+    init(editor: PartLibraryModel.NameEditor, cancel: @escaping () -> Void, submit: @escaping (String, Set<CADID>) -> Void) {
         self.editor = editor; self.cancel = cancel; self.submit = submit
         _name = State(initialValue: editor.initialName)
-        _defaultName = State(initialValue: editor.initialName)
-        _bodyID = State(initialValue: editor.selectedBodyID)
+        _defaultName = State(initialValue: Self.suggestedName(for: editor.selectedBodyIDs, editor: editor))
+        _selectedBodies = State(initialValue: editor.selectedBodyIDs)
+        _issue = State(initialValue: editor.issue)
     }
 
-    private var title: String { editor.bodies.isEmpty ? "Rename Saved Part" : "Save Body to Library" }
+    private var title: String { editor.bodies.isEmpty ? "Rename Saved Part" : "Save to Part Library" }
     private var canSubmit: Bool {
-        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (editor.bodies.isEmpty || bodyID != nil)
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (editor.bodies.isEmpty || !selectedBodies.isEmpty)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
             Text(title).font(.headline)
             if !editor.bodies.isEmpty {
-                Picker("Body", selection: $bodyID) {
-                    Text("Choose a body").tag(nil as CADID?)
-                    ForEach(editor.bodies) { Text($0.name).tag(Optional($0.id)) }
-                }
+                ReusableBodiesPicker(choices: editor.bodies, selected: $selectedBodies)
             }
+            if let issue { ErrorBanner(message: issue) }
             TextField("Name", text: $name).focused($nameFocused).onSubmit(save)
             InspectorFooter(cancel: cancel, primaryTitle: editor.bodies.isEmpty ? "Rename" : "Save",
                             primaryDisabled: !canSubmit, primary: save)
         }
         .padding(18).frame(width: 355)
-        .onAppear { nameFocused = editor.bodies.isEmpty || bodyID != nil }
-        .onChange(of: bodyID) { _, id in
-            let updated = editor.bodies.first { $0.id == id }?.name ?? ""
+        .onAppear { nameFocused = editor.bodies.isEmpty || !selectedBodies.isEmpty }
+        .onChange(of: selectedBodies) { _, selection in
+            let updated = Self.suggestedName(for: selection, editor: editor)
             if name == defaultName { name = updated }
             defaultName = updated
-            if id != nil { nameFocused = true }
+            issue = nil
         }
     }
 
+    private static func suggestedName(for selection: Set<CADID>, editor: PartLibraryModel.NameEditor) -> String {
+        if selection.count > 1 { return editor.groupName }
+        return editor.bodies.first { selection.contains($0.id) }?.name ?? ""
+    }
+
     private func save() {
-        if canSubmit { submit(name, bodyID) }
+        if canSubmit { submit(name, selectedBodies) }
     }
 }

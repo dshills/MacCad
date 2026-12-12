@@ -3223,6 +3223,16 @@ The hosted Sketch menu used the current whole-curve selection. Right-drag panned
 
 All eight focused tests passed. The full Xcode suite passed 1,096 tests with three opt-in skips and zero failures in 291.60 seconds of testing. Source hashes matched. Test instances exited, managed scratch was empty, and recovery and MacCad `/tmp` matched their baselines.
 
+## Editable solid group reuse
+
+In the hosted MacCad window, **Insert Reusable Part → Selected Bodies** previewed the stock and fitted sleeve from a three-body source. Apply produced new body and feature IDs and kept the fitted link. Editing the copied extrusion from 5 to 8 mm rebuilt the sleeve to 2,016 mm³ and left the destination's existing stock and parameters unchanged. The group copied the two formula dependencies and omitted the unrelated solid and its parameter. An incomplete group reported the missing dependency, and clearing the selection retired the preview.
+
+A two-body slider saved to the Part Library retained its joint, thumbnail, and internal placement. Dropping the group at (34, 29, 0) mm moved both bodies by (24, 33, −6) mm from the saved anchor. One Undo removed the drop, and Redo and native reopen restored the same IDs and joint. The portable library pack also reopened a slider with earlier consumed stock in its history and rejected damaged joint references.
+
+All 20 focused hosted tests passed. The live MCP process verified the two-body preview, Apply, one-step Undo, and rejection of incomplete or conflicting selections, then saved and closed the disposable document.
+
+The full Xcode suite passed 1,099 tests with three opt-in skips and zero failures in 292.39 seconds of testing. Source hashes matched. All test instances exited, managed scratch was empty, and the recovery and MacCad `/tmp` inventories matched their baselines.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

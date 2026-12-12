@@ -178,7 +178,7 @@ public actor ComponentLibraryStore {
             case .capacity: "The component library is limited to 50 copies and 25 MiB of part and thumbnail data."
             case .name: "Enter a component name from 1 to 128 characters."
             case .missing: "This saved component is no longer in the library."
-            case .invalidPart: "A library copy must rebuild as one self-contained editable solid with valid geometry."
+            case .invalidPart: "A library copy must rebuild as a self-contained editable part with valid solids and relationships."
             case .thumbnail: "A library thumbnail must be a complete PNG up to 256 × 256 pixels and 256 KiB."
             case .format: "This file is not a valid version 1 MacCad component library pack."
             case .unhealthy: "The component library could not be read completely. Its existing contents were left in place."
@@ -356,9 +356,12 @@ public actor ComponentLibraryStore {
     private func verifyNative(_ package: PartPackage) async throws {
         try Task.checkCancellation()
         let evaluated = try await PartEvaluator(geometry: geometry).evaluate(package)
-        guard let body = evaluated.assembledBodies.first, evaluated.assembledBodies.count == 1,
-              body.scene.properties.solidCount == 1,
-              evaluated.states.values.allSatisfy({ $0.message == nil }) else { throw Failure.invalidPart }
+        let bodies = evaluated.assembledBodies
+        guard !bodies.isEmpty, bodies.count == evaluated.active.count,
+              bodies.allSatisfy({ $0.scene.properties.solidCount == 1 }),
+              evaluated.states.values.allSatisfy({ $0.message == nil }),
+              evaluated.assembly.diagnostics.isEmpty, evaluated.assembly.fittedDiagnostics.isEmpty,
+              evaluated.assembly.screwDriveDiagnostics.isEmpty else { throw Failure.invalidPart }
         try Task.checkCancellation()
     }
 
@@ -370,13 +373,17 @@ public actor ComponentLibraryStore {
         try JSONKeyScanner.validate(record.manifest)
         let manifest = try JSONDecoder().decode(PartManifest.self, from: record.manifest)
         let featureIDs = Set(manifest.features.map(\.id))
-        guard manifest.bodies.count == 1, let body = manifest.bodies.first?.id, !manifest.features.isEmpty,
-              manifest.assemblyJoints.isEmpty, manifest.screwDrives.isEmpty,
-              manifest.features.allSatisfy({ feature in
-                  feature.outputs.allSatisfy { $0.bodyId == body }
-                    && feature.inputs.allSatisfy { input in
-                        (input.producer.map(featureIDs.contains) ?? true) && Self.referencesOnly(input, body: body)
-                    }
+        let bodyIDs = Set(manifest.bodies.map(\.id))
+        let versions = Set(manifest.features.flatMap { feature in feature.outputs.map { BodyVersion($0.bodyId, feature.id) } })
+        // Native documents can retain missing references for repair. A portable library entry must close over them.
+        guard !bodyIDs.isEmpty,
+              manifest.features.allSatisfy({ feature in feature.inputs.allSatisfy { input in
+                  (input.producer.map(featureIDs.contains) ?? true) && Self.hasLocalVersion(input, versions: versions)
+              } }),
+              manifest.assemblyJoints.allSatisfy({ bodyIDs.contains($0.parent.bodyID) && bodyIDs.contains($0.child.bodyID) }),
+              manifest.screwDrives.allSatisfy({ drive in
+                  versions.contains(BodyVersion(drive.shaft.bodyID, drive.shaft.featureID))
+                      && versions.contains(BodyVersion(drive.nut.bodyID, drive.nut.featureID))
               }),
               manifest.payloads.allSatisfy({ $0.purpose == .importedBRep }),
               Set(manifest.payloads.map(\.path)) == Set(record.geometry.keys) else { throw Failure.invalidPart }
@@ -390,11 +397,11 @@ public actor ComponentLibraryStore {
         return LoadedRow(record: record, package: PartPackage(manifest: manifest, geometry: record.geometry))
     }
 
-    private static func referencesOnly(_ input: FeatureInput, body: CADID) -> Bool {
+    private static func hasLocalVersion(_ input: FeatureInput, versions: Set<BodyVersion>) -> Bool {
         switch input {
         case .target(let version), .tool(let version), .face(let version, _), .edge(let version, _),
              .vertex(let version, _), .projectedEdge(let version, _, _):
-            version.bodyId == body
+            versions.contains(version)
         case .datum, .profile, .featureSource, .pathNormal:
             true
         }
