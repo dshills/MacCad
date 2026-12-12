@@ -35,6 +35,8 @@ Use the working features in PlainCAD's `specs/working-cad/CAPABILITY_MATRIX.md` 
 
 For the sketch-plane modeling milestone, drill from a finished layout in either direction and split a body with an associative construction plane. Verify the stock volumes, native reference repair, and save and reopen. [Sketch-plane modeling acceptance](Tests/Acceptance/Phase-3.md#sketch-plane-hole-and-split-body)
 
+For selectable sketch regions, split straight-line outlines at their intersections and leave the source sketch editable. Verify region selection in Extrude, Cut, and Revolve, with persisted junction references through resize, save, and reopen. Analytic curve intersections remain part of the PlainCAD comparison. [Selected Region guide](docs/solid-modeling.md#model-a-region-bounded-by-intersecting-lines)
+
 | Priority | MacCad milestone | Acceptance |
 | --- | --- | --- |
 | 1 | Editable sketch DXF and drawing tolerances. Begin with full-scale planar ASCII sketch exchange and saved overall tolerances, then add placed hole and pocket dimensions, detail crops, and drawing SVG/DXF. | Import an inch profile with openings, edit it, build a solid, and export the corrected profile at full scale. Rebuild a part and confirm its symmetric and asymmetric tolerances remain on the PDF. |

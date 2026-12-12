@@ -632,6 +632,20 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
               bounds.width > 0, bounds.height > 0,
               let generation = displayedGeneration, generation == document.viewportGeneration else { return }
         let cursor = viewportPoint(point)
+        if let frame = document.pickedProfileRegionFrame {
+            guard drawableSize.width > 0, drawableSize.height > 0, sectionAllowsPicking(atX: point.x) else { return }
+            let divider = ViewportDivider(blueprintSplit, drawableWidth: Int(drawableSize.width))
+            let blueprint = divider?.isBlueprint(atX: Double(cursor.x), width: Double(bounds.width)) == true
+            let matrix = document.camera.matrix(aspect: Float(drawableSize.width / drawableSize.height),
+                                                projection: blueprint ? .orthographic : nil, relativeTo: document.camera.center)
+            let cut = divider == nil || blueprint ? section : nil
+            if let picked = document.camera.point(onPlaneAt: frame.origin, normal: frame.normal, under: cursor,
+                                                  size: bounds.size, matrix: matrix),
+               cut?.retains(picked, relativeTo: .zero) != false {
+                document.selectProfileRegion(at: picked, generation: generation)
+            }
+            return
+        }
         if document.isPickingPatternCenter || document.isPickingHoleOmissions {
             guard drawableSize.width > 0, drawableSize.height > 0 else { return }
             let divider = ViewportDivider(blueprintSplit, drawableWidth: Int(drawableSize.width))

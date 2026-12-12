@@ -195,6 +195,10 @@ struct IndependentInstance {
                 let profile = try localProfile(of: original)
                 extrusion.profileCurveIDs = try curves.map { try sketchID($0, in: profile) }
             }
+            if let region = extrusion.profileRegion {
+                let profile = try localProfile(of: original)
+                extrusion.profileRegion = try region.remappingCurves { try sketchID($0, in: profile) }
+            }
             parameters = .extrude(extrusion)
         case .hole(let hole):
             guard let centers = hole.sketchCenters else { break }

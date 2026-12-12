@@ -168,7 +168,7 @@ final class SceneDocument: ObservableObject {
         case holeOmissions(Set<HolePatternPosition>), patternCenter
         case modelPlaneFace(ModelCommand.AlignmentRole? = nil), revolveAxisEdge
         case sweepPathSegment(Int)
-        case profileContours([CADID]), finishFaceEdges(GeometryService.FaceBoundaryScope)
+        case profileContours([CADID]), profileRegion, finishFaceEdges(GeometryService.FaceBoundaryScope)
         case draftWalls([String], previewCommand: ModelCommand?)
         case threadReference(ModelCommand.ThreadReference)
     }
@@ -463,6 +463,7 @@ final class SceneDocument: ObservableObject {
 
     private var pendingImport: (GeometryService.STEPImport, String)?
     private var manifestCache = ManifestCache()
+    private var profileRegionCache: (evaluation: UUID, profile: CADID, result: Result<[SketchRegion], Error>)?
     private var resumesPreviewAfterPlacement = false
     private var measurementTask: Task<Void, Never>?, shellOpeningTask: Task<Void, Never>?
     private var chamferReferenceTask: Task<Void, Never>?, variableFilletEndpointTask: Task<Void, Never>?
@@ -495,7 +496,7 @@ final class SceneDocument: ObservableObject {
             || finishFaceEdgeScope != nil || sweepPathReplacementIndex != nil
         let pickingBody = bodyPickRole != nil || isPickingBooleanTools || isPickingStockTargets
         let repairingEdge = command?.replacingEdgeIndex != nil
-        return isPickingProfileContour || pickingPattern || pickingModelReference || pickingBody || threadReferencePick != nil || repairingEdge
+        return isPickingProfileContour || isPickingProfileRegion || pickingPattern || pickingModelReference || pickingBody || threadReferencePick != nil || repairingEdge
             ? nil : (transientPreview ?? settledPreview)
     }
     var isPlacingHolePoint: Bool { holePointPlacement != nil }
@@ -665,6 +666,7 @@ final class SceneDocument: ObservableObject {
     }
     private var profileContourPickSnapshot: [CADID]? { if case .profileContours(let s) = modelPlacement { s } else { nil } }
     var isPickingProfileContour: Bool { profileContourPickSnapshot != nil }
+    var isPickingProfileRegion: Bool { modelPlacement == .profileRegion }
     var isPickingDraftWalls: Bool { if case .draftWalls = modelPlacement { true } else { false } }
     var finishFaceEdgeScope: GeometryService.FaceBoundaryScope? {
         if case .finishFaceEdges(let scope) = modelPlacement { scope } else { nil }
@@ -1246,7 +1248,7 @@ final class SceneDocument: ObservableObject {
         if let diagnosed = visibleInvalidProfile { return diagnosed.sketch }
         guard showsModelInputs, !isEditingParameters else { return nil }
         if let command {
-            return command.acceptsSelectedContours && command.profileCurveIDs != nil ? nil : (command.kind.usesProfile ? command.editingProfile : nil)
+            return command.acceptsSelectedContours && command.profileGeometryMode != .whole ? nil : (command.kind.usesProfile ? command.editingProfile : nil)
         }
         if let pathPlane { return pathPlane.path }
         return inspectingSolidDuringSketch ? sketch?.id : selectedFeature
@@ -1258,7 +1260,8 @@ final class SceneDocument: ObservableObject {
     }
     var viewportSelectedProfileContours: Set<ViewportSketchPath.Reference> {
         guard showsModelInputs, let command, command.acceptsSelectedContours,
-              let profile = command.profile, let ids = command.profileCurveIDs else { return [] }
+              let profile = command.profile else { return [] }
+        let ids = selectedProfileRegion?.draft.entities.map(\.id) ?? command.profileCurveIDs ?? []
         return Set(ids.map { .init(profile: profile, entity: $0, isAxis: false) })
     }
     var viewportPickableProfileContours: Set<ViewportSketchPath.Reference> {
@@ -1637,6 +1640,12 @@ final class SceneDocument: ObservableObject {
            let guide = revolveAxisGuide(for: command, sketch: sketch) {
             geometry.append(.init(reference: .init(profile: profile, entity: guide.id, isAxis: true), curve: guide.curve, frame: sketch.frame))
         }
+        if showsModelInputs, let profile = command?.profile, let region = selectedProfileRegion,
+           let frame = authoringPart.sketches[profile]?.frame {
+            geometry += region.draft.entities.map {
+                ViewportSketch(reference: .init(profile: profile, entity: $0.id, isAxis: false), curve: $0.curve, frame: frame)
+            }
+        }
         return geometry + projections
     }
 
@@ -1692,6 +1701,10 @@ final class SceneDocument: ObservableObject {
         command.acceptsSweepExtent ? extrusionStartFrame(for: command, from: frame) : frame
     }
     private func commandProfileCurves(from draft: SketchDraft, command: ModelCommand) -> [SketchEntity] {
+        if command.acceptsSelectedContours, command.usesProfileRegion {
+            guard let reference = command.profileRegion, let profile = command.profile else { return [] }
+            return (try? profileRegions(for: profile).get())?.first(where: { $0.reference == reference })?.draft.entities ?? []
+        }
         let chosen = command.usesThinWall ? nil : command.profileCurveIDs.map(Set.init)
         return draft.entities.filter { $0.contributesToProfile && (chosen?.contains($0.id) ?? true) }
     }
@@ -6153,6 +6166,7 @@ final class SceneDocument: ObservableObject {
         case .extrude(let p):
             var draft = editor(.extrude, amount: Dimensions.format(p.distance, unit: unit), value: p.distance)
             draft.mode = p.mode; draft.direction = p.direction; draft.extent = p.extent; draft.profileCurveIDs = p.profileCurveIDs
+            draft.profileRegion = p.profileRegion; draft.usesProfileRegion = p.profileRegion != nil
             draft.loadProfileCutScope(feature)
             draft.loadProfileJoinScope(feature)
             if let offset = p.startOffset { draft.usesStartOffset = true; draft.startOffset = Dimensions.format(offset, unit: unit); draft.storedStartOffset = offset }
@@ -6194,6 +6208,7 @@ final class SceneDocument: ObservableObject {
         case .revolve(let p):
             var draft = editor(.revolve, amount: ModelCommand.angleText(p.angle), value: p.angle)
             draft.profileCurveIDs = p.profileCurveIDs; draft.mode = p.mode; draft.axis = p.axisEntityId; draft.revolveAxisSource = .init(p.axis)
+            draft.profileRegion = p.profileRegion; draft.usesProfileRegion = p.profileRegion != nil
             if p.axis == .referenceEdge, case .edge(let b, let k)? = feature.inputs.last { draft.revolveAxisEdge = .init(body: b, key: k) }
             draft.loadProfileCutScope(feature)
             draft.loadProfileJoinScope(feature)
@@ -6433,6 +6448,7 @@ final class SceneDocument: ObservableObject {
             || (isPickingModelPlaneFace && value.kind == .chamfer && (previous.target != value.target || previous.edgeSlots != value.edgeSlots))
             || (isPickingModelPlaneFace && !value.picksModelFace)
             || (isPickingProfileContour && (previous.profile != value.profile || value.profileCurveIDs == nil || !value.acceptsSelectedContours))
+            || (isPickingProfileRegion && (previous.profile != value.profile || !value.usesProfileRegion || !value.acceptsSelectedContours))
             || (sweepPathReplacementIndex != nil && (previous.profile != value.profile || previous.sweep != value.sweep))
             || (isPickingHoleOmissions && (value.hole == nil || previous.patternKind != value.patternKind))
             || (finishFaceEdgeScope != nil && (previous.target != value.target || value.variableFillet || value.replacingEdgeIndex != nil))
@@ -6448,6 +6464,7 @@ final class SceneDocument: ObservableObject {
                               previous.edgeSlots != value.edgeSlots || previous.profile != value.profile || previous.axis != value.axis
                               || previous.revolveAxisSource != value.revolveAxisSource || previous.revolveAxisEdge != value.revolveAxisEdge
                               || previous.profileCurveIDs != value.profileCurveIDs || previous.usesThinWall != value.usesThinWall
+                              || previous.profileRegion != value.profileRegion || previous.usesProfileRegion != value.usesProfileRegion
                               || previous.modelFaceSupport != value.modelFaceSupport
                               || previous.alignmentMovingReference != value.alignmentMovingReference
                               || previous.alignmentFixedReference != value.alignmentFixedReference
@@ -6473,6 +6490,7 @@ final class SceneDocument: ObservableObject {
         changeCommand {
             $0.profile = profile
             if $0.profileCurveIDs != nil { $0.profileCurveIDs = [] }
+            $0.profileRegion = nil
             if $0.kind == .revolve { $0.axis = axes(in: profile).first?.id }
         }
     }
@@ -6503,8 +6521,73 @@ final class SceneDocument: ObservableObject {
     }
 
     func setUsesSelectedContours(_ enabled: Bool) {
-        guard let command, command.acceptsSelectedContours, (command.profileCurveIDs != nil) != enabled else { return }
-        changeCommand { $0.profileCurveIDs = enabled ? [] : nil }
+        setProfileGeometry(enabled ? .contours : .whole)
+    }
+
+    func setProfileGeometry(_ mode: ModelCommand.ProfileGeometryMode) {
+        guard let command, command.acceptsSelectedContours, command.profileGeometryMode != mode else { return }
+        changeCommand {
+            $0.profileCurveIDs = mode == .contours ? [] : nil
+            $0.usesProfileRegion = mode == .region
+            $0.profileRegion = nil
+        }
+    }
+
+    private func profileRegions(for profile: CADID) -> Result<[SketchRegion], Error> {
+        let source = authoringPart
+        if let cache = profileRegionCache, cache.evaluation == source.evaluationID, cache.profile == profile { return cache.result }
+        let result = Result { try source.sketches[profile].map { try SketchRegions.find(in: $0.solution.sketch) } ?? [] }
+        profileRegionCache = (source.evaluationID, profile, result)
+        return result
+    }
+
+    var profileRegionOptions: [SketchRegion] {
+        guard let profile = command?.profile else { return [] }
+        return (try? profileRegions(for: profile).get()) ?? []
+    }
+
+    var profileRegionIssue: String? {
+        guard let command, command.usesProfileRegion, let profile = command.profile else { return nil }
+        switch profileRegions(for: profile) {
+        case .failure(let error): return error.localizedDescription
+        case .success(let options):
+            if let reference = command.profileRegion, !options.contains(where: { $0.reference == reference }) {
+                return "The selected region is no longer available. Choose a replacement."
+            }
+            return options.isEmpty ? "This sketch has no closed regions." : nil
+        }
+    }
+
+    private var selectedProfileRegion: SketchRegion? {
+        guard let command, command.acceptsSelectedContours, command.usesProfileRegion, let reference = command.profileRegion else { return nil }
+        return profileRegionOptions.first { $0.reference == reference }
+    }
+
+    func setSelectedProfileRegion(_ reference: SketchRegionReference?) {
+        guard command?.usesProfileRegion == true,
+              reference == nil || profileRegionOptions.contains(where: { $0.reference == reference }) else { return }
+        changeCommand { $0.profileRegion = reference }
+    }
+
+    func toggleProfileRegionPicking() {
+        guard command?.usesProfileRegion == true, !fileFinalizing, confirmation == nil, !isWorking || isPreviewing else { return }
+        if isPickingProfileRegion { if stopModelPlacement() { previewCommand() }; return }
+        if !profileRegionOptions.isEmpty { beginModelPlacement(.profileRegion) }
+    }
+
+    var pickedProfileRegionFrame: SketchFrame? {
+        guard isPickingProfileRegion, let profile = command?.profile else { return nil }
+        return authoringPart.sketches[profile]?.frame
+    }
+
+    func selectProfileRegion(at point: SIMD3<Double>, generation: UUID) {
+        guard generation == viewportGeneration, let frame = pickedProfileRegionFrame else { return }
+        let offset = point - frame.origin
+        let local = Point2(simd_dot(offset, frame.xDirection), simd_dot(offset, frame.yDirection))
+        guard let region = profileRegionOptions.first(where: { $0.contains(local) }) else { return }
+        setSelectedProfileRegion(region.reference)
+        _ = stopModelPlacement()
+        previewCommand()
     }
 
     func toggleProfileContour(_ id: CADID) {
@@ -8117,6 +8200,8 @@ final class SceneDocument: ObservableObject {
             case .profileContours(let snapshot):
                 changeCommand { $0.profileCurveIDs = snapshot }
                 if stopModelPlacement() { previewCommand() }; return
+            case .profileRegion:
+                toggleProfileRegionPicking(); return
             case .booleanTools(let snapshot, let previous):
                 changeCommand { $0.booleanTools = snapshot }
                 finishSelectionPlacement(reusing: previous); return

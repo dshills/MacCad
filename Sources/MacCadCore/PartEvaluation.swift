@@ -1625,7 +1625,22 @@ public struct PartEvaluator: Sendable {
         }
     }
 
-    private func selectedProfile(_ draft: SketchDraft, selecting curveIDs: [CADID]?, producer: CADID) throws -> SketchDraft {
+    private func selectedProfile(_ draft: SketchDraft, selecting curveIDs: [CADID]?,
+                                 region: SketchRegionReference?, producer: CADID) throws -> SketchDraft {
+        if let region {
+            let diagnostic = BlockingReference(featureID: producer, field: .profile, reason: .missingReference)
+            let regions: [SketchRegion]
+            do { regions = try SketchRegions.find(in: draft) }
+            catch is CancellationError { throw CancellationError() }
+            catch {
+                throw GeometryFailure(.reference, error.localizedDescription, fields: .profile, blockingReference: diagnostic)
+            }
+            guard let resolved = regions.first(where: { $0.reference == region }) else {
+                throw GeometryFailure(.reference, "The selected sketch region changed. Choose a replacement under Profile Geometry.",
+                                      fields: .profile, blockingReference: diagnostic)
+            }
+            return resolved.draft
+        }
         guard let curveIDs else {
             guard draft.entities.contains(where: \.contributesToProfile) else {
                 throw GeometryFailure(.missingInput, "Choose a sketch with at least one profile edge.", fields: .profile)
@@ -2022,7 +2037,8 @@ public struct PartEvaluator: Sendable {
         } catch let issue as ModelInputError {
             throw GeometryFailure(.invalidInput, issue.message, fields: .startOffset)
         }
-        let source = try selectedProfile(sketch.solution.sketch, selecting: parameters.profileCurveIDs, producer: producer)
+        let source = try selectedProfile(sketch.solution.sketch, selecting: parameters.profileCurveIDs,
+                                         region: parameters.profileRegion, producer: producer)
         let draft = try parameters.thinWallThickness.map { try thinWallProfile(of: source, thickness: $0) } ?? source
         return (draft, frame)
     }
@@ -2043,7 +2059,8 @@ public struct PartEvaluator: Sendable {
         } catch let issue as ModelInputError {
             throw GeometryFailure(.invalidInput, issue.message, fields: issue.fields.first ?? .profile)
         }
-        let draft = try selectedProfile(sketch.solution.sketch, selecting: parameters.profileCurveIDs, producer: producer)
+        let draft = try selectedProfile(sketch.solution.sketch, selecting: parameters.profileCurveIDs,
+                                        region: parameters.profileRegion, producer: producer)
         let axis = try await revolveAxis(for: feature, parameters: parameters, sketch: sketch, profileID: producer, in: result)
         let solids = try await geometry.revolve(draft, frame: sketch.frame, axis: axis, angle: parameters.angle,
                                                mode: parameters.mode, outputs: parameters.mode == .newBody ? feature.outputs : [])

@@ -145,6 +145,7 @@ def check(client, scratch):
     check_modeling_plan(client, scratch)
     check_workflow(client, scratch)
     check_face_modeling(client, scratch)
+    check_sketch_region(client, scratch)
     assert client.call("list_documents") == {"documents": []}
 
 
@@ -268,6 +269,55 @@ def check_workflow(client, scratch):
     for handle, filename in [(document, "MCP Workflow Source.maccad"), (replay, "MCP Workflow Replay.maccad")]:
         client.call("save_document", document=handle, path=str(scratch / filename))
         client.call("close_document", document=handle)
+
+
+def check_sketch_region(client, scratch):
+    document = client.call("new_document")["id"]
+    created = client.call("create_sketch", document=document, revision=0, plane="XY",
+                          shape="rectangle", width=60, height=40)
+    feature = created["feature"]
+    sketch = feature["id"]
+    divider = {"id": str(uuid4()), "kind": "line", "start": [20, -5], "end": [20, 45], "construction": False}
+    feature["parameters"]["entities"].append(divider)
+    divided = client.call("edit_feature", document=document, revision=created["revision"],
+                          action="replace", featureID=sketch, feature=feature)
+    options = client.call("get_sketch_regions", document=document, sketch=sketch)
+    assert options["total"] == 2, options
+    left, right = options["items"]
+    assert [left["areaMM2"], right["areaMM2"]] == [800, 1600], options
+    steps = [{"command": "maccad_extrude",
+              "arguments": {"sketch": sketch, "distance": 6, "profileRegion": left["reference"]}}]
+    request = {"document": document, "revision": divided["revision"], "steps": steps}
+    ready = wait_for_plan(client, document, client.call("preview_plan", **request), "ready")
+    assert math.isclose(ready["bodies"][0]["volumeMM3"], 4800, abs_tol=1e-6), ready
+    client.call("cancel_plan", document=document, planId=ready["planId"])
+    assert client.call("get_model", document=document)["document"]["bodies"] == []
+    ready = wait_for_plan(client, document, client.call("preview_plan", **request), "ready")
+    applied = client.call("apply_plan", document=document, planId=ready["planId"])
+    origin = applied["bodies"][0]
+    divider["start"] = [30, 0]
+    divider["end"] = [30, 40]
+    resized = client.call("edit_feature", document=document, revision=applied["revision"],
+                          action="replace", featureID=sketch, feature=feature)
+    (body,) = resized["bodies"]
+    assert body["id"] == origin["id"] and body["featureID"] == origin["featureID"]
+    assert math.isclose(body["volumeMM3"], 7200, abs_tol=1e-6), body
+    assert client.call("get_sketch_regions", document=document, sketch=sketch)["items"][0]["reference"] == left["reference"]
+    removed = json.loads(json.dumps(feature))
+    removed["parameters"]["entities"].pop()
+    error = client.call("edit_feature", document=document, revision=resized["revision"], action="replace",
+                        featureID=sketch, feature=removed, error=True)
+    assert "selected sketch region changed" in error, error
+    cut = client.call("extrude", document=document, revision=resized["revision"], sketch=sketch,
+                      mode="cut", target=body["id"], profileRegion=left["reference"], distance=2)
+    (cut_body,) = cut["bodies"]
+    assert cut_body["id"] == body["id"] and math.isclose(cut_body["volumeMM3"], 4800, abs_tol=1e-6), cut_body
+    output = str(scratch / "MCP Selected Sketch Region.maccad")
+    client.call("save_document", document=document, path=output)
+    client.call("close_document", document=document)
+    reopened = client.call("open_document", path=output)
+    assert reopened["bodies"] == [cut_body]
+    client.call("close_document", document=reopened["id"])
 
 
 def check_face_modeling(client, scratch):
@@ -480,4 +530,4 @@ if __name__ == "__main__":
             client.process.wait()
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
-    print("MacCad MCP verified: face sketch, pocket, scoped and associative modeling, workflow replay, native save, STEP, PDF, SVG and DXF")
+    print("MacCad MCP verified: selectable sketch regions, face sketch, pocket, scoped and associative modeling, workflow replay, native save, STEP, PDF, SVG and DXF")

@@ -1755,6 +1755,7 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
     public var startOffset: Double?
     public var reverseDistance: Double?
     public var profileCurveIDs: [CADID]?
+    public var profileRegion: SketchRegionReference?
     public var draftAngle: Double?
     /// Signed perpendicular distance from the To Face support. Positive values stop short of the face.
     public var endOffset: Double?
@@ -1764,11 +1765,13 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
     public init(distance: Double, direction: Direction = .normal, mode: Mode = .newBody,
                 extent: Extent = .distance, pattern: CutPattern? = nil, thinWallThickness: Double? = nil,
                 startOffset: Double? = nil, reverseDistance: Double? = nil, profileCurveIDs: [CADID]? = nil,
-                draftAngle: Double? = nil, endOffset: Double? = nil, multipleTargets: Bool = false) {
+                draftAngle: Double? = nil, endOffset: Double? = nil, multipleTargets: Bool = false,
+                profileRegion: SketchRegionReference? = nil) {
         self.distance = distance; self.direction = direction; self.mode = mode; self.extent = extent
         self.pattern = pattern; self.thinWallThickness = thinWallThickness
         self.startOffset = startOffset; self.reverseDistance = reverseDistance; self.profileCurveIDs = profileCurveIDs
         self.draftAngle = draftAngle; self.endOffset = endOffset; self.multipleTargets = multipleTargets
+        self.profileRegion = profileRegion
     }
 
     func validate() throws {
@@ -1801,6 +1804,9 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
                 throw ModelInputError("Draft Angle requires a Fixed Depth solid profile in the Normal or Reverse direction.", fields: .extrudeDraftAngle)
             }
             try Self.validateDraftAngle(draftAngle)
+        }
+        if profileRegion != nil, thinWallThickness != nil || profileCurveIDs != nil {
+            throw ModelInputError("Choose one solid region, or change Profile Geometry to use contours or a thin-wall path.", fields: .profile)
         }
         if let profileCurveIDs {
             guard thinWallThickness == nil else { throw ModelInputError("Use Solid Profile to select individual contours.", fields: .profile) }
@@ -1847,13 +1853,14 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: ["distance", "direction", "mode", "extent", "pattern",
                                                            "thinWallThickness", "startOffset", "reverseDistance", "profileCurveIDs", "draftAngle",
-                                                           "endOffset", "multipleTargets"])
+                                                           "endOffset", "multipleTargets", "profileRegion"])
         self.init(distance: try object.get("distance"), direction: try object.get("direction"),
                   mode: try object.get("mode"), extent: try object.getIfPresent("extent") ?? .distance,
                   pattern: try object.getIfPresent("pattern"), thinWallThickness: try object.getPresent("thinWallThickness"),
                   startOffset: try object.getPresent("startOffset"), reverseDistance: try object.getPresent("reverseDistance"),
                   profileCurveIDs: try object.getPresent("profileCurveIDs"), draftAngle: try object.getPresent("draftAngle"),
-                  endOffset: try object.getPresent("endOffset"), multipleTargets: try object.getPresent("multipleTargets") ?? false)
+                  endOffset: try object.getPresent("endOffset"), multipleTargets: try object.getPresent("multipleTargets") ?? false,
+                  profileRegion: try object.getPresent("profileRegion"))
         try validate()
     }
 
@@ -1867,6 +1874,7 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
         try object.encodeIfPresent(startOffset, forKey: "startOffset")
         try object.encodeIfPresent(reverseDistance, forKey: "reverseDistance")
         try object.encodeIfPresent(profileCurveIDs, forKey: "profileCurveIDs")
+        try object.encodeIfPresent(profileRegion, forKey: "profileRegion")
         try object.encodeIfPresent(draftAngle, forKey: "draftAngle")
         try object.encodeIfPresent(endOffset, forKey: "endOffset")
         if multipleTargets { try object.encode(true, forKey: "multipleTargets") }
@@ -1911,6 +1919,7 @@ public struct RevolveParameters: Codable, Equatable, Sendable {
     public var mode: ExtrudeParameters.Mode
     public var axis: Axis
     public var profileCurveIDs: [CADID]?
+    public var profileRegion: SketchRegionReference?
     public var pattern: CutPattern?
     public var multipleTargets: Bool
 
@@ -1919,15 +1928,17 @@ public struct RevolveParameters: Codable, Equatable, Sendable {
     }
 
     public init(angle: Double, mode: ExtrudeParameters.Mode = .newBody, axisEntityId: CADID,
-                profileCurveIDs: [CADID]? = nil, pattern: CutPattern? = nil, multipleTargets: Bool = false) {
+                profileCurveIDs: [CADID]? = nil, pattern: CutPattern? = nil, multipleTargets: Bool = false,
+                profileRegion: SketchRegionReference? = nil) {
         self.init(angle: angle, mode: mode, axis: .constructionLine(axisEntityId),
-                  profileCurveIDs: profileCurveIDs, pattern: pattern, multipleTargets: multipleTargets)
+                  profileCurveIDs: profileCurveIDs, pattern: pattern, multipleTargets: multipleTargets, profileRegion: profileRegion)
     }
 
     public init(angle: Double, mode: ExtrudeParameters.Mode = .newBody, axis: Axis,
-                profileCurveIDs: [CADID]? = nil, pattern: CutPattern? = nil, multipleTargets: Bool = false) {
+                profileCurveIDs: [CADID]? = nil, pattern: CutPattern? = nil, multipleTargets: Bool = false,
+                profileRegion: SketchRegionReference? = nil) {
         self.angle = angle; self.mode = mode; self.axis = axis; self.profileCurveIDs = profileCurveIDs; self.pattern = pattern
-        self.multipleTargets = multipleTargets
+        self.multipleTargets = multipleTargets; self.profileRegion = profileRegion
     }
 
     /// Converts the directed world-space endpoints of a straight edge to the profile plane.
@@ -1968,6 +1979,11 @@ public struct RevolveParameters: Codable, Equatable, Sendable {
         }
         guard ModelLimits.sweepAngle.contains(abs(angle)) else { throw SketchError.invalid("Invalid revolve angle.") }
         try validatePattern()
+        if let profileRegion {
+            guard profileCurveIDs == nil, !profileRegion.spans.contains(where: { $0.curve == axisEntityId }) else {
+                throw ModelInputError("Choose one profile region distinct from the construction axis.", fields: .profile)
+            }
+        }
         if let profileCurveIDs {
             guard !profileCurveIDs.isEmpty, Set(profileCurveIDs).count == profileCurveIDs.count else {
                 throw ModelInputError("Select at least one contour and include each curve once.", fields: .profile)
@@ -1979,7 +1995,7 @@ public struct RevolveParameters: Codable, Equatable, Sendable {
     }
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["angle", "mode", "axisEntityId", "axis", "profileCurveIDs", "pattern", "multipleTargets"])
+        let object = try decoder.wireContainer(requiring: ["angle", "mode", "axisEntityId", "axis", "profileCurveIDs", "pattern", "multipleTargets", "profileRegion"])
         let axis: Axis
         if object.contains("axis") {
             guard !object.contains("axisEntityId") else { throw SketchError.invalid("A Revolve must have exactly one axis source.") }
@@ -1992,7 +2008,7 @@ public struct RevolveParameters: Codable, Equatable, Sendable {
         }
         self.init(angle: try object.get("angle"), mode: try object.get("mode"), axis: axis,
                   profileCurveIDs: try object.getPresent("profileCurveIDs"), pattern: try object.getPresent("pattern"),
-                  multipleTargets: try object.getPresent("multipleTargets") ?? false)
+                  multipleTargets: try object.getPresent("multipleTargets") ?? false, profileRegion: try object.getPresent("profileRegion"))
         try validate()
     }
 
@@ -2006,6 +2022,7 @@ public struct RevolveParameters: Codable, Equatable, Sendable {
         case .referenceEdge: try object.encode("referenceEdge", forKey: "axis")
         }
         try object.encodeIfPresent(profileCurveIDs, forKey: "profileCurveIDs")
+        try object.encodeIfPresent(profileRegion, forKey: "profileRegion")
         try object.encodeIfPresent(pattern, forKey: "pattern")
         if multipleTargets { try object.encode(true, forKey: "multipleTargets") }
     }

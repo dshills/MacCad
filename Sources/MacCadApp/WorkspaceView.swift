@@ -1575,13 +1575,13 @@ struct WorkspaceView: View {
             let start: [FeatureValue] = e.startOffset.map { [.init("Start Offset", .length($0), input: .startOffset)] } ?? []
             let draft: [FeatureValue] = e.draftAngle.map { [.init("Draft Angle", .angle($0), input: .extrudeDraftAngle)] } ?? []
             let end: [FeatureValue] = e.endOffset.map { [.init("End Offset", .length($0), input: .endOffset)] } ?? []
-            return thin + profileGeometryValues(e.profileCurveIDs) + start + depth + end + draft
+            return thin + profileGeometryValues(e.profileCurveIDs, region: e.profileRegion) + start + depth + end + draft
                 + [.init("Direction", .text(dir)), .init("Result", .text(e.mode.title))] + profileScopeValues(feature) + patternValues(e.pattern)
         case .revolve(let r):
             let axis = if r.axis == .referenceEdge, case .edge(let body, let key)? = feature.inputs.last {
                 document.revolveAxisEdgeLabel(.init(body: body, key: key))
             } else { ModelCommand.RevolveAxisSource(r.axis).rawValue }
-            return profileGeometryValues(r.profileCurveIDs)
+            return profileGeometryValues(r.profileCurveIDs, region: r.profileRegion)
                 + [.init("Axis", .text(axis)), .init("Angle", .angle(r.angle), input: .amount), .init("Result", .text(r.mode.title))]
                 + profileScopeValues(feature) + patternValues(r.pattern)
         case .repeatFeature(let repeatParameters):
@@ -1777,8 +1777,9 @@ struct WorkspaceView: View {
          .init("Reference Distance", .length(distance), input: .amount)]
     }
 
-    private func profileGeometryValues(_ ids: [CADID]?) -> [FeatureValue] {
-        ids.map { [.init("Profile Geometry", .text($0.count == 1 ? "1 selected curve" : "\($0.count) selected curves"))] } ?? []
+    private func profileGeometryValues(_ ids: [CADID]?, region: SketchRegionReference?) -> [FeatureValue] {
+        if region != nil { return [.init("Profile Geometry", .text("Selected region"))] }
+        return ids.map { [.init("Profile Geometry", .text($0.count == 1 ? "1 selected curve" : "\($0.count) selected curves"))] } ?? []
     }
 
     private func patternValues(_ pattern: CutPattern?, axes: (String, String) = ("X", "Y")) -> [FeatureValue] {
@@ -2512,13 +2513,16 @@ private struct ModelingInspectorView: View {
                     .disabled(document.isWorking || document.fileFinalizing)
             }
             if command.acceptsSelectedContours && command.profile != nil {
-                Picker("Profile Geometry", selection: Binding(get: { command.profileCurveIDs != nil }, set: document.setUsesSelectedContours)) {
-                    Text("Whole Sketch").tag(false); Text("Selected Contours").tag(true)
+                Picker("Profile Geometry", selection: Binding(get: { command.profileGeometryMode }, set: document.setProfileGeometry)) {
+                    Text("Whole Sketch").tag(ModelCommand.ProfileGeometryMode.whole)
+                    Text("Selected Contours").tag(ModelCommand.ProfileGeometryMode.contours)
+                    Text("Selected Region").tag(ModelCommand.ProfileGeometryMode.region)
                 }
                 if let selected = command.profileCurveIDs { profileContourFields(selected: Set(selected)) }
+                if command.usesProfileRegion { profileRegionFields }
             }
         }.modelInput(.profile, issue: document.inputIssue, tint: style.invalid)
-        if document.showsModelInputs && (command.usesThinWall || command.profileCurveIDs == nil) {
+        if document.showsModelInputs && (command.usesThinWall || command.profileGeometryMode == .whole) {
             let prompt = command.usesThinWall ? "Pick one unbranched sketch path or one circle. Line corners are mitered, and arcs must join tangentially."
                 : command.kind != .revolve || command.revolveAxisSource != .constructionLine ? "Pick a visible sketch to change the profile."
                 : "Pick a profile or an amber construction axis."
@@ -2543,6 +2547,31 @@ private struct ModelingInspectorView: View {
                 ForEach(ExtrudeParameters.Direction.allCases.filter { $0.supports(command.sweepExtent) }, id: \.self) { dir in
                     Text(dir.title(for: command.sweepExtent)).tag(dir)
                 }
+            }
+        }
+    }
+
+    private var profileRegionFields: some View {
+        let options = document.profileRegionOptions, unit = document.unit
+        return VStack(alignment: .leading, spacing: 7) {
+            Picker("Region", selection: Binding(get: { command.profileRegion }, set: document.setSelectedProfileRegion)) {
+                Text("Select a region").tag(nil as SketchRegionReference?)
+                if let reference = command.profileRegion, !options.contains(where: { $0.reference == reference }) {
+                    Text("Missing region").tag(Optional(reference))
+                }
+                ForEach(Array(options.enumerated()), id: \.element.id) { index, region in
+                    let area = Dimensions.formatMeasurement(region.area / (unit.multiplier * unit.multiplier), fractionDigits: 3)
+                    Text("Region \(index + 1) · \(area) \(unit.rawValue)²").tag(Optional(region.reference))
+                }
+            }
+            PickToggleButton(active: document.isPickingProfileRegion, title: "Pick Region",
+                             activeTitle: "Done Picking", activeIcon: "checkmark", action: document.toggleProfileRegionPicking)
+                .disabled(options.isEmpty || document.fileFinalizing)
+                .accessibilityIdentifier("pick-profile-region")
+            if let issue = document.profileRegionIssue {
+                Text(issue).font(.caption).foregroundStyle(style.invalid)
+            } else if document.isPickingProfileRegion {
+                Text("Click inside a closed region in the viewport.").font(.caption).foregroundStyle(.secondary)
             }
         }
     }

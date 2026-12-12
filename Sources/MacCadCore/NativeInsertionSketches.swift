@@ -35,11 +35,19 @@ struct NativeInsertionSketches {
                 let owner = try profile(of: sourceFeature)
                 extrusion.profileCurveIDs = try curves.map { try entity($0, in: owner) }
             }
+            if let region = extrusion.profileRegion {
+                let owner = try profile(of: sourceFeature)
+                extrusion.profileRegion = try region.remappingCurves { try entity($0, in: owner) }
+            }
             return .extrude(extrusion)
         case .revolve(var revolve):
             if let curves = revolve.profileCurveIDs {
                 let owner = try profile(of: sourceFeature)
                 revolve.profileCurveIDs = try curves.map { try entity($0, in: owner) }
+            }
+            if let region = revolve.profileRegion {
+                let owner = try profile(of: sourceFeature)
+                revolve.profileRegion = try region.remappingCurves { try entity($0, in: owner) }
             }
             if case .constructionLine(let id) = revolve.axis {
                 revolve.axis = .constructionLine(try entity(id, in: profile(of: sourceFeature)))

@@ -47,6 +47,8 @@ struct MacCadMCP {
              requiring: ["body", "kind"], readOnly: true),
         tool("get_planar_face", "Read the exact native sketch frame and trimmed-face centroid using a persistent face reference or an extrusion cap.",
              faceArguments, requiring: ["body"], readOnly: true),
+        tool("get_sketch_regions", "List bounded straight-line regions of a solved sketch with persistent references, areas, and local bounds.",
+             ["sketch": string, "offset": integer, "limit": integer], requiring: ["sketch"], readOnly: true),
         tool("edit_feature", "Preview or apply a native feature edit. Append, replace, suppress, restore, move, or delete. Feature objects use the native manifest format.",
              ["revision": integer, "action": choice(["append", "replace", "suppress", "restore", "move", "delete"]),
               "featureID": string, "feature": object, "index": integer, "preview": boolean,
@@ -61,11 +63,12 @@ struct MacCadMCP {
              ["revision": integer, "sketch": string, "distance": number, "direction": choice(["normal", "reverse", "symmetric", "twoSides"]),
               "mode": choice(["newBody", "join", "cut"]), "target": string, "targets": strings, "reverseDepth": number, "startOffset": number,
               "draftAngle": number, "distanceFormula": string, "name": string, "preview": boolean, "profileCurves": strings,
+              "profileRegion": object,
               "termination": ["type": "object", "properties": ["type": choice(["throughAll", "toFace"]), "face": faceSelector, "endOffset": number],
                               "required": ["type"], "additionalProperties": false]], requiring: ["revision", "sketch"]),
         tool("pocket", "Cut inward from a finished face sketch and verify that the target remains one solid with less volume.",
              ["revision": integer, "sketch": string, "target": string, "distance": number, "throughAll": boolean,
-              "distanceFormula": string, "profileCurves": strings, "name": string, "preview": boolean],
+              "distanceFormula": string, "profileCurves": strings, "profileRegion": object, "name": string, "preview": boolean],
              requiring: ["revision", "sketch", "target"]),
         tool("set_extrusion_depth", "Set an existing extrusion or pocket to a fixed depth while preserving its feature and body IDs.",
              ["revision": integer, "featureID": string, "distance": number, "distanceFormula": string, "preview": boolean],
@@ -188,6 +191,7 @@ struct MacCadMCP {
             return try ["document": summary(window), "manifest": json(doc.part.package.manifest), "featureStates": features]
         case "maccad_get_topology": return try topology(args, of: activeBody(args, in: doc), in: doc.part)
         case "maccad_get_planar_face": return try await planarFaceSummary(args, in: doc.part, geometry: doc.geometry)
+        case "maccad_get_sketch_regions": return try await sketchRegions(args, in: doc.part)
         case "maccad_edit_feature": return try await editFeature(args, in: doc)
         case "maccad_insert_reusable_part": return try await insertReusablePart(args, into: doc)
         case "maccad_create_sketch": return try await append(sketch(args), args: args, in: doc)
@@ -339,6 +343,29 @@ struct MacCadMCP {
     private func faceCoordinates(_ point: SIMD3<Double>, in frame: SketchFrame) -> Point2 {
         let offset = point - frame.origin
         return Point2(simd_dot(offset, frame.xDirection), simd_dot(offset, frame.yDirection))
+    }
+
+    private func sketchRegions(_ args: Arguments, in part: PartEvaluation) async throws -> Object {
+        let id: CADID = try args.required("sketch")
+        let offset: Int = try args.optional("offset") ?? 0, limit: Int = try args.optional("limit") ?? 25
+        guard let solved = part.sketches[id], (1...100).contains(limit), offset >= 0 else {
+            throw MCPFailure("Choose a solved sketch and a page size from 1 to 100.")
+        }
+        let draft = solved.solution.sketch
+        let calculation = Task.detached { try SketchRegions.find(in: draft) }
+        let regions = try await withTaskCancellationHandler {
+            try await calculation.value
+        } onCancel: { calculation.cancel() }
+        let page = regions.enumerated().dropFirst(min(offset, regions.count)).prefix(limit)
+        let items: [Object] = try page.map { index, region in
+            let boundary = region.boundaries[0]
+            let low = boundary.reduce(Point2(repeating: .infinity), simd_min)
+            let high = boundary.reduce(Point2(repeating: -.infinity), simd_max)
+            return ["index": index, "areaMM2": region.area, "minimumLocalMM": [low.x, low.y],
+                    "maximumLocalMM": [high.x, high.y], "reference": try json(region.reference)]
+        }
+        return ["sketch": id.description, "revision": part.package.manifest.revision,
+                "offset": offset, "total": regions.count, "items": items]
     }
 
     private func topology(_ args: Arguments, of body: EvaluatedBody, in part: PartEvaluation) throws -> Object {
@@ -536,7 +563,8 @@ struct MacCadMCP {
         let parameters = try ExtrudeParameters(distance: distance, direction: args.optional("direction") ?? .normal,
                                                mode: mode, extent: extent, startOffset: args.optional("startOffset"),
                                                reverseDistance: args.optional("reverseDepth"), profileCurveIDs: args.optional("profileCurves"),
-                                               draftAngle: angle.map { $0 * .pi / 180 }, endOffset: endOffset, multipleTargets: targets.count > 1)
+                                               draftAngle: angle.map { $0 * .pi / 180 }, endOffset: endOffset, multipleTargets: targets.count > 1,
+                                               profileRegion: args.optional("profileRegion"))
         return try Feature(.extrude(parameters), inputs: inputs, name: args.optional("name"),
                            expressions: distanceExpression(args, in: part))
     }
@@ -590,7 +618,7 @@ struct MacCadMCP {
         }
         let cut = try ExtrudeParameters(distance: distance, direction: alignment > 0 ? .reverse : .normal,
                                         mode: .cut, extent: throughAll ? .throughAll : .distance,
-                                        profileCurveIDs: args.optional("profileCurves"))
+                                        profileCurveIDs: args.optional("profileCurves"), profileRegion: args.optional("profileRegion"))
         let feature = try Feature(.extrude(cut), inputs: [.profile(sketchID), .target(target.version)],
                                   name: args.optional("name") ?? "Pocket", expressions: distanceExpression(args, in: part))
         return nativeAppend(feature, in: part) { result in
