@@ -62,11 +62,11 @@ Use `maccad_preview_plan` to evaluate a sequence of edits against the current do
 
 Use **Current** and **Proposed** to compare the model in the native viewport. Click **Apply Plan** or call `maccad_apply_plan` with the matching `document` and `planId`. One Undo reverses the whole plan. Use **Cancel**, Escape, or `maccad_cancel_plan` to discard it. Changes to the accepted model or selection invalidate the preview. Saving during review saves the accepted model.
 
-Plans allow the sketch, extrusion, feature, parameter, body metadata, sketch visibility, and units tools. Put named result aliases in `as` and refer to earlier IDs with `$outline`, or specify a named field such as `$plate.bodyID`. Use `{"$result":{"step":1,"path":["bodies",0,"id"]}}` to reference a typed value by zero-based step number and field path. The preview owns the document, revision, and commit settings for every step. MacCad stops on the first invalid edit. A plan can use up to 256 KiB of JSON, 100 total steps, and 16 edits while active solids exist. Preview preparation has a 90-second deadline.
+Plans allow the sketch, extrusion, feature, parameter, body metadata, sketch visibility, assembly motion, and units tools. Put named result aliases in `as` and refer to earlier IDs with `$outline`, or specify a named field such as `$plate.bodyID`. Use `{"$result":{"step":1,"path":["bodies",0,"id"]}}` to reference a typed value by zero-based step number and field path. The preview owns the document, revision, and commit settings for every step. MacCad stops on the first invalid edit. A plan can use up to 256 KiB of JSON, 100 total steps, and 16 edits while active solids exist. Preview preparation has a 90-second deadline.
 
 ### Find geometry created earlier in a plan
 
-Run `maccad_get_sketch_regions`, `maccad_get_topology`, and `maccad_get_planar_face` as read-only plan steps. They see the successful steps before them. A normal tool call reads the committed document. Discovery steps count toward the total step limit and take no edit or Undo slot. Use `expectedCount` on a region or topology query to fail the plan if the full match count differs, even when `limit` only returns the first page.
+Run `maccad_get_sketch_regions`, `maccad_get_topology`, `maccad_get_planar_face` and `maccad_list_motions` as read-only plan steps. They see the successful steps before them. A normal tool call reads the committed document. Discovery steps count toward the total step limit and take no edit or Undo slot. Use `expectedCount` on a region or topology query to fail the plan if the full match count differs, even when `limit` only returns the first page.
 
 For topology, pass the current body ID and optionally pin its producing `featureID`. Filter edges by `curve`, or faces by `surface` and `extrusionCap`. To match by position, give `nearPointMM: [x, y, z]` and a positive `withinMM`. The distance is to the exact edge or face centroid or vertex position. Coordinates default to the assembled model. Set `space: "authored"` to use the body’s component frame. A topology result exposes the ordered page of `references` and a `selector` with `body`, `featureID`, and `reference` for each item.
 
@@ -299,7 +299,9 @@ Use `action: "list"` to read `views`. Pass an entry’s `id` as `viewID` to `act
 
 ### Check assembly travel
 
-Read `manifest.assemblyJoints` and `manifest.screwDrives` from `maccad_get_model`. Call `maccad_check_travel` with `document`, `revision`, `motionID` (the saved joint or drive ID) and `target` (an absolute position in millimeters for sliders or radians for hinges and screw drives). The check starts at the saved pose and leaves the assembly unchanged. Adaptive sampling is enabled by default. Set `adaptive: false` for the five-position check.
+Call `maccad_list_motions` with the document ID. Choose a saved slider, hinge or screw drive by name and keep its `motionID` and the returned `revision`. Each entry reports the current `position`, `unit` and connected body IDs. Check for a `diagnostic` before using the `minimum` and `maximum` limits. For a resolved screw drive, `leadMM` is the travel per turn and `nutPositionMM` is measured from the shaft origin. Fixed joints have no travel and are omitted.
+
+Call `maccad_check_travel` with `document`, `revision`, `motionID` (the saved joint or drive ID) and `target` (an absolute position in millimeters for sliders or radians for hinges and screw drives). The check starts at the saved pose and leaves the assembly unchanged. Adaptive sampling is enabled by default. Set `adaptive: false` for the five-position check.
 
 Check `travelStatus` before accepting motion.
 
@@ -313,6 +315,15 @@ Check `travelStatus` before accepting motion.
 Read `samples` in travel order. Each sample includes a position, any overlapping body IDs and shared volumes in mm³, and any issues that prevented verification. `firstSampledOverlap` gives the first position where overlap was observed, or null. `samplesComplete` describes verification of the sampled positions only.
 
 Adaptive returns one entry per consecutive pair of samples in `intervals`, with `from`, `to` and `status`. A status of `observedOverlap` means at least one endpoint had an overlap. Other intervals can still be unresolved. Quick sets `sampledOnly` to true and returns an empty interval list. See [assembly motion](solid-modeling.md#connect-bodies-and-check-motion) for the assumptions behind interval verification.
+
+### Preview and save an assembly position
+
+1. Open a copy of [18 Meridian Screw Lift](../Examples/README.md#try-the-meridian-screw-lift). Find its screw drive with `maccad_list_motions`. The saved angle is −2π radians. Use `target: 0` for one full turn and confirm it falls within the listed limits. The nut should move from 30 mm to 20 mm along the shaft.
+2. Call `maccad_check_travel` with that absolute target. Review the [travel status](#check-assembly-travel) before proceeding. Position previews validate the mechanism’s limits and leave collision checking to this separate tool.
+3. Pass the same `document`, `revision`, `motionID` and `target` to `maccad_set_motion`. Poll `maccad_plan_status` until ready. Compare the proposed pose with the current pose in MacCad. The step reports `previousPosition`, `position`, `unit`, the affected `bodies` including followers, and the screw’s proposed `nutPositionMM`.
+4. Use `maccad_cancel_plan` to discard the move or `maccad_apply_plan` with the matching `planId` to accept it. Call `maccad_save_document` to persist the new position. Reopen the copy and verify it with `maccad_list_motions`.
+
+For linked movements, put several `maccad_set_motion` steps in one `maccad_preview_plan`. A later `maccad_list_motions` step sees the staged positions. A separate call still reads the committed pose until Apply. One Undo restores all the previous positions together.
 
 ### Export a shop drawing
 
@@ -348,7 +359,7 @@ Copy the entire [Spindle Cartridge example](../Examples/16%20Spindle%20Cartridge
 
 ## Verify a build
 
-The harness checks Studio PNG export, overwrite protection, and saved view recall after reopening. To also check adaptive screw travel on a disposable copy of Meridian, prefix the command with `MACCAD_CHECK_MERIDIAN=1`. The additional native solid checks can take tens of seconds.
+The harness checks Studio PNG export, overwrite protection, and saved view recall after reopening. To also check adaptive screw travel, position previews, Undo and persistence on a disposable copy of Meridian, prefix the command with `MACCAD_CHECK_MERIDIAN=1`. The additional native solid checks can take tens of seconds.
 
 ```sh
 python3 Scripts/with-maccad-scratch.py python3 Tests/MacCadHarness/check-mcp.py \

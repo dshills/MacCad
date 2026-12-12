@@ -76,7 +76,7 @@ def check(client, scratch):
     assert any(tool["name"] == "maccad_edit_feature" for tool in tools)
     assert any(tool["name"] == "maccad_reference_repair" for tool in tools)
     assert {"maccad_studio", "maccad_saved_view", "maccad_export_image", "maccad_check_travel",
-            "maccad_boolean", "maccad_split_body", "maccad_body_pattern",
+            "maccad_boolean", "maccad_split_body", "maccad_body_pattern", "maccad_list_motions", "maccad_set_motion",
             "maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole",
             "maccad_create_sketch_geometry", "maccad_edit_sketch_geometry", "maccad_fillet", "maccad_chamfer"} <= {
         tool["name"] for tool in tools
@@ -175,7 +175,7 @@ def check(client, scratch):
     check_component_insertion(client, scratch)
     if os.environ.get("MACCAD_CHECK_MERIDIAN") == "1":
         check_assembly_travel(client, scratch)
-        print("MacCad MCP verified Meridian adaptive travel")
+        print("MacCad MCP verified Meridian adaptive travel, motion preview, Undo and reopen")
     check_face_reference_repair(client, scratch)
     check_edge_reference_repair(client, scratch)
     check_midplane_reference_repair(client, scratch)
@@ -2046,7 +2046,48 @@ def check_assembly_travel(client, scratch):
         "unresolved" if any(i["status"] == "unresolved" for i in intervals) else "clear")
     assert travel["travelStatus"] == expected
     assert client.call("get_model", document=document)["manifest"] == before["manifest"]
+
+    def read_drive(doc):
+        listed = client.call("list_motions", document=doc)
+        return next(m for m in listed["motions"] if m["motionID"] == drive["id"])
+
+    original = read_drive(document)
+    assert original["kind"] == "screwDrive" and original["unit"] == "rad" and "diagnostic" not in original
+    assert original["position"] == drive["angle"] and original["minimum"] <= request["target"] <= original["maximum"]
+    client.call("set_motion", revision=revision + 1, error=True, **request)
+    invalid = client.call("set_motion", revision=revision, **{**request, "target": original["maximum"] + 0.1})
+    failed = wait_for_plan(client, document, invalid, "failed")
+    client.call("apply_plan", document=document, planId=failed["planId"], error=True)
+
+    def preview():
+        plan = client.call("set_motion", revision=revision, **request)
+        return wait_for_plan(client, document, plan, "ready")
+
+    canceled = preview()
+    client.call("cancel_plan", document=document, planId=canceled["planId"])
+    assert client.call("get_model", document=document)["manifest"] == before["manifest"]
+    ready = preview()
+    assert read_drive(document) == original
+    step = ready["results"][0]
+    assert step["previousPosition"] == drive["angle"] and step["position"] == request["target"]
+    sign = -1 if original["hand"] == "right" else 1
+    expected_mm = original["nutPositionMM"] + sign * 0.25 * original["leadMM"] / math.tau
+    assert math.isclose(step["nutPositionMM"], expected_mm, abs_tol=1e-8)
+    assert {original["shaftBodyID"], original["nutBodyID"]} <= {b["id"] for b in step["bodies"]}
+    applied = client.call("apply_plan", document=document, planId=ready["planId"])
+    assert applied["revision"] == revision + 1 and applied["bodies"] == ready["bodies"]
+    moved = read_drive(document)
+    assert moved["position"] == request["target"] and math.isclose(moved["nutPositionMM"], expected_mm, abs_tol=1e-8)
+    undone = client.call("history", document=document, revision=applied["revision"], action="undo")
+    assert read_drive(document) == original
+    client.call("history", document=document, revision=undone["revision"], action="redo")
+    assert read_drive(document) == moved
+    client.call("save_document", document=document)
     client.call("close_document", document=document)
+    reopened = client.call("open_document", path=str(path))
+    assert read_drive(reopened["id"]) == moved
+    assert client.call("get_model", document=reopened["id"])["manifest"]["features"] == before["manifest"]["features"]
+    client.call("close_document", document=reopened["id"])
 
 
 def benchmark(client, scratch):

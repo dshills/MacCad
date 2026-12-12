@@ -30,8 +30,18 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 
 ### Try the Meridian Screw Lift
 
+Open a copy of [18 Meridian Screw Lift](18%20Meridian%20Screw%20Lift.maccad) and switch to **Front**. Watch the teal guard and the plate beneath it. One turn of the handwheel exposes more of the screw above the guard.
+
+| Saved at −360° · nut at 30 mm | After one turn to 0° · nut at 20 mm |
+| --- | --- |
+| [![Front view of Meridian with the teal guard near the top plate](screenshots/18-meridian-raised.png)](screenshots/18-meridian-raised.png) | [![Front view with the guard and carriage 10 mm lower on the guide rods](screenshots/18-meridian-lowered.png)](screenshots/18-meridian-lowered.png) |
+
 1. Open **Model → Assembly Motion…** and select the saved screw drive. The model opens at **−360°**. Set **Screw Angle** to **0°** and choose **Preview**. The right-hand screw turns one revolution and lowers the nut, carriage, and adaptive guard by **10 mm**. Choose **Cancel** to keep the saved pose.
 2. Press **Command-K** and open **Product Configurations**. Select **Production · 0.6 mm guard gap** and **Service · 1.4 mm guard gap**, then choose **Compare**. Select each result and choose **Preview** to see the guard resize. Production uses a **3 mm** wall and Service uses a **4 mm** wall. Choose **Apply** to keep the previewed configuration or **Cancel** to leave the current one in place.
+
+**Try the same move through [local MCP](../docs/mcp.md#preview-and-save-an-assembly-position).** With the copy open at its saved position, ask your AI client to do the following.
+
+> Find Meridian’s screw drive, check travel to an absolute angle of 0 radians, and report any interference or unresolved intervals. Preview the move in MacCad and tell me how far the nut moves. Leave the preview open for review.
 
 ### 19 Aster Indexer Housing
 

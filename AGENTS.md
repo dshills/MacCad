@@ -9,3 +9,7 @@ Reuse one development app bundle for native walkthroughs and use a disposable co
 ## MacCad documentation
 
 Keep `README.md` short with the project overview, quick start, guide links, and representative screenshots. Put feature instructions and details in the appropriate guide under `docs/`. Link any new guide from the README.
+
+## CAD feature examples
+
+Include a working example with every major CAD feature. Add an editable `.maccad` package under `Examples/` or extend an existing example that clearly demonstrates the feature. In `Examples/README.md`, link the model, show a native MacCad screenshot, and give a short exercise with a specific change and the result users should see. Link to the relevant guide for details. Verify the exercise on a disposable copy in the current build before calling the feature complete.

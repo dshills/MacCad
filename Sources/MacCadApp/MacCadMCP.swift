@@ -205,6 +205,9 @@ struct MacCadMCP {
              ["subject": choice(["viewport", "studio", "selectedPart", "sketch"]),
               "resolution": choice(ViewportPNG.Resolution.allCases.map(\.rawValue)),
               "path": string, "overwrite": boolean], requiring: ["subject", "path"]),
+        tool("list_motions", "List saved hinges, sliders and screw drives with current positions, units, travel limits and any diagnostics.", readOnly: true),
+        tool("set_motion", "Preview an absolute position on a saved motion from maccad_list_motions. Use mm for sliders and radians for hinges or screw drives. Check travel separately for collisions. Apply or cancel the returned plan.",
+             ["motionID": string, "target": number, "revision": integer], requiring: ["motionID", "target", "revision"]),
         tool("check_travel", "Check a saved joint or screw drive without changing the model. Use millimeters for a slider and radians for a hinge or screw drive. Adaptive checks return travelStatus and intervals. Only clear excludes positive-volume overlap throughout the path. Unresolved or sampledOnly can miss collisions.",
              ["motionID": string, "target": number, "adaptive": boolean, "revision": integer],
              requiring: ["motionID", "target", "revision"], readOnly: true),
@@ -380,6 +383,8 @@ struct MacCadMCP {
         case "maccad_studio": return try studio(args, in: doc)
         case "maccad_saved_view": return try savedView(args, in: doc)
         case "maccad_export_image": return try await exportImage(args, from: doc)
+        case "maccad_list_motions": return motionList(in: doc.part)
+        case "maccad_set_motion": return try previewSingleStep(.setMotion, args, in: doc)
         case "maccad_check_travel": return try await checkTravel(args, in: doc)
         case "maccad_shop_drawing": return try await drawing(args, in: window)
         default: throw MCPFailure("Unknown MacCad tool.")
@@ -511,6 +516,7 @@ struct MacCadMCP {
         var bodyID: CADID?
         var selection: CADID?
         var appended: Feature?
+        var movingBodyIDs: Set<CADID> = []
         let prepare: (PartHistory) async throws -> PartHistory.Candidate
     }
 
@@ -1010,6 +1016,13 @@ struct MacCadMCP {
                 var edit: NativeEdit? = nil
                 var result: Object = [:]
                 switch step.command {
+                case .listMotions: result = motionList(in: part)
+                case .setMotion:
+                    let move = try motionChange(args, in: part)
+                    result = move.receipt
+                    edit = NativeEdit(movingBodyIDs: move.movingBodyIDs) { history in
+                        try await history.prepareAssemblyConfiguration(move.configuration)
+                    }
                 case .getTopology: result = try await topology(args, in: part, geometry: geometry)
                 case .getPlanarFace: result = try await planarFaceSummary(args, in: part, geometry: geometry)
                 case .getSketchRegions: result = try await sketchRegions(args, in: part)
@@ -1082,7 +1095,7 @@ struct MacCadMCP {
     private func editReceipt(_ edit: NativeEdit, command: MacCadModelingPlan.Command, in part: PartEvaluation) -> Object {
         let editedFeature = part.package.manifest.features.first { $0.id == edit.featureID }
         let declaredOutputs = editedFeature?.outputs ?? []
-        var ids = Set(declaredOutputs.map(\.bodyId))
+        var ids = edit.movingBodyIDs.union(declaredOutputs.map(\.bodyId))
         if let id = edit.bodyID { ids.insert(id) }
         let outputs = part.assembledBodies.filter { ids.contains($0.id) }
         var receipt: Object = ["bodies": outputs.map(Self.bodySummary)]
@@ -1410,22 +1423,10 @@ struct MacCadMCP {
 
     private func checkTravel(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
         try requireRevision(args, in: doc)
-        let id: CADID = try args.required("motionID")
-        let target: Double = try args.required("target")
+        let move = try motionChange(args, in: doc.part)
         let adaptive = try args.optional("adaptive") ?? true
-        var configuration = doc.assemblyMotionConfiguration
-        let unit: String
-        if let index = configuration.drives.firstIndex(where: { $0.id == id }) {
-            configuration.drives[index] = try configuration.drives[index].withAngle(target)
-            unit = "rad"
-        } else if let index = configuration.joints.firstIndex(where: { $0.id == id }), configuration.joints[index].kind != .fixed {
-            configuration.joints[index] = try configuration.joints[index].withPosition(target)
-            unit = configuration.joints[index].kind == .slider ? "mm" : "rad"
-        } else {
-            throw MCPFailure("Choose the ID of a saved hinge, slider or screw drive.")
-        }
         let evaluation = doc.part.evaluationID
-        let samples = try await doc.assemblyTravelSamples(id, configuration: configuration, adaptive: adaptive)
+        let samples = try await doc.assemblyTravelSamples(move.id, configuration: move.configuration, adaptive: adaptive)
         try Task.checkCancellation()
         guard evaluation == doc.part.evaluationID else { throw MCPFailure("The model changed. Check travel again.") }
         let results: [Object] = samples.map { sample in
@@ -1449,7 +1450,7 @@ struct MacCadMCP {
             return ["from": a.value, "to": b.value, "status": coverage.rawValue]
         }
         let coverage = AssemblyInterference.travelCoverage(samples)
-        return ["motionID": id.description, "revision": doc.part.package.manifest.revision, "unit": unit,
+        return ["motionID": move.id.description, "revision": doc.part.package.manifest.revision, "unit": move.unit,
                 "adaptive": adaptive, "samples": results, "sampledOnly": coverage == nil,
                 "travelStatus": coverage?.rawValue ?? "sampledOnly", "intervals": intervals,
                 "samplesComplete": samples.count >= AssemblyInterference.travelSampleCount && samples.allSatisfy(\.report.isComplete),

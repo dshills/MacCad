@@ -5,6 +5,8 @@ struct MacCadModelingPlan {
     typealias Object = MCPServer.Object
 
     enum Command: String, CaseIterable {
+        case listMotions = "maccad_list_motions"
+        case setMotion = "maccad_set_motion"
         case getTopology = "maccad_get_topology"
         case getPlanarFace = "maccad_get_planar_face"
         case getSketchRegions = "maccad_get_sketch_regions"
@@ -34,6 +36,8 @@ struct MacCadModelingPlan {
 
         var title: String {
             switch self {
+            case .listMotions: "List Assembly Motions"
+            case .setMotion: "Set Assembly Position"
             case .getTopology: "Find Solid References"
             case .getPlanarFace: "Read Planar Face"
             case .getSketchRegions: "Find Sketch Regions"

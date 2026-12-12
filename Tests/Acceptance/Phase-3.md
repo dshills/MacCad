@@ -3548,6 +3548,12 @@ The same plan applied a 3 mm top setback and a 1 mm front setback, preserving th
 
 All eight focused native Xcode tests and the live MCP harness passed. The full Xcode suite used two workers and passed 1,236 tests with three opt-in skips and zero failures in 149.82 seconds. Both test hosts exited. Managed scratch and MacCad entries in `/private/tmp` were clear. The release app remained open, all 48 recovery files matched the baseline, and AppKit window-restoration state matched after cleanup.
 
+## Local MCP assembly positions
+
+Run `AssemblyMotionTests` and `ModelingPlanTests`. A slider lifts the hinge on its runner by 12 mm before the arm swings 90°. The proposed arm starts at Z = 16 mm. Both moves apply in one revision, leave the feature list intact and undo together. An out-of-range second move must leave the slider at its original position.
+
+Run the [local MCP harness](../../docs/mcp.md#verify-a-build) with `MACCAD_CHECK_MERIDIAN=1`. On a copy of Meridian, compare the nut position after a 0.25 radian change with the signed lead calculation. Check stale revisions, travel limits, cancellation, preview isolation, affected bodies, Apply, Undo, Redo and reopening the saved copy.
+
 ## Local MCP solid operations
 
 The hosted modeling-plan test patterns two copies of a cylindrical tool, cuts three holes through a 24 × 12 × 8 mm plate and splits the plate at X = 8 mm. The negative half retains the plate ID. A subsequent step names the positive half using the split result. The test verifies both volumes, no changes during preview, one Undo and restoration of both identities on Redo.

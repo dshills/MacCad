@@ -6,6 +6,60 @@ import XCTest
 @testable import MacCadCore
 
 final class AssemblyMotionTests: XCTestCase {
+    @MainActor func testMotionPlanStagesLinkedJointsAndRollsBackAnInvalidSecondMove() async throws {
+        let service = geometry
+        let (history, base, _) = try await makeStockHistory(size: Point2(20, 10), thickness: 5, direction: .reverse, geometry: service)
+        let (_, runnerFeature) = try await makeStock(in: history, size: Point2(20, 10), origin: Point2(60, 0), thickness: 4)
+        let (_, armFeature) = try await makeStock(in: history, size: Point2(16, 2), origin: Point2(90, 0), thickness: 2)
+        let runner = try bodyFor(runnerFeature.id, in: history)
+        let arm = try bodyFor(armFeature.id, in: history)
+        let slider = try await AssemblyJoint(name: "Lift", kind: .slider,
+            parent: anchor(base, normal: SIMD3(0, 0, 1), service: service),
+            child: anchor(runner, normal: SIMD3(0, 0, -1), service: service), maximum: 12)
+        let hinge = try await AssemblyJoint(name: "Swing", kind: .hinge,
+            parent: anchor(runner, normal: SIMD3(0, 0, 1), service: service),
+            child: anchor(arm, normal: SIMD3(0, 0, -1), service: service), maximum: .pi / 2)
+        try history.commit(await history.prepareAssemblyJoints([slider, hinge]))
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        defer { document.cancelOperations() }
+        let baseline = document.part.package.manifest
+        let mcp = MacCadMCP(application: Application())
+        func stage(angle: Double) async throws {
+            let steps: [MacCadMCP.Object] = [
+                ["command": "maccad_list_motions", "as": "start", "arguments": MacCadMCP.Object()],
+                ["command": "maccad_set_motion", "arguments": ["motionID": "$start.motions.0.motionID", "target": 12]],
+                ["command": "maccad_set_motion", "arguments": ["motionID": hinge.id.description, "target": angle]],
+                ["command": "maccad_list_motions", "arguments": MacCadMCP.Object()]
+            ]
+            let plan = try MacCadModelingPlan(label: "Lift and swing", objects: steps)
+            try mcp.beginPlan(plan, in: document, revision: baseline.revision)
+            try await waitUntil(iterations: 600) { document.modelingPlan?.phase != .preparing }
+        }
+        try await stage(angle: .pi)
+        XCTAssertEqual(document.modelingPlan?.phase, .failed)
+        XCTAssertTrue(document.modelingPlan?.issue?.contains("Step 3") == true, document.modelingPlan?.issue ?? "")
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        try await stage(angle: .pi / 2)
+        let ready = try XCTUnwrap(document.modelingPlan)
+        XCTAssertEqual(ready.phase, .ready, ready.issue ?? "")
+        let lifted = try XCTUnwrap(ready.results.dropFirst().first?["bodies"] as? [MacCadMCP.Object])
+        XCTAssertEqual(Set(lifted.compactMap { $0["id"] as? String }), [arm.id.description, runner.id.description])
+        let motions = try XCTUnwrap(ready.results.last?["motions"] as? [MacCadMCP.Object])
+        XCTAssertEqual(motions.compactMap { $0["unit"] as? String }, ["mm", "rad"])
+        XCTAssertEqual(motions.compactMap { $0["position"] as? Double }, [12, .pi / 2])
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        document.setReviewView(.proposed)
+        let placed = try XCTUnwrap(document.visibleGeometry.first { $0.id == arm.id })
+        XCTAssertEqual(placed.scene.properties.minimum.z, 16, accuracy: 1e-7)
+        try document.applyModelingPlan(id: ready.id)
+        XCTAssertEqual(document.assemblyMotionJoints.map(\.position), [12, .pi / 2])
+        XCTAssertEqual(document.part.package.manifest.features, baseline.features)
+        XCTAssertEqual(document.part.package.manifest.revision, baseline.revision + 1)
+        document.undo()
+        XCTAssertEqual(document.assemblyMotionJoints, baseline.assemblyJoints)
+        await document.discardRecovery()
+    }
+
     @MainActor func testSliderSamplesInteriorInterferenceAndExportsTheSavedPose() async throws {
         let service = geometry
         let (history, base, _) = try await makeStockHistory(size: Point2(20, 10), thickness: 5, direction: .reverse, geometry: service)
