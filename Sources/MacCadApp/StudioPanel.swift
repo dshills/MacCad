@@ -61,6 +61,10 @@ struct StudioPanel: View {
                 Toggle("Ambient Occlusion", isOn: $document.studioSettings.showsAmbientOcclusion)
                     .toggleStyle(.checkbox)
                     .help("Shade recesses and close surfaces after the camera settles. Studio PNGs include this detail.")
+                Button("Fill HD Frame", systemImage: "viewfinder") {
+                    if let pose = document.studioFrame() { document.applyStudioFrame(pose) }
+                }
+                .help("Center the visible solids in a 16:9 preview with a 6% margin on the limiting sides.")
                 Toggle("Preview HD Frame", isOn: $document.studioSettings.framesForHD)
                     .toggleStyle(.checkbox)
                     .help("Compose in the same 16∶9 frame used for HD and 4K exports.")

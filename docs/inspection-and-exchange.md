@@ -111,6 +111,8 @@ Turn on **Ground Shadow** to cast a soft shadow beneath the visible solids. It f
 
 Turn on **Ambient Occlusion** to give recesses and nearby surfaces more definition. The shading returns when you stop moving the camera and is included in Studio PNGs, including transparent exports.
 
+Choose **Fill HD Frame** to center visible solids at your current angle and enable the 16∶9 preview. The model fills 88% of the limiting dimension, leaving about 6% at each end. The calculation includes exploded positions and the retained part of a section. Shadows can extend beyond the solids. Use the button again after changing the cut, projection or angle. Choose **Fit** for a wider composition. [Try the saved Orion view](../Examples/README.md#frame-orion-in-photo-studio).
+
 Enable **Preview HD Frame** to see the 16∶9 area that will appear in HD and 4K images. Orbit, zoom or pan inside the frame. The dark margins stay outside the image. Save the view with this option enabled to repeat the composition at another window size. Choosing a new preset resets the frame.
 
 Choose **Export Studio PNG…** for the current render at viewport pixels, 1920 × 1080, or 3840 × 2160. **Transparent PNG** removes the exported backdrop while keeping it in the Studio preview. The PNG uses the same lighting, finishes, camera, and section as the preview. When enabled, the ground shadow stays partially transparent in the PNG.

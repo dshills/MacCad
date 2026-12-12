@@ -59,9 +59,9 @@ struct MacCadMCP {
             "transparentPNG": boolean, "framesForHD": boolean, "showsModelEdges": boolean,
             "showsGroundShadow": boolean, "showsAmbientOcclusion": boolean, "rayTracing": boolean
         ]
-        return tool("studio", "Read Photo Studio status, show it, or return to the model. Show accepts a preset, partial settings overrides, projection and an orientation to fit. Rotation is in degrees, exposure in EV and reflections in percent.",
+        return tool("studio", "Read Photo Studio status, show it, or return to the model. Show accepts a preset, partial settings overrides, projection and an orientation to fit. Set frameFill (0.50 to 0.96) to center visible solids in the HD frame and enable framesForHD. Rotation is in degrees, exposure in EV and reflections in percent.",
                     ["action": choice(["status", "show", "model"]), "preset": choice(StudioSettings.Preset.allCases.map(\.rawValue)),
-                     "settings": modelingObject(settings, requiring: []),
+                     "settings": modelingObject(settings, requiring: []), "frameFill": range(0.50...0.96),
                      "orientation": choice(Camera.Orientation.allCases.map(\.rawValue)),
                      "projection": choice(Camera.Projection.allCases.map(\.rawValue))], requiring: ["action"])
     }()
@@ -1611,10 +1611,25 @@ struct MacCadMCP {
             if settings.rayTracing && !StudioSettings.rayTracingSupported {
                 throw MCPFailure("Ray tracing requires a Metal device that supports tracing rays from render shaders.")
             }
+            var framed: Camera?
+            if let fill: Double = try args.optional("frameFill") {
+                guard (args.values["settings"] as? Object)?["framesForHD"] as? Bool != false else {
+                    throw MCPFailure("Omit framesForHD or set it to true when using frameFill.")
+                }
+                guard let pose = doc.studioFrame(orientation: orientation, projection: projection, fill: fill) else {
+                    throw MCPFailure("Show a solid inside the section and use a frameFill from 0.50 to 0.96.")
+                }
+                framed = pose
+                settings.framesForHD = true
+            }
             if !doc.showsStudio { doc.toggleStudio() }
             if settings != doc.studioSettings { doc.studioSettings = settings }
-            if let projection { doc.setProjection(projection, animated: false) }
-            if let orientation { doc.composeStudio(orientation) }
+            if let framed {
+                doc.applyStudioFrame(framed)
+            } else {
+                if let projection { doc.setProjection(projection, animated: false) }
+                if let orientation { doc.composeStudio(orientation) }
+            }
         default: throw MCPFailure("Choose status, show, or model.")
         }
         let settings = doc.studioSettings

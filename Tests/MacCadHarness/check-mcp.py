@@ -3583,9 +3583,10 @@ def check_studio(client, scratch, document, revision):
         "document": document, "action": "show", "settings": {"exposure": 3},
     })
     assert invalid["error"]["code"] == -32602
+    client.call("studio", document=document, action="show", settings={"framesForHD": False}, frameFill=0.85, error=True)
     assert not client.call("studio", document=document, action="status")["active"]
     state = client.call("studio", document=document, action="show", preset="showcase", orientation="Isometric",
-                        settings={"exposure": -0.2, "reflections": 62, "framesForHD": True})
+                        settings={"exposure": -0.2, "reflections": 62}, frameFill=0.88)
     assert state["active"] and state["revision"] == revision and state["orientation"] == "Isometric"
     assert state["preset"] == "custom"
     assert state["settings"]["backdrop"] == "slateGradient" and state["settings"]["showsAmbientOcclusion"]

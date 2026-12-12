@@ -7,6 +7,49 @@ import XCTest
 @testable import MacCad
 
 final class StudioWorkspaceTests: XCTestCase {
+    @MainActor func testHDFramingFitsVisibleMeshAtBothLensesAndRespectsSectionAndPlacement() async throws {
+        let source = fixtures.deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Examples/01 First Plate.maccad")
+        let document = try await openDocument(at: source, geometry: geometry)
+        defer { document.cancelOperations() }
+        let body = try XCTUnwrap(document.visibleGeometry.first)
+        let mesh = body.scene.mesh, bounds = body.scene.properties
+        let shift = SIMD3<Double>(1e7, -5e7, 93)
+        let half = ViewportSection(axis: .x, offset: (bounds.minimum.x + bounds.maximum.x) / 2)
+        document.toggleStudio()
+        for lens in Camera.Projection.allCases {
+            for section in [nil, half] {
+                let offset = section == nil ? shift : .zero
+                var camera = Camera()
+                camera.projection = lens
+                let frame = try XCTUnwrap(camera.framedForHD([body], offsets: [body.id: offset], section: section, fill: 0.88))
+                let matrix = frame.matrix(aspect: 16.0 / 9, relativeTo: frame.center)
+                var minP = SIMD2<Float>(repeating: .infinity), maxP = -minP
+                func check(_ world: SIMD3<Double>) {
+                    let p = matrix * SIMD4(SIMD3<Float>(world + offset - frame.center), 1)
+                    XCTAssertGreaterThan(p.w, 0)
+                    XCTAssertTrue((0...1).contains(p.z / p.w))
+                    let xy = SIMD2(p.x, p.y) / p.w
+                    minP = simd_min(minP, xy)
+                    maxP = simd_max(maxP, xy)
+                }
+                if let section { section.includeVisibleExtrema(of: mesh, in: check) }
+                else { for vertex in mesh.vertices { check(mesh.worldPoint(vertex.position)) } }
+                XCTAssertEqual(max(maxP.x, maxP.y), 0.88, accuracy: 1e-5)
+                XCTAssertEqual(min(minP.x, minP.y), -0.88, accuracy: 1e-5)
+                XCTAssertEqual(try Camera(savedPose: frame.savedPose()), frame)
+            }
+        }
+        document.viewportSection = .init(axis: .x, offset: bounds.maximum.x + 1)
+        XCTAssertNil(document.studioFrame())
+        document.viewportSection = half
+        let pose = try XCTUnwrap(document.studioFrame(orientation: .top))
+        document.applyStudioFrame(pose)
+        XCTAssertTrue(document.studioSettings.framesForHD)
+        XCTAssertEqual(document.camera, pose)
+        XCTAssertEqual(document.camera.center.x, (half.offset + bounds.maximum.x) / 2, accuracy: 1e-5)
+    }
+
     @MainActor func testAsterRimsAndSavedStudioComposition() async throws {
         let service = geometry
         let source = fixtures.deletingLastPathComponent().deletingLastPathComponent()

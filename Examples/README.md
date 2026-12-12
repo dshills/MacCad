@@ -390,7 +390,7 @@ On a fresh copy, select **Base aperture plate**. Follow the [PNG export exercise
 
 [Editable model](39%20Orion%20Heat%20Exchanger.maccad) · [Sweep a tube](../docs/solid-modeling.md#sweep-a-solid-tube-or-duct) · [Sweep through MCP](../docs/mcp.md#sweep-a-section-along-a-route)
 
-[![Orion with three levels of copper returns, aluminum fins and brass ferrules](screenshots/39-orion-exchanger.png)](screenshots/39-orion-exchanger.png)
+[![Orion with three levels of copper returns, aluminum fins and brass ferrules](screenshots/39-orion-filled.png)](screenshots/39-orion-filled.png)
 
 1. Select **Continuous coil** in History. One 8 mm diameter section follows six straight runs and ten quarter-circle bends. A pattern stacks three circuits through fifteen pierced fins.
 2. Choose **Top** and section at **Z = 36 mm**, keeping the lower side. Trace the passage from one ferrule to the other.
@@ -399,6 +399,14 @@ On a fresh copy, select **Base aperture plate**. Follow the [PNG export exercise
 | 1 mm wall | 2 mm wall |
 | --- | --- |
 | [![Section following the 6 mm passage around five returns](screenshots/39-orion-thin.png)](screenshots/39-orion-thin.png) | [![Section through the narrower 4 mm passage](screenshots/39-orion-thick.png)](screenshots/39-orion-thick.png) |
+
+#### Frame Orion in Photo Studio
+
+In **Saved Views**, recall **Coil bank HD**. Choose **Fit** for the wider view, then **Fill HD Frame** to move closer. Both keep the same viewing direction. Switch to perspective or cut a section and use the button again to frame the visible portion. [Studio controls](../docs/inspection-and-exchange.md#photo-studio) · [Frame through MCP](../docs/mcp.md#render-a-native-studio-image)
+
+| Fit | Perspective at 91% | Top section at 88% |
+| --- | --- | --- |
+| [![Original isometric view](screenshots/39-orion-exchanger.png)](screenshots/39-orion-exchanger.png) | [![Perspective close-up of the return bends](screenshots/39-orion-perspective.png)](screenshots/39-orion-perspective.png) | [![Section framed to show the full serpentine passage](screenshots/39-orion-framed-section.png)](screenshots/39-orion-framed-section.png) |
 
 ### 40 Lyra Radial Grille
 

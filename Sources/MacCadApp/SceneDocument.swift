@@ -4182,6 +4182,22 @@ final class SceneDocument: ObservableObject {
         fit()
     }
 
+    func studioFrame(orientation: Camera.Orientation? = nil, projection: Camera.Projection? = nil,
+                     fill: Double = 0.88) -> Camera? {
+        var pose = camera
+        pose.projection = projection ?? camera.projection
+        if let orientation { pose.angles = orientation.angles }
+        return pose.framedForHD(visibleGeometry, offsets: explodedPreviewOffsets,
+                                section: isShowingExplodedView ? nil : viewportSection, fill: fill)
+    }
+
+    func applyStudioFrame(_ pose: Camera) {
+        guard effectiveStudioSettings != nil else { return }
+        stopCameraAnimations()
+        studioSettings.framesForHD = true
+        camera = pose
+    }
+
     private func resetStudio() {
         focusMode = false
         recentCommands.removeAll()

@@ -1,5 +1,6 @@
 import CoreGraphics
 import MacCadCore
+import MacCadSketch
 import simd
 
 struct Camera: Equatable {
@@ -101,6 +102,50 @@ struct Camera: Equatable {
         // Keep one camera for both panes and center the cut in the section pane.
         pan(horizontal: Float(region.midX - viewport.width / 2), vertical: Float(region.midY - viewport.height / 2),
             viewport: viewport)
+    }
+
+    /// Fit the displayed mesh, including section crossings, into a 16:9 image.
+    func framedForHD(_ bodies: [EvaluatedBody], offsets: [CADID: SIMD3<Double>],
+                     section: ViewportSection?, fill: Double) -> Camera? {
+        guard let first = bodies.first, (0.5...0.96).contains(fill) else { return nil }
+        // Subtract the displayed origin before projecting onto the camera's Float basis.
+        let origin = first.scene.mesh.origin + (offsets[first.id] ?? .zero)
+        let axes = basis
+        let right = SIMD3<Double>(axes.0), up = SIMD3<Double>(axes.1), eye = SIMD3<Double>(axes.2)
+        let slope = Double(lensSlope(projection))
+        let limits = SIMD2(16.0 / 9.0 * fill, fill)
+        var low = SIMD3<Double>(repeating: .infinity), high = -low
+        var lower = SIMD2<Double>(repeating: .infinity), upper = -lower
+        func include(_ point: SIMD3<Double>) {
+            let p = point - origin
+            let xyz = SIMD3(simd_dot(p, right), simd_dot(p, up), simd_dot(p, eye))
+            low = simd_min(low, xyz)
+            high = simd_max(high, xyz)
+            // In perspective each point must satisfy |x - cx| <= limit * (halfHeight - slope * depth).
+            let xy = SIMD2(xyz.x, xyz.y), shift = limits * (slope * xyz.z)
+            lower = simd_min(lower, xy - shift)
+            upper = simd_max(upper, xy + shift)
+        }
+        for body in bodies {
+            let mesh = body.scene.mesh
+            if let section {
+                section.includeVisibleExtrema(of: mesh, in: include)
+            } else {
+                let base = mesh.origin + (offsets[body.id] ?? .zero)
+                for vertex in mesh.vertices { include(base + vertex.position) }
+                for point in mesh.edgePoints { include(base + point) }
+            }
+        }
+        guard low.x.isFinite else { return nil }
+        let mid = (upper + lower) / 2, depth = (low.z + high.z) / 2
+        let heights = (upper - lower) / (2 * limits)
+        var result = self
+        result.center = origin + mid.x * right + mid.y * up + depth * eye
+        result.radius = max(0.001, Float(simd_length(high - low) / 2))
+        let height = max(heights.x, heights.y) - slope * depth
+        let nearLimit = slope * (high.z - depth + 0.002 * Double(result.radius))
+        result.scale = max(0.08, Float(max(height, nearLimit)) / result.halfHeight(16.0 / 9, at: 1))
+        return result
     }
 
     mutating func orbit(horizontal: Float, vertical: Float) {

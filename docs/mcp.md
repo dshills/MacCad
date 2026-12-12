@@ -555,9 +555,12 @@ Call `maccad_studio` with `action: "show"` to open Photo Studio in the chosen do
   "preset": "showcase",
   "orientation": "Isometric",
   "projection": "Orthographic",
+  "frameFill": 0.88,
   "settings": {"lightRotation": 25, "reflections": 80, "exposure": 0.1}
 }
 ~~~
+
+Set `frameFill` to a fraction from 0.50 through 0.96 to center visible geometry in the 16∶9 frame. A value of 0.88 matches **Fill HD Frame** in [Photo Studio](inspection-and-exchange.md#photo-studio). This enables `framesForHD` and preserves the current angle if you omit `orientation`. Call it again after changing geometry or projection. Save the resulting camera with `maccad_saved_view` to recall the same composition. See [Orion](../Examples/README.md#frame-orion-in-photo-studio).
 
 Presets are `showcase`, `precision`, `workshop` and `classic`. Omit the preset to build on the current lighting. The `settings` object accepts any combination of `lightRig`, `finish`, `backdrop`, `lightRotation` (−180 to 180 degrees), `reflections` (0 to 100 percent), `exposure` (−2 to 2 EV), `showsModelEdges`, `showsGroundShadow`, `showsAmbientOcclusion`, `rayTracing`, `framesForHD` and `transparentPNG`. Set `framesForHD` to true to compose and save a 16∶9 view that matches HD and UHD output across window sizes. The tool schema lists the exact finish, lighting and backdrop choices. A saved body finish takes precedence over the session finish.
 

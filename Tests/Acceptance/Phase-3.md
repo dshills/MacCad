@@ -3770,3 +3770,9 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 - Run `check_thin_extrude` through stdio. Reject zero width, contour selection and inactive formulas. Cancel a rectangular slot pattern and verify the stock is unchanged.
 - Change width and row count together. Compare through-cut volume, Undo and Redo. Extrude a symmetric annulus directly, verify its radii and volume and reopen both solids.
 - In [Lyra](../../Examples/README.md#40-lyra-radial-grille), compare the two vent areas with the volume removed from the 3.5 mm face. Include all eight counterbores in the calculation.
+
+## Studio HD framing
+
+- Run `StudioWorkspaceTests` at both projections. Confirm opposing limits project to ±0.88 for displaced and sectioned geometry. Verify saved poses, depth clipping and empty sections.
+- Run `check_studio` through stdio. Reject contradictory settings before entering Studio. Show the fitted HD preview and export a 1920 × 1080 PNG without changing the model revision.
+- On a disposable [Orion](../../Examples/README.md#frame-orion-in-photo-studio), save an isometric 88% composition, reopen and recall it. Compare PNGs, then inspect a 91% perspective and a top section at Z = 36 mm.
