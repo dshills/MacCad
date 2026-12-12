@@ -28,6 +28,8 @@ Use **Pick Sketch Plane** beside New Sketch to choose the support directly from 
 2. Choose **Preview Repair** to rebuild the sketch and its dependent features. Where the saved references can be recovered, dashed magenta marks the previous supports. Cyan marks the proposed supports in the preview. Use **Fit References** if a marker is off-screen.
 3. Choose **Apply Repair** to keep the change as one Undo step. The sketch keeps its entities, constraints, and signed offset. If a dependent feature fails to rebuild, the inspector names it and keeps Apply unavailable. Use **Back to References** to try another choice after a successful preview, or **Edit Sketch** before previewing to adjust the profile as part of the repair.
 
+Local MCP can drive the same repair preview using ordered midplane faces or a planar face and its verified straight hinge. [Repair a native reference](mcp.md#repair-a-native-reference)
+
 ## Place a sketch point
 
 Choose **Point** in the Sketch toolbar and click to place a diamond marker. Snap to an endpoint or center for Coincident, or to a line midpoint for Midpoint. Press Escape to return to Select. In **Entities**, choose the point and use **Constrain → Fix Point** to give it editable X and Y coordinates. The coordinates accept named length parameters.

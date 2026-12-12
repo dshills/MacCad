@@ -77,25 +77,15 @@ final class ConstructionReferenceRepairTests: XCTestCase {
     }
 
     @MainActor func testAngledRepairKeepsTheNamedAngleSignedOffsetAndStraightHinge() async throws {
-        let history = makeHistory()
-        let angle = Double.pi / 6, offset = -1.5
-        try await setParameters([.init(name: "tab_angle", kind: .angle, formula: try ParameterFormula("30 deg", unit: .mm))], in: history)
-        let (_, first) = try await makeStock(in: history, size: Point2(14, 9), origin: Point2(-20, 0), thickness: 6)
-        let (_, second) = try await makeStock(in: history, size: Point2(20, 12), origin: Point2(1, 0), thickness: 14)
-        let source = try await capHinge(of: first, height: 6, in: history)
-        let spare = try await capHinge(of: second, height: 14, in: history)
-        let profile = try SketchDraft.rectangle(Point2(2, 1), Point2(8, 5), dimensioned: true)
-        let expression = FeatureExpression(field: .planeAngle, formula: try ParameterFormula("tab_angle", unit: .mm))
-        let sketch = Feature(.sketch(.init(frame: try source.hinge.frame(angle: 0), draft: profile, planeOffset: offset,
-                                          planeAngle: angle)), inputs: source.inputs, name: "Angled Tab Outline", expressions: [expression])
-        let tab = Feature.extrude(sketch.id, distance: 2, name: "Angled Tab")
-        try await append([sketch, tab], to: history)
-        let output = try bodyFor(tab.id, in: history).version
-        let document = try await openDocument(copyOf: history.current.package)
+        let fixture = try await angledFixture()
+        let sketch = fixture.sketch, tab = fixture.extrusion, output = fixture.output
+        let source = fixture.source, spare = fixture.replacement
+        let angle = fixture.angle, offset = fixture.offset
+        let document = try await openDocument(copyOf: fixture.history.current.package)
         defer { document.cancelOperations() }
         let original = try XCTUnwrap(document.part.sketches[sketch.id])
         let originalRecord = try XCTUnwrap(document.part.package.manifest.features.first { $0.id == sketch.id })
-        await suppress(first, in: document)
+        await suppress(fixture.first, in: document)
         let blocked = document.part.package.manifest
         let camera = document.camera
         XCTAssertEqual(document.part.states[tab.id]?.title, "Blocked")
@@ -188,6 +178,163 @@ final class ConstructionReferenceRepairTests: XCTestCase {
         XCTAssertEqual(document.part.states[fixture.extrusion.id]?.title, "Blocked")
     }
 
+    @MainActor func testMCPMidplaneRepairUsesOrderedSupportsAndRequiresTheCurrentNativeProof() async throws {
+        let fixture = try await midplaneFixture()
+        let document = try await openDocument(copyOf: fixture.history.current.package)
+        defer { document.cancelOperations() }
+        let original = try XCTUnwrap(document.part.sketches[fixture.sketch.id])
+        await suppress(fixture.second, in: document)
+        await suppress(fixture.first, in: document)
+        let blocked = document.part.package.manifest
+
+        try document.openMCPReferenceRepair(featureID: fixture.sketch.id, at: blocked.revision, edgeSlot: nil)
+        let opened = try document.mcpReferenceRepairStatus()
+        XCTAssertEqual(opened["kind"] as? String, "midplane")
+        let id = try uuid("repairId", in: opened)
+        XCTAssertEqual(try orderedChoices(in: opened), [nil, nil])
+        XCTAssertNil(opened["proofId"])
+        XCTAssertThrowsError(try document.previewMCPReferenceRepair(id: id))
+        let choices = try fixture.replacements.map { try choiceID(for: $0, in: opened) }
+
+        try document.selectMCPReferenceRepair(id: id, choices: Array(choices.reversed()))
+        await document.waitUntilIdle()
+        let reversed = try document.mcpReferenceRepairStatus(id: id)
+        XCTAssertEqual(reversed["status"] as? String, "open", document.error ?? "")
+        XCTAssertEqual(try orderedChoices(in: reversed), choices.reversed().map(Optional.some))
+        XCTAssertNil(reversed["proofId"])
+
+        try document.selectMCPReferenceRepair(id: id, choices: choices)
+        await document.waitUntilIdle()
+        try document.previewMCPReferenceRepair(id: id)
+        await document.waitUntilIdle()
+        let ready = try document.mcpReferenceRepairStatus(id: id)
+        XCTAssertEqual(ready["status"] as? String, "ready", document.error ?? "")
+        XCTAssertEqual(try orderedChoices(in: ready), choices.map(Optional.some))
+        let obsolete = try uuid("proofId", in: ready)
+        XCTAssertTrue(document.canApplyConstructionRepair)
+        XCTAssertEqual(document.part.package.manifest, blocked)
+        try assertMidplane(fixture, in: document.displayPart, original: original)
+        try await waitUntil { document.viewportReferenceRepairOverlay?.original.isEmpty == false }
+        let overlay = try XCTUnwrap(document.viewportReferenceRepairOverlay)
+        XCTAssertFalse(overlay.replacement.isEmpty)
+        try await captureIfRequested(document, overlay: overlay, environmentKey: "MACCAD_MCP_CONSTRUCTION_REPAIR_SCREENSHOT")
+
+        try document.selectMCPReferenceRepair(id: id, choices: choices)
+        await document.waitUntilIdle()
+        XCTAssertFalse(document.hasConstructionRepairPreview)
+        XCTAssertNil(try document.mcpReferenceRepairStatus(id: id)["proofId"])
+        XCTAssertThrowsError(try document.applyMCPReferenceRepair(id: id, proof: obsolete))
+        try document.previewMCPReferenceRepair(id: id)
+        await document.waitUntilIdle()
+        let proof = try uuid("proofId", in: document.mcpReferenceRepairStatus(id: id))
+        XCTAssertNotEqual(proof, obsolete)
+        XCTAssertThrowsError(try document.applyMCPReferenceRepair(id: id, proof: obsolete))
+        XCTAssertEqual(document.part.package.manifest, blocked)
+
+        try document.applyMCPReferenceRepair(id: id, proof: proof)
+        XCTAssertEqual(try document.mcpReferenceRepairStatus()["status"] as? String, "closed")
+        XCTAssertEqual(document.part.package.manifest.revision, blocked.revision + 1)
+        try assertMidplane(fixture, in: document.part, original: original)
+        document.undo()
+        XCTAssertEqual(document.part.package.manifest.features, blocked.features)
+        XCTAssertEqual(document.part.states[fixture.extrusion.id]?.title, "Blocked")
+        document.redo()
+        try assertMidplane(fixture, in: document.part, original: original)
+    }
+
+    @MainActor func testMCPAngledRepairDiscoversHingesForTheCurrentFaceAndCanCancelTheNativePreview() async throws {
+        let fixture = try await angledFixture()
+        let document = try await openDocument(copyOf: fixture.history.current.package)
+        defer { document.cancelOperations() }
+        await suppress(fixture.first, in: document)
+        let blocked = document.part.package.manifest
+        let camera = document.camera, spare = fixture.replacement
+        let body = try XCTUnwrap(document.part.versions[spare.body])
+        let side = try await body.planarFace(normal: SIMD3(0, -1, 0), geometry: geometry)
+
+        try document.openMCPReferenceRepair(featureID: fixture.sketch.id, at: blocked.revision, edgeSlot: nil)
+        let opened = try document.mcpReferenceRepairStatus()
+        XCTAssertEqual(opened["kind"] as? String, "angled")
+        XCTAssertEqual(try orderedChoices(in: opened), [nil, nil])
+        let id = try uuid("repairId", in: opened)
+        let face = try choiceID(for: .face(spare.body, spare.face), in: opened)
+        let sideFace = try choiceID(for: .face(spare.body, side), in: opened)
+
+        try document.selectMCPReferenceRepair(id: id, choices: [face])
+        await document.waitUntilIdle()
+        let topChoices = try document.mcpReferenceRepairStatus(id: id)
+        XCTAssertEqual(try orderedChoices(in: topChoices), [face, nil])
+        XCTAssertThrowsError(try document.previewMCPReferenceRepair(id: id))
+        let topHinge = try choiceID(for: .edge(spare.body, spare.edge), in: topChoices, face: face)
+
+        // This edge belongs to both faces. Its choice ID must still be bound to the face it was discovered on.
+        try document.selectMCPReferenceRepair(id: id, choices: [sideFace])
+        await document.waitUntilIdle()
+        let sideChoices = try document.mcpReferenceRepairStatus(id: id)
+        let sideHinge = try choiceID(for: .edge(spare.body, spare.edge), in: sideChoices, face: sideFace)
+        XCTAssertNotEqual(topHinge, sideHinge)
+        XCTAssertThrowsError(try document.selectMCPReferenceRepair(id: id, choices: [sideFace, topHinge]))
+        XCTAssertEqual(try orderedChoices(in: document.mcpReferenceRepairStatus(id: id)), [sideFace, nil])
+        XCTAssertNil(try document.mcpReferenceRepairStatus(id: id)["proofId"])
+
+        try document.selectMCPReferenceRepair(id: id, choices: [face])
+        await document.waitUntilIdle()
+        let discovered = try document.mcpReferenceRepairStatus(id: id)
+        let currentHinge = try choiceID(for: .edge(spare.body, spare.edge), in: discovered, face: face)
+        XCTAssertEqual(currentHinge, topHinge)
+        try document.selectMCPReferenceRepair(id: id, choices: [face, currentHinge])
+        await document.waitUntilIdle()
+        try document.previewMCPReferenceRepair(id: id)
+        await document.waitUntilIdle()
+        let ready = try document.mcpReferenceRepairStatus(id: id)
+        XCTAssertEqual(ready["status"] as? String, "ready", document.error ?? "")
+        XCTAssertEqual(try orderedChoices(in: ready), [face, currentHinge])
+        let proof = try uuid("proofId", in: ready)
+        XCTAssertTrue(document.canApplyConstructionRepair)
+        XCTAssertEqual(document.part.package.manifest, blocked)
+        assertValid(document.displayPart, fixture.sketch.id, fixture.extrusion.id)
+        let proposed = try XCTUnwrap(document.displayPart.sketches[fixture.sketch.id])
+        let expected = try spare.hinge.frame(angle: fixture.angle)
+        assertDistance(proposed.frame.origin, expected.origin + fixture.offset * expected.normal, accuracy: 1e-8)
+        let previewBody = try XCTUnwrap(document.displayPart.versions[fixture.output])
+        XCTAssertEqual(previewBody.scene.properties.volume, 48, accuracy: 1e-7)
+        let guide = try XCTUnwrap(document.viewportReferenceRepairOverlay)
+        XCTAssertTrue(guide.replacement.contains { path in
+            path.contains { simd_distance($0, spare.hinge.start) < 1e-7 }
+                && path.contains { simd_distance($0, spare.hinge.end) < 1e-7 }
+        })
+
+        try document.cancelMCPReferenceRepair(id: id)
+        XCTAssertEqual(try document.mcpReferenceRepairStatus()["status"] as? String, "closed")
+        XCTAssertThrowsError(try document.applyMCPReferenceRepair(id: id, proof: proof))
+        XCTAssertEqual(document.part.package.manifest, blocked)
+        XCTAssertEqual(document.camera, camera)
+        XCTAssertNil(document.viewportReferenceRepairOverlay)
+    }
+
+    private func orderedChoices(in status: MCPServer.Object) throws -> [Int?] {
+        try XCTUnwrap(status["choiceIds"] as? [Any]).map { $0 as? Int }
+    }
+
+    private func uuid(_ key: String, in status: MCPServer.Object) throws -> UUID {
+        try XCTUnwrap((status[key] as? String).flatMap(UUID.init(uuidString:)))
+    }
+
+    private func choiceID(for input: FeatureInput, in status: MCPServer.Object, face: Int? = nil) throws -> Int {
+        let body: BodyVersion, key: String, kind: String
+        switch input {
+        case .face(let version, let reference): (body, key, kind) = (version, reference, "face")
+        case .edge(let version, let reference): (body, key, kind) = (version, reference, "edge")
+        default: throw SketchError.invalid("Construction test fixture requires a face or edge.")
+        }
+        let choices = try XCTUnwrap(status["choices"] as? [MCPServer.Object])
+        let choice = try XCTUnwrap(choices.first {
+            $0["bodyID"] as? String == body.bodyId.description && $0["featureID"] as? String == body.featureId.description
+                && $0["kind"] as? String == kind && $0["reference"] as? String == key && $0["faceChoiceId"] as? Int == face
+        }, "Expected the exact \(kind) reference in this ticket.")
+        return try XCTUnwrap(choice["id"] as? Int)
+    }
+
     private struct MidplaneFixture {
         let history: PartHistory
         let first: Feature
@@ -268,6 +415,37 @@ final class ConstructionReferenceRepairTests: XCTestCase {
         var inputs: [FeatureInput] { [.face(body, face), .edge(body, edge)] }
     }
 
+    private struct AngledFixture {
+        let history: PartHistory
+        let first: Feature
+        let source: CapHinge
+        let replacement: CapHinge
+        let sketch: Feature
+        let extrusion: Feature
+        let output: BodyVersion
+        let angle: Double
+        let offset: Double
+    }
+
+    @MainActor private func angledFixture() async throws -> AngledFixture {
+        let history = makeHistory()
+        let angle = Double.pi / 6, offset = -1.5
+        try await setParameters([.init(name: "tab_angle", kind: .angle, formula: try ParameterFormula("30 deg", unit: .mm))], in: history)
+        let (_, first) = try await makeStock(in: history, size: Point2(14, 9), origin: Point2(-20, 0), thickness: 6)
+        let (_, second) = try await makeStock(in: history, size: Point2(20, 12), origin: Point2(1, 0), thickness: 14)
+        let source = try await capHinge(of: first, height: 6, in: history)
+        let replacement = try await capHinge(of: second, height: 14, in: history)
+        let profile = try SketchDraft.rectangle(Point2(2, 1), Point2(8, 5), dimensioned: true)
+        let expression = FeatureExpression(field: .planeAngle, formula: try ParameterFormula("tab_angle", unit: .mm))
+        let sketch = Feature(.sketch(.init(frame: try source.hinge.frame(angle: 0), draft: profile, planeOffset: offset,
+                                          planeAngle: angle)), inputs: source.inputs, name: "Angled Tab Outline", expressions: [expression])
+        let extrusion = Feature.extrude(sketch.id, distance: 2, name: "Angled Tab")
+        try await append([sketch, extrusion], to: history)
+        let output = try bodyFor(extrusion.id, in: history).version
+        return .init(history: history, first: first, source: source, replacement: replacement, sketch: sketch,
+                     extrusion: extrusion, output: output, angle: angle, offset: offset)
+    }
+
     @MainActor private func capHinge(of feature: Feature, height: Double, in history: PartHistory) async throws -> CapHinge {
         let body = try bodyFor(feature.id, in: history)
         let face = try await body.planarFace(normal: SIMD3(0, 0, 1), offset: height, geometry: geometry)
@@ -276,8 +454,9 @@ final class ConstructionReferenceRepairTests: XCTestCase {
                         hinge: try await geometry.faceHinge(face: face, edge: edge, on: body.scene.solid))
     }
 
-    @MainActor private func captureIfRequested(_ document: SceneDocument, overlay: ViewportReferenceRepairOverlay) async throws {
-        guard let path = ProcessInfo.processInfo.environment["MACCAD_CONSTRUCTION_REPAIR_SCREENSHOT"] else { return }
+    @MainActor private func captureIfRequested(_ document: SceneDocument, overlay: ViewportReferenceRepairOverlay,
+                                               environmentKey: String = "MACCAD_CONSTRUCTION_REPAIR_SCREENSHOT") async throws {
+        guard let path = ProcessInfo.processInfo.environment[environmentKey] else { return }
         document.fitConstructionRepairReferences()
         let renderer = try ViewportRenderer()
         try renderer.setMeshes(document.visibleGeometry.map(\.scene.mesh))

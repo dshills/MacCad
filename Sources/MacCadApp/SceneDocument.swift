@@ -13699,14 +13699,17 @@ extension SceneDocument {
         struct Choice {
             let input: FeatureInput
             let label: String
+            var faceChoiceID: Int? = nil
 
             func summary(id: Int) -> MCPServer.Object {
                 switch input {
                 case .datum(let plane): return ["id": id, "kind": "datum", "datum": plane.rawValue, "label": label]
                 case .face(let body, let key), .edge(let body, let key):
                     let kind = if case .edge = input { "edge" } else { "face" }
-                    return ["id": id, "kind": kind, "bodyID": body.bodyId.description,
-                            "featureID": body.featureId.description, "reference": key, "label": label]
+                    var entry: MCPServer.Object = ["id": id, "kind": kind, "bodyID": body.bodyId.description,
+                                                  "featureID": body.featureId.description, "reference": key, "label": label]
+                    if let faceChoiceID { entry["faceChoiceId"] = faceChoiceID }
+                    return entry
                 default: return [:]
                 }
             }
@@ -13714,8 +13717,20 @@ extension SceneDocument {
 
         enum Editor {
             case face(UUID), edge(trace: UUID, index: Int, original: ModelCommand)
+            case midplane(UUID), angled(UUID)
 
-            var kind: String { if case .face = self { "face" } else { "edge" } }
+            var kind: String {
+                switch self {
+                case .face: "face"
+                case .edge: "edge"
+                case .midplane: "midplane"
+                case .angled: "angled"
+                }
+            }
+
+            var isConstruction: Bool {
+                switch self { case .midplane, .angled: true; default: false }
+            }
 
             func matches(_ id: UUID) -> Bool {
                 if case .edge(let trace, _, _) = self { trace == id } else { false }
@@ -13726,11 +13741,11 @@ extension SceneDocument {
         let feature: CADID
         let evaluation: UUID
         let editor: Editor
-        let choices: [Choice]
+        var choices: [Choice]
     }
 
     func openMCPReferenceRepair(featureID: CADID, at revision: UInt64, edgeSlot: Int?) throws {
-        guard part.package.manifest.revision == revision, !editing, !commandSearch, !saving, !openingNativeFile,
+        guard part.package.manifest.revision == revision, !editing, !isWorking, !fileFinalizing, !commandSearch, !saving, !openingNativeFile,
               !waitingForInitialContents, !isExporting, exportRequest == nil, saveOrExportRequest == nil else {
             throw MCPFailure("Read the current revision and finish the current operation before opening a repair.")
         }
@@ -13739,11 +13754,26 @@ extension SceneDocument {
         }
         switch feature.parameters {
         case .sketch:
-            guard edgeSlot == nil, case .face = feature.inputs.first, !feature.isMidplaneSketch, !feature.isAngledSketch else {
-                throw MCPFailure("Choose a sketch with one planar face support.")
+            guard edgeSlot == nil, case .face = feature.inputs.first else {
+                throw MCPFailure("Choose a sketch with a planar face, midplane, or angled support.")
             }
             finishMeasurement()
             selectFeature(featureID)
+            if feature.isMidplaneSketch || feature.isAngledSketch {
+                let bodies: [EvaluatedBody]
+                if feature.isMidplaneSketch {
+                    bodies = midplaneBodies(before: featureID)
+                    replaceSketchMidplane()
+                } else {
+                    bodies = angledPlaneBodies(before: featureID)
+                    editAngledPlane()
+                }
+                guard let draft = constructionRepair else { throw MCPFailure("This sketch could not open construction repair.") }
+                let editor: MCPReferenceRepair.Editor = feature.isMidplaneSketch ? .midplane(draft.id) : .angled(draft.id)
+                let choices = bodies.flatMap { referenceRepairChoices(on: $0, edges: false) }
+                mcpReferenceRepair = .init(feature: featureID, evaluation: part.evaluationID, editor: editor, choices: choices)
+                return
+            }
             replaceSelectedFace()
             guard let repair = faceRepair, repair.allowsDatum else { throw MCPFailure("This sketch could not open face repair.") }
             let faces = repair.bodies.flatMap { body in referenceRepairChoices(on: body, edges: false) }
@@ -13776,7 +13806,7 @@ extension SceneDocument {
             mcpReferenceRepair = .init(feature: featureID, evaluation: part.evaluationID,
                                        editor: .edge(trace: trace.id, index: index, original: draft), choices: choices)
             reframeCommandIfOffscreen()
-        default: throw MCPFailure("Choose a face-supported sketch, Fillet, or Chamfer to repair.")
+        default: throw MCPFailure("Choose a supported sketch, Fillet, or Chamfer to repair.")
         }
     }
 
@@ -13795,6 +13825,8 @@ extension SceneDocument {
         guard let repair = mcpReferenceRepair, repair.evaluation == part.evaluationID, selectedFeature == repair.feature else { return nil }
         switch repair.editor {
         case .face(let id): guard faceRepair?.id == id else { return nil }
+        case .midplane(let id): guard midplane?.repair?.id == id else { return nil }
+        case .angled(let id): guard angledPlane?.repair?.id == id else { return nil }
         case .edge(let id, let index, let original):
             guard edgeRepairTrace?.id == id, var edited = command, edited.edgeSlots.indices.contains(index) else { return nil }
             edited.edgeSlots[index] = original.edgeSlots[index]
@@ -13816,31 +13848,82 @@ extension SceneDocument {
         switch repair.editor {
         case .face: input = faceRepair?.replacementInput
         case .edge(_, let index, _): input = command.map { .edge($0.edgeSlots[index].body, $0.edgeSlots[index].key) }
+        case .midplane, .angled: return nil
         }
         return repair.choices.firstIndex { $0.input == input }
     }
 
+    private func constructionFaceChoice(_ input: FeatureInput?, in repair: MCPReferenceRepair) -> Int? {
+        guard case .face(let version, let key) = input, let body = part.versions[version],
+              let canonical = modelPlaneFaceKey(key, on: body) else { return nil }
+        return repair.choices.firstIndex { $0.input == .face(version, canonical) }
+    }
+
+    private func constructionRepairChoiceIDs(in repair: MCPReferenceRepair) -> [Int?] {
+        if let draft = midplane {
+            return [constructionFaceChoice(draft.first.support, in: repair), constructionFaceChoice(draft.second.support, in: repair)]
+        }
+        guard let draft = angledPlane, let version = draft.body, let key = draft.face,
+              let faceID = constructionFaceChoice(.face(version, key), in: repair) else { return [nil, nil] }
+        guard draft.hinge != nil, let edge = draft.edge, let body = part.versions[version] else { return [faceID, nil] }
+        let input = FeatureInput.edge(version, body.scene.mesh.preferredEdgeReference(edge))
+        let hingeID = repair.choices.firstIndex { $0.faceChoiceID == faceID && $0.input == input }
+        return [faceID, hingeID]
+    }
+
+    private func registerAngledMCPHinges(in repair: MCPReferenceRepair) -> MCPReferenceRepair {
+        guard case .angled = repair.editor, let draft = angledPlane, !draft.eligibleEdges.isEmpty, let version = draft.body,
+              let body = part.versions[version], let faceID = constructionRepairChoiceIDs(in: repair)[0],
+              !repair.choices.contains(where: { $0.faceChoiceID == faceID }) else { return repair }
+        var updated = repair
+        let mesh = body.scene.mesh, name = bodyDisplayNames.label(for: body.id)
+        for ordinal in draft.eligibleEdges {
+            guard let key = mesh.edgeReferences[ordinal] else { continue }
+            updated.choices.append(.init(input: .edge(version, key), label: "\(name) · Edge \(ordinal)", faceChoiceID: faceID))
+        }
+        mcpReferenceRepair = updated
+        return updated
+    }
+
+    private func hasMCPRepairSelection(_ repair: MCPReferenceRepair) -> Bool {
+        repair.editor.isConstruction ? constructionRepairChoiceIDs(in: repair).allSatisfy { $0 != nil }
+            : repairChoice(in: repair) != nil
+    }
+
     private func mcpRepairCandidate(for repair: MCPReferenceRepair) -> PartHistory.Candidate? {
-        guard repairChoice(in: repair) != nil, !commandSearch, !saving, !isExporting, !fileFinalizing else { return nil }
+        guard hasMCPRepairSelection(repair), !commandSearch, !saving, !isExporting, !fileFinalizing else { return nil }
         switch repair.editor {
         case .face: return canApplyFaceRepair ? faceRepair?.preview : nil
         case .edge: return canApplyPreview ? preview : nil
+        case .midplane, .angled: return canApplyConstructionRepair ? constructionRepair?.preview?.candidate : nil
         }
     }
 
     func mcpReferenceRepairStatus(id: UUID? = nil, offset: Int = 0, limit: Int = 50) throws -> MCPServer.Object {
         guard offset >= 0, (1...100).contains(limit) else { throw MCPFailure("Use a nonnegative offset and a limit from 1 to 100.") }
         let revision = part.package.manifest.revision
-        guard let repair = try id.map(requireMCPReferenceRepair) ?? currentMCPReferenceRepair else {
+        guard let opened = try id.map(requireMCPReferenceRepair) ?? currentMCPReferenceRepair else {
             return ["status": "closed", "revision": revision]
         }
+        let repair = registerAngledMCPHinges(in: opened)
         let proof = mcpRepairCandidate(for: repair)
         let phase = isWorking ? "working" : proof != nil ? "ready" : error != nil ? "failed" : "open"
-        let first = min(offset, repair.choices.count), last = first + min(limit, repair.choices.count - first)
+        let available: [Int]
+        if case .angled = repair.editor {
+            let activeFace = constructionRepairChoiceIDs(in: repair)[0]
+            let showHinges = angledPlane?.eligibleEdges.isEmpty == false
+            available = repair.choices.indices.filter { index in
+                let parent = repair.choices[index].faceChoiceID
+                return parent == nil || (showHinges && parent == activeFace)
+            }
+        } else { available = Array(repair.choices.indices) }
+        let page = available.dropFirst(min(offset, available.count)).prefix(limit)
         var result: MCPServer.Object = ["status": phase, "revision": revision, "repairId": repair.id.uuidString.lowercased(),
-            "featureID": repair.feature.description, "kind": repair.editor.kind, "total": repair.choices.count,
-            "choices": (first..<last).map { repair.choices[$0].summary(id: $0) }]
-        if let selection = repairChoice(in: repair) { result["choiceId"] = selection }
+            "featureID": repair.feature.description, "kind": repair.editor.kind, "total": available.count,
+            "choices": page.map { repair.choices[$0].summary(id: $0) }]
+        if repair.editor.isConstruction {
+            result["choiceIds"] = constructionRepairChoiceIDs(in: repair).map { $0.map { $0 as Any } ?? NSNull() }
+        } else if let selection = repairChoice(in: repair) { result["choiceId"] = selection }
         if let proof {
             result["proofId"] = proof.result.evaluationID.uuidString.lowercased()
             result["bodies"] = proof.result.assembledBodies.map(MacCadMCP.bodySummary)
@@ -13851,6 +13934,9 @@ extension SceneDocument {
 
     func selectMCPReferenceRepair(id: UUID, choice: Int) throws {
         let repair = try requireMCPReferenceRepair(id)
+        guard !repair.editor.isConstruction else {
+            throw MCPFailure("Use ordered choiceIds for a construction repair.")
+        }
         guard !isWorking, !fileFinalizing, !saving, !isExporting, !commandSearch, confirmation == nil else {
             throw MCPFailure("Wait for the native repair check or cancel it before choosing another reference.")
         }
@@ -13875,9 +13961,53 @@ extension SceneDocument {
         }
     }
 
-    func previewMCPReferenceRepair(id: UUID) throws {
+    func selectMCPReferenceRepair(id: UUID, choices: [Int]) throws {
         let repair = try requireMCPReferenceRepair(id)
-        guard repairChoice(in: repair) != nil, !isWorking, !fileFinalizing, !saving, !isExporting, !commandSearch else {
+        guard repair.editor.isConstruction else { throw MCPFailure("Select one choiceId for this repair.") }
+        guard constructionRepairIsIdle, confirmation == nil else {
+            throw MCPFailure("Wait for the native repair check or cancel it before choosing another reference.")
+        }
+        guard (1...2).contains(choices.count), Set(choices).count == choices.count,
+              choices.allSatisfy(repair.choices.indices.contains),
+              case .face(let first, let firstKey) = repair.choices[choices[0]].input else {
+            throw MCPFailure("Choose ordered references from this construction repair's choices.")
+        }
+        switch repair.editor {
+        case .midplane:
+            guard choices.count == 2, case .face(let second, let secondKey) = repair.choices[choices[1]].input,
+                  var draft = midplane else { throw MCPFailure("Choose two planar faces in first, second order.") }
+            showConstructionRepairInputs()
+            draft.repair = midplane?.repair
+            draft.first = .init(body: first, face: firstKey)
+            draft.second = .init(body: second, face: secondKey)
+            draft.focus = .second
+            midplane = draft
+            resolveMidplane()
+        case .angled:
+            guard var draft = angledPlane else { throw MCPFailure("Open an angled-sketch repair.") }
+            let edge: String?
+            if choices.count == 2 {
+                let hingeChoice = repair.choices[choices[1]]
+                guard constructionRepairChoiceIDs(in: repair)[0] == choices[0], hingeChoice.faceChoiceID == choices[0],
+                      case .edge(let owner, let key) = hingeChoice.input, owner == first, angledPlaneEdgeKeys.contains(key) else {
+                    throw MCPFailure("Choose a verified hinge edge from the current face. Select the face first to list its hinges.")
+                }
+                edge = key
+            } else { edge = nil }
+            showConstructionRepairInputs()
+            draft.repair = angledPlane?.repair
+            draft.body = first
+            draft.face = firstKey
+            draft.edge = edge
+            angledPlane = draft
+            resolveAngledPlaneFace()
+        default: throw MCPFailure("Select one choiceId for this repair.")
+        }
+    }
+
+    func previewMCPReferenceRepair(id: UUID) throws {
+        let repair = try registerAngledMCPHinges(in: requireMCPReferenceRepair(id))
+        guard hasMCPRepairSelection(repair), !isWorking, !fileFinalizing, !saving, !isExporting, !commandSearch else {
             throw MCPFailure("Choose an available replacement and wait for it to resolve before previewing.")
         }
         switch repair.editor {
@@ -13888,11 +14018,15 @@ extension SceneDocument {
         case .edge:
             guard canPreviewCommand else { throw MCPFailure("Finish the edge selection before previewing.") }
             previewCommand()
+        case .midplane, .angled:
+            showConstructionRepairInputs()
+            guard canPreviewConstructionRepair else { throw MCPFailure("Resolve the construction references before previewing.") }
+            previewConstructionRepair()
         }
     }
 
     func applyMCPReferenceRepair(id: UUID, proof: UUID) throws {
-        let repair = try requireMCPReferenceRepair(id)
+        let repair = try registerAngledMCPHinges(in: requireMCPReferenceRepair(id))
         guard let candidate = mcpRepairCandidate(for: repair), candidate.result.evaluationID == proof else {
             throw MCPFailure("The repair proof is stale or unavailable. Preview the current choice before applying.")
         }

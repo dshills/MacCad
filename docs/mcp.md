@@ -31,12 +31,14 @@ For STEP, `maccad_export_model` reads the generated file back and verifies each 
 
 ### Repair a native reference
 
-Use `maccad_reference_repair` to open and control MacCad's native repair editor. The tool handles a sketch with one face support or a Fillet or Chamfer with one edge to replace. Other edge slots must already resolve. Keep the returned `repairId` for that open editor.
+Use `maccad_reference_repair` to open and control MacCad's native repair editor. The tool handles face-supported, midplane, and angled sketches, and one edge of a Fillet or Chamfer. Other edge slots must already resolve. Keep the returned `repairId` for that open editor.
 
 1. Send `action: "open"` with `document`, the current `revision`, and `featureID`. For an edge treatment, include a zero-based `edgeSlot` when choosing among retained edges. MacCad returns `choices` and their `total`. Use `action: "status"` with `offset` and `limit` to page choices. The default page has up to 50 entries and the maximum is 100.
-2. Send `action: "select"` with `document`, `repairId`, and a chosen `choiceId`. Face choices include the earlier `bodyID`, `featureID`, and persistent `reference`. Datum choices include their plane. Poll `status` if MacCad is still checking the selection.
+2. Send `action: "select"` with `document`, `repairId`, and the replacement choices. Use `choiceId` for a single face, datum, or treatment edge. Follow the construction-plane steps below for midplane and angled sketches. Face choices include the earlier `bodyID`, `featureID`, and persistent `reference`. Datum choices include their plane. Poll `status` if MacCad is still checking the selection.
 3. Send `action: "preview"` with `document` and `repairId`. `status` returns `working` while the native preview runs, `failed` with a diagnostic on error, or `ready` with the `proofId` and verified `bodies`. The preview appears in the native window.
 4. Send `action: "apply"` with `document`, `repairId`, and the current `proofId` to commit one Undo edit. Changing or reselecting a choice retires its earlier proof. Use `action: "cancel"` with `repairId` to discard the editor and preview.
+
+For `kind: "midplane"`, send `choiceIds: [firstFace, secondFace]` in the saved support order. The native check requires separated, parallel faces. For `kind: "angled"`, send `choiceIds: [face]` and poll `status` for the verified straight edges on that face. Each hinge choice identifies its parent as `faceChoiceId`. Then send `choiceIds: [face, hinge]` and wait for that pair to resolve before Preview. Construction status reports the two ordered selections and uses `null` where a slot is unresolved.
 
 ### Preview and apply a modeling plan
 

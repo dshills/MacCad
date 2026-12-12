@@ -56,9 +56,10 @@ struct MacCadMCP {
              ["revision": integer, "action": choice(["append", "replace", "suppress", "restore", "move", "delete"]),
               "featureID": string, "feature": object, "index": integer, "preview": boolean,
               "allowDownstreamProblems": boolean], requiring: ["revision", "action"]),
-        tool("reference_repair", "Open, inspect, select, preview, apply, or cancel a native reference repair. Open with revision and featureID. Select with repairId and choiceId. Preview or cancel with repairId. Apply with repairId and the current proofId.",
+        tool("reference_repair", "Open, inspect, select, preview, apply, or cancel a native reference repair. Open with revision and featureID. Select with repairId and choiceId for a single face or edge. For midplanes use ordered choiceIds [first face, second face]. For angled sketches use [face] to discover hinges, then [face, hinge]. Preview or cancel with repairId. Apply with repairId and the current proofId.",
              ["action": choice(ReferenceRepairAction.allCases.map(\.rawValue)), "revision": integer,
               "featureID": string, "edgeSlot": integer, "repairId": string, "choiceId": integer, "proofId": string,
+              "choiceIds": ["type": "array", "items": integer, "minItems": 1, "maxItems": 2, "uniqueItems": true],
               "offset": ["type": "integer", "minimum": 0, "default": 0],
               "limit": ["type": "integer", "minimum": 1, "maximum": 100, "default": 50]], requiring: ["action"]),
         tool("create_sketch", "Create a dimensioned datum-plane rectangle or circle. Use edit_feature for general sketches and constraints.",
@@ -471,7 +472,7 @@ struct MacCadMCP {
             switch self {
             case .open: ["revision", "featureID", "edgeSlot", "offset", "limit"]
             case .status: ["repairId", "offset", "limit"]
-            case .select: ["repairId", "choiceId"]
+            case .select: ["repairId", "choiceId", "choiceIds"]
             case .preview, .cancel: ["repairId"]
             case .apply: ["repairId", "proofId"]
             }
@@ -498,9 +499,18 @@ struct MacCadMCP {
         case .status:
             return try doc.mcpReferenceRepairStatus(id: args.optional("repairId"), offset: offset, limit: limit)
         case .select:
-            let id: UUID = try args.required("repairId"), choice: Int = try args.required("choiceId")
-            guard choice >= 0 else { throw MCPFailure("Use a nonnegative choiceId from reference repair status.") }
-            try doc.selectMCPReferenceRepair(id: id, choice: choice)
+            let id: UUID = try args.required("repairId")
+            if let choices: [Int] = try args.optional("choiceIds") {
+                guard args.values["choiceId"] == nil else { throw MCPFailure("Choose either choiceId or choiceIds.") }
+                guard (1...2).contains(choices.count), choices.allSatisfy({ $0 >= 0 }), Set(choices).count == choices.count else {
+                    throw MCPFailure("Use one or two distinct nonnegative choiceIds from reference repair status.")
+                }
+                try doc.selectMCPReferenceRepair(id: id, choices: choices)
+            } else {
+                let choice: Int = try args.required("choiceId")
+                guard choice >= 0 else { throw MCPFailure("Use a nonnegative choiceId from reference repair status.") }
+                try doc.selectMCPReferenceRepair(id: id, choice: choice)
+            }
             return try doc.mcpReferenceRepairStatus(id: id)
         case .preview:
             let id: UUID = try args.required("repairId")

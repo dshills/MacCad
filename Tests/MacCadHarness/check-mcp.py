@@ -154,6 +154,8 @@ def check(client, scratch):
     check_component_insertion(client, scratch)
     check_face_reference_repair(client, scratch)
     check_edge_reference_repair(client, scratch)
+    check_midplane_reference_repair(client, scratch)
+    check_angled_reference_repair(client, scratch)
     assert client.call("list_documents") == {"documents": []}
 
 
@@ -385,6 +387,225 @@ def check_edge_reference_repair(client, scratch):
     assert redone["bodies"] == [repaired]
     client.call("save_document", document=document, path=str(scratch / "MCP Repaired Fillet.maccad"))
     client.call("close_document", document=document)
+
+
+def construction_support(body, reference, *, edge=False):
+    return {"role": "edge" if edge else "support", "kind": "subshape", "subshapeType": "edge" if edge else "face",
+            "bodyId": body["id"], "featureId": body["featureID"], "provenanceKey": reference}
+
+
+def construction_stock(client, document, revision, sketch, depth, name):
+    result = client.call("extrude", document=document, revision=revision, sketch=sketch, distance=depth, name=name)
+    body = next(body for body in result["bodies"] if body["featureID"] == result["feature"]["id"])
+    return result["revision"], body
+
+
+def repair_choice(choices, support):
+    (choice,) = [entry["id"] for entry in choices
+                 if entry["kind"] == support["subshapeType"] and entry["bodyID"] == support["bodyId"]
+                 and entry["featureID"] == support["featureId"] and entry["reference"] == support["provenanceKey"]]
+    return choice
+
+
+def assert_construction_repair_persists(client, scratch, document, repair, ready, blocked, repaired, original, supports, filename):
+    assert client.call("get_model", document=document)["manifest"] == blocked["manifest"]
+    assert repair("apply", repairId=ready["repairId"], proofId=ready["proofId"])["status"] == "closed"
+    applied = client.call("get_model", document=document)
+    assert applied["document"]["revision"] == blocked["document"]["revision"] + 1
+    assert applied["document"]["bodies"] == ready["bodies"]
+    assert [item["id"] for item in applied["manifest"]["features"]] == [item["id"] for item in blocked["manifest"]["features"]]
+    feature = next(item for item in applied["manifest"]["features"] if item["id"] == original["id"])
+    assert feature["inputs"] == supports, feature
+    for field in ("entities", "constraints", "planeOffset", "planeAngle"):
+        assert feature["parameters"].get(field) == original["parameters"].get(field), feature
+    assert feature.get("expressions") == original.get("expressions"), feature
+    undone = client.call("history", document=document, revision=applied["document"]["revision"], action="undo")
+    assert client.call("get_model", document=document)["manifest"]["features"] == blocked["manifest"]["features"]
+    assert all(body["id"] != repaired["id"] for body in undone["bodies"]), undone
+    redone = client.call("history", document=document, revision=undone["revision"], action="redo")
+    assert redone["bodies"] == ready["bodies"]
+    output = str(scratch / filename)
+    client.call("save_document", document=document, path=output)
+    client.call("close_document", document=document)
+    reopened = client.call("open_document", path=output)
+    assert reopened["bodies"] == ready["bodies"]
+    model = client.call("get_model", document=reopened["id"])
+    assert next(item for item in model["manifest"]["features"] if item["id"] == original["id"]) == feature
+    client.call("close_document", document=reopened["id"])
+
+
+def check_midplane_reference_repair(client, scratch):
+    document = client.call("new_document")["id"]
+
+    def repair(action, **arguments):
+        return client.call("reference_repair", document=document, action=action, **arguments)
+
+    outline = client.call("create_sketch", document=document, revision=0, plane="XY",
+                          shape="rectangle", width=14, height=10)
+    revision = outline["revision"]
+    stocks = []
+    for depth, name in [(4, "First Original"), (10, "Second Original"), (8, "First Spare"), (18, "Second Spare")]:
+        revision, body = construction_stock(client, document, revision, outline["feature"]["id"], depth, name)
+        stocks.append(body)
+    top = [construction_support(body, client.call("get_planar_face", document=document, body=body["id"],
+                                                   cap="end")["reference"]) for body in stocks]
+    faces = client.call("get_topology", document=document, body=stocks[2]["id"], kind="face")["items"]
+    vertical = construction_support(stocks[2], next(face["reference"] for face in faces
+                                                       if face["surface"] == "plane" and "extrusionCap" not in face))
+    profile = client.call("create_sketch", document=document, revision=revision, plane="XY",
+                          shape="rectangle", origin=[2, 3], width=8, height=6, name="Bridge Outline")
+    feature = profile["feature"]
+    feature["inputs"] = top[:2]
+    feature["parameters"]["frame"]["origin"] = [0, 0, 7]
+    feature["parameters"]["planeOffset"] = -1.25
+    midplane = client.call("edit_feature", document=document, revision=profile["revision"], action="replace",
+                           featureID=feature["id"], feature=feature)
+    revision, bridge = construction_stock(client, document, midplane["revision"], feature["id"], 3, "Bridge")
+    assert_body_bounds(bridge, [2, 3, 5.75], [10, 9, 8.75])
+    for body in stocks[:2]:
+        suppressed = client.call("edit_feature", document=document, revision=revision, action="suppress",
+                                 featureID=body["featureID"], allowDownstreamProblems=True)
+        revision = suppressed["revision"]
+    blocked = client.call("get_model", document=document)
+    states = {item["id"]: item["state"] for item in blocked["featureStates"]}
+    assert states[feature["id"]] == states[bridge["featureID"]] == "Blocked", states
+
+    opened = repair("open", revision=revision, featureID=feature["id"], limit=1)
+    assert opened["status"] == "open" and opened["kind"] == "midplane"
+    assert opened["choiceIds"] == [None, None] and "choiceId" not in opened
+    repair_id = opened["repairId"]
+    rest = repair("status", repairId=repair_id, offset=1, limit=100)
+    choices = opened["choices"] + rest["choices"]
+    assert len({item["id"] for item in choices}) == rest["total"] == opened["total"]
+    first, second = (repair_choice(choices, support) for support in top[2:])
+    side = repair_choice(choices, vertical)
+    repair("select", repairId=repair_id, choiceId=first, error=True)
+    repair("select", repairId=repair_id, choiceIds=[first, first], error=True)
+    failed = wait_for_reference_repair(repair, repair("select", repairId=repair_id, choiceIds=[first, side]), "failed")
+    assert not failed.get("proofId") and "parallel" in failed["error"].lower()
+    repair("preview", repairId=repair_id, error=True)
+
+    selected = wait_for_reference_repair(repair, repair("select", repairId=repair_id, choiceIds=[first, second]), "open")
+    assert selected["choiceIds"] == [first, second]
+    ready = wait_for_reference_repair(repair, repair("preview", repairId=repair_id), "ready")
+    stale = ready["proofId"]
+    selected = wait_for_reference_repair(repair, repair("select", repairId=repair_id, choiceIds=[second, first]), "open")
+    assert selected["choiceIds"] == [second, first] and not selected.get("proofId")
+    repair("apply", repairId=repair_id, proofId=stale, error=True)
+    wait_for_reference_repair(repair, repair("select", repairId=repair_id, choiceIds=[first, second]), "open")
+    ready = wait_for_reference_repair(repair, repair("preview", repairId=repair_id), "ready")
+    assert ready["proofId"] != stale and ready["revision"] == revision
+    assert repair("cancel", repairId=repair_id)["status"] == "closed"
+    assert client.call("get_model", document=document)["manifest"] == blocked["manifest"]
+    reopened = repair("open", revision=revision, featureID=feature["id"])
+    assert reopened["repairId"] != repair_id
+    repair("apply", repairId=repair_id, proofId=ready["proofId"], error=True)
+    repair_id = reopened["repairId"]
+    pair = [repair_choice(reopened["choices"], support) for support in top[2:]]
+    wait_for_reference_repair(repair, repair("select", repairId=repair_id, choiceIds=pair), "open")
+    ready = wait_for_reference_repair(repair, repair("preview", repairId=repair_id), "ready")
+    repaired = next(body for body in ready["bodies"] if body["id"] == bridge["id"])
+    assert repaired["featureID"] == bridge["featureID"] and repaired["solidCount"] == 1
+    assert_body_bounds(repaired, [2, 3, 11.75], [10, 9, 14.75])
+    assert math.isclose(repaired["volumeMM3"], 144, abs_tol=1e-7), repaired
+    original = next(item for item in blocked["manifest"]["features"] if item["id"] == feature["id"])
+    assert_construction_repair_persists(client, scratch, document, repair, ready, blocked, repaired, original, top[2:],
+                                        "MCP Repaired Midplane.maccad")
+
+
+def check_angled_reference_repair(client, scratch):
+    document = client.call("new_document")["id"]
+
+    def repair(action, **arguments):
+        return client.call("reference_repair", document=document, action=action, **arguments)
+
+    named = client.call("set_parameters", document=document, revision=0,
+                        parameters=[{"name": "tab_angle", "kind": "angle", "formula": {"text": "30 deg", "lengthUnit": "mm"}}])
+    outline = client.call("create_sketch", document=document, revision=named["revision"], plane="XY",
+                          shape="rectangle", width=14, height=9)
+    revision, source = construction_stock(client, document, outline["revision"], outline["feature"]["id"], 6, "Original Hinge")
+    pierced = client.call("create_sketch", document=document, revision=revision, plane="XY",
+                          shape="rectangle", width=14, height=9, name="Spare Stock Outline")
+    pierced_feature = pierced["feature"]
+    pierced_feature["parameters"]["entities"].append(
+        {"id": str(uuid4()), "kind": "circle", "center": [7, 4], "radius": 1, "construction": False}
+    )
+    modified = client.call("edit_feature", document=document, revision=pierced["revision"], action="replace",
+                           featureID=pierced_feature["id"], feature=pierced_feature)
+    revision, spare = construction_stock(client, document, modified["revision"], pierced_feature["id"], 14, "Spare Hinge")
+
+    def cap(body, end):
+        result = client.call("get_planar_face", document=document, body=body["id"], cap=end)
+        return construction_support(body, result["reference"])
+
+    def front_top_edge(body, height):
+        edges = client.call("get_topology", document=document, body=body["id"], kind="edge")["items"]
+        for edge in edges:
+            if edge["curve"] != "line":
+                continue
+            sample = client.call("measure", document=document, body=body["id"], kind="length", reference=edge["reference"])
+            if math.isclose(sample["lengthMM"], 14, abs_tol=1e-7) and all(
+                math.isclose(value, expected, abs_tol=1e-7) for value, expected in zip(sample["pointMM"], [7, 0, height])
+            ):
+                return construction_support(body, edge["reference"], edge=True)
+        raise AssertionError("The stock's straight front top edge must be selectable.")
+
+    original_supports = [cap(source, "end"), front_top_edge(source, 6)]
+    replacements = [cap(spare, "end"), front_top_edge(spare, 14)]
+    faces = client.call("get_topology", document=document, body=spare["id"], kind="face")["items"]
+    side_faces = [client.call("get_planar_face", document=document, body=spare["id"], reference=face["reference"])
+                  for face in faces if face["surface"] == "plane" and "extrusionCap" not in face]
+    front_face, = [face["reference"] for face in side_faces if face["normal"] == [0, -1, 0]]
+    other_face = construction_support(spare, front_face)
+    profile = client.call("create_sketch", document=document, revision=revision, plane="XY", shape="rectangle",
+                          origin=[2, 1], width=6, height=4, name="Angled Tab Outline")
+    feature = profile["feature"]
+    feature["inputs"] = original_supports
+    feature["expressions"] = [{"field": {"planeAngle": {}}, "formula": {"text": "tab_angle", "lengthUnit": "mm"}}]
+    feature["parameters"]["planeAngle"] = math.pi / 6
+    feature["parameters"]["planeOffset"] = -1.5
+    angled = client.call("edit_feature", document=document, revision=profile["revision"], action="replace",
+                         featureID=feature["id"], feature=feature)
+    revision, tab = construction_stock(client, document, angled["revision"], feature["id"], 2, "Angled Tab")
+    suppressed = client.call("edit_feature", document=document, revision=revision, action="suppress",
+                             featureID=source["featureID"], allowDownstreamProblems=True)
+    blocked = client.call("get_model", document=document)
+    states = {item["id"]: item["state"] for item in blocked["featureStates"]}
+    assert states[feature["id"]] == states[tab["featureID"]] == "Blocked", states
+    opened = repair("open", revision=suppressed["revision"], featureID=feature["id"])
+    assert opened["status"] == "open" and opened["kind"] == "angled" and opened["choiceIds"] == [None, None], opened
+    assert all(entry["kind"] == "face" for entry in opened["choices"])
+    repair_id = opened["repairId"]
+    face = repair_choice(opened["choices"], replacements[0])
+    other = repair_choice(opened["choices"], other_face)
+
+    def select_face(choice):
+        result = wait_for_reference_repair(repair, repair("select", repairId=repair_id, choiceIds=[choice]), "open")
+        assert result["choiceIds"] == [choice, None], result
+        hinges = [entry for entry in result["choices"] if entry["kind"] == "edge"]
+        assert len(hinges) == 4 and all(entry["faceChoiceId"] == choice and entry["bodyID"] == spare["id"] for entry in hinges)
+        return hinges
+
+    top_hinges = select_face(face)
+    hinge = repair_choice(top_hinges, replacements[1])
+    repair("preview", repairId=repair_id, error=True)
+    front_hinges = select_face(other)
+    # The same physical edge has a different directed use on this face.
+    assert repair_choice(front_hinges, replacements[1]) != hinge
+    assert {entry["id"] for entry in top_hinges}.isdisjoint(entry["id"] for entry in front_hinges)
+    repair("select", repairId=repair_id, choiceIds=[other, hinge], error=True)
+    assert repair_choice(select_face(face), replacements[1]) == hinge
+    selected = wait_for_reference_repair(repair, repair("select", repairId=repair_id, choiceIds=[face, hinge]), "open")
+    assert selected["choiceIds"] == [face, hinge]
+    ready = wait_for_reference_repair(repair, repair("preview", repairId=repair_id), "ready")
+    repaired = next(body for body in ready["bodies"] if body["id"] == tab["id"])
+    assert repaired["featureID"] == tab["featureID"] and repaired["solidCount"] == 1
+    assert math.isclose(repaired["volumeMM3"], 48, abs_tol=1e-7), repaired
+    assert_body_bounds(repaired, [*tab["minimumMM"][:2], tab["minimumMM"][2] + 8],
+                       [*tab["maximumMM"][:2], tab["maximumMM"][2] + 8])
+    original = next(item for item in blocked["manifest"]["features"] if item["id"] == feature["id"])
+    assert_construction_repair_persists(client, scratch, document, repair, ready, blocked, repaired, original, replacements,
+                                        "MCP Repaired Angled Sketch.maccad")
 
 
 def wait_for_plan(client, document, preview, expected):
