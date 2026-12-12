@@ -185,6 +185,7 @@ def check(client, scratch):
     check_workflow(client, scratch)
     check_world_sketch_point_measurement(client, scratch)
     check_geometry_measurements(client, scratch)
+    check_hardware(client, scratch)
     check_fitted_parts(client, scratch)
     check_historical_insertion(client, scratch)
     check_linked_instances(client, scratch)
@@ -220,6 +221,63 @@ def check(client, scratch):
     check_midplane_reference_repair(client, scratch)
     check_angled_reference_repair(client, scratch)
     assert client.call("list_documents") == {"documents": []}
+
+
+def check_hardware(client, scratch):
+    catalog = client.call("hardware_catalog")
+    assert catalog["total"] == len({row["size"] for row in catalog["items"]}) == 16
+    unc, = client.call("hardware_catalog", size="1/4-20", series="unc")["items"]
+    unf, = client.call("hardware_catalog", size="1/4-28", series="unf")["items"]
+    assert unc["nominalDiameterMM"] == unf["nominalDiameterMM"] == 6.35
+    assert math.isclose(unc["tapDrillMM"], 5.1054) and math.isclose(unf["tapDrillMM"], 5.4102)
+    assert math.isclose(unc["pitchMM"], 1.27) and math.isclose(unf["pitchMM"], 25.4 / 28)
+    assert client.call("hardware_catalog", size="m3", series="unc")["total"] == 0
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def preview(tool, status="ready", **args):
+        rev = call("get_model")["document"]["revision"]
+        return wait_for_plan(client, doc, call(tool, revision=rev, **args), status)
+
+    def check(model, size, length):
+        blank, = model["bodies"]
+        assert math.isclose(blank["minimumMM"][2], -length) and math.isclose(blank["maximumMM"][2], size["headHeightMM"])
+        volume = math.pi / 4 * (size["nominalDiameterMM"] ** 2 * length + size["headDiameterMM"] ** 2 * size["headHeightMM"])
+        volume -= math.sqrt(3) / 2 * size["socketAcrossFlatsMM"] ** 2 * size["socketDepthMM"]
+        assert math.isclose(blank["volumeMM3"], volume)
+        return blank["id"]
+
+    preview("socket_head_fastener", "failed", size="m3", length=0.05)
+    steps = [
+        {"command": "maccad_hardware_catalog", "as": "series", "arguments": {"size": "1/4-20"}},
+        {"command": "maccad_set_parameters", "arguments": {"parameters": [
+            dict(name="grip", kind="length", formula=dict(text="0.5 in", lengthUnit="mm"))]}},
+        {"command": "maccad_socket_head_fastener", "as": "hardware", "arguments": {
+            "size": "$series.items.0.size", "length": 10, "lengthFormula": "grip", "name": "Socket screw"}}]
+    created = preview("preview_plan", steps=steps)
+    record = created["results"][-1]
+    assert record["size"] == "1/4-20" and math.isclose(record["lengthMM"], 12.7)
+    body = check(call("apply_plan", planId=created["planId"]), unc, 12.7)
+    assert body == record["bodyID"]
+    changed = preview("socket_head_fastener", size="m3", replace=record["featureID"], length=16)
+    m3, = client.call("hardware_catalog", size="m3")["items"]
+    assert check(changed, m3, 16) == body
+    call("cancel_plan", planId=changed["planId"])
+    assert check(call("get_model")["document"], unc, 12.7) == body
+    changed = preview("socket_head_fastener", size="m3", replace=record["featureID"], length=16)
+    applied = call("apply_plan", planId=changed["planId"])
+    assert check(applied, m3, 16) == body
+    undone = call("history", action="undo", revision=applied["revision"])
+    assert check(undone, unc, 12.7) == body
+    call("history", action="redo", revision=undone["revision"])
+    path = str(scratch / "Hardware.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    saved = client.call("open_document", path=path)
+    assert check(saved, m3, 16) == body
+    client.call("close_document", document=saved["id"])
 
 
 def check_fitted_parts(client, scratch):
@@ -3542,4 +3600,4 @@ if __name__ == "__main__":
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
     if not benchmark_only:
-        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, thread discovery and machining, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, thread discovery and machining, catalog hardware, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")

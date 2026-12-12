@@ -340,4 +340,18 @@ On a fresh copy, select **Base aperture plate**. Follow the [PNG export exercise
 | --- | --- |
 | [![Section showing the original one millimeter gaps](screenshots/36-kepler-tight.png)](screenshots/36-kepler-tight.png) | [![Taller fins and three millimeter gaps at the floors and sidewalls](screenshots/36-kepler-wide.png)](screenshots/36-kepler-wide.png) |
 
+### 37 Vela Hardware Rail
+
+[Editable model](37%20Vela%20Hardware%20Rail.maccad) · [Socket-head blanks](../docs/solid-modeling.md#insert-a-socket-head-fastener-blank) · [Catalog through MCP](../docs/mcp.md#match-fasteners-and-holes)
+
+[![Six steel metric and six brass UNC socket heads arranged by size in a blue rail](screenshots/37-vela-hardware-rail.png)](screenshots/37-vela-hardware-rail.png)
+
+1. Switch to **Front** and set a **Y** section at **−12 mm** to look inside the six steel metric blanks. The brass back row uses UNC sizes. Both rows have smooth shanks and blind hex sockets.
+2. On a copy, change `grip` from **16 mm** to **24 mm**. All twelve tips move down **8 mm**. The heads stay at the same height.
+3. Measure clearance between the rail and the steel **M6** blank. Its 6 mm shank in a 6.6 mm hole leaves **0.3 mm** radial clearance at either length.
+
+| 16 mm below the head | 24 mm below the head |
+| --- | --- |
+| [![Section through the six steel socket heads and short shanks](screenshots/37-vela-short.png)](screenshots/37-vela-short.png) | [![All six tips extend a further eight millimeters below the rail](screenshots/37-vela-long.png)](screenshots/37-vela-long.png) |
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

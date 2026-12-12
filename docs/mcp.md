@@ -218,6 +218,24 @@ To change the angle in [Altair Tilt Table](../Examples/README.md#33-altair-tilt-
 
 Call `maccad_replace_vertex_plane` with `document`, `revision`, `sketch` and the three ordered `vertices`. Check the preview with `maccad_plan_status`. The index table's maximum Z changes from 18.8 to 34 mm with unchanged volume. Apply or cancel the plan. The edit keeps the sketch ID, dimensions, offset and projected links.
 
+### Match fasteners and holes
+
+Call `maccad_hardware_catalog` without a document to read all 16 sizes, or filter by `series` (`metricCoarse`, `unc`, `unf`) or `size`. Each row gives the nominal diameter, pitch, clearance and tap-drill diameters, head diameter and height, socket width across flats and socket depth in millimeters. A catalog query can also run inside a modeling plan.
+
+Use the returned `size` key with `maccad_socket_head_fastener`, a Hole `preset` or a Thread. This example creates one blank on the XY plane. The underside of its head sits at Z = 0 and the shank extends along −Z.
+
+~~~json
+[
+  {"command":"maccad_hardware_catalog","as":"stock","arguments":{"size":"1/4-20"}},
+  {"command":"maccad_socket_head_fastener","as":"blank",
+   "arguments":{"size":"$stock.items.0.size","length":12.7,"name":"Half-inch grip"}}
+]
+~~~
+
+Supply `length` in mm, optionally with `lengthFormula`. To change a saved blank's size or length, pass its feature ID as `replace` and omit `componentID`. Resend the formula to keep it. A literal length alone replaces the formula. Apply or cancel the plan after reviewing `size`, `lengthMM` and `bodyID`. The smooth blank supports clearance checks. Use [Thread](#model-a-thread-from-a-cylindrical-wall) to add helical geometry.
+
+In [Vela](../Examples/README.md#37-vela-hardware-rail), change `grip` to 24 mm and compare the measured gaps with half the difference between `clearanceMM` and `nominalDiameterMM`.
+
 ### Model a thread from a cylindrical wall
 
 1. Call `maccad_get_topology` with the body ID, `kind: "face"`, `space: "authored"` and `filter: {"surface":"cylinder"}`. Pass a face's `selector` as `wall` to `maccad_get_thread_rims`. Both queries work in a modeling plan.

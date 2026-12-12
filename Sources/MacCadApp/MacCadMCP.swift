@@ -76,7 +76,7 @@ struct MacCadMCP {
              ["path": string, "overwrite": boolean]),
         tool("get_model", "Read the exact native manifest, feature states, active body IDs and versions, and model revision.", readOnly: true),
         topologyTool, measureGeometryTool, manufacturingChecksTool,
-        threadRimsTool, threadTool,
+        threadRimsTool, threadTool, hardwareCatalogTool, fastenerTool,
         tool("get_planar_face", "Read the exact native sketch frame and trimmed-face centroid using a persistent face reference or an extrusion cap. Pass hinges: {} for straight hinge selectors and directed endpoints, paginated by offset and limit.",
              faceArguments.merging(["hinges": modelingObject(["offset": integer, "limit": integer], requiring: [])]) { _, value in value }, requiring: ["body"], readOnly: true),
         tool("get_sketch_regions", "List bounded regions of a solved sketch with persistent references, areas, and local bounds. Available as a read-only modeling plan step.",
@@ -246,6 +246,7 @@ struct MacCadMCP {
              "maccad_export_library_part", "maccad_export_library_pack", "maccad_preview_library_import",
              "maccad_apply_library_import", "maccad_cancel_library_import":
             return try await libraryCall(name, args: args)
+        case "maccad_hardware_catalog": return try hardwareCatalog(args)
         case "maccad_list_documents": return ["documents": application.mcpWindows.map(summary)]
         case "maccad_new_document": return summary(try application.mcpNewWindow())
         case "maccad_open_document": return summary(try await application.mcpOpen(args.path(extensions: ["maccad"])))
@@ -303,6 +304,7 @@ struct MacCadMCP {
             return try ["document": summary(window), "manifest": json(doc.part.package.manifest), "featureStates": features]
         case "maccad_get_topology": return try await topology(args, in: doc.part, geometry: doc.geometry)
         case "maccad_get_thread_rims": return try await threadRims(args, in: doc.part, geometry: doc.geometry)
+        case "maccad_socket_head_fastener": return try previewSingleStep(.fastener, args, in: doc)
         case "maccad_thread": return try previewSingleStep(.thread, args, in: doc)
         case "maccad_get_planar_face": return try await planarFaceSummary(args, in: doc.part, geometry: doc.geometry)
         case "maccad_get_sketch_regions": return try await sketchRegions(args, in: doc.part)
@@ -1165,6 +1167,7 @@ struct MacCadMCP {
                     }
                 case .measureGeometry: result = try await measureGeometry(args, in: part, geometry: geometry)
                 case .getTopology: result = try await topology(args, in: part, geometry: geometry)
+                case .hardwareCatalog: result = try hardwareCatalog(args)
                 case .getThreadRims: result = try await threadRims(args, in: part, geometry: geometry)
                 case .getPlanarFace: result = try await planarFaceSummary(args, in: part, geometry: geometry)
                 case .getSketchRegions: result = try await sketchRegions(args, in: part)
@@ -1231,10 +1234,11 @@ struct MacCadMCP {
                     result["copiedFeatureIDs"] = after.features.filter { !oldIDs.contains($0.id) }.map { $0.id.description }
                     result["copiedParameters"] = (after.parameters ?? []).map(\.name).filter { !oldNames.contains($0) }
                     edit = NativeEdit(featureID: id, selection: id) { _ in candidate }
-                case .repeatFeature, .linkedInstance, .fittedPart, .thread:
+                case .repeatFeature, .linkedInstance, .fittedPart, .thread, .fastener:
                     let feature: Feature
                     switch step.command {
                     case .linkedInstance: feature = try linkedInstance(args, in: part)
+                    case .fastener: feature = try fastener(args, in: part, componentID: componentID)
                     case .thread: feature = try threadFeature(args, in: part)
                     case .fittedPart: feature = try fittedPart(args, in: part)
                     default: feature = try featureRepeat(args, in: part)
@@ -1336,6 +1340,10 @@ struct MacCadMCP {
                 ["bodyID": change.target.bodyId.description, "copyIndices": change.positions.sorted(),
                  "volumeChangeMM3": change.volumeChange]
             }
+        }
+        if command == .fastener, let editedFeature, case .socketHeadFastener(let blank) = editedFeature.parameters {
+            receipt["size"] = blank.size.rawValue
+            receipt["lengthMM"] = blank.length
         }
         if command == .fittedPart, let editedFeature, case .fittedPart(let fit) = editedFeature.parameters {
             receipt["fit"] = ["kind": fit.kind.rawValue, "clearanceMM": fit.clearance, "thicknessMM": fit.thickness,

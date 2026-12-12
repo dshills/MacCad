@@ -3735,3 +3735,9 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 
 - Run `check_thread` through stdio. Check opposite inward directions, M10 diameter matching, rejected sizes, insufficient runout, inactive formulas and a stale body. Cancel a left-hand preview and reuse the result of a rim query in a new custom right-hand thread step. Confirm exact material removal and shop drawing export.
 - On [Metric Thread Pair](../../Examples/README.md#reverse-the-metric-thread-pair), discover both rims of the 10 mm shaft and the 8.5 mm bore at their historical versions. Replace both operations in one plan. Verify left-hand cuts, retained shared length expression, original support and body IDs and one solid each after reopening.
+
+## Local MCP catalog hardware
+
+- Run `check_hardware` through stdio. Inspect metric, UNC and UNF entries before opening a document. Verify pitch and pilot differences on the same nominal quarter-inch shaft. Reuse the catalog result in a plan with a named half-inch length.
+- Replace the 1/4-20 blank with an M3. Verify the head datum, length and analytic volume including the blind hex socket. Check invalid length, Cancel, Apply, Undo, Redo and reopen.
+- On [Vela](../../Examples/README.md#37-vela-hardware-rail), measure the 12 clearances at 16 and 24 mm and after reopening. Check zero overlap and unchanged head tops against catalog dimensions.

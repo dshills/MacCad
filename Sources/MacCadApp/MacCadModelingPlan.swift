@@ -24,6 +24,8 @@ struct MacCadModelingPlan {
         case setMotion = "maccad_set_motion"
         case measureGeometry = "maccad_measure_geometry"
         case getTopology = "maccad_get_topology"
+        case hardwareCatalog = "maccad_hardware_catalog"
+        case fastener = "maccad_socket_head_fastener"
         case getThreadRims = "maccad_get_thread_rims"
         case thread = "maccad_thread"
         case getPlanarFace = "maccad_get_planar_face"
@@ -86,6 +88,8 @@ struct MacCadModelingPlan {
             case .setMotion: "Set Assembly Position"
             case .measureGeometry: "Measure Geometry"
             case .getTopology: "Find Solid References"
+            case .hardwareCatalog: "Read Hardware Catalog"
+            case .fastener: "Socket Head Fastener Blank"
             case .getThreadRims: "Find Thread Rims"
             case .thread: "Thread"
             case .getPlanarFace: "Read Planar Face"
@@ -182,7 +186,7 @@ struct MacCadModelingPlan {
                 switch command {
                 case .createSketch, .createFaceSketch, .createSketchGeometry, .importSketchDXF, .extrude,
                      .revolve, .hole, .pocket, .fillet, .chamfer, .loft, .shell, .splitBody, .boolean,
-                     .bodyPattern, .repeatFeature, .linkedInstance, .fittedPart, .thread, .sheetMetal, .leadScrew, .matchingNut:
+                     .bodyPattern, .repeatFeature, .linkedInstance, .fittedPart, .thread, .fastener, .sheetMetal, .leadScrew, .matchingNut:
                     guard arguments["replace"] == nil else { throw MCPFailure("Insert a new feature, not a replacement.") }
                 case .getTopology, .getPlanarFace, .getSketchRegions, .getThreadRims:
                     guard object["continueBodyHistory"] == nil else { throw MCPFailure("Discovery cannot continue body history.") }
