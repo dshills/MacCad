@@ -1255,12 +1255,14 @@ struct WorkspaceView: View {
         let move = document.featureMove, insertion = document.featureInsertion
         let instance = document.independentInstance
         let componentPlacement = document.hasComponentPlacementReview ? document.componentPlacementDraft : nil
+        let alignment = componentPlacement == nil ? nil : document.componentAlignment
         let bodyGroupCount = candidate.bodyGroupMoveCount
         let hasWarnings = move == nil ? !issues.isEmpty : issues.contains(where: \.isFailure)
         let position = move.flatMap { draft in draft.destination.map { featureMovePosition($0, in: featureMoveNeighbors(draft), links: currentLinks) } }
         let title: String, applyTitle: String, icon: String
         if componentPlacement != nil {
-            title = "Review Component Placement"; applyTitle = "Apply Placement"; icon = "move.3d"
+            title = alignment == nil ? "Review Component Placement" : "Review Component Alignment"
+            applyTitle = "Apply Placement"; icon = "move.3d"
         } else if bodyGroupCount > 0 {
             title = "Review Body Move"; applyTitle = "Apply Move"; icon = "move.3d"
         } else if insertion != nil {
@@ -1280,6 +1282,22 @@ struct WorkspaceView: View {
             Label(title, systemImage: hasWarnings ? "exclamationmark.triangle" : icon).font(.headline)
             if let componentPlacement {
                 LabeledContent("Component", value: componentPlacement.componentName).font(.caption)
+                if let alignment {
+                    if let source = alignment.sources.first(where: { $0.id == alignment.source }) {
+                        LabeledContent("Source", value: source.title).font(.caption)
+                    }
+                    if let destination = alignment.destinations.first(where: { $0.id == alignment.destination }) {
+                        LabeledContent("Destination", value: destination.title).font(.caption)
+                    }
+                    let shown = document.reviewView == .proposed ? candidate.result : document.part
+                    let pose = shown.package.manifest.componentPlacement(componentPlacement.componentID)
+                    let position = (0..<3).map { Dimensions.format(pose.translation[$0], unit: componentPlacement.unit) }
+                    let rotation = (0..<3).map { Dimensions.formatAngle(pose.rotation[$0]) }
+                    LabeledContent("XYZ Position (\(componentPlacement.unit.rawValue))", value: position.joined(separator: ", "))
+                        .font(.caption.monospacedDigit())
+                    LabeledContent("XYZ Rotation (°)", value: rotation.joined(separator: ", "))
+                        .font(.caption.monospacedDigit())
+                }
             } else if bodyGroupCount > 0 {
                 LabeledContent("Bodies moved", value: bodyGroupCount.formatted()).font(.caption)
             } else if let insertion, let anchor = currentLinks[insertion.anchor] {
@@ -2271,7 +2289,9 @@ private struct ComponentPlacementInspector: View {
     @State private var position: [String]
     @State private var rotation: [String]
     @State private var exactCoordinates: [Coordinate: ExactCoordinate]
+    @State private var gapText = "0"
     @FocusState private var focused: Coordinate?
+    @FocusState private var gapFocused: Bool
 
     init(document: SceneDocument, draft: SceneDocument.ComponentPlacementDraft, style: WorkspaceStyle) {
         self.document = document
@@ -2298,23 +2318,38 @@ private struct ComponentPlacementInspector: View {
             VStack(alignment: .leading, spacing: 14) {
                 Label("Move Component", systemImage: "move.3d").font(.headline).accessibilityAddTraits(.isHeader)
                 Text(draft.componentName).font(.subheadline.weight(.medium))
-                axisFields(.position, unit: draft.unit.rawValue, values: $position).disabled(preparing || dragging)
-                axisFields(.rotation, unit: "°", values: $rotation).disabled(preparing || dragging)
-                Text("Rotations apply around the component’s origin in X, Y, Z order.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Text("Drag an arrow or ring in the Solid view. For keyboard placement, focus the viewport and press X, Y, or Z to choose an axis. Hold Shift when choosing a rotation axis. Use the arrow keys to step.")
-                    .font(.caption).foregroundStyle(.secondary)
+                if let alignment = document.componentAlignment {
+                    alignmentFields(alignment)
+                } else {
+                    Button {
+                        focused = nil
+                        document.beginComponentAlignment()
+                    } label: {
+                        Label("Align to Component", systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right")
+                    }
+                    .disabled(!document.canBeginComponentAlignment)
+                    .help("Choose matching geometry on two components.")
+                    .accessibilityIdentifier("component-align-geometry")
+                    axisFields(.position, unit: draft.unit.rawValue, values: $position).disabled(preparing || dragging)
+                    axisFields(.rotation, unit: "°", values: $rotation).disabled(preparing || dragging)
+                    Text("Drag an arrow or ring in Solid, or enter exact values. Rotation uses X, Y, Z order about the component’s origin.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 if preparing {
                     ProgressView("Validating placement…").controlSize(.small)
-                } else if case .failure(let error) = result {
+                } else if document.componentAlignment == nil, case .failure(let error) = result {
                     ErrorBanner(message: error.localizedDescription, tint: style.invalid)
                 } else if let error = document.error {
                     ErrorBanner(message: error, tint: style.invalid)
                 }
                 InspectorFooter(cancelTitle: "Cancel Placement", cancel: document.cancelCommand,
-                                primaryTitle: "Preview", primaryDisabled: preparing || dragging || parsed == nil || parsed == draft.placement) {
-                    guard let parsed else { return }
-                    document.previewComponentPlacement(parsed.translation, rotation: parsed.rotation, draftID: draft.id)
+                                primaryTitle: "Preview", primaryDisabled: preparing || dragging ||
+                                    !(document.componentAlignment?.canPreview ?? (parsed != nil && parsed != draft.placement))) {
+                    if document.componentAlignment != nil {
+                        document.previewComponentAlignment()
+                    } else if let parsed {
+                        document.previewComponentPlacement(parsed.translation, rotation: parsed.rotation, draftID: draft.id)
+                    }
                 }
             }
             .padding(14).frame(maxWidth: .infinity, alignment: .leading)
@@ -2330,7 +2365,90 @@ private struct ComponentPlacementInspector: View {
             exactCoordinates[Coordinate(group: group, axis: edit.axis)] = .init(text: text, value: edit.value)
             if edit.rotating { rotation[edit.axis] = text } else { position[edit.axis] = text }
         }
+        .onChange(of: document.componentAlignment?.kind, initial: true) { _, _ in
+            if let gap = document.componentAlignment?.gap { gapText = Dimensions.format(gap, unit: draft.unit) }
+        }
+        .onChange(of: document.componentAlignment?.gap) { _, gap in
+            if let gap, !gapFocused, alignmentGap != gap { gapText = Dimensions.format(gap, unit: draft.unit) }
+        }
         .accessibilityIdentifier("component-placement-editor")
+    }
+
+    private var alignmentGap: Double? {
+        guard let gap = try? Dimensions.length(gapText, unit: draft.unit),
+              ComponentPlacement.translationRange.contains(gap) else { return nil }
+        return gap
+    }
+
+    private func commitAlignmentGap() {
+        guard let alignment = document.componentAlignment, alignment.kind == .face else { return }
+        document.setComponentAlignmentOptions(gap: alignmentGap, flip: alignment.flip)
+    }
+
+    private func alignmentFields(_ alignment: SceneDocument.ComponentAlignmentDraft) -> some View {
+        VStack(alignment: .leading, spacing: 11) {
+            HStack {
+                Text("Align to Component").font(.callout.weight(.semibold))
+                Spacer()
+                Button("Free Move", action: document.clearComponentAlignment)
+                    .accessibilityIdentifier("component-free-move")
+            }
+            Picker("Geometry", selection: Binding(get: { alignment.kind }, set: document.beginComponentAlignment)) {
+                Text("Faces").tag(ComponentAlignmentReference.Kind.face)
+                Text("Edges").tag(ComponentAlignmentReference.Kind.edge)
+                Text("Points").tag(ComponentAlignmentReference.Kind.point)
+            }
+            .labelsHidden().pickerStyle(.segmented).fixedSize(horizontal: false, vertical: true)
+            alignmentPicker("Source", choices: alignment.sources, selected: alignment.source,
+                            change: document.setComponentAlignmentSource)
+            alignmentPicker("Destination", choices: alignment.destinations, selected: alignment.destination,
+                            change: document.setComponentAlignmentDestination)
+                .disabled(alignment.source == nil)
+            if alignment.sources.isEmpty || alignment.destinations.isEmpty {
+                Text("Choose another geometry type or show a component with a compatible reference.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if alignment.kind == .face {
+                let label = "Gap (\(draft.unit.rawValue))"
+                LabeledContent(label) {
+                    TextField(label, text: Binding(get: { gapText }, set: { text in
+                        gapText = text
+                        document.setComponentAlignmentOptions(gap: nil, flip: alignment.flip)
+                    }))
+                    .labelsHidden().textFieldStyle(.roundedBorder).font(.body.monospacedDigit())
+                    .frame(width: 104)
+                    .accessibilityIdentifier("component-alignment-gap")
+                    .focused($gapFocused)
+                    .onSubmit(commitAlignmentGap)
+                    .onChange(of: gapFocused) { _, focused in if !focused { commitAlignmentGap() } }
+                }
+                if alignmentGap == nil {
+                    Text("Enter a gap between −100,000 and 100,000 mm.")
+                        .font(.caption).foregroundStyle(style.invalid)
+                }
+                Text("Positive gap moves the source plane along the destination face’s outward normal.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if alignment.kind != .point {
+                Toggle(alignment.kind == .face ? "Match Face Normals" : "Reverse Edge Direction",
+                       isOn: Binding(get: { alignment.flip }, set: { flip in
+                           document.setComponentAlignmentOptions(gap: alignmentGap, flip: flip)
+                       }))
+                .accessibilityIdentifier("component-alignment-flip")
+            }
+        }
+    }
+
+    private func alignmentPicker(_ label: String, choices: [SceneDocument.ComponentAlignmentChoice],
+                                 selected: ComponentAlignmentReference?, change: @escaping (ComponentAlignmentReference?) -> Void)
+        -> some View {
+        Picker(label, selection: Binding(get: { selected }, set: change)) {
+            Text("Pick in viewport").tag(nil as ComponentAlignmentReference?)
+            ForEach(choices) { choice in Text(choice.title).tag(Optional(choice.id)) }
+        }
+        .pickerStyle(.menu)
+        .disabled(choices.isEmpty)
+        .accessibilityIdentifier("component-alignment-\(label.lowercased())")
     }
 
     private func axisFields(_ group: AxisGroup, unit: String, values: Binding<[String]>) -> some View {

@@ -456,6 +456,15 @@ struct SolidViewportWorkspace: View {
     }
 
     private var activePickPrompt: (message: String, icon: String, tint: Color)? {
+        if let picking = document.componentAlignmentPicking, split == nil, section == nil {
+            let reference: String = switch picking.kind {
+            case .face: "a planar face"
+            case .edge: "a straight edge"
+            case .point: "a corner point"
+            }
+            let component = picking.choosingSource ? "the source component" : "a destination component"
+            return ("Pick \(reference) on \(component).", "cursorarrow", picking.choosingSource ? style.linear : style.count)
+        }
         if let prompt = document.patternCenterPickPrompt { return (prompt, "scope", style.count) }
         if let plane = document.vertexPlane, !plane.ready { return (plane.focus.prompt, "scope", style.count) }
         if document.isPickingProfileContour { return ("Click an outline to toggle its contour. Choose Done Picking to finish.", "cursorarrow", style.linear) }

@@ -28,6 +28,16 @@ Choose **Preview** to compare **Current** and **Proposed** at the same scale. **
 
 New linked sketch projections follow the relative pose of the source and destination components. Earlier design links replay in their authored coordinates. If a move makes a linked circle oblique to the sketch plane, Preview identifies the affected sketch.
 
+### Align a component to geometry
+
+In **Move Component**, choose **Align to Component**. Pick a source on the moving component, then pick the matching destination on another visible component. Use the Solid viewport or the named **Source** and **Destination** menus. Orbit for a clearer view, or use the menus to choose a reference that another body covers.
+
+- **Faces** align two planar faces and preserve the component position along the destination plane. The normals oppose by default. **Match Face Normals** points them in the same direction. A positive **Gap** moves the source plane along the destination's outward normal. Press Return or leave the field to commit the gap.
+- **Edges** bring the midpoints of two straight edges together and match their directions. **Reverse Edge Direction** points the source edge the other way.
+- **Points** bring two solid corners together and preserve the component's rotation.
+
+Choosing the destination checks the exact placement and opens **Current** and **Proposed**. **Back to Placement** lets you adjust the references or options. **Apply Placement** saves the static pose in one Undo step. Use **Free Move** to return to the numeric controls and viewport handles, or **Cancel Placement** to discard the proposal.
+
 ## Preview and apply
 
 - Use **Model** to revolve a sketch around a construction line, combine active bodies, finish edges, or move and rotate a body. Choose the result mode and target in the inspector, then preview and apply. Drag across a numeric modeling value or its adjacent arrows to scrub it. Click the value to type. Option makes fine steps on dimensions and angles. Shift makes coarse steps on dimensions, angles, and counts. Once a preview is active, later edits update it automatically. Use **Show Inputs** in hole and edge commands to return to picking the original geometry.

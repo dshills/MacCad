@@ -3325,6 +3325,14 @@ All 13 focused component and viewport renderer tests passed. The native window w
 
 The full hosted Xcode suite passed 1,198 tests with three opt-in skips and zero failures in 319.95 seconds of testing. Build input and recovery hashes matched. The test app exited, managed scratch and MacCad entries in `/tmp` were empty, and the temporary AppKit window state from the test host was removed.
 
+### Guided component alignment
+
+The hosted Solid viewport accepted the moving Bracket's front face and the exposed top of a stock block on another component. A foreground solid blocked the covered portion of the destination. The exact review opposed the face normals at a 2.5 mm gap, then matched the normals at a −1.25 mm gap after Back to Placement. Both kept the component's X = 4 mm and Y = 3 mm origin and the bracket's 800 mm³ volume. One Apply saved the pose, one Undo restored it, and Redo and native reopening reproduced the exact assembly.
+
+The named straight-edge choices matched exact midpoints and reversed direction. The point choices produced coincident native vertices while preserving the authored rotation. Canceling a point preview while the geometry worker was held prevented the retired proposal from reaching Review. A fresh attempt completed against the same references.
+
+All 15 focused component and viewport checks passed. The final native walkthrough verified that the inspector fits the default window width, both face references remain highlighted in Review, and the solved XYZ pose is visible. The full Xcode suite passed 1,200 tests with three opt-in skips and zero failures in 314.10 seconds of testing. The test host exited, the source and recovery inventories matched, and the managed scratch, AppKit window state, and MacCad entries in `/tmp` were cleared.
+
 ## Compare a modeling feature
 
 The hosted Solid workspace opened **Four Counterbored Holes** on the Counterbored Mounting Plate while **10 mm Plate Blank** stayed selected. The comparison showed one solid in each frame. The updated cyan plate showed all four new counterbores. Stock volume decreased from 44,000 mm³ to 42,462.882 mm³. The exact difference matched −489.28π mm³. Both views used the same isometric framing.

@@ -503,15 +503,35 @@ enum ViewportPick {
         return pick
     }
 
+    static func findComponentAlignmentReference(point: SIMD2<Float>, size: CGSize, camera: Camera, bodies: [EvaluatedBody],
+                                                kind: ComponentAlignmentReference.Kind, selectableBodies: Set<BodyVersion>,
+                                                showsTangentEdges: Bool, drawableSize: CGSize) -> SceneDocument.Pick? {
+        guard !selectableBodies.isEmpty else { return nil }
+        let pickKind: SceneDocument.Pick.Kind = switch kind {
+        case .face: .face
+        case .edge: .edge
+        case .point: .vertex
+        }
+        guard case .solid(let pick)? = findSelection(
+            point: point, size: size, camera: camera, bodies: bodies, kind: pickKind, selectableBodies: selectableBodies,
+            planarFacesOnly: kind == .face, persistentEdgesOnly: kind == .edge,
+            persistentVerticesOnly: kind == .point, persistentFacesOnly: kind == .face, provenanceOnly: true,
+            analyticFilter: kind == .edge ? .straightEdge : nil,
+            showsTangentEdges: showsTangentEdges, drawableSize: drawableSize, radius: kind == .face ? 0 : 8,
+            featureEdgesOnly: kind == .edge && !showsTangentEdges
+        ) else { return nil }
+        return pick
+    }
+
     static func findSelection(point cursor: SIMD2<Float>, size: CGSize, camera: Camera, bodies: [EvaluatedBody],
                               sketches: [ViewportSketchPath] = [], sketchesOnly: Bool = false,
                               datums: [ViewportDatum] = [],
                               kind: SceneDocument.Pick.Kind? = nil, additionalKind: SceneDocument.Pick.Kind? = nil,
-                              target: BodyVersion? = nil, split: Double? = nil,
+                              target: BodyVersion? = nil, selectableBodies: Set<BodyVersion>? = nil, split: Double? = nil,
                               section: ViewportSection? = nil, sectionSurfaces: [ViewportSectionGeometry.Slice] = [],
                               planarFacesOnly: Bool = false, persistentEdgesOnly: Bool = false, projectableEdgesOnly: Bool = false,
                               circularEdgesOnly: Bool = false, persistentVerticesOnly: Bool = false,
-                              persistentFacesOnly: Bool = false,
+                              persistentFacesOnly: Bool = false, provenanceOnly: Bool = false,
                               analyticFilter: AnalyticFilter? = nil,
                               allowedFaceKeys: Set<String>? = nil, allowedEdgeKeys: Set<String>? = nil,
                               allowedEdges: Set<ModelCommand.EdgeSlot>? = nil,
@@ -560,6 +580,9 @@ enum ViewportPick {
         let acceptsSurfaces = !sketchesOnly && accepts(surfaceKind)
         let acceptsEdges = !sketchesOnly && accepts(.edge), acceptsVertices = !sketchesOnly && accepts(.vertex)
         let pointQuery = radius == 0 && acceptsSurfaces && !acceptsEdges && !acceptsVertices && datums.isEmpty
+        func isSelectable(_ version: BodyVersion) -> Bool {
+            (target == nil || version == target) && version != excludingBody && selectableBodies?.contains(version) != false
+        }
 
         func unproject(_ location: SIMD2<Double>, depth: Double) -> SIMD3<Double>? {
             let local = centered.inverse * SIMD4(2 * location.x / viewportSize.x - 1, 2 * location.y / viewportSize.y - 1, depth, 1)
@@ -568,6 +591,7 @@ enum ViewportPick {
         func faceSelection(in mesh: DisplayMesh, triangle index: Int) -> (ordinal: UInt32, key: String)? {
             let ordinal = surfaceKind == .body ? 0 : mesh.faceKeys[index]
             let key = surfaceKind == .body ? "" : mesh.faceReferences[ordinal] ?? ""
+            if provenanceOnly, !key.isProvenanceKey { return nil }
             if persistentFacesOnly, surfaceKind == .face, key.isEmpty { return nil }
             if planarFacesOnly && (key.isEmpty || !mesh.planarFaceKeys.contains(ordinal)) { return nil }
             if analyticFilter?.accepts(face: ordinal, in: mesh) == false { return nil }
@@ -619,13 +643,13 @@ enum ViewportPick {
                 guard let bodyIndex = bodyIndices[slice.body] else { continue }
                 let transform = clipTransform(relativeTo: slice.mesh.origin), boundsPlanes = localBoundsPlanes(transform)
                 guard slice.mesh.pickIndex.bounds.intersects(boundsPlanes) else { continue }
-                let selectable = kind == .body && (target == nil || target == slice.body) ? (bodyIndex, slice.body) : nil
+                let selectable = kind == .body && isSelectable(slice.body) ? (bodyIndex, slice.body) : nil
                 projectFaces(slice.mesh, transform: transform, boundsPlanes: boundsPlanes, planes: viewPlanes, selectable: selectable)
             }
         }
         var selectableMeshes: [(body: EvaluatedBody, transform: simd_double4x4, boundsPlanes: [SIMD4<Double>])] = []
         for (bodyIndex, body) in bodies.enumerated() {
-            let eligible = (target == nil || body.version == target) && body.version != excludingBody, mesh = body.scene.mesh
+            let eligible = isSelectable(body.version), mesh = body.scene.mesh
             let transform = clipTransform(relativeTo: mesh.origin), boundsPlanes = localBoundsPlanes(transform)
             guard mesh.pickIndex.bounds.intersects(boundsPlanes) else { continue }
             projectFaces(mesh, transform: transform, boundsPlanes: boundsPlanes, planes: modelPlanes,
@@ -697,7 +721,7 @@ enum ViewportPick {
                     let pos = SIMD2(projected.x, projected.y), dist = simd_distance(point, pos)
                     if dist <= radius {
                         let ordinal = UInt32(index + 1), key = mesh.vertexReferences[ordinal] ?? ""
-                        guard !persistentVerticesOnly || !key.isEmpty else { return }
+                        guard !persistentVerticesOnly || !key.isEmpty, !provenanceOnly || key.isProvenanceKey else { return }
                         record(Hit(selection: .solid(.init(kind: .vertex, version: body.version, key: key)),
                                    ordinal: Int(ordinal), distance: dist, depth: projected.z, location: pos))
                     }
@@ -706,7 +730,8 @@ enum ViewportPick {
             guard acceptsEdges else { continue }
             mesh.pickIndex.edges.forEach(overlapping: boundsPlanes) { index in
                 let edge = mesh.edges[index], key = mesh.edgeReferences[edge.key] ?? ""
-                guard !persistentEdgesOnly || !key.isEmpty, !projectableEdgesOnly || edge.isProjectable,
+                guard !persistentEdgesOnly || !key.isEmpty, !provenanceOnly || key.isProvenanceKey,
+                      !projectableEdgesOnly || edge.isProjectable,
                       !featureEdgesOnly || edge.role == .feature,
                       !circularEdgesOnly || edge.isCircular,
                       analyticFilter?.accepts(edge) ?? true,

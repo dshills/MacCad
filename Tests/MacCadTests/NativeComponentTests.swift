@@ -780,6 +780,237 @@ final class NativeComponentTests: XCTestCase {
         try await captureIfRequested(document, environmentKey: "MACCAD_COMPONENT_HANDLE_REVIEW_SCREENSHOT")
     }
 
+    @MainActor func testNativeComponentFaceAlignmentPicksVisibleFacesAndPreservesTangentialPlacement() async throws {
+        let fixture = try await componentPlacementFixture()
+        let moving = fixture.bracket, fixed = fixture.neighbor
+        let initialPose = ComponentPlacement(translation: SIMD3(4, 3, 1))
+        var blockerProfile = try Feature.rectSketch(Point2(39, 13), Point2(45, 21), offset: 9, name: "Upper Bracket Profile")
+        blockerProfile.componentID = fixture.component
+        var blockerExtrusion = Feature.extrude(blockerProfile.id, distance: 2, name: "Upper Bracket")
+        blockerExtrusion.componentID = fixture.component
+        try await append([blockerProfile, blockerExtrusion], to: fixture.history)
+        let blocker = try bodyFor(blockerExtrusion.id, in: fixture.history)
+        try fixture.history.commit(await fixture.history.prepareComponentPlacement(fixture.component, placement: initialPose))
+        let document = try await openDocument(copyOf: fixture.history.current.package)
+        let before = document.part
+        let viewport = try DrawableViewport(document: document)
+        let frame = NSRect(x: 100, y: 100, width: 850, height: 580)
+        let window = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = viewport
+        window.orderFrontRegardless()
+        viewport.drawableSize = frame.size
+        defer {
+            window.close()
+            document.cancelOperations()
+        }
+        let movingWorld = try XCTUnwrap(before.assembledBody(moving.version))
+        let fixedWorld = try XCTUnwrap(before.assembledBody(fixed.version))
+        let front = try await movingWorld.planarFace(normal: SIMD3(0, -1, 0), geometry: geometry)
+        let top = try await fixedWorld.planarFace(normal: SIMD3(0, 0, 1), geometry: geometry)
+        let source = ComponentAlignmentReference(version: moving.version, key: front, kind: .face)
+        let destination = ComponentAlignmentReference(version: fixed.version, key: top, kind: .face)
+
+        func click(_ location: SIMD3<Double>, in orientation: Camera.Orientation) throws {
+            document.orient(orientation, animated: false)
+            viewport.update(increasedContrast: false, light: false)
+            let camera = document.camera, size = viewport.bounds.size
+            let aspect = Float(viewport.drawableSize.width / viewport.drawableSize.height)
+            let matrix = camera.matrix(aspect: aspect, relativeTo: camera.center)
+            let screen = try XCTUnwrap(camera.screenPoint(location, matrix: matrix, size: size))
+            let local = CGPoint(x: screen.x, y: viewport.isFlipped ? screen.y : size.height - screen.y)
+            let point = viewport.convert(local, to: nil)
+            func event(_ type: NSEvent.EventType, pressure: Float) throws -> NSEvent {
+                try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0,
+                                                windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                                                clickCount: 1, pressure: pressure))
+            }
+            viewport.mouseDown(with: try event(.leftMouseDown, pressure: 1))
+            viewport.mouseUp(with: try event(.leftMouseUp, pressure: 0))
+        }
+
+        func check(_ part: PartEvaluation, gap: Double, sameDirection: Bool,
+                   file: StaticString = #filePath, line: UInt = #line) async throws {
+            let transformed = try XCTUnwrap(part.assembledBody(moving.version), file: file, line: line)
+            let stationary = try XCTUnwrap(part.assembledBody(fixed.version), file: file, line: line)
+            let sourcePlane = try await geometry.planarFaceCentroid(of: front, on: transformed.scene.solid)
+            let fixedPlane = try await geometry.planarFaceCentroid(of: top, on: stationary.scene.solid)
+            XCTAssertEqual(simd_dot(sourcePlane.normal, fixedPlane.normal), sameDirection ? 1 : -1,
+                           accuracy: 1e-8, file: file, line: line)
+            XCTAssertEqual(simd_dot(sourcePlane.centroid - fixedPlane.centroid, fixedPlane.normal), gap,
+                           accuracy: 1e-8, file: file, line: line)
+            let pose = part.package.manifest.componentPlacement(fixture.component)
+            XCTAssertEqual(pose.translation.x, initialPose.translation.x, accuracy: 1e-8, file: file, line: line)
+            XCTAssertEqual(pose.translation.y, initialPose.translation.y, accuracy: 1e-8, file: file, line: line)
+            XCTAssertEqual(transformed.scene.properties.volume, 800, accuracy: 1e-7, file: file, line: line)
+            XCTAssertEqual(part.package.manifest.features, before.package.manifest.features, file: file, line: line)
+            XCTAssertEqual(part.active, before.active, file: file, line: line)
+        }
+
+        document.beginComponentPlacement(fixture.component)
+        document.beginComponentAlignment()
+        XCTAssertEqual(document.componentAlignmentPicking?.choosingSource, true)
+        XCTAssertEqual(document.componentAlignmentPicking?.selectableBodies, [moving.version, blocker.version])
+        try click(SIMD3(17, 5, 3), in: .front)
+        XCTAssertEqual(document.componentAlignment?.source, source)
+        XCTAssertEqual(document.componentAlignmentPicking?.choosingSource, false)
+        XCTAssertEqual(document.componentAlignmentPicking?.selectableBodies, [fixed.version])
+        XCTAssertEqual(document.componentAlignmentHighlights.map(\.version), [moving.version])
+        document.setComponentAlignmentOptions(gap: 2.5, flip: false)
+
+        let occluded = SIMD3<Double>(46, 20, 12)
+        try click(occluded, in: .top)
+        XCTAssertNil(document.componentAlignment?.destination, "The foreground body in Bracket should block the fixed face behind it.")
+        XCTAssertFalse(document.isWorking)
+        XCTAssertNil(document.confirmation)
+        try click(SIMD3(53, 20, 6), in: .top)
+        XCTAssertEqual(document.componentAlignment?.destination, destination)
+        await document.waitUntilIdle()
+        XCTAssertTrue(document.hasComponentPlacementReview, document.error ?? "")
+        let opposite = try XCTUnwrap(document.confirmation?.result)
+        try await check(opposite, gap: 2.5, sameDirection: false)
+        let reviewedPicks = document.componentAlignmentHighlights
+        XCTAssertEqual(reviewedPicks.map(\.version), [moving.version, fixed.version])
+        for pick in reviewedPicks {
+            let mesh = try XCTUnwrap(opposite.assembledBody(pick.version)?.scene.mesh)
+            XCTAssertTrue(mesh.faceReferences.values.contains(pick.key))
+        }
+        XCTAssertEqual(document.part.package.manifest, before.package.manifest)
+        let fixedBefore = try XCTUnwrap(before.assembledBody(fixed.version))
+        let fixedAfter = try XCTUnwrap(opposite.assembledBody(fixed.version))
+        XCTAssertTrue(fixedBefore.scene.solid === fixedAfter.scene.solid)
+
+        document.returnToEditorFromReview()
+        XCTAssertEqual(document.componentAlignment?.source, source)
+        XCTAssertEqual(document.componentAlignment?.destination, destination)
+        document.setComponentAlignmentOptions(gap: -1.25, flip: true)
+        await document.waitUntilIdle()
+        let same = try XCTUnwrap(document.confirmation?.result)
+        try await check(same, gap: -1.25, sameDirection: true)
+        document.keepChange()
+        XCTAssertEqual(document.part.package.manifest.revision, before.package.manifest.revision + 1)
+        try await check(document.part, gap: -1.25, sameDirection: true)
+        document.undo()
+        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.part.package.manifest.componentPlacement(fixture.component), initialPose)
+        document.redo()
+        let reopened = try await saveAndReopenDocument(document, named: "Aligned Bracket.maccad").document
+        defer { reopened.cancelOperations() }
+        try await check(reopened.part, gap: -1.25, sameDirection: true)
+
+        let pickCaptureKey = "MACCAD_COMPONENT_ALIGNMENT_PICK_SCREENSHOT"
+        if ProcessInfo.processInfo.environment[pickCaptureKey] != nil {
+            let walkthrough = try await openDocument(copyOf: fixture.history.current.package)
+            defer { walkthrough.cancelOperations() }
+            walkthrough.beginComponentPlacement(fixture.component)
+            walkthrough.beginComponentAlignment()
+            walkthrough.setComponentAlignmentSource(source)
+            walkthrough.setComponentAlignmentOptions(gap: 2.5, flip: false)
+            try await captureIfRequested(walkthrough, environmentKey: pickCaptureKey)
+        }
+
+        let captureKey = "MACCAD_COMPONENT_ALIGNMENT_SCREENSHOT"
+        if ProcessInfo.processInfo.environment[captureKey] != nil {
+            let walkthrough = try await openDocument(copyOf: fixture.history.current.package)
+            defer { walkthrough.cancelOperations() }
+            walkthrough.beginComponentPlacement(fixture.component)
+            let draftID = try XCTUnwrap(walkthrough.componentPlacementDraft?.id)
+            walkthrough.updateComponentPlacementInput(.init(translation: SIMD3(30, 22, 1)), draftID: draftID)
+            walkthrough.beginComponentAlignment()
+            walkthrough.setComponentAlignmentSource(source)
+            walkthrough.setComponentAlignmentOptions(gap: 2.5, flip: false)
+            walkthrough.setComponentAlignmentDestination(destination)
+            await walkthrough.waitUntilIdle()
+            XCTAssertTrue(walkthrough.hasComponentPlacementReview, walkthrough.error ?? "")
+            try await captureIfRequested(walkthrough, environmentKey: captureKey)
+        }
+    }
+
+    @MainActor func testComponentStraightEdgeAndPointAlignmentVerifiesPlacementAndCancelsStaleReview() async throws {
+        let fixture = try await componentPlacementFixture()
+        let gate = QualificationGate(resources: testResources, holdTimeout: .seconds(6))
+        let initial = ComponentPlacement(translation: SIMD3(4, 3, 1), rotation: SIMD3(0, 0, .pi / 5))
+        try fixture.history.commit(await fixture.history.prepareComponentPlacement(fixture.component, placement: initial))
+        let document = try await openDocument(copyOf: fixture.history.current.package, geometry: gate.geometry)
+        defer {
+            gate.signal()
+            document.cancelOperations()
+        }
+        let before = document.part
+        let moving = try XCTUnwrap(before.assembledBody(fixture.bracket.version))
+        let fixed = try XCTUnwrap(before.assembledBody(fixture.neighbor.version))
+
+        func edge(_ body: EvaluatedBody, through midpoint: SIMD3<Double>) throws -> ComponentAlignmentReference {
+            let key = try body.edgeKey { points in
+                guard let start = points.first, let end = points.last else { return false }
+                return simd_distance((start + end) / 2, midpoint) < 1e-5
+            }
+            return ComponentAlignmentReference(version: body.version, key: key, kind: .edge)
+        }
+        func vertex(_ body: EvaluatedBody, at point: SIMD3<Double>) throws -> ComponentAlignmentReference {
+            let mesh = body.scene.mesh
+            let corner = try XCTUnwrap(mesh.vertexReferences.first { ordinal, _ in
+                simd_distance(mesh.worldPoint(mesh.corners[Int(ordinal) - 1]), point) < 1e-5
+            })
+            return ComponentAlignmentReference(version: body.version, key: corner.value, kind: .point)
+        }
+        let movingEdge = try edge(moving, through: initial.rigidPose.point(SIMD3(13, 2, 0)))
+        let fixedEdge = try edge(fixed, through: SIMD3(43, 20, 6))
+        document.beginComponentPlacement(fixture.component)
+        document.beginComponentAlignment(.edge)
+        document.setComponentAlignmentSource(movingEdge)
+        document.setComponentAlignmentOptions(gap: 0, flip: true)
+        document.setComponentAlignmentDestination(fixedEdge)
+        await document.waitUntilIdle()
+        XCTAssertTrue(document.hasComponentPlacementReview, document.error ?? "")
+        let edgePart = try XCTUnwrap(document.confirmation?.result)
+        let placedEdgeBody = try XCTUnwrap(edgePart.assembledBody(moving.version))
+        let edge1 = try await geometry.lineEndpoints(ofEdge: movingEdge.key, on: placedEdgeBody.scene.solid)
+        let edge2 = try await geometry.lineEndpoints(ofEdge: fixedEdge.key, on: fixed.scene.solid)
+        assertDistance((edge1.start + edge1.end) / 2, (edge2.start + edge2.end) / 2)
+        XCTAssertEqual(simd_dot(simd_normalize(edge1.end - edge1.start), simd_normalize(edge2.end - edge2.start)),
+                       -1, accuracy: 1e-8)
+        XCTAssertEqual(document.part.package.manifest, before.package.manifest)
+        document.clearComponentAlignment()
+        XCTAssertNil(document.confirmation)
+
+        let movingPoint = try vertex(moving, at: initial.rigidPose.point(SIMD3(3, 2, 0)))
+        let fixedPoint = try vertex(fixed, at: SIMD3(43, 16, 6))
+        document.beginComponentAlignment(.point)
+        document.setComponentAlignmentSource(movingPoint)
+        gate.arm()
+        document.setComponentAlignmentDestination(fixedPoint)
+        _ = try await waitForObservation("point alignment running in OCCT", timeout: .seconds(4)) {
+            gate.isEntered ? true : nil
+        }
+        XCTAssertTrue(document.isPreparingComponentPlacement)
+        document.clearComponentAlignment()
+        gate.signal()
+        _ = try await waitForObservation("cancelled component alignment drained", timeout: .seconds(4)) {
+            !gate.geometry.isWorkerBusy && !document.isWorking ? true : nil
+        }
+        XCTAssertNil(document.componentAlignment)
+        XCTAssertNil(document.confirmation)
+        XCTAssertEqual(document.part.package.manifest, before.package.manifest)
+
+        document.beginComponentAlignment(.point)
+        document.setComponentAlignmentSource(movingPoint)
+        document.setComponentAlignmentDestination(fixedPoint)
+        await document.waitUntilIdle()
+        XCTAssertTrue(document.hasComponentPlacementReview, document.error ?? "")
+        let pointPart = try XCTUnwrap(document.confirmation?.result)
+        let pointBody = try XCTUnwrap(pointPart.assembledBody(moving.version))
+        let (_, destination) = try await geometry.measure(fixed.scene.solid, key: fixedPoint.key, kind: .vertex)
+        let (_, arrived) = try await geometry.measure(pointBody.scene.solid, key: movingPoint.key, kind: .vertex)
+        assertDistance(arrived, destination)
+        XCTAssertEqual(pointPart.package.manifest.componentPlacement(fixture.component).rotation, initial.rotation)
+        XCTAssertEqual(pointPart.active, before.active)
+        XCTAssertEqual(document.part.package.manifest, before.package.manifest)
+        document.cancelCommand()
+        XCTAssertNil(document.confirmation)
+        XCTAssertFalse(document.canUndo)
+    }
+
     @MainActor private func componentPlacementFixture() async throws
         -> (history: PartHistory, component: CADID, sketch: CADID, bracket: EvaluatedBody, neighbor: EvaluatedBody) {
         let (history, neighbor, _) = try await makeStockHistory(size: Point2(12, 8), origin: Point2(43, 16), thickness: 6)

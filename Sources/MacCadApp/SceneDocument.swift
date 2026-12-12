@@ -913,8 +913,36 @@ final class SceneDocument: ObservableObject {
         let value: Double
     }
 
+    struct ComponentAlignmentChoice: Identifiable {
+        let id: ComponentAlignmentReference
+        let title: String
+        let ordinal: UInt32
+    }
+
+    struct ComponentAlignmentPicking {
+        let kind: ComponentAlignmentReference.Kind
+        let selectableBodies: Set<BodyVersion>
+        let choosingSource: Bool
+    }
+
+    struct ComponentAlignmentDraft {
+        let kind: ComponentAlignmentReference.Kind
+        let base: ComponentPlacement
+        let sources: [ComponentAlignmentChoice]
+        let destinations: [ComponentAlignmentChoice]
+        fileprivate let sourceBodies: Set<BodyVersion>
+        fileprivate let destinationBodies: Set<BodyVersion>
+        var source: ComponentAlignmentReference?
+        var destination: ComponentAlignmentReference?
+        var gap: Double? = 0
+        var flip = false
+
+        var canPreview: Bool { source != nil && destination != nil && gap != nil }
+    }
+
     @Published private(set) var componentPlacementInput: ComponentPlacement?
     @Published private(set) var componentPlacementHandleEdit: ComponentPlacementHandleEdit?
+    @Published private(set) var componentAlignment: ComponentAlignmentDraft?
     private var componentPlacementKeyPreviewTask: Task<Void, Never>?
 
     var componentPlacementDraft: ComponentPlacementDraft? {
@@ -922,6 +950,155 @@ final class SceneDocument: ObservableObject {
     }
 
     var hasComponentPlacementReview: Bool { componentPlacementDraft != nil && confirmation != nil }
+
+    private var allowsComponentAlignmentPicking: Bool {
+        blueprintSplit == nil && viewportSection == nil && !showsStudio && !isShowingExplodedView
+            && !commandSearch && !fileFinalizing
+    }
+
+    var canBeginComponentAlignment: Bool {
+        guard let draft = componentPlacementDraft, !isWorking, !saving, !fileFinalizing, confirmation == nil,
+              componentPlacementGesture == nil, componentPlacementInput != nil else { return false }
+        return componentPlacementBodies(in: part, for: draft.componentID).contains { !draft.bodyIDs.contains($0.id) }
+    }
+
+    func beginComponentAlignment(_ kind: ComponentAlignmentReference.Kind = .face) {
+        guard let draft = componentPlacementDraft, confirmation == nil, !saving, !fileFinalizing,
+              !isWorking || isPreparingComponentPlacement, componentPlacementGesture == nil,
+              let base = componentAlignment?.base ?? componentPlacementInput,
+              componentAlignment?.kind != kind,
+              part.package.manifest.revision == draft.revision else { return }
+        retireComponentAlignmentPreview()
+        cancelComponentPlacementHandle()
+        var sources: [ComponentAlignmentChoice] = [], destinations: [ComponentAlignmentChoice] = []
+        for body in componentPlacementBodies(in: part, for: draft.componentID) {
+            let choices = componentAlignmentChoices(on: body, kind: kind)
+            if draft.bodyIDs.contains(body.id) { sources += choices }
+            else { destinations += choices }
+        }
+        componentAlignment = .init(kind: kind, base: base, sources: sources, destinations: destinations,
+                                   sourceBodies: Set(sources.map(\.id.version)), destinationBodies: Set(destinations.map(\.id.version)))
+    }
+
+    func clearComponentAlignment() {
+        guard componentAlignment != nil, !fileFinalizing else { return }
+        if hasComponentPlacementReview { returnToEditorFromReview() }
+        retireComponentAlignmentPreview()
+        componentAlignment = nil
+    }
+
+    func setComponentAlignmentSource(_ reference: ComponentAlignmentReference?) {
+        guard var alignment = componentAlignment, confirmation == nil, !fileFinalizing,
+              reference != alignment.source,
+              reference.map({ ref in alignment.sources.contains { $0.id == ref } }) ?? true else { return }
+        retireComponentAlignmentPreview()
+        alignment.source = reference; alignment.destination = nil
+        componentAlignment = alignment
+    }
+
+    func setComponentAlignmentDestination(_ reference: ComponentAlignmentReference?) {
+        guard var alignment = componentAlignment, confirmation == nil, !fileFinalizing, alignment.source != nil,
+              reference != alignment.destination,
+              reference.map({ ref in alignment.destinations.contains { $0.id == ref } }) ?? true else { return }
+        retireComponentAlignmentPreview()
+        alignment.destination = reference
+        componentAlignment = alignment
+        previewComponentAlignment()
+    }
+
+    func setComponentAlignmentOptions(gap: Double?, flip: Bool) {
+        guard var alignment = componentAlignment, confirmation == nil, !fileFinalizing else { return }
+        let enteredGap = gap.flatMap { ComponentPlacement.translationRange.contains($0) ? $0 : nil }
+        let newGap: Double? = alignment.kind == .face ? enteredGap : 0
+        let newFlip = alignment.kind == .point ? false : flip
+        guard alignment.gap != newGap || alignment.flip != newFlip else { return }
+        retireComponentAlignmentPreview()
+        alignment.gap = newGap; alignment.flip = newFlip
+        componentAlignment = alignment
+        previewComponentAlignment()
+    }
+
+    @discardableResult
+    func previewComponentAlignment() -> Task<Void, Never>? {
+        guard let draft = componentPlacementDraft, let alignment = componentAlignment,
+              let source = alignment.source, let destination = alignment.destination, let gap = alignment.gap,
+              confirmation == nil, !isWorking, !saving, !fileFinalizing,
+              part.package.manifest.revision == draft.revision else { return nil }
+        let operation = run(previewing: true, then: { $0.isPreparingComponentPlacement = false }) { document in
+            let result = try await document.history.prepareComponentAlignment(draft.componentID, moving: source,
+                fixed: destination, from: alignment.base, gap: gap, flip: alignment.flip)
+            try Task.checkCancellation()
+            guard document.componentPlacementDraft?.id == draft.id else { return }
+            document.review(result.candidate, fitComparison: true)
+        }
+        isPreparingComponentPlacement = true
+        return operation
+    }
+
+    var componentAlignmentPicking: ComponentAlignmentPicking? {
+        guard let alignment = componentAlignment, confirmation == nil, !saving, allowsComponentAlignmentPicking else { return nil }
+        let choosingSource = alignment.source == nil
+        return .init(kind: alignment.kind, selectableBodies: choosingSource ? alignment.sourceBodies : alignment.destinationBodies,
+                     choosingSource: choosingSource)
+    }
+
+    var componentAlignmentHighlights: [Pick] {
+        guard let alignment = componentAlignment, allowsComponentAlignmentPicking else { return [] }
+        return [alignment.source, alignment.destination].compactMap { ref in
+            guard let ref, let mesh = displayPart.assembledBody(ref.version)?.scene.mesh else { return nil }
+            let key = switch ref.kind {
+            case .face: mesh.preferredFaceReference(ref.key)
+            case .edge: mesh.preferredEdgeReference(ref.key)
+            case .point: ref.key
+            }
+            return Pick(kind: Self.componentAlignmentPickKind(ref.kind), version: ref.version, key: key)
+        }
+    }
+
+    func pickComponentAlignment(_ pick: Pick) {
+        guard let stage = componentAlignmentPicking, stage.selectableBodies.contains(pick.version),
+              pick.kind == Self.componentAlignmentPickKind(stage.kind) else { return }
+        let reference = ComponentAlignmentReference(version: pick.version, key: pick.key, kind: stage.kind)
+        if stage.choosingSource { setComponentAlignmentSource(reference) }
+        else { setComponentAlignmentDestination(reference) }
+    }
+
+    private func retireComponentAlignmentPreview() {
+        if isPreparingComponentPlacement { cancelLoad() }
+        error = nil
+    }
+
+    private static func componentAlignmentPickKind(_ kind: ComponentAlignmentReference.Kind) -> Pick.Kind {
+        switch kind { case .face: .face; case .edge: .edge; case .point: .vertex }
+    }
+
+    private func componentAlignmentChoices(on body: EvaluatedBody, kind: ComponentAlignmentReference.Kind) -> [ComponentAlignmentChoice] {
+        let mesh = body.scene.mesh
+        let keys: [(UInt32, String)]
+        let shape: String
+        switch kind {
+        case .face:
+            shape = "Face"
+            keys = mesh.planarFaceKeys.sorted().compactMap { ordinal in mesh.faceReferences[ordinal].map { (ordinal, $0) } }
+        case .edge:
+            shape = "Edge"
+            keys = mesh.edges.filter { $0.isStraight && $0.role != .seam }.compactMap { edge in
+                mesh.edgeReferences[edge.key].map { (edge.key, $0) }
+            }
+        case .point:
+            shape = "Point"
+            keys = mesh.vertexReferences.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
+        }
+        let owner = componentOwner(ofBody: body.id)
+        let ownerName = componentRows.first { $0.id == owner }?.name ?? PartComponent.rootName
+        let bodyName = bodyDisplayNames.label(for: body.id)
+        var seen: Set<String> = []
+        return keys.compactMap { ordinal, key in
+            guard key.isProvenanceKey, seen.insert(key).inserted else { return nil }
+            return .init(id: .init(version: body.version, key: key, kind: kind),
+                         title: "\(ownerName) / \(bodyName) · \(shape) \(ordinal)", ordinal: ordinal)
+        }
+    }
 
     func canBeginComponentPlacement(_ id: CADID?) -> Bool {
         canManageComponents && workspace == .solid && !showsStudio && history.componentPlacementIssue(id) == nil
@@ -956,7 +1133,7 @@ final class SceneDocument: ObservableObject {
     func previewComponentPlacement(_ translation: SIMD3<Double>, rotation: SIMD3<Double>,
                                    draftID: UUID) -> Task<Void, Never>? {
         guard let draft = componentPlacementDraft, draft.id == draftID, !isWorking, !saving, confirmation == nil,
-              componentPlacementGesture == nil,
+              componentPlacementGesture == nil, componentAlignment == nil,
               part.package.manifest.revision == draft.revision else { return nil }
         let placement = ComponentPlacement(translation: translation, rotation: rotation)
         componentPlacementInput = (try? placement.validate()) == nil ? nil : placement
@@ -972,13 +1149,13 @@ final class SceneDocument: ObservableObject {
 
     func updateComponentPlacementInput(_ placement: ComponentPlacement?, draftID: UUID) {
         guard componentPlacementDraft?.id == draftID, confirmation == nil, !isWorking,
-              componentPlacementGesture == nil, componentPlacementInput != placement else { return }
+              componentPlacementGesture == nil, componentAlignment == nil, componentPlacementInput != placement else { return }
         componentPlacementKeyPreviewTask?.cancel(); componentPlacementKeyPreviewTask = nil
         componentPlacementInput = placement; error = nil
     }
 
     private var allowsComponentPlacementHandles: Bool {
-        componentPlacementDraft != nil && confirmation == nil && blueprintSplit == nil && viewportSection == nil
+        componentPlacementDraft != nil && componentAlignment == nil && confirmation == nil && blueprintSplit == nil && viewportSection == nil
             && !showsStudio && !isShowingExplodedView
     }
 
@@ -12241,7 +12418,7 @@ final class SceneDocument: ObservableObject {
         sketchHistory = SketchDraftHistory()
         if componentPlacementDraft != nil {
             cancelComponentPlacementHandle()
-            componentPlacementInput = nil; componentPlacementHandleEdit = nil
+            componentPlacementInput = nil; componentPlacementHandleEdit = nil; componentAlignment = nil
         }
         restoreComponentViewport()
         if let previousView {

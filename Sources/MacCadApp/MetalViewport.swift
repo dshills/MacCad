@@ -616,7 +616,10 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         renderer.setBodyTransforms(offsets: displayedBodyTranslations, rotations: bodyRotations)
         renderer.bodyAppearance.showsTangentEdges = document.viewportShowsTangentEdges
         let holeCommand = !exploded && document.showsModelInputs && document.command?.hole != nil ? document.command : nil
-        let picks = exploded || renderingFailed ? [] : document.viewportSubshapePicks
+        let picks: [SceneDocument.Pick] = if exploded || renderingFailed { [] }
+            else if showsDirectPlacement && document.componentPlacementVisual == nil {
+                document.viewportSubshapePicks + document.componentAlignmentHighlights
+            } else { document.viewportSubshapePicks }
         let inspectedEdge = exploded || renderingFailed ? nil : document.edgeInspection?.pick
         if rebuild || picks != displayedPicks || inspectedEdge != displayedInspectedEdge {
             do {
@@ -815,7 +818,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let cursor = viewportPoint(point)
         if let document, !ViewportNavigation.spaceHeld, !renderingFailed,
            event.modifierFlags.intersection([.command, .shift, .control, .option]).isEmpty,
-           showsDirectPlacement, displayedGeneration == document.viewportGeneration {
+           showsDirectPlacement, document.componentAlignmentPicking == nil, displayedGeneration == document.viewportGeneration {
             if let handles = extrusionDepthHandles(camera: document.camera, size: bounds.size),
                let handle = handles.hitTest(cursor), let command = document.command {
                 keyboardDepth = (command.id, handle.guide.field)
@@ -901,10 +904,22 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             return
         }
         guard let point = mouseDownPoint, !didDrag, !orbitOnly, !renderingFailed, let document,
-              !document.isShowingExplodedView, document.effectiveStudioSettings == nil, document.canPickInViewport,
+              !document.isShowingExplodedView, document.effectiveStudioSettings == nil,
               bounds.width > 0, bounds.height > 0,
               let generation = displayedGeneration, generation == document.viewportGeneration else { return }
         let cursor = viewportPoint(point)
+        if let picking = document.componentAlignmentPicking {
+            if showsDirectPlacement, document.componentPlacementVisual == nil,
+               let pick = ViewportPick.findComponentAlignmentReference(
+                point: SIMD2(Float(cursor.x), Float(bounds.height - cursor.y)), size: bounds.size, camera: document.camera,
+                bodies: displayedBodies, kind: picking.kind, selectableBodies: picking.selectableBodies,
+                showsTangentEdges: document.viewportShowsTangentEdges, drawableSize: drawableSize
+               ) {
+                document.pickComponentAlignment(pick)
+            }
+            return
+        }
+        guard document.canPickInViewport else { return }
         if let frame = document.pickedProfileRegionFrame {
             guard drawableSize.width > 0, drawableSize.height > 0, sectionAllowsPicking(atX: point.x) else { return }
             let divider = ViewportDivider(blueprintSplit, drawableWidth: Int(drawableSize.width))

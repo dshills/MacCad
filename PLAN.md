@@ -69,6 +69,8 @@ For component placement, verify common-frame preview, cancel, save and reopen, a
 
 For component placement handles, drag along the world translation axes and around the axis of each saved Euler field. Move the component's cached meshes together about its authored origin during the gesture. Verify numeric and keyboard parity, cancellation on Escape or focus loss, and an exact native candidate on release before Apply.
 
+For guided component alignment, pick source and destination geometry in Solid and through the inspector. Check plane normals and signed gap, directed straight-edge midpoints, and coincident vertices with preserved rotation. Verify that occlusion, stale references, and incomplete input cannot authorize Apply. Check exact world geometry, one Undo step, and native reopening. [Alignment guide](docs/solid-modeling.md#align-a-component-to-geometry)
+
 For contextual sketch relations, preview the solved geometry and downstream solids before applying. Verify a skewed plate's changed exact volume, grouped constraints in one Sketch Undo, and rejection of conflicts, stale selections, and failed native rebuilds. [Sketch relation guide](docs/sketching.md#preview-a-sketch-relation)
 
 For analytic sketch snaps, use finite lines and arcs at two zooms, draw from an external anchor to a circular tangent, and hold Option to place the raw point. Verify that a retained Horizontal guide survives sketch Undo and Redo, a driving dimension edit, native replay, and reopening. [Drawing snap guide](docs/sketching.md#snap-while-drawing)

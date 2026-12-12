@@ -330,6 +330,8 @@ A Mirror Body in New Body mode retains the created body's identity, name, and vi
 
 Move Component shall offer world translation handles and rings along the authored Euler axes in the regular Solid viewport. Pointer motion shall move the cached display geometry for the whole component as one rigid placement. Release shall evaluate the exact native candidate for review. Escape and window focus loss shall restore the draft at the start of a drag. Keyboard steps shall use 1 mm or 1° increments and 10 mm or 10° with Shift. Pointer, numeric, and keyboard placement shall use the same validation and Apply workflow.
 
+Move Component shall guide selection of a persistent planar face, straight edge, or solid vertex on the moving component and a matching reference on a different component. Provide body-qualified choices in the inspector alongside viewport picking that respects occlusion. Face alignment shall preserve tangential position, oppose normals by default, and support same-direction normals and a signed gap along the destination normal. Edge alignment shall match midpoints and support either direction. Point alignment shall preserve rotation. MacCad shall verify both exact native references in the rebuilt proposal before enabling Apply. Cancel and stale proposals shall leave the saved pose intact. Applying alignment shall save a static component pose in one Undo step.
+
 New projected sketch links shall record their entity IDs in the optional `worldProjectedEdgeIDs` array of sketch parameters. Replay shall transform those references into the destination component's coordinates. Existing design links without an entry shall replay in authored coordinates.
 
 ## 7. Native file format, saving, and recovery

@@ -2,6 +2,20 @@ import Foundation
 import MacCadSketch
 import simd
 
+public struct ComponentAlignmentReference: Hashable, Sendable {
+    public enum Kind: String, Hashable, Sendable { case face, edge, point }
+
+    public let version: BodyVersion
+    public let key: String
+    public let kind: Kind
+
+    public init(version: BodyVersion, key: String, kind: Kind) {
+        self.version = version
+        self.key = key
+        self.kind = kind
+    }
+}
+
 @MainActor
 public final class PartHistory {
     public struct DownstreamProblem: Identifiable, Sendable {
@@ -161,6 +175,94 @@ public final class PartHistory {
             throw SketchError.invalid("The new component placement changes which solids are available.")
         }
         return candidate
+    }
+
+    /// Prepares one exact static placement. The selected references are only used to construct and verify the pose.
+    public func prepareComponentAlignment(_ id: CADID?, moving: ComponentAlignmentReference,
+                                          fixed: ComponentAlignmentReference, from base: ComponentPlacement,
+                                          gap: Double, flip: Bool) async throws -> (candidate: Candidate, placement: ComponentPlacement) {
+        try base.validate()
+        if let issue = componentPlacementIssue(id) { throw SketchError.invalid(issue) }
+        guard moving.kind == fixed.kind else { throw SketchError.invalid("Choose matching types of geometry to align.") }
+        guard gap.isFinite, moving.kind == .face ? ComponentPlacement.translationRange.contains(gap) : gap == 0 else {
+            throw SketchError.invalid("Face clearance must be from −100,000 to 100,000 mm. Edges and points have no clearance.")
+        }
+        let before = current, preparing = generation
+        let manifest = before.package.manifest
+        let owner = manifest.normalizedComponentOwner(id), owners = manifest.componentOwnership.bodies
+        guard owners[moving.version.bodyId] == owner, owners[fixed.version.bodyId] != owner else {
+            throw SketchError.invalid("Choose moving geometry on this component and destination geometry on another component.")
+        }
+        let geometry = evaluator.geometry
+        let movingWorld = try await alignmentGeometry(moving, role: "moving", in: before, using: geometry)
+        let fixedWorld = try await alignmentGeometry(fixed, role: "destination", in: before, using: geometry)
+        try Task.checkCancellation()
+        guard generation == preparing else { throw SketchError.invalid("The document changed. Choose both alignment references again.") }
+
+        let movingLocal = try movingWorld.placed(by: before.componentPlacement(for: moving.version).inverse)
+        let placement = try alignmentPlacement(from: base, moving: movingLocal, fixed: fixedWorld,
+                                               kind: moving.kind, gap: gap, flip: flip)
+        let candidate = try await prepareComponentPlacement(id, placement: placement)
+        let verifiedMoving = try await alignmentGeometry(moving, role: "moving", in: candidate.result, using: geometry)
+        let verifiedFixed = try await alignmentGeometry(fixed, role: "destination", in: candidate.result, using: geometry)
+        try Task.checkCancellation()
+        guard generation == preparing else { throw SketchError.invalid("The document changed. Choose both alignment references again.") }
+        guard verifiedMoving.matches(verifiedFixed, kind: moving.kind, gap: gap, flip: flip) else {
+            throw SketchError.invalid("The selected geometry changed during the rebuild and could not keep the alignment.")
+        }
+        return (candidate, placement)
+    }
+
+    private func alignmentGeometry(_ reference: ComponentAlignmentReference, role: String, in part: PartEvaluation,
+                                   using geometry: GeometryService) async throws -> ComponentAlignmentGeometry {
+        guard reference.key.isProvenanceKey, part.active[reference.version.bodyId] == reference.version,
+              part.states[reference.version.featureId] == .valid, let body = part.assembledBody(reference.version) else {
+            throw SketchError.invalid("Choose current, persistent \(role) geometry to align.")
+        }
+        do {
+            switch reference.kind {
+            case .face:
+                let plane = try await geometry.plane(ofFace: reference.key, on: body.scene.solid)
+                return try .init(point: plane.origin, direction: plane.normal)
+            case .edge:
+                let edge = try await geometry.lineEndpoints(ofEdge: reference.key, on: body.scene.solid)
+                return try .init(point: edge.start + (edge.end - edge.start) / 2, direction: edge.end - edge.start)
+            case .point:
+                let (_, point) = try await geometry.measure(body.scene.solid, key: reference.key, kind: .vertex)
+                return try .init(point: point)
+            }
+        } catch is CancellationError { throw CancellationError() }
+        catch { throw SketchError.invalid("Replace the \(role) alignment reference. \(error.localizedDescription)") }
+    }
+
+    private func alignmentPlacement(from base: ComponentPlacement, moving: ComponentAlignmentGeometry,
+                                    fixed: ComponentAlignmentGeometry, kind: ComponentAlignmentReference.Kind,
+                                    gap: Double, flip: Bool) throws -> ComponentPlacement {
+        let pose = base.rigidPose
+        let rotation: simd_quatd
+        if let movingDirection = moving.direction, let fixedDirection = fixed.direction {
+            let from = pose.rotation.act(movingDirection)
+            let to = (kind == .face ? !flip : flip) ? -fixedDirection : fixedDirection
+            let delta = ComponentAlignmentGeometry.shortestRotation(from: from, to: to)
+            rotation = delta.imag == .zero ? pose.rotation : simd_normalize(delta * pose.rotation)
+        } else {
+            rotation = pose.rotation
+        }
+
+        let rotatedPoint = rotation.act(moving.point)
+        let translation: SIMD3<Double>
+        if kind == .face, let normal = fixed.direction {
+            let separation = simd_dot(rotatedPoint + pose.translation - fixed.point, normal)
+            translation = pose.translation + (gap - separation) * normal
+        } else {
+            translation = fixed.point - rotatedPoint
+        }
+        let aligned = AssemblyRigidPose(rotation: rotation, translation: translation)
+        let unchangedRotation = rotation.vector == pose.rotation.vector
+        let placement = ComponentPlacement(translation: translation, rotation: unchangedRotation ? base.rotation : aligned.editableTransform.rotation)
+        try placement.validate()
+        guard aligned.matches(placement.rigidPose) else { throw SketchError.invalid("This alignment could not be expressed as an exact component pose.") }
+        return placement
     }
 
     /// Authors separate editable Move features while verifying and committing their common pose atomically.
@@ -979,6 +1081,50 @@ public final class PartHistory {
         let revision = current.package.manifest.revision + (retainsUndoHistory ? 1 : 0)
         current = result; current.setRevision(revision); generation = UUID()
         invalidateConfigurationComparison()
+    }
+}
+
+private struct ComponentAlignmentGeometry {
+    let point: SIMD3<Double>
+    let direction: SIMD3<Double>?
+
+    init(point: SIMD3<Double>, direction: SIMD3<Double>? = nil) throws {
+        guard (0..<3).allSatisfy({ point[$0].isFinite }) else {
+            throw SketchError.invalid("The alignment reference has no finite location.")
+        }
+        if let direction {
+            let length = simd_length(direction)
+            guard length.isFinite, length > 1e-12 else { throw SketchError.invalid("The alignment reference has no usable direction.") }
+            self.direction = direction / length
+        } else {
+            self.direction = nil
+        }
+        self.point = point
+    }
+
+    func placed(by pose: AssemblyRigidPose) throws -> Self {
+        try .init(point: pose.point(point), direction: direction.map { pose.rotation.act($0) })
+    }
+
+    func matches(_ fixed: Self, kind: ComponentAlignmentReference.Kind, gap: Double, flip: Bool) -> Bool {
+        let displacement = point - fixed.point
+        if let direction, let fixedDirection = fixed.direction {
+            let desired = (kind == .face ? !flip : flip) ? -fixedDirection : fixedDirection
+            guard simd_distance(direction, desired) <= SketchSolver.angularTolerance else { return false }
+            if kind == .face {
+                return abs(simd_dot(displacement, fixedDirection) - gap) <= SketchSolver.linearTolerance
+            }
+        }
+        return simd_length(displacement) <= SketchSolver.linearTolerance
+    }
+
+    static func shortestRotation(from: SIMD3<Double>, to: SIMD3<Double>) -> simd_quatd {
+        let cross = simd_cross(from, to), sine = simd_length(cross), cosine = simd_dot(from, to)
+        if sine > 1e-12 { return simd_quatd(angle: atan2(sine, cosine), axis: cross / sine) }
+        if cosine >= 0 { return AssemblyRigidPose.identity.rotation }
+        let basis = abs(from.x) < 0.9 ? SIMD3<Double>(1, 0, 0) : SIMD3<Double>(0, 1, 0)
+        let axis = simd_normalize(basis - simd_dot(basis, from) * from)
+        return simd_quatd(angle: .pi, axis: axis)
     }
 }
 
