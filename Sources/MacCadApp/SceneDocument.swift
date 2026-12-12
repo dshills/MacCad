@@ -3435,12 +3435,26 @@ final class SceneDocument: ObservableObject {
 
     @discardableResult
     func openCopy(_ source: PartPackage, claim: RecoveryStore.Claim? = nil) -> Task<Void, Never> {
+        openCopy(claim: claim) { source }
+    }
+
+    @discardableResult
+    func openTemplate(_ template: PartTemplate) -> Task<Void, Never> {
+        openCopy(requiringValidFeatures: true) { [geometry] in try await template.makePackage(using: geometry) }
+    }
+
+    private func openCopy(claim: RecoveryStore.Claim? = nil, requiringValidFeatures: Bool = false,
+                          source: @escaping () async throws -> PartPackage) -> Task<Void, Never> {
         if configurationArchiveRequest != nil { cancelExport() }
         if manufacturingChecksEditorID != nil { cancelManufacturingChecks() }
         return run(openingNativeFile: true) { document in
-            var package = source; package.manifest.reidentify(CADID()); package.manifest.revision = 1
+            var package = try await source(); package.manifest.reidentify(CADID()); package.manifest.revision = 1
             let evaluated = try await document.history.prepareOpen(package)
             try Task.checkCancellation()
+            if requiringValidFeatures, let failed = package.manifest.features.first(where: { evaluated.states[$0.id] != .valid }) {
+                let reason = evaluated.states[failed.id]?.message ?? "The feature did not rebuild."
+                throw SketchError.invalid("Could not create the template. \(failed.name) — \(reason)")
+            }
             if document.productConfigurationEditorID != nil || document.sketchSubEditor != nil { document.closeEditor() }
             document.recoveryClaim = claim; document.history.open(evaluated)
             document.discardWorkflowRecording()

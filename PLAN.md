@@ -57,6 +57,8 @@ For analytic sketch snaps, use finite lines and arcs at two zooms, draw from an 
 
 For the unified file-output workflow, open Save or Export from File or Command Search. Verify that it hands off to native Save, verified STEP, printing STL, scoped PNG, and Part Library backup. Reject document and selection changes before the handoff. [Save or Export guide](docs/inspection-and-exchange.md#save-or-export)
 
+For the built-in part templates, use the native File menu to open a Mounting Plate and use Parameters to edit its outline, thickness, hole diameter and offsets. Compare exact solid bounds and volume, draw the four verified through holes, and reopen the saved part. Open two Parametric Boxes and verify that edits in one leave the other unchanged. Check that File → New still opens an empty document. [Part template guide](docs/getting-started.md#start-from-a-part-template)
+
 | Priority | MacCad milestone | Acceptance |
 | --- | --- | --- |
 | 1 | Editable sketch DXF and drawing tolerances. Begin with full-scale planar ASCII sketch exchange and saved overall tolerances, then add placed hole and pocket dimensions, detail crops, and drawing SVG/DXF. | Import an inch profile with openings, edit it, build a solid, and export the corrected profile at full scale. Rebuild a part and confirm its symmetric and asymmetric tolerances remain on the PDF. |

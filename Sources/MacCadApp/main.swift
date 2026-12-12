@@ -57,6 +57,7 @@ private final class MacCadWindow: NSWindow {
 final class DocumentWindow: NSWindowController, NSWindowDelegate {
     let automationID = UUID().uuidString.lowercased()
     let sceneDocument: SceneDocument
+    let templateName: String?
     var didClose: (() -> Void)?
     private let save: () -> Task<Bool, Never>?
     private let saveCopy: () -> Void
@@ -79,8 +80,9 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
          openModelingWorkflows: @escaping () -> Void = {},
          dropLibraryPart: @escaping (UUID, SIMD3<Double>) -> Bool = { _, _ in false },
          save: @escaping () -> Task<Bool, Never>?, saveCopy: @escaping () -> Void = {},
-         startsTutorial: Bool = false) {
+         startsTutorial: Bool = false, templateName: String? = nil) {
         self.sceneDocument = document
+        self.templateName = templateName
         self.save = save
         self.saveCopy = saveCopy
         self.openPartLibrary = openPartLibrary
@@ -110,8 +112,10 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         window.center()
         document.$url.sink { [weak window] url in
             window?.representedURL = url
-            window?.title = url?.deletingPathExtension().lastPathComponent
+            let initialTitle = templateName.map { "Untitled \($0) — MacCad" }
                 ?? (startsTutorial ? "Untitled — MacCad Tutorial" : "Untitled — MacCad")
+            window?.title = url?.deletingPathExtension().lastPathComponent
+                ?? initialTitle
         }.store(in: &observations)
         document.$part.combineLatest(document.$savedRevision).sink { [weak window, weak document] part, saved in
             if document?.url == nil, let title = document?.recoveryTitle { window?.title = title + " — MacCad" }
@@ -514,7 +518,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return current.sceneDocument
     }
 
-    private func createWindow(presentations: ViewportPresentations? = nil, startsTutorial: Bool = false) -> DocumentWindow {
+    private func createWindow(presentations: ViewportPresentations? = nil, startsTutorial: Bool = false,
+                              templateName: String? = nil) -> DocumentWindow {
         let document = SceneDocument(geometry: geometry)
         document.qualificationPresentations = presentations
         let controller = DocumentWindow(document: document, openSTEP: { [weak self] in self?.openSTEP() },
@@ -533,7 +538,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             document.flatMap { self?.save($0) }
         }, saveCopy: { [weak self, weak document] in
             if let document { _ = self?.save(document, asCopy: true) }
-        }, startsTutorial: startsTutorial)
+        }, startsTutorial: startsTutorial, templateName: templateName)
         controller.didClose = { [weak self, weak controller] in
             guard let self, let controller else { return }
             self.libraryController?.clearTarget(controller.sceneDocument)
@@ -547,6 +552,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc private func newWindow() { if !quitting { _ = createWindow() } }
+    @objc private func newFromTemplate(_ sender: NSMenuItem) {
+        guard !quitting, let title = sender.representedObject as? String, let template = PartTemplate(rawValue: title) else { return }
+        createWindow(templateName: title).sceneDocument.openTemplate(template)
+    }
     @objc private func startTutorial() { if !quitting { _ = createWindow(startsTutorial: true) } }
     @objc private func openFilePanel() {
         if !quitting, let url = chooseOpenURL(types: [.macCadPart] + stepFileTypes, treatsPackagesAsDirectories: false) { openFile(at: url) }
@@ -781,7 +790,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let url = document.url, !asCopy { return url }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.macCadPart]
-        let base = document.url?.deletingPathExtension().lastPathComponent ?? document.recoveryTitle ?? "Untitled"
+        let name = windows.first { $0.sceneDocument === document }?.templateName
+        let base = document.url?.deletingPathExtension().lastPathComponent ?? document.recoveryTitle ?? name ?? "Untitled"
         panel.nameFieldStringValue = base + (asCopy ? " Copy" : "") + ".maccad"
         guard panel.runModal() == .OK, let chosen = panel.url else { return nil }
         let canonical = chosen.standardizedFileURL
@@ -1121,7 +1131,19 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         addItems([("About MacCad", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
                   nil, ("Quit MacCad", #selector(NSApplication.terminate(_:)), "q")], target: nil, to: menu("MacCad"))
 
-        addItems([("New", #selector(newWindow), "n"), ("Open…", #selector(openFilePanel), "o"),
+        let file = menu("File")
+        add("New", #selector(newWindow), key: "n", to: file)
+        let templates = NSMenu(title: "New from Template")
+        for template in PartTemplate.allCases {
+            let item = NSMenuItem(title: template.rawValue, action: #selector(newFromTemplate(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = template.rawValue
+            templates.addItem(item)
+        }
+        let templateMenuItem = NSMenuItem(title: templates.title, action: nil, keyEquivalent: "")
+        templateMenuItem.submenu = templates
+        file.addItem(templateMenuItem)
+        addItems([("Open…", #selector(openFilePanel), "o"),
                   ("Save", #selector(saveCurrent), "s"), ("Save a Copy…", #selector(saveCopy), ""),
                   ("Save or Export…", #selector(showSaveOrExport), ""),
                   ("Duplicate", #selector(duplicate), ""), ("Revert to Saved…", #selector(revert), ""),
@@ -1136,7 +1158,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                   ("Export Studio PNG…", #selector(exportStudioPNG), ""),
                   ("Shop Drawing…", #selector(showShopDrawing), ""), ("Exploded Assembly Drawing…", #selector(showExplodedDrawing), ""),
                   ("Parts List…", #selector(showPartsList), ""), nil,
-                  ("Close", #selector(closeDocument), "w")], to: menu("File"))
+                  ("Close", #selector(closeDocument), "w")], to: file)
 
         let edit = menu("Edit")
         add("Undo", #selector(undo), key: "z", to: edit)

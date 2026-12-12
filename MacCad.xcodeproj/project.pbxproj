@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		18217578E617E0B7C03D9444 /* InlineSolidDimensionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E09BC8AFD1C5B4CB67B09B03 /* InlineSolidDimensionTests.swift */; };
 		32B4C2ACB347905DB895C0FB /* SketchRelationPreviewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87C61F98D2B64BEDD0364F5A /* SketchRelationPreviewTests.swift */; };
+		1679139EC83F0659F528348B /* PartTemplateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E1B6CA1FB4BE5E59FDD3408 /* PartTemplateTests.swift */; };
 		8C8A720350994B0E3E57B28C /* AnalyticCurveSnapTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFD51D9838692D5800A3DBB2 /* AnalyticCurveSnapTests.swift */; };
 		06CFF46D1AAA3A54F85C48D2 /* SketchDrawingInferenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 660BE89C4100F20F1CFFA813 /* SketchDrawingInferenceTests.swift */; };
 		2CA760A2D9B3CBC60C811D37 /* ExtrusionDepthHandleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3980CA903FEDBECFBC035207 /* ExtrusionDepthHandleTests.swift */; };
@@ -120,6 +121,7 @@
 		51A74C170000000000000332 /* SketchRegionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000331 /* SketchRegionTests.swift */; };
 		51A74C170000000000000334 /* SaveOrExportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000333 /* SaveOrExportTests.swift */; };
 		C7643B1179EBCC924608F0B8 /* SketchWorkspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DA8496FF7E1A43E94C8F503 /* SketchWorkspace.swift */; };
+		B3FD4802ABA53AFE7338A14C /* PartTemplates.swift in Sources */ = {isa = PBXBuildFile; fileRef = F26C10DD2C6953874BEAD39F /* PartTemplates.swift */; };
 		706732C263E82F981DC2D8C2 /* SketchDrawingInference.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7145E8CEDA6565F0E500E705 /* SketchDrawingInference.swift */; };
 		DA78400514D0167667A63A72 /* ViewportRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FBBD2A88680BE0E44B60436 /* ViewportRenderer.swift */; };
 		E3F1C228A3E06BBE46A86430 /* WorkspaceStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F43CA890FC4D1DE157B93EC /* WorkspaceStyle.swift */; };
@@ -250,6 +252,7 @@
 /* Begin PBXFileReference section */
 		E09BC8AFD1C5B4CB67B09B03 /* InlineSolidDimensionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InlineSolidDimensionTests.swift; sourceTree = "<group>"; };
 		87C61F98D2B64BEDD0364F5A /* SketchRelationPreviewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchRelationPreviewTests.swift; sourceTree = "<group>"; };
+		4E1B6CA1FB4BE5E59FDD3408 /* PartTemplateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartTemplateTests.swift; sourceTree = "<group>"; };
 		FFD51D9838692D5800A3DBB2 /* AnalyticCurveSnapTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnalyticCurveSnapTests.swift; sourceTree = "<group>"; };
 		660BE89C4100F20F1CFFA813 /* SketchDrawingInferenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchDrawingInferenceTests.swift; sourceTree = "<group>"; };
 		3980CA903FEDBECFBC035207 /* ExtrusionDepthHandleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtrusionDepthHandleTests.swift; sourceTree = "<group>"; };
@@ -274,6 +277,7 @@
 		C0F160010000000000000003 /* ConfigurationComparison.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationComparison.swift; sourceTree = "<group>"; };
 		F110A7101C23400000000003 /* FittedPartPlacement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FittedPartPlacement.swift; sourceTree = "<group>"; };
 		0DA8496FF7E1A43E94C8F503 /* SketchWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchWorkspace.swift; sourceTree = "<group>"; };
+		F26C10DD2C6953874BEAD39F /* PartTemplates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartTemplates.swift; sourceTree = "<group>"; };
 		7145E8CEDA6565F0E500E705 /* SketchDrawingInference.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchDrawingInference.swift; sourceTree = "<group>"; };
 		0F3F6D3B21BADC3A21797C9F /* TestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestSupport.swift; sourceTree = "<group>"; };
 		12168C6498232A640B889D60 /* Parameters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Parameters.swift; sourceTree = "<group>"; };
@@ -507,6 +511,7 @@
 				57A100010000000000000009 /* ConfigurationFabricationPackageTests.swift */,
 				E09BC8AFD1C5B4CB67B09B03 /* InlineSolidDimensionTests.swift */,
 				87C61F98D2B64BEDD0364F5A /* SketchRelationPreviewTests.swift */,
+				4E1B6CA1FB4BE5E59FDD3408 /* PartTemplateTests.swift */,
 				FFD51D9838692D5800A3DBB2 /* AnalyticCurveSnapTests.swift */,
 				660BE89C4100F20F1CFFA813 /* SketchDrawingInferenceTests.swift */,
 				3980CA903FEDBECFBC035207 /* ExtrusionDepthHandleTests.swift */,
@@ -709,6 +714,7 @@
 				89C3D43FE97B52B4C60CC7B4 /* SketchConstraintMenu.swift */,
 				6780A1591083A379BD463D18 /* SketchNavigationInput.swift */,
 				0DA8496FF7E1A43E94C8F503 /* SketchWorkspace.swift */,
+				F26C10DD2C6953874BEAD39F /* PartTemplates.swift */,
 				7145E8CEDA6565F0E500E705 /* SketchDrawingInference.swift */,
 				8D824E4493C43D64EF1A8ADD /* SolidViewportWorkspace.swift */,
 				EAD110606D00397D105A3091 /* ViewOrientationControl.swift */,
@@ -1061,6 +1067,7 @@
 				E5AC1E53FB2CC700EDB4666F /* SketchConstraintMenu.swift in Sources */,
 				5E2E7395D96BA567EC3D7DA2 /* SketchNavigationInput.swift in Sources */,
 				C7643B1179EBCC924608F0B8 /* SketchWorkspace.swift in Sources */,
+				B3FD4802ABA53AFE7338A14C /* PartTemplates.swift in Sources */,
 				706732C263E82F981DC2D8C2 /* SketchDrawingInference.swift in Sources */,
 				AF1DEE8874DAA4F4A0C820B5 /* SolidViewportWorkspace.swift in Sources */,
 				437D58B752D7B7E813B71A64 /* ViewOrientationControl.swift in Sources */,
@@ -1136,6 +1143,7 @@
 				57A10001000000000000000A /* ConfigurationFabricationPackageTests.swift in Sources */,
 				18217578E617E0B7C03D9444 /* InlineSolidDimensionTests.swift in Sources */,
 				32B4C2ACB347905DB895C0FB /* SketchRelationPreviewTests.swift in Sources */,
+				1679139EC83F0659F528348B /* PartTemplateTests.swift in Sources */,
 				8C8A720350994B0E3E57B28C /* AnalyticCurveSnapTests.swift in Sources */,
 				06CFF46D1AAA3A54F85C48D2 /* SketchDrawingInferenceTests.swift in Sources */,
 				2CA760A2D9B3CBC60C811D37 /* ExtrusionDepthHandleTests.swift in Sources */,

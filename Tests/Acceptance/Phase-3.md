@@ -3267,6 +3267,12 @@ A reverse extrusion with a 2 mm start offset spanned Y = −2 to 10 mm at 12 mm 
 
 All five focused tests passed. The full Xcode suite passed 1,126 tests with three opt-in skips and zero failures in 297.75 seconds of testing. Source hashes matched. All test instances exited, managed scratch was empty, and the recovery and MacCad `/tmp` inventories matched their baselines.
 
+## Editable part templates
+
+The hosted native File menu opened an untitled Mounting Plate. The 80 × 50 × 5 mm starting solid had four Ø3.2 mm through holes. Editing it to 100 × 50 × 6 mm with Ø4 mm holes and a 15 mm horizontal edge offset kept the same body ID and moved the holes to X = ±35 mm and Y = ±15 mm. Native shop drawing callouts followed the edits, which also survived Undo, Redo, and package reopening. The viewport was captured with the native Metal renderer.
+
+Two Parametric Box documents opened with independent IDs. Editing one from its 80 × 50 × 20 mm default left the other at its original dimensions. File → New still opened a blank document. Both focused template tests passed.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

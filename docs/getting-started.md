@@ -2,6 +2,17 @@
 
 [MacCad README](../README.md)
 
+## Start from a part template
+
+Choose **File → New from Template** and select a starting part. Each template opens in a new unsaved document with editable sketches and solid features. **File → New** opens a blank part.
+
+| Template | Starting dimensions | Parameters |
+| --- | --- | --- |
+| Parametric Box | Centered 80 × 50 mm base, extruded 20 mm | `width`, `height`, `depth` |
+| Mounting Plate | Centered 80 × 50 × 5 mm plate with four Ø3.2 mm through holes, 10 mm from the adjoining edges | `plate_width`, `plate_height`, `plate_thickness`, `hole_diameter`, `hole_offset_x`, `hole_offset_y` |
+
+Open **Model → Parameters…**, enter the dimensions, then choose **Preview** and **Apply**. On the mounting plate, the centers follow the outline and offsets, and the Hole feature drills through the current thickness. For example, set `plate_width` to `100 mm` and `hole_offset_x` to `15 mm` to move the two columns to X = ±35 mm. Use **File → Save** to keep the editable `.maccad` part.
+
 ## Start the visual tutorial
 
 Choose **Help → Start MacCad Tutorial**. MacCad opens a new practice document with an illustrated guide above the live workspace. Follow the steps using the regular tools or use the guide’s action buttons to create the sketch, extrude the plate, and inspect the opening in Blueprint and Section. **Exit Tutorial** hides the guide and leaves the document open. Use **File → Save** to keep the practice part.
