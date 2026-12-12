@@ -351,6 +351,7 @@ struct SolidViewportWorkspace: View {
         if document.isPickingHoleOmissions { return ("Click a hole center to omit or restore it. Choose Done Picking to finish.", "scope", style.count) }
         if let pick = document.holePatternPick { return (pick.prompt, "scope", style.count) }
         if document.isPickingBooleanTools { return ("Click a body to include or remove it. Choose Done Picking to finish.", "cursorarrow", style.count) }
+        if document.isPickingProfileCutTargets { return ("Click bodies to add or remove cut targets. Choose Done Picking to finish.", "cursorarrow", style.linear) }
         if let role = document.bodyPickRole {
             if document.command?.kind == .matchingNut { return ("Click an original Lead Screw body.", "cursorarrow", style.linear) }
             let name = document.command?.bodyRoleTitle(role) ?? role.rawValue
@@ -854,6 +855,11 @@ private struct SolidViewportToolRows: Layout {
 
 extension Feature {
     var isRigidTransform: Bool { if case .transform = parameters { return true }; return false }
+
+    func targetVersion(for bodyID: CADID) -> BodyVersion? {
+        for case .target(let version) in inputs where version.bodyId == bodyID { return version }
+        return nil
+    }
 }
 
 extension PartEvaluation {
@@ -863,8 +869,7 @@ extension PartEvaluation {
         for feature in package.manifest.features.reversed() {
             if current.version == source { break }
             guard feature.id == current.version.featureId else { continue }
-            let target = feature.inputs.compactMap { if case .target(let v) = $0 { return v }; return nil }.first
-            guard states[feature.id] == .valid, let target, target.bodyId == body.id,
+            guard states[feature.id] == .valid, let target = feature.targetVersion(for: body.id),
                   let previous = versions[target] else { return nil }
             steps.append((feature, current))
             current = previous
@@ -981,8 +986,7 @@ struct BodyFeatureHistory: Sendable {
         let copy = isIndependentCopy ? part.independentBodyCopy(body.version, producedBy: feature) : nil
         let split = followingSplitOutputs ? part.splitSide(body.version) : nil
         let step = Step(feature: feature, body: body, copy: copy?.placement, splitSide: split.map { ($0.origin, $0.inward) })
-        let target = feature.inputs.compactMap { if case .target(let version) = $0 { version } else { nil } }.first
-        let priorTarget = output.disposition == .update && target?.bodyId == body.id ? target : nil
+        let priorTarget = output.disposition == .update ? feature.targetVersion(for: body.id) : nil
         return (step, copy?.source ?? split?.source ?? priorTarget)
     }
 

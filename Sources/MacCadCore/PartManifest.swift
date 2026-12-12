@@ -1201,7 +1201,14 @@ public struct PartManifest: Codable, Equatable, Sendable {
                 try validateSketchProjections(projections, sketch: sketch, expressions: feature.expressions)
             case .extrude(let parameters):
                 try parameters.validate()
-                try validateProfile(feature, mode: parameters.mode, support: parameters.extent == .toFace ? .endFace : nil)
+                if parameters.multipleTargets {
+                    let targets = try feature.validatedScopedProfileCutInputs()
+                    guard feature.outputs.isEmpty || feature.outputs == targets.map({ FeatureOutput.updating($0.bodyId) }) else {
+                        throw invalidRoles()
+                    }
+                } else {
+                    try validateProfile(feature, mode: parameters.mode, support: parameters.extent == .toFace ? .endFace : nil)
+                }
                 try validatePatternCenter(parameters.pattern, for: feature)
             case .revolve(let parameters):
                 try parameters.validate()
@@ -1468,7 +1475,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
 
     private func invalidRoles() -> SketchError { .invalid("Feature inputs or outputs do not match its operation.") }
     private func validUpdate(_ outputs: [FeatureOutput], _ target: BodyVersion) -> Bool {
-        outputs.isEmpty || outputs == [FeatureOutput(target.bodyId, .update, "target/\(target.bodyId)")]
+        outputs.isEmpty || outputs == [.updating(target.bodyId)]
     }
 }
 

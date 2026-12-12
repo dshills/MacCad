@@ -287,6 +287,15 @@ While replacing either face, the viewport shows the bodies in their input positi
 2. Choose an eligible face in **Opening** or use the adjacent cursor button to pick it in the viewport. An original extrusion lists **Start Cap** and **End Cap**. Other solids list eligible faces and their areas. **Wall Thickness** is measured perpendicular to the exterior wall, even on a taper. By default the floor uses the same value. Turn on **Independent Floor Thickness** to set a different **Floor Thickness**. Both fields accept named parameters.
 3. Choose **Preview**, then **Look at Opening** to face the cavity. Check **Stock Depth**, **Cavity Depth**, and the remaining material volume before **Apply**. The shell keeps the outside dimensions and target body identity. You can use the cavity floor as the support for a later feature such as Hole.
 
+## Cut several bodies with one sketch
+
+1. Select a finished sketch and choose **Model → Cut**, or choose **Cut** as the result of **Extrude**. Set **Cut Scope** to **Multiple Bodies**.
+2. Add two to 64 targets by name, or use the viewport picker and click the bodies to include or remove. The list includes available hidden bodies. Escape restores the selections you had when you opened the viewport picker.
+3. Choose **Fixed Depth** or **Through All** and set the direction. Preview lists the removed volume for each target. Every target must lose material and yield one valid solid. If a target fails, replace or remove its row and preview again.
+4. Choose **Apply** to update all selected bodies in one Undo step. **Edit Feature** reopens the saved list at that feature's position in the history.
+
+Use a **Single Body** scope for **To Face** and patterned cuts.
+
 ## Extrude or cut to a face
 
 1. Choose **To Face** in Extrude's **Extent** or Cut's **Depth**. Set the sweep direction to **Normal** or **Reverse**.

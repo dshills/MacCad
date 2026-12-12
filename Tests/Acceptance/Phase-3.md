@@ -669,6 +669,12 @@ The hosted check rejects perpendicular faces and duplicate links without modifyi
 
 The full hosted suite passed 455 tests in 77.6 seconds with three opt-in skips and zero failures. Hosted scratch was empty, and recovery and MacCad system temporary file inventories matched their baselines.
 
+## Multi-body profile Cut
+
+Selected a second plate with native AppKit pointer events during **Cut → Multiple Bodies → Pick Targets**. Through All removed 400 mm³ and 560 mm³ from the selected plates. A third intersected plate kept its original version. Adding a disjoint target identified its row, disabled Apply, and kept the previous preview. Escape during target picking restored the earlier scope. Apply, Undo, Redo, and save and reopen preserved the intended body versions and target order.
+
+OCCT replay verified reverse Fixed Depth and symmetric Through All. A named slot width edit increased removal on the stacked plates from 280 and 200 mm³ to 420 and 300 mm³. The scope kept each body's authored placement, retargeted both downstream features after historical insertion, and retained a verified drawing hole callout on the second target. A separate OCCT probe completed 64 selected cuts in 0.30 seconds. A disjoint final target in that fixture published none of the preceding 63 feasible cuts.
+
 ## Offset start planes for Extrude and Cut
 
 ### Native workflow

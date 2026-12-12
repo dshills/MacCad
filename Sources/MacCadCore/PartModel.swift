@@ -1611,6 +1611,7 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
     public static let startOffsetRange = ModelLimits.signedOffset
     public static let endOffsetRange = ModelLimits.signedOffset
     public static let draftAngleRange = (-Double.pi / 6)...(Double.pi / 6)
+    public static let multipleTargetCount = 2...64
 
     public enum Direction: String, CaseIterable, Codable, Sendable {
         case normal, reverse, symmetric, twoSides
@@ -1656,18 +1657,23 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
     public var draftAngle: Double?
     /// Signed perpendicular distance from the To Face support. Positive values stop short of the face.
     public var endOffset: Double?
+    /// An explicit ordered scope of independently cut target bodies.
+    public var multipleTargets: Bool
 
     public init(distance: Double, direction: Direction = .normal, mode: Mode = .newBody,
                 extent: Extent = .distance, pattern: CutPattern? = nil, thinWallThickness: Double? = nil,
                 startOffset: Double? = nil, reverseDistance: Double? = nil, profileCurveIDs: [CADID]? = nil,
-                draftAngle: Double? = nil, endOffset: Double? = nil) {
+                draftAngle: Double? = nil, endOffset: Double? = nil, multipleTargets: Bool = false) {
         self.distance = distance; self.direction = direction; self.mode = mode; self.extent = extent
         self.pattern = pattern; self.thinWallThickness = thinWallThickness
         self.startOffset = startOffset; self.reverseDistance = reverseDistance; self.profileCurveIDs = profileCurveIDs
-        self.draftAngle = draftAngle; self.endOffset = endOffset
+        self.draftAngle = draftAngle; self.endOffset = endOffset; self.multipleTargets = multipleTargets
     }
 
     func validate() throws {
+        guard !multipleTargets || (mode == .cut && extent != .toFace && pattern == nil) else {
+            throw ModelInputError("Multiple targets require an unpatterned Fixed Depth or Through All Cut.", fields: .target)
+        }
         guard ModelLimits.positiveLength.contains(distance) else { throw SketchError.invalid("Invalid extrusion distance.") }
         guard mode == .cut || extent != .throughAll else { throw SketchError.invalid("Through All requires a cut.") }
         guard mode != .newBody || pattern == nil else { throw SketchError.invalid("Extrusion patterns require Join or Cut.") }
@@ -1740,13 +1746,13 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: ["distance", "direction", "mode", "extent", "pattern",
                                                            "thinWallThickness", "startOffset", "reverseDistance", "profileCurveIDs", "draftAngle",
-                                                           "endOffset"])
+                                                           "endOffset", "multipleTargets"])
         self.init(distance: try object.get("distance"), direction: try object.get("direction"),
                   mode: try object.get("mode"), extent: try object.getIfPresent("extent") ?? .distance,
                   pattern: try object.getIfPresent("pattern"), thinWallThickness: try object.getPresent("thinWallThickness"),
                   startOffset: try object.getPresent("startOffset"), reverseDistance: try object.getPresent("reverseDistance"),
                   profileCurveIDs: try object.getPresent("profileCurveIDs"), draftAngle: try object.getPresent("draftAngle"),
-                  endOffset: try object.getPresent("endOffset"))
+                  endOffset: try object.getPresent("endOffset"), multipleTargets: try object.getPresent("multipleTargets") ?? false)
         try validate()
     }
 
@@ -1762,10 +1768,15 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
         try object.encodeIfPresent(profileCurveIDs, forKey: "profileCurveIDs")
         try object.encodeIfPresent(draftAngle, forKey: "draftAngle")
         try object.encodeIfPresent(endOffset, forKey: "endOffset")
+        if multipleTargets { try object.encode(true, forKey: "multipleTargets") }
     }
 
     func sweepRange(frame: SketchFrame, target: SolidProperties?) -> (start: Double, distance: Double) {
-        guard extent == .throughAll, let target else {
+        sweepRange(frame: frame, targets: target.map { [$0] } ?? [])
+    }
+
+    func sweepRange(frame: SketchFrame, targets: [SolidProperties]) -> (start: Double, distance: Double) {
+        guard extent == .throughAll, !targets.isEmpty else {
             if direction == .twoSides, let reverseDistance { return (-reverseDistance, distance + reverseDistance) }
             let start = direction == .symmetric ? -distance / 2 : 0
             return (start, direction == .reverse ? -distance : distance)
@@ -1774,13 +1785,16 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
         // Project the target's world bounds onto the start plane normal. Using bounds
         // can extend the temporary tool past the stock, but never short of it.
         let normal = frame.normal
-        let center = (target.minimum + target.maximum) / 2
-        let halfSize = (target.maximum - target.minimum) / 2
-        let projectedCenter = simd_dot(center - frame.origin, normal)
-        let projectedHalfSize = simd_dot(halfSize, simd_abs(normal))
         let clearance = 0.01
-        let low = min(-clearance, projectedCenter - projectedHalfSize - clearance)
-        let high = max(clearance, projectedCenter + projectedHalfSize + clearance)
+        var low = -clearance, high = clearance
+        for target in targets {
+            let center = (target.minimum + target.maximum) / 2
+            let halfSize = (target.maximum - target.minimum) / 2
+            let projectedCenter = simd_dot(center - frame.origin, normal)
+            let projectedHalfSize = simd_dot(halfSize, simd_abs(normal))
+            low = min(low, projectedCenter - projectedHalfSize - clearance)
+            high = max(high, projectedCenter + projectedHalfSize + clearance)
+        }
         switch direction {
         case .normal: return (0, high)
         case .reverse: return (0, low)
@@ -2130,6 +2144,7 @@ public struct FeatureOutput: Codable, Equatable, Sendable {
     init(_ id: CADID, _ disposition: Disposition, _ key: String, sweepCaps: SweepCapKeys?) {
         bodyId = id; self.disposition = disposition; provenanceKey = key; self.sweepCaps = sweepCaps
     }
+    static func updating(_ id: CADID) -> Self { .init(id, .update, "target/\(id)") }
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: ["bodyId", "disposition", "provenanceKey", "sweepCaps"])
         self.init(try object.get("bodyId"), try object.get("disposition"), try object.get("provenanceKey"),
@@ -2268,6 +2283,27 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
     public var booleanTools: [BodyVersion] {
         guard case .boolean = parameters else { return [] }
         return inputs.dropFirst().compactMap { if case .tool(let version) = $0 { version } else { nil } }
+    }
+
+    public var profileCutTargets: [BodyVersion] {
+        guard case .extrude(let parameters) = parameters, parameters.mode == .cut else { return [] }
+        return inputs.dropFirst().compactMap { if case .target(let version) = $0 { version } else { nil } }
+    }
+
+    func validatedScopedProfileCutInputs() throws -> [BodyVersion] {
+        guard case .profile? = inputs.first else {
+            throw GeometryFailure(.invalidInput, "Choose a sketch profile for the Cut.", fields: .profile)
+        }
+        guard ExtrudeParameters.multipleTargetCount.contains(inputs.count - 1) else {
+            throw GeometryFailure(.invalidInput, "Choose between 2 and \(ExtrudeParameters.multipleTargetCount.upperBound) target bodies.", fields: .target)
+        }
+        var bodies: Set<CADID> = []
+        return try inputs.dropFirst().enumerated().map { index, input in
+            guard case .target(let version) = input, bodies.insert(version.bodyId).inserted else {
+                throw GeometryFailure(.invalidInput, "Choose a distinct body for target \(index + 1).", fields: .target, inputIndex: index)
+            }
+            return version
+        }
     }
 
     public var isMidplaneSketch: Bool {

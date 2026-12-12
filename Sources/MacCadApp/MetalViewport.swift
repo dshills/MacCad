@@ -362,9 +362,11 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 }
                 func indices(_ match: (EvaluatedBody) -> Bool) -> IndexSet { IndexSet(parts.indices.filter { match(parts[$0]) }) }
                 let checkingInterference = !exploded && document.measurementMode == .clearance
-                let showingRoles = checkingInterference || (!exploded && document.showsModelInputs && document.command?.accepts(.target) == true)
+                let showingRoles = checkingInterference || (!exploded && document.showsModelInputs
+                    && (document.command?.accepts(.target) == true || document.command?.isScopedProfileCut == true))
+                let modelTargets = showingRoles ? document.modelTargetVersions : []
                 let selection: IndexSet = if checkingInterference { indices { $0.id == document.clearanceBodies.first } }
-                    else if showingRoles { indices { $0.version == document.command?.target } }
+                    else if showingRoles { indices { modelTargets.contains($0.version) } }
                     else if measureSubshapes || document.confirmation != nil || document.showsUncommittedGeometry
                                 || document.isChoosingSketchPlane || document.pathPlane != nil || document.midplane != nil
                                 || document.angledPlane != nil || document.vertexPlane != nil || document.assemblyMotionEditorID != nil
@@ -654,7 +656,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let projectEdge = document.sketchEdgeProjection?.faceBoundary == false
         let assemblyFace = document.assemblyMotionFaceRole != nil
 
-        let kind: SceneDocument.Pick.Kind? = if document.bodyPickRole != nil || document.isPickingBooleanTools { .body }
+        let kind: SceneDocument.Pick.Kind? = if document.bodyPickRole != nil || document.isPickingBooleanTools || document.isPickingProfileCutTargets { .body }
             else if vertexPlane { .vertex }
             else if let angled { angled.picking == .face ? .face : .edge }
             else if let threadReference { threadReference == .wall ? .face : .edge }

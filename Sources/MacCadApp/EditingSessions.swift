@@ -900,6 +900,7 @@ struct ModelCommand: Equatable {
     var profile: CADID?, profileCurveIDs: [CADID]?, sweep = SweepCommandDraft()
     var loftProfiles: [CADID?] = [nil, nil], loftSectionIndex = 0, loftHollow = false
     var target: BodyVersion?, direction = ExtrudeParameters.Direction.normal
+    var usesMultipleCutTargets = false, profileCutTargets: [BodyVersion] = []
     private var displacedSweepDirection: ExtrudeParameters.Direction?
     var usesThinWall = false, usesStartOffset = false
     var edgeSlots: [EdgeSlot] = [], replacingEdgeIndex: Int?
@@ -1135,7 +1136,10 @@ struct ModelCommand: Equatable {
     var acceptsSweepExtent: Bool { kind == .extrude || kind == .cut }
     var acceptsSelectedContours: Bool { kind == .revolve || (acceptsSweepExtent && !usesThinWall) }
     var isExtrudedCut: Bool { kind == .cut || (kind == .extrude && mode == .cut) }
-    var supportsProfilePattern: Bool { kind == .cut || ((kind == .extrude || kind == .revolve) && mode != .newBody) }
+    var isScopedProfileCut: Bool { isExtrudedCut && usesMultipleCutTargets }
+    var supportsProfilePattern: Bool {
+        !isScopedProfileCut && (kind == .cut || ((kind == .extrude || kind == .revolve) && mode != .newBody))
+    }
     var sweepExtent: ExtrudeParameters.Extent { extent == .throughAll && !isExtrudedCut ? .distance : extent }
     var usesTwoSidedDepth: Bool { acceptsSweepExtent && sweepExtent == .distance && direction == .twoSides }
     var acceptsExtrudeDraftAngle: Bool {
@@ -1156,7 +1160,13 @@ struct ModelCommand: Equatable {
         kind != .leadScrew && kind != .fastenerBlank && (!kind.usesProfile || kind == .cut || mode != .newBody)
     }
 
-    func accepts(_ role: BodyRole) -> Bool { role == .target ? needsTarget && kind != .hole : kind == .boolean }
+    func accepts(_ role: BodyRole) -> Bool { role == .target ? needsTarget && kind != .hole && !isScopedProfileCut : kind == .boolean }
+
+    mutating func loadProfileCutScope(_ feature: Feature) {
+        usesMultipleCutTargets = if case .extrude(let extrusion) = feature.parameters { extrusion.multipleTargets } else { false }
+        profileCutTargets = usesMultipleCutTargets ? feature.profileCutTargets : []
+    }
+
     func body(in role: BodyRole) -> BodyVersion? { role == .target ? target : tool }
     func bodyRoleTitle(_ role: BodyRole) -> String {
         guard role == .target else { return role.rawValue }
@@ -1218,7 +1228,18 @@ struct ModelCommand: Equatable {
         let selectedCurves = acceptsSelectedContours ? profileCurveIDs : nil
         if selectedCurves?.isEmpty == true { throw ModelInputError("Choose at least one closed contour.", fields: .profile) }
         let targetInput: FeatureInput?
-        if needsTarget {
+        if isScopedProfileCut {
+            let count = ExtrudeParameters.multipleTargetCount
+            guard count.contains(profileCutTargets.count) else {
+                throw ModelInputError("Choose \(count.lowerBound) to \(count.upperBound) target bodies.", fields: .target)
+            }
+            var bodyIDs: Set<CADID> = []
+            for target in profileCutTargets where !bodyIDs.insert(target.bodyId).inserted {
+                throw ModelInputError("Each target body can appear once.", fields: [.target], subshapeKey: target.bodyId.description)
+            }
+            targetInput = nil
+            inputs += profileCutTargets.map(FeatureInput.target)
+        } else if needsTarget {
             guard let target else { throw ModelInputError("Select a \(bodyRoleTitle(.target).lowercased()) body.", fields: .target) }
             targetInput = .target(target)
         } else { targetInput = nil }
@@ -1236,6 +1257,9 @@ struct ModelCommand: Equatable {
         switch kind {
         case .extrude, .cut:
             let mode = kind == .cut ? .cut : self.mode
+            if isScopedProfileCut, sweepExtent == .toFace || patternKind != .none {
+                throw ModelInputError("A cut across multiple bodies uses Fixed Depth or Through All with no pattern.", fields: .target)
+            }
             if isToFace {
                 guard case .face? = endFace, let endFace else { throw ModelInputError("Select a planar end face.", fields: .support) }
                 guard direction.supports(.toFace) else { throw ModelInputError("Choose Normal or Reverse for an extrusion to one face.", fields: .support) }
@@ -1251,7 +1275,7 @@ struct ModelCommand: Equatable {
                                   pattern: try repetitionPattern(unit: unit), thinWallThickness: thickness,
                                   startOffset: try extrusionStartOffset(unit: unit), reverseDistance: reverse,
                                   profileCurveIDs: selectedCurves, draftAngle: try extrusionDraftAngle(unit: unit),
-                                  endOffset: try resolvedEndOffset(unit: unit)))
+                                  endOffset: try resolvedEndOffset(unit: unit), multipleTargets: isScopedProfileCut))
         case .hole:
             guard let hole else { throw ModelInputError("Select a planar face to place the hole.", fields: .support) }
             inputs.append(hole.support)

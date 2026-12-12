@@ -290,6 +290,7 @@ struct FeatureReferences {
             case (.profile, .loftOnBody): "Section \(index)"
             case (.profile, .sweep): index == 0 ? "Section sketch" : "Path sketch"
             case (.face, .extrude(let p)) where p.extent == .toFace: "End face"
+            case (.target, .extrude(let p)) where p.multipleTargets: "Target \(index)"
             case (.face, .hole): index == 2 ? "End face" : "Entry face"
             case (.tool, .boolean) where feature.booleanTools.count > 1: "Tool \(index)"
             case (.edge, _) where edgeInputs.count > 1: "\(edgeInputs.count) edge references"
@@ -1497,8 +1498,9 @@ struct WorkspaceView: View {
             let start: [FeatureValue] = e.startOffset.map { [.init("Start Offset", .length($0), input: .startOffset)] } ?? []
             let draft: [FeatureValue] = e.draftAngle.map { [.init("Draft Angle", .angle($0), input: .extrudeDraftAngle)] } ?? []
             let end: [FeatureValue] = e.endOffset.map { [.init("End Offset", .length($0), input: .endOffset)] } ?? []
+            let scope: [FeatureValue] = e.multipleTargets ? [.init("Target Bodies", .count(feature.profileCutTargets.count))] : []
             return thin + profileGeometryValues(e.profileCurveIDs) + start + depth + end + draft
-                + [.init("Direction", .text(dir)), .init("Result", .text(e.mode.title))] + patternValues(e.pattern)
+                + [.init("Direction", .text(dir)), .init("Result", .text(e.mode.title))] + scope + patternValues(e.pattern)
         case .revolve(let r):
             let axis = if r.axis == .referenceEdge, case .edge(let body, let key)? = feature.inputs.last {
                 document.revolveAxisEdgeLabel(.init(body: body, key: key))
@@ -2229,16 +2231,19 @@ private struct ModelingInspectorView: View {
                             .modelInput(.support, issue: document.inputIssue, tint: style.invalid)
                         if command.kind == .loft { loftFields }
                         else if command.kind == .sweep { sweepFields }
-                        else if command.kind.usesProfile { profileFields }
+                        else if command.kind.usesProfile { profileFields.disabled(document.isPickingProfileCutTargets) }
+                        if command.isExtrudedCut { profileCutScopeFields }
                         if command.kind != .sweep && command.kind != .loft && command.accepts(.target) {
                             bodyRoleField(.target).disabled(document.isPickingBooleanTools)
                         }
                         if command.acceptsSweepExtent {
-                            let extents = ExtrudeParameters.Extent.allCases.filter { command.isExtrudedCut || $0 != .throughAll }
+                            let extents = ExtrudeParameters.Extent.allCases.filter {
+                                (command.isExtrudedCut || $0 != .throughAll) && (!command.isScopedProfileCut || $0 != .toFace)
+                            }
                             Picker(command.isExtrudedCut ? "Depth" : "Extent",
                                    selection: Binding(get: { command.sweepExtent }, set: { document.setSweepExtent($0) })) {
                                 ForEach(extents, id: \.self) { Text($0.title).tag($0) }
-                            }
+                            }.disabled(document.isPickingProfileCutTargets)
                         }
                         if command.kind == .fillet {
                             Picker("Method", selection: Binding(get: { command.variableFillet }, set: document.setVariableFillet)) {
@@ -2275,6 +2280,7 @@ private struct ModelingInspectorView: View {
                         }
                         if command.supportsPattern { patternFields }
                         if document.preview != nil { previewGeometry }
+                        if !document.previewScopedCutRemovals.isEmpty { scopedCutPreviewFeedback }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .onChange(of: document.inputIssue, initial: true) { previous, issue in
@@ -2284,6 +2290,9 @@ private struct ModelingInspectorView: View {
                     } else if command.kind == .boolean, let key = issue?.subshapeKey,
                               let tool = command.booleanTools.first(where: { $0.bodyId.description == key }) {
                         scroll.scrollTo(tool, anchor: .center)
+                    } else if command.isScopedProfileCut, let key = issue?.subshapeKey,
+                              let target = command.profileCutTargets.first(where: { $0.bodyId.description == key }) {
+                        scroll.scrollTo(target, anchor: .center)
                     } else if let key = issue?.subshapeKey, command.hole?.sketchCenters.contains(where: { $0.description == key }) == true {
                         scroll.scrollTo("hole-layout-centers", anchor: .center)
                     } else if let field = issue?.fields.first, field != previous?.fields.first {
@@ -2332,7 +2341,8 @@ private struct ModelingInspectorView: View {
     }
 
     private var fitPreviewTitle: String? {
-        switch command.kind {
+        if command.isScopedProfileCut { return "Fit Cut Targets" }
+        return switch command.kind {
         case .bodyPattern: "Fit Pattern"
         case .bodyMirror: "Fit Mirror"
         case .bodyInstance: "Fit Source and Instance"
@@ -2644,6 +2654,79 @@ private struct ModelingInspectorView: View {
             }.modelInput(.tool, issue: issue?.subshapeKey == version.bodyId.description ? issue : nil, tint: style.invalid)
             Button("Remove Tool \(index + 1)", systemImage: "minus.circle") { document.setBooleanTool(nil, at: index) }
                 .labelStyle(.iconOnly).help("Remove this tool from the Boolean")
+        }
+    }
+
+    private var profileCutScopeFields: some View {
+        let picking = document.isPickingProfileCutTargets
+        let allowsMultiple = command.sweepExtent != .toFace && command.patternKind == .none
+        return VStack(alignment: .leading, spacing: 8) {
+            Picker("Cut Scope", selection: Binding(get: { command.isScopedProfileCut }, set: document.setProfileCutScope)) {
+                Text("Single Body").tag(false)
+                Text("Multiple Bodies").tag(true).disabled(!allowsMultiple)
+            }
+            .help("Choose the bodies this profile cuts. Multiple Bodies uses Fixed Depth or Through All without a pattern.")
+            .disabled(picking)
+            if command.isScopedProfileCut { profileCutTargetFields }
+        }
+    }
+
+    private var profileCutTargetFields: some View {
+        let picking = document.isPickingProfileCutTargets
+        let names = document.bodyDisplayNames
+        let options = document.profileCutTargetChoices(in: command)
+        let limit = ExtrudeParameters.multipleTargetCount
+        let visible = Set(document.authoringPart.package.manifest.bodies.filter(\.visible).map(\.id))
+        let held = Set(command.profileCutTargets)
+        let canPick = document.commandBodies(for: command).contains { visible.contains($0.id) || held.contains($0.version) }
+        let issue = document.inputIssue?.subshapeKey == nil ? document.inputIssue : nil
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Target Bodies").font(.callout.weight(.medium))
+                Text("\(command.profileCutTargets.count)").monospacedDigit().foregroundStyle(style.secondary)
+                Spacer()
+                PickToggleButton(active: picking, title: "Pick Targets", activeTitle: "Done Picking", activeIcon: "checkmark",
+                                 action: document.toggleProfileCutTargetPicking).disabled(!picking && !canPick)
+            }
+            ForEach(command.profileCutTargets.indices, id: \.self) { index in
+                profileCutTargetRow(index).id(command.profileCutTargets[index])
+            }
+            Menu("Add Body", systemImage: "plus") {
+                ForEach(options, id: \.version) { body in
+                    Button(names.label(for: body.id, includingVisibility: true)) { document.setProfileCutTarget(body.version) }
+                }
+            }.disabled(options.isEmpty || command.profileCutTargets.count >= limit.upperBound)
+            if command.profileCutTargets.count < limit.lowerBound {
+                Text("Choose at least \(limit.lowerBound) bodies. Each target must lose material.")
+                    .font(.caption).foregroundStyle(style.secondary)
+            }
+        }.modelInput(.target, issue: issue, tint: style.invalid)
+    }
+
+    private func profileCutTargetRow(_ index: Int) -> some View {
+        let version = command.profileCutTargets[index]
+        let choices = document.profileCutTargetChoices(in: command, replacing: index)
+        let names = document.bodyDisplayNames
+        let issue = document.inputIssue?.subshapeKey == version.bodyId.description ? document.inputIssue : nil
+        return HStack(spacing: 7) {
+            Picker("Target \(index + 1)", selection: Binding(get: { version }, set: { document.setProfileCutTarget($0, at: index) })) {
+                if !choices.contains(where: { $0.version == version }) {
+                    Text("Unavailable · \(names.label(for: version.bodyId))").tag(version).disabled(true)
+                }
+                ForEach(choices, id: \.version) { Text(names.label(for: $0.id, includingVisibility: true)).tag($0.version) }
+            }
+            Button("Remove Target \(index + 1)", systemImage: "minus.circle") { document.setProfileCutTarget(nil, at: index) }
+                .labelStyle(.iconOnly).help("Remove this body from the cut")
+        }.inputFeedback(issue?.fields.contains(.target) == true ? issue?.message : nil, tint: style.invalid)
+    }
+
+    private var scopedCutPreviewFeedback: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text("Material Removed by Body").font(.callout.weight(.medium))
+            ForEach(document.previewScopedCutRemovals, id: \.target) { removal in
+                LabeledContent(document.bodyDisplayNames.label(for: removal.bodyID), value: document.unit.formatVolume(removal.removedVolume))
+                    .font(.caption).monospacedDigit()
+            }
         }
     }
 

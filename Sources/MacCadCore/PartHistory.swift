@@ -369,7 +369,8 @@ public final class PartHistory {
             throw SketchError.invalid("An inserted feature needs a new identity.")
         }
         var continuation: CADID?
-        if continuingBody, feature.enabled, let version = insertionTarget(of: feature) {
+        let continuingTargets = continuingBody && feature.enabled ? insertionTargets(of: feature) : []
+        for version in continuingTargets {
             let replacement = BodyVersion(version.bodyId, feature.id)
             // Nonconsuming readers follow the inserted version.
             for index in package.manifest.features.indices.dropFirst(boundary) {
@@ -394,7 +395,7 @@ public final class PartHistory {
                     default: input
                     }
                 }
-                continuation = consumer
+                if continuation == nil { continuation = consumer }
             }
         }
         package.manifest.features.insert(feature, at: boundary)
@@ -405,8 +406,9 @@ public final class PartHistory {
                                  review: .insert, insertionContinuation: continuation)
     }
 
-    private func insertionTarget(of feature: Feature) -> BodyVersion? {
+    private func insertionTargets(of feature: Feature) -> [BodyVersion] {
         switch feature.parameters {
+        case .extrude(let p) where p.multipleTargets: return feature.profileCutTargets
         case .extrude(let p) where p.mode != .newBody: break
         case .revolve(let p) where p.mode != .newBody: break
         case .sweep(let p) where p.mode != .newBody: break
@@ -416,9 +418,11 @@ public final class PartHistory {
         case .bodySplit(let p) where p.result != .keepPositive: break
         case .hole, .thread, .shell, .draft, .boolean, .transform, .bodyScale, .fillet, .variableFillet, .chamfer,
              .twoDistanceChamfer, .distanceAngleChamfer: break
-        default: return nil
+        default: return []
         }
-        return feature.inputs.compactMap { if case .target(let version) = $0 { version } else { nil } }.first
+        if let target = feature.inputs.first(where: { if case .target = $0 { true } else { false } }),
+           case .target(let version) = target { return [version] }
+        return []
     }
 
     private enum Review { case edit, move, insert }

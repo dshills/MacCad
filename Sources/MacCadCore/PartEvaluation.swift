@@ -52,6 +52,13 @@ public struct ResolvedAxisMove: Sendable {
     public let pivot: SIMD3<Double>, rotation: simd_quatd, translation: SIMD3<Double>
 }
 
+/// Native material removed from one explicitly selected body in a multi-body profile Cut.
+public struct ScopedCutRemoval: Sendable {
+    public let target: BodyVersion
+    public let removedVolume: Double
+    public var bodyID: CADID { target.bodyId }
+}
+
 public enum BodyCopyPlacement: Sendable {
     case move(rotation: simd_quatd, translation: SIMD3<Double>)
     case reflection(origin: SIMD3<Double>, normal: SIMD3<Double>)
@@ -119,6 +126,7 @@ public struct PartEvaluation: Sendable {
     public fileprivate(set) var holeOutwardNormals: [CADID: SIMD3<Double>] = [:]
     public fileprivate(set) var holeEndPlanes: [CADID: (origin: SIMD3<Double>, normal: SIMD3<Double>)] = [:]
     public fileprivate(set) var patternCutDiagnostics: [CADID: CutPatternDiagnostics] = [:]
+    public fileprivate(set) var scopedCutRemovals: [CADID: [ScopedCutRemoval]] = [:]
     public fileprivate(set) var bodyPatternFrames: [CADID: SketchFrame] = [:]
     fileprivate var bodyMirrorPlanes: [CADID: (origin: SIMD3<Double>, normal: SIMD3<Double>)] = [:]
     fileprivate var bodySplitPlanes: [CADID: (origin: SIMD3<Double>, normal: SIMD3<Double>)] = [:]
@@ -321,11 +329,11 @@ public struct PartEvaluation: Sendable {
         guard states.values.contains(where: { $0.message != nil }) else { return [:] }
         var result: [BodyVersion: [Feature]] = [:]
         for (position, feature) in package.manifest.features.enumerated() where states[feature.id]?.message != nil {
-            guard let target = feature.inputs.compactMap({ input -> BodyVersion? in
-                if case .target(let target) = input { target } else { nil }
-            }).first, let retained = active[target.bodyId] else { continue }
-            if retained == target || (versions[target] == nil && (featureIndices[retained.featureId] ?? .max) < (featureIndices[target.featureId] ?? position)) {
-                result[retained, default: []].append(feature)
+            for case .target(let target) in feature.inputs {
+                guard let retained = active[target.bodyId] else { continue }
+                if retained == target || (versions[target] == nil && (featureIndices[retained.featureId] ?? .max) < (featureIndices[target.featureId] ?? position)) {
+                    result[retained, default: []].append(feature)
+                }
             }
         }
         return result
@@ -336,7 +344,7 @@ public struct PartEvaluation: Sendable {
         guard let boundary = featureIndices[featureID] else { return bodies }
         var available: [CADID: EvaluatedBody] = [:]
         for feature in package.manifest.features[..<boundary] where states[feature.id] == .valid {
-            if let updated = feature.updatedTarget { available[updated.bodyId] = nil }
+            for updated in feature.updatedTargets { available[updated.bodyId] = nil }
             for tool in feature.consumedTools { available[tool.bodyId] = nil }
             for output in feature.outputs {
                 if let body = versions[BodyVersion(output.bodyId, feature.id)] { available[output.bodyId] = body }
@@ -374,6 +382,7 @@ public struct PartEvaluation: Sendable {
         result.holeOutwardNormals = holeOutwardNormals.filter { featureIDs.contains($0.key) }
         result.holeEndPlanes = holeEndPlanes.filter { featureIDs.contains($0.key) }
         result.patternCutDiagnostics = patternCutDiagnostics.filter { featureIDs.contains($0.key) }
+        result.scopedCutRemovals = scopedCutRemovals.filter { featureIDs.contains($0.key) }
         result.bodyPatternFrames = bodyPatternFrames.filter { featureIDs.contains($0.key) }
         result.bodyMirrorPlanes = bodyMirrorPlanes.filter { featureIDs.contains($0.key) }
         result.bodySplitPlanes = bodySplitPlanes.filter { featureIDs.contains($0.key) }
@@ -573,7 +582,12 @@ public struct PartEvaluation: Sendable {
 
     fileprivate mutating func publish(_ produced: [EvaluatedBody], replacing target: BodyVersion?,
                                       consuming tools: [BodyVersion] = [], by feature: CADID) {
-        for version in [target].compactMap({ $0 }) + tools { active[version.bodyId] = nil; consumers[version] = feature }
+        publish(produced, replacing: target.map { [$0] } ?? [], consuming: tools, by: feature)
+    }
+
+    fileprivate mutating func publish(_ produced: [EvaluatedBody], replacing targets: [BodyVersion],
+                                      consuming tools: [BodyVersion] = [], by feature: CADID) {
+        for version in targets + tools { active[version.bodyId] = nil; consumers[version] = feature }
         for body in produced { versions[body.version] = body; active[body.id] = body.version }
     }
 
@@ -609,7 +623,9 @@ public struct PartEvaluation: Sendable {
                !parts.allSatisfy({ package.geometry[$0.payloadPath] == previous.package.geometry[$0.payloadPath] }) { return false }
             let produced = feature.outputs.compactMap { previous.versions[BodyVersion($0.bodyId, feature.id)] }
             guard !produced.isEmpty else { return false }
-            publish(produced, replacing: feature.updatedTarget, consuming: feature.consumedTools, by: feature.id)
+            if case .extrude(let p) = feature.parameters, p.multipleTargets,
+               produced.count != feature.profileCutTargets.count { return false }
+            publish(produced, replacing: feature.updatedTargets, consuming: feature.consumedTools, by: feature.id)
             for body in produced { authoredPlacements[body.version] = previous.authoredPlacements[body.version] }
             if case .fittedPart = feature.parameters { fittedPartFeatures.append(feature.id) }
         }
@@ -617,6 +633,7 @@ public struct PartEvaluation: Sendable {
         holeOutwardNormals[feature.id] = previous.holeOutwardNormals[feature.id]
         holeEndPlanes[feature.id] = previous.holeEndPlanes[feature.id]
         patternCutDiagnostics[feature.id] = previous.patternCutDiagnostics[feature.id]
+        scopedCutRemovals[feature.id] = previous.scopedCutRemovals[feature.id]
         bodyPatternFrames[feature.id] = previous.bodyPatternFrames[feature.id]
         bodyMirrorPlanes[feature.id] = previous.bodyMirrorPlanes[feature.id]
         bodySplitPlanes[feature.id] = previous.bodySplitPlanes[feature.id]
@@ -631,7 +648,8 @@ public struct PartEvaluation: Sendable {
     fileprivate mutating func recordAuthoredPlacements(for featureID: CADID) {
         guard let feature = feature(id: featureID) else { return }
         if case .fittedPart = feature.parameters { fittedPartFeatures.append(featureID) }
-        let input = feature.inputs.compactMap { if case .target(let version) = $0 { version } else { nil } }.first
+        let targets = feature.inputs.compactMap { if case .target(let version) = $0 { version } else { nil } }
+        let input = targets.first
         for output in feature.outputs {
             let version = BodyVersion(output.bodyId, featureID)
             guard versions[version] != nil else { continue }
@@ -652,7 +670,9 @@ public struct PartEvaluation: Sendable {
                       case .move(let rotation, let translation) = copy.placement {
                 authoredPlacements[version] = AssemblyRigidPose(rotation: rotation, translation: translation)
                     .composed(with: authoredPlacement(for: copy.source))
-            } else if let input, output.disposition == .update || splitSide(version) != nil {
+            } else if output.disposition == .update, let predecessor = targets.first(where: { $0.bodyId == output.bodyId }) {
+                authoredPlacements[version] = authoredPlacements[predecessor]
+            } else if let input, splitSide(version) != nil {
                 authoredPlacements[version] = authoredPlacements[input]
             } else if case .extrude(let p) = feature.parameters, p.mode == .newBody,
                       case .profile(let id)? = feature.inputs.first, let frame = sketches[id]?.frame {
@@ -675,7 +695,7 @@ public struct PartEvaluation: Sendable {
                                       fields: .support)
             }
         }
-        let geometryUpdates = [feature.materialChangeTarget].compactMap { $0 } + feature.consumedTools
+        let geometryUpdates = feature.materialChangeTargets + feature.consumedTools
         guard !geometryUpdates.isEmpty else { return }
         let alteredIDs = Set(geometryUpdates.map(\.bodyId))
         for id in fittedPartFeatures {
@@ -904,7 +924,8 @@ public struct PartEvaluator: Sendable {
                 result.package.manifest.features[index].parameters = .sketch(accepted)
             }
         case .extrude(let parameters):
-            let target = try sweepTarget(feature, mode: parameters.mode, in: result)
+            let target = parameters.multipleTargets ? nil : try sweepTarget(feature, mode: parameters.mode, in: result)
+            if parameters.multipleTargets { try parameters.validate() }
             let (producer, sketch) = try profile(feature, in: result)
             let frame: SketchFrame
             do {
@@ -914,6 +935,10 @@ public struct PartEvaluator: Sendable {
             }
             let source = try selectedProfile(sketch.solution.sketch, selecting: parameters.profileCurveIDs, producer: producer)
             let draft = try parameters.thinWallThickness.map { try thinWallProfile(of: source, thickness: $0) } ?? source
+            if parameters.multipleTargets {
+                try await publishScopedProfileCut(draft, frame: frame, parameters: parameters, feature: feature, index: index, result: &result)
+                return
+            }
             let outputs = parameters.mode == .newBody ? feature.outputs : []
             let pattern = parameters.pattern.map { ($0, frame) }
             let solids: [GeometryService.ExtrudedBody]
@@ -1499,7 +1524,52 @@ public struct PartEvaluator: Sendable {
         guard case .target(let version) = feature.inputs.dropFirst().first else {
             throw GeometryFailure(.reference, "Select a target body.", fields: .target)
         }
+        guard !feature.inputs.dropFirst(2).contains(where: { if case .target = $0 { true } else { false } }) else {
+            throw GeometryFailure(.invalidInput, "Enable multiple targets before selecting additional Cut bodies.", fields: .target)
+        }
         return try result.targetBody(version)
+    }
+
+    private func publishScopedProfileCut(_ draft: SketchDraft, frame: SketchFrame, parameters: ExtrudeParameters,
+                                        feature: Feature, index: Int, result: inout PartEvaluation) async throws {
+        let versions = try feature.validatedScopedProfileCutInputs()
+        let names = Dictionary(uniqueKeysWithValues: result.package.manifest.bodies.map { ($0.id, $0.name) })
+        let labels = versions.enumerated().map { offset, version in
+            let label = "target \(offset + 1)"
+            return names[version.bodyId].map { "\(label) (\($0))" } ?? label
+        }
+        let targets = try versions.enumerated().map { offset, version in
+            try result.targetBody(version, inputIndex: offset, label: labels[offset])
+        }
+        let range = parameters.sweepRange(frame: frame, targets: targets.map { $0.scene.properties })
+        let tools = try await geometry.extrude(draft, frame: frame, start: range.start, distance: range.distance,
+                                               mode: .cut, extent: parameters.extent, outputs: [],
+                                               draftAngle: parameters.draftAngle ?? 0).map(\.solid)
+        var updates: [EvaluatedBody] = [], removals: [ScopedCutRemoval] = []
+        updates.reserveCapacity(targets.count)
+        removals.reserveCapacity(targets.count)
+        for (offset, target) in targets.enumerated() {
+            try Task.checkCancellation()
+            do {
+                let cut = try await geometry.cut(target.scene.solid, with: tools)
+                let scene = try await geometry.scene(for: cut)
+                let removed = target.scene.properties.volume - scene.properties.volume
+                // The native Cut has already checked measurable removal and exactly one valid solid.
+                guard scene.properties.solidCount == 1, removed.isFinite, removed > 0 else {
+                    throw GeometryFailure(.noMaterialEffect, "The Cut must remove measurable material and leave one solid.")
+                }
+                updates.append(EvaluatedBody(version: BodyVersion(target.id, feature.id), scene: scene, rgba: target.rgba))
+                removals.append(ScopedCutRemoval(target: target.version, removedVolume: removed))
+            } catch let failure as GeometryFailure {
+                throw GeometryFailure(failure.kind, "Could not cut \(labels[offset]). \(failure.message)",
+                                      fields: .target, inputIndex: offset, blockingReference: failure.blockingReference)
+            }
+        }
+        try Task.checkCancellation()
+        // A late no-op, invalid solid, tessellation failure, or cancellation leaves every input active.
+        result.package.manifest.features[index].outputs = versions.map { .updating($0.bodyId) }
+        result.publish(updates, replacing: versions, by: feature.id)
+        result.scopedCutRemovals[feature.id] = removals
     }
 
     private func publishSweep(_ solids: [GeometryService.ExtrudedBody], mode: ExtrudeParameters.Mode, target: EvaluatedBody?,
@@ -1529,7 +1599,7 @@ public struct PartEvaluator: Sendable {
         let scene = try await geometry.scene(for: solid)
         let updated = EvaluatedBody(version: BodyVersion(target.bodyId, feature.id), scene: scene, rgba: result.versions[target]?.rgba)
         var outputs = feature.outputs.filter { $0.disposition == .create }
-        outputs.append(FeatureOutput(target.bodyId, .update, "target/\(target.bodyId)"))
+        outputs.append(.updating(target.bodyId))
         result.package.manifest.features[index].outputs = outputs
         result.publish([updated], replacing: target, consuming: feature.consumedTools, by: feature.id)
     }
@@ -1575,7 +1645,7 @@ public struct PartEvaluator: Sendable {
         var outputs = feature.outputs.filter { $0.disposition == .create }
         var records: [BodyRecord] = [], produced: [EvaluatedBody] = []
         if let (source, replacement) = source {
-            outputs.insert(FeatureOutput(source.id, .update, "target/\(source.id)"), at: 0)
+            outputs.insert(.updating(source.id), at: 0)
             if let replacement {
                 produced.append(EvaluatedBody(version: BodyVersion(source.id, feature.id), scene: replacement, rgba: source.rgba))
             }
@@ -1618,14 +1688,15 @@ private extension Feature {
         return booleanTools
     }
 
-    var updatedTarget: BodyVersion? {
-        for case .target(let target) in inputs where outputs.contains(where: { $0.disposition == .update && $0.bodyId == target.bodyId }) {
-            return target
+    var updatedTargets: [BodyVersion] {
+        let bodyIDs = Set(outputs.filter { $0.disposition == .update }.map(\.bodyId))
+        return inputs.compactMap {
+            if case .target(let target) = $0, bodyIDs.contains(target.bodyId) { return target }
+            return nil
         }
-        return nil
     }
 
-    var materialChangeTarget: BodyVersion? {
+    var materialChangeTargets: [BodyVersion] {
         switch parameters {
         case .extrude(let p) where p.mode != .newBody: break
         case .revolve(let p) where p.mode != .newBody: break
@@ -1634,9 +1705,9 @@ private extension Feature {
         case .bodyMirror(let p) where p.result == .joinSource: break
         case .loftOnBody, .bodySplit, .hole, .thread, .shell, .draft, .boolean, .bodyScale,
              .fillet, .variableFillet, .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: break
-        default: return nil
+        default: return []
         }
-        return inputs.compactMap { if case .target(let version) = $0 { version } else { nil } }.first
+        return inputs.compactMap { if case .target(let version) = $0 { version } else { nil } }
     }
 
     var command: ModelDiagnostics.Command {
