@@ -2229,7 +2229,13 @@ private struct NavigatorSidebarView: View {
                         .buttonStyle(.borderless).disabled(!document.canStartFeature)
                         .accessibilityLabel("\(feature.name), \(part.states[feature.id]?.title ?? "Pending")")
                         .accessibilityAddTraits(selected ? .isSelected : [])
+                        .onHover { document.timelineBuildStory.hover(feature, in: document, entered: $0) }
                         .contextMenu {
+                            if document.canInspectTimelineChange, !feature.outputs.isEmpty {
+                                Button("Compare Before and After…", systemImage: "square.split.2x1") {
+                                    document.timelineBuildStory.pin(feature, in: document)
+                                }
+                            }
                             if document.canRepeatFeature(feature.id) {
                                 Button("Repeat Feature…", systemImage: "square.on.square") { document.beginFeatureRepeat(from: feature.id) }
                             }

@@ -316,6 +316,8 @@ A Mirror Body in New Body mode retains the created body's identity, name, and vi
 
 **HIST-12.** Save a stable parameter identity and bind identifier tokens in parameter definitions, feature formulas, sketch dimensions, and drawing section expressions. Resolve stored links by identity through rename, undo, and reopening. On deletion retain the missing link and report affected features and drawing views. Continue evaluating independent geometry, keep the document saveable, and withhold affected geometry from fabrication export. Repair shall explicitly replace the saved identity, including when a new parameter has the same spelling. Copying editable history into another document shall give the copied parameters independent identities and preserve their copied links.
 
+**HIST-13.** Compare Before and After shall display the authored solid results immediately before and after a committed modeling feature, evaluated with current parameters. Use a shared orthographic frame and show the exact native solid counts, total volumes, and affected body counts. Indicate failed, blocked, suppressed, or unavailable geometry. Cancel obsolete previews when the model or target changes, and leave selection, camera, geometry, and Undo history intact.
+
 ## 7. Native file format, saving, and recovery
 
 **FILE-01.** Use a macOS file package with extension `.maccad`. Its required root entry is `manifest.json`, UTF-8 JSON. Package-relative OCCT shape payloads shall be listed by path, byte length, and SHA-256 digest. Imported geometry requires matching payloads to reopen. Computed geometry and tessellation are disposable caches. Editability comes from the parametric manifest and required imported payloads.

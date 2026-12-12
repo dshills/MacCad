@@ -504,6 +504,7 @@ final class SceneDocument: ObservableObject {
     let geometry: GeometryService
     let sketchTools = SketchTools()
     let solidOperationDropIndicator = SolidOperationDrop.Indicator()
+    let timelineBuildStory = TimelineBuildStoryController()
     private var solidOperationProfileCache: [SolidOperationDrop.Profile]?
     var qualificationPresentations: ViewportPresentations?
     var observeExchangeRedraw: ((ExchangeProgressStatus, TimeInterval) -> Void)?
@@ -834,6 +835,7 @@ final class SceneDocument: ObservableObject {
         }
         return false
     }
+    var canInspectTimelineChange: Bool { !editing && workspace == .solid && !showsStudio && !commandSearch }
     var editing: Bool { featureInsertion != nil || !canStartFeature }
     var hasCloseableDraft: Bool { editing && (explodedEditorID != nil || !isShowingExplodedView) }
     private var canTraverseSketchHistory: Bool {
@@ -3471,6 +3473,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func cancelOperations() {
+        timelineBuildStory.reset()
         saveOrExportRequest = nil; pendingSaveOrExport = false
         cancelEditing(); finishMeasurement(); stopCameraTurn(); cancelProjectionTransition()
         cancelExport(); recoveryTask?.cancel()

@@ -3275,6 +3275,14 @@ Mixed and multiple items, nonlocal URLs, STEP, canceled drops, and stale drag se
 
 The full Xcode suite for package drops and feature comparisons passed 1,180 tests with three opt-in skips and zero failures in 309.71 seconds of testing. Build input checksums and the recovery inventory matched their baselines. The test hosts exited, and both managed scratch and MacCad entries in `/tmp` were empty.
 
+## Compare a modeling feature
+
+The hosted Solid workspace opened **Four Counterbored Holes** on the Counterbored Mounting Plate while **10 mm Plate Blank** stayed selected. The comparison showed one solid in each frame. The updated cyan plate showed all four new counterbores. Stock volume decreased from 44,000 mm³ to 42,462.882 mm³. The exact difference matched −489.28π mm³. Both views used the same isometric framing.
+
+The two focused workspace tests verified that the panel preserves the camera, selection, document revision, and Undo history. Escape dismissed the pinned panel. Entering a new hover retired the pending target, and leaving the new target prevented a late result from reopening the panel.
+
+The four focused core tests verified depth-tested PNGs for the bore, shared framing through a rigid move, consumed-body counts after Union, and explicit diagnostics for suppressed or unavailable features. Five existing Part Library geometry and thumbnail checks passed alongside them.
+
 ## Direct sketch drawing and temporary pan
 
 The hosted native Sketch workspace routed AppKit press, drag, and release events onto XZ. Dragging opposite corners created a 60 × 40 mm rectangle. Dragging from the center to the rim created a circle with a 5 mm radius. The exact **Diameter** field also accepted the named 10 mm `bore` input. The 8 mm extrusion matched 8(2,400 − 25π) mm³, or 18,571.681 mm³, in OCCT. Reopening preserved its body version and dimensions. STL retained the opening and the matching signed volume within tessellation tolerance.

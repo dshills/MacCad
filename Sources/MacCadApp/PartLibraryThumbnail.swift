@@ -8,6 +8,61 @@ import simd
 
 enum PartLibraryThumbnail {
     private static let size = 192
+    private typealias Input = (mesh: DisplayMesh, color: SIMD3<Double>)
+    private typealias Projection = (input: Input, points: [SIMD3<Double>])
+
+    private struct Frame {
+        let scale: Double
+        let offset: SIMD2<Double>
+    }
+
+    private struct Projector {
+        let origin: SIMD3<Double>
+        let eye: SIMD3<Double>
+        let right: SIMD3<Double>
+        let up: SIMD3<Double>
+        private var minimum = SIMD2<Double>(repeating: .infinity)
+        private var maximum = SIMD2<Double>(repeating: -.infinity)
+
+        init(origin: SIMD3<Double>, pitch: Double) {
+            self.origin = origin
+            eye = simd_normalize(SIMD3(1, -1, pitch))
+            right = simd_normalize(simd_cross(SIMD3(0, 0, 1), eye))
+            up = simd_cross(eye, right)
+        }
+
+        var light: SIMD3<Double> { simd_normalize(eye * 0.8 - right * 0.55 + up * 0.85) }
+
+        var frame: Frame? {
+            let extent = maximum - minimum
+            let span = max(extent.x, extent.y)
+            guard span.isFinite, span > 0 else { return nil }
+            return Frame(scale: Double(size - 26) / span, offset: (minimum + maximum) / 2)
+        }
+
+        mutating func project(_ inputs: [Input]) throws -> [Projection]? {
+            var projections: [Projection] = []
+            for input in inputs {
+                try Task.checkCancellation()
+                let mesh = input.mesh, translation = mesh.origin - origin
+                var points = [SIMD3<Double>](repeating: .zero, count: mesh.vertices.count)
+                for (index, key) in Set(mesh.indices).enumerated() {
+                    if index.isMultiple(of: 1024) { try Task.checkCancellation() }
+                    let vertex = Int(key), point = mesh.vertices[vertex].position + translation
+                    let projected = SIMD2(simd_dot(point, right), -simd_dot(point, up)), depth = simd_dot(point, eye)
+                    guard projected.x.isFinite, projected.y.isFinite, depth.isFinite else { return nil }
+                    minimum = simd_min(minimum, projected); maximum = simd_max(maximum, projected)
+                    points[vertex] = SIMD3(projected.x, projected.y, depth)
+                }
+                projections.append((input, points))
+            }
+            return projections
+        }
+    }
+
+    private struct StoryImageFailure: LocalizedError {
+        var errorDescription: String? { "This history frame could not be rendered within the preview limits." }
+    }
 
     static func render(_ bodies: [EvaluatedBody], presets: [CADID: BodyAppearancePreset]) async throws -> Data? {
         let work = Task.detached(priority: .utility) {
@@ -16,47 +71,52 @@ enum PartLibraryThumbnail {
         return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
     }
 
-    private static func rasterize(_ inputs: [(mesh: DisplayMesh, color: SIMD3<Double>)]) throws -> Data? {
+    static func renderStory(before: [DisplayMesh], after: [(mesh: DisplayMesh, affected: Bool)]) async throws -> (before: Data?, after: Data?) {
+        let work = Task.detached(priority: .utility) { () throws -> (Data?, Data?) in
+            try Task.checkCancellation()
+            guard let origin = before.first?.origin ?? after.first?.mesh.origin else { return (nil, nil) }
+            let neutral = SIMD3<Double>(0.69, 0.73, 0.77), cyan = SIMD3<Double>(0.28, 0.85, 0.94)
+            var projector = Projector(origin: origin, pitch: 1)
+            guard let left = try projector.project(before.map { ($0, neutral) }),
+                  let right = try projector.project(after.map { ($0.mesh, $0.affected ? cyan : neutral) }),
+                  let frame = projector.frame else { throw StoryImageFailure() }
+            let light = projector.light
+            func draw(_ projections: [Projection]) throws -> Data? {
+                guard !projections.isEmpty else { return nil }
+                guard let png = try rasterize(projections, in: frame, light: light), png.count <= 100_000 else {
+                    throw StoryImageFailure()
+                }
+                return png
+            }
+            return (try draw(left), try draw(right))
+        }
+        return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+    }
+
+    private static func rasterize(_ inputs: [Input]) throws -> Data? {
         let triangles = inputs.reduce(0) { $0 + $1.mesh.indices.count / 3 }
         let vertices = inputs.reduce(0) { $0 + $1.mesh.vertices.count }
         guard let origin = inputs.first?.mesh.origin, (1...50_000).contains(triangles),
               (3...400_000).contains(vertices) else { return nil }
+        var projector = Projector(origin: origin, pitch: 0.8)
+        guard let projections = try projector.project(inputs), let frame = projector.frame else { return nil }
+        return try rasterize(projections, in: frame, light: projector.light)
+    }
 
-        let eye = simd_normalize(SIMD3<Double>(1, -1, 0.8))
-        let right = simd_normalize(simd_cross(SIMD3(0, 0, 1), eye))
-        let up = simd_cross(eye, right)
-        let light = simd_normalize(eye * 0.8 - right * 0.55 + up * 0.85)
-        var minX = Double.infinity, minY = Double.infinity
-        var maxX = -Double.infinity, maxY = -Double.infinity
-        var projections: [[SIMD3<Double>]] = []
-        for (mesh, _) in inputs {
-            try Task.checkCancellation()
-            let translation = mesh.origin - origin
-            var projected = [SIMD3<Double>](repeating: .zero, count: mesh.vertices.count)
-            for key in Set(mesh.indices) {
-                let i = Int(key), p = mesh.vertices[i].position + translation
-                let x = simd_dot(p, right), y = -simd_dot(p, up)
-                minX = min(minX, x); maxX = max(maxX, x)
-                minY = min(minY, y); maxY = max(maxY, y)
-                projected[i] = SIMD3(x, y, simd_dot(p, eye))
-            }
-            projections.append(projected)
-        }
-        let span = max(maxX - minX, maxY - minY)
-        guard span.isFinite, span > 0 else { return nil }
-        let scale = Double(size - 26) / span
-        let offset = SIMD2((minX + maxX) / 2, (minY + maxY) / 2)
+    private static func rasterize(_ projections: [Projection], in frame: Frame, light: SIMD3<Double>) throws -> Data? {
+        try Task.checkCancellation()
         var pixels = [UInt8](repeating: 0, count: size * size * 4)
         var depth = [Double](repeating: -.infinity, count: size * size)
         var remainingSamples = 8_000_000
-        for (input, projected) in zip(inputs, projections) {
+        for (input, projected) in projections {
             let screen = projected.map { point in
-                SIMD3((point.x - offset.x) * scale + Double(size) / 2,
-                      (point.y - offset.y) * scale + Double(size) / 2, point.z)
+                SIMD3((point.x - frame.offset.x) * frame.scale + Double(size) / 2,
+                      (point.y - frame.offset.y) * frame.scale + Double(size) / 2, point.z)
             }
             guard try shade(input.mesh, color: input.color, projected: screen, light: light,
                             pixels: &pixels, depth: &depth, remainingSamples: &remainingSamples) else { return nil }
         }
+        try Task.checkCancellation()
         return encode(pixels)
     }
 

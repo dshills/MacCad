@@ -126,6 +126,8 @@
 		51A74C170000000000000334 /* SaveOrExportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000333 /* SaveOrExportTests.swift */; };
 		C7643B1179EBCC924608F0B8 /* SketchWorkspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DA8496FF7E1A43E94C8F503 /* SketchWorkspace.swift */; };
 		024095547DAB898A1675D69D /* SolidOperationDrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A9C971D103033ECC2A7D9BA /* SolidOperationDrop.swift */; };
+		4B0E8DD3243B45C40B811668 /* TimelineBuildStory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F2D51AAF2D0A213698CA57F /* TimelineBuildStory.swift */; };
+		3FCE71E3E0D5F805B9DA4F5B /* TimelineBuildStoryPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5D2F164220074791363DEAE /* TimelineBuildStoryPanel.swift */; };
 		63E5F0991CAA0525694E225F /* DependencyInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B20438D640AE8527757B716 /* DependencyInspector.swift */; };
 		B3FD4802ABA53AFE7338A14C /* PartTemplates.swift in Sources */ = {isa = PBXBuildFile; fileRef = F26C10DD2C6953874BEAD39F /* PartTemplates.swift */; };
 		706732C263E82F981DC2D8C2 /* SketchDrawingInference.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7145E8CEDA6565F0E500E705 /* SketchDrawingInference.swift */; };
@@ -188,7 +190,9 @@
 		7E8AE8C77DA2EF8C93209D7E /* SketchPrimitiveGestureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E09FEF0D643123D5F3B0C277 /* SketchPrimitiveGestureTests.swift */; };
 		C699EC5FF9AD1BAF61951F9E /* SketchNavigationGestureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE6102FA8F713E911C8787D6 /* SketchNavigationGestureTests.swift */; };
 		2F2415321F0FC5CA03836A4F /* SolidOperationDropTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4056E53B4E55C87EF5A26FD7 /* SolidOperationDropTests.swift */; };
+		2BAF7FE535BB0AED6ABBBA86 /* TimelineBuildStoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFDE03BED3DA0D171D743814 /* TimelineBuildStoryTests.swift */; };
 		CCA83F62A547E66F5DC07B7A /* NativeProjectFileDropTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E2E783D1A850F90EA7FCA61 /* NativeProjectFileDropTests.swift */; };
+		FFAC1531C51AC3A806ECA003 /* TimelineBuildStoryWorkspaceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56B754CF7D9F666DC49977FF /* TimelineBuildStoryWorkspaceTests.swift */; };
 		F1419BCD5ACF87B7D393B03E /* SketchReferenceDimensionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8CBBA1BE6D46038AF5AB5C7 /* SketchReferenceDimensionTests.swift */; };
 		A1575F72199EE1ABECE8B071 /* ParameterLinkWorkflowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 586D5CA4969A38F45AE8D158 /* ParameterLinkWorkflowTests.swift */; };
 		5DB48C928DAA52ADE7871811 /* ParameterIdentityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35CBDADEF9711BB96EC60537 /* ParameterIdentityTests.swift */; };
@@ -295,6 +299,8 @@
 		F110A7101C23400000000003 /* FittedPartPlacement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FittedPartPlacement.swift; sourceTree = "<group>"; };
 		0DA8496FF7E1A43E94C8F503 /* SketchWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchWorkspace.swift; sourceTree = "<group>"; };
 		1A9C971D103033ECC2A7D9BA /* SolidOperationDrop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SolidOperationDrop.swift; sourceTree = "<group>"; };
+		9F2D51AAF2D0A213698CA57F /* TimelineBuildStory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineBuildStory.swift; sourceTree = "<group>"; };
+		B5D2F164220074791363DEAE /* TimelineBuildStoryPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineBuildStoryPanel.swift; sourceTree = "<group>"; };
 		8B20438D640AE8527757B716 /* DependencyInspector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DependencyInspector.swift; sourceTree = "<group>"; };
 		F26C10DD2C6953874BEAD39F /* PartTemplates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartTemplates.swift; sourceTree = "<group>"; };
 		7145E8CEDA6565F0E500E705 /* SketchDrawingInference.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchDrawingInference.swift; sourceTree = "<group>"; };
@@ -453,7 +459,9 @@
 		E09FEF0D643123D5F3B0C277 /* SketchPrimitiveGestureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchPrimitiveGestureTests.swift; sourceTree = "<group>"; };
 		CE6102FA8F713E911C8787D6 /* SketchNavigationGestureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchNavigationGestureTests.swift; sourceTree = "<group>"; };
 		4056E53B4E55C87EF5A26FD7 /* SolidOperationDropTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SolidOperationDropTests.swift; sourceTree = "<group>"; };
+		FFDE03BED3DA0D171D743814 /* TimelineBuildStoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineBuildStoryTests.swift; sourceTree = "<group>"; };
 		2E2E783D1A850F90EA7FCA61 /* NativeProjectFileDropTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeProjectFileDropTests.swift; sourceTree = "<group>"; };
+		56B754CF7D9F666DC49977FF /* TimelineBuildStoryWorkspaceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineBuildStoryWorkspaceTests.swift; sourceTree = "<group>"; };
 		F8CBBA1BE6D46038AF5AB5C7 /* SketchReferenceDimensionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchReferenceDimensionTests.swift; sourceTree = "<group>"; };
 		586D5CA4969A38F45AE8D158 /* ParameterLinkWorkflowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParameterLinkWorkflowTests.swift; sourceTree = "<group>"; };
 		35CBDADEF9711BB96EC60537 /* ParameterIdentityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParameterIdentityTests.swift; sourceTree = "<group>"; };
@@ -569,7 +577,9 @@
 				E09FEF0D643123D5F3B0C277 /* SketchPrimitiveGestureTests.swift */,
 				CE6102FA8F713E911C8787D6 /* SketchNavigationGestureTests.swift */,
 				4056E53B4E55C87EF5A26FD7 /* SolidOperationDropTests.swift */,
+				FFDE03BED3DA0D171D743814 /* TimelineBuildStoryTests.swift */,
 				2E2E783D1A850F90EA7FCA61 /* NativeProjectFileDropTests.swift */,
+				56B754CF7D9F666DC49977FF /* TimelineBuildStoryWorkspaceTests.swift */,
 				F8CBBA1BE6D46038AF5AB5C7 /* SketchReferenceDimensionTests.swift */,
 				586D5CA4969A38F45AE8D158 /* ParameterLinkWorkflowTests.swift */,
 				35CBDADEF9711BB96EC60537 /* ParameterIdentityTests.swift */,
@@ -760,6 +770,8 @@
 				6780A1591083A379BD463D18 /* SketchNavigationInput.swift */,
 				0DA8496FF7E1A43E94C8F503 /* SketchWorkspace.swift */,
 				1A9C971D103033ECC2A7D9BA /* SolidOperationDrop.swift */,
+				9F2D51AAF2D0A213698CA57F /* TimelineBuildStory.swift */,
+				B5D2F164220074791363DEAE /* TimelineBuildStoryPanel.swift */,
 				8B20438D640AE8527757B716 /* DependencyInspector.swift */,
 				F26C10DD2C6953874BEAD39F /* PartTemplates.swift */,
 				7145E8CEDA6565F0E500E705 /* SketchDrawingInference.swift */,
@@ -1116,6 +1128,8 @@
 				5E2E7395D96BA567EC3D7DA2 /* SketchNavigationInput.swift in Sources */,
 				C7643B1179EBCC924608F0B8 /* SketchWorkspace.swift in Sources */,
 				024095547DAB898A1675D69D /* SolidOperationDrop.swift in Sources */,
+				4B0E8DD3243B45C40B811668 /* TimelineBuildStory.swift in Sources */,
+				3FCE71E3E0D5F805B9DA4F5B /* TimelineBuildStoryPanel.swift in Sources */,
 				63E5F0991CAA0525694E225F /* DependencyInspector.swift in Sources */,
 				B3FD4802ABA53AFE7338A14C /* PartTemplates.swift in Sources */,
 				706732C263E82F981DC2D8C2 /* SketchDrawingInference.swift in Sources */,
@@ -1221,7 +1235,9 @@
 				7E8AE8C77DA2EF8C93209D7E /* SketchPrimitiveGestureTests.swift in Sources */,
 				C699EC5FF9AD1BAF61951F9E /* SketchNavigationGestureTests.swift in Sources */,
 				2F2415321F0FC5CA03836A4F /* SolidOperationDropTests.swift in Sources */,
+				2BAF7FE535BB0AED6ABBBA86 /* TimelineBuildStoryTests.swift in Sources */,
 				CCA83F62A547E66F5DC07B7A /* NativeProjectFileDropTests.swift in Sources */,
+				FFAC1531C51AC3A806ECA003 /* TimelineBuildStoryWorkspaceTests.swift in Sources */,
 				F1419BCD5ACF87B7D393B03E /* SketchReferenceDimensionTests.swift in Sources */,
 				A1575F72199EE1ABECE8B071 /* ParameterLinkWorkflowTests.swift in Sources */,
 				5DB48C928DAA52ADE7871811 /* ParameterIdentityTests.swift in Sources */,

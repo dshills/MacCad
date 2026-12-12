@@ -301,6 +301,11 @@ struct SolidViewportWorkspace: View {
                         .padding(12)
                 }
             }
+            .overlay(alignment: .bottomTrailing) {
+                TimelineBuildStoryOverlay(controller: document.timelineBuildStory, evaluationID: document.part.evaluationID,
+                                          available: document.canInspectTimelineChange, unit: document.unit, style: style)
+                    .padding(.horizontal, 12).padding(.bottom, max(12, bottomControlsHeight + 20))
+            }
             .coordinateSpace(name: "Solid viewport")
             .task(id: detail) { await refineViewport(detail, bodies: bodies) }
         }
@@ -911,6 +916,14 @@ struct SolidViewportWorkspace: View {
                 .background(selected ? style.linear.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 5))
         }
         .buttonStyle(.plain).help("\(feature.name) · \(state?.title ?? "Pending")")
+        .onHover { document.timelineBuildStory.hover(feature, in: document, entered: $0) }
+        .contextMenu {
+            if document.canInspectTimelineChange, !feature.outputs.isEmpty {
+                Button("Compare Before and After…", systemImage: "square.split.2x1") {
+                    document.timelineBuildStory.pin(feature, in: document)
+                }
+            }
+        }
         .accessibilityLabel("\(feature.name) in feature trail, \(state?.title ?? "Pending")")
         .accessibilityAddTraits(selected ? [.isSelected] : [])
     }

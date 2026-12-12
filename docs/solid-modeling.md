@@ -489,6 +489,12 @@ Choose **Inputs** to trace the sketches, parameters, or earlier features that fe
 
 The panel follows committed history. A body’s inputs start at its latest authored writer. Missing, suppressed, and consumed items remain visible so broken references can be investigated. Browsing leaves the model and its Undo history intact.
 
+## Compare a feature’s before and after
+
+Pause over a modeling feature in the navigator or viewport history trail. The comparison shows the solids just before and after that step at the same scale and reports the exact volume change. For a closer look, right-click the feature and choose **Compare Before and After…**. Press Escape to close the comparison.
+
+The views use the current parameters and the feature's position in history. Later steps and the current assembly pose are omitted. If the step failed or is suppressed, the comparison explains its status.
+
 ## Edit feature history and repair references
 
 - Applying an unchanged preview closes the editor and keeps the existing revision and Redo history. This includes returning a linked dimension to its starting expression before applying.
