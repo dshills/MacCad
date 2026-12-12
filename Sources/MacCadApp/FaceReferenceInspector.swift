@@ -15,7 +15,11 @@ struct FaceReferenceInspector: View {
             Text("Choose a support from before this feature. The existing dimensions stay with the feature.")
                 .font(.caption).foregroundStyle(.secondary)
             if let frame = repair.originalFrame { planeRow("Saved plane", frame: frame) }
-            if repair.bodies.isEmpty && !repair.allowsDatum {
+            if let preview = repair.preview {
+                Label("Repair preview ready", systemImage: "checkmark.circle").font(.callout)
+                LabeledContent("Solids in rebuilt model", value: preview.result.active.count.formatted()).font(.caption)
+                Button("Back to References", systemImage: "arrow.uturn.backward", action: document.showFaceRepairInputs)
+            } else if repair.bodies.isEmpty && !repair.allowsDatum {
                 Label("No earlier body has a selectable planar face.", systemImage: "exclamationmark.triangle").font(.callout)
             } else {
                 Picker("Support", selection: Binding(get: { repair.support }, set: { document.selectReplacementSupport($0) })) {
@@ -44,13 +48,30 @@ struct FaceReferenceInspector: View {
                     ProgressView("Reading face…").controlSize(.small)
                 }
             }
+            if let overlay = document.viewportReferenceRepairOverlay {
+                ReferenceRepairLegend(overlay: overlay)
+                Button("Fit References", systemImage: "viewfinder", action: document.fitFaceRepairReferences)
+            }
+            if repair.allowsDatum && repair.preview == nil && document.isPreviewing {
+                ProgressView("Checking downstream geometry…").controlSize(.small)
+            }
             Spacer()
             if let error = document.error { ErrorBanner(message: error) }
-            InspectorFooter(cancelTitle: repair.returnsToHoleEditor ? "Back to Hole" : "Cancel",
-                            cancel: document.cancelFaceRepair,
-                            primaryTitle: repair.allowsDatum ? "Edit Sketch" : "Preview Hole",
-                            primaryDisabled: repair.frame == nil || document.isWorking,
-                            primary: document.continueFaceRepair)
+            if repair.allowsDatum {
+                if repair.preview == nil {
+                    Button("Edit Sketch", action: document.continueFaceRepair)
+                        .disabled(repair.frame == nil || document.isWorking)
+                        .help("Open the sketch editor to repair additional sketch links or constraints.")
+                }
+                InspectorFooter(cancel: document.cancelFaceRepair,
+                                primaryTitle: repair.preview == nil ? "Preview Repair" : "Apply Repair",
+                                primaryDisabled: repair.preview == nil ? !document.canPreviewFaceRepair : !document.canApplyFaceRepair,
+                                primary: repair.preview == nil ? document.previewFaceRepair : document.applyFaceRepair)
+            } else {
+                InspectorFooter(cancelTitle: repair.returnsToHoleEditor ? "Back to Hole" : "Cancel",
+                                cancel: document.cancelFaceRepair, primaryTitle: "Preview Hole",
+                                primaryDisabled: repair.frame == nil || document.isWorking, primary: document.continueFaceRepair)
+            }
         }
         .padding(14)
     }
@@ -89,5 +110,27 @@ struct FaceReferenceInspector: View {
         let offset = Dimensions.format(simd_dot(frame.origin, normal), unit: document.unit)
         let direction = (0..<3).map { Dimensions.formatMeasurement(normal[$0], fractionDigits: 6, grouped: false) }.joined(separator: ", ")
         return "Offset \(offset) \(document.unit.rawValue)\nNormal (\(direction))"
+    }
+}
+
+struct ReferenceRepairLegend: View {
+    let overlay: ViewportReferenceRepairOverlay
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if !overlay.original.isEmpty {
+                Label("Original", systemImage: "line.diagonal.dashed")
+                    .foregroundStyle(tint(ViewportReferenceRepairOverlay.originalColor(light: colorScheme == .light)))
+            }
+            if !overlay.replacement.isEmpty {
+                Label("Replacement", systemImage: "line.diagonal")
+                    .foregroundStyle(tint(ViewportReferenceRepairOverlay.replacementColor(light: colorScheme == .light)))
+            }
+        }.font(.caption)
+    }
+
+    private func tint(_ color: SIMD3<Float>) -> Color {
+        Color(red: Double(color.x), green: Double(color.y), blue: Double(color.z))
     }
 }

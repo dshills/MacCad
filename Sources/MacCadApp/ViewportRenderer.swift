@@ -35,7 +35,7 @@ final class ViewportRenderer {
     }
 
     private enum OriginBatch: Int, CaseIterable {
-        case world, bodies, sketches, selection, section, holeGuide, interference, planes
+        case world, bodies, sketches, selection, section, holeGuide, interference, planes, referenceRepair
     }
 
     private struct GridOrigins {
@@ -268,6 +268,7 @@ final class ViewportRenderer {
     var focusedSectionBody: BodyVersion?
     private var datums: [Overlay] = []
     private var interiorPlane: [Overlay] = []
+    private var referenceRepair: Overlay?
 
     init() throws {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { throw Failure.unavailable }
@@ -841,6 +842,52 @@ final class ViewportRenderer {
         datums = datumOverlays(fills: fills, outlines: outlines)
     }
 
+    func setReferenceRepairOverlay(_ overlay: ViewportReferenceRepairOverlay?, light: Bool) {
+        referenceRepair = nil; origins[OriginBatch.referenceRepair.rawValue] = []
+        guard let overlay else { return }
+        var grid = GridOrigins(), vertices: [Vertex] = []
+        func append(_ paths: [[SIMD3<Double>]], color: SIMD3<Float>, dashed: Bool) {
+            for path in paths {
+                guard let origin = path.first, origin.indices.allSatisfy({ origin[$0].isFinite }) else { continue }
+                let segments = dashed ? Self.repairDashes(path) : Array(zip(path, path.dropFirst()))
+                for (start, end) in segments where start != end {
+                    guard start.indices.allSatisfy({ start[$0].isFinite && end[$0].isFinite }) else { continue }
+                    vertices.append(grid.vertex(start - origin, relativeTo: origin, color: color))
+                    vertices.append(grid.vertex(end - origin, relativeTo: origin, color: color))
+                }
+            }
+        }
+        append(overlay.replacement, color: ViewportReferenceRepairOverlay.replacementColor(light: light), dashed: false)
+        // A shared portion shows both references, with the replacement visible between the original dashes.
+        append(overlay.original, color: ViewportReferenceRepairOverlay.originalColor(light: light), dashed: true)
+        referenceRepair = try? makeOverlay(vertices, primitive: .line)
+        origins[OriginBatch.referenceRepair.rawValue] = grid.origins
+    }
+
+    private static func repairDashes(_ path: [SIMD3<Double>]) -> [(SIMD3<Double>, SIMD3<Double>)] {
+        let segments = zip(path, path.dropFirst()).compactMap { start, end -> (SIMD3<Double>, SIMD3<Double>, Double)? in
+            let delta = end - start, length = simd_length(delta)
+            return length.isFinite && length > 0 ? (start, delta, length) : nil
+        }
+        let count = 8
+        let pitch = segments.reduce(0) { $0 + $1.2 } / Double(count)
+        guard pitch.isFinite, pitch > 0 else { return [] }
+        var offset = 0.0, dash = 0, dashes: [(SIMD3<Double>, SIMD3<Double>)] = []
+        for (start, delta, length) in segments {
+            let end = offset + length
+            while dash < count {
+                let lower = Double(dash) * pitch, upper = lower + 0.60 * pitch
+                guard lower < end else { break }
+                let a = max(0, (lower - offset) / length), b = min(1, (upper - offset) / length)
+                if a < b { dashes.append((start + a * delta, start + b * delta)) }
+                guard upper <= end else { break }
+                dash += 1
+            }
+            offset = end
+        }
+        return dashes
+    }
+
     private func makeOverlay(_ vertices: [Vertex], primitive: MTLPrimitiveType) throws -> Overlay? {
         guard !vertices.isEmpty else { return nil }
         guard let buffer = Self.buffer(device, values: vertices) else { throw Failure.allocation }
@@ -1315,6 +1362,10 @@ final class ViewportRenderer {
         ]
         for (overlays, batch, depth, bias) in postOverlays {
             for overlay in overlays { drawOverlay(overlay, batch: batch, depth: depth, bias: bias) }
+        }
+        if let referenceRepair {
+            sectionPlane(.zero)
+            drawOverlay(referenceRepair, batch: .referenceRepair, depth: diagnosticDepth)
         }
     }
 

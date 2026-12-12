@@ -282,6 +282,19 @@ struct ViewportPlaneGuide: Equatable {
     }
 }
 
+struct ViewportReferenceRepairOverlay: Equatable, Sendable {
+    var original: [[SIMD3<Double>]] = []
+    var replacement: [[SIMD3<Double>]] = []
+
+    static func originalColor(light: Bool) -> SIMD3<Float> {
+        light ? SIMD3(0.67, 0.10, 0.53) : SIMD3(0.99, 0.40, 0.83)
+    }
+
+    static func replacementColor(light: Bool) -> SIMD3<Float> {
+        light ? SIMD3(0.00, 0.43, 0.57) : SIMD3(0.20, 0.89, 0.99)
+    }
+}
+
 enum ViewportPick {
     enum AnalyticFilter: Equatable {
         case straightEdge, circularEdge, planarFace, cylindricalFace, wallThicknessFace

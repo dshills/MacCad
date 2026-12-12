@@ -736,10 +736,30 @@ struct FaceReferenceRepair {
     enum Source { case feature(Feature), hole(HoleEdit) }
     struct FaceDetails { let plane: SketchFrame; let properties: (area: Double, centroid: SIMD3<Double>)? }
 
+    let id = UUID()
     let source: Source
     let bodies: [EvaluatedBody]
+    let evaluationID: UUID
     var support: Support?, faceKey: String?, frame: SketchFrame?, holeLayoutFrame: SketchFrame? = nil, faceDetails: FaceDetails?
     var placedFaceAnchor: SketchFrame?
+    var originalGuide: SketchFrame?
+    var preview: PartHistory.Candidate?
+    var pickingCamera: Camera?
+
+    var replacementInput: FeatureInput? {
+        switch support {
+        case .datum(let datum): .datum(datum)
+        case .body(let version): faceKey.map { .face(version, $0) }
+        case nil: nil
+        }
+    }
+
+    var originalInput: FeatureInput? {
+        switch source {
+        case .feature(let feature): feature.inputs.first { if case .face = $0 { true } else { false } }
+        case .hole(let edit): edit.command.hole?.support
+        }
+    }
 
     var usesPlacedFaceSupport: Bool {
         if case .feature(let feature) = source, case .sketch(let sketch) = feature.parameters { sketch.usesPlacedFaceSupport } else { false }

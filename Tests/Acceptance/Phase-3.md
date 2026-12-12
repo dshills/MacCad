@@ -2085,6 +2085,14 @@ In MacCad, a 5 mm Fillet on the top perimeter of a 60 × 40 × 8 mm plate previe
 
 A 90° Revolve around the stock edge at X = 0 previewed 197.392 mm³. Escape restored the result after opening the axis picker. The opposite stock edge crossed the profile and made Apply unavailable. The 197.392 mm³ solid remained visible. Picking the original edge and applying produced a valid Revolve. Both new hosted tests failed on the baseline and passed on the fix, which reused the same solid after canceling the pick or rejecting a replacement.
 
+## Compare original and replacement references
+
+The native Metal render showed the suppressed support at Z = 5 mm in dashed magenta and the replacement at Z = 14 mm in cyan. **Preview Repair** rebuilt the dependent 144 mm³ extrusion from Z = 16 to 19 mm, including the existing 2 mm sketch offset. Changing the face retired its proof. Apply preserved sketch constraints, feature and body IDs, and the repaired result through Undo, Redo, and native reopening. A support that broke the dependent Join left Apply unavailable and the document unchanged.
+
+Reducing a pocketed stock's height recovered the lost circular Fillet edge from recent Undo geometry. Inspecting a different edge drew the cyan replacement before assignment. Preview and Apply rebuilt the Fillet as one edit. After reopening the blocked package, MacCad showed no original edge without a matching Undo snapshot.
+
+All nine focused Xcode checks passed. The December 12, 2026 full suite reported 1,221 passes, three opt-in skips, and zero failures in 323.22 seconds of testing. Source, recovery, and MacCad `/tmp` inventories matched. All test instances exited, managed scratch was empty, and the temporary AppKit state was removed.
+
 ## Preserve the shoulder of an oblique counterbore
 
 In MacCad, editing a rectangular pair of To Face holes with Ø8 mm shafts and Ø12 × 2 mm counterbores to an end offset of 0.178438225 mm produced a 37,243.844 mm³ plate. An offset of 0.179332652 mm identified the clipped shoulder at Column 1, Row 1, kept the previous volume visible, and disabled Apply. Restoring the valid offset, applying, saving, and reopening kept the Hole and the sketch attached to its floor valid at the same volume.

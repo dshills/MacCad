@@ -101,6 +101,67 @@ public final class PartHistory {
     public var canUndo: Bool { !past.isEmpty && current.package.manifest.revision < UInt64.max }
     public var canRedo: Bool { !future.isEmpty && current.package.manifest.revision < UInt64.max }
 
+    /// Draws the same saved face from the current model or the nearest two Undo entries.
+    /// The returned frame is in the source component’s authoring coordinates.
+    public func referenceRepairFaceFrame(for featureID: CADID, input: FeatureInput) async throws -> SketchFrame? {
+        guard case .face(let version, let key) = input, key.isProvenanceKey else { return nil }
+        let request = generation
+        try Task.checkCancellation()
+        for body in referenceRepairBodies(for: featureID, input: input, version: version) {
+            let reference = body.scene.mesh.preferredFaceReference(key)
+            let frame: SketchFrame
+            do { frame = try await evaluator.geometry.frame(of: reference, on: body.scene.solid) }
+            catch is CancellationError { throw CancellationError() }
+            catch {
+                try Task.checkCancellation()
+                guard generation == request else { return nil }
+                continue
+            }
+            try Task.checkCancellation()
+            guard generation == request else { return nil }
+
+            let center: SIMD3<Double>
+            do { center = try await evaluator.geometry.planarFaceCentroid(of: reference, on: body.scene.solid).centroid }
+            catch is CancellationError { throw CancellationError() }
+            catch { center = frame.origin }
+            try Task.checkCancellation()
+            guard generation == request else { return nil }
+            let origin = center.x.isFinite && center.y.isFinite && center.z.isFinite ? center : frame.origin
+            return SketchFrame(origin: origin, xDirection: frame.xDirection, yDirection: frame.yDirection)
+        }
+        return nil
+    }
+
+    /// Returns native samples of the exact saved edge in its source component’s authoring coordinates.
+    public func referenceRepairEdgePath(for featureID: CADID, input: FeatureInput) -> [SIMD3<Double>]? {
+        guard case .edge(let version, let key) = input, key.isProvenanceKey else { return nil }
+        for body in referenceRepairBodies(for: featureID, input: input, version: version) {
+            let mesh = body.scene.mesh, reference = mesh.preferredEdgeReference(key)
+            let matches = mesh.edges.filter { mesh.edgeReferences[$0.key] == reference }
+            guard matches.count == 1, let edge = matches.first, edge.points.count >= 2,
+                  edge.points.lowerBound >= 0, edge.points.upperBound <= mesh.edgePoints.count else { continue }
+            let path = mesh.edgePoints[edge.points].map(mesh.worldPoint)
+            guard let first = path.first,
+                  path.allSatisfy({ $0.x.isFinite && $0.y.isFinite && $0.z.isFinite }),
+                  path.dropFirst().contains(where: { $0 != first }) else { continue }
+            return path
+        }
+        return nil
+    }
+
+    private func referenceRepairBodies(for featureID: CADID, input: FeatureInput, version: BodyVersion) -> [EvaluatedBody] {
+        func hasInput(_ snapshot: PartEvaluation) -> Bool {
+            snapshot.package.manifest.features.first(where: { $0.id == featureID })?.inputs.contains(input) == true
+        }
+        guard hasInput(current) else { return [] }
+        var tried: Set<ObjectIdentifier> = []
+        return ([current] + past.suffix(2).reversed()).compactMap { snapshot in
+            guard hasInput(snapshot), snapshot.states[version.featureId] == .valid,
+                  let body = snapshot.versions[version], tried.insert(ObjectIdentifier(body.scene.solid)).inserted else { return nil }
+            return body
+        }
+    }
+
     public func prepare(_ package: PartPackage, editing: CADID? = nil,
                         deletingOrSuppressing: CADID? = nil) async throws -> Candidate {
         try await prepare(package, editing: editing, deletingOrSuppressing: deletingOrSuppressing, review: .edit)

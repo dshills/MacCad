@@ -202,6 +202,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     private var displayedMeasurementSubshapes = false, increasedContrast = false, light = false, renderingFailed = false
     private var displayedHole: ModelCommand?, displayedHoleGuide: HolePlacementGuide?
     private var displayedDatums: [ViewportDatum] = [], displayedPathPlane: ViewportPlaneGuide?
+    private var displayedReferenceRepairOverlay: ViewportReferenceRepairOverlay?
     private var sketches: [ViewportSketch] = []
     private(set) var sketchPaths: [ViewportSketchPath] = []
     private(set) var sketchPathUploadCount = 0
@@ -643,6 +644,12 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             renderer.setDatums(datums, guide: pathPlane, light: light)
             displayedDatums = datums; displayedPathPlane = pathPlane
         }
+        let referenceRepair = exploded || renderingFailed || document.effectiveStudioSettings != nil
+            ? nil : document.viewportReferenceRepairOverlay
+        if referenceRepair != displayedReferenceRepairOverlay || lightChanged {
+            renderer.setReferenceRepairOverlay(referenceRepair, light: light)
+            displayedReferenceRepairOverlay = referenceRepair
+        }
         let interference = exploded || renderingFailed ? nil : document.viewportClearance?.overlapMesh
         if interference?.id != displayedInterference || lightChanged {
             renderer.setInterference(interference, light: light); displayedInterference = interference?.id
@@ -761,6 +768,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         if !renderingFailed && orbit == nil {
             do { try updateSketchPaths(for: document) } catch {
                 try? renderer.setSketchPaths([]); sketchPaths = []; renderingFailed = true
+                renderer.setReferenceRepairOverlay(nil, light: light); displayedReferenceRepairOverlay = nil
                 setAccessibilityValue(error.localizedDescription)
             }
         }

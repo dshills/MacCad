@@ -5090,6 +5090,7 @@ private struct ModelingInspectorView: View {
 
     @ViewBuilder private func missingEdgeControls(in body: EvaluatedBody) -> some View {
         let missing = command.missingEdgeIndices(in: body)
+        if let overlay = document.viewportReferenceRepairOverlay { ReferenceRepairLegend(overlay: overlay) }
         if !missing.isEmpty {
             Label("Missing edge references", systemImage: "exclamationmark.link").font(.subheadline.weight(.medium)).foregroundStyle(style.invalid)
             ForEach(missing, id: \.self) { index in
