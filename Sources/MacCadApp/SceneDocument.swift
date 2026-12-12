@@ -1768,8 +1768,15 @@ final class SceneDocument: ObservableObject {
         showsManufacturingCorrection && currentManufacturingCorrection != nil && !isWorking && !saving && !fileFinalizing
     }
 
+    private(set) var initialManufacturingSettings = ManufacturingChecks.Settings.defaults(for: .fdm)
+
     func beginManufacturingChecks() {
+        beginManufacturingChecks(settings: .defaults(for: .fdm))
+    }
+
+    func beginManufacturingChecks(settings: ManufacturingChecks.Settings) {
         guard canBeginManufacturingChecks else { return }
+        initialManufacturingSettings = settings
         finishMeasurement(); saveViewForEditing()
         error = nil; editingMode = .manufacturingChecks(UUID()); viewportGeneration = UUID()
     }

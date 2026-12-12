@@ -498,6 +498,17 @@ Use `preview: true` to check the shape, `flatLength`, `allowances` and `bendCent
 
 For a full-scale blank, pass the returned `feature.id` as `featureID` to `maccad_export_flat_dxf` with the document, current revision and absolute `.dxf` path. Set `includeBends` to true to add centerlines on separate BEND_UP and BEND_DOWN layers. The default is a CUT outline only. Export uses the sheet feature before any later machining. See [Sheet Metal](solid-modeling.md#fold-and-unfold-sheet-metal).
 
+## Review manufacturing corrections
+
+Use `maccad_manufacturing_checks` on an open document. The [native checks](solid-modeling.md#run-manufacturing-checks) include hidden solids. Start on a copy of [Nova Inspection Gauge](../Examples/README.md#28-nova-inspection-gauge).
+
+1. Send `action: "run"` with the current `revision`, `process: "cnc"` and `toolDiameterMM: 9`. Other processes are `fdm` (optional `overhangDegrees`) and `laser`. All accept `minimumWallMM` and `minimumClearanceMM`.
+2. Read `report.scope`, `complete`, `incompleteReasons` and `findings`. A complete check still has limits. For example, through-hole reach needs manual review. Use the units attached to each measurement and threshold. FDM reports overhang area in square millimeters against an angle in degrees.
+3. Match `kind: "holeDiameter"` and the **Left pitch circle** feature ID. Pass the returned `reportID` and the finding's `id` as `findingID` to `select`, `fit` or `feature`. For a finding with a `correction`, send `preview` with the same IDs. Compare the original report with `proposed`, which checks the rebuilt geometry. The left pattern's 6 mm diameter warning clears. Other patterns still need review.
+4. Use `reportID` and the returned `previewID` with `current` and `proposed` to switch views. Only `apply` with the proposal visible commits the change. All eight left holes become 9 mm in one Undo step. Check the returned revision before editing further.
+
+Use `status` to recover the open session and `cancel` with its `sessionID` to discard a preview. Rerunning the check invalidates older report and preview IDs.
+
 ## Measure trimmed geometry
 
 Call `maccad_measure_geometry` with `document`, `revision`, `mode` and ordered `selections`. Each pick pairs the `kind` from `maccad_get_topology` with one returned item's complete `selector`. A circular face and its rim can share a reference, so retain the kind. Use assembled topology and query again after an edit.

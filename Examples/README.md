@@ -175,4 +175,8 @@ The completed carousel has 49 solids and nine saved groups. Each roller moves ou
 2. Finish measuring. Edit the **Left gauge disc** extrusion from 10 to **8 mm** and apply. Pick the same two faces again. The gap is now **8.246 mm**, with a horizontal run of 8 mm and a rise of 2 mm.
 3. Try **Pitch Circle** on three widely spaced hole rims at the top of one disc. The blue pattern measures **48 mm** across, the copper pattern **44 mm**. The holes themselves are 6 mm in diameter.
 
+**Try a CNC correction** on a fresh copy. Choose **Model → Manufacturing Checks → CNC**, set **Tool Diameter** to **9 mm** and click **Check**. Select **Hole smaller than selected tool** for **Left pitch circle**. Choose **Preview Correction**, compare with **Show Current**, then **Show Preview → Apply Correction**. The eight blue-disc holes grow to **9 mm**. The six copper-disc holes stay at **6 mm**. Undo restores the original pattern. [Manufacturing checks](../docs/solid-modeling.md#run-manufacturing-checks) · [Review a correction through MCP](../docs/mcp.md#review-manufacturing-corrections)
+
+[![After applying the correction, the blue disc has larger holes than the copper disc](screenshots/28-nova-cnc-correction.png)](screenshots/28-nova-cnc-correction.png)
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

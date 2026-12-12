@@ -15,10 +15,11 @@ struct ManufacturingChecksEditor: View {
             overhang = Dimensions.formatAngle(settings.overhangAngle * .pi / 180)
         }
 
-        func parsed(for process: ManufacturingChecks.Process, unit: LengthUnit) throws -> ManufacturingChecks.Settings {
-            var settings = ManufacturingChecks.Settings.defaults(for: process)
+        func parsed(for process: ManufacturingChecks.Process, unit: LengthUnit,
+                    preserving original: ManufacturingChecks.Settings? = nil) throws -> ManufacturingChecks.Settings {
+            var settings = original.flatMap { $0.process == process ? $0 : nil } ?? .defaults(for: process)
             let defaults = Self(settings, unit: unit)
-            // Preserve exact factory thresholds when a document unit requires rounding for display.
+            // Preserve exact thresholds when a document unit requires rounding for display.
             if wall != defaults.wall { settings.minimumWall = try Dimensions.length(wall, unit: unit) }
             if clearance != defaults.clearance { settings.minimumClearance = try Dimensions.length(clearance, unit: unit) }
             if process == .cnc, tool != defaults.tool { settings.toolDiameter = try Dimensions.length(tool, unit: unit) }
@@ -35,12 +36,14 @@ struct ManufacturingChecksEditor: View {
 
     init(document: SceneDocument) {
         self.document = document
-        _thresholds = State(initialValue: Thresholds(.defaults(for: .fdm), unit: document.unit))
+        let settings = document.initialManufacturingSettings
+        _process = State(initialValue: settings.process)
+        _thresholds = State(initialValue: Thresholds(settings, unit: document.unit))
     }
 
     private var report: ManufacturingChecks.Report? {
         guard let report = document.manufacturingChecksReport,
-              (try? thresholds.parsed(for: process, unit: document.unit)) == report.settings else { return nil }
+              (try? thresholds.parsed(for: process, unit: document.unit, preserving: document.initialManufacturingSettings)) == report.settings else { return nil }
         return report
     }
 
@@ -221,7 +224,7 @@ struct ManufacturingChecksEditor: View {
     private func check() {
         guard !isBusy else { return }
         do {
-            let settings = try thresholds.parsed(for: process, unit: document.unit)
+            let settings = try thresholds.parsed(for: process, unit: document.unit, preserving: document.initialManufacturingSettings)
             inputError = nil
             document.runManufacturingChecks(settings)
         } catch {

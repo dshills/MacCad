@@ -75,7 +75,7 @@ struct MacCadMCP {
         tool("save_document", "Save to the current location or an absolute .maccad path. Overwrite at a new location requires explicit permission.",
              ["path": string, "overwrite": boolean]),
         tool("get_model", "Read the exact native manifest, feature states, active body IDs and versions, and model revision.", readOnly: true),
-        topologyTool, measureGeometryTool,
+        topologyTool, measureGeometryTool, manufacturingChecksTool,
         tool("get_planar_face", "Read the exact native sketch frame and trimmed-face centroid using a persistent face reference or an extrusion cap. Available as a read-only modeling plan step.",
              faceArguments, requiring: ["body"], readOnly: true),
         tool("get_sketch_regions", "List bounded regions of a solved sketch with persistent references, areas, and local bounds. Available as a read-only modeling plan step.",
@@ -412,6 +412,7 @@ struct MacCadMCP {
             }
         case "maccad_export_model": return try await export(args, from: doc)
         case "maccad_export_sketch_dxf": return try await exportSketchDXF(args, from: doc)
+        case "maccad_manufacturing_checks": return try await manufacturingChecks(args, in: doc)
         case "maccad_measure_geometry":
             try requireRevision(args, in: doc)
             let part = doc.part

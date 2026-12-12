@@ -88,7 +88,7 @@ def check(client, scratch):
             "maccad_remove_damaged_library_part", "maccad_reset_library",
             "maccad_export_library_pack", "maccad_preview_library_import", "maccad_apply_library_import",
             "maccad_cancel_library_import",
-            "maccad_exploded_view", "maccad_export_exploded_pdf", "maccad_measure_geometry",
+            "maccad_exploded_view", "maccad_export_exploded_pdf", "maccad_measure_geometry", "maccad_manufacturing_checks",
             "maccad_boolean", "maccad_split_body", "maccad_body_pattern", "maccad_list_motions", "maccad_set_motion",
             "maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole",
             "maccad_create_sketch_geometry", "maccad_edit_sketch_geometry", "maccad_fillet", "maccad_chamfer"} <= {
@@ -179,6 +179,7 @@ def check(client, scratch):
     check_workflow(client, scratch)
     check_world_sketch_point_measurement(client, scratch)
     check_geometry_measurements(client, scratch)
+    check_manufacturing(client, scratch)
     check_face_modeling(client, scratch)
     check_sketch_region(client, scratch)
     check_curved_sketch_region(client, scratch)
@@ -204,6 +205,76 @@ def check(client, scratch):
     check_midplane_reference_repair(client, scratch)
     check_angled_reference_repair(client, scratch)
     assert client.call("list_documents") == {"documents": []}
+
+
+def check_manufacturing(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def check(action, **options):
+        return client.call("manufacturing_checks", document=doc, action=action, **options)
+
+    profile = client.call("create_sketch", document=doc, revision=0, plane="XY", shape="rectangle", width=30, height=20)
+    stock = client.call("extrude", document=doc, revision=profile["revision"], sketch=profile["feature"]["id"], distance=16)
+    body = stock["bodies"][0]["id"]
+    rev = stock["revision"]
+    check("run", process="cnc", toolDiameterMM=0, revision=rev, error=True)
+    check("run", process="laser", overhangDegrees=45, revision=rev, error=True)
+    assert not check("status")["open"]
+    for process in ["fdm", "laser"]:
+        stage = check("run", process=process, revision=rev)
+        report = stage["report"]
+        assert report["complete"] and report["scope"] and not report["incompleteReasons"]
+        if process == "laser":
+            assert report["laserVerifiedBodyIDs"] == [body]
+        else:
+            assert report["trianglesChecked"] > 0
+        assert not check("cancel", sessionID=stage["sessionID"])["open"]
+    plan = client.call("hole", document=doc, revision=rev, diameter=2.5, name="Pilot",
+                       depth={"type": "blind", "distance": 12},
+                       placement={"type": "face", "face": {"body": body, "cap": "end"},
+                                  "origin": "faceCentroid", "center": [0, 0]})
+    proof = wait_for_plan(client, doc, plan, "ready")
+    drilled = client.call("apply_plan", document=doc, planId=proof["planId"])
+    rev = drilled["revision"]
+    before = client.call("get_model", document=doc)["manifest"]
+    check("run", process="cnc", revision=rev - 1, error=True)
+    report = check("run", process="cnc", revision=rev, toolDiameterMM=4)
+    findings = {item["kind"]: item for item in report["report"]["findings"]}
+    assert math.isclose(findings["holeReach"]["measuredValue"], 4.8)
+    assert findings["holeReach"]["measuredUnit"] == "ratio"
+    assert findings["holeDiameter"]["thresholdUnit"] == "mm"
+    assert findings["holeDiameter"]["correction"]["valueMM"] == 4
+    params = dict(reportID=report["reportID"], findingID=findings["holeDiameter"]["id"])
+    check("preview", reportID=report["reportID"], findingID=findings["holeReach"]["id"], error=True)
+    check("fit", **params)
+    reviewed = check("preview", **params)
+    assert reviewed["showingProposed"] and not reviewed["proposed"]["findings"]
+    token = dict(reportID=report["reportID"], previewID=reviewed["previewID"])
+    assert not check("current", **token)["showingProposed"]
+    check("apply", **token, error=True)
+    assert check("proposed", **token)["showingProposed"]
+    check("cancel", sessionID=report["sessionID"])
+    assert client.call("get_model", document=doc)["manifest"] == before
+    rerun = check("run", process="cnc", revision=rev, toolDiameterMM=4)
+    check("apply", **token, error=True)
+    params["reportID"] = rerun["reportID"]
+    verified = check("preview", **params)
+    applied = check("apply", reportID=rerun["reportID"], previewID=verified["previewID"])
+    assert not applied["open"] and applied["revision"] == rev + 1
+    changed = client.call("get_model", document=doc)["document"]["bodies"][0]
+    assert changed["id"] == body and changed["volumeMM3"] < drilled["bodies"][0]["volumeMM3"]
+    undo = client.call("history", document=doc, revision=applied["revision"], action="undo")
+    assert undo["bodies"] == drilled["bodies"]
+    client.call("history", document=doc, revision=undo["revision"], action="redo")
+    path = str(scratch / "Corrected pilot.maccad")
+    client.call("save_document", document=doc, path=path)
+    client.call("close_document", document=doc)
+    reopened = client.call("open_document", path=path)
+    doc = reopened["id"]
+    final = check("run", process="cnc", revision=reopened["revision"], toolDiameterMM=4)
+    assert not final["report"]["findings"]
+    check("cancel", sessionID=final["sessionID"])
+    client.call("close_document", document=doc)
 
 
 def check_geometry_measurements(client, scratch):
@@ -2705,4 +2776,4 @@ if __name__ == "__main__":
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
     if not benchmark_only:
-        print("MacCad MCP verified: Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations, exploded layouts and PDFs, exact measurements, reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+        print("MacCad MCP verified: Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")

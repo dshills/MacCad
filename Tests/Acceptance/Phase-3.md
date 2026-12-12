@@ -3564,6 +3564,12 @@ Run the [MCP harness](../../docs/mcp.md#verify-a-build). Verify component creati
 
 On a copy of [Orion Index Table](../../Examples/README.md#21-orion-index-table), rotate the index arm to 90° about Z. Its five bodies retain the 19 mm placement height. The handle insert’s center moves to XY (0, 54) mm. The eight fixed bodies and all 40 feature records stay unchanged.
 
+## Local MCP manufacturing checks
+
+The stdio harness screens an extrusion for FDM and laser, checks a 2.5 mm blind pilot 12 mm deep against a 4 mm CNC tool and verifies a 4.8 depth ratio. Preview clears both warnings. Cancel preserves the manifest, and Apply rejects the old preview and the current-geometry view. Applying a fresh preview changes volume in one revision. Undo, Redo and reopen preserve the expected geometry.
+
+On a copy of [Nova](../../Examples/README.md#28-nova-inspection-gauge), preview and apply the 9 mm tool correction on **Left pitch circle**. Exact rim measurements change from 6 to 9 mm on the left and stay at 6 mm on the right. Undo returns both to 6 mm.
+
 ## Local MCP trimmed measurements
 
 Run the stdio harness. Verify 8 mm between two disjoint coplanar faces during plan preview. After Apply, measure the paired vertices, edges and mixed picks in both orders. The signed X component must reverse. Check face and edge angles, a 4 mm wall sample, 6 mm circular edge and cylindrical face diameters and a 20 mm pitch circle. A cap cannot stand in for its rim. Reject repeated picks and a stale producer. All reads preserve the manifest.
