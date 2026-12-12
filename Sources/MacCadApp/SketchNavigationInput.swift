@@ -2,6 +2,19 @@ import AppKit
 import Carbon.HIToolbox
 import SwiftUI
 
+extension SketchLabelPlacement.KeyMove {
+    init?(keyCode: UInt16) {
+        switch Int(keyCode) {
+        case kVK_LeftArrow: self = .left
+        case kVK_RightArrow: self = .right
+        case kVK_UpArrow: self = .up
+        case kVK_DownArrow: self = .down
+        case kVK_Home: self = .reset
+        default: return nil
+        }
+    }
+}
+
 enum ViewportNavigation {
     static var spaceHeld: Bool { CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(kVK_Space)) }
 
@@ -21,6 +34,10 @@ struct SketchNavigationInput: NSViewRepresentable {
     var sketchContextMenu: () -> NSMenu?
     var optionChanged: (Bool) -> Void = { _ in }
     var interactionInterrupted: () -> Void = {}
+    var annotationPointer: (NSEvent.EventType, CGPoint) -> Bool = { _, _ in false }
+    var moveAnnotation: (SketchLabelPlacement.KeyMove, Bool) -> Bool = { _, _ in false }
+    var clearAnnotationPointerFocus: () -> Void = {}
+    var cancelAnnotationPlacement: () -> Bool = { false }
 
     func makeNSView(context: Context) -> EventSurface { EventSurface() }
 
@@ -29,6 +46,10 @@ struct SketchNavigationInput: NSViewRepresentable {
         view.sketchContextMenu = sketchContextMenu
         view.optionChanged = optionChanged
         view.interactionInterrupted = interactionInterrupted
+        view.annotationPointer = annotationPointer
+        view.moveAnnotation = moveAnnotation
+        view.clearAnnotationPointerFocus = clearAnnotationPointerFocus
+        view.cancelAnnotationPlacement = cancelAnnotationPlacement
     }
 
     static func dismantleNSView(_ view: EventSurface, coordinator: ()) { view.stopMonitoring() }
@@ -40,13 +61,19 @@ struct SketchNavigationInput: NSViewRepresentable {
         var sketchContextMenu: (() -> NSMenu?)?
         var optionChanged: ((Bool) -> Void)?
         var interactionInterrupted: (() -> Void)?
+        var annotationPointer: ((NSEvent.EventType, CGPoint) -> Bool)?
+        var moveAnnotation: ((SketchLabelPlacement.KeyMove, Bool) -> Bool)?
+        var clearAnnotationPointerFocus: (() -> Void)?
+        var cancelAnnotationPlacement: (() -> Bool)?
         var presentContextMenu: ((NSMenu, NSPoint) -> Void)?
         private var monitor: Any?
         private var rightPress: (location: NSPoint, didDrag: Bool, allowsMenu: Bool)?
         private var leftPressInCanvas = false
+        private var annotationPress = false
         private var keyboardAnchor: NSPoint?
 
         override var isFlipped: Bool { true }
+        override var acceptsFirstResponder: Bool { true }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
         override func viewWillMove(toWindow newWindow: NSWindow?) {
@@ -56,7 +83,8 @@ struct SketchNavigationInput: NSViewRepresentable {
             NotificationCenter.default.addObserver(self, selector: #selector(windowLostKey),
                                                    name: NSWindow.didResignKeyNotification, object: newWindow)
             monitor = NSEvent.addLocalMonitorForEvents(matching: [
-                .scrollWheel, .magnify, .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseDragged, .rightMouseUp, .keyDown, .flagsChanged
+                .scrollWheel, .magnify, .leftMouseDown, .leftMouseDragged, .leftMouseUp,
+                .rightMouseDown, .rightMouseDragged, .rightMouseUp, .keyDown, .flagsChanged
             ]) { [weak self] event in
                 guard let self else { return event }
                 return self.handleNavigation(event)
@@ -66,10 +94,14 @@ struct SketchNavigationInput: NSViewRepresentable {
         func stopMonitoring() {
             if let monitor { NSEvent.removeMonitor(monitor) }
             NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
-            monitor = nil; rightPress = nil; keyboardAnchor = nil; leftPressInCanvas = false
+            monitor = nil; rightPress = nil; keyboardAnchor = nil; leftPressInCanvas = false; annotationPress = false
         }
 
-        @objc private func windowLostKey(_ notification: Notification) { interactionInterrupted?() }
+        @objc private func windowLostKey(_ notification: Notification) {
+            annotationPress = false
+            leftPressInCanvas = false
+            interactionInterrupted?()
+        }
 
         func handleNavigation(_ event: NSEvent) -> NSEvent? {
             if event.type == .flagsChanged {
@@ -78,11 +110,22 @@ struct SketchNavigationInput: NSViewRepresentable {
                 }
                 return event
             }
-            if event.type == .leftMouseUp { leftPressInCanvas = false }
+            if event.type == .leftMouseUp {
+                leftPressInCanvas = false
+                if annotationPress, event.window !== window || window?.isKeyWindow != true {
+                    annotationPress = false
+                    _ = cancelAnnotationPlacement?()
+                }
+            }
             if event.type == .rightMouseUp, event.window !== window || window?.isKeyWindow != true { rightPress = nil }
             guard event.window === window, window?.isKeyWindow == true else { return event }
             if event.type == .keyDown {
                 let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+                if event.keyCode == kVK_Tab { clearAnnotationPointerFocus?() }
+                if event.keyCode == kVK_Escape, modifiers.isEmpty, cancelAnnotationPlacement?() == true { return nil }
+                if modifiers.isSubset(of: .shift), let move = SketchLabelPlacement.KeyMove(keyCode: event.keyCode),
+                   window?.attachedSheet == nil, !(window?.firstResponder is NSText),
+                   moveAnnotation?(move, modifiers.contains(.shift)) == true { return nil }
                 if event.keyCode == kVK_F10, modifiers == .shift, !event.isARepeat,
                    let keyboardAnchor, rightPress == nil {
                     let anchor = bounds.contains(keyboardAnchor) ? keyboardAnchor : CGPoint(x: bounds.midX, y: bounds.midY)
@@ -98,9 +141,19 @@ struct SketchNavigationInput: NSViewRepresentable {
             if event.type == .leftMouseDown {
                 leftPressInCanvas = bounds.contains(point)
                 keyboardAnchor = leftPressInCanvas ? point : nil
-                return event
+                let preventsPlacement = ViewportNavigation.spaceHeld || !event.modifierFlags.intersection([.command, .control, .shift]).isEmpty
+                annotationPress = leftPressInCanvas && !preventsPlacement && window?.attachedSheet == nil
+                    && annotationPointer?(.leftMouseDown, point) == true
+                if annotationPress { window?.makeFirstResponder(self) }
+                else { clearAnnotationPointerFocus?() }
+                return annotationPress ? nil : event
             }
-            if event.type == .leftMouseUp { return event }
+            if event.type == .leftMouseDragged || event.type == .leftMouseUp {
+                guard annotationPress else { return event }
+                _ = annotationPointer?(event.type, point)
+                if event.type == .leftMouseUp { annotationPress = false }
+                return nil
+            }
             guard bounds.contains(point) || rightPress != nil else { return event }
             switch event.type {
             case .scrollWheel:

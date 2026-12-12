@@ -38,7 +38,9 @@ A staged snap follows its source if you change a driving dimension before finish
 
 Drag a linked dimension to add an adjustment to its existing expression. For example, increasing a radius linked to `corner_radius` by 2 mm leaves `corner_radius + 2 mm` in the field. Later changes to the named parameter still drive the radius. Dragging back to the start restores the original expression, and one Sketch Undo restores the dimension before the drag.
 
-At compact window widths, canvas dimensions can move aside to clear the floating sketch and zoom controls. Click the label at its new position to open the same driving field.
+In **Select**, drag a driving dimension, fixed-point lock, or constraint label to a clear part of the canvas. Its leader follows the label, and clicking still opens the same driving field or constraint. After a drag, use the arrow keys to move that label in small steps, hold **Shift** for larger steps, or press **Home** to restore its automatic position. Press **Escape** during a drag to restore its previous position. The **Labels** menu beside **Fit** resets dimension or constraint labels as a group.
+
+Automatic labels move around manually placed labels and the floating controls. When labels still overlap, the canvas reports **Crowded labels** and outlines the affected labels. The canvas shows up to 128 labels per group. The sketch ledger keeps the remaining dimensions and constraints available. Positions last for the open sketch session, including a temporary switch to Solid. Moving a label leaves the sketch geometry, document history, and exported sketch PNG unaltered.
 
 To let a point slide along another curve, select the point and Shift-click the whole line, arc, or circle. Choose **Constrain → Point on Curve**. The point follows edits to the guide and can slide as far as either endpoint of a line or arc. Use **Entities** to select the exact point or curve when handles overlap.
 

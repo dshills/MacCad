@@ -3287,6 +3287,14 @@ The hosted native panel traced a disposable Mounting Plate from `blank_width` th
 
 The test dispatched the registered Model menu action. In a host without a key or main document window it could open the same panel through the scene command. Inspecting a curve in an edited sketch kept the original draft and selection. Browsing left the committed revision, Undo/Redo, and exact OCCT shape intact. The graph tests also covered missing and suppressed inputs, a downstream producer, dormant Split output, cycle reporting, pagination, and the stable ID of a retired configuration binding. All seven focused tests passed.
 
+## Movable sketch labels
+
+In the hosted native sketch, AppKit drag events moved the R8 dimension and a Horizontal glyph away from a fixture plate. Their leaders remained attached. A click still opened the corresponding inspector item. Escape discarded a second drag, and switching to Solid and back preserved the placed labels for the open sketch. Shift-arrow moved the focused label by 20 screen points, and Home restored automatic placement. The exact extruded body, its history, and the draft were unchanged.
+
+The annotation layout kept manual labels clear of reserved controls and placed automatic labels around them. A dense fixture verified the 128-label limit per family, visible crowding feedback, and priority for placed and focused marks. Automatic annotation layout remained available for PNG export.
+
+All eight focused annotation tests passed. The integrated Xcode suite passed 1,150 tests with three opt-in skips and zero failures in 302.87 seconds. All test instances exited. Build input checksums and the recovery catalog matched their baselines, and managed scratch and MacCad entries in `/tmp` were empty.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

@@ -4,54 +4,163 @@ import SwiftUI
 import simd
 
 struct SketchDimensionMark: Identifiable {
+    struct Layout {
+        var marks: [SketchDimensionMark] = []
+        var hiddenCount = 0
+        var hasCrowding = false
+    }
+
     let id: CADID
     let kind: SketchConstraint.Kind
     let label: String
     let labelPosition: CGPoint
     let path: Path
+    var crowded = false
     var angular: Bool { kind == .angle }
     var fixedPoint: Bool { kind == .fixPoint }
     var labelSize: CGSize { Self.labelSize(for: kind, label: label) }
     var labelFrame: CGRect { Self.frame(at: labelPosition, size: labelSize) }
 
     static let relationMarkSize = CGSize(width: 20, height: 18)
+    static let canvasLimitPerFamily = 128
 
     private typealias DimensionProjection = (path: Path, label: CGVector, leader: CGVector)
 
+    private struct Annotation {
+        let constraint: SketchConstraint
+        let label: String
+        let positions: [CGPoint]
+        let witness: Path
+        let leader: CGVector
+
+        var preferred: CGPoint { positions[0] }
+        var size: CGSize { labelSize(for: constraint.kind, label: label) }
+
+        func mark(at position: CGPoint, withLeader: Bool) -> SketchDimensionMark {
+            var path = witness
+            if withLeader || constraint.kind == .fixPoint { path.addLines([point(leader), position]) }
+            return SketchDimensionMark(id: constraint.id, kind: constraint.kind, label: label, labelPosition: position, path: path)
+        }
+    }
+
     static func layout(for sketch: SketchDraft, in plane: Paper, unit: LengthUnit, active: CADID?,
                        avoiding overlays: [CGRect] = []) -> [Self] {
+        layout(for: sketch, in: plane, unit: unit, active: active, overlays: overlays,
+               manualPositions: [:], onCanvas: false).marks
+    }
+
+    static func canvasLayout(for sketch: SketchDraft, in plane: Paper, unit: LengthUnit, active: CADID?,
+                             avoiding overlays: [CGRect] = [], manualPositions: [CADID: Point2] = [:]) -> Layout {
+        layout(for: sketch, in: plane, unit: unit, active: active, overlays: overlays,
+               manualPositions: manualPositions, onCanvas: true)
+    }
+
+    private static func layout(for sketch: SketchDraft, in plane: Paper, unit: LengthUnit, active: CADID?,
+                               overlays: [CGRect], manualPositions: [CADID: Point2], onCanvas: Bool) -> Layout {
         var ordered = sketch.constraints.filter { $0.kind.hasScalar }
         ordered += sketch.constraints.filter { !$0.kind.hasScalar }
         let exclusions = overlays.filter { !$0.isEmpty }.map { $0.insetBy(dx: -4, dy: -4) }
-        let marks = layout(ordered, in: plane, sketch: sketch, unit: unit, active: active, avoiding: exclusions)
+        var annotations = annotations(for: ordered, in: plane, sketch: sketch, unit: unit, active: active)
+        var hiddenCount = 0
+        let viewport = CGRect(origin: .zero, size: plane.size)
+        if onCanvas {
+            let nearby = viewport.insetBy(dx: -52, dy: -52)
+            annotations = annotations.filter { annotation in
+                manualPositions[annotation.constraint.id] != nil || nearby.contains(annotation.preferred)
+                    || viewport.contains(point(annotation.leader))
+            }
+            let shown = limitedAnnotations(annotations, manualPositions: manualPositions, active: active)
+            hiddenCount = annotations.count - shown.count
+            annotations = shown
+        }
+        let workArea = workArea(in: plane)
+        func result(_ annotations: [Annotation]) -> Layout {
+            let marks = place(annotations, in: plane, sketch: sketch, workArea: workArea, exclusions: exclusions,
+                              manualPositions: manualPositions, showCrowding: onCanvas)
+            let displayed = Set(marks.map(\.id))
+            let unplaced = onCanvas && annotations.contains {
+                viewport.contains(point($0.leader)) && !displayed.contains($0.constraint.id)
+            }
+            return Layout(marks: marks, hiddenCount: hiddenCount, hasCrowding: onCanvas && (unplaced || marks.contains(where: \.crowded)))
+        }
+        let initial = result(annotations)
         // A visible mark must stay under the pointer when it gains emphasis.
-        guard let active, !marks.contains(where: { $0.id == active }),
-              let index = ordered.firstIndex(where: { $0.id == active }), index > 0 else { return marks }
-        ordered.insert(ordered.remove(at: index), at: 0)
-        return layout(ordered, in: plane, sketch: sketch, unit: unit, active: active, avoiding: exclusions)
+        guard let active, !initial.marks.contains(where: { $0.id == active }),
+              let index = annotations.firstIndex(where: { $0.constraint.id == active }), index > 0 else { return initial }
+        annotations.insert(annotations.remove(at: index), at: 0)
+        return result(annotations)
     }
 
-    private static func layout(_ ordered: [SketchConstraint], in plane: Paper,
-                               sketch: SketchDraft, unit: LengthUnit, active: CADID?, avoiding exclusions: [CGRect]) -> [Self] {
-        let curves = Dictionary(uniqueKeysWithValues: sketch.entities.map { ($0.id, $0.curve) })
+    private static func limitedAnnotations(_ annotations: [Annotation], manualPositions: [CADID: Point2],
+                                           active: CADID?) -> [Annotation] {
+        var counts: [SketchLabelPlacement.Family: Int] = [:]
+        var included = Set<CADID>()
+        let priority = annotations.filter { manualPositions[$0.constraint.id] != nil || $0.constraint.id == active }
+        for annotation in priority + annotations {
+            let family = family(for: annotation.constraint.kind)
+            guard counts[family, default: 0] < canvasLimitPerFamily,
+                  included.insert(annotation.constraint.id).inserted else { continue }
+            counts[family, default: 0] += 1
+        }
+        return annotations.filter { included.contains($0.constraint.id) }
+    }
+
+    private static func place(_ annotations: [Annotation], in plane: Paper, sketch: SketchDraft, workArea: CGRect,
+                              exclusions: [CGRect], manualPositions: [CADID: Point2], showCrowding: Bool) -> [Self] {
         let viewport = CGRect(origin: .zero, size: plane.size)
         let visibleHandles = ([plane.screen(.zero)] + sketch.entities.flatMap { entity in
             entity.pointHandles.map { plane.screen($0.position) }
         }).filter(viewport.contains)
-        var occupied: [CGRect] = [], marks: [Self] = []
-        var deferred: [(constraint: SketchConstraint, label: String, position: CGPoint, path: Path, leader: CGVector?)] = []
-        let workArea = CGRect(x: 4, y: 29, width: max(0, plane.size.width - 8), height: max(0, plane.size.height - 80))
+        var marks: [Self] = [], deferred: [Annotation] = []
+        var manuallyPlaced = Set<CADID>()
 
         func canPlace(_ frame: CGRect) -> Bool {
-            let clearance = Paper.pointHitRadius
-            return workArea.contains(frame) && !occupied.contains(where: { $0.intersects(frame) })
-                && !exclusions.contains(where: { $0.intersects(frame) })
-                && !visibleHandles.contains(where: frame.insetBy(dx: -clearance, dy: -clearance).contains)
+            workArea.contains(frame) && !marks.contains { $0.labelFrame.intersects(frame) }
+                && !exclusions.contains { $0.intersects(frame) }
+                && !visibleHandles.contains(where: frame.insetBy(dx: -Paper.pointHitRadius, dy: -Paper.pointHitRadius).contains)
         }
-        func place(_ constraint: SketchConstraint, label: String, at position: CGPoint, path: Path) {
-            let mark = Self(id: constraint.id, kind: constraint.kind, label: label, labelPosition: position, path: path)
-            occupied.append(mark.labelFrame); marks.append(mark)
+
+        func addCrowdedAware(_ mark: Self) {
+            var mark = mark
+            if showCrowding {
+                mark.crowded = !canPlace(mark.labelFrame)
+                for index in marks.indices where marks[index].labelFrame.intersects(mark.labelFrame) { marks[index].crowded = true }
+            }
+            marks.append(mark)
         }
+
+        for annotation in annotations {
+            let id = annotation.constraint.id
+            guard let position = manualPositions[id],
+                  let displayed = clampedPosition(plane.screen(position), size: annotation.size, in: workArea, avoiding: exclusions) else { continue }
+            addCrowdedAware(annotation.mark(at: displayed, withLeader: true))
+            manuallyPlaced.insert(id)
+        }
+        for annotation in annotations where !manuallyPlaced.contains(annotation.constraint.id) {
+            if let position = annotation.positions.first(where: { canPlace(frame(at: $0, size: annotation.size)) }) {
+                marks.append(annotation.mark(at: position, withLeader: false))
+            } else { deferred.append(annotation) }
+        }
+        // Reserve all marks with a clear location before placing the crowded remainder.
+        var crowded: [Annotation] = []
+        for annotation in deferred {
+            if let position = nearbyPosition(from: annotation.preferred, size: annotation.size, within: workArea,
+                                             avoiding: exclusions, canPlace: canPlace) {
+                marks.append(annotation.mark(at: position, withLeader: annotation.constraint.kind.hasScalar))
+            } else if showCrowding && viewport.contains(point(annotation.leader)) { crowded.append(annotation) }
+        }
+        for annotation in crowded {
+            let preferred = annotation.preferred
+            guard let position = clampedPosition(preferred, size: annotation.size, in: workArea, avoiding: exclusions) else { continue }
+            addCrowdedAware(annotation.mark(at: position, withLeader: true))
+        }
+        return marks
+    }
+
+    private static func annotations(for ordered: [SketchConstraint], in plane: Paper,
+                                    sketch: SketchDraft, unit: LengthUnit, active: CADID?) -> [Annotation] {
+        let curves = Dictionary(uniqueKeysWithValues: sketch.entities.map { ($0.id, $0.curve) })
+        var annotations: [Annotation] = []
 
         for constraint in ordered {
             func curve(_ index: Int) -> Curve? {
@@ -77,12 +186,8 @@ struct SketchDimensionMark: Identifiable {
                        let first = anchor(constraint.refs[0]), let second = anchor(constraint.refs[1]) {
                         witness = stroke([[vector(plane.screen(first)), vector(plane.screen(second))]])
                     } else { witness = Path() }
-                    let positions = offsets.map { base + $0 }, size = labelSize(for: constraint.kind, label: glyph)
-                    if let position = positions.first(where: { canPlace(frame(at: point($0), size: size)) }) {
-                        place(constraint, label: glyph, at: point(position), path: fixed ? stroke([[base, position]]) : witness)
-                    } else if let preferred = positions.first {
-                        deferred.append((constraint, glyph, point(preferred), witness, fixed ? base : nil))
-                    }
+                    annotations.append(Annotation(constraint: constraint, label: glyph, positions: offsets.map { point(base + $0) },
+                                                  witness: witness, leader: base))
                 }
                 continue
             }
@@ -113,24 +218,32 @@ struct SketchDimensionMark: Identifiable {
             default: continue
             }
             guard let projection else { continue }
-            let position = point(projection.label)
-            if canPlace(frame(at: position, size: labelSize(for: constraint.kind, label: label))) {
-                place(constraint, label: label, at: position, path: projection.path)
-            } else {
-                deferred.append((constraint, label, position, projection.path, projection.leader))
-            }
+            annotations.append(Annotation(constraint: constraint, label: label, positions: [point(projection.label)],
+                                          witness: projection.path, leader: projection.leader))
         }
+        return annotations
+    }
 
-        // Try alternate positions only after reserving the marks that already fit.
-        for mark in deferred {
-            let size = labelSize(for: mark.constraint.kind, label: mark.label)
-            guard let position = nearbyPosition(from: mark.position, size: size, within: workArea,
-                                                avoiding: exclusions, canPlace: canPlace) else { continue }
-            var path = mark.path
-            if let leader = mark.leader { path.addLines([point(leader), position]) }
-            place(mark.constraint, label: mark.label, at: position, path: path)
-        }
-        return marks
+    static func clampedPosition(_ target: CGPoint, size: CGSize, in plane: Paper, avoiding overlays: [CGRect]) -> CGPoint? {
+        let exclusions = overlays.filter { !$0.isEmpty }.map { $0.insetBy(dx: -4, dy: -4) }
+        return clampedPosition(target, size: size, in: workArea(in: plane), avoiding: exclusions)
+    }
+
+    private static func workArea(in plane: Paper) -> CGRect {
+        CGRect(x: 4, y: 29, width: max(0, plane.size.width - 8), height: max(0, plane.size.height - 80))
+    }
+
+    private static func clampedPosition(_ target: CGPoint, size: CGSize, in area: CGRect, avoiding exclusions: [CGRect]) -> CGPoint? {
+        guard target.x.isFinite, target.y.isFinite, area.width >= size.width, area.height >= size.height else { return nil }
+        let centers = area.insetBy(dx: size.width / 2, dy: size.height / 2)
+        let point = CGPoint(x: min(centers.maxX, max(centers.minX, target.x)), y: min(centers.maxY, max(centers.minY, target.y)))
+        let canPlace: (CGRect) -> Bool = { frame in !exclusions.contains { $0.intersects(frame) } }
+        if canPlace(frame(at: point, size: size)) { return point }
+        return nearbyPosition(from: point, size: size, within: area, avoiding: exclusions, canPlace: canPlace)
+    }
+
+    static func family(for kind: SketchConstraint.Kind) -> SketchLabelPlacement.Family {
+        kind.hasScalar || kind == .fixPoint ? .dimensions : .constraints
     }
 
     private static func labelSize(for kind: SketchConstraint.Kind, label: String) -> CGSize {
@@ -266,6 +379,101 @@ struct SketchDimensionMark: Identifiable {
         var path = Path()
         for segment in segments { path.addLines(segment.map(point)) }
         return path
+    }
+}
+
+/// Canvas coordinates belong to the open editor and never enter the sketch draft.
+struct SketchLabelPlacement {
+    enum Family: CaseIterable, Hashable {
+        case dimensions, constraints
+
+        var resetTitle: String {
+            switch self {
+            case .dimensions: "Reset Dimension Labels"
+            case .constraints: "Reset Constraint Labels"
+            }
+        }
+    }
+
+    enum KeyMove { case left, right, up, down, reset }
+
+    private struct Drag {
+        let mark: SketchDimensionMark
+        let origin: CGPoint
+        var didMove = false
+        var preview: Point2?
+    }
+
+    private(set) var positions: [CADID: Point2] = [:]
+    private var drag: Drag?
+    var isDragging: Bool { drag != nil }
+
+    func isPositioned(_ id: CADID) -> Bool { positions[id] != nil || (drag?.mark.id == id && drag?.preview != nil) }
+
+    var displayedPositions: [CADID: Point2] {
+        guard let drag, let preview = drag.preview else { return positions }
+        var displayed = positions
+        displayed[drag.mark.id] = preview
+        return displayed
+    }
+
+    mutating func begin(_ mark: SketchDimensionMark, at pointer: CGPoint) {
+        drag = Drag(mark: mark, origin: pointer)
+    }
+
+    mutating func update(to pointer: CGPoint, in plane: Paper, avoiding overlays: [CGRect]) {
+        guard var current = drag else { return }
+        let change = CGPoint(x: pointer.x - current.origin.x, y: pointer.y - current.origin.y)
+        guard current.didMove || hypot(change.x, change.y) >= 3 else { return }
+        current.didMove = true
+        let start = current.mark.labelPosition
+        let target = CGPoint(x: start.x + change.x, y: start.y + change.y)
+        if let clamped = SketchDimensionMark.clampedPosition(target, size: current.mark.labelSize, in: plane, avoiding: overlays) {
+            current.preview = plane.world(clamped)
+        }
+        drag = current
+    }
+
+    /// Returns the clicked label. A moved label is committed only to the canvas.
+    mutating func finish(at pointer: CGPoint, in plane: Paper, avoiding overlays: [CGRect]) -> CADID? {
+        update(to: pointer, in: plane, avoiding: overlays)
+        guard let drag else { return nil }
+        self.drag = nil
+        if let preview = drag.preview { positions[drag.mark.id] = preview }
+        return drag.didMove ? nil : drag.mark.id
+    }
+
+    @discardableResult mutating func cancel() -> Bool {
+        guard drag != nil else { return false }
+        drag = nil
+        return true
+    }
+
+    mutating func move(_ mark: SketchDimensionMark, by direction: KeyMove, largeStep: Bool,
+                       in plane: Paper, avoiding overlays: [CGRect]) {
+        cancel()
+        let distance: CGFloat = largeStep ? 20 : 2
+        var target = mark.labelPosition
+        switch direction {
+        case .left: target.x -= distance
+        case .right: target.x += distance
+        case .up: target.y -= distance
+        case .down: target.y += distance
+        case .reset: positions[mark.id] = nil; return
+        }
+        if let clamped = SketchDimensionMark.clampedPosition(target, size: mark.labelSize, in: plane, avoiding: overlays) {
+            positions[mark.id] = plane.world(clamped)
+        }
+    }
+
+    mutating func retain(_ ids: Set<CADID>) {
+        cancel()
+        positions = positions.filter { ids.contains($0.key) }
+    }
+
+    mutating func reset(_ ids: Set<CADID>) {
+        cancel()
+        for id in ids { positions[id] = nil }
     }
 }
 
