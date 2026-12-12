@@ -79,7 +79,7 @@ public struct NativePartInsertion: Sendable {
                                                      selectedFeatures: features, usesSelectedParameters: usesSelectedParameters)
         let sketches = try NativeInsertionSketches(features: features)
         var package = destination.package
-        package.manifest.setParameters(resources.definitions)
+        package.manifest = resources.parameters.manifest
         package.manifest.payloads = resources.payloads
         package.geometry = resources.geometry
         package.manifest.bodies += copiedBodyRecords()

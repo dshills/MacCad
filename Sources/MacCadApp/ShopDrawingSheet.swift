@@ -255,10 +255,7 @@ struct ShopDrawingSheet: Sendable {
         let manifest = part.package.manifest
         let requested: Double?
         do {
-            let parameters: [String: ParameterValue] = if case .coordinateFormula = position {
-                try manifest.parameterValues()
-            } else { [:] }
-            requested = try position.coordinateValue(using: parameters)
+            requested = try position.coordinate(in: manifest)
         } catch {
             return .invalidPosition(requested: nil, message: "Check the world section coordinate. \(error.localizedDescription)")
         }
@@ -345,6 +342,16 @@ struct ShopDrawingSheet: Sendable {
         let limits = tolerance.upper == tolerance.lower ? "±\(deviation(tolerance.upper))"
             : "+\(deviation(tolerance.upper))/−\(deviation(tolerance.lower))"
         return "\(Dimensions.format(value, unit: unit)) \(limits) \(unit.rawValue)"
+    }
+}
+
+extension ShopDrawingSettings.SectionPosition {
+    func coordinate(in manifest: PartManifest) throws -> Double? {
+        switch self {
+        case .fraction: nil
+        case .coordinate(let coordinate): coordinate
+        case .coordinateFormula(let formula): try manifest.evaluateParameterFormula(formula, as: .length)
+        }
     }
 }
 

@@ -10,9 +10,20 @@ public struct ParameterValue: Equatable, Sendable {
     public let value: Double
 }
 
+public struct MissingParameterBinding: LocalizedError, Equatable, Sendable {
+    public let symbol: String
+    public let parameterID: CADID
+
+    public var errorDescription: String? {
+        "The expression references the deleted parameter “\(symbol)”. Repair its link or replace the expression."
+    }
+}
+
 public struct ParameterFormula: Codable, Equatable, Sendable {
     public let text: String
     public let lengthUnit: LengthUnit
+    /// Nil denotes legacy or newly authored text. A saved map is authoritative.
+    public let parameterBindings: [String: CADID]?
     static let wireLocale = Locale(identifier: "en_US_POSIX")
 
     public init(_ text: String, unit: LengthUnit, locale: Locale = .current) throws {
@@ -24,6 +35,13 @@ public struct ParameterFormula: Codable, Equatable, Sendable {
             throw SketchError.invalid("Enter a parameter expression of up to 4096 characters.")
         }
         lengthUnit = unit
+        parameterBindings = nil
+    }
+
+    private init(text: String, lengthUnit: LengthUnit, parameterBindings: [String: CADID]?) {
+        self.text = text
+        self.lengthUnit = lengthUnit
+        self.parameterBindings = parameterBindings
     }
 
     public func localized(locale: Locale = .current) -> String {
@@ -60,8 +78,9 @@ public struct ParameterFormula: Codable, Equatable, Sendable {
         let delta = newValue - originalValue
         guard delta.isFinite else { throw SketchError.invalid("The parameter adjustment is out of range.") }
         let suffix = switch kind { case .length: " mm"; case .angle: " rad"; case .number: "" }
-        return try Self(text + (delta < 0 ? " - " : " + ") + Self.decimalLiteral(abs(delta)) + suffix,
-                        unit: lengthUnit, locale: Self.wireLocale)
+        let adjusted = try Self(text + (delta < 0 ? " - " : " + ") + Self.decimalLiteral(abs(delta)) + suffix,
+                                unit: lengthUnit, locale: Self.wireLocale)
+        return Self(text: adjusted.text, lengthUnit: lengthUnit, parameterBindings: parameterBindings)
     }
 
     private static func decimalLiteral(_ value: Double) -> String {
@@ -82,37 +101,109 @@ public struct ParameterFormula: Codable, Equatable, Sendable {
         try Dimensions.evaluateFormula(text, kind: kind, unit: lengthUnit, locale: Self.wireLocale, resolve: resolve).value
     }
 
+    public func evaluate(as kind: ParameterKind, parameters: [String: ParameterValue],
+                         namesByID: [CADID: String]) throws -> Double {
+        try evaluate(as: kind, resolve: resolution(parameters: parameters, namesByID: namesByID))
+    }
+
+    fileprivate func resolution(parameters: [String: ParameterValue], namesByID: [CADID: String]?) -> (String) throws -> ParameterValue {
+        guard let namesByID else { return parameters.resolve }
+        return { symbol in
+            try parameters.resolve(resolvingParameterName(symbol, namesByID: namesByID))
+        }
+    }
+
     /// The named parameters referenced by the authored expression.
     public func references() throws -> Set<String> {
         Set(try Dimensions.parameterReferences(in: text, locale: Self.wireLocale).map { String(text[$0]) })
+    }
+
+    public func bindingParameters(to names: [String: CADID]) throws -> Self {
+        guard parameterBindings == nil else { return self }
+        let symbols = try references()
+        guard !symbols.isEmpty else { return self }
+        return Self(text: text, lengthUnit: lengthUnit, parameterBindings: names.filter { symbols.contains($0.key) })
+    }
+
+    public func resolvingParameterName(_ symbol: String, namesByID: [CADID: String]) throws -> String {
+        guard let parameterBindings else { return symbol }
+        guard let id = parameterBindings[symbol] else {
+            throw SketchError.invalid("Unknown parameter “\(symbol)”.")
+        }
+        guard let currentName = namesByID[id] else {
+            throw MissingParameterBinding(symbol: symbol, parameterID: id)
+        }
+        return currentName
+    }
+
+    var withoutParameterBindings: Self { Self(text: text, lengthUnit: lengthUnit, parameterBindings: nil) }
+
+    fileprivate static func composing(_ text: String, unit: LengthUnit, sources: [Self]) throws -> Self {
+        let formula = try Self(text, unit: unit, locale: wireLocale)
+        guard sources.contains(where: { $0.parameterBindings != nil }) else { return formula }
+        var bindings: [String: CADID] = [:], seen: Set<String> = []
+        for source in sources {
+            for symbol in try source.references() {
+                let id = source.parameterBindings?[symbol]
+                guard seen.insert(symbol).inserted || bindings[symbol] == id else {
+                    throw SketchError.invalid("The expression would combine different links for “\(symbol)”.")
+                }
+                bindings[symbol] = id
+            }
+        }
+        let references = try formula.references()
+        guard !references.isEmpty else { return formula }
+        return Self(text: formula.text, lengthUnit: unit, parameterBindings: bindings.filter { references.contains($0.key) })
     }
 
     func renamingReference(_ oldName: String, to newName: String) throws -> Self {
         try remappingReferences([oldName: newName])
     }
 
+    func remappingParameterNames(_ namesByID: [CADID: String], legacyNames: [String: String]) throws -> Self {
+        guard let parameterBindings else { return try remappingReferences(legacyNames) }
+        let names = parameterBindings.compactMapValues { namesByID[$0] }
+        return try remappingReferences(names)
+    }
+
     /// Replaces symbols in the original token ranges so swaps and overlapping
     /// names are resolved together.
-    func remappingReferences(_ names: [String: String]) throws -> Self {
+    public func remappingReferences(_ names: [String: String], parameterIDs: [CADID: CADID] = [:]) throws -> Self {
         let changes = names.filter { $0.key != $0.value }
-        guard changes.keys.contains(where: text.contains) else { return self }
-        var rewritten = "", start = text.startIndex
+        guard changes.keys.contains(where: text.contains) || (!parameterIDs.isEmpty && parameterBindings != nil) else { return self }
+        var rewritten = "", start = text.startIndex, bindings: [String: CADID] = [:]
+        var tokens: Set<String> = []
         for range in try Dimensions.parameterReferences(in: text, locale: Self.wireLocale) {
-            guard let replacement = changes[String(text[range])] else { continue }
+            let symbol = String(text[range]), replacement = changes[symbol] ?? symbol
+            if let originals = parameterBindings {
+                let id = originals[symbol].map { parameterIDs[$0] ?? $0 }
+                guard tokens.insert(replacement).inserted || bindings[replacement] == id else {
+                    throw SketchError.invalid("Renaming “\(symbol)” to “\(replacement)” would merge different parameter links in one expression.")
+                }
+                bindings[replacement] = id
+            }
             rewritten.append(contentsOf: text[start..<range.lowerBound])
             rewritten.append(replacement)
             start = range.upperBound
         }
         guard start != text.startIndex else { return self }
         rewritten.append(contentsOf: text[start...])
-        return try Self(rewritten, unit: lengthUnit, locale: Self.wireLocale)
+        let result = try Self(rewritten, unit: lengthUnit, locale: Self.wireLocale)
+        return Self(text: result.text, lengthUnit: lengthUnit, parameterBindings: parameterBindings == nil ? nil : bindings)
     }
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["text", "lengthUnit"])
+        let object = try decoder.wireContainer(requiring: ["text", "lengthUnit", "parameterBindings"])
         text = try object.get("text"); lengthUnit = try object.get("lengthUnit")
+        parameterBindings = try object.getPresent("parameterBindings")
         guard (1...4096).contains(text.utf8.count), text == Dimensions.canonicalFormula(text, locale: Self.wireLocale) else {
             throw SketchError.invalid("Invalid saved parameter expression.")
+        }
+        if let parameterBindings {
+            let symbols = try references()
+            guard !symbols.isEmpty, parameterBindings.count <= 128, Set(parameterBindings.keys).isSubset(of: symbols) else {
+                throw SketchError.invalid("A saved expression contains unexpected parameter bindings.")
+            }
         }
     }
 }
@@ -188,8 +279,14 @@ extension PartManifest {
     public func parameterUsage() throws -> [String: ParameterUsage] {
         let definitions = parameters ?? []
         guard !definitions.isEmpty else { return [:] }
+        let namesByID = parameterNamesByID
+        func referencedNames(in formula: ParameterFormula) throws -> Set<String> {
+            let symbols = try formula.references()
+            guard let bindings = formula.parameterBindings else { return symbols }
+            return Set(symbols.compactMap { bindings[$0].flatMap { namesByID[$0] } })
+        }
         var upstream: [String: Set<String>] = [:]
-        for definition in definitions { upstream[definition.name] = try definition.formula.references() }
+        for definition in definitions { upstream[definition.name] = try referencedNames(in: definition.formula) }
 
         func includingSources(_ direct: Set<String>) -> Set<String> {
             var all = direct, pending = Array(direct)
@@ -208,7 +305,7 @@ extension PartManifest {
         var usedByFeature: [CADID: Set<String>] = [:]
         for feature in features {
             var references: Set<String> = []
-            for expression in feature.expressions { references.formUnion(try expression.formula.references()) }
+            for expression in feature.expressions { references.formUnion(try referencedNames(in: expression.formula)) }
             let linked = includingSources(references)
             let all = feature.inputs.compactMap(\.producer).reduce(into: linked) { $0.formUnion(usedByFeature[$1] ?? []) }
             if !all.isEmpty { usedByFeature[feature.id] = all }
@@ -220,7 +317,7 @@ extension PartManifest {
             guard case .coordinateFormula(let formula) = drawing.sectionPosition else { continue }
             let name = bodies.first { $0.id == drawing.bodyID }?.name ?? "Unavailable Body"
             let use = ParameterUsage.DrawingUse(id: drawing.bodyID, name: name)
-            for parameter in try includingSources(formula.references()) where upstream[parameter] != nil {
+            for parameter in try includingSources(referencedNames(in: formula)) where upstream[parameter] != nil {
                 result[parameter, default: .init()].drawings.append(use)
             }
         }
@@ -282,9 +379,10 @@ extension [String: ParameterValue] {
 
 public extension SketchMirror {
     func dimensionFormulas(copying originals: [SketchDimensionField: ParameterFormula], from source: SketchDraft,
-                           parameters: [String: ParameterValue]) throws -> [SketchDimensionField: ParameterFormula] {
+                           parameters: [String: ParameterValue],
+                           parameterIdentities: [String: CADID]? = nil) throws -> [SketchDimensionField: ParameterFormula] {
         guard !originals.isEmpty else { return originals }
-        let locale = ParameterFormula.wireLocale
+        let namesByID = dependencyNames(for: parameterIdentities)
         func formulaError(_ error: Error, for constraint: SketchConstraint) -> ModelInputError {
             ModelInputError("Cannot preserve the \(constraint.kind.title.lowercased()) formula while mirroring. \(error.localizedDescription)",
                             fields: SketchDimensionField.fields(of: constraint).map(ModelInputError.Field.sketchDimension))
@@ -298,8 +396,9 @@ public extension SketchMirror {
                 guard let formula = originals[.scalar(constraint.id)] else { continue }
                 if constraint.kind == .angle {
                     do {
-                        let reflected = try ParameterFormula("360 deg - (\(formula.text))", unit: formula.lengthUnit, locale: locale)
-                        _ = try reflected.evaluate(as: .angle, resolve: parameters.resolve)
+                        let linked = try parameterIdentities.map { try formula.bindingParameters(to: $0) } ?? formula
+                        let reflected = try ParameterFormula.composing("360 deg - (\(formula.text))", unit: formula.lengthUnit, sources: [linked])
+                        _ = try reflected.evaluate(as: .angle, resolve: reflected.resolution(parameters: parameters, namesByID: namesByID))
                         copied[.scalar(destination)] = reflected
                     } catch { throw formulaError(error, for: constraint) }
                 } else { copied[.scalar(destination)] = formula }
@@ -308,7 +407,8 @@ public extension SketchMirror {
                 guard inputs.contains(where: { $0 != nil }) else { continue }
                 do {
                     let formulas = try transformedCoordinateFormulas(inputs, point: point, x: reflectionX, y: reflectionY,
-                                                                     translation: translation, parameters: parameters)
+                                                                     translation: translation, parameters: parameters,
+                                                                     parameterIdentities: parameterIdentities)
                     for (axis, formula) in formulas.enumerated() {
                         if let formula { copied[.coordinate(destination, axis)] = formula }
                     }
@@ -322,26 +422,31 @@ public extension SketchMirror {
 
 public extension SketchTranslation {
     func transportingRotationFormulas(_ originals: [SketchDimensionField: ParameterFormula], from source: SketchDraft,
-                                       parameters: [String: ParameterValue]) throws -> [SketchDimensionField: ParameterFormula] {
+                                       parameters: [String: ParameterValue],
+                                       parameterIdentities: [String: CADID]? = nil) throws -> [SketchDimensionField: ParameterFormula] {
         guard let rotation, !originals.isEmpty else { return originals }
         return try transportingFixedPointFormulas(originals, from: source, parameters: parameters,
+                                                   parameterIdentities: parameterIdentities,
                                                    x: rotation.x, y: rotation.y, translation: rotation.translation, action: "rotating")
     }
 
     func transportingScaleFormulas(_ originals: [SketchDimensionField: ParameterFormula], from source: SketchDraft,
-                                    parameters: [String: ParameterValue]) throws -> [SketchDimensionField: ParameterFormula] {
+                                    parameters: [String: ParameterValue],
+                                    parameterIdentities: [String: CADID]? = nil) throws -> [SketchDimensionField: ParameterFormula] {
         guard let scale, !originals.isEmpty else { return originals }
         let factor = scale.factor
+        let namesByID = dependencyNames(for: parameterIdentities)
         var result = try transportingFixedPointFormulas(originals, from: source, parameters: parameters,
+                                                         parameterIdentities: parameterIdentities,
                                                          x: Point2(factor, 0), y: Point2(0, factor),
                                                          translation: scale.translation, action: "scaling")
         for constraint in source.constraints where scaledLinearConstraints.contains(constraint.id) {
             let field = SketchDimensionField.scalar(constraint.id)
             guard let original = originals[field] else { continue }
             do {
-                let scaled = try ParameterFormula("\(factor) * (\(original.text))", unit: original.lengthUnit,
-                                                   locale: ParameterFormula.wireLocale)
-                _ = try scaled.evaluate(as: .length, resolve: parameters.resolve)
+                let linked = try parameterIdentities.map { try original.bindingParameters(to: $0) } ?? original
+                let scaled = try ParameterFormula.composing("\(factor) * (\(original.text))", unit: original.lengthUnit, sources: [linked])
+                _ = try scaled.evaluate(as: .length, resolve: scaled.resolution(parameters: parameters, namesByID: namesByID))
                 result[field] = scaled
             } catch {
                 throw ModelInputError("Cannot preserve the \(constraint.kind.title.lowercased()) formula while scaling. \(error.localizedDescription)",
@@ -352,7 +457,7 @@ public extension SketchTranslation {
     }
 
     private func transportingFixedPointFormulas(_ originals: [SketchDimensionField: ParameterFormula], from source: SketchDraft,
-                                                parameters: [String: ParameterValue], x: Point2, y: Point2,
+                                                parameters: [String: ParameterValue], parameterIdentities: [String: CADID]?, x: Point2, y: Point2,
                                                 translation: Point2, action: String) throws -> [SketchDimensionField: ParameterFormula] {
         var result = originals
         for constraint in source.constraints where translatedFixedConstraints.contains(constraint.id) {
@@ -362,7 +467,8 @@ public extension SketchTranslation {
             guard inputs.contains(where: { $0 != nil }) else { continue }
             do {
                 let formulas = try transformedCoordinateFormulas(inputs, point: point, x: x, y: y,
-                                                                 translation: translation, parameters: parameters)
+                                                                 translation: translation, parameters: parameters,
+                                                                 parameterIdentities: parameterIdentities)
                 for (field, formula) in zip(fields, formulas) { result[field] = formula }
             } catch {
                 throw ModelInputError("Cannot preserve the fixed-point formula while \(action). \(error.localizedDescription)",
@@ -375,10 +481,14 @@ public extension SketchTranslation {
 
 private func transformedCoordinateFormulas(_ inputs: [ParameterFormula?], point: Point2,
                                            x: Point2, y: Point2, translation: Point2,
-                                           parameters: [String: ParameterValue]) throws -> [ParameterFormula?] {
+                                           parameters: [String: ParameterValue], parameterIdentities: [String: CADID]?) throws -> [ParameterFormula?] {
     let locale = ParameterFormula.wireLocale
+    let namesByID = dependencyNames(for: parameterIdentities)
     let explicitInputs = try inputs.map { formula in
-        try formula.map { try Dimensions.explicitLengthFormula($0.text, unit: $0.lengthUnit, locale: locale, resolve: parameters.resolve) }
+        try formula.map {
+            try Dimensions.explicitLengthFormula($0.text, unit: $0.lengthUnit, locale: locale,
+                                                 resolve: $0.resolution(parameters: parameters, namesByID: namesByID))
+        }
     }
     return try (0..<2).map { axis in
         let coefficients = Point2(x[axis], y[axis])
@@ -389,10 +499,17 @@ private func transformedCoordinateFormulas(_ inputs: [ParameterFormula?], point:
         }
         if linked.count == 1, let input = linked.first, coefficients[input] == 1, constant == 0 { return inputs[input] }
         let terms = linked.compactMap { input in explicitInputs[input].map { (coefficients[input], "(\($0))") } }
-        let formula = try ParameterFormula(combinedCoordinate(terms, constant: constant), unit: .mm, locale: locale)
-        _ = try formula.evaluate(as: .length, resolve: parameters.resolve)
+        let sources = try linked.compactMap { inputs[$0] }.map { formula in
+            try parameterIdentities.map { try formula.bindingParameters(to: $0) } ?? formula
+        }
+        let formula = try ParameterFormula.composing(combinedCoordinate(terms, constant: constant), unit: .mm, sources: sources)
+        _ = try formula.evaluate(as: .length, resolve: formula.resolution(parameters: parameters, namesByID: namesByID))
         return formula
     }
+}
+
+private func dependencyNames(for identities: [String: CADID]?) -> [CADID: String]? {
+    identities.map { Dictionary($0.map { ($0.value, $0.key) }, uniquingKeysWith: { first, _ in first }) }
 }
 
 private func combinedCoordinate(_ terms: [(coefficient: Double, formula: String)], constant: Double) -> String {
@@ -410,7 +527,8 @@ private func combinedCoordinate(_ terms: [(coefficient: Double, formula: String)
 public extension SketchOutlineOffset {
     func dimensionFormulas(copying originals: [SketchDimensionField: ParameterFormula], from source: SketchDraft,
                            distance: Double, distanceFormula: ParameterFormula?, outward: Bool,
-                           parameters: [String: ParameterValue]) throws -> [SketchDimensionField: ParameterFormula] {
+                           parameters: [String: ParameterValue],
+                           parameterIdentities: [String: CADID]? = nil) throws -> [SketchDimensionField: ParameterFormula] {
         let namedDistance = try distanceFormula.flatMap { try $0.references().isEmpty ? nil : $0 }
         guard sourceIDs.count == 1, let original = source.entities.first(where: { sourceIDs.contains($0.id) }),
               case .circle(let center, let radius) = original.curve else {
@@ -428,14 +546,17 @@ public extension SketchOutlineOffset {
         }
 
         let locale = ParameterFormula.wireLocale
+        let namesByID = dependencyNames(for: parameterIdentities)
         func matchingFormula(_ field: SketchDimensionField, value: Double) throws -> ParameterFormula? {
             guard let formula = originals[field],
-                  abs(try formula.evaluate(as: .length, resolve: parameters.resolve) - value) <= SketchSolver.linearTolerance else { return nil }
+                  abs(try formula.evaluate(as: .length, resolve: formula.resolution(parameters: parameters, namesByID: namesByID))
+                      - value) <= SketchSolver.linearTolerance else { return nil }
             return formula
         }
         func lengthText(_ formula: ParameterFormula?, or millimeters: Double) throws -> String {
             guard let formula else { return "\(millimeters) mm" }
-            return try Dimensions.explicitLengthFormula(formula.text, unit: formula.lengthUnit, locale: locale, resolve: parameters.resolve)
+            return try Dimensions.explicitLengthFormula(formula.text, unit: formula.lengthUnit, locale: locale,
+                                                        resolve: formula.resolution(parameters: parameters, namesByID: namesByID))
         }
 
         var formulas = originals
@@ -451,8 +572,12 @@ public extension SketchOutlineOffset {
         if sourceRadiusFormula != nil || namedDistance != nil {
             let originalRadius = try lengthText(sourceRadiusFormula, or: radius)
             let difference = try lengthText(namedDistance, or: distance)
-            let formula = try ParameterFormula("(\(originalRadius)) \(outward ? "+" : "-") (\(difference))", unit: .mm, locale: locale)
-            guard abs(try formula.evaluate(as: .length, resolve: parameters.resolve) - copiedRadius) <= SketchSolver.linearTolerance else {
+            let sources = try [sourceRadiusFormula, namedDistance].compactMap { $0 }.map { formula in
+                try parameterIdentities.map { try formula.bindingParameters(to: $0) } ?? formula
+            }
+            let formula = try ParameterFormula.composing("(\(originalRadius)) \(outward ? "+" : "-") (\(difference))", unit: .mm, sources: sources)
+            guard abs(try formula.evaluate(as: .length, resolve: formula.resolution(parameters: parameters, namesByID: namesByID))
+                      - copiedRadius) <= SketchSolver.linearTolerance else {
                 throw ModelInputError("Preview the offset again with the current distance.", fields: .amount)
             }
             formulas[.scalar(radiusConstraint.id)] = formula
@@ -544,7 +669,8 @@ extension Feature.Parameters {
         }
     }
 
-    func resolving(_ expressions: [FeatureExpression], parameters: [String: ParameterValue]) throws -> Self {
+    func resolving(_ expressions: [FeatureExpression], parameters: [String: ParameterValue],
+                   namesByID: [CADID: String]? = nil) throws -> Self {
         guard !expressions.isEmpty else { return self }
         let kinds = Dictionary(expressionFields, uniquingKeysWith: { first, _ in first })
         var values: [ModelInputError.Field: Double] = [:]
@@ -553,7 +679,11 @@ extension Feature.Parameters {
             guard values[field] == nil, let kind = kinds[field] else {
                 throw ModelInputError("An expression refers to an unavailable or repeated dimension.", fields: field)
             }
-            do { values[field] = try expression.formula.evaluate(as: kind, resolve: parameters.resolve) }
+            do {
+                values[field] = try expression.formula.evaluate(as: kind,
+                    resolve: expression.formula.resolution(parameters: parameters, namesByID: namesByID))
+            }
+            catch let link as MissingParameterBinding { throw link }
             catch { throw ModelInputError(error.localizedDescription, fields: field) }
         }
         func value(_ field: ModelInputError.Field, _ fallback: Double) -> Double { values[field] ?? fallback }

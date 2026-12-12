@@ -3301,6 +3301,14 @@ The hosted native Sketch workspace showed measured line lengths and an undriven 
 
 Make Driving adopted the current R5 geometry. A later edit to R6 reduced the exact 8 mm plate volume by 88π mm³ with the same body identity. All 11 focused checks passed, covering display units, construction geometry, positioning, the plot used by Sketch PNG, and preservation of the sketch on passive inspection.
 
+## Stable parameter links
+
+The native Parameters ledger showed the original `shop_drill` link as missing while a new `shop_drill` with a 5 mm value was already in the document. The hosted parameter workflow renamed the original drill parameter, reused its old name, then deleted the renamed identity and saved and reopened the part. The Hole stayed blocked until Rebind selected the replacement identity. The physical gauge kept its exact OCCT solid and stayed eligible for fabrication export. The plate's upstream shape was available for inspection and excluded from STEP and STL scope until repair.
+
+Repair restored the same body version and rebuilt all four holes from Ø3.2 mm to Ø5 mm, reducing the solid volume by 73.8π mm³. Undo restored the missing link and Redo restored the repaired geometry. The 57 focused tests also covered saved drawing sections, stable copy identities, same-document sketch paste through renames, and rejection of stale bound formulas that would otherwise use a namesake.
+
+The final Xcode suite, including the reference dimension and parameter repair tests, passed 1,163 tests with three opt-in skips and zero failures in 304.06 seconds. The build inputs matched their pre-test checksums. All test instances exited, the recovery inventory matched its baseline, and no MacCad test scratch or `/tmp` entries remained.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

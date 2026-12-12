@@ -365,23 +365,29 @@ final class PhaseThreeTests: XCTestCase {
                                                  detailView: firstDetail)
         let secondLayout = try ShopDrawingSettings(bodyID: second.id, sectionFraction: 0.3, detailView: secondDetail)
         XCTAssertTrue(try history.saveShopDrawing(firstLayout))
+        XCTAssertFalse(try history.saveShopDrawing(firstLayout))
         XCTAssertTrue(try history.saveShopDrawing(secondLayout))
         XCTAssertFalse(try history.saveShopDrawing(secondLayout))
         XCTAssertEqual(history.current.package.manifest.revision, baseline.package.manifest.revision + 2)
         XCTAssertEqual(history.current.active, baseline.active)
         XCTAssertTrue(history.current.versions[first.version]?.scene.solid === baseline.versions[first.version]?.scene.solid)
-        XCTAssertEqual(history.current.package.manifest.shopDrawings, [firstLayout, secondLayout])
+        let expectedSection = try section.bindingParameters(to: baseline.package.manifest.parameterIDsByName)
+        let expectedFirst = try ShopDrawingSettings(bodyID: first.id, sectionPosition: .coordinateFormula(expectedSection),
+                                                   detailView: firstDetail)
+        XCTAssertEqual(history.current.package.manifest.shopDrawings, [expectedFirst, secondLayout])
 
         history.undo()
-        XCTAssertEqual(history.current.package.manifest.shopDrawings, [firstLayout])
+        XCTAssertEqual(history.current.package.manifest.shopDrawings, [expectedFirst])
         history.redo()
-        XCTAssertEqual(history.current.package.manifest.shopDrawings, [firstLayout, secondLayout])
+        XCTAssertEqual(history.current.package.manifest.shopDrawings, [expectedFirst, secondLayout])
 
         try await edit(history) { try $0.manifest.renameParameter("stock_height", to: "plate_height") }
         let renamed = try XCTUnwrap(history.current.package.manifest.shopDrawings.first)
         XCTAssertEqual(renamed.bodyID, first.id)
         XCTAssertEqual(renamed.detailView, firstDetail)
-        XCTAssertEqual(renamed.sectionPosition, .coordinateFormula(try ParameterFormula("plate_height / 2", unit: .mm)))
+        let expectedRenamed = try ParameterFormula("plate_height / 2", unit: .mm)
+            .bindingParameters(to: history.current.package.manifest.parameterIDsByName)
+        XCTAssertEqual(renamed.sectionPosition, .coordinateFormula(expectedRenamed))
 
         let suppression = try await prepareFeatureEdit(firstExtrusion.id, in: history, deletingOrSuppressing: firstExtrusion.id) {
             $0.enabled = false
@@ -752,7 +758,7 @@ final class PhaseThreeTests: XCTestCase {
             let solution = try XCTUnwrap(part.sketches[outline.id]?.solution)
             try assertRoundedRectangle(solution, dimensions: dimensions, lowerLeft: .zero, width: width, height: height, radius: radius)
             let profile = try XCTUnwrap(part.package.manifest.features.first { $0.id == outline.id })
-            XCTAssertEqual(profile.expressions, expressions)
+            XCTAssertEqual(profile.expressions, try capturedTestExpressions(expressions, in: part.package.manifest))
             XCTAssertEqual(part.active, [source.id: version])
             XCTAssertEqual(part.states[shell.id], .valid)
             let result = try XCTUnwrap(part.versions[version]), properties = result.scene.properties
@@ -904,7 +910,7 @@ final class PhaseThreeTests: XCTestCase {
             XCTAssertEqual(try XCTUnwrap(heights.max()) - XCTUnwrap(heights.min()), flats, accuracy: 1e-7)
             XCTAssertEqual(part.active, [target.id: version])
             XCTAssertEqual(part.states[pocket.id], .valid)
-            XCTAssertEqual(part.package.manifest.features.first { $0.id == polygon.id }?.expressions, expressions)
+            XCTAssertEqual(part.package.manifest.features.first { $0.id == polygon.id }?.expressions, try capturedTestExpressions(expressions, in: part.package.manifest))
             let result = try XCTUnwrap(part.versions[version]), pocketArea = 3 * sqrt(3.0) * radius * radius / 2
             XCTAssertEqual(result.scene.properties.volume, 19_200 - 3 * pocketArea, accuracy: 1e-5)
             return Set(result.scene.mesh.faceReferences.values)
@@ -1439,7 +1445,7 @@ final class PhaseThreeTests: XCTestCase {
             await document.applyAndWait()
             XCTAssertEqual(document.selectedRecord?.inputs, thread.inputs)
             XCTAssertEqual(document.selectedRecord?.parameters, thread.parameters)
-            XCTAssertEqual(document.selectedRecord?.expressions, thread.expressions)
+            XCTAssertEqual(document.selectedRecord?.expressions, try capturedTestExpressions(thread.expressions, in: document.part.package.manifest))
             XCTAssertEqual(document.part.active[stock.id], BodyVersion(stock.id, thread.id))
             XCTAssertEqual(try document.firstBody().scene.properties.volume, expectedVolume, accuracy: 1e-5)
             document.undo()
@@ -1668,7 +1674,8 @@ final class PhaseThreeTests: XCTestCase {
             XCTAssertEqual(parameters.direction, direction, file: file, line: line)
             XCTAssertEqual(parameters.reverseDistance, expectedReverse, file: file, line: line)
             let expression = feature.expressions.first { $0.field == .reverseDistance }
-            XCTAssertEqual(expression, expectedReverse == nil ? nil : binding, file: file, line: line)
+            let savedBinding = try binding.formula.bindingParameters(to: part.package.manifest.parameterIDsByName)
+            XCTAssertEqual(expression, expectedReverse == nil ? nil : .init(field: .reverseDistance, formula: savedBinding), file: file, line: line)
         }
 
         func checkPreview(removing coefficient: Double, file: StaticString = #filePath, line: UInt = #line) async throws {
@@ -2107,7 +2114,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertTrue(document.previewBodies.first?.scene.solid === solid.scene.solid)
         await document.changeAndApply { $0.startOffset = "elevation" }
         let extrusion = try XCTUnwrap(document.selectedRecord)
-        XCTAssertEqual(extrusion.expressions, [.init(field: .startOffset, formula: try ParameterFormula("elevation", unit: .mm))])
+        XCTAssertEqual(extrusion.expressions, try capturedTestExpressions([.init(field: .startOffset, formula: try ParameterFormula("elevation", unit: .mm))], in: document.part.package.manifest))
         document.editSelected()
         XCTAssertEqual(document.command?.usesStartOffset, true)
         XCTAssertEqual(document.command?.startOffset, "elevation")
@@ -2328,7 +2335,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(reopenedBody.scene.properties.volume, expectedVolume, accuracy: 1e-7)
         let reopenedCap = try await geometry.plane(ofFace: cap, on: reopenedBody.scene.solid)
         XCTAssertEqual(reopenedCap.origin.z, 4, accuracy: 1e-7)
-        XCTAssertEqual(reopened.package.manifest.features.first { $0.id == extrusion.id }?.expressions, extrusion.expressions)
+        XCTAssertEqual(reopened.package.manifest.features.first { $0.id == extrusion.id }?.expressions, try capturedTestExpressions(extrusion.expressions, in: reopened.package.manifest))
     }
 
     func testThinWallDerivesMiteredAndCircularProfilesAndRejectsBranches() async throws {
@@ -2514,6 +2521,13 @@ final class PhaseThreeTests: XCTestCase {
         let copiedDepth = try XCTUnwrap(clonedDefinitions.first { $0.name == copiedDepthName })
         let copiedThickness = try XCTUnwrap(copiedDepth.formula.references().first)
         XCTAssertTrue(clonedDefinitions.contains { $0.name == copiedThickness })
+        let copiedDepthID = try XCTUnwrap(proposed.package.manifest.parameterIdentity(named: copiedDepthName))
+        let copiedThicknessID = try XCTUnwrap(proposed.package.manifest.parameterIdentity(named: copiedThickness))
+        XCTAssertEqual(copiedExtrusion.expressions.first?.formula.parameterBindings, [copiedDepthName: copiedDepthID])
+        XCTAssertEqual(copiedDepth.formula.parameterBindings, [copiedThickness: copiedThicknessID])
+        XCTAssertNotEqual(copiedThicknessID, before.package.manifest.parameterIdentity(named: "sheet_thickness"))
+        XCTAssertEqual(proposed.package.manifest.parameterIdentity(named: "sheet_thickness"),
+                       before.package.manifest.parameterIdentity(named: "sheet_thickness"))
         func setLengths(_ edits: [String: String]) async throws {
             let full = try XCTUnwrap(history.current.package.manifest.parameters)
             let revised = try full.map { value in
@@ -2914,7 +2928,7 @@ final class PhaseThreeTests: XCTestCase {
         try check(reopened, expected: moved, row: 9)
         XCTAssertTrue(reopened.package.manifest.bodies.contains(named))
         let patterned = try XCTUnwrap(reopened.package.manifest.features.first { $0.id == rectangular.id })
-        XCTAssertEqual(patterned.expressions, [expression])
+        XCTAssertEqual(patterned.expressions, try capturedTestExpressions([expression], in: reopened.package.manifest))
         guard case .bodyPattern(let saved) = patterned.parameters else { return XCTFail("Expected a face-based pattern.") }
         XCTAssertNil(saved.plane)
         XCTAssertNotNil(saved.faceFrame)
@@ -3174,7 +3188,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertTrue(replay.package.manifest.bodies.contains(namedCopy))
         let savedFeature = try XCTUnwrap(replay.package.manifest.features.first { $0.id == mirror.id })
         XCTAssertEqual(savedFeature.outputs.map(\.provenanceKey), ["mirror/\(seed.bodyId)"])
-        XCTAssertEqual(savedFeature.expressions, [expression])
+        XCTAssertEqual(savedFeature.expressions, try capturedTestExpressions([expression], in: replay.package.manifest))
         let reopenedCopy = try XCTUnwrap(replay.versions[copy.version])
         XCTAssertEqual(reopenedCopy.rgba, source.rgba)
         XCTAssertEqual(reopenedCopy.scene.properties.minimum, SIMD3(-28, 0, 0))
@@ -3307,7 +3321,7 @@ final class PhaseThreeTests: XCTestCase {
         let saved = try XCTUnwrap(reopened.package.manifest.features.first { $0.id == mirror.id })
         XCTAssertEqual(saved.parameters, .bodyMirror(try .init(offset: 3, result: .joinSource)))
         XCTAssertEqual(saved.outputs, [FeatureOutput(half.id, .update, "target/\(half.id)")])
-        XCTAssertEqual(saved.expressions, [offset])
+        XCTAssertEqual(saved.expressions, try capturedTestExpressions([offset], in: reopened.package.manifest))
         let step = directory.appendingPathComponent("Joined Mirror.step")
         try await service.writeSTEP([.init(solid: replay.scene.solid, name: "Joined Mirror")], to: step)
         let imported = try await service.readSTEP(step)
@@ -3577,7 +3591,7 @@ final class PhaseThreeTests: XCTestCase {
         let editedLayout = try RectangularCutPattern(columns: 4, rows: 1, columnSpacing: 18, rowSpacing: 0)
         XCTAssertEqual(saved.parameters, .bodyPattern(try .init(plane: .xy, pattern: .rectangular(editedLayout), result: .joinSource)))
         XCTAssertEqual(saved.outputs, [FeatureOutput(tile.id, .update, "target/\(tile.id)")])
-        XCTAssertEqual(saved.expressions, [pitch])
+        XCTAssertEqual(saved.expressions, try capturedTestExpressions([pitch], in: reopened.package.manifest))
         let step = directory.appendingPathComponent("Joined Tile Pattern.step")
         try await service.writeSTEP([.init(solid: replay.scene.solid, name: "Perforated strip")], to: step)
         let imported = try await service.readSTEP(step)
@@ -4042,7 +4056,7 @@ final class PhaseThreeTests: XCTestCase {
             XCTAssertEqual(simd_dot(attachment.origin, normal), planeOffset, accuracy: 1e-8)
             let record = try XCTUnwrap(part.package.manifest.features.first { $0.id == sweep.id })
             XCTAssertEqual(record.inputs, sweep.inputs)
-            XCTAssertEqual(record.expressions, [expression])
+            XCTAssertEqual(record.expressions, try capturedTestExpressions([expression], in: part.package.manifest))
             guard case .extrude(let parameters) = record.parameters else { return XCTFail("Expected an extrusion.") }
             XCTAssertEqual(parameters.endOffset, offset)
         }
@@ -6181,7 +6195,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(replay.package.manifest.bodies, [record])
         assertValid(replay, extrusion.id, shell.id, floorSketch.id, drill.id)
         let savedShell = try XCTUnwrap(replay.package.manifest.features.first { $0.id == shell.id })
-        XCTAssertEqual(savedShell.expressions, [expression])
+        XCTAssertEqual(savedShell.expressions, try capturedTestExpressions([expression], in: replay.package.manifest))
         XCTAssertEqual(savedShell.inputs, shell.inputs)
         XCTAssertEqual(savedShell.outputs, [FeatureOutput(source.id, .update, "target/\(source.id)")])
         let reopenedShell = try XCTUnwrap(replay.versions[shellVersion])
@@ -6300,7 +6314,7 @@ final class PhaseThreeTests: XCTestCase {
         try await check(reopened, width: 25, floor: 6)
         let saved = try XCTUnwrap(reopened.package.manifest.features.first { $0.id == shell.id })
         XCTAssertEqual(saved.inputs, shell.inputs)
-        XCTAssertEqual(saved.expressions, [floorExpression])
+        XCTAssertEqual(saved.expressions, try capturedTestExpressions([floorExpression], in: reopened.package.manifest))
         XCTAssertEqual(reopened.package.manifest.features.first { $0.id == hole.id }?.inputs, hole.inputs)
     }
 
@@ -6421,7 +6435,7 @@ final class PhaseThreeTests: XCTestCase {
         try await check(reopened, outlet: 11, depth: 30, floor: 5)
         let saved = try XCTUnwrap(reopened.package.manifest.features.first { $0.id == shell.id })
         XCTAssertEqual(saved.inputs, shell.inputs)
-        XCTAssertEqual(saved.expressions, [floorExpression])
+        XCTAssertEqual(saved.expressions, try capturedTestExpressions([floorExpression], in: reopened.package.manifest))
         XCTAssertEqual(reopened.package.manifest.features.first { $0.id == drain.id }?.inputs, drain.inputs)
 
         let step = directory.appendingPathComponent("Shifted Round Taper.step")
@@ -6508,7 +6522,7 @@ final class PhaseThreeTests: XCTestCase {
             let reopened = try await roundTrip(history, named: "Independent Floor.maccad")
             let savedShell = try XCTUnwrap(reopened.package.manifest.features.first { $0.id == shell.id })
             XCTAssertEqual(savedShell.inputs, shell.inputs)
-            XCTAssertEqual(savedShell.expressions, expressions)
+            XCTAssertEqual(savedShell.expressions, try capturedTestExpressions(expressions, in: reopened.package.manifest))
             XCTAssertEqual(savedShell.parameters, .shell(try .init(thickness: 13, floorThickness: 4)))
             try await check(reopened, wall: 13, floor: 4)
         }
@@ -6804,7 +6818,7 @@ final class PhaseThreeTests: XCTestCase {
         try verifyHole(reopened, draftVolume: reopenedVolume, height: 20)
         let saved = try XCTUnwrap(reopened.package.manifest.features.first { $0.id == draft.id })
         XCTAssertEqual(saved.inputs, draft.inputs)
-        XCTAssertEqual(saved.expressions, [expression])
+        XCTAssertEqual(saved.expressions, try capturedTestExpressions([expression], in: reopened.package.manifest))
         XCTAssertEqual(saved.outputs, [FeatureOutput(source.id, .update, "target/\(source.id)")])
     }
 
@@ -7043,7 +7057,7 @@ final class PhaseThreeTests: XCTestCase {
             XCTAssertEqual(frame.origin.x, 35, accuracy: 1e-8)
         }
         let record = try XCTUnwrap(reopened.package.manifest.features.first { $0.id == split.id })
-        XCTAssertEqual(record.expressions, [expression])
+        XCTAssertEqual(record.expressions, try capturedTestExpressions([expression], in: reopened.package.manifest))
         XCTAssertEqual(Set(record.outputs.map(\.bodyId)), Set([negative.id, positive.id]))
         XCTAssertEqual(record.outputs.first { $0.bodyId == negative.id }?.disposition, .update)
         XCTAssertEqual(record.outputs.first { $0.bodyId == positive.id }?.disposition, .create)
@@ -7669,7 +7683,7 @@ final class PhaseThreeTests: XCTestCase {
             _ = try await body.planarFace(normal: normal, geometry: service)
             let saved = try XCTUnwrap(part.package.manifest.features.last)
             XCTAssertEqual(saved.inputs, inputs)
-            XCTAssertEqual(saved.expressions, expressions)
+            XCTAssertEqual(saved.expressions, try capturedTestExpressions(expressions, in: part.package.manifest))
             guard case .distanceAngleChamfer(let parameters) = saved.parameters else {
                 return XCTFail("Expected a distance-and-angle chamfer.")
             }
@@ -7771,7 +7785,7 @@ final class PhaseThreeTests: XCTestCase {
         check(try XCTUnwrap(reopened.versions[version]), topDistance: 3, frontDistance: 2)
         let record = try XCTUnwrap(reopened.package.manifest.features.last)
         XCTAssertEqual(record.inputs, inputs)
-        XCTAssertEqual(record.expressions, expressions)
+        XCTAssertEqual(record.expressions, try capturedTestExpressions(expressions, in: reopened.package.manifest))
         XCTAssertTrue(record.requiresExplicitTangentEdges)
         XCTAssertEqual(record.parameters, .twoDistanceChamfer(try .init(distance: 3, otherDistance: 2)))
     }
@@ -8056,7 +8070,7 @@ final class PhaseThreeTests: XCTestCase {
         ]
         let inputs: [FeatureInput] = [.target(stock.version), .edge(stock.version, arcKey)]
         XCTAssertEqual(fillet.inputs, inputs)
-        XCTAssertEqual(fillet.expressions, expressions)
+        XCTAssertEqual(fillet.expressions, try capturedTestExpressions(expressions, in: document.part.package.manifest))
         history.open(try await history.prepareOpen(document.part.package))
         let version = BodyVersion(stock.id, fillet.id), result = try XCTUnwrap(history.current.versions[version])
         try await check(result, height: 16, first: 2, last: 5)
@@ -8072,7 +8086,7 @@ final class PhaseThreeTests: XCTestCase {
         let reopened = try await roundTrip(history, named: "Variable Lip.maccad")
         XCTAssertEqual(reopened.active, [stock.id: version])
         XCTAssertEqual(reopened.package.manifest.features.last?.inputs, inputs)
-        XCTAssertEqual(reopened.package.manifest.features.last?.expressions, expressions)
+        XCTAssertEqual(reopened.package.manifest.features.last?.expressions, try capturedTestExpressions(expressions, in: reopened.package.manifest))
         try await check(try XCTUnwrap(reopened.versions[version]), height: 18, first: 3, last: 4)
         let disk = SketchDraft.circleDraft(.zero, radius: 10)
         let cylinder = try await service.extrude(disk, frame: SketchFrame(.xy), distance: 16)[0].solid
@@ -8219,7 +8233,7 @@ final class PhaseThreeTests: XCTestCase {
             guard case .revolve(let parameters) = record.parameters else { return XCTFail("Expected the committed Revolve feature.") }
             XCTAssertEqual(parameters.axis, .referenceEdge)
             XCTAssertEqual(parameters.angle, .pi, accuracy: 1e-10)
-            XCTAssertEqual(record.expressions.first { $0.field == .amount }?.formula, try ParameterFormula("turn_angle", unit: .mm))
+            XCTAssertEqual(record.expressions.first { $0.field == .amount }?.formula, try ParameterFormula("turn_angle", unit: .mm).bindingParameters(to: document.part.package.manifest.parameterIDsByName))
         }
         try checkEdgeRevolve(volume: 1440 * .pi)
         document.applyParameters(try parameters(width: 14), onReady: {}, onError: { XCTFail($0) })
@@ -8319,7 +8333,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(repaired.version, turned.version)
         XCTAssertEqual(repaired.scene.properties.volume, 1440 * .pi, accuracy: 1e-6)
         XCTAssertEqual(document.selectedRecord?.inputs, [.profile(profile.id), .edge(stock.version, newKey)])
-        XCTAssertEqual(document.selectedRecord?.expressions.first?.formula, angle)
+        XCTAssertEqual(document.selectedRecord?.expressions.first?.formula, try angle.bindingParameters(to: document.part.package.manifest.parameterIDsByName))
         XCTAssertEqual(document.part.active[stock.id], BodyVersion(stock.id, moved.id))
         document.undo()
         assertBlocked(document.part, feature: revolve.id, fields: [.axis])
@@ -9101,7 +9115,8 @@ final class PhaseThreeTests: XCTestCase {
 
         func checkDraft(_ value: Double, _ formula: ParameterFormula, file: StaticString = #filePath, line: UInt = #line) throws {
             let session = try XCTUnwrap(document.sketch, file: file, line: line)
-            XCTAssertEqual(session.planeOffset, .init(value: value, formula: formula), file: file, line: line)
+            let linked = try formula.bindingParameters(to: document.part.package.manifest.parameterIDsByName)
+            XCTAssertEqual(session.planeOffset, .init(value: value, formula: linked), file: file, line: line)
             XCTAssertEqual(session.placedFrame?.origin, SIMD3(0, 0, value), file: file, line: line)
             XCTAssertEqual(session.draft, openedDraft, file: file, line: line)
             XCTAssertEqual(document.part.package.manifest, committed, file: file, line: line)
@@ -9127,7 +9142,7 @@ final class PhaseThreeTests: XCTestCase {
 
         func checkPart(_ document: SceneDocument, offset: Double) throws {
             let record = try XCTUnwrap(document.part.package.manifest.features.first { $0.id == profile.id })
-            XCTAssertEqual(record.expressions, [.init(field: .planeOffset, formula: adjusted)])
+            XCTAssertEqual(record.expressions, try capturedTestExpressions([.init(field: .planeOffset, formula: adjusted)], in: document.part.package.manifest))
             let solid = try document.firstBody()
             XCTAssertEqual(solid.version, original.version)
             XCTAssertEqual(solid.scene.properties.minimum.z, offset, accuracy: 1e-8)
@@ -9303,7 +9318,7 @@ final class PhaseThreeTests: XCTestCase {
             let parameters = part.package.manifest.features.first { $0.id == cut.id }?.parameters
             XCTAssertEqual(parameters, .loftOnBody(try .init(mode: .cut, wallThickness: wall)))
             XCTAssertEqual(part.package.manifest.features.first { $0.id == cut.id }?.expressions,
-                           [.init(field: .amount, formula: formula)])
+                           try capturedTestExpressions([.init(field: .amount, formula: formula)], in: part.package.manifest))
             // The square annulus has area 4w(s − w). The outer side s varies linearly,
             // with mean 40/3 over the two millimeters intersecting the stock.
             let removed = 2 * 4 * wall * (40.0 / 3 - wall)
@@ -10563,7 +10578,7 @@ final class PhaseThreeTests: XCTestCase {
             XCTAssertEqual(try XCTUnwrap(part.sketches[witness.id]).frame.origin.y, 35 + tail, accuracy: 1e-8)
             let saved = try XCTUnwrap(part.package.manifest.features.first { $0.id == sweep.id })
             XCTAssertEqual(saved.parameters, .sweep(try .init(pathEntityIds: pathIDs, wallThickness: wall)))
-            XCTAssertEqual(saved.expressions.first?.formula, wallFormula)
+            XCTAssertEqual(saved.expressions.first?.formula, try wallFormula.bindingParameters(to: part.package.manifest.parameterIDsByName))
             return result
         }
         _ = try await check(history.current, width: 10, wall: 1, tail: 0)
@@ -10642,7 +10657,7 @@ final class PhaseThreeTests: XCTestCase {
             func check(_ part: PartEvaluation, _ width: Double, _ height: Double, _ radius: Double) async throws {
                 XCTAssertEqual(part.active, [original.id: original.version])
                 assertValid(part, sweep.id, capSketch.id)
-                XCTAssertEqual(part.package.manifest.features.first { $0.id == section.id }?.expressions, expressions)
+                XCTAssertEqual(part.package.manifest.features.first { $0.id == section.id }?.expressions, try capturedTestExpressions(expressions, in: part.package.manifest))
                 let evaluated = try XCTUnwrap(part.sketches[section.id]), solved = evaluated.solution
                 XCTAssertEqual(evaluated.supportFrame.origin, .zero)
                 XCTAssertEqual(solved.status, .fullyConstrained)
@@ -10805,7 +10820,7 @@ final class PhaseThreeTests: XCTestCase {
                 XCTAssertEqual(solvedRadius, radius, accuracy: 1e-7)
             } else { XCTFail("The solved Sweep section must retain its rounded-rectangle profile.") }
             XCTAssertEqual(part.package.manifest.features[index].parameters, .sweep(try .init(pathEntityIds: pathIDs, wallThickness: wall)))
-            XCTAssertEqual(part.package.manifest.features[index].expressions.first?.formula, wallFormula)
+            XCTAssertEqual(part.package.manifest.features[index].expressions.first?.formula, try wallFormula.bindingParameters(to: part.package.manifest.parameterIDsByName))
             let body = try XCTUnwrap(part.versions[original.version])
             XCTAssertEqual(Set(body.scene.mesh.faceReferences.values), hollowFaces)
             XCTAssertEqual(Set(body.scene.mesh.edgeReferences.values), hollowEdges)
@@ -10980,7 +10995,7 @@ final class PhaseThreeTests: XCTestCase {
             let saved = try XCTUnwrap(part.package.manifest.features.first { $0.id == sweep.id })
             XCTAssertEqual(saved.parameters, .sweep(try .init(pathEntityIds: reverseRoute, wallThickness: wall,
                                                                closesAtStation: true)))
-            XCTAssertEqual(saved.expressions, [.init(field: .amount, formula: wallFormula)])
+            XCTAssertEqual(saved.expressions, try capturedTestExpressions([.init(field: .amount, formula: wallFormula)], in: part.package.manifest))
             let moved = try XCTUnwrap(part.sketches[section.id]?.frame)
             let angle = -distance / radius
             let location = SIMD3(length + radius * cos(angle), radius * sin(angle), 0)
@@ -11104,7 +11119,7 @@ final class PhaseThreeTests: XCTestCase {
             XCTAssertEqual(Set(output.scene.mesh.faceReferences.values), Set(initial.scene.mesh.faceReferences.values))
             XCTAssertEqual(part.sketches[section.id]?.frame.origin, SIMD3(0, -radius, 0))
             XCTAssertEqual(part.package.manifest.features[2].parameters, .sweep(try .init(pathEntityIds: pathIDs, wallThickness: wall)))
-            XCTAssertEqual(part.package.manifest.features[2].expressions.first?.formula, formula)
+            XCTAssertEqual(part.package.manifest.features[2].expressions.first?.formula, try formula.bindingParameters(to: part.package.manifest.parameterIDsByName))
             XCTAssertEqual(part.package.manifest.features.last?.inputs, witness.inputs)
         }
         try check(history.current, radius: 12, length: 34, wall: 1.2)
@@ -11204,7 +11219,7 @@ final class PhaseThreeTests: XCTestCase {
         _ = try await check(reopened, radius: 24, sectionArea: 24, planar: true)
         XCTAssertEqual(reopened.states[witness.id], .valid)
         XCTAssertEqual(reopened.package.manifest.features[1].inputs, [support])
-        XCTAssertEqual(reopened.package.manifest.features[2].expressions.first?.formula, wallFormula)
+        XCTAssertEqual(reopened.package.manifest.features[2].expressions.first?.formula, try wallFormula.bindingParameters(to: reopened.package.manifest.parameterIDsByName))
     }
 
     @MainActor func testSingleCircleSweepAcceptsAnArbitraryOnCircleSectionAndRejectsInvalidRoutes() async throws {
@@ -11594,7 +11609,7 @@ final class PhaseThreeTests: XCTestCase {
             guard case .sweep(let definition) = storedSweep.parameters else { return XCTFail("Expected a saved sweep.") }
             XCTAssertEqual(definition.pathEntityIds, parameters.pathEntityIds)
             XCTAssertEqual(definition.wallThickness, thickness)
-            XCTAssertEqual(storedSweep.expressions.first?.formula, formula)
+            XCTAssertEqual(storedSweep.expressions.first?.formula, try formula.bindingParameters(to: part.package.manifest.parameterIDsByName))
             let body = try XCTUnwrap(part.versions[original.version])
             let bore = radius - thickness, ringArea = Double.pi * (radius * radius - bore * bore)
             let length = 27 + 10 * Double.pi + extraLength
@@ -12216,7 +12231,7 @@ final class PhaseThreeTests: XCTestCase {
         await waitForWorker(document)
         let section = try XCTUnwrap(document.selectedRecord)
         XCTAssertEqual(section.inputs, [support])
-        XCTAssertEqual(section.expressions, [.init(field: .pathDistance, formula: try .init("route_station", unit: .mm))])
+        XCTAssertEqual(section.expressions, try capturedTestExpressions([.init(field: .pathDistance, formula: try .init("route_station", unit: .mm))], in: document.part.package.manifest))
 
         document.beginCommand(.sweep)
         XCTAssertEqual(document.command?.profile, section.id)
@@ -12312,17 +12327,19 @@ final class PhaseThreeTests: XCTestCase {
                                              inputs: [.profile(section.id), .profile(path.id)], to: history)
         let document = try await openDocument(copyOf: history.current.package)
         let committed = document.part.package.manifest
+        let bindings = committed.parameterIDsByName
         document.selectFeature(section.id)
         document.replaceSketchPathPlane()
         let original = try XCTUnwrap(document.viewportPathPlane)
-        XCTAssertEqual(document.pathPlane?.distance, .init(value: 6, formula: source))
+        XCTAssertEqual(document.pathPlane?.distance, .init(value: 6, formula: try source.bindingParameters(to: bindings)))
         let gesture = UUID()
         func scrub(_ value: Double) { document.scrubSketchSupport(.pathDistance, to: value, gesture: gesture) }
 
         scrub(8)
-        XCTAssertEqual(document.pathPlane?.distance, .init(value: 8, formula: try .init("route_station + (1 / 10) + 2 mm", unit: .cm)))
+        let intermediate = try ParameterFormula("route_station + (1 / 10) + 2 mm", unit: .cm).bindingParameters(to: bindings)
+        XCTAssertEqual(document.pathPlane?.distance, .init(value: 8, formula: intermediate))
         scrub(6)
-        XCTAssertEqual(document.pathPlane?.distance, .init(value: 6, formula: source))
+        XCTAssertEqual(document.pathPlane?.distance, .init(value: 6, formula: try source.bindingParameters(to: bindings)))
         XCTAssertEqual(document.viewportPathPlane, original)
         scrub(8)
         let valid = try XCTUnwrap(document.viewportPathPlane)
@@ -12336,18 +12353,18 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertNil(document.sketch)
         scrub(10)
         XCTAssertNil(document.pathPlane?.currentDistanceIssue)
-        XCTAssertEqual(document.pathPlane?.distance, .init(value: 10, formula: adjusted))
+        XCTAssertEqual(document.pathPlane?.distance, .init(value: 10, formula: try adjusted.bindingParameters(to: bindings)))
         XCTAssertEqual(document.part.package.manifest, committed)
         document.openPathPlaneSketch()
         XCTAssertEqual(document.sketch?.support, reference)
-        XCTAssertEqual(document.sketch?.pathDistance, .init(value: 10, formula: adjusted))
+        XCTAssertEqual(document.sketch?.pathDistance, .init(value: 10, formula: try adjusted.bindingParameters(to: bindings)))
         await document.finishSketchAndWait()
         XCTAssertNil(document.sketch, document.error ?? "")
 
         func checkPart(_ document: SceneDocument, position: Double) throws {
             let sectionRecord = try XCTUnwrap(document.part.package.manifest.features.first { $0.id == section.id })
             XCTAssertEqual(sectionRecord.inputs, [reference])
-            XCTAssertEqual(sectionRecord.expressions, [.init(field: .pathDistance, formula: adjusted)])
+            XCTAssertEqual(sectionRecord.expressions, try capturedTestExpressions([.init(field: .pathDistance, formula: adjusted)], in: document.part.package.manifest))
             XCTAssertEqual(document.part.sketches[section.id]?.frame.origin, SIMD3(position, 0, 0))
             XCTAssertEqual(document.part.states[sweep.id], .valid)
             let result = try document.firstBody()
@@ -12445,7 +12462,7 @@ final class PhaseThreeTests: XCTestCase {
             assertValid(part, section.id, sweep.id, witness.id)
             let saved = try XCTUnwrap(part.package.manifest.features.first { $0.id == section.id })
             XCTAssertEqual(saved.inputs, [support])
-            XCTAssertEqual(saved.expressions, section.expressions)
+            XCTAssertEqual(saved.expressions, try capturedTestExpressions(section.expressions, in: part.package.manifest))
             guard case .sketch(let definition) = saved.parameters else {
                 XCTFail("The path-normal section did not replay as a sketch.")
                 return
@@ -12725,7 +12742,7 @@ final class PhaseThreeTests: XCTestCase {
             let record = try XCTUnwrap(part.package.manifest.features.first { $0.id == section.id })
             XCTAssertTrue(record.isAngledSketch)
             XCTAssertEqual(record.inputs, inputs)
-            XCTAssertEqual(record.expressions, [expression])
+            XCTAssertEqual(record.expressions, try capturedTestExpressions([expression], in: part.package.manifest))
             guard case .sketch(let persisted) = record.parameters else { return XCTFail("Expected a sketch.") }
             XCTAssertEqual(try XCTUnwrap(persisted.planeAngle), angle, accuracy: 1e-9)
             XCTAssertEqual(persisted.planeOffset, normalOffset)
@@ -12977,7 +12994,7 @@ final class PhaseThreeTests: XCTestCase {
             let saved = try XCTUnwrap(part.package.manifest.features.first { $0.id == placed.id })
             XCTAssertTrue(saved.isThreeVertexSketch)
             XCTAssertEqual(saved.inputs, supports)
-            XCTAssertEqual(saved.expressions, [expression])
+            XCTAssertEqual(saved.expressions, try capturedTestExpressions([expression], in: part.package.manifest))
             guard case .sketch(let parameters) = saved.parameters else { return XCTFail("Expected a sketch.") }
             XCTAssertEqual(parameters.frame, initialFrame)
             XCTAssertEqual(parameters.planeOffset, offset)
@@ -13336,7 +13353,7 @@ final class PhaseThreeTests: XCTestCase {
         assertXY(try XCTUnwrap(moved.draft.point(cutterStart)), 12, -5, accuracy: SketchSolver.linearTolerance)
         assertXY(try XCTUnwrap(moved.draft.point(sourceEnd)), 16, 0, accuracy: SketchSolver.linearTolerance)
         XCTAssertEqual(moved.draft.constraints.first { $0.id == length.id }, length)
-        XCTAssertEqual(moved.dimensionFormulas[lengthField], lengthFormula)
+        XCTAssertEqual(moved.dimensionFormulas[lengthField], try lengthFormula.bindingParameters(to: document.part.package.manifest.parameterIDsByName))
         let movedFormula = try XCTUnwrap(moved.dimensionFormulas[cutterField])
         XCTAssertNotEqual(movedFormula, cutterFormula)
         document.stageSketchTrim(first, from: original)
@@ -13349,7 +13366,7 @@ final class PhaseThreeTests: XCTestCase {
         document.undo()
         XCTAssertNil(document.sketchTools.pendingTrim)
         XCTAssertEqual(document.sketch?.draft, original)
-        XCTAssertEqual(document.sketch?.dimensionFormulas[cutterField], cutterFormula)
+        XCTAssertEqual(document.sketch?.dimensionFormulas[cutterField], try cutterFormula.bindingParameters(to: document.part.package.manifest.parameterIDsByName))
         document.redo()
         XCTAssertEqual(document.sketch?.draft, moved.draft)
         XCTAssertEqual(document.sketch?.dimensionFormulas[cutterField], movedFormula)
@@ -13627,6 +13644,35 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(updated.scene.properties.volume, (600 - 18 * .pi) * 8, accuracy: 1e-7)
     }
 
+    @MainActor func testModelFieldAndSketchScrubResolveSavedAliasesByIdentity() async throws {
+        let (history, _, extrusion) = try await makeStockHistory(thickness: 5)
+        let source = try ParameterFormula("stock_depth", unit: .mm)
+        try await edit(history) { package in
+            package.manifest.setParameters([.init(name: "stock_depth", kind: .length, formula: try .init("5 mm", unit: .mm))])
+            let index = try XCTUnwrap(package.manifest.features.firstIndex { $0.id == extrusion.id })
+            package.manifest.features[index].expressions = [.init(field: .amount, formula: source)]
+        }
+        let oldFeature = try XCTUnwrap(history.current.package.manifest.features.first { $0.id == extrusion.id })
+        let bound = try XCTUnwrap(oldFeature.expressions.first?.formula)
+        let originalID = try XCTUnwrap(bound.parameterBindings?["stock_depth"])
+        try await edit(history) { package in
+            try package.manifest.renameParameter("stock_depth", to: "fixture_depth")
+            package.manifest.setParameters((package.manifest.parameters ?? []) + [
+                .init(name: "stock_depth", kind: .length, formula: try .init("2 mm", unit: .mm))
+            ])
+        }
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        let model = try XCTUnwrap(document.modelDraft(for: oldFeature))
+        XCTAssertEqual(try model.dimensionValue(.amount, unit: .mm), 5, accuracy: 1e-9)
+        let manifest = document.part.package.manifest
+        let values = try manifest.parameterResolution()
+        let scrubbed = try SketchDimensionInput(value: 5, formula: bound)
+            .scrubbed(to: 6, kind: .length, parameters: values.values, namesByID: manifest.parameterNamesByID)
+        XCTAssertEqual(scrubbed.value, 6, accuracy: 1e-9)
+        XCTAssertEqual(scrubbed.formula?.parameterBindings, ["stock_depth": originalID])
+    }
+
     @MainActor func testSketchPasteKeepsInternalConstraintsAndSameDocumentFormulas() async throws {
         let service = geometry, frame = SketchFrame(.xy)
         func setParameters(on document: SceneDocument, width: Int, origin: Int) async throws {
@@ -13660,7 +13706,8 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(payload.geometry.anchor, originalAnchor)
         let internalIDs = Set(original.constraints.map(\.id)).subtracting([external.id])
         XCTAssertEqual(Set(payload.geometry.constraints.map(\.id)), internalIDs)
-        XCTAssertEqual(payload.dimensionFormulas, originalFormulas)
+        let captured = try originalFormulas.mapValues { try $0.bindingParameters(to: baseline.parameterIDsByName) }
+        XCTAssertEqual(payload.dimensionFormulas, captured)
         XCTAssertFalse(document.canUndo)
         document.beginSketchPaste(payload)
         document.placeSketchPaste(at: originalAnchor)
@@ -13700,7 +13747,7 @@ final class PhaseThreeTests: XCTestCase {
         document.applySketchPaste()
         XCTAssertNil(document.sketchPaste)
         let pasted = try XCTUnwrap(document.sketch?.draft), formulas = try XCTUnwrap(document.sketch?.dimensionFormulas)
-        XCTAssertEqual(formulas[.scalar(copy.width)], widthFormula)
+        XCTAssertEqual(formulas[.scalar(copy.width)], captured[.scalar(width.id)])
         let movedOrigin = try XCTUnwrap(formulas[.coordinate(copy.fixed, 0)])
         XCTAssertEqual(try movedOrigin.references(), ["stock_origin"])
         let newX = try movedOrigin.evaluate(as: .length) { name in try XCTUnwrap(document.parameterValues[name]) }
@@ -13763,10 +13810,21 @@ final class PhaseThreeTests: XCTestCase {
         let payload = try document.copySketchCurves()
         assertDistance(payload.geometry.anchor, originalAnchor)
         XCTAssertEqual(payload.geometry.entities.first?.id, first)
+        let provenance = try XCTUnwrap(document.part.package.manifest.parameterIdentity(named: "stock_origin"))
+        XCTAssertEqual(payload.dimensionFormulas[.coordinate(anchor.id, 0)]?.parameterBindings, ["stock_origin": provenance])
         document.cancelSketchEditing()
 
+        var renamed = document.part.package.manifest
+        try renamed.renameParameter("stock_origin", to: "fixture_origin")
+        renamed.setParameters((renamed.parameters ?? []) + [try origin(30)])
+        document.applyParameterChanges(renamed, onReady: {}, onError: { XCTFail($0) })
+        await document.waitUntilIdle()
+        XCTAssertEqual(document.part.package.manifest.parameterIdentity(named: "fixture_origin"), provenance)
+        XCTAssertNotEqual(document.part.package.manifest.parameterIdentity(named: "stock_origin"), provenance)
+
         func editOrigin(_ value: Int) async throws {
-            document.applyParameters([try origin(value)], onReady: {}, onError: { XCTFail($0) })
+            let fixture = try DocumentParameter(name: "fixture_origin", kind: .length, formula: .init("\(value) mm", unit: .mm))
+            document.applyParameters([fixture, try origin(30)], onReady: {}, onError: { XCTFail($0) })
             await document.waitUntilIdle()
             let sourceDraft = try XCTUnwrap(document.part.sketches[source.id]?.solution.sketch)
             let expected = Point2(Double(value), originalAnchor.y)
@@ -13813,7 +13871,8 @@ final class PhaseThreeTests: XCTestCase {
             let fixed = try XCTUnwrap(committed.constraints.first { $0.kind == .fixPoint && $0.refs == [ref] })
             let field = ModelInputError.Field.sketchDimension(.coordinate(fixed.id, 0))
             let expression = try XCTUnwrap(saved.expressions.first { $0.field == field })
-            XCTAssertEqual(try expression.formula.references(), ["stock_origin"])
+            XCTAssertEqual(try expression.formula.references(), ["fixture_origin"])
+            XCTAssertEqual(expression.formula.parameterBindings, ["fixture_origin": provenance])
         }
 
         try await editOrigin(13)
@@ -13847,7 +13906,7 @@ final class PhaseThreeTests: XCTestCase {
         document.sketchTools.select(SketchRef(sourceCircle, .entity), additive: false)
         let payload = try document.copySketchCurves()
         XCTAssertEqual(payload.geometry.entities.first?.curve.radius, 4)
-        XCTAssertEqual(payload.dimensionFormulas[.scalar(drivingRadius.id)], formula)
+        XCTAssertEqual(payload.dimensionFormulas[.scalar(drivingRadius.id)], try formula.bindingParameters(to: document.part.package.manifest.parameterIDsByName))
         document.cancelSketchEditing()
 
         document.applyParameters([try radius(6)], onReady: {}, onError: { XCTFail($0) })
@@ -13890,7 +13949,7 @@ final class PhaseThreeTests: XCTestCase {
         let pastedRadius = try XCTUnwrap(saved.constraints.first { $0.kind == .radius && $0.refs == [SketchRef(pastedID, .entity)] })
         let feature = try XCTUnwrap(document.part.package.manifest.features.first { $0.id == destination.id })
         let field = ModelInputError.Field.sketchDimension(.scalar(pastedRadius.id))
-        XCTAssertEqual(feature.expressions.first { $0.field == field }?.formula, formula)
+        XCTAssertEqual(feature.expressions.first { $0.field == field }?.formula, try formula.bindingParameters(to: document.part.package.manifest.parameterIDsByName))
     }
 
     @MainActor func testSketchPasteRequestsRevealOnlyForTheFirstSuccessfulCoordinatePreview() async throws {
@@ -14004,8 +14063,8 @@ final class PhaseThreeTests: XCTestCase {
             }
         }
         try checkDraft(preview.session.draft)
-        XCTAssertEqual(preview.session.dimensionFormulas[.scalar(width.id)], widthFormula)
-        XCTAssertEqual(preview.session.dimensionFormulas[.outlineOffset(link.id)], wallFormula)
+        XCTAssertEqual(preview.session.dimensionFormulas[.scalar(width.id)], try widthFormula.bindingParameters(to: document.part.package.manifest.parameterIDsByName))
+        XCTAssertEqual(preview.session.dimensionFormulas[.outlineOffset(link.id)], try wallFormula.bindingParameters(to: document.part.package.manifest.parameterIDsByName))
         for (field, name, expected) in [(xField, "stock_x", movedAnchor.x), (yField, "stock_y", movedAnchor.y)] {
             let formula = try XCTUnwrap(preview.session.dimensionFormulas[field])
             XCTAssertEqual(try formula.references(), [name])
@@ -14733,7 +14792,7 @@ final class PhaseThreeTests: XCTestCase {
         let reopened = try await history.prepareOpen(NativePackage.open(file))
         _ = try await check(reopened, axisX: 32, radius: 3, wallKeys: wallKeys)
         let saved = try XCTUnwrap(reopened.package.manifest.features.first { $0.id == layout.id })
-        XCTAssertEqual(saved.expressions, bindings)
+        XCTAssertEqual(saved.expressions, try capturedTestExpressions(bindings, in: reopened.package.manifest))
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file.appendingPathComponent("manifest.json")))
                                  as? [String: Any])
         var features = try XCTUnwrap(json["features"] as? [[String: Any]])
@@ -14943,7 +15002,7 @@ final class PhaseThreeTests: XCTestCase {
         let reopened = try await history.prepareOpen(NativePackage.open(file))
         try check(reopened, columns: 3, pitch: -10, radius: 3)
         let saved = try XCTUnwrap(reopened.package.manifest.features.first { $0.id == layout.id })
-        XCTAssertEqual(saved.expressions, bindings)
+        XCTAssertEqual(saved.expressions, try capturedTestExpressions(bindings, in: reopened.package.manifest))
         let json = try JSONSerialization.jsonObject(with: Data(contentsOf: file.appendingPathComponent("manifest.json")))
         let manifest = try XCTUnwrap(json as? [String: Any])
         let features = try XCTUnwrap(manifest["features"] as? [[String: Any]])
@@ -15166,7 +15225,7 @@ final class PhaseThreeTests: XCTestCase {
         let reopened = try await history.prepareOpen(NativePackage.open(native))
         try check(reopened, count: 6, center: finalCenter, sweep: -2 * .pi, step: -.pi / 3, radius: 3)
         let saved = try XCTUnwrap(reopened.package.manifest.features.first { $0.id == layout.id })
-        XCTAssertEqual(saved.expressions, bindings)
+        XCTAssertEqual(saved.expressions, try capturedTestExpressions(bindings, in: reopened.package.manifest))
         let manifest = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: native.appendingPathComponent("manifest.json"))) as? [String: Any])
         let features = try XCTUnwrap(manifest["features"] as? [[String: Any]])
         let savedParameters = try XCTUnwrap(features[2]["parameters"] as? [String: Any])
@@ -15406,8 +15465,9 @@ final class PhaseThreeTests: XCTestCase {
             .scalar(length.id): try .init("guide_length", unit: .mm),
             .scalar(radius.id): spareFormula
         ]
+        let captured = try formulas.mapValues { try $0.bindingParameters(to: baseline.parameterIDsByName) }
         document.showSketch(.init(frame: frame, support: .datum(.xy), projectedEdges: [projectedInput],
-                                  draft: draft, dimensionFormulas: formulas))
+                                  draft: draft, dimensionFormulas: captured))
         document.sketchTools.select(.origin, additive: false)
         document.sketchTools.select(.init(guide.id, .start), additive: true)
         XCTAssertNil(document.sketchSelectionDeletion)
@@ -15421,7 +15481,8 @@ final class PhaseThreeTests: XCTestCase {
         for _ in 0..<200 where document.isSolvingSketchDraft { try await Task.sleep(for: .milliseconds(5)) }
         XCTAssertFalse(document.isSolvingSketchDraft)
         XCTAssertEqual(document.sketch?.draft, authored)
-        XCTAssertEqual(document.sketch?.dimensionFormulas, [.scalar(radius.id): spareFormula])
+        XCTAssertEqual(document.sketch?.dimensionFormulas,
+                       [.scalar(radius.id): try spareFormula.bindingParameters(to: document.part.package.manifest.parameterIDsByName)])
         XCTAssertEqual(document.sketch?.projectedEdges, [])
         XCTAssertEqual(document.part.package.manifest, baseline)
         XCTAssertTrue(document.canUndo)
@@ -15429,11 +15490,12 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertFalse(document.canUndo)
         XCTAssertTrue(document.canRedo)
         XCTAssertEqual(document.sketch?.draft, draft)
-        XCTAssertEqual(document.sketch?.dimensionFormulas, formulas)
+        XCTAssertEqual(document.sketch?.dimensionFormulas, captured)
         XCTAssertEqual(document.sketch?.projectedEdges, [projectedInput])
         document.redo()
         XCTAssertEqual(document.sketch?.draft, authored)
-        XCTAssertEqual(document.sketch?.dimensionFormulas, [.scalar(radius.id): spareFormula])
+        XCTAssertEqual(document.sketch?.dimensionFormulas,
+                       [.scalar(radius.id): try spareFormula.bindingParameters(to: document.part.package.manifest.parameterIDsByName)])
         XCTAssertEqual(document.sketch?.projectedEdges, [])
         XCTAssertEqual(document.part.package.manifest, baseline)
     }
@@ -15525,7 +15587,8 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(reopened.sketch?.dimensionFormulas[.coordinate(center.id, 0)]?.text, "bore_x")
         reopened.editSketch { $0.delete(circle) }
         for _ in 0..<200 where reopened.isSolvingSketchDraft { try await Task.sleep(for: .milliseconds(5)) }
-        XCTAssertEqual(reopened.sketch?.dimensionFormulas, [widthField: try XCTUnwrap(widthInput.formula)])
+        let linkedWidth = try XCTUnwrap(widthInput.formula).bindingParameters(to: reopened.part.package.manifest.parameterIDsByName)
+        XCTAssertEqual(reopened.sketch?.dimensionFormulas, [widthField: linkedWidth])
     }
 
     @MainActor func testNamedParametersRecomputeLinkedFeaturesAndSurviveNativeReplay() async throws {
@@ -15549,6 +15612,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(body.scene.properties.volume, 1_000, accuracy: 1e-8)
         let invalid = try [parameter("stock", "wall"), parameter("wall", "stock")]
         let baseline = document.part.package.manifest.revision
+        let installed = document.documentParameters
         document.applyParameters(invalid, onReady: { XCTFail("Accepted cycle.") }, onError: { failure = $0 })
         await document.waitUntilIdle()
         XCTAssertTrue(failure?.contains("stock → wall → stock") == true)
@@ -15561,7 +15625,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.part.bodies.first?.id, body.id)
         XCTAssertEqual(try firstBody(in: document.part).scene.properties.volume, 1_800, accuracy: 1e-8)
         document.undo()
-        XCTAssertEqual(document.documentParameters, initial)
+        XCTAssertEqual(document.documentParameters, installed)
         XCTAssertEqual(try firstBody(in: document.part).scene.properties.volume, 1_000, accuracy: 1e-8)
         document.redo()
         let file = directory.appendingPathComponent("Linked Stock.maccad")
@@ -15700,16 +15764,17 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.part.package.manifest.revision, baseline.revision + 1)
         XCTAssertEqual(document.part.bodies.first?.id, body.id)
         XCTAssertEqual(document.parameterValues["height"]?.value, 11)
-        XCTAssertEqual(document.documentParameters, [stock, height(latestFormula)])
+        let retained = try latestFormula.bindingParameters(to: document.part.package.manifest.parameterIDsByName)
+        XCTAssertEqual(document.documentParameters, [stock, height(retained)])
         XCTAssertEqual(try latestFormula.references(), ["stock"])
         XCTAssertEqual(try visibleVolume(), 2_200, accuracy: 1e-8)
         document.undo()
         XCTAssertFalse(document.canUndo)
         XCTAssertTrue(document.canRedo)
-        XCTAssertEqual(document.documentParameters, [stock, height(linked)])
+        XCTAssertEqual(document.documentParameters, baseline.parameters ?? [])
         XCTAssertEqual(try visibleVolume(), 1_000, accuracy: 1e-8)
         document.redo()
-        XCTAssertEqual(document.documentParameters, [stock, height(latestFormula)])
+        XCTAssertEqual(document.documentParameters, [stock, height(retained)])
         XCTAssertEqual(try visibleVolume(), 2_200, accuracy: 1e-8)
     }
 
@@ -20256,7 +20321,7 @@ final class PhaseThreeTests: XCTestCase {
             let stored = try XCTUnwrap(part.package.manifest.features.first(where: { $0.id == move.id }))
             guard case .transform(let transform) = stored.parameters else { return XCTFail("Expected a saved move.") }
             XCTAssertEqual(transform.pivot, .custom(pivot))
-            XCTAssertEqual(stored.expressions, expressions)
+            XCTAssertEqual(stored.expressions, try capturedTestExpressions(expressions, in: part.package.manifest))
             let placed = try XCTUnwrap(part.versions[version])
             let pose = try XCTUnwrap(part.resolvedAxisMoves[move.id])
             XCTAssertEqual(pose.pivot, pivot)
@@ -20391,7 +20456,7 @@ final class PhaseThreeTests: XCTestCase {
         let solid = try await check(reopened, x: 6)
         let saved = try XCTUnwrap(reopened.package.manifest.features.first { $0.id == scale.id })
         XCTAssertEqual(saved.parameters, .bodyScale(try .init(factor: 1.5, pivot: .custom(SIMD3(6, 3, -4)))))
-        XCTAssertEqual(saved.expressions, [expression])
+        XCTAssertEqual(saved.expressions, try capturedTestExpressions([expression], in: reopened.package.manifest))
         let exported = try await roundTripSTEP(solid, geometry: service)
         let exportedScene = try await service.scene(for: exported)
         XCTAssertEqual(exportedScene.mesh.circularEdges.count, 2)
@@ -20704,7 +20769,7 @@ final class PhaseThreeTests: XCTestCase {
             assertValid(part, alignment.id, support.id)
             let saved = try XCTUnwrap(part.package.manifest.features.first { $0.id == alignment.id })
             XCTAssertEqual(saved.inputs, references)
-            XCTAssertEqual(saved.expressions, expressions)
+            XCTAssertEqual(saved.expressions, try capturedTestExpressions(expressions, in: part.package.manifest))
             guard case .transform(let transform) = saved.parameters, let values = transform.faceAlignment else {
                 return XCTFail("Expected persisted circular edge placement.")
             }
@@ -20875,7 +20940,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.circularAlignmentGuides.map(\.role), [.moving])
         document.applyPreview()
         XCTAssertEqual(document.selectedRecord?.inputs, references)
-        XCTAssertEqual(document.selectedRecord?.expressions, expressions)
+        XCTAssertEqual(document.selectedRecord?.expressions, try capturedTestExpressions(expressions, in: document.part.package.manifest))
         XCTAssertEqual(document.part.active[shaftBody.id], placedVersion)
         XCTAssertEqual(document.part.active[fixed.id], laterFixed)
         assertValid(document.part, alignment.id, support.id, laterMove.id)
@@ -21162,12 +21227,13 @@ final class PhaseThreeTests: XCTestCase {
             }
 
             let limited = try await update(8, expectedDegrees: 30)
-            XCTAssertNotEqual(limited.expressions, [.init(field: .extrudeDraftAngle, formula: expression)])
+            let originalExpression = try capturedTestExpressions([.init(field: .extrudeDraftAngle, formula: expression)], in: original)
+            XCTAssertNotEqual(limited.expressions, originalExpression)
             XCTAssertNil(drag.update(distance: direction * 4 * DimensionDrag.detent, step: input.step,
                                      bounds: input.bounds(at: draggedValue), integral: false, modifiers: []))
             _ = try await update(1, expectedDegrees: 29)
             let restored = try await update(0, expectedDegrees: 28)
-            XCTAssertEqual(restored.expressions, [.init(field: .extrudeDraftAngle, formula: expression)])
+            XCTAssertEqual(restored.expressions, originalExpression)
             let previewBody = try document.firstPreviewBody()
             XCTAssertEqual(previewBody.id, stock.id)
             XCTAssertEqual(previewBody.scene.properties.volume, stock.scene.properties.volume, accuracy: 1e-7)
@@ -21201,7 +21267,7 @@ final class PhaseThreeTests: XCTestCase {
         func checkPreview(_ depth: Double, _ formula: ParameterFormula, file: StaticString = #filePath, line: UInt = #line) throws {
             XCTAssertTrue(document.canApplyPreview, document.error ?? "", file: file, line: line)
             let record = try XCTUnwrap(document.preview?.result.package.manifest.features.first { $0.id == extrusion.id }, file: file, line: line)
-            XCTAssertEqual(record.expressions, [.init(field: .amount, formula: formula)], file: file, line: line)
+            XCTAssertEqual(record.expressions, try capturedTestExpressions([.init(field: .amount, formula: formula)], in: document.part.package.manifest), file: file, line: line)
             XCTAssertEqual(try document.firstPreviewBody().scene.properties.maximum.z, depth, accuracy: 1e-7, file: file, line: line)
         }
         await scrub(19, gesture: gesture)
@@ -21232,11 +21298,11 @@ final class PhaseThreeTests: XCTestCase {
         document.applyPreview()
         XCTAssertEqual(document.part.package.manifest.revision, original.revision + 1)
         let committed = try XCTUnwrap(document.part.package.manifest.features.first { $0.id == extrusion.id })
-        XCTAssertEqual(committed.expressions, [.init(field: .amount, formula: adjusted)])
+        XCTAssertEqual(committed.expressions, try capturedTestExpressions([.init(field: .amount, formula: adjusted)], in: document.part.package.manifest))
         XCTAssertEqual(try document.firstBody().id, body.id)
         document.undo()
         XCTAssertEqual(document.part.package.manifest.features.first { $0.id == extrusion.id }?.expressions,
-                       [.init(field: .amount, formula: source)])
+                       try capturedTestExpressions([.init(field: .amount, formula: source)], in: document.part.package.manifest))
         XCTAssertEqual(try document.firstBody().scene.properties.maximum.z, 18, accuracy: 1e-7)
         document.redo()
         XCTAssertEqual(try document.firstBody().scene.properties.maximum.z, 21, accuracy: 1e-7)
@@ -21252,7 +21318,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(replayed.id, body.id)
         XCTAssertEqual(replayed.scene.properties.maximum.z, 23, accuracy: 1e-7)
         XCTAssertEqual(reopened.part.package.manifest.features.first { $0.id == extrusion.id }?.expressions,
-                       [.init(field: .amount, formula: adjusted)])
+                       try capturedTestExpressions([.init(field: .amount, formula: adjusted)], in: reopened.part.package.manifest))
     }
 
     @MainActor func testLinkedHoleScrubKeepsDiameterAndWholePatternCountAssociative() async throws {
@@ -21291,8 +21357,8 @@ final class PhaseThreeTests: XCTestCase {
         let adjustedColumns = try ParameterFormula("pattern_columns + 2", unit: .mm)
         func check(_ document: SceneDocument, diameter: Double, columns: Int) throws {
             let record = try XCTUnwrap(document.part.package.manifest.features.first { $0.id == feature.id })
-            XCTAssertEqual(record.expressions.first { $0.field == .diameter }?.formula, adjustedDiameter)
-            XCTAssertEqual(record.expressions.first { $0.field == .columns }?.formula, adjustedColumns)
+            XCTAssertEqual(record.expressions.first { $0.field == .diameter }?.formula, try adjustedDiameter.bindingParameters(to: document.part.package.manifest.parameterIDsByName))
+            XCTAssertEqual(record.expressions.first { $0.field == .columns }?.formula, try adjustedColumns.bindingParameters(to: document.part.package.manifest.parameterIDsByName))
             assertValid(document.part, feature.id)
             let result = try document.firstBody()
             XCTAssertEqual(result.id, body.id)
@@ -21363,7 +21429,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.part.package.manifest.revision, afterUndo.revision + 1)
         XCTAssertEqual(try document.firstBody().scene.properties.maximum.z, 11, accuracy: 1e-7)
         let edited = try XCTUnwrap(document.part.package.manifest.features.first { $0.id == extrusion.id })
-        XCTAssertEqual(edited.expressions, [.init(field: .amount, formula: try .init("plate_height + 3 mm", unit: .mm))])
+        XCTAssertEqual(edited.expressions, try capturedTestExpressions([.init(field: .amount, formula: try .init("plate_height + 3 mm", unit: .mm))], in: document.part.package.manifest))
     }
 
     @MainActor func testLivePreviewCoalescesDraftsAndCannotApplyAnObsoleteSolid() async throws {
@@ -22896,4 +22962,8 @@ final class PhaseThreeTests: XCTestCase {
         throw CocoaError(.fileReadNoSuchFile)
     }
 
+}
+
+func capturedTestExpressions(_ expressions: [FeatureExpression], in manifest: PartManifest) throws -> [FeatureExpression] {
+    try expressions.map { .init(field: $0.field, formula: try $0.formula.bindingParameters(to: manifest.parameterIDsByName)) }
 }

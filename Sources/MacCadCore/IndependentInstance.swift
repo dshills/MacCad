@@ -13,7 +13,7 @@ struct IndependentInstance {
     private let branch: [Feature]
     private let featureIDs: [CADID: CADID]
     private let sketchIDs: [CADID: [CADID: CADID]]
-    private let parameterCopies: Parameters
+    private let parameterCopies: CopiedParameterBindings
 
     init(_ id: CADID, in base: PartEvaluation) throws {
         self.base = base
@@ -52,7 +52,25 @@ struct IndependentInstance {
             sketchIDs[feature.id] = Dictionary(uniqueKeysWithValues: local.map { ($0, CADID()) })
         }
         self.sketchIDs = sketchIDs
-        parameterCopies = try Parameters(copying: branch + [features[index]], from: base.package.manifest.parameters ?? [])
+        let manifest = base.package.manifest
+        let expressions = (branch + [features[index]]).flatMap(\.expressions).map(\.formula)
+        let neededParameters = try CopiedParameterBindings.required(by: expressions, in: manifest)
+        let originals = manifest.parameters ?? []
+        guard originals.count + neededParameters.count <= 128 else {
+            throw SketchError.invalid("The independent body would exceed the 128 named parameter limit.")
+        }
+        var taken = Set(originals.map(\.name)), names: [String: String] = [:]
+        for name in neededParameters.map(\.name).sorted() {
+            var number = 1
+            while true {
+                let suffix = number == 1 ? "_copy" : "_copy_\(number)"
+                let copy = String(name.prefix(64 - suffix.count)) + suffix
+                if taken.insert(copy).inserted { names[name] = copy; break }
+                number += 1
+            }
+        }
+        parameterCopies = try CopiedParameterBindings(source: manifest, destination: manifest, incoming: neededParameters,
+                                                       names: names, expressions: expressions)
     }
 
     private static func validate(_ feature: Feature, sourceBody: CADID) throws {
@@ -83,8 +101,8 @@ struct IndependentInstance {
             throw SketchError.invalid("The linked feature is unavailable in the current history.")
         }
         var package = base.package
+        package.manifest = parameterCopies.manifest
         package.manifest.features = Array(package.manifest.features[..<index])
-        package.manifest.setParameters(parameterCopies.definitions)
         let geometry = evaluator.geometry
         let label = package.manifest.bodies.first { $0.id == occurrence.bodyId }?.name ?? link.name
         for original in branch {
@@ -123,7 +141,7 @@ struct IndependentInstance {
         var placement = link
         placement.inputs = [.target(BodyVersion(occurrence.bodyId, id))]
         placement.parameters = .transform(transform)
-        placement.expressions = try parameterCopies.remap(link.expressions)
+        placement.expressions = try remap(link.expressions)
         placement.outputs = [FeatureOutput(occurrence.bodyId, .update, "target/\(occurrence.bodyId)")]
         package.manifest.features.append(placement)
         previous = try await evaluator.evaluate(package, reusing: previous, includingAssembly: false)
@@ -245,7 +263,7 @@ struct IndependentInstance {
         }
         let name = "\(label(body, limit: 56)) · \(label(original.name, limit: 69))"
         var copy = Feature(parameters, inputs: inputs, name: name, id: id, outputs: outputs,
-                           expressions: try parameterCopies.remap(fields))
+                           expressions: try remap(fields))
         copy.copyTangentEdgeBehavior(from: original)
         return copy
     }
@@ -328,46 +346,8 @@ struct IndependentInstance {
         .invalid("Cannot make this instance independent at ‘\(feature.name)’. \(detail)")
     }
 
-    private struct Parameters {
-        let definitions: [DocumentParameter]
-        let names: [String: String]
-
-        init(copying features: [Feature], from originals: [DocumentParameter]) throws {
-            let byName = Dictionary(uniqueKeysWithValues: originals.map { ($0.name, $0) })
-            var needed = try features.flatMap(\.expressions).reduce(into: Set<String>()) { $0.formUnion(try $1.formula.references()) }
-            var pending = Array(needed)
-            while let name = pending.popLast() {
-                guard let parameter = byName[name] else { throw SketchError.invalid("Repair the missing parameter ‘\(name)’ before copying this body.") }
-                for reference in try parameter.formula.references() where needed.insert(reference).inserted { pending.append(reference) }
-            }
-            guard originals.count + needed.count <= 128 else { throw SketchError.invalid("The independent body would exceed the 128 named parameter limit.") }
-            var taken = Set(byName.keys), names: [String: String] = [:]
-            for name in needed.sorted() {
-                var number = 1
-                while true {
-                    let suffix = number == 1 ? "_copy" : "_copy_\(number)"
-                    let copy = String(name.prefix(64 - suffix.count)) + suffix
-                    if taken.insert(copy).inserted { names[name] = copy; break }
-                    number += 1
-                }
-            }
-            self.names = names
-            definitions = try originals + originals.compactMap { definition in
-                guard let name = names[definition.name] else { return nil }
-                return DocumentParameter(name: name, kind: definition.kind, formula: try Self.remap(definition.formula, using: names))
-            }
-        }
-
-        func remap(_ expressions: [FeatureExpression]) throws -> [FeatureExpression] {
-            try expressions.map { FeatureExpression(field: $0.field, formula: try Self.remap($0.formula, using: names)) }
-        }
-
-        private static func remap(_ formula: ParameterFormula, using names: [String: String]) throws -> ParameterFormula {
-            try formula.references().sorted().reduce(formula) { written, name in
-                guard let replacement = names[name] else { return written }
-                return try written.renamingReference(name, to: replacement)
-            }
-        }
+    private func remap(_ expressions: [FeatureExpression]) throws -> [FeatureExpression] {
+        try expressions.map { FeatureExpression(field: $0.field, formula: try parameterCopies.formula($0.formula)) }
     }
 
     private func transfer(_ input: FeatureInput, from old: EvaluatedBody, to new: EvaluatedBody,

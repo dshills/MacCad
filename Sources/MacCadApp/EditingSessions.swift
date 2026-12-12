@@ -11,11 +11,24 @@ private extension ModelInputError {
 }
 
 private func evaluateSketchFormula(_ text: String, kind: ParameterKind, unit: LengthUnit,
-                                   parameters: [String: ParameterValue]) throws -> (value: Double, usesParameters: Bool) {
+                                   parameters: [String: ParameterValue],
+                                   missingByName: [String: MissingParameterBinding] = [:]) throws -> (value: Double, usesParameters: Bool) {
     try Dimensions.evaluateFormula(text, kind: kind, unit: unit) { name in
+        if let missing = missingByName[name] { throw missing }
         guard let value = parameters[name] else { throw SketchError.invalid("Unknown parameter “\(name)”.") }
         return value
     }
+}
+
+private func evaluateRetainedFormula(_ formula: ParameterFormula, as kind: ParameterKind,
+                                     parameters: [String: ParameterValue], namesByID: [CADID: String]?,
+                                     missingByName: [String: MissingParameterBinding]) throws -> Double {
+    try Dimensions.evaluateFormula(formula.text, kind: kind, unit: formula.lengthUnit, locale: Locale(identifier: "en_US_POSIX")) { symbol in
+        let name = try namesByID.map { try formula.resolvingParameterName(symbol, namesByID: $0) } ?? symbol
+        if let missing = missingByName[name] { throw missing }
+        guard let value = parameters[name] else { throw SketchError.invalid("Unknown parameter “\(name)”.") }
+        return value
+    }.value
 }
 
 private extension ModelInputError.Field {
@@ -44,6 +57,8 @@ struct NumericFieldStore: Equatable {
     private var exactValues: [ModelInputError.Field: Double] = [:]
     var parameters: [String: ParameterValue] = [:]
     var formulas: [ModelInputError.Field: ParameterFormula] = [:]
+    var parameterNamesByID: [CADID: String]?
+    var missingParameters: [String: MissingParameterBinding] = [:]
 
     init(_ defaults: [ModelInputError.Field: String], originals: [ModelInputError.Field: Double] = [:]) {
         self.texts = defaults; self.originals = originals
@@ -54,8 +69,10 @@ struct NumericFieldStore: Equatable {
         set { texts[field] = newValue }
     }
 
-    mutating func setParameters(_ values: [String: ParameterValue], formulas: [ModelInputError.Field: ParameterFormula]) {
+    mutating func setParameters(_ values: [String: ParameterValue], formulas: [ModelInputError.Field: ParameterFormula],
+                                namesByID: [CADID: String]? = nil, missingByName: [String: MissingParameterBinding] = [:]) {
         self.parameters = values; self.formulas = formulas
+        parameterNamesByID = namesByID; missingParameters = missingByName
     }
 
     func formula(for text: String, field: ModelInputError.Field) -> ParameterFormula? {
@@ -63,12 +80,19 @@ struct NumericFieldStore: Equatable {
     }
 
     func evaluate(_ text: String, field: ModelInputError.Field, kind: ParameterKind, unit: LengthUnit) throws -> (value: Double, usesParameters: Bool) {
-        let unit = formula(for: text, field: field)?.lengthUnit ?? unit
-        return try ModelInputError.parsing(field, evaluateSketchFormula(text, kind: kind, unit: unit, parameters: parameters))
+        if let formula = formula(for: text, field: field) {
+            let value = try ModelInputError.parsing(field, evaluateRetainedFormula(formula, as: kind, parameters: parameters,
+                                                                                   namesByID: parameterNamesByID, missingByName: missingParameters))
+            return (value, try !formula.references().isEmpty)
+        }
+        return try ModelInputError.parsing(field, evaluateSketchFormula(text, kind: kind, unit: unit,
+                                                                       parameters: parameters, missingByName: missingParameters))
     }
 
     func count(_ text: String, field: ModelInputError.Field, unit: LengthUnit) throws -> Int {
-        if parameters.isEmpty { return try ModelInputError.parsing(field, Dimensions.count(text)) }
+        if parameters.isEmpty, missingParameters.isEmpty, formula(for: text, field: field) == nil {
+            return try ModelInputError.parsing(field, Dimensions.count(text))
+        }
         let value = try evaluate(text, field: field, kind: .number, unit: unit)
         if !value.usesParameters { return try ModelInputError.parsing(field, Dimensions.count(text)) }
         guard let integer = Int(exactly: value.value) else {
@@ -306,22 +330,26 @@ struct SketchClipboardPayload: Codable, Sendable {
     let omittedConstraints: Int, detachedOffsets: Int, detachedProjections: Int
     var detachedPatterns: Int? = nil, detachedMirrors: Int? = nil
 
-    func formulas(for paste: SketchPaste, parameters: [String: ParameterValue]) throws -> [SketchDimensionField: ParameterFormula] {
+    func formulas(for paste: SketchPaste, in manifest: PartManifest) throws -> [SketchDimensionField: ParameterFormula] {
         let constraints = Dictionary(uniqueKeysWithValues: geometry.constraints.map { ($0.id, $0) })
         var result: [SketchDimensionField: ParameterFormula] = [:]
         for (field, formula) in dimensionFormulas {
+            let formula = try formula.bindingParameters(to: manifest.parameterIDsByName)
+            let names = try formula.references().reduce(into: [String: String]()) { names, symbol in
+                names[symbol] = try formula.resolvingParameterName(symbol, namesByID: manifest.parameterNamesByID)
+            }
+            let relabeled = try formula.remappingReferences(names)
             switch field {
             case .scalar(let original):
-                if let id = paste.constraintIDs[original], constraints[original]?.kind.hasScalar == true { result[.scalar(id)] = formula }
+                if let id = paste.constraintIDs[original], constraints[original]?.kind.hasScalar == true { result[.scalar(id)] = relabeled }
             case .coordinate(let original, let axis):
                 if (0..<2).contains(axis), let id = paste.constraintIDs[original], case .point(let point)? = constraints[original]?.value {
                     let placedCoordinate = point[axis] + paste.translation[axis]
-                    let currentCoordinate = try evaluateSketchFormula(formula.localized(), kind: .length,
-                                                                      unit: formula.lengthUnit, parameters: parameters).value
-                    result[.coordinate(id, axis)] = try formula.adjusted(from: currentCoordinate, to: placedCoordinate, as: .length)
+                    let currentCoordinate = try manifest.evaluateParameterFormula(relabeled, as: .length)
+                    result[.coordinate(id, axis)] = try relabeled.adjusted(from: currentCoordinate, to: placedCoordinate, as: .length)
                 }
             case .outlineOffset(let original):
-                if let id = paste.outlineIDs[original] { result[.outlineOffset(id)] = formula }
+                if let id = paste.outlineIDs[original] { result[.outlineOffset(id)] = relabeled }
             case .pattern: break
             }
         }
@@ -557,14 +585,16 @@ struct SketchDimensionInput: Equatable {
         formula = result.usesParameters ? try ParameterFormula(text, unit: unit) : nil
     }
 
-    func scrubbed(to target: Double, kind: ParameterKind, parameters: [String: ParameterValue]) throws -> Self {
+    func scrubbed(to target: Double, kind: ParameterKind, parameters: [String: ParameterValue],
+                  namesByID: [CADID: String]? = nil, missingByName: [String: MissingParameterBinding] = [:]) throws -> Self {
         guard target.isFinite else { throw SketchError.invalid("Enter a finite dimension.") }
         guard let formula else { return Self(value: target) }
         let tolerance = 4 * max(1, abs(target), abs(value)).ulp
         let destination = abs(target - value) <= tolerance ? value : target
         let adjusted = try formula.adjusted(from: value, to: destination, as: kind)
-        let resolved = try evaluateSketchFormula(adjusted.localized(), kind: kind, unit: adjusted.lengthUnit, parameters: parameters)
-        return Self(value: resolved.value, formula: adjusted)
+        let resolved = try evaluateRetainedFormula(adjusted, as: kind, parameters: parameters, namesByID: namesByID,
+                                                   missingByName: missingByName)
+        return Self(value: resolved, formula: adjusted)
     }
 
     func asRadius() throws -> Self { try divided(by: 2) }
@@ -572,7 +602,8 @@ struct SketchDimensionInput: Equatable {
     func divided(by divisor: Double) throws -> Self {
         let scaledFormula = try formula.map {
             let scale = divisor == 2 ? "2" : String(divisor)
-            return try ParameterFormula("(\($0.text)) / \(scale)", unit: $0.lengthUnit, locale: Locale(identifier: "en_US_POSIX"))
+            let scaled = try ParameterFormula("(\($0.text)) / \(scale)", unit: $0.lengthUnit, locale: Locale(identifier: "en_US_POSIX"))
+            return try $0.parameterBindings.map { try scaled.bindingParameters(to: $0) } ?? scaled
         }
         return Self(value: value / divisor, formula: scaledFormula)
     }
@@ -1748,11 +1779,12 @@ struct ModelCommand: Equatable {
         return expressions
     }
 
-    func usingParameters(_ values: [String: ParameterValue], expressions: [FeatureExpression] = []) -> Self {
+    func usingParameters(_ values: [String: ParameterValue], expressions: [FeatureExpression] = [],
+                         namesByID: [CADID: String]? = nil, missingByName: [String: MissingParameterBinding] = [:]) -> Self {
         var command = self
         let formulas = Dictionary(uniqueKeysWithValues: expressions.map { ($0.field, $0.formula) })
-        command.fields.setParameters(values, formulas: formulas)
-        command.hole?.fields.setParameters(values, formulas: formulas)
+        command.fields.setParameters(values, formulas: formulas, namesByID: namesByID, missingByName: missingByName)
+        command.hole?.fields.setParameters(values, formulas: formulas, namesByID: namesByID, missingByName: missingByName)
         for expression in expressions {
             ModelNumericInput(expression.field, for: command, sketchSpace: .datum)?.setText(expression.formula.localized(), in: &command)
         }
@@ -1842,7 +1874,8 @@ struct ModelCommand: Equatable {
                 }
             }
         }
-        updated.hole?.fields.setParameters(updated.fields.parameters, formulas: updated.fields.formulas)
+        updated.hole?.fields.setParameters(updated.fields.parameters, formulas: updated.fields.formulas,
+                                           namesByID: updated.fields.parameterNamesByID, missingByName: updated.fields.missingParameters)
         self = updated
     }
 

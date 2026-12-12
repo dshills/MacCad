@@ -22,27 +22,26 @@ public struct ModelConfiguration: Codable, Equatable, Identifiable, Sendable {
             guard let id = manifest.parameterIdentity(named: parameter.name) else {
                 throw SketchError.invalid("The parameter “\(parameter.name)” has no document identity.")
             }
-            var bindings: [String: CADID] = [:]
-            for symbol in try formula.references().sorted() {
-                guard let dependency = manifest.parameterIdentity(named: symbol) else {
-                    throw SketchError.invalid("Unknown parameter “\(symbol)” in the expression for “\(parameter.name)”.")
-                }
-                bindings[symbol] = dependency
+            let linked = try formula.bindingParameters(to: manifest.parameterIDsByName)
+            for symbol in try linked.references().sorted() {
+                _ = try linked.resolvingParameterName(symbol, namesByID: manifest.parameterNamesByID)
             }
-            try self.init(parameterID: id, parameterName: parameter.name, formula: formula, bindings: bindings)
+            try self.init(parameterID: id, parameterName: parameter.name, formula: linked,
+                          bindings: linked.parameterBindings ?? [:])
         }
 
         private init(parameterID: CADID, parameterName: String, formula: ParameterFormula,
                      bindings: [String: CADID]) throws {
             try DocumentParameter.validateName(parameterName)
-            guard bindings.count <= ModelConfiguration.maximumOverrides, Set(bindings.values).count == bindings.count,
+            guard bindings.count <= ModelConfiguration.maximumOverrides,
+                  formula.parameterBindings.map({ $0 == bindings }) ?? true,
                   try Set(bindings.keys) == formula.references() else {
                 throw SketchError.invalid("A configuration expression has missing or unexpected parameter bindings.")
             }
             for symbol in bindings.keys { try DocumentParameter.validateName(symbol) }
             self.parameterID = parameterID
             self.parameterName = parameterName
-            self.formula = formula
+            self.formula = formula.withoutParameterBindings
             self.bindings = bindings
         }
 
@@ -61,7 +60,7 @@ public struct ModelConfiguration: Codable, Equatable, Identifiable, Sendable {
                 }
                 names[savedName] = currentName
             }
-            return try formula.remappingReferences(names)
+            return try formula.remappingReferences(names).bindingParameters(to: manifest.parameterIDsByName)
         }
     }
 

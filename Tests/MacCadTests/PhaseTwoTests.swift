@@ -10,6 +10,12 @@ import simd
 @testable import MacCad
 
 final class PhaseTwoTests: XCTestCase {
+    private func boundExpressions(_ expressions: [FeatureExpression], to manifest: PartManifest) throws -> [FeatureExpression] {
+        try expressions.map {
+            try .init(field: $0.field, formula: $0.formula.bindingParameters(to: manifest.parameterIDsByName))
+        }
+    }
+
     func testShopDrawingDetailDraftReconcilesSavedChangesWithoutDroppingLocalEdits() throws {
         let documentID = CADID(), bodyID = CADID()
         func selection(_ detail: ShopDrawingSettings.DetailView?, body: CADID) throws -> ShopDrawingLayoutDraft.SavedSelection {
@@ -1144,7 +1150,8 @@ final class PhaseTwoTests: XCTestCase {
         try check(document, degrees: 115)
         let reopened = try await saveAndReopenDocument(document, named: "Angled Slot.maccad").document
         try check(reopened, degrees: 115)
-        XCTAssertEqual(reopened.part.package.manifest.features.first { $0.id == sketch.id }?.expressions, sketch.expressions)
+        XCTAssertEqual(reopened.part.package.manifest.features.first { $0.id == sketch.id }?.expressions,
+                       try boundExpressions(sketch.expressions, to: history.current.package.manifest))
     }
 
     @MainActor func testScaleSketchCurvesPreservesNamedDimensionsAndReplaysSameBody() async throws {
@@ -1584,7 +1591,10 @@ final class PhaseTwoTests: XCTestCase {
             let session = try XCTUnwrap(document.sketch, file: file, line: line)
             XCTAssertEqual(session.draft.constraints.first { $0.id == rectangle.width }?.value, .scalar(amount), file: file, line: line)
             XCTAssertEqual(session.draft.constraints.first { $0.id == rectangle.anchor }?.value, .point(Point2(x, -4)), file: file, line: line)
-            XCTAssertEqual(session.dimensionFormulas, [widthField: widthBinding, xField: xBinding, yField: yFormula], file: file, line: line)
+            let expected = try [widthField: widthBinding, xField: xBinding, yField: yFormula].mapValues {
+                try $0.bindingParameters(to: committed.parameterIDsByName)
+            }
+            XCTAssertEqual(session.dimensionFormulas, expected, file: file, line: line)
         }
 
         let widthGesture = UUID()
@@ -1618,8 +1628,11 @@ final class PhaseTwoTests: XCTestCase {
         func checkBody(_ document: SceneDocument, width: Double, x: Double, y: Double) throws {
             let feature = try XCTUnwrap(document.part.package.manifest.features.first { $0.id == profile.id })
             let bindings = Dictionary(uniqueKeysWithValues: feature.expressions.map { ($0.field, $0.formula) })
-            XCTAssertEqual(bindings, [.sketchDimension(widthField): adjustedWidth, .sketchDimension(xField): adjustedX,
-                                      .sketchDimension(yField): yFormula])
+            let expected: [ModelInputError.Field: ParameterFormula] = [
+                .sketchDimension(widthField): adjustedWidth, .sketchDimension(xField): adjustedX,
+                .sketchDimension(yField): yFormula
+            ]
+            XCTAssertEqual(bindings, try expected.mapValues { try $0.bindingParameters(to: committed.parameterIDsByName) })
             let body = try document.firstBody()
             XCTAssertEqual(body.version, original.version)
             XCTAssertEqual(body.scene.properties.volume, width * 40 * 8, accuracy: 1e-4)
@@ -1658,6 +1671,7 @@ final class PhaseTwoTests: XCTestCase {
         let document = try await openDocument(copyOf: history.current.package)
         document.editFeature(profile.id)
         let initialDraft = try XCTUnwrap(document.sketch?.draft)
+        let parameterIdentities = history.current.package.manifest.parameterIDsByName
         let gesture = UUID()
         func scrub(_ amount: Double) async throws {
             var replacement = width
@@ -1668,7 +1682,8 @@ final class PhaseTwoTests: XCTestCase {
         try await scrub(32)
         let lastAccepted = try XCTUnwrap(document.sketch)
         XCTAssertEqual(lastAccepted.draft.constraints.first { $0.id == width.id }?.value, .scalar(32))
-        XCTAssertEqual(lastAccepted.dimensionFormulas[field], try ParameterFormula("triangle_width + 2 mm", unit: .mm))
+        XCTAssertEqual(lastAccepted.dimensionFormulas[field],
+                       try ParameterFormula("triangle_width + 2 mm", unit: .mm).bindingParameters(to: parameterIdentities))
         try await scrub(55)
         XCTAssertNotNil(document.sketchEditFeedback.message(for: field))
         XCTAssertEqual(document.sketch?.draft, lastAccepted.draft)
@@ -1677,10 +1692,11 @@ final class PhaseTwoTests: XCTestCase {
         try await scrub(34)
         XCTAssertNil(document.sketchEditFeedback.message(for: field))
         XCTAssertEqual(document.sketch?.draft.constraints.first { $0.id == width.id }?.value, .scalar(34))
-        XCTAssertEqual(document.sketch?.dimensionFormulas[field], try ParameterFormula("triangle_width + 4 mm", unit: .mm))
+        XCTAssertEqual(document.sketch?.dimensionFormulas[field],
+                       try ParameterFormula("triangle_width + 4 mm", unit: .mm).bindingParameters(to: parameterIdentities))
         document.undo()
         XCTAssertEqual(document.sketch?.draft, initialDraft)
-        XCTAssertEqual(document.sketch?.dimensionFormulas[field], formula)
+        XCTAssertEqual(document.sketch?.dimensionFormulas[field], try formula.bindingParameters(to: parameterIdentities))
         XCTAssertFalse(document.canUndo)
     }
 
@@ -5186,6 +5202,7 @@ final class PhaseTwoTests: XCTestCase {
         let profile = try await add(.sketch(.init(frame: SketchFrame(.xy), draft: fillet.draft)),
                               inputs: [.datum(.xy)], expressions: [binding], to: history)
         try await append(Feature.extrude(profile.id, distance: 10), to: history)
+        let expectedBindings = try boundExpressions([binding], to: history.current.package.manifest)
         let version = try XCTUnwrap(history.current.bodies.first?.version)
         func verify(_ part: PartEvaluation, radius: Double) throws {
             let body = try XCTUnwrap(part.bodies.first)
@@ -5203,7 +5220,7 @@ final class PhaseTwoTests: XCTestCase {
             assertDistance(center, Point2(radius, 40 - radius), accuracy: 1e-7)
             XCTAssertEqual(actualRadius, radius, accuracy: 1e-8)
             XCTAssertEqual(sweep, .pi / 2, accuracy: 1e-8)
-            XCTAssertEqual(part.package.manifest.features.first { $0.id == profile.id }?.expressions, [binding])
+            XCTAssertEqual(part.package.manifest.features.first { $0.id == profile.id }?.expressions, expectedBindings)
         }
         try verify(history.current, radius: 5)
         try await setParameters([try radiusParameter(8)], in: history)
@@ -5410,7 +5427,8 @@ final class PhaseTwoTests: XCTestCase {
         try verify(history.current, width: 70, first: 11, second: 9)
         let reopened = try await roundTrip(history, named: "Sketch Chamfer Plate.maccad")
         try verify(reopened, width: 70, first: 11, second: 9)
-        XCTAssertEqual(reopened.package.manifest.features.first { $0.id == profile.id }?.expressions, bindings)
+        XCTAssertEqual(reopened.package.manifest.features.first { $0.id == profile.id }?.expressions,
+                       try boundExpressions(bindings, to: history.current.package.manifest))
     }
 
     func testSketchMirrorReflectsAnalyticCurvesAndRemapsDirectedConstraints() throws {
@@ -5728,6 +5746,7 @@ final class PhaseTwoTests: XCTestCase {
         }
         try await append(extrusion, to: history)
         let version = try XCTUnwrap(history.current.bodies.first?.version)
+        let expectedBindings = try boundExpressions(expressions, to: history.current.package.manifest)
         func verify(_ part: PartEvaluation, span: Double, wall: Double) throws {
             let actual = try XCTUnwrap(part.sketches[profile.id]?.solution)
             let actualLink = try XCTUnwrap(actual.sketch.outlineOffsets.first)
@@ -5756,7 +5775,7 @@ final class PhaseTwoTests: XCTestCase {
             let area = 2 * span * wall + .pi * (radius * radius - innerRadius * innerRadius)
             XCTAssertEqual(body.scene.properties.volume, area * depth, accuracy: 1e-7)
             let record = try XCTUnwrap(part.package.manifest.features.first { $0.id == profile.id })
-            XCTAssertEqual(record.expressions, expressions)
+            XCTAssertEqual(record.expressions, expectedBindings)
             guard case .sketch(let stored) = record.parameters else { return XCTFail("Expected a sketch feature.") }
             XCTAssertEqual(stored.draft.outlineOffsets, [actualLink])
             XCTAssertEqual(stored.entities, actual.sketch.entities)
@@ -9773,6 +9792,8 @@ final class PhaseTwoTests: XCTestCase {
         let layout = Feature(.sketch(.init(frame: frame, draft: initial.draft, planeOffset: 2)),
                              inputs: supports + [link], name: "Tilted Projection Layout", expressions: [liftExpression])
         try await append(layout, to: history)
+        let expectedLift = try lift.bindingParameters(to: history.current.package.manifest.parameterIDsByName)
+        let expectedLiftExpression = FeatureExpression(field: .planeOffset, formula: expectedLift)
 
         let projectedConstraintIDs = Set(initial.draft.constraints.map(\.id))
         let midpoint = try XCTUnwrap(initial.draft.constraints.first { $0.kind == .midpoint })
@@ -9825,14 +9846,14 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertEqual(opened.supports, tiltedSupports)
         XCTAssertEqual(opened.projectedEdges, [link])
         XCTAssertEqual(opened.planeOffset.value, 2)
-        XCTAssertEqual(opened.planeOffset.formula, lift)
+        XCTAssertEqual(opened.planeOffset.formula, expectedLift)
         try check(opened.draft, status: opened.status, degrees: opened.degreesOfFreedom, projectedLength: expectedLength)
 
         func checkCommitted(_ part: PartEvaluation) throws {
             XCTAssertEqual(part.states[layout.id], .valid)
             let saved = try XCTUnwrap(part.package.manifest.features.first { $0.id == layout.id })
             XCTAssertEqual(saved.inputs, tiltedSupports + [link])
-            XCTAssertEqual(saved.expressions, [liftExpression])
+            XCTAssertEqual(saved.expressions, [expectedLiftExpression])
             let solved = try XCTUnwrap(part.sketches[layout.id]?.solution)
             try check(solved.sketch, status: solved.status, degrees: solved.degreesOfFreedom, projectedLength: expectedLength)
         }

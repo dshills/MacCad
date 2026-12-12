@@ -311,7 +311,7 @@ final class SceneDocument: ObservableObject {
     }
 
     private struct ManifestCache {
-        var parameterValues: [String: ParameterValue]?
+        var parameterResolution: DocumentParameterResolution?
         var bodyDisplayNames: BodyDisplayNames?
         var visibleBodyIDs: Set<CADID>?
         var assemblyNavigator: AssemblyNavigator?
@@ -631,11 +631,14 @@ final class SceneDocument: ObservableObject {
         let value = AssemblyNavigator(features: part.package.manifest.features, activeBodies: Set(part.active.keys))
         manifestCache.assemblyNavigator = value; return value
     }
-    var parameterValues: [String: ParameterValue] {
-        if let cached = manifestCache.parameterValues { return cached }
-        let values = (try? part.package.manifest.parameterValues()) ?? [:]
-        manifestCache.parameterValues = values; return values
+    private var committedParameterResolution: DocumentParameterResolution? {
+        if let cached = manifestCache.parameterResolution { return cached }
+        let resolution = try? part.package.manifest.parameterResolution()
+        manifestCache.parameterResolution = resolution; return resolution
     }
+    var parameterValues: [String: ParameterValue] { committedParameterResolution?.values ?? [:] }
+    private var parameterNamesByID: [CADID: String] { part.package.manifest.parameterNamesByID }
+    private var missingParametersByName: [String: MissingParameterBinding] { committedParameterResolution?.missingByName ?? [:] }
 
     private(set) var sketch: SketchSession? {
         get { if case .sketch(let v) = editingMode { v } else { nil } }
@@ -1436,10 +1439,11 @@ final class SceneDocument: ObservableObject {
             !constraints.contains($0.id) && $0.refs.contains { $0.entityId.map(selected.contains) == true }
         }
         let detached = sketch.draft.outlineOffsets.filter { !outlines.contains($0.id) && !selected.isDisjoint(with: $0.outputIDs) }
-        let formulas = sketch.dimensionFormulas.filter { field, _ in
+        let parameterIDs = part.package.manifest.parameterIDsByName
+        let formulas = try sketch.dimensionFormulas.filter { field, _ in
             if case .outlineOffset(let id) = field { return outlines.contains(id) }
             return constraints.contains(field.constraint)
-        }
+        }.mapValues { try $0.bindingParameters(to: parameterIDs) }
         let detachedPatterns = sketch.draft.rectangularPatterns.filter { !selected.isDisjoint(with: $0.outputIDs) }.count
             + sketch.draft.circularPatterns.filter { !selected.isDisjoint(with: $0.outputIDs) }.count
         let detachedMirrors = sketch.draft.mirrorLinks.filter { !selected.isDisjoint(with: $0.outputIDs) }.count
@@ -2752,8 +2756,9 @@ final class SceneDocument: ObservableObject {
         let names = bodyDisplayNames, manifest = part.package.manifest
         let assemblyPaths = assemblyNavigator.breadcrumbsByBody
         let isolated = showsBodyIsolation ? (bodyIsolation?.ids ?? []) : []
+        let unavailable = part.parameterBlockedBodyVersions
         var bodies = manifest.bodies.compactMap { record -> ExportScope.Body? in
-            guard let version = part.active[record.id], let body = part.assembledBody(version) else { return nil }
+            guard let version = part.active[record.id], !unavailable.contains(version), let body = part.assembledBody(version) else { return nil }
             return ExportScope.Body(id: record.id, label: names.label(for: record.id),
                                     assemblyPath: assemblyPaths[record.id] ?? [], visible: record.visible,
                                     item: .init(solid: body.scene.solid, name: record.name, rgba: body.rgba),
@@ -2766,7 +2771,9 @@ final class SceneDocument: ObservableObject {
         return ExportScope(bodies: bodies, initialSelection: selected.intersection(bodies.map(\.id)),
                            isolatedBodyIDs: isolated, problems: manifest.features.compactMap {
                                guard let state = part.states[$0.id], state.message != nil else { return nil }
-                               return "\($0.name) · \(state.title)"
+                               return if part.parameterBlockedFeatures.contains($0.id), let message = state.message {
+                                   "\($0.name) · \(message)"
+                               } else { "\($0.name) · \(state.title)" }
                            } + assemblyMotionJoints.compactMap { joint in
                                part.assembly.diagnostics[joint.id].map { "\(joint.name) · \($0)" }
                            })
@@ -3814,7 +3821,8 @@ final class SceneDocument: ObservableObject {
             scrub.initial
         } else { current }
         do {
-            let input = try initial.scrubbed(to: target, kind: field == .pathDistance ? .length : .angle, parameters: parameterValues)
+            let input = try initial.scrubbed(to: target, kind: field == .pathDistance ? .length : .angle, parameters: parameterValues,
+                                            namesByID: parameterNamesByID, missingByName: missingParametersByName)
             let text = field == .pathDistance ? pathPlaneDistanceText(input) : input.formula?.localized() ?? Dimensions.formatAngle(input.value)
             switch field {
             case .planeAngle: setAngledPlaneAngle(text, resolved: input)
@@ -5036,7 +5044,8 @@ final class SceneDocument: ObservableObject {
                 let reflected = try source.draft.mirror(selected, across: axis)
                 proposed.draft = reflected.draft
                 proposed.dimensionFormulas = try reflected.dimensionFormulas(copying: source.dimensionFormulas,
-                    from: source.draft, parameters: document.parameterValues)
+                    from: source.draft, parameters: document.parameterValues,
+                    parameterIdentities: document.part.package.manifest.parameterIDsByName)
                 outputs = Set(reflected.entityIDs.values)
             }
             try Task.checkCancellation()
@@ -5185,10 +5194,12 @@ final class SceneDocument: ObservableObject {
             switch mode {
             case .rotate:
                 proposed.dimensionFormulas = try transform.transportingRotationFormulas(
-                    source.dimensionFormulas, from: draft, parameters: document.parameterValues)
+                    source.dimensionFormulas, from: draft, parameters: document.parameterValues,
+                    parameterIdentities: document.part.package.manifest.parameterIDsByName)
             case .scale:
                 proposed.dimensionFormulas = try transform.transportingScaleFormulas(
-                    source.dimensionFormulas, from: draft, parameters: document.parameterValues)
+                    source.dimensionFormulas, from: draft, parameters: document.parameterValues,
+                    parameterIdentities: document.part.package.manifest.parameterIDsByName)
             case .translate:
                 for constraint in draft.constraints where transform.translatedFixedConstraints.contains(constraint.id) {
                     guard case .point(let oldPoint) = constraint.value else { continue }
@@ -5273,7 +5284,7 @@ final class SceneDocument: ObservableObject {
             let placed = try source.draft.pasting(paste.payload.geometry, at: point, checkingCoincidence: !usesFormulas)
             var proposed = source; proposed.draft = placed.draft
             if usesFormulas {
-                let formulas = try paste.payload.formulas(for: placed, parameters: document.parameterValues)
+                let formulas = try paste.payload.formulas(for: placed, in: document.part.package.manifest)
                 proposed.dimensionFormulas.merge(formulas) { _, new in new }
             }
             let created = Set(placed.entityIDs.values)
@@ -5374,7 +5385,8 @@ final class SceneDocument: ObservableObject {
                 proposed.dimensionFormulas[.outlineOffset(id)] = input.formula
             } else {
                 proposed.dimensionFormulas = try offset.dimensionFormulas(copying: source.dimensionFormulas, from: source.draft,
-                    distance: input.value, distanceFormula: input.formula, outward: outward, parameters: document.parameterValues)
+                    distance: input.value, distanceFormula: input.formula, outward: outward, parameters: document.parameterValues,
+                    parameterIdentities: document.part.package.manifest.parameterIDsByName)
             }
             let (preview, _) = try await document.evaluateSketchGeometry(proposed, source: offset.sourceIDs, created: offset.copiedIDs, action: "offset")
             guard var current = document.sketchOutline, current.id == outline.id else { return }
@@ -5801,7 +5813,8 @@ final class SceneDocument: ObservableObject {
                 guard let current = formulas[field] else { return value }
                 let source = start?.dimensionFormulas[field] ?? current
                 let initial = SketchDimensionInput(value: original, formula: source)
-                let evaluated = try initial.scrubbed(to: value, kind: constraint.kind.dimensionKind, parameters: self.parameterValues)
+                let evaluated = try initial.scrubbed(to: value, kind: constraint.kind.dimensionKind, parameters: self.parameterValues,
+                                                     namesByID: self.parameterNamesByID, missingByName: self.missingParametersByName)
                 formulas[field] = evaluated.formula
                 return evaluated.value
             }
@@ -5847,7 +5860,8 @@ final class SceneDocument: ObservableObject {
                 case .set(let typed): input = typed
                 case .scrub(let value):
                     let initial = sketchHistory.start(of: edit.gesture)?.planeOffset ?? session.planeOffset
-                    input = try initial.scrubbed(to: value, kind: .length, parameters: parameterValues)
+                    input = try initial.scrubbed(to: value, kind: .length, parameters: parameterValues,
+                                                namesByID: parameterNamesByID, missingByName: missingParametersByName)
                 }
                 try placeSketch(at: input, gesture: edit.gesture)
                 error = sketchEditFeedback.summary?.message
@@ -7400,7 +7414,10 @@ final class SceneDocument: ObservableObject {
             ModelCommand(id: feature.id, name: feature.name, enabled: feature.enabled, kind: kind,
                          profile: profile, target: target, amount: amount, storedAmount: value)
         }
-        func ready(_ draft: ModelCommand) -> ModelCommand { draft.usingParameters(values, expressions: feature.expressions) }
+        func ready(_ draft: ModelCommand) -> ModelCommand {
+            draft.usingParameters(values, expressions: feature.expressions, namesByID: parameterNamesByID,
+                                  missingByName: missingParametersByName)
+        }
         func edgeFinish(_ kind: ModelCommand.Kind, distance: Double) -> ModelCommand {
             var draft = editor(kind, amount: Dimensions.format(distance, unit: unit), value: distance)
             draft.edgeSlots = feature.inputs.compactMap { if case .edge(let b, let k) = $0 { .init(body: b, key: k) } else { nil } }
@@ -7633,7 +7650,8 @@ final class SceneDocument: ObservableObject {
         if parameters.depth == .toFace { editor.endFace = feature.inputs.dropFirst(2).first }
         if let offset = parameters.endOffset { editor.loadEndOffset(offset, unit: unit) }
         editor.loadPattern(parameters.pattern, unit: unit)
-        return editor.usingParameters(parameterValues, expressions: feature.expressions)
+        return editor.usingParameters(parameterValues, expressions: feature.expressions, namesByID: parameterNamesByID,
+                                      missingByName: missingParametersByName)
     }
 
     private func updateHoleEntry(_ entry: BodyVersion, replacing previous: BodyVersion?, in draft: inout ModelCommand) {

@@ -142,6 +142,7 @@ public struct PartEvaluation: Sendable {
     public let evaluationID = UUID()
     public fileprivate(set) var package: PartPackage
     public fileprivate(set) var states: [CADID: FeatureState] = [:]
+    public fileprivate(set) var parameterBlockedFeatures: Set<CADID> = []
     public fileprivate(set) var sketches: [CADID: EvaluatedSketch] = [:]
     public fileprivate(set) var holeLayoutFrames: [CADID: SketchFrame] = [:]
     public fileprivate(set) var holeOutwardNormals: [CADID: SIMD3<Double>] = [:]
@@ -363,6 +364,13 @@ public struct PartEvaluation: Sendable {
             }
         }
         return result
+    }
+
+    public var parameterBlockedBodyVersions: Set<BodyVersion> {
+        guard !parameterBlockedFeatures.isEmpty else { return [] }
+        return Set(upstreamFailures.compactMap { version, features in
+            features.contains { parameterBlockedFeatures.contains($0.id) } ? version : nil
+        })
     }
 
     /// The editable bodies available to a feature at its place in the history.
@@ -875,7 +883,9 @@ public struct PartEvaluator: Sendable {
         let prefix = prefix.historyPrefix(before: feature.id) ?? prefix
         var recipe = feature
         if !recipe.expressions.isEmpty {
-            recipe.parameters = try recipe.parameters.resolving(recipe.expressions, parameters: prefix.package.manifest.parameterValues())
+            let manifest = prefix.package.manifest
+            recipe.parameters = try recipe.parameters.resolving(recipe.expressions, parameters: manifest.parameterResolution().values,
+                                                                  namesByID: manifest.parameterNamesByID)
         }
         _ = try recipe.validatedScopedProfileInputs(capturing: true)
         let targets = prefix.bodies
@@ -1029,10 +1039,10 @@ public struct PartEvaluator: Sendable {
     }
 
     func evaluate(_ package: PartPackage, reusing previous: PartEvaluation?,
-                  validatingRequiredImports: Bool = false, parametersResolved: Bool = false,
+                  validatingRequiredImports: Bool = false, resolvedParameterBlocks: [CADID: GeometryFailure]? = nil,
                   includingAssembly: Bool = true) async throws -> PartEvaluation {
         var package = package
-        if !parametersResolved { try package.manifest.resolveParameters() }
+        let parameterBlocks = try resolvedParameterBlocks ?? package.manifest.resolveParameters()
         let span = Self.performance.beginInterval("Part recompute", id: Self.performance.makeSignpostID())
         defer { Self.performance.endInterval("Part recompute", span) }
         // Suppressed imports still retain required payloads for future replay.
@@ -1043,6 +1053,12 @@ public struct PartEvaluator: Sendable {
             try Task.checkCancellation()
             let feature = result.package.manifest.features[index]
             guard feature.enabled else { result.states[feature.id] = .suppressed; continue }
+            if let failure = parameterBlocks[feature.id] {
+                result.geometryFailures[feature.id] = failure
+                result.states[feature.id] = .blocked(failure.message)
+                result.parameterBlockedFeatures.insert(feature.id)
+                continue
+            }
             do {
                 try result.checkFittedPartDependencies(for: feature)
                 // Reuse requires the same active inputs in the new history.
@@ -1061,6 +1077,9 @@ public struct PartEvaluator: Sendable {
             catch let failure as GeometryFailure {
                 result.geometryFailures[feature.id] = failure
                 if failure.kind == .reference {
+                    if feature.inputs.contains(where: { $0.producer.map(result.parameterBlockedFeatures.contains) == true }) {
+                        result.parameterBlockedFeatures.insert(feature.id)
+                    }
                     ModelDiagnostics.failure(feature.command, .evaluate, .missingReference)
                     result.states[feature.id] = .blocked(failure.message)
                 } else {

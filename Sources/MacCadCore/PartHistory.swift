@@ -93,7 +93,8 @@ public final class PartHistory {
 
     public func prepareParameterEdit(_ package: PartPackage) async throws -> Candidate {
         try validateLockedParameters(in: package.manifest)
-        if package.manifest.isOnlyConfigurationMetadataDifferent(from: current.package.manifest), package.geometry == current.package.geometry {
+        if package.manifest.isOnlyConfigurationMetadataDifferent(from: current.package.manifest),
+           package.manifest.parameterNamesByID == current.package.manifest.parameterNamesByID, package.geometry == current.package.geometry {
             try package.manifest.validateResolved()
             if package.manifest.configurations != current.package.manifest.configurations {
                 try Self.checkSaveSize(package.manifest, overLimit: "These configurations would exceed the 32 MiB native manifest limit.")
@@ -116,13 +117,17 @@ public final class PartHistory {
                   let name = manifest.parameterName(for: identity), name != parameter.name else { return nil }
             return (parameter.name, name)
         })
+        let renamedIDs = Dictionary(uniqueKeysWithValues: renamed.compactMap { oldName, newName in
+            currentManifest.parameterIdentity(named: oldName).map { ($0, newName) }
+        })
         for parameter in locked {
             guard let identity = currentManifest.parameterIdentity(named: parameter.name),
                   let name = manifest.parameterName(for: identity), let next = proposed.first(where: { $0.name == name }) else {
                 throw SketchError.invalid("Unlock “\(parameter.name)” before deleting it.")
             }
             guard manifest.isParameterLocked(name) else { continue }
-            guard parameter.kind == next.kind, try parameter.formula.remappingReferences(renamed) == next.formula else {
+            guard parameter.kind == next.kind,
+                  try parameter.formula.remappingParameterNames(renamedIDs, legacyNames: renamed) == next.formula else {
                 throw SketchError.invalid("Unlock “\(name)” before editing its formula or dimension.")
             }
         }
@@ -498,7 +503,7 @@ public final class PartHistory {
                          validatingParameterSketches: Bool = false) async throws -> Candidate {
         let base = current, evaluating = generation
         var package = package
-        try package.manifest.resolveParameters()
+        let parameterBlocks = try package.manifest.resolveParameters()
         try package.manifest.validateResolved()
         let originals = Dictionary(uniqueKeysWithValues: base.package.manifest.features.map { ($0.id, $0.parameters) })
         var changed = Set(package.manifest.features.compactMap { feature -> CADID? in
@@ -513,7 +518,7 @@ public final class PartHistory {
         if insertionContinuation == nil, !changed.isEmpty {
             try await preserveReferences(in: &package, after: changed, basedOn: base)
         }
-        let result = try await evaluator.evaluate(package, reusing: base, parametersResolved: true)
+        let result = try await evaluator.evaluate(package, reusing: base, resolvedParameterBlocks: parameterBlocks)
         if let editing, case .fittedPart? = result.package.manifest.features.first(where: { $0.id == editing })?.parameters {
             let links = result.fitFollowLinks.filter { result.active[$0.child.bodyId] != nil }
             try AssemblyJoint.validate(result.package.manifest.assemblyJoints, drives: result.package.manifest.screwDrives,
@@ -690,6 +695,7 @@ public final class PartHistory {
         guard !current.package.manifest.shopDrawings.contains(settings) else { return false }
         var result = current
         try result.setShopDrawing(settings)
+        guard result.package.manifest != current.package.manifest else { return false }
         try commit(Candidate(generation: generation, result: result, downstreamProblems: [], insertionContinuation: nil))
         return true
     }

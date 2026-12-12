@@ -98,7 +98,8 @@ final class SketchDirectGestureTests: XCTestCase {
         assertSolid(try reopened.firstBody().scene.properties, volume: volume, min: SIMD3(25, 2, 0), max: SIMD3(65, 22, 6))
         let replay = try XCTUnwrap(reopened.part.sketches[sketch.id]?.solution.sketch)
         try preview.validate(after: replay)
-        XCTAssertEqual(reopened.part.package.manifest.features.first { $0.id == sketch.id }?.expressions, sketch.expressions)
+        XCTAssertEqual(reopened.part.package.manifest.features.first { $0.id == sketch.id }?.expressions,
+                       baseline.features.first { $0.id == sketch.id }?.expressions)
     }
 
     @MainActor func testDeformXZPlateRetainsNamedWidthAndRejectsLockedAxisCollapseAndStaleRelease() async throws {
@@ -175,7 +176,8 @@ final class SketchDirectGestureTests: XCTestCase {
         let body = try reopened.firstBody()
         XCTAssertEqual(body.version, original.version)
         assertSolid(body.scene.properties, volume: 8_400, min: SIMD3(0, -6, 0), max: SIMD3(40, 0, 35))
-        XCTAssertEqual(reopened.part.package.manifest.features.first { $0.id == fixture.sketch.id }?.expressions, fixture.sketch.expressions)
+        XCTAssertEqual(reopened.part.package.manifest.features.first { $0.id == fixture.sketch.id }?.expressions,
+                       baseline.features.first { $0.id == fixture.sketch.id }?.expressions)
         let replay = try XCTUnwrap(reopened.part.sketches[fixture.sketch.id]?.solution.sketch)
         XCTAssertEqual(replay.entities.map(\.id), before.draft.entities.map(\.id))
         XCTAssertEqual(replay.constraints, before.draft.constraints)

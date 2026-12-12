@@ -34,7 +34,9 @@ final class SketchPlaneSplitTests: XCTestCase {
         XCTAssertEqual(movedCap.origin.x + movedCap.origin.z, 16, accuracy: 1e-8)
         let childOrigin = try XCTUnwrap(history.current.sketches[child.id]?.frame.origin)
         XCTAssertEqual(childOrigin.x + childOrigin.z, 16, accuracy: 1e-8)
-        XCTAssertEqual(history.current.package.manifest.features.first { $0.id == split.id }?.expressions, [adjustment])
+        let manifest = history.current.package.manifest
+        let expected = try adjustment.formula.bindingParameters(to: manifest.parameterIDsByName)
+        XCTAssertEqual(manifest.features.first { $0.id == split.id }?.expressions, [.init(field: .amount, formula: expected)])
 
         history.undo()
         _ = try assertSides(in: history.current, source: stock.id, split: split.id, planeSum: 12,

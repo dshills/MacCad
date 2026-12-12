@@ -78,7 +78,7 @@ final class SketchRelationPreviewTests: XCTestCase {
         XCTAssertEqual(try document.firstBody().version, original.version)
         XCTAssertEqual(try document.firstBody().scene.properties.volume, 2_268, accuracy: 1e-4)
         let committed = try XCTUnwrap(document.part.package.manifest.features.first { $0.id == fixture.sketch.id })
-        XCTAssertEqual(committed.expressions, fixture.sketch.expressions)
+        XCTAssertEqual(committed.expressions, baseline.features.first { $0.id == fixture.sketch.id }?.expressions)
         document.undo()
         XCTAssertEqual(try document.firstBody().scene.properties.volume, 2_628, accuracy: 1e-6)
         document.redo()

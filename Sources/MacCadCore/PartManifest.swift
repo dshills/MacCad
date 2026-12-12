@@ -839,25 +839,77 @@ public struct PartManifest: Codable, Equatable, Sendable {
     mutating func setSavedCameraViews(_ views: [SavedCameraView]) { cameraViews = views.isEmpty ? nil : views }
 
     public mutating func setParameters(_ values: [DocumentParameter]) {
-        if savedParameterIdentities != nil || savedConfigurations != nil {
-            let names = Set(values.map(\.name))
-            let newNames = names.subtracting((parameters ?? []).map(\.name))
-            var identities = (savedParameterIdentities ?? [:]).filter { names.contains($0.key) }
-            if !newNames.isEmpty {
-                var occupied = configurationIdentityReservations()
-                for name in newNames.sorted() {
-                    identities[name] = Self.allocateConfigurationIdentity(reserving: &occupied)
-                }
+        let names = Set(values.map(\.name))
+        let priorNames = Set((parameters ?? []).map(\.name))
+        if !priorNames.isSubset(of: names) {
+            // Capture legacy links before a deleted symbol becomes eligible for reuse.
+            ensureParameterIdentities(for: priorNames)
+            let identities = parameterIDsByName
+            self = mappingParameterFormulas { formula in
+                // This setter also stages expressions that are still being typed.
+                (try? formula.bindingParameters(to: identities)) ?? formula
             }
-            savedParameterIdentities = identities.isEmpty ? nil : identities
-            let liveIDs = Set(identities.values)
-            let locks = (savedLockedParameterIDs ?? []).filter(liveIDs.contains)
-            savedLockedParameterIDs = locks.isEmpty ? nil : locks
         }
-        parameters = values.isEmpty ? nil : values
+        ensureParameterIdentities(for: names)
+        let identities = parameterIDsByName.filter { names.contains($0.key) }
+        savedParameterIdentities = identities.isEmpty ? nil : identities
+        let liveIDs = Set(identities.values)
+        let locks = (savedLockedParameterIDs ?? []).filter(liveIDs.contains)
+        savedLockedParameterIDs = locks.isEmpty ? nil : locks
+        let installed = Dictionary((parameters ?? []).map { ($0.name, $0.formula) }, uniquingKeysWith: { first, _ in first })
+        parameters = values.isEmpty ? nil : values.map { value in
+            guard value.formula.parameterBindings == nil, let prior = installed[value.name],
+                  prior.parameterBindings != nil, prior.withoutParameterBindings == value.formula else { return value }
+            return DocumentParameter(name: value.name, kind: value.kind, formula: prior)
+        }
     }
 
-    public func parameterValues() throws -> [String: ParameterValue] { try DocumentParameter.values(of: parameters ?? []) }
+    public var parameterIDsByName: [String: CADID] { savedParameterIdentities ?? [:] }
+
+    public var parameterNamesByID: [CADID: String] {
+        Dictionary(parameterIDsByName.map { ($0.value, $0.key) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    public mutating func bindParameterReferences() throws {
+        var staged = self
+        staged.ensureParameterIdentities(for: Set((staged.parameters ?? []).map(\.name)))
+        let identities = staged.parameterIDsByName
+        self = try staged.mappingParameterFormulas { try $0.bindingParameters(to: identities) }
+    }
+
+    public func missingParameterBindings() throws -> [MissingParameterBinding] {
+        let liveIDs = Set(parameterIDsByName.values)
+        var seen: Set<CADID> = []
+        var missing: [MissingParameterBinding] = []
+        for formula in authoredParameterFormulas {
+            guard let bindings = formula.parameterBindings else { continue }
+            for symbol in bindings.keys.sorted() {
+                if let id = bindings[symbol], !liveIDs.contains(id), seen.insert(id).inserted {
+                    missing.append(MissingParameterBinding(symbol: symbol, parameterID: id))
+                }
+            }
+        }
+        return missing.sorted { $0.symbol == $1.symbol ? $0.parameterID < $1.parameterID : $0.symbol < $1.symbol }
+    }
+
+    public mutating func rebindMissingParameter(_ source: CADID, to replacement: CADID) throws {
+        guard parameterName(for: source) == nil,
+              let replacementName = parameterName(for: replacement),
+              try missingParameterBindings().contains(where: { $0.parameterID == source }) else {
+            throw SketchError.invalid("Choose a lost parameter link and an existing replacement parameter.")
+        }
+        self = try mappingParameterFormulas { formula in
+            let names = formula.parameterBindings?.filter { $0.value == source }.mapValues { _ in replacementName } ?? [:]
+            guard !names.isEmpty else { return formula }
+            return try formula.remappingReferences(names, parameterIDs: [source: replacement])
+        }
+    }
+
+    public func parameterValues() throws -> [String: ParameterValue] {
+        let resolution = try parameterResolution()
+        for definition in parameters ?? [] { _ = try resolution.value(for: definition.name) }
+        return resolution.values
+    }
 
     public func parameterIdentity(named name: String) -> CADID? { savedParameterIdentities?[name] }
 
@@ -904,7 +956,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         let definitions = parameters ?? []
         let editable = definitions.filter { !isParameterLocked($0.name) }
         guard !editable.isEmpty else { throw SketchError.invalid("Add an unlocked parameter before saving a configuration.") }
-        _ = try DocumentParameter.values(of: definitions)
+        _ = try parameterValues()
 
         var staged = self
         staged.ensureParameterIdentities(for: Set(definitions.map(\.name)))
@@ -967,8 +1019,11 @@ public struct PartManifest: Codable, Equatable, Sendable {
             guard let formula = overrides[definition.name] else { return definition }
             return DocumentParameter(name: definition.name, kind: definition.kind, formula: formula)
         }
-        _ = try DocumentParameter.values(of: updated)
-        setParameters(updated)
+        var staged = self
+        staged.setParameters(updated)
+        try staged.bindParameterReferences()
+        _ = try staged.parameterValues()
+        self = staged
     }
 
     private func configurationIndex(_ id: CADID) throws -> Int {
@@ -996,7 +1051,16 @@ public struct PartManifest: Codable, Equatable, Sendable {
         guard !missing.isEmpty else { return }
         var occupied = configurationIdentityReservations()
         for name in missing.sorted() {
-            identities[name] = Self.allocateConfigurationIdentity(reserving: &occupied)
+            // Repeated previews of the same revision must use identical IDs.
+            var attempt = 0
+            while true {
+                let id = CADID.derived(from: "mac-cad:parameter/\(documentId)/\(revision)/\(name)/\(attempt)")
+                if occupied.insert(id).inserted {
+                    identities[name] = id
+                    break
+                }
+                attempt += 1
+            }
         }
         savedParameterIdentities = identities
     }
@@ -1009,6 +1073,9 @@ public struct PartManifest: Codable, Equatable, Sendable {
         ids.formUnion(screwDrives.map(\.id))
         ids.formUnion(savedCameraViews.map(\.id))
         if let identities = savedParameterIdentities { ids.formUnion(identities.values) }
+        for formula in authoredParameterFormulas {
+            if let bindings = formula.parameterBindings { ids.formUnion(bindings.values) }
+        }
         for configuration in configurations {
             ids.insert(configuration.id)
             for entry in configuration.overrides { ids.formUnion(entry.referencedParameterIDs) }
@@ -1042,43 +1109,57 @@ public struct PartManifest: Codable, Equatable, Sendable {
         guard !definitions.contains(where: { $0.name == newName }) else {
             throw SketchError.invalid("A parameter named “\(newName)” already exists.")
         }
-        let drawingFormulas = shopDrawings.compactMap { drawing -> ParameterFormula? in
-            if case .coordinateFormula(let formula) = drawing.sectionPosition { return formula }
+        var staged = self
+        try staged.bindParameterReferences()
+        guard let identity = staged.parameterIdentity(named: oldName) else {
+            throw SketchError.invalid("The parameter “\(oldName)” has no document identity.")
+        }
+        staged = try staged.mappingParameterFormulas {
+            try $0.remappingParameterNames([identity: newName], legacyNames: [oldName: newName])
+        }
+        staged.parameters = staged.parameters?.map {
+            DocumentParameter(name: $0.name == oldName ? newName : $0.name, kind: $0.kind, formula: $0.formula)
+        }
+        staged.savedParameterIdentities?[oldName] = nil
+        staged.savedParameterIdentities?[newName] = identity
+        self = staged
+    }
+
+    private var authoredParameterFormulas: [ParameterFormula] {
+        (parameters ?? []).map(\.formula) + features.flatMap { $0.expressions.map(\.formula) } + shopDrawings.compactMap {
+            if case .coordinateFormula(let formula) = $0.sectionPosition { return formula }
             return nil
         }
-        let formulas = definitions.map(\.formula) + features.flatMap { $0.expressions.map(\.formula) } + drawingFormulas
-        guard try !formulas.contains(where: { try ($0.text.contains(newName) && $0.references().contains(newName)) }) else {
-            throw SketchError.invalid("The name “\(newName)” is already used in a formula. Choose a different name.")
+    }
+
+    private func mappingParameterFormulas(_ transform: (ParameterFormula) throws -> ParameterFormula) rethrows -> Self {
+        var staged = self
+        staged.parameters = try parameters?.map {
+            try DocumentParameter(name: $0.name, kind: $0.kind, formula: transform($0.formula))
         }
-        let renamedDefinitions = try definitions.map {
-            try DocumentParameter(name: $0.name == oldName ? newName : $0.name, kind: $0.kind,
-                                  formula: $0.formula.renamingReference(oldName, to: newName))
-        }
-        let renamedFeatures = try features.map { record in
-            var feature = record
-            feature.expressions = try record.expressions.map {
-                try FeatureExpression(field: $0.field, formula: $0.formula.renamingReference(oldName, to: newName))
+        for index in features.indices where !features[index].expressions.isEmpty {
+            staged.features[index].expressions = try features[index].expressions.map {
+                try FeatureExpression(field: $0.field, formula: transform($0.formula))
             }
-            return feature
         }
-        let renamedDrawings = try drawingLayouts?.map { layout in
-            var layout = layout
-            if case .coordinateFormula(let formula) = layout.sectionPosition {
-                layout.sectionPosition = .coordinateFormula(try formula.renamingReference(oldName, to: newName))
+        staged.drawingLayouts = try drawingLayouts?.map { drawing in
+            var drawing = drawing
+            if case .coordinateFormula(let formula) = drawing.sectionPosition {
+                drawing.sectionPosition = try .coordinateFormula(transform(formula))
             }
-            return layout
+            return drawing
         }
-        if let identity = savedParameterIdentities?.removeValue(forKey: oldName) {
-            savedParameterIdentities?[newName] = identity
-        }
-        parameters = renamedDefinitions
-        features = renamedFeatures
-        drawingLayouts = renamedDrawings
+        return staged
     }
 
     public mutating func setShopDrawing(_ settings: ShopDrawingSettings) throws {
         guard bodies.contains(where: { $0.id == settings.bodyID }) else {
             throw SketchError.invalid("Choose a body in this document to save its shop drawing.")
+        }
+        var staged = self, settings = settings
+        if case .coordinateFormula(let formula) = settings.sectionPosition {
+            staged.ensureParameterIdentities(for: Set((parameters ?? []).map(\.name)))
+            settings.sectionPosition = try .coordinateFormula(formula.bindingParameters(to: staged.parameterIDsByName))
         }
         var drawings = shopDrawings
         if let index = drawings.firstIndex(where: { $0.bodyID == settings.bodyID }) {
@@ -1089,16 +1170,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
             }
             drawings.append(settings)
         }
-        drawingLayouts = drawings
-    }
-
-    mutating func resolveParameters() throws {
-        let values = try parameterValues()
-        for index in features.indices where !features[index].expressions.isEmpty {
-            let feature = features[index]
-            do { features[index].parameters = try feature.parameters.resolving(feature.expressions, parameters: values) }
-            catch { throw SketchError.invalid("\(feature.name): \(error.localizedDescription)") }
-        }
+        staged.drawingLayouts = drawings
+        self = staged
     }
 
     func validateResolved() throws {
@@ -1378,6 +1451,10 @@ public struct PartManifest: Codable, Equatable, Sendable {
         let configuredIDs = Set(configurations.flatMap { $0.overrides.flatMap(\.referencedParameterIDs) })
         guard configuredIDs.intersection(identities).isSubset(of: parameterIDs) else {
             throw SketchError.invalid("A configuration references an identity that is not a parameter.")
+        }
+        let boundIDs = Set(authoredParameterFormulas.flatMap { $0.parameterBindings.map { Array($0.values) } ?? [] })
+        guard boundIDs.intersection(identities).isSubset(of: parameterIDs) else {
+            throw SketchError.invalid("A formula references an identity that is not a parameter.")
         }
         let jointBodyIDs = Set(assemblyJoints.flatMap { [$0.parent.bodyID, $0.child.bodyID] }
                                + screwDrives.flatMap { [$0.shaft.bodyID, $0.nut.bodyID] })

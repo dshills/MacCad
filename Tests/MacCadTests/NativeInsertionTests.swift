@@ -7,6 +7,49 @@ import XCTest
 @testable import MacCadCore
 
 final class NativeInsertionTests: XCTestCase {
+    @MainActor func testNativeInsertionDoesNotBorrowAParameterFromAnOlderCopyOfTheDocument() async throws {
+        let service = geometry
+        let (sourceHistory, original, extrusion) = try await makeStockHistory(size: Point2(20, 10), thickness: 5,
+                                                                             geometry: service)
+        try await edit(sourceHistory) { package in
+            package.manifest.setParameters([try parameter("stock_depth", "5 mm")])
+            let index = try XCTUnwrap(package.manifest.features.firstIndex { $0.id == extrusion.id })
+            package.manifest.features[index].expressions = [.init(field: .amount, formula: try ParameterFormula("stock_depth", unit: .mm))]
+        }
+        let sharedID = try XCTUnwrap(sourceHistory.current.package.manifest.parameterIdentity(named: "stock_depth"))
+        let receiving = makeHistory(geometry: service)
+        var earlier = sourceHistory.current.package
+        earlier.manifest.reidentify(CADID())
+        receiving.open(try await receiving.prepareOpen(earlier))
+        let before = receiving.current
+
+        try await setParameters([], in: sourceHistory, checkDownstream: false)
+        XCTAssertEqual(sourceHistory.current.states[extrusion.id]?.title, "Blocked")
+        let candidate = try await receiving.prepareNativeInsertion(sourceHistory.current, selection: .all)
+        let copiedManifest = candidate.result.package.manifest
+        let copied = try XCTUnwrap(copiedManifest.features.last)
+        let missingID = try XCTUnwrap(copied.expressions.first?.formula.parameterBindings?["stock_depth"])
+        XCTAssertNotEqual(missingID, sharedID)
+        XCTAssertNil(copiedManifest.parameterName(for: missingID))
+        XCTAssertEqual(copiedManifest.parameterIdentity(named: "stock_depth"), sharedID)
+        XCTAssertEqual(candidate.result.states[copied.id]?.title, "Blocked")
+        XCTAssertEqual(candidate.result.active, before.active)
+        try compare(try XCTUnwrap(candidate.result.versions[original.version]), original)
+
+        try receiving.commit(candidate)
+        let reopened = try await roundTrip(receiving, named: "Copied Lost Parameter.maccad")
+        XCTAssertEqual(reopened.states[copied.id]?.title, "Blocked")
+        XCTAssertEqual(reopened.package.manifest.features.last?.expressions.first?.formula.parameterBindings?["stock_depth"], missingID)
+        receiving.open(reopened)
+        var repaired = reopened.package
+        try repaired.manifest.rebindMissingParameter(missingID, to: sharedID)
+        let rebuilt = try await receiving.prepareParameterEdit(repaired)
+        XCTAssertEqual(rebuilt.result.states[copied.id], .valid)
+        let repairedBody = try XCTUnwrap(rebuilt.result.bodies.first { $0.version.featureId == copied.id })
+        try compare(repairedBody, original)
+        XCTAssertEqual(rebuilt.result.active[original.id], original.version)
+    }
+
     @MainActor func testNativeInsertionTwiceRemapsMachiningAndKeepsParametersIndependent() async throws {
         let service = geometry
         let (stock, sourceBody) = try await machinedPlate(geometry: service)
@@ -58,6 +101,17 @@ final class NativeInsertionTests: XCTestCase {
         let all = try XCTUnwrap(destination.current.package.manifest.parameters)
         let transitive = try XCTUnwrap(all.first { $0.name == thickness }?.formula.references().first)
         XCTAssertFalse(["sheet_thickness", "sheet_thickness_2"].contains(transitive))
+        let copiedManifest = destination.current.package.manifest
+        let copiedDepth = try XCTUnwrap(copiedManifest.parameterIdentity(named: thickness))
+        let copiedThickness = try XCTUnwrap(copiedManifest.parameterIdentity(named: transitive))
+        let secondDepthFormula = try XCTUnwrap(secondBranch.first { $0.parameters.title == "Extrude" }?.expressions.first?.formula)
+        let secondDepth = try XCTUnwrap(secondDepthFormula.parameterBindings?.values.first)
+        XCTAssertEqual(oldNamed.expressions.first?.formula.parameterBindings, [thickness: copiedDepth])
+        XCTAssertEqual(all.first { $0.name == thickness }?.formula.parameterBindings, [transitive: copiedThickness])
+        XCTAssertNotEqual(copiedDepth, secondDepth)
+        XCTAssertFalse(source.package.manifest.parameterNamesByID.keys.contains(copiedDepth))
+        XCTAssertEqual(copiedManifest.parameterIdentity(named: "sheet_thickness"),
+                       original.package.manifest.parameterIdentity(named: "sheet_thickness"))
         let firstHole = try XCTUnwrap(firstBranch.first { $0.parameters.title == "Hole" })
         let firstBore = try XCTUnwrap(firstHole.expressions.first?.formula.references().first)
         XCTAssertNotEqual(firstBore, "bore_size")
@@ -79,6 +133,8 @@ final class NativeInsertionTests: XCTestCase {
         try compare(XCTUnwrap(reopened.versions[secondBody.version]), secondBody)
         try compare(XCTUnwrap(reopened.versions[originalBody.version]), originalBody)
         XCTAssertEqual(reopened.states[try XCTUnwrap(firstBranch.last).id], .valid)
+        XCTAssertEqual(reopened.package.manifest.parameterIdentity(named: thickness), copiedDepth)
+        XCTAssertEqual(reopened.package.manifest.parameterIdentity(named: transitive), copiedThickness)
         let untouchedSource = try await NativePackage.open(sourceURL)
         XCTAssertEqual(untouchedSource.manifest.features, sourceFeatures)
     }

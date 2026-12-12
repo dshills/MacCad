@@ -229,7 +229,8 @@ final class ExtrusionDepthHandleTests: XCTestCase {
         XCTAssertTrue(guide.isLinked)
         XCTAssertNil(document.beginExtrusionDepthDrag(.amount))
         XCTAssertFalse(document.nudgeExtrusionDepth(.amount, by: 1))
-        XCTAssertEqual(try document.command?.feature(unit: document.unit).expressions, [.init(field: .amount, formula: depth)])
+        XCTAssertEqual(try document.command?.feature(unit: document.unit).expressions,
+                       baseline.features.first { $0.id == feature.id }?.expressions)
         XCTAssertEqual(document.part.package.manifest, baseline)
         document.cancelCommand()
 

@@ -4,7 +4,7 @@ import MacCadSketch
 /// intentionally independent of this catalog.
 public struct DependencyNode: Identifiable, Equatable, Sendable {
     public enum ID: Hashable, Sendable {
-        case parameter(CADID), legacyParameter(String)
+        case parameter(CADID), legacyParameter(String), unboundParameter(String)
         case feature(CADID), sketchEntity(CADID)
         case body(CADID), bodyVersion(BodyVersion)
         case drawing(CADID), joint(CADID), screwDrive(CADID), configuration(CADID)
@@ -13,6 +13,7 @@ public struct DependencyNode: Identifiable, Equatable, Sendable {
             switch self {
             case .parameter(let id): "0/\(id)"
             case .legacyParameter(let name): "1/\(name)"
+            case .unboundParameter(let name): "1/unbound/\(name)"
             case .feature(let id): "2/\(id)"
             case .sketchEntity(let id): "3/\(id)"
             case .body(let id): "4/\(id)"
@@ -344,17 +345,24 @@ private struct DependencyCatalog {
     }
 
     private mutating func readFormula(_ formula: ParameterFormula, consumer: ID, reason: String,
-                                      bindings: [String: CADID] = [:]) {
+                                      bindings: [String: CADID]? = nil) {
+        let captured = bindings ?? formula.parameterBindings
         let symbols: Set<String>
         do {
             symbols = try formula.references()
         } catch {
             if nodes[consumer]?.status == .available { nodes[consumer]?.status = .malformedExpression }
             nodes[consumer]?.detail = "Invalid authored expression"
-            symbols = Set(bindings.keys)
+            symbols = Set(captured?.keys.map { $0 } ?? [])
         }
         for symbol in symbols {
-            let source = parameterNode(symbol, boundID: bindings[symbol])
+            let source: ID
+            if let captured, captured[symbol] == nil {
+                source = .unboundParameter(symbol)
+                add(source, title: symbol, kind: .parameter, status: .missing, detail: "Unbound parameter name")
+            } else {
+                source = parameterNode(symbol, boundID: captured?[symbol])
+            }
             connect(source, to: consumer, as: reason)
         }
     }
