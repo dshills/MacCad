@@ -94,6 +94,14 @@ For To Face, use a face selector in `termination`, for example `{"type":"toFace"
 
 Call `maccad_get_sketch_regions` with a solved sketch ID to discover regions formed by lines, circles, and arcs, along with their exact sketch-plane areas and local bounds. Pass the chosen item's `reference` object as `profileRegion` to `maccad_extrude` or `maccad_pocket` to use that region. The reference follows its source curves and junctions when dimensions change. Read the regions again if a topology edit removes the selected boundary.
 
+### Exchange sketch DXF
+
+Call `maccad_import_sketch_dxf` with the current `revision`, an absolute `path`, and `plane` set to `XY`, `XZ`, or `YZ`. Omit `units` or use `file` to read declared insertion units. For an explicit override use `mm`, `cm`, `m`, `in`, or `ft`. The optional `name` labels the sketch.
+
+The command opens a native modeling-plan preview. Read `maccad_plan_status`, then pass its plan ID to `maccad_apply_plan` or `maccad_cancel_plan`. Apply creates an editable sketch in one Undo step. A multi-step plan can import the DXF under an alias and use that alias as the sketch for a later Extrude. [Preview and apply a modeling plan](#preview-and-apply-a-modeling-plan)
+
+To export, call `maccad_export_sketch_dxf` with the current `revision`, the finished `sketch` ID, an absolute `path`, and output `units`. Omit the profile fields to export complete sketch contours, pass `profileCurves` for a subset of complete contours, or pass `profileRegion` from `maccad_get_sketch_regions` to export one bounded region with its openings. The file has full-scale analytic lines, arcs, and circles in the sketch's local coordinates. Set `overwrite: true` to replace an existing destination.
+
 ### Record and reuse a workflow
 
 1. Choose **Model → Modeling Workflows…** or find **Modeling Workflows** with Command-K. Click **Record Workflow** and work in the model. The inspector shows the recording count and opens the workflow panel when clicked.

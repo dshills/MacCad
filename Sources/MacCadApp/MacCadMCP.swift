@@ -28,6 +28,7 @@ struct MacCadMCP {
                                                       "required": ["sketch", "point"], "additionalProperties": false]
     private static let sketchArguments: Object = ["revision": integer, "shape": choice(["rectangle", "circle"]),
         "origin": coordinates, "width": number, "height": number, "radius": number, "name": string, "preview": boolean]
+    private static let sketchDXFUnits = SketchDXF.Unit.allCases.map(\.rawValue)
 
     private static func tool(_ name: String, _ description: String, _ properties: Object = [:],
                              requiring: [String] = [], readOnly: Bool = false) -> Tool {
@@ -49,7 +50,7 @@ struct MacCadMCP {
              requiring: ["body", "kind"], readOnly: true),
         tool("get_planar_face", "Read the exact native sketch frame and trimmed-face centroid using a persistent face reference or an extrusion cap.",
              faceArguments, requiring: ["body"], readOnly: true),
-        tool("get_sketch_regions", "List bounded straight-line regions of a solved sketch with persistent references, areas, and local bounds.",
+        tool("get_sketch_regions", "List bounded regions of a solved sketch with persistent references, areas, and local bounds.",
              ["sketch": string, "offset": integer, "limit": integer], requiring: ["sketch"], readOnly: true),
         tool("edit_feature", "Preview or apply a native feature edit. Append, replace, suppress, restore, move, or delete. Feature objects use the native manifest format.",
              ["revision": integer, "action": choice(["append", "replace", "suppress", "restore", "move", "delete"]),
@@ -66,6 +67,9 @@ struct MacCadMCP {
         tool("create_face_sketch", "Create a dimensioned rectangle or circle attached to a persistent planar face. Defaults to the face centroid; explicit origins use local millimeters.",
              sketchArguments.merging(["support": faceSelector], uniquingKeysWith: { existing, _ in existing }),
              requiring: ["revision", "support", "shape"]),
+        tool("import_sketch_dxf", "Preview a local sketch DXF as an editable sketch in the active component. Omit units or use file to use declared units. Apply or cancel the returned modeling plan.",
+             ["revision": integer, "path": string, "plane": choice(DatumPlane.allCases.map(\.rawValue)),
+              "units": choice(["file"] + sketchDXFUnits), "name": string], requiring: ["revision", "path", "plane"]),
         tool("extrude", "Create a Fixed Depth or To Face Extrude, Join, or Cut, or a Through All Cut. Lengths are millimeters and draftAngle is degrees.",
              ["revision": integer, "sketch": string, "distance": number, "direction": choice(["normal", "reverse", "symmetric", "twoSides"]),
               "mode": choice(["newBody", "join", "cut"]), "target": string, "targets": strings, "reverseDepth": number, "startOffset": number,
@@ -124,6 +128,10 @@ struct MacCadMCP {
              requiring: ["revision", "path"]),
         tool("export_model", "Export visible or specified active bodies to STEP or STL. Set overwrite explicitly to replace a file.",
              ["format": choice(["step", "stl"]), "path": string, "bodies": strings, "overwrite": boolean], requiring: ["format", "path"]),
+        tool("export_sketch_dxf", "Export complete contours or one bounded region of a solved sketch as full-scale analytic DXF. Choose at most one of profileCurves and profileRegion. Set overwrite explicitly to replace a file.",
+             ["revision": integer, "path": string, "sketch": string, "units": choice(sketchDXFUnits),
+              "profileCurves": ["type": "array", "items": string, "minItems": 1, "maxItems": SketchDXF.maximumCurveCount],
+              "profileRegion": object, "overwrite": boolean], requiring: ["revision", "path", "sketch", "units"]),
         tool("measure", "Measure exact B-rep mass properties, edge length, face area, vertex position, or body clearance. Results use millimeters.",
              ["body": string, "kind": choice(["mass", "length", "area", "vertex", "clearance"]),
               "reference": string, "otherBody": string], requiring: ["body", "kind"], readOnly: true),
@@ -210,6 +218,7 @@ struct MacCadMCP {
         case "maccad_create_face_sketch":
             try requireRevision(args, in: doc)
             return try await append(faceSketch(args, in: doc.part, geometry: doc.geometry), args: args, in: doc)
+        case "maccad_import_sketch_dxf": return try previewSketchDXFImport(args, in: doc)
         case "maccad_extrude": return try await append(extrusion(args, in: doc.part), args: args, in: doc)
         case "maccad_pocket":
             try requireRevision(args, in: doc)
@@ -267,6 +276,7 @@ struct MacCadMCP {
                 throw MCPFailure(doc.error ?? "STEP import did not create a feature.")
             }
         case "maccad_export_model": return try await export(args, from: doc)
+        case "maccad_export_sketch_dxf": return try await exportSketchDXF(args, from: doc)
         case "maccad_measure": return try await measure(args, in: doc)
         case "maccad_measure_sketch_points": return try measureSketchPoints(args, in: doc)
         case "maccad_select": try select(args, in: doc)
@@ -561,6 +571,46 @@ struct MacCadMCP {
                            inputs: [.datum(plane)], name: args.optional("name"))
     }
 
+    private func previewSketchDXFImport(_ args: Arguments, in document: SceneDocument) throws -> Object {
+        let revision: UInt64 = try args.required("revision")
+        var arguments = args.values.filter { !MacCadModelingPlan.planOwnedArguments.contains($0.key) }
+        if let name = arguments["name"] as? String, name.hasPrefix("$") {
+            arguments["name"] = ["$literal": name]
+        }
+        let command = MacCadModelingPlan.Command.importSketchDXF
+        let plan = try MacCadModelingPlan(label: command.title, objects: [
+            ["command": command.rawValue, "arguments": arguments] as Object
+        ])
+        try beginPlan(plan, in: document, revision: revision)
+        return planStatus(in: document)
+    }
+
+    private func sketchDXFImport(_ args: Arguments, in part: PartEvaluation, componentID: CADID?) async throws -> NativeEdit {
+        let url = try args.path(extensions: ["dxf"])
+        let plane: DatumPlane = try args.required("plane")
+        let unitName: String = try args.optional("units") ?? "file"
+        let unit = SketchDXF.Unit(rawValue: unitName)
+        guard unitName == "file" || unit != nil else { throw MCPFailure("Choose file or a supported DXF unit.") }
+        let draft = try await SceneDocument.readSketchDXF(from: url, unit: unit)
+        try Task.checkCancellation()
+        let name: String
+        if let supplied: String = try args.optional("name") {
+            name = supplied
+        } else {
+            let base = SceneDocument.sketchDXFImportBaseName(for: url)
+            let used = Set(part.package.manifest.features.map(\.name))
+            var candidate = base, number = 2
+            while used.contains(candidate) {
+                candidate = "\(base) \(number)"
+                number += 1
+            }
+            name = candidate
+        }
+        let feature = Feature(.sketch(.init(frame: SketchFrame(plane), draft: draft)), inputs: [.datum(plane)],
+                              name: name, componentID: componentID)
+        return nativeAppend(feature, in: part)
+    }
+
     private func faceSketch(_ args: Arguments, in part: PartEvaluation, geometry: GeometryService) async throws -> Feature {
         let face = try planarFace(Arguments(values: args.object("support")), in: part)
         let solid = face.body.scene.solid
@@ -634,7 +684,8 @@ struct MacCadMCP {
                                                draftAngle: angle.map { $0 * .pi / 180 }, endOffset: endOffset, multipleTargets: targets.count > 1,
                                                profileRegion: args.optional("profileRegion"), requiresEndFaceCoverage: requiresEndFaceCoverage)
         return try Feature(.extrude(parameters), inputs: inputs, name: args.optional("name"),
-                           expressions: distanceExpression(args, in: part))
+                           expressions: distanceExpression(args, in: part),
+                           componentID: part.package.manifest.componentOwner(ofFeature: sketch))
     }
 
     private func extrusionTargets(_ args: Arguments, mode: ExtrudeParameters.Mode, in part: PartEvaluation) throws -> [BodyVersion] {
@@ -755,12 +806,13 @@ struct MacCadMCP {
 
     func beginPlan(_ plan: MacCadModelingPlan, in document: SceneDocument, revision: UInt64) throws {
         let geometry = document.geometry
+        let componentID = document.activeComponentID ?? document.part.package.manifest.components.first?.id
         try document.beginModelingPlan(plan, revision: revision) { history, progress in
-            try await execute(plan, in: history, geometry: geometry, progress: progress)
+            try await execute(plan, in: history, geometry: geometry, componentID: componentID, progress: progress)
         }
     }
 
-    private func execute(_ plan: MacCadModelingPlan, in history: PartHistory, geometry: GeometryService,
+    private func execute(_ plan: MacCadModelingPlan, in history: PartHistory, geometry: GeometryService, componentID: CADID?,
                          progress: (Int) -> Void) async throws -> [Object] {
         var results: [Object] = []
         var aliases: [String: Int] = [:]
@@ -784,6 +836,7 @@ struct MacCadMCP {
                 switch step.command {
                 case .createSketch: edit = nativeAppend(try sketch(args), in: part)
                 case .createFaceSketch: edit = try await nativeAppend(faceSketch(args, in: part, geometry: geometry), in: part)
+                case .importSketchDXF: edit = try await sketchDXFImport(args, in: part, componentID: componentID)
                 case .extrude: edit = nativeAppend(try extrusion(args, in: part), in: part)
                 case .pocket: edit = try await pocket(args, in: part, geometry: geometry)
                 case .setExtrusionDepth: edit = try extrusionDepth(args, in: part)
@@ -852,6 +905,17 @@ struct MacCadMCP {
             else { try await geometry.writeSTL(bodies, to: staged) }
         }
         return ["path": url.path, "bodies": bodies.count]
+    }
+
+    private func exportSketchDXF(_ args: Arguments, from document: SceneDocument) async throws -> Object {
+        let url = try args.path(extensions: ["dxf"])
+        let revision: UInt64 = try args.required("revision")
+        let unitName: String = try args.required("units")
+        guard let unit = SketchDXF.Unit(rawValue: unitName) else { throw MCPFailure("Choose a supported DXF output unit.") }
+        let curves = try await document.exportSketchDXF(to: url, unit: unit, sketchID: args.required("sketch"), revision: revision,
+                                                         curveIDs: args.optional("profileCurves"), region: args.optional("profileRegion"),
+                                                         overwrite: args.optional("overwrite") ?? false)
+        return ["path": url.path, "curves": curves, "revision": revision]
     }
 
     private func insertReusablePart(_ args: Arguments, into doc: SceneDocument) async throws -> Object {

@@ -1,4 +1,6 @@
+import AppKit
 import MacCadSketch
+import simd
 import XCTest
 @testable import MacCad
 @testable import MacCadCore
@@ -110,6 +112,198 @@ final class SketchDXFProfileExportTests: XCTestCase {
             XCTAssertEqual(radii[1], 12, accuracy: 1e-8)
         }
         XCTAssertEqual(document.part.package.manifest, manifest)
+    }
+
+    @MainActor func testExplicitSketchExportCancelsDuringGeometryProofAndRetriesIndependentlyOfSelection() async throws {
+        let gate = QualificationGate(resources: testResources, holdTimeout: .seconds(12))
+        let (document, sketch, other) = try await openSketchesForExplicitExport(geometry: gate.geometry)
+        defer { gate.signal(); document.cancelOperations() }
+        let baseline = document.part.package.manifest
+        let folder = try temporaryFolder()
+        let destination = folder.appendingPathComponent("Existing.dxf")
+        let original = Data("previous sketch export".utf8)
+        try original.write(to: destination)
+
+        gate.arm()
+        let canceled = Task {
+            try await document.exportSketchDXF(to: destination, unit: .inch, sketchID: sketch, revision: baseline.revision,
+                                               curveIDs: nil, region: nil, overwrite: true)
+        }
+        defer { canceled.cancel() }
+        _ = try await waitForObservation("DXF export begins exact profile validation", timeout: .seconds(5)) {
+            gate.isEntered ? true : nil
+        }
+        XCTAssertEqual(try Data(contentsOf: destination), original)
+        canceled.cancel()
+        gate.signal()
+        do {
+            _ = try await canceled.value
+            XCTFail("A canceled sketch DXF export must not install the file.")
+        } catch is CancellationError {}
+        XCTAssertEqual(try Data(contentsOf: destination), original)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [destination.lastPathComponent])
+
+        document.selectFeature(sketch)
+        gate.arm()
+        let retry = Task {
+            try await document.exportSketchDXF(to: destination, unit: .inch, sketchID: sketch, revision: baseline.revision,
+                                               curveIDs: nil, region: nil, overwrite: true)
+        }
+        defer { retry.cancel() }
+        _ = try await waitForObservation("DXF retry begins exact profile validation", timeout: .seconds(5)) {
+            gate.isEntered ? true : nil
+        }
+        document.selectFeature(other)
+        gate.signal()
+        let curveCount = try await retry.value
+        let data = try Data(contentsOf: destination)
+        XCTAssertEqual(curveCount, 1)
+        XCTAssertEqual(try SketchDXF.declaredUnit(in: data), .inch)
+        let circle = try XCTUnwrap(SketchDXF.decode(data).entities.first?.curve.radius)
+        XCTAssertEqual(circle, 12, accuracy: 1e-9)
+        XCTAssertEqual(document.selectedFeature, other)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [destination.lastPathComponent])
+    }
+
+    @MainActor func testExplicitSketchExportRejectsRevisionChangeDuringGeometryProof() async throws {
+        let gate = QualificationGate(resources: testResources, holdTimeout: .seconds(12))
+        let (document, sketch, _) = try await openSketchesForExplicitExport(geometry: gate.geometry)
+        defer { gate.signal(); document.cancelOperations() }
+        let revision = document.part.package.manifest.revision
+        let folder = try temporaryFolder()
+        let destination = folder.appendingPathComponent("Existing.dxf")
+        let original = Data("previous sketch export".utf8)
+        try original.write(to: destination)
+
+        gate.arm()
+        let exporting = Task {
+            try await document.exportSketchDXF(to: destination, unit: .mm, sketchID: sketch, revision: revision,
+                                               curveIDs: nil, region: nil, overwrite: true)
+        }
+        defer { exporting.cancel() }
+        _ = try await waitForObservation("DXF export begins exact profile validation", timeout: .seconds(5)) {
+            gate.isEntered ? true : nil
+        }
+        document.setUnits(.inch)
+        await document.waitUntilIdle()
+        XCTAssertGreaterThan(document.part.package.manifest.revision, revision)
+        XCTAssertTrue(gate.geometry.isWorkerBusy)
+        gate.signal()
+        do {
+            _ = try await exporting.value
+            XCTFail("A sketch DXF export from an obsolete revision must not install the file.")
+        } catch {
+            XCTAssertFalse(error is CancellationError, "The export must reject the changed revision.")
+        }
+        XCTAssertEqual(try Data(contentsOf: destination), original)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [destination.lastPathComponent])
+    }
+
+    @MainActor func testMCPImportsDXFIntoAnIsolatedPlacedComponentInOneUndo() async throws {
+        var outline = SketchDraft()
+        try outline.positionedSlot(firstCenter: Point2(18, 12), centerDistance: 46, radius: 9, axis: .horizontal)
+        outline.entities.append(.init(.circle(center: Point2(35, 12), radius: 4)))
+        let source = try temporaryFolder().appendingPathComponent("Slotted Plate.dxf")
+        try SketchDXF.encode(outline.entities.filter(\.contributesToProfile).map(\.curve), unit: .inch).write(to: source)
+
+        let history = makeHistory()
+        let rootSketch = try Feature.rectSketch(.zero, Point2(4, 4), name: "Root Layout")
+        try await append(rootSketch, to: history)
+        let (create, owner) = try await history.prepareCreateComponent(name: "Fixture")
+        try history.commit(create)
+        var stockSketch = try Feature.rectSketch(.zero, Point2(8, 4), name: "Fixture Base")
+        stockSketch.componentID = owner
+        var stock = Feature.extrude(stockSketch.id, distance: 2)
+        stock.componentID = owner
+        try await append([stockSketch, stock], to: history)
+        let placement = ComponentPlacement(translation: SIMD3(25, -7, 4), rotation: SIMD3(0, 0, .pi / 2))
+        try history.commit(await history.prepareComponentPlacement(owner, placement: placement))
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        document.activateComponent(owner)
+        XCTAssertEqual(document.activeComponentID, owner)
+        document.setComponentVisible(false, for: nil)
+        document.isolateComponent(owner)
+        XCTAssertTrue(document.showsBodyIsolation)
+        let baseline = document.part.package.manifest
+        XCTAssertFalse(document.canUndo)
+
+        let plan = try MacCadModelingPlan(label: "Import the slotted plate", objects: [
+            ["command": "maccad_import_sketch_dxf", "arguments": ["path": source.path, "plane": "XZ", "units": "file"]]
+        ])
+        try MacCadMCP(application: Application()).beginPlan(plan, in: document, revision: baseline.revision)
+        try await waitUntil { document.modelingPlan?.phase != .preparing }
+        XCTAssertEqual(document.modelingPlan?.phase, .ready, document.modelingPlan?.issue ?? "")
+        XCTAssertEqual(document.part.package.manifest, baseline)
+
+        let planID = try XCTUnwrap(document.modelingPlan?.id)
+        let proposed = try XCTUnwrap(document.displayPart.package.manifest.features.last)
+        XCTAssertEqual(proposed.name, "Slotted Plate")
+        XCTAssertEqual(proposed.componentID, owner)
+        XCTAssertEqual(proposed.inputs, [.datum(.xz)])
+        XCTAssertTrue(document.showsUncommittedGeometry)
+        XCTAssertFalse(document.viewportSketches.contains { $0.reference.profile == rootSketch.id })
+        let proposedCurves = document.viewportSketches.filter { $0.reference.profile == proposed.id }
+        XCTAssertEqual(proposedCurves.count, 5)
+        let frame = try XCTUnwrap(proposedCurves.first?.frame)
+        assertDistance(frame.origin, placement.translation)
+        assertDistance(frame.xDirection, SIMD3<Double>(0, 1, 0))
+        assertDistance(frame.yDirection, SIMD3<Double>(0, 0, 1))
+        let capCount = proposedCurves.filter { $0.curve.kind == .arc }.count
+        XCTAssertEqual(capCount, 2)
+        let opening = try XCTUnwrap(proposedCurves.first { $0.curve.kind == .circle })
+        XCTAssertEqual(try XCTUnwrap(opening.curve.radius), 4, accuracy: 1e-8)
+        try await captureProposedDXFIfRequested(proposedCurves)
+
+        document.setReviewView(.current)
+        XCTAssertFalse(document.viewportSketches.contains { $0.reference.profile == proposed.id })
+        document.setReviewView(.proposed)
+        try document.applyModelingPlan(id: planID)
+        XCTAssertEqual(document.modelingPlan?.phase, .applied)
+        XCTAssertEqual(document.part.package.manifest.revision, baseline.revision + 1)
+        XCTAssertEqual(document.part.package.manifest.features.last, proposed)
+        XCTAssertEqual(document.part.sketches[proposed.id]?.frame, SketchFrame(.xz))
+        XCTAssertTrue(document.viewportSketches.contains { $0.reference.profile == proposed.id })
+
+        document.undo()
+        XCTAssertEqual(document.part.package.manifest.features, baseline.features)
+        XCTAssertEqual(document.part.package.manifest.components, baseline.components)
+        XCTAssertFalse(document.viewportSketches.contains { $0.reference.profile == proposed.id })
+        XCTAssertFalse(document.canUndo)
+    }
+
+    @MainActor private func captureProposedDXFIfRequested(_ sketches: [ViewportSketch]) async throws {
+        guard let path = ProcessInfo.processInfo.environment["MACCAD_MCP_DXF_SCREENSHOT"] else { return }
+        let size = CGSize(width: 1100, height: 680)
+        let points = sketches.flatMap(\.extentPoints)
+        let first = try XCTUnwrap(points.first)
+        let frame = try XCTUnwrap(sketches.first?.frame)
+        var camera = Camera()
+        camera.angles = Camera.angles(facing: frame.normal)
+        camera.fit(minimum: points.reduce(first, simd_min), maximum: points.reduce(first, simd_max))
+        let projection = ViewportSketchProjection(camera: camera, size: size, aspect: Float(size.width / size.height),
+                                                  comparesBlueprint: false)
+        let renderer = try ViewportRenderer()
+        try renderer.setSketchPaths(sketches.map { $0.tessellated(in: projection) }, profile: sketches.first?.reference.profile)
+        let background = StudioSettings.clearColor(nil, light: false, increasedContrast: false, forPNG: true)
+        let image = try await renderer.captureViewport(width: Int(size.width), height: Int(size.height), camera: camera, framing: nil,
+                                                       blueprintSplit: nil, section: nil, clearColor: background, contourWidth: 1)
+        let data = try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
+        try data.write(to: URL(fileURLWithPath: path), options: .atomic)
+    }
+
+    @MainActor private func openSketchesForExplicitExport(geometry: GeometryService) async throws -> (SceneDocument, CADID, CADID) {
+        func circle(_ radius: Double, name: String) -> Feature {
+            let draft = SketchDraft(entities: [.init(.circle(center: .zero, radius: radius))])
+            return Feature(.sketch(.init(frame: SketchFrame(.xy), draft: draft)), inputs: [.datum(.xy)], name: name)
+        }
+        let history = makeHistory(geometry: geometry)
+        let first = circle(12, name: "Specified Sketch")
+        let second = circle(3, name: "Selected Sketch")
+        try await append([first, second], to: history)
+        let document = try await openDocument(copyOf: history.current.package, geometry: geometry)
+        return (document, first.id, second.id)
     }
 
     @MainActor private func openProfile(_ draft: SketchDraft, name: String) async throws -> (SceneDocument, CADID) {

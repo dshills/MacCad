@@ -68,6 +68,7 @@ def check(client, scratch):
     tools = client.request("tools/list")["result"]["tools"]
     assert any(tool["name"] == "maccad_edit_feature" for tool in tools)
     assert any(tool["name"] == "maccad_reference_repair" for tool in tools)
+    assert {"maccad_import_sketch_dxf", "maccad_export_sketch_dxf"} <= {tool["name"] for tool in tools}
     assert client.call("list_documents") == {"documents": []}
 
     new = client.call("new_document")
@@ -149,6 +150,7 @@ def check(client, scratch):
     check_face_modeling(client, scratch)
     check_sketch_region(client, scratch)
     check_curved_sketch_region(client, scratch)
+    check_sketch_dxf(client, scratch)
     check_component_insertion(client, scratch)
     check_face_reference_repair(client, scratch)
     check_edge_reference_repair(client, scratch)
@@ -594,6 +596,126 @@ def check_curved_sketch_region(client, scratch):
     client.call("close_document", document=reopened["id"])
 
 
+def check_sketch_dxf(client, scratch):
+    # An inch-scale slot with an internal bore and a separate circular contour.
+    scale = 25.4
+    slot_area = (4 + math.pi * (1 - .25 ** 2)) * scale ** 2
+    pairs = [
+        (0, "SECTION"), (2, "HEADER"), (9, "$INSUNITS"), (70, 1), (0, "ENDSEC"),
+        (0, "SECTION"), (2, "ENTITIES"),
+        (0, "LINE"), (10, 1), (20, 0), (11, 3), (21, 0),
+        (0, "ARC"), (10, 3), (20, 1), (40, 1), (50, 270), (51, 90),
+        (0, "LINE"), (10, 3), (20, 2), (11, 1), (21, 2),
+        (0, "ARC"), (10, 1), (20, 1), (40, 1), (50, 90), (51, 270),
+        (0, "CIRCLE"), (10, 2), (20, 1), (40, .25),
+        (0, "CIRCLE"), (10, 7), (20, 1), (40, .25),
+        (0, "ENDSEC"), (0, "EOF"),
+    ]
+    source = scratch / "MCP Slotted Layout.dxf"
+    source.write_text("".join(f"{code}\n{value}\n" for code, value in pairs), encoding="ascii")
+
+    document = client.call("new_document")["id"]
+    import_request = {"document": document, "revision": 0, "path": str(source), "plane": "XZ",
+                      "name": "MCP Slotted Layout"}
+
+    ready = wait_for_plan(client, document, client.call("import_sketch_dxf", **import_request), "ready")
+    assert ready["stepCount"] == ready["completedSteps"] == 1 and not ready["bodies"], ready
+    assert client.call("get_model", document=document)["manifest"]["features"] == []
+    assert client.call("cancel_plan", document=document, planId=ready["planId"])["status"] == "canceled"
+    client.call("apply_plan", document=document, planId=ready["planId"], error=True)
+    assert client.call("get_model", document=document)["manifest"]["features"] == []
+
+    ready = wait_for_plan(client, document, client.call("import_sketch_dxf", **import_request), "ready")
+    sketch = ready["results"][0]["featureID"]
+    applied = client.call("apply_plan", document=document, planId=ready["planId"])
+    assert applied["revision"] == 1 and applied["canUndo"] and not applied["bodies"], applied
+    model = client.call("get_model", document=document)
+    (feature,) = model["manifest"]["features"]
+    assert feature["id"] == sketch and feature["name"] == "MCP Slotted Layout", feature
+    assert feature["inputs"] == [{"role": "support", "kind": "datum", "plane": "XZ"}], feature
+    curves = feature["parameters"]["entities"]
+    assert [curve["kind"] for curve in curves] == ["line", "arc", "line", "arc", "circle", "circle"], curves
+    for arc in [curve for curve in curves if curve["kind"] == "arc"]:
+        assert math.isclose(arc["radius"], scale, abs_tol=1e-8), arc
+        assert math.isclose(abs(arc["sweep"]), math.pi, abs_tol=1e-9), arc
+    assert model["featureStates"][0]["state"] == "Valid", model
+    client.call("import_sketch_dxf", **import_request, error=True)
+    undone = client.call("history", document=document, revision=1, action="undo")
+    assert not undone["canUndo"] and undone["canRedo"], undone
+    assert client.call("get_model", document=document)["manifest"]["features"] == []
+    client.call("history", document=document, revision=undone["revision"], action="redo")
+
+    project = str(scratch / "MCP Slotted Layout.maccad")
+    client.call("save_document", document=document, path=project)
+    client.call("close_document", document=document)
+    reopened = client.call("open_document", path=project)
+    document, revision = reopened["id"], reopened["revision"]
+    (saved_sketch,) = client.call("get_model", document=document)["manifest"]["features"]
+    assert saved_sketch["id"] == sketch and saved_sketch["parameters"]["entities"] == curves, saved_sketch
+    regions = client.call("get_sketch_regions", document=document, sketch=sketch)
+    slot = max(regions["items"], key=lambda item: item["areaMM2"])
+    assert math.isclose(slot["areaMM2"], slot_area, abs_tol=1e-6), slot
+    assert all(math.isclose(actual, expected, abs_tol=1e-8)
+               for actual, expected in zip(slot["maximumLocalMM"], [4 * scale, 2 * scale])), slot
+
+    destination = scratch / "MCP Slotted Contour.dxf"
+    sentinel = b"Keep existing contents"
+    destination.write_bytes(sentinel)
+    chosen = [curve["id"] for curve in curves[:-1]]
+    export_request = {"document": document, "revision": revision, "path": str(destination), "sketch": sketch, "units": "cm"}
+    rejected = [
+        {"revision": revision - 1, "overwrite": True, "profileRegion": slot["reference"]},
+        {"overwrite": True, "profileCurves": chosen, "profileRegion": slot["reference"]},
+        {"overwrite": True, "profileCurves": [str(uuid4())]},
+        {"overwrite": True, "profileCurves": chosen[:1]},
+        {"profileRegion": slot["reference"]},
+    ]
+    for overrides in rejected:
+        client.call("export_sketch_dxf", **(export_request | overrides), error=True)
+        assert destination.read_bytes() == sentinel
+
+    def verify_export(**scope):
+        exported = client.call("export_sketch_dxf", **export_request, overwrite=True, **scope)
+        assert exported["path"] == str(destination) and exported["curves"] == 5, exported
+        data = destination.read_bytes()
+        assert b"$INSUNITS\n70\n5" in data and data.rstrip().endswith(b"0\nEOF"), data
+        fields = data.decode("ascii").splitlines()
+        groups = list(zip(fields[::2], fields[1::2]))
+        kinds = [value for code, value in groups if code == "0" and value in ("LINE", "ARC", "CIRCLE")]
+        assert sorted(kinds) == ["ARC", "ARC", "CIRCLE", "LINE", "LINE"], kinds
+        radii = sorted(float(value) for code, value in groups if code == "40")
+        assert len(radii) == 3 and all(math.isclose(actual, expected, abs_tol=1e-8)
+                   for actual, expected in zip(radii, [.635, 2.54, 2.54])), radii
+        return data
+
+    verify_export(profileCurves=chosen)
+    region_dxf = verify_export(profileRegion=slot["reference"])
+    assert client.call("get_model", document=document)["document"]["revision"] == revision
+    client.call("close_document", document=document)
+
+    # Reimport the selected region without declared units and use its plan alias.
+    unitless = scratch / "MCP Unitless Slotted Contour.dxf"
+    unitless.write_bytes(region_dxf.replace(b"$INSUNITS\n70\n5", b"$INSUNITS\n70\n0", 1))
+    document = client.call("new_document")["id"]
+    arguments = {"path": str(unitless), "plane": "XZ"}
+    failed = client.call("import_sketch_dxf", document=document, revision=0, **arguments)
+    failure = wait_for_plan(client, document, failed, "failed")
+    assert "units" in failure["message"].lower(), failure
+    assert client.call("get_model", document=document)["manifest"]["features"] == []
+    plan = client.call("preview_plan", document=document, revision=0, steps=[
+        {"command": "maccad_import_sketch_dxf", "as": "contour", "arguments": arguments | {"units": "cm"}},
+        {"command": "maccad_extrude", "arguments": {"sketch": "$contour", "distance": 3}},
+    ])
+    ready = wait_for_plan(client, document, plan, "ready")
+    (body,) = ready["bodies"]
+    assert body["solidCount"] == 1 and math.isclose(body["volumeMM3"], 3 * slot_area, abs_tol=1e-6), body
+    for key, bounds in [("minimumMM", [0, -3, 0]), ("maximumMM", [4 * scale, 0, 2 * scale])]:
+        assert all(math.isclose(actual, expected, abs_tol=1e-7) for actual, expected in zip(body[key], bounds)), body
+    client.call("cancel_plan", document=document, planId=ready["planId"])
+    assert client.call("get_model", document=document)["manifest"]["features"] == []
+    client.call("close_document", document=document)
+
+
 def check_world_sketch_point_measurement(client, scratch):
     document = client.call("new_document")["id"]
     revision = 0
@@ -845,4 +967,4 @@ if __name__ == "__main__":
             client.process.wait()
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
-    print("MacCad MCP verified: sketch regions, face sketch, pocket, scoped and associative modeling, component insertion, reference repair, workflow replay, native save, STEP, PDF, SVG and DXF")
+    print("MacCad MCP verified: sketch regions, face sketch, sketch DXF, pocket, scoped and associative modeling, component insertion, reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")

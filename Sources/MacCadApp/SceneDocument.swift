@@ -1,4 +1,5 @@
 import Combine
+import Darwin
 import Foundation
 import MacCadCore
 import MacCadPersistence
@@ -2931,6 +2932,7 @@ final class SceneDocument: ObservableObject {
         let diagnosed = visibleInvalidProfile?.sketch, inspectedSection = viewportLoftSectionOutline?.sketch
         let imported = nativeInsertionPreviewSketchIDs
         let filteredComponents = !hiddenComponentIDs.isEmpty || showsComponentIsolation
+        let displayedOwners = filteredComponents ? displayed.package.manifest.componentOwnership.features : [:]
         return displayed.package.manifest.features.prefix { $0.id != inputCommand?.id }.compactMap { feature in
             let id = feature.id
             let source = id == inspectedSection ? authoringPart : displayed
@@ -2942,7 +2944,7 @@ final class SceneDocument: ObservableObject {
                   inputCommand?.loftProfiles.contains(Optional(id)) == true
             guard let sketch = source.sketches[id], required || displayed.sketchVisible(id) else { return nil }
             if filteredComponents && !required {
-                let owner = componentOwner(ofFeature: id)
+                let owner = displayedOwners[id]
                 guard componentIsVisible(owner), !showsComponentIsolation || bodyIsolation?.scope == .component(owner) else { return nil }
             }
             return (id, feature.componentID, sketch, showingCopy)
@@ -5623,25 +5625,47 @@ final class SceneDocument: ObservableObject {
 
     var canImportSketchDXF: Bool { canStartFeature && !editing && !commandSearch }
 
+    static func readSketchDXF(from url: URL, unit: SketchDXF.Unit?) async throws -> SketchDraft {
+        let reader = Task.detached(priority: .userInitiated) {
+            let file: FileHandle = try url.withUnsafeFileSystemRepresentation { path in
+                guard let path else { throw CocoaError(.fileReadInvalidFileName) }
+                let descriptor = Darwin.open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
+                guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+                let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+                var metadata = stat()
+                guard fstat(descriptor, &metadata) == 0, metadata.st_mode & S_IFMT == S_IFREG else {
+                    throw SketchError.invalid("Choose a regular DXF file.")
+                }
+                return file
+            }
+            defer { try? file.close() }
+            try Task.checkCancellation()
+            let data = try file.read(upToCount: SketchDXF.maximumFileSize + 1) ?? Data()
+            return try SketchDXF.decode(data, unit: unit)
+        }
+        return try await withTaskCancellationHandler {
+            let result = try await reader.value
+            try Task.checkCancellation()
+            return result
+        } onCancel: { reader.cancel() }
+    }
+
+    static func sketchDXFImportBaseName(for url: URL) -> String {
+        let fileName = url.deletingPathExtension().lastPathComponent
+        let cleaned = fileName.components(separatedBy: .controlCharacters).joined(separator: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? "DXF Sketch" : String(cleaned.unicodeScalars.prefix(100))
+    }
+
     @discardableResult
     func importSketchDXF(_ url: URL, plane: DatumPlane, unit: SketchDXF.Unit? = nil) -> Task<Void, Never>? {
         guard canImportSketchDXF else { return nil }
         return run { document in
-            let draft = try await document.runDetached {
-                let values = try url.resourceValues(forKeys: [.isRegularFileKey])
-                guard values.isRegularFile == true else { throw SketchError.invalid("Choose a regular DXF file.") }
-                let file = try FileHandle(forReadingFrom: url)
-                defer { try? file.close() }
-                let data = try file.read(upToCount: SketchDXF.maximumFileSize + 1) ?? Data()
-                return try SketchDXF.decode(data, unit: unit)
-            }
+            let draft = try await Self.readSketchDXF(from: url, unit: unit)
             let solution = try await document.runSketchSolver(draft)
             try Task.checkCancellation()
             guard solution.status.accepted else { throw SketchError.invalid("The imported curves could not be solved as a sketch.") }
-            let fileName = url.deletingPathExtension().lastPathComponent
-            let cleaned = fileName.components(separatedBy: .controlCharacters).joined(separator: " ")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            let base = cleaned.isEmpty ? "DXF Sketch" : String(cleaned.unicodeScalars.prefix(100))
+            let base = Self.sketchDXFImportBaseName(for: url)
             document.sketchDatum = plane
             document.showSketch(SketchSession(name: document.availableFeatureName(base), frame: SketchFrame(plane),
                                               support: .datum(plane), draft: solution.sketch,
@@ -5673,20 +5697,29 @@ final class SceneDocument: ObservableObject {
         fileprivate let evaluationID: UUID
     }
 
+    private var canPrepareSketchDXF: Bool {
+        !commandSearch && !isWorking && !saving && !fileFinalizing && !isExporting && !waitingForInitialContents && exportRequest == nil
+    }
+
     private var sketchDXFSource: SketchDXFSource? {
-        guard !commandSearch, !isWorking, !saving, !fileFinalizing, !isExporting, exportRequest == nil else { return nil }
+        guard canPrepareSketchDXF else { return nil }
         if let sketch, canChooseSketchTool, !isSolvingSketchDraft, sketchEditFeedback.summary == nil {
             return .init(id: sketch.id, name: sketch.name, editing: true,
                          profile: SketchDraft(entities: sketch.draft.entities.filter(\.contributesToProfile),
                                               coordinateSpace: sketch.draft.coordinateSpace),
                          selection: selectedSketchCurveIDs)
         }
-        guard !editing, let id = selectedFeature, let feature = part.package.manifest.features.first(where: { $0.id == id }),
+        guard !editing, let id = selectedFeature else { return nil }
+        return committedSketchDXFSource(id)
+    }
+
+    private func committedSketchDXFSource(_ id: CADID, selection: Set<CADID> = []) -> SketchDXFSource? {
+        guard let feature = part.package.manifest.features.first(where: { $0.id == id }),
               let solution = part.sketches[id]?.solution, solution.status.accepted else { return nil }
         return .init(id: id, name: feature.name, editing: false,
                      profile: SketchDraft(entities: solution.sketch.entities.filter(\.contributesToProfile),
                                           coordinateSpace: solution.sketch.coordinateSpace),
-                     selection: [])
+                     selection: selection)
     }
 
     var sketchDXFExportName: String? {
@@ -5727,17 +5760,52 @@ final class SceneDocument: ObservableObject {
             }
             draft = choice.draft
         } else { draft = options.source.contours }
+        try await installSketchDXF(draft, to: url, unit: unit, overwrite: true, observingSelection: true, staleMessage: message)
+    }
+
+    func exportSketchDXF(to url: URL, unit: SketchDXF.Unit, sketchID: CADID, revision: UInt64,
+                         curveIDs: [CADID]?, region: SketchRegionReference?, overwrite: Bool) async throws -> Int {
+        let message = "The sketch or document changed. Read the current revision and choose the profile again."
+        guard canPrepareSketchDXF, !editing, part.package.manifest.revision == revision else { throw SketchError.invalid(message) }
+        guard curveIDs == nil || region == nil else { throw SketchError.invalid("Choose either complete contours or a bounded region.") }
+        let selection = Set(curveIDs ?? [])
+        guard let source = committedSketchDXFSource(sketchID, selection: selection) else {
+            throw SketchError.invalid("Choose a finished, solved sketch to export.")
+        }
+        if let curveIDs {
+            guard !selection.isEmpty, selection.count == curveIDs.count,
+                  selection.isSubset(of: Set(source.profile.entities.map(\.id))) else {
+                throw SketchError.invalid("Choose distinct profile curves from the current sketch.")
+            }
+        }
+        let evaluationID = part.evaluationID
+        let draft: SketchDraft
+        if let region {
+            guard let bounded = try await runDetached({
+                try SketchRegions.find(in: source.profile).first(where: { $0.reference == region })?.draft
+            }) else { throw SketchError.invalid("Choose a bounded region from the current sketch.") }
+            draft = bounded
+        } else { draft = source.contours }
+        guard canPrepareSketchDXF, !editing, part.evaluationID == evaluationID,
+              part.package.manifest.revision == revision else { throw SketchError.invalid(message) }
+        try await installSketchDXF(draft, to: url, unit: unit, overwrite: overwrite, observingSelection: false, staleMessage: message)
+        return draft.entities.count
+    }
+
+    private func installSketchDXF(_ draft: SketchDraft, to url: URL, unit: SketchDXF.Unit, overwrite: Bool,
+                                  observingSelection: Bool, staleMessage: String) async throws {
         try Self.validateSketchDXFContours(draft)
         try Task.checkCancellation()
-        let ticket = ExportTicket(staleMessage: message)
+        let ticket = ExportTicket(staleMessage: staleMessage)
         let changes = $part.dropFirst().map { _ in () }.eraseToAnyPublisher()
         let editor = $editingMode.dropFirst().map { _ in () }.eraseToAnyPublisher()
-        let selection = $selectedFeature.dropFirst().map { _ in () }.eraseToAnyPublisher()
-        fileExportObservation = Publishers.MergeMany([changes, editor, selection]).sink { ticket.invalidate() }
+        var sources = [changes, editor]
+        if observingSelection { sources.append($selectedFeature.dropFirst().map { _ in () }.eraseToAnyPublisher()) }
+        fileExportObservation = Publishers.MergeMany(sources).sink { ticket.invalidate() }
         let geometry = geometry
         var failure: Error?
         guard let operation = startFileExport(to: url, onFailure: { failure = $0 }, using: {
-            try await STEPDestination.write(to: url, beforeReplacement: { try ticket.validate() }) { stagedFile in
+            try await STEPDestination.write(to: url, replacingExisting: overwrite, beforeReplacement: { try ticket.validate() }) { stagedFile in
                 try ticket.validate()
                 try await Self.writeSketchDXF(draft, unit: unit, geometry: geometry, to: stagedFile)
             }

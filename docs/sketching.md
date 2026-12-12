@@ -10,6 +10,8 @@ To send a cutting profile, select a finished sketch or leave the sketch editor o
 
 In **Profile**, choose a numbered region to export one bounded area, including its inner loops. The menu lists each region's size and the center of its bounding box in sketch coordinates. For two overlapping circles, you can export the lens as two analytic arcs. The original sketch stays editable. Choose the output units in the save panel. Export writes local XY coordinates at actual size and checks that the contours can form a solid profile. DXF output supports straight lines, circular arcs, and circles.
 
+Local automation can import an editable sketch in a native preview or export a profile by sketch and region ID. [Sketch DXF through MCP](mcp.md#exchange-sketch-dxf)
+
 Use **Command-1** for Sketch and **Command-2** for Solid, or use the workspace switch in the toolbar. Sketch resumes an open draft, edits a selected sketch, or starts on the selected planar face or datum. You can inspect the committed solid during a sketch edit and return to the same draft and framing. **Finish Sketch** applies the draft to the model.
 
 In Sketch, **Escape** stops an in-progress solve and keeps the last accepted draft. When the solver is idle, Escape dismisses the current popover, exits the drawing tool, or clears the selection. Escape also returns to the draft when you are inspecting it from Solid. Use **Cancel Sketch** to discard the entire draft.
