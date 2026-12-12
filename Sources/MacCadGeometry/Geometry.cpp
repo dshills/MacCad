@@ -475,9 +475,19 @@ bool coversNaturalRuledDomain(const TopoDS_Face &face, const Geom_BSplineSurface
     return true;
 }
 
-occ::handle<Geom_BSplineSurface> naturalRuledSurface(const TopoDS_Face &face, TopLoc_Location &location,
-                                                    RuledSectionRims &rims) try {
-    const auto surface = ruledBSplineSurface(face, location);
+occ::handle<Geom_BSplineSurface> naturalRoundLoftSurface(const TopoDS_Face &face, TopLoc_Location &location,
+                                                        RuledSectionRims &rims, bool allowGuide = false) try {
+    auto surface = ruledBSplineSurface(face, location);
+    // A guided loft has a cubic span. Its full circular rims permit exact
+    // natural-domain integration, avoiding adaptive integration of the
+    // SameParameter trim splines. Never use the ruled bounds or moments
+    // shortcuts for this surface because it can bow outside both rims.
+    if (allowGuide && surface.IsNull()) {
+        const auto cubic = occ::down_cast<Geom_BSplineSurface>(BRep_Tool::Surface(face, location));
+        if (!cubic.IsNull() && cubic->VDegree() == 3 && cubic->NbVPoles() == 4 && cubic->IsUClosed()) {
+            surface = cubic;
+        }
+    }
     if (!surface.IsNull() && coversNaturalRuledDomain(TopoDS::Face(face.Oriented(TopAbs_FORWARD)), *surface, rims)) {
         return surface;
     }
@@ -517,7 +527,7 @@ std::optional<CircularRuledSections> circularRuledSections(const TopoDS_Shape &s
     for (TopoDS_Iterator faces(shell); faces.More(); faces.Next()) {
         if (faces.Value().ShapeType() != TopAbs_FACE) { return std::nullopt; }
         if (wall.IsNull()) {
-            wall = naturalRuledSurface(TopoDS::Face(faces.Value()), location, rims);
+            wall = naturalRoundLoftSurface(TopoDS::Face(faces.Value()), location, rims);
             if (!wall.IsNull()) { continue; }
         }
         if (capCount == caps.size()) { return std::nullopt; }
@@ -565,16 +575,19 @@ std::optional<CircularRuledSections> circularRuledSections(const TopoDS_Shape &s
     return std::nullopt;
 }
 
-TopoDS_Shape volumeIntegrationShape(const TopoDS_Shape &solid, gp_Pln &reference, gp_Trsf *toIntegration = nullptr) {
+TopoDS_Shape volumeIntegrationShape(const TopoDS_Shape &solid, gp_Pln &reference, gp_Trsf *toIntegration = nullptr,
+                                     bool *hasGuide = nullptr) {
     struct RuledFace { occ::handle<Geom_BSplineSurface> surface; TopLoc_Location location; double tolerance; };
     NCollection_DataMap<TopoDS_Shape, RuledFace, TopTools_ShapeMapHasher> replacements;
     RuledSectionRims sectionRims;
+    bool cubic = false;
     for (TopExp_Explorer faces(solid, TopAbs_FACE); faces.More(); faces.Next()) {
         const auto &face = TopoDS::Face(faces.Current());
         if (replacements.IsBound(face)) { continue; }
         TopLoc_Location location;
         RuledSectionRims rims;
-        if (const auto surface = naturalRuledSurface(face, location, rims); !surface.IsNull()) {
+        if (const auto surface = naturalRoundLoftSurface(face, location, rims, true); !surface.IsNull()) {
+            cubic |= surface->VDegree() == 3;
             if (replacements.IsEmpty()) { sectionRims = rims; }
             replacements.Bind(face, {surface, location, BRep_Tool::Tolerance(face)});
         }
@@ -611,6 +624,7 @@ TopoDS_Shape volumeIntegrationShape(const TopoDS_Shape &solid, gp_Pln &reference
     const auto between = gp_Vec(sectionRims[0].circle.Location(), sectionRims[1].circle.Location());
     reference = gp_Pln(gp_Pnt(0, 0, between.Dot(gp_Vec(sectionRims[0].circle.Axis().Direction())) / 2), gp_Dir(0, 0, 1));
     if (toIntegration) { *toIntegration = worldToRim; }
+    if (hasGuide) { *hasGuide = cubic; }
     return integrated;
 }
 
@@ -680,9 +694,11 @@ std::optional<SolidMoments> integrateSolidMoments(const TopoDS_Shape &solid, con
         : span.Y() < span.Z() ? gp_Dir(0, 1, 0) : gp_Dir(0, 0, 1);
     gp_Pln plane(gp_Pnt(0, 0, 0), axis);
     gp_Trsf toIntegration;
-    const auto integration = volumeIntegrationShape(local, plane, &toIntegration);
+    bool guided = false;
+    const auto integration = volumeIntegrationShape(local, plane, &toIntegration, &guided);
     GProp_GProps props;
-    const double error = BRepGProp::VolumePropertiesGK(integration, props, plane,
+    const double error = guided ? BRepGProp::VolumeProperties(integration, props, 1e-10, false)
+                                : BRepGProp::VolumePropertiesGK(integration, props, plane,
                                                         1e-10, integration.IsSame(local), true, true, true);
     if (std::isfinite(error) && error >= 0) {
         const auto result = worldMoments(props, toWorld * toIntegration.Inverted());
@@ -716,9 +732,14 @@ MCGStatus properties(const TopoDS_Shape &shape, MCGProperties &result, double co
             const gp_Pln reference(first.Translated(gp_Vec(first, last) * 0.5), gp_Dir(0, 0, 1));
             GProp_GProps volume;
             auto integrationReference = reference;
-            const auto integration = volumeIntegrationShape(solid, integrationReference);
+            bool guided = false;
+            const auto integration = volumeIntegrationShape(solid, integrationReference, nullptr, &guided);
             const bool usesNaturalDomain = !integration.IsSame(solid);
-            double error = BRepGProp::VolumePropertiesGK(integration, volume, integrationReference, 1e-12, !usesNaturalDomain, true);
+            // On symmetric cubic walls the projected flux can vanish and
+            // relative-error refinement in the Kronrod integrator stalls.
+            // Integrate the verified natural domain using 2D Gauss instead.
+            double error = guided ? BRepGProp::VolumeProperties(integration, volume, 1e-10, false)
+                                  : BRepGProp::VolumePropertiesGK(integration, volume, integrationReference, 1e-12, !usesNaturalDomain, true);
             if (usesNaturalDomain && (!std::isfinite(error) || error < 0 || !std::isfinite(volume.Mass()) || volume.Mass() <= 0)) {
                 error = BRepGProp::VolumePropertiesGK(solid, volume, reference, 1e-12, true, true);
             }

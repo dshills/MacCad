@@ -169,6 +169,22 @@ The command opens a native modeling-plan preview. Read `maccad_plan_status`, the
 
 To export, call `maccad_export_sketch_dxf` with the current `revision`, the finished `sketch` ID, an absolute `path`, and output `units`. Omit the profile fields to export complete sketch contours, pass `profileCurves` for a subset of complete contours, or pass `profileRegion` from `maccad_get_sketch_regions` to export one bounded region with its openings. The file has full-scale analytic lines, arcs, and circles in the sketch's local coordinates. Set `overwrite: true` to replace an existing destination.
 
+### Loft along a guide and shell a solid
+
+Call `maccad_loft` with the document, revision and an ordered `sections` array of two to eight sketch IDs. Give `guideRail` the ID of a single-spline sketch to bend a loft between two circles. The [guide rail example](solid-modeling.md#bend-a-round-loft-with-a-guide-rail) shows the endpoint and control positions. Omit `wallThickness` for a solid. Use `mode` of `join` or `cut` with one `target` body ID to change an existing body.
+
+```json
+{"sections":["<inlet sketch ID>","<outlet sketch ID>"],"guideRail":"<spline sketch ID>","wallThickness":1,"preview":true}
+```
+
+Call `maccad_shell` with the document, revision and the following fields to offset inward from one planar opening. Get the opening reference from `maccad_get_topology`. For an extrusion you can replace `reference` with `"cap":"end"`. The default `enclosure` method allows a separate `floorThickness`. The `offset` method uses the same thickness throughout.
+
+```json
+{"opening":{"body":"<body ID>","reference":"<planar face key>"},"thickness":2,"method":"offset","preview":true}
+```
+
+Both tools accept lengths in millimeters. A direct call with `preview: true` returns the evaluated bodies without changing the document. Repeat with `preview: false` to apply. Both also work in a modeling plan, where the plan handles review and application.
+
 ### Revolve and drill holes
 
 `maccad_revolve` and `maccad_hole` open a native modeling-plan preview. Call either with the current `revision`, or put both in `maccad_preview_plan` and pass body and feature aliases between steps. Use `maccad_plan_status` to review the geometry. Apply commits the complete plan in one Undo step. Each step reports `targetVersions` in authored stock order.
@@ -244,7 +260,9 @@ Call `maccad_studio` with `action: "show"` to open Photo Studio in the chosen do
 }
 ~~~
 
-Presets are `showcase`, `precision`, `workshop` and `classic`. Omit the preset to build on the current lighting. The `settings` object accepts any combination of `lightRig`, `finish`, `backdrop`, `lightRotation` (−180 to 180 degrees), `reflections` (0 to 100 percent), `exposure` (−2 to 2 EV), `showsModelEdges`, `showsGroundShadow`, `showsAmbientOcclusion`, `framesForHD` and `transparentPNG`. Set `framesForHD` to true to compose and save a 16∶9 view that matches HD and UHD output across window sizes. The tool schema lists the exact finish, lighting and backdrop choices. A saved body finish takes precedence over the session finish.
+Presets are `showcase`, `precision`, `workshop` and `classic`. Omit the preset to build on the current lighting. The `settings` object accepts any combination of `lightRig`, `finish`, `backdrop`, `lightRotation` (−180 to 180 degrees), `reflections` (0 to 100 percent), `exposure` (−2 to 2 EV), `showsModelEdges`, `showsGroundShadow`, `showsAmbientOcclusion`, `rayTracing`, `framesForHD` and `transparentPNG`. Set `framesForHD` to true to compose and save a 16∶9 view that matches HD and UHD output across window sizes. The tool schema lists the exact finish, lighting and backdrop choices. A saved body finish takes precedence over the session finish.
+
+For direct shadows and single-bounce reflections, check `rayTracingSupported` in the `maccad_studio` result. When true, call the tool again with the same document, `action: "show"` and `settings: {"rayTracing": true}`. This affects the preview and exported Studio PNG. A new preset turns tracing off unless overridden in the same call. Setting `reflections` to 0 retains the traced shadows. Unsupported Macs reject requests to enable tracing.
 
 Call `maccad_export_image` with the same `document`, `subject: "studio"`, `resolution: "hd"` and an absolute local `path` ending in `.png`. Use `viewport` (default), `hd` (1920 × 1080) or `uhd` (3840 × 2160) for resolution. Set `overwrite: true` to replace a file. Other subjects are `viewport` for the current solid view, `selectedPart` for a focused body and `sketch` for a solved sketch. Omit resolution for a sketch.
 
@@ -260,11 +278,34 @@ Use `action: "list"` to read `views`. Pass an entry’s `id` as `viewID` to `act
 
 Read `manifest.assemblyJoints` and `manifest.screwDrives` from `maccad_get_model`. Call `maccad_check_travel` with `document`, `revision`, `motionID` (the saved joint or drive ID) and `target` (an absolute position in millimeters for sliders or radians for hinges and screw drives). The check starts at the saved pose and leaves the assembly unchanged. Adaptive sampling is enabled by default. Set `adaptive: false` for the five-position check.
 
-Read `samples` in travel order. Each sample includes a position, any overlapping body IDs and shared volumes in mm³, and any issues that prevented verification. `firstSampledOverlap` gives the first position where overlap was observed, or null. `samplesComplete` describes verification of the sampled positions only. Interference can occur between samples.
+Check `travelStatus` before accepting motion.
+
+| Status | Meaning |
+| --- | --- |
+| `clear` | Adaptive verified every interval against positive shared volume for this rigid motion. Touching faces are allowed. |
+| `observedOverlap` | A pose had positive shared volume. Check `firstSampledOverlap` and the body pair. |
+| `unresolved` | No overlap was observed, but the check could not rule one out throughout travel. Try a shorter range. |
+| `sampledOnly` | Quick tested five positions. Check the samples for overlaps. The intervals remain unchecked. |
+
+Read `samples` in travel order. Each sample includes a position, any overlapping body IDs and shared volumes in mm³, and any issues that prevented verification. `firstSampledOverlap` gives the first position where overlap was observed, or null. `samplesComplete` describes verification of the sampled positions only.
+
+Adaptive returns one entry per consecutive pair of samples in `intervals`, with `from`, `to` and `status`. A status of `observedOverlap` means at least one endpoint had an overlap. Other intervals can still be unresolved. Quick sets `sampledOnly` to true and returns an empty interval list. See [assembly motion](solid-modeling.md#connect-bodies-and-check-motion) for the assumptions behind interval verification.
 
 ### Export a shop drawing
 
 Call `maccad_shop_drawing` with `action: "export"`, the active solid's ID as `body`, and an absolute `path` ending in `.pdf`, `.svg`, or `.dxf`. Omit `settings` to use the saved drawing layout, or pass a complete layout with the same `bodyId`. Set `useCurrentSection: true` on `show`, `saveLayout`, or `export` to copy the current viewport section onto the drawing. The section must be aligned to a world axis and pass inside the body’s bounds. All three formats use the current verified sheet. The tool returns the destination and model revision. Set `overwrite: true` to replace an existing file. See the [shop drawing guide](shop-drawings.md) for format details.
+
+## Sheet metal and flat DXF
+
+Call `maccad_sheet_metal` with the document and revision plus the following fields for a channel. Lengths are in millimeters. Runs are the straight portions between bend tangencies. Negative angles reverse the bend.
+
+```json
+{"width":60,"thickness":1.5,"insideRadius":2,"kFactor":0.42,"runs":[20,50,20],"bendDegrees":[90,90],"flat":false}
+```
+
+Use `preview: true` to check the shape, `flatLength`, `allowances` and `bendCenters` before applying. Set `flat` to true for a developed blank. To change the saved form, replace the native feature through `maccad_edit_feature`.
+
+For a full-scale blank, pass the returned `feature.id` as `featureID` to `maccad_export_flat_dxf` with the document, current revision and absolute `.dxf` path. Set `includeBends` to true to add centerlines on separate BEND_UP and BEND_DOWN layers. The default is a CUT outline only. Export uses the sheet feature before any later machining. See [Sheet Metal](solid-modeling.md#fold-and-unfold-sheet-metal).
 
 ## Measure sketch points
 

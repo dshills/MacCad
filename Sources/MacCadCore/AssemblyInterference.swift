@@ -1,5 +1,6 @@
 import Foundation
 import MacCadSketch
+import simd
 
 public enum AssemblyInterference {
     public struct Overlap: Equatable, Sendable {
@@ -34,6 +35,21 @@ public enum AssemblyInterference {
     public struct Sample: Equatable, Sendable {
         public let value: Double
         public let report: Report
+        /// Nil for quick checks and for the final pose.
+        public fileprivate(set) var toNext: Coverage?
+    }
+
+    public enum Coverage: String, Sendable {
+        case clear, observedOverlap, unresolved
+    }
+
+    /// The nonrotating branch of a screw drive has a different motion from the
+    /// shaft. All other descendants follow their branch as one rigid group.
+    struct TravelPose: Sendable {
+        let axis: AssemblyAxis
+        let placements: [CADID: AssemblyRigidPose]
+        let translating: Set<CADID>
+        let axialPosition: Double
     }
 
     public static let maximumPairProbes = 256
@@ -98,23 +114,88 @@ public enum AssemblyInterference {
         case angular
     }
 
-    /// Return exact solid checks in travel order, including the five quick-check stations.
-    /// Adaptive modes refine the first observed overlap, never certify unsampled poses.
+    /// Freeze all other controls and solve a single joint or screw against a fixed model.
+    public static func checkTravel(_ id: CADID, in before: PartEvaluation, baseline: AssemblyConfiguration,
+                                   configuration prepared: AssemblyConfiguration, adaptive: Bool,
+                                   using service: GeometryService) async throws -> [Sample] {
+        let sampling: TravelSampling
+        let axialPosition: @Sendable (Double) throws -> Double
+        let start: Double, end: Double, moving: Set<CADID>, translating: Set<CADID>
+        let configurationAt: @Sendable (Double) throws -> AssemblyConfiguration
+        if let index = prepared.drives.firstIndex(where: { $0.id == id }) {
+            let drive = prepared.drives[index]
+            sampling = adaptive ? .angular : .quick
+            let travel = try drive.travel(in: before)
+            axialPosition = { try travel.nutPosition(for: $0) }
+            start = baseline.drives.first(where: { $0.id == id })?.angle ?? 0
+            end = drive.angle
+            moving = AssemblyJoint.movingBodies(for: drive, with: prepared, in: before)
+            translating = AssemblyJoint.movingBodies(from: drive.nut.bodyID, with: prepared, in: before)
+            configurationAt = { value in
+                var sample = prepared
+                sample.drives[index] = try drive.withAngle(value)
+                return sample
+            }
+        } else if let index = prepared.joints.firstIndex(where: { $0.id == id }), prepared.joints[index].kind != .fixed {
+            let joint = prepared.joints[index]
+            sampling = adaptive ? (joint.kind == .slider ? .linear : .angular) : .quick
+            axialPosition = { joint.kind == .slider ? $0 : 0 }
+            let saved = baseline.joints.first(where: { $0.id == id })?.position ?? 0
+            start = min(joint.maximum, max(joint.minimum, saved))
+            end = joint.position
+            moving = AssemblyJoint.movingBodies(from: joint.child.bodyID, with: prepared, in: before)
+            translating = []
+            configurationAt = { value in
+                var sample = prepared
+                sample.joints[index] = try joint.withPosition(value)
+                return sample
+            }
+        } else {
+            throw SketchError.invalid("Choose a hinge, slider, or screw drive to check travel.")
+        }
+        return try await checkMotion(from: start, to: end, moving: moving, sampling: sampling, using: service) { value in
+            let sample = try configurationAt(value)
+            let result = try await AssemblyJoint.solve(sample.joints, drives: sample.drives, in: before, using: service)
+            let placementIssues = Array(result.diagnostics.values) + Array(result.fittedDiagnostics.values)
+                + Array(result.screwDriveDiagnostics.values)
+            if let failure = placementIssues.min() { throw SketchError.invalid(failure) }
+            guard let axis = result.axisByJoint[id] else { throw SketchError.invalid("Missing motion axis.") }
+            return (before.bodies.map { result.bodies[$0.id] ?? $0 },
+                    TravelPose(axis: axis, placements: result.placements, translating: translating,
+                               axialPosition: try axialPosition(value)))
+        }
+    }
+
+    /// A general body provider cannot establish a motion law between poses.
     public static func checkTravel(from start: Double, to end: Double, moving: Set<CADID>,
                                    sampling: TravelSampling = .quick, using geometry: GeometryService,
                                    bodiesAt: @Sendable (Double) async throws -> [EvaluatedBody]) async throws -> [Sample] {
+        try await checkMotion(from: start, to: end, moving: moving, sampling: sampling, using: geometry) { value in
+            (try await bodiesAt(value), nil)
+        }
+    }
+
+    /// The pose provider must vary only the specified motion. A linear motion translates
+    /// every moving solid. An angular motion needs a fixed pivot and axis for certification.
+    static func checkMotion(from start: Double, to end: Double, moving: Set<CADID>,
+                            sampling: TravelSampling, using geometry: GeometryService,
+                            poseAt: @Sendable (Double) async throws -> ([EvaluatedBody], TravelPose?)) async throws -> [Sample] {
         try Task.checkCancellation()
         guard start.isFinite, end.isFinite, start != end else {
             throw GeometryFailure(.invalidInput, "Choose two distinct finite positions to check travel.")
         }
 
         var initial: [CADID: SolidProperties] = [:], final: [CADID: SolidProperties] = [:]
+        var poses: [Double: BoundsPose] = [:]
         func probe(_ value: Double) async throws -> Sample {
             try Task.checkCancellation()
             let report: Report
             do {
-                let bodies = try await bodiesAt(value)
+                let (bodies, pose) = try await poseAt(value)
                 report = try await check(bodies: bodies, moving: moving, using: geometry)
+                if let pose, sampling != .quick, report.isComplete, report.overlaps.isEmpty {
+                    poses[value] = BoundsPose(bodies, pose, moving: moving, sampling: sampling)
+                }
                 if sampling == .linear, value == start || value == end {
                     for body in bodies where hasUsableBounds(body.scene.properties) {
                         if value == start { initial[body.id] = body.scene.properties }
@@ -181,10 +262,38 @@ public enum AssemblyInterference {
         }
         func precedes(_ lhs: Sample, _ rhs: Sample) -> Bool { start < end ? lhs.value < rhs.value : lhs.value > rhs.value }
         samples.sort(by: precedes)
+        // Breadth first so one permanently touching pair cannot monopolize the
+        // search. Exact distances and subdivisions have separate work limits.
+        var remainingDistances = 64, remainingSplits = 16
+        var coverage: [Double: Coverage] = [:]
+        func evaluate(_ a: Sample, _ b: Sample) async throws -> Coverage {
+            if !a.report.overlaps.isEmpty || !b.report.overlaps.isEmpty { return .observedOverlap }
+            guard let start = poses[a.value], let end = poses[b.value] else { return .unresolved }
+            return try await start.coverage(to: end, delta: b.value - a.value,
+                                            remaining: &remainingDistances, using: geometry)
+        }
+        let tolerance = sampling == .linear ? 0.001 : Double.pi / 3600
+        var pending = Array(zip(samples, samples.dropFirst()))
+        while let (a, b) = pending.first {
+            try Task.checkCancellation()
+            pending.removeFirst()
+            let result = try await evaluate(a, b)
+            let middle = 0.5 * a.value + 0.5 * b.value
+            if result == .unresolved, poses[a.value] != nil, poses[b.value] != nil,
+               remainingDistances > 0, remainingSplits > 0, abs(b.value - a.value) > tolerance,
+               visited.insert(middle).inserted {
+                remainingSplits -= 1
+                let sample = try await probe(middle)
+                samples.append(sample)
+                pending.append((a, sample))
+                pending.append((sample, b))
+            } else { coverage[a.value] = result }
+        }
+        samples.sort(by: precedes)
         if let first = samples.firstIndex(where: { !$0.report.overlaps.isEmpty }), first > 0,
            samples[first - 1].report.isComplete {
             var clear = samples[first - 1].value, overlapping = samples[first].value
-            let tolerance = sampling == .linear ? 0.001 : Double.pi / 3600
+            coverage[clear] = nil
             let refinementLimit = sampling == .linear ? 20 : 8
             for _ in 0..<refinementLimit {
                 guard abs(overlapping - clear) > tolerance else { break }
@@ -198,8 +307,114 @@ public enum AssemblyInterference {
             }
             samples.sort(by: precedes)
         }
+        for index in samples.indices.dropLast() {
+            let a = samples[index]
+            if let known = coverage[a.value] { samples[index].toNext = known }
+            else { samples[index].toNext = try await evaluate(a, samples[index + 1]) }
+        }
         try Task.checkCancellation()
         return samples
+    }
+
+    public static func travelCoverage(_ samples: [Sample]) -> Coverage? {
+        guard samples.first?.toNext != nil else { return nil }
+        if samples.contains(where: { !$0.report.overlaps.isEmpty }) { return .observedOverlap }
+        return samples.allSatisfy(\.report.isComplete) && samples.dropLast().allSatisfy { $0.toNext == .clear }
+            ? .clear : .unresolved
+    }
+
+    private struct BoundsPose {
+        enum Motion { case fixed, translate, rotate }
+        struct Body {
+            let version: BodyVersion, solid: Solid, bounds: SolidProperties, motion: Motion, indexCount: Int
+            let placement: AssemblyRigidPose
+        }
+        struct Sweep {
+            let body: Body, minimum: SIMD3<Double>, maximum: SIMD3<Double>, displacement: Double
+        }
+        let bodies: [Body], axis: AssemblyAxis, axialPosition: Double
+
+        init?(_ solids: [EvaluatedBody], _ pose: TravelPose, moving: Set<CADID>, sampling: TravelSampling) {
+            guard moving.isSubset(of: pose.placements.keys), pose.translating.isSubset(of: moving),
+                  abs(simd_length(pose.axis.direction) - 1) < 1e-10, pose.axialPosition.isFinite else { return nil }
+            axis = pose.axis
+            axialPosition = pose.axialPosition
+            bodies = solids.map { body in
+                let translates = sampling == .linear || pose.translating.contains(body.id)
+                return Body(version: body.version, solid: body.scene.solid, bounds: body.scene.properties,
+                            motion: moving.contains(body.id) ? (translates ? .translate : .rotate) : .fixed,
+                            indexCount: body.scene.mesh.indices.count, placement: pose.placements[body.id] ?? .identity)
+            }
+        }
+
+        func sweep(_ a: Body, _ b: Body, delta: Double, travel: Double) -> Sweep? {
+            guard a.version == b.version, a.motion == b.motion else { return nil }
+            var pad = SIMD3<Double>.zero
+            let displacement: Double, expected: AssemblyRigidPose
+            switch a.motion {
+            case .fixed:
+                displacement = 0
+                expected = a.placement
+            case .translate:
+                displacement = abs(travel)
+                expected = .init(rotation: a.placement.rotation,
+                                 translation: a.placement.translation + travel * axis.direction)
+            case .rotate:
+                let span = abs(delta)
+                let u = simd_normalize(axis.direction)
+                let spin = simd_quatd(angle: delta, axis: u)
+                expected = .init(rotation: spin * a.placement.rotation,
+                                 translation: axis.origin + spin.act(a.placement.translation - axis.origin))
+                let radius = simd_length(simd_max(simd_abs(a.bounds.minimum - axis.origin),
+                                                  simd_abs(a.bounds.maximum - axis.origin)))
+                // At each coordinate the arc deviates from its endpoint chord by
+                // at most max |second derivative| * span² / 8. The projection
+                // factor is zero along a coordinate-aligned rotation axis.
+                let projection = SIMD3(hypot(u.y, u.z), hypot(u.x, u.z), hypot(u.x, u.y))
+                pad = projection * (radius * span * span / 8)
+                displacement = radius * min(2, span)
+            }
+            // A descendant outside the expected rigid branch invalidates the
+            // motion bound. Account for the two equivalent quaternion signs.
+            let q = expected.rotation.vector, actual = b.placement.rotation.vector
+            guard displacement.isFinite, (0..<3).allSatisfy({ pad[$0].isFinite }),
+                  simd_distance(expected.translation, b.placement.translation) < 1e-7,
+                  min(simd_distance(q, actual), simd_distance(-q, actual)) < 1e-10 else { return nil }
+            return Sweep(body: a, minimum: simd_min(a.bounds.minimum, b.bounds.minimum) - pad,
+                         maximum: simd_max(a.bounds.maximum, b.bounds.maximum) + pad, displacement: displacement)
+        }
+
+        func coverage(to end: Self, delta: Double, remaining: inout Int,
+                      using geometry: GeometryService) async throws -> Coverage {
+            guard bodies.count == end.bodies.count, axis.origin == end.axis.origin,
+                  axis.direction == end.axis.direction else { return .unresolved }
+            let travel = end.axialPosition - axialPosition
+            let bounds = zip(bodies, end.bodies).compactMap { sweep($0, $1, delta: delta, travel: travel) }
+            guard bounds.count == bodies.count else { return .unresolved }
+            for (index, a) in bounds.enumerated() where a.body.motion != .fixed {
+                for (other, b) in bounds.enumerated() where a.body.motion != b.body.motion {
+                    try Task.checkCancellation()
+                    if other < index && b.body.motion != .fixed { continue }
+                    guard (0..<3).allSatisfy({ a.minimum[$0] < b.maximum[$0] && b.minimum[$0] < a.maximum[$0] })
+                    else { continue }
+                    // Mesh complexity only limits work. The distance comes from
+                    // the native solids, never from the display tessellation.
+                    remaining -= 1 + (a.body.indexCount + b.body.indexCount) / 1000
+                    guard remaining >= 0 else { return .unresolved }
+                    do {
+                        let gap = try await geometry.stlShellRelation(between: a.body.solid, and: b.body.solid)
+                        guard gap.overlap == 0, gap.distance.isFinite,
+                              gap.distance > a.displacement + b.displacement + 1e-6 else { return .unresolved }
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
+                        try Task.checkCancellation()
+                        return .unresolved
+                    }
+                }
+            }
+            return .clear
+        }
     }
 
     /// Each side of a translating box is affine in the travel fraction. Intersect

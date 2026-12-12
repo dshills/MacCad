@@ -619,7 +619,7 @@ extension Feature.Parameters {
             fields.append((.threadLength, .length))
             if p.usesAdvancedGeometry { fields.append((.threadStartOffset, .length)) }
             return fields
-        case .socketHeadFastener: return [(.amount, .length)]
+        case .sheetMetal, .socketHeadFastener: return [(.amount, .length)]
         case .leadScrew: return [(.threadDiameter, .length), (.threadPitch, .length), (.threadLength, .length), (.leadStarts, .number)]
         case .matchingNut: return [(.threadLength, .length), (.nutClearance, .length)]
         case .sweep(let p): return p.wallThickness == nil ? [] : [(.amount, .length)]
@@ -808,13 +808,17 @@ extension Feature.Parameters {
         case .bodySplit(let p): return .bodySplit(try BodySplitParameters(offset: value(.amount, p.offset), result: p.result))
         case .shell(let p):
             return .shell(try ShellParameters(thickness: value(.amount, p.thickness),
-                                              floorThickness: p.floorThickness.map { value(.floorThickness, $0) }))
+                                              floorThickness: p.floorThickness.map { value(.floorThickness, $0) }, method: p.method))
         case .draft(let p): return .draft(try DraftParameters(angle: value(.amount, p.angle)))
         case .thread(let p):
             return .thread(try ThreadParameters(nominalDiameter: value(.threadDiameter, p.nominalDiameter),
                                                 pitch: value(.threadPitch, p.pitch), length: value(.threadLength, p.length),
                                                 size: p.size, hand: p.hand,
                                                 startOffset: p.startOffset.map { value(.threadStartOffset, $0) }))
+        case .sheetMetal(let p):
+            return .sheetMetal(try SheetMetalParameters(width: p.width, thickness: value(.amount, p.thickness),
+                                                        insideRadius: p.insideRadius, kFactor: p.kFactor, runs: p.runs,
+                                                        bendDegrees: p.bendDegrees, flat: p.flat))
         case .socketHeadFastener(let p):
             return .socketHeadFastener(try SocketHeadFastenerParameters(size: p.size, length: value(.amount, p.length)))
         case .leadScrew(let p):

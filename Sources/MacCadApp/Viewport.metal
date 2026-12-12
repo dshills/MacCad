@@ -1,4 +1,5 @@
 #include <metal_stdlib>
+#include <metal_raytracing>
 using namespace metal;
 
 struct Vertex {
@@ -65,14 +66,14 @@ static float studioSoftbox(float3 ray, float3 light, float2 extent, float feathe
     return smoothstep(0.0, 0.35, forward) * coverage.x * coverage.y;
 }
 
-static float3 shadedStudioColor(float3 color, float3 normal, float3 eye, float2 surface,
-                                constant StudioLighting &lighting) {
+static float3 studioRadiance(float3 color, float3 normal, float3 eye, float2 surface,
+                             constant StudioLighting &lighting, float3 visibility, float4 reflectedScene) {
     const float3 base = linearFromSRGB(saturate(color));
     const float3 reflectedColor = mix(float3(0.04), base, surface.x);
     float3 shaded = base * lighting.ambient;
-    shaded += studioLight(normal, eye, base, reflectedColor, surface, lighting.keyDirection, lighting.keyTint.rgb);
-    shaded += studioLight(normal, eye, base, reflectedColor, surface, lighting.fillDirection, lighting.fillTint.rgb);
-    shaded += studioLight(normal, eye, base, reflectedColor, surface, lighting.rimDirection, lighting.rimTint.rgb);
+    shaded += visibility.x * studioLight(normal, eye, base, reflectedColor, surface, lighting.keyDirection, lighting.keyTint.rgb);
+    shaded += visibility.y * studioLight(normal, eye, base, reflectedColor, surface, lighting.fillDirection, lighting.fillTint.rgb);
+    shaded += visibility.z * studioLight(normal, eye, base, reflectedColor, surface, lighting.rimDirection, lighting.rimTint.rgb);
     if (lighting.reflections > 0.0) {
         const float3 ray = reflect(-eye, normal);
         const float feather = mix(0.04, 0.39, surface.y);
@@ -84,9 +85,14 @@ static float3 shadedStudioColor(float3 color, float3 normal, float3 eye, float2 
         // Trade some of the broad metal fill for the reflected sources, leaving
         // the powder and plastic color under the direct lighting.
         const float metalFill = surface.x * mix(0.66, 0.12, smoothstep(-0.45, 0.45, ray.z));
-        shaded += lighting.reflections * (2.0 * (1.0 - 0.56 * surface.y) * fresnel * cards - shaded * metalFill);
+        const float3 environment = 2.0 * (1.0 - 0.56 * surface.y) * fresnel * cards - shaded * metalFill;
+        const float gloss = (1.0 - surface.y) * (1.0 - surface.y);
+        shaded += lighting.reflections * mix(environment, reflectedScene.rgb * fresnel - shaded, reflectedScene.a * gloss);
     }
-    shaded *= lighting.exposure;
+    return shaded;
+}
+
+static float3 studioDisplayColor(float3 shaded) {
     // Compress highlights without independently clipping the color channels.
     const float peak = max(shaded.r, max(shaded.g, shaded.b));
     const float knee = 0.75;
@@ -119,9 +125,9 @@ vertex Varying viewportVertex(const device Vertex *vertices [[buffer(0)]],
     return {position, 7.0, rotatePreview(v.normal.xyz, rotation), v.color, relative, v.normal.w};
 }
 
-fragment float4 viewportFragment(Varying v [[stage_in]], constant SurfaceStyle &style [[buffer(0)]],
-                                 constant float4 &section [[buffer(1)]], constant float4 &eye [[buffer(2)]],
-                                 constant StudioLighting &lighting [[buffer(3)]]) {
+static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant float4 &section,
+                            constant float4 &eye, constant StudioLighting &lighting,
+                            float3 visibility, float4 reflectedScene) {
     if (dot(section, float4(v.cameraRelative, 1.0)) < 0.0) { discard_fragment(); }
     float4 overrideColor = style.tint;
     if (overrideColor.a == 2.0) {
@@ -145,7 +151,8 @@ fragment float4 viewportFragment(Varying v [[stage_in]], constant SurfaceStyle &
     }
     if (lighting.enabled != 0.0 && style.response.y > 0.0) {
         float3 towardEye = normalize(eye.xyz - v.cameraRelative * eye.w);
-        return float4(shadedStudioColor(color, normal, towardEye, style.response.xy, lighting), v.color.a);
+        const float3 radiance = studioRadiance(color, normal, towardEye, style.response.xy, lighting, visibility, reflectedScene);
+        return float4(studioDisplayColor(radiance * lighting.exposure), v.color.a);
     }
     float3 lightDirection = normalize(float3(-0.35, -0.55, 1.0));
     float diffuse = saturate(dot(normal, lightDirection));
@@ -163,6 +170,101 @@ fragment float4 viewportFragment(Varying v [[stage_in]], constant SurfaceStyle &
     // Presentation captures add a broad camera-facing fill to the fixed viewport key light.
     shaded += style.response.z * color * (0.35 + 0.65 * saturate(dot(normal, towardEye)));
     return float4(saturate(shaded), v.color.a);
+}
+
+fragment float4 viewportFragment(Varying v [[stage_in]], constant SurfaceStyle &style [[buffer(0)]],
+                                 constant float4 &section [[buffer(1)]], constant float4 &eye [[buffer(2)]],
+                                 constant StudioLighting &lighting [[buffer(3)]]) {
+    return viewportColor(v, style, section, eye, lighting, float3(1), float4(0));
+}
+
+// One expanded triangle list for the acceleration structure and barycentric hit shading.
+struct StudioTraceVertex {
+    float4 position;
+    float4 normalAndBody;
+};
+
+kernel void studioTraceVertices(const device Vertex *vertices [[buffer(0)]],
+                               const device uint *indices [[buffer(1)]],
+                               const device float4 *origins [[buffer(2)]],
+                               device StudioTraceVertex *output [[buffer(3)]],
+                               constant float4 &rotation [[buffer(4)]],
+                               constant uint2 &bodyAndStart [[buffer(5)]],
+                               uint i [[thread_position_in_grid]]) {
+    const Vertex v = vertices[indices[i]];
+    const float3 p = rotatePreview(as_type<float3>(v.positionAndOrigin.xyz), rotation)
+                   + origins[v.positionAndOrigin.w].xyz;
+    const float3 normal = rotatePreview(v.normal.xyz, rotation);
+    output[bodyAndStart.y + i] = {float4(p, 1), float4(normal, float(bodyAndStart.x))};
+}
+
+// Clip secondary rays at the same cut plane used to discard rasterized fragments.
+static raytracing::ray studioRay(float3 origin, float3 direction, float4 plane, float epsilon) {
+    const float rate = dot(plane.xyz, direction);
+    const float limit = rate < 0 ? max(epsilon, -plane.w / rate) : INFINITY;
+    return raytracing::ray(origin, direction, epsilon, limit);
+}
+
+fragment float4 studioTraceFragment(Varying v [[stage_in]], constant SurfaceStyle &style [[buffer(0)]],
+                                    constant float4 &section [[buffer(1)]], constant float4 &eye [[buffer(2)]],
+                                    constant StudioLighting &lighting [[buffer(3)]],
+                                    raytracing::primitive_acceleration_structure scene [[buffer(4)]],
+                                    const device StudioTraceVertex *vertices [[buffer(5)]],
+                                    const device SurfaceStyle *materials [[buffer(6)]],
+                                    constant float4 &relativeOrigin [[buffer(7)]]) {
+    if (dot(section, float4(v.cameraRelative, 1)) < 0) { discard_fragment(); }
+    const float3 n = normalize(v.normal);
+    const float3 towardEye = normalize(eye.xyz - v.cameraRelative * eye.w);
+    const float3 point = v.cameraRelative + relativeOrigin.xyz;
+    const float epsilon = max(0.0001, max3(abs(point.x), abs(point.y), abs(point.z)) * 2e-6);
+    const float3 origin = point + n * epsilon;
+    const float4 plane = float4(section.xyz, dot(section, float4(v.cameraRelative + n * epsilon, 1)));
+    raytracing::intersector<raytracing::triangle_data> tracer;
+    tracer.assume_geometry_type(raytracing::geometry_type::triangle);
+    tracer.accept_any_intersection(true);
+    float3 visibility = 1;
+    // Rotate a low-discrepancy disk per pixel to soften penumbrae without
+    // temporal accumulation. Its angular radius follows each Studio source.
+    const float4 lights[] = {lighting.keyDirection, lighting.fillDirection, lighting.rimDirection};
+    const float phase = 6.2831853 * fract(52.9829189 * fract(dot(v.position.xy, float2(0.06711056, 0.00583715))));
+    const uint samples = 12;
+    for (uint i = 0; i < 3; ++i) {
+        const float3 light = lights[i].xyz;
+        if (dot(light, n) <= 0) { continue; }
+        const float3 horizontal = normalize(float3(-light.y, light.x, 0));
+        const float3 vertical = cross(light, horizontal);
+        float blocked = 0, total = 0;
+        for (uint j = 0; j < samples; ++j) {
+            const float angle = phase + float(j) * 2.3999632;
+            const float radius = 0.58 * lights[i].w * sqrt((float(j) + 0.5) / float(samples));
+            const float3 sample = normalize(light + radius * (cos(angle) * horizontal + sin(angle) * vertical));
+            // At grazing angles part of the source can fall below the horizon.
+            // Those rays would intersect the receiver itself.
+            const float cosine = dot(n, sample);
+            if (cosine <= 0) { continue; }
+            total += cosine;
+            const auto hit = tracer.intersect(studioRay(origin, sample, plane, epsilon), scene);
+            if (hit.type == raytracing::intersection_type::triangle) { blocked += cosine; }
+        }
+        visibility[i] = 1.0 - blocked / max(total, 1e-6);
+    }
+    float4 bounce = 0;
+    if (lighting.reflections > 0 && style.response.x > 0) {
+        tracer.accept_any_intersection(false);
+        const float3 direction = reflect(-towardEye, n);
+        const auto hit = tracer.intersect(studioRay(origin, direction, plane, epsilon), scene);
+        if (hit.type == raytracing::intersection_type::triangle) {
+            const device StudioTraceVertex *tri = vertices + 3 * hit.primitive_id;
+            const float2 uv = hit.triangle_barycentric_coord;
+            const float3 normal = normalize(tri[0].normalAndBody.xyz * (1 - uv.x - uv.y)
+                                         + tri[1].normalAndBody.xyz * uv.x + tri[2].normalAndBody.xyz * uv.y);
+            const SurfaceStyle other = materials[uint(tri[0].normalAndBody.w)];
+            // Keep the secondary hit in scene-linear light. Expose and tone-map only the final pixel.
+            bounce = float4(studioRadiance(other.tint.rgb, normal, -direction, other.response.xy, lighting,
+                                           float3(1), float4(0)), 1);
+        }
+    }
+    return viewportColor(v, style, section, eye, lighting, visibility, bounce);
 }
 
 vertex float4 blueprintContourVertex(uint index [[vertex_id]]) {

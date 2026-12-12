@@ -301,6 +301,7 @@ struct FeatureReferences {
             case (.edge, .sketch) where feature.isAngledSketch: "Hinge edge"
             case (.edge, .revolve): "Axis edge"
             case (.vertex, .sketch): VertexPlaneDraft.Slot(rawValue: index)?.label ?? role.rawValue
+            case (.featureSource, .loft), (.featureSource, .hollowLoft), (.featureSource, .loftOnBody): "Guide rail"
             case (.profile, .loft), (.profile, .hollowLoft): "Section \(index + 1)"
             case (.profile, .loftOnBody): "Section \(index)"
             case (.profile, .sweep): index == 0 ? "Section sketch" : "Path sketch"
@@ -2002,6 +2003,10 @@ struct WorkspaceView: View {
                     .init("Plane offset", .length(offset), input: .amount)]
         case .shell(let p):
             let opening = if case .face(let v, let k)? = feature.inputs.dropFirst().first { document.shellOpeningLabel(k, on: v) } else { "Unavailable opening" }
+            if p.method == .offset {
+                return [.init("Method", .text("General Offset")), .init("Opening", .text(opening)),
+                        .init("Wall Thickness", .length(p.thickness), input: .amount)]
+            }
             return [.init("Opening", .text(opening)),
                     .init(p.floorThickness == nil ? "Wall & Floor Thickness" : "Wall Thickness", .length(p.thickness), input: .amount)]
                 + (p.floorThickness.map { [.init("Floor Thickness", .length($0), input: .floorThickness)] } ?? [])
@@ -2019,6 +2024,11 @@ struct WorkspaceView: View {
             return values
         case .leadScrew(let p):
             return leadScrewValues(p, editable: true) + [.init("Shaft Length", .length(p.length), input: .threadLength)]
+        case .sheetMetal(let p):
+            return [.init("Form", .text(p.flat ? "Flat" : "Folded")),
+                    .init("Thickness", .length(p.thickness), input: .amount),
+                    .init("Width", .length(p.width)), .init("Inside Radius", .length(p.insideRadius)),
+                    .init("Bends", .text(String(p.bendDegrees.count))), .init("Flat Length", .length(p.flatLength))]
         case .socketHeadFastener(let p):
             return [.init("Fastener Size", .text(p.size.label)),
                     .init("Length Below Head", .length(p.length), input: .amount),
@@ -2044,6 +2054,9 @@ struct WorkspaceView: View {
             let sections = feature.inputs.count { if case .profile = $0 { return true }; return false }
             let mode = feature.parameters.loftMode ?? .newBody
             var values: [FeatureValue] = [.init("Result", .text(mode.title)), .init("Sections", .count(sections))]
+            if case .featureSource? = feature.inputs.last {
+                values.append(.init("Guide rail", .text("Cubic spline")))
+            }
             if let thickness = feature.parameters.loftWallThickness {
                 values.append(.init("Section wall thickness", .length(thickness), input: .amount))
             }
@@ -3154,6 +3167,7 @@ private struct ModelingInspectorView: View {
                         else if command.kind == .shell { shellFields }
                         else if command.kind == .draft { draftFields }
                         else if command.kind == .thread { threadFields }
+                        else if command.kind == .sheetMetal { sheetMetalFields }
                         else if command.kind == .fastenerBlank { fastenerBlankFields }
                         else if command.kind == .leadScrew { leadScrewFields }
                         else if command.kind == .matchingNut { matchingNutFields }
@@ -3854,6 +3868,14 @@ private struct ModelingInspectorView: View {
             if command.accepts(.target) { bodyRoleField(.target) }
             Text("Use parallel planes. Align regular polygons with the same side count, or combine circles and aligned rectangles with a common corner style.")
                 .font(.caption).foregroundStyle(.secondary)
+            if command.loftProfiles.count == 2 {
+                Picker("Guide Rail", selection: field(\.loftGuide)) {
+                    Text("None").tag(nil as CADID?)
+                    profileOptions(loftGuide: true)
+                }.modelInput(.path, issue: issue, tint: style.invalid)
+                Text("Optional for two circles. Draw one spline between matching points on the rims.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Toggle("Hollow Loft", isOn: Binding(get: { command.loftHollow }, set: document.setLoftHollow))
             if command.loftHollow {
                 labeledDimension("Wall Thickness (\(document.unit.rawValue))", label: "Section wall thickness", input: .amount, maxWidth: 130)
@@ -3889,7 +3911,7 @@ private struct ModelingInspectorView: View {
             }
             HStack {
                 Button("Add Section", systemImage: "plus", action: document.addLoftSection)
-                    .disabled(command.loftProfiles.count >= Feature.loftSectionCount.upperBound)
+                    .disabled(command.loftGuide != nil || command.loftProfiles.count >= Feature.loftSectionCount.upperBound)
                 Button("Edit Sketch", systemImage: "square.and.pencil", action: document.editCommandProfile)
                     .disabled(!document.canEditCommandProfile || document.isWorking || document.fileFinalizing)
             }
@@ -4046,13 +4068,17 @@ private struct ModelingInspectorView: View {
         }
     }
 
-    private func profileOptions(section: Int? = nil, sweepRole: SweepCommandDraft.Picking? = nil) -> some View {
+    private func profileOptions(section: Int? = nil, loftGuide: Bool = false, sweepRole: SweepCommandDraft.Picking? = nil) -> some View {
         let part = document.authoringPart, earlier = part.package.manifest.features.prefix { $0.id != command.id }
         let profiles = earlier.enumerated().filter { item in
-            sweepRole.map { document.sweepSketchAvailable(item.element.id, as: $0, in: command) } ?? document.hasComponentProfile(item.element.id)
+            if loftGuide {
+                let id = item.element.id
+                return document.hasComponentProfile(id) && !command.loftProfiles.contains(id) && document.isLoftRail(id)
+            }
+            return sweepRole.map { document.sweepSketchAvailable(item.element.id, as: $0, in: command) } ?? document.hasComponentProfile(item.element.id)
         }
         let byName = Dictionary(grouping: profiles, by: { $0.element.name })
-        let selection = section.map { command.loftProfiles[$0] } ?? (sweepRole == .path ? command.sweep.pathSketch : command.profile)
+        let selection = loftGuide ? command.loftGuide : section.map { command.loftProfiles[$0] } ?? (sweepRole == .path ? command.sweep.pathSketch : command.profile)
         return Group {
             if let profile = selection, !profiles.contains(where: { $0.element.id == profile }) {
                 let source = part.package.manifest.features.first { $0.id == profile }
@@ -4961,6 +4987,20 @@ private struct ModelingInspectorView: View {
         let openings = command.target.map { document.shellOpeningChoices(for: $0) } ?? [], unit = document.unit
         let canChooseOpening = document.canPickModelPlaneFace && !openings.isEmpty && !document.isCheckingShellOpenings
         return VStack(alignment: .leading, spacing: 8) {
+            Picker("Method", selection: Binding(get: { command.offsetShell }, set: { enabled in
+                document.changeCommand {
+                    $0.offsetShell = enabled
+                    if enabled { $0.setIndependentShellFloor(false, unit: unit) }
+                    else { $0.shellOpening = nil }
+                }
+            })) {
+                Text("Enclosure").tag(false)
+                Text("General Offset").tag(true)
+            }
+            if command.offsetShell {
+                Text("Pick a planar face to remove. Interior corners and small details can limit the thickness.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             HStack(spacing: 7) {
                 Picker("Opening", selection: Binding(get: { command.shellOpening }, set: { document.setShellOpening($0) })) {
                     if command.shellOpening == nil { Text("Select opening face").tag(nil as String?).disabled(true) }
@@ -4989,12 +5029,14 @@ private struct ModelingInspectorView: View {
             }
             labeledDimension("Wall Thickness (\(unit.rawValue))", label: "Wall thickness", input: .amount, maxWidth: 130)
                 .help("Measure perpendicular to the outside wall, including on tapered faces.")
-            Toggle("Independent Floor Thickness", isOn: Binding(get: { command.hasIndependentShellFloor }, set: { enabled in
-                document.changeCommand { $0.setIndependentShellFloor(enabled, unit: unit) }
-            }))
-            if command.hasIndependentShellFloor {
-                labeledDimension("Floor Thickness (\(unit.rawValue))", label: "Floor thickness", input: .floorThickness, maxWidth: 130)
-            } else { Text("The floor uses the wall thickness.").font(.caption).foregroundStyle(.secondary) }
+            if !command.offsetShell {
+                Toggle("Independent Floor Thickness", isOn: Binding(get: { command.hasIndependentShellFloor }, set: { enabled in
+                    document.changeCommand { $0.setIndependentShellFloor(enabled, unit: unit) }
+                }))
+                if command.hasIndependentShellFloor {
+                    labeledDimension("Floor Thickness (\(unit.rawValue))", label: "Floor thickness", input: .floorThickness, maxWidth: 130)
+                } else { Text("The floor uses the wall thickness.").font(.caption).foregroundStyle(.secondary) }
+            }
         }
     }
 
@@ -5213,6 +5255,12 @@ private struct ModelingInspectorView: View {
         return PickToggleButton(active: active, title: title, activeTitle: "Cancel Pick") {
             document.toggleThreadReferencePicking(reference)
         }.disabled(!active && !document.canPickThreadReference(reference))
+    }
+
+    @ViewBuilder private var sheetMetalFields: some View {
+        labeledDimension("Thickness", label: "Sheet thickness", input: .amount, maxWidth: 130)
+        SheetMetalEditor(draft: field(\.sheet), unit: document.unit,
+                         thickness: try? command.dimensionValue(.amount, unit: document.unit))
     }
 
     private var leadScrewFields: some View {

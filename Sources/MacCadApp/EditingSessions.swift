@@ -993,6 +993,7 @@ struct ModelCommand: Equatable {
         case bodyInstance = "Linked Instance", fittedPart = "Build Fitted Part"
         case shell = "Shell", draft = "Draft Faces", loft = "Loft", sweep = "Sweep"
         case leadScrew = "Lead Screw", matchingNut = "Matching Nut"
+        case sheetMetal = "Sheet Metal"
         case fastenerBlank = "Socket Head Fastener Blank"
 
         var usesProfile: Bool { self == .extrude || self == .cut || self == .revolve || self == .loft || self == .sweep }
@@ -1052,6 +1053,7 @@ struct ModelCommand: Equatable {
     var profileRegion: SketchRegionReference?
     enum SketchHandoff: Equatable { case plane, face(BodyVersion) }
     var sketchHandoff: SketchHandoff?
+    var loftGuide: CADID?
     var loftProfiles: [CADID?] = [nil, nil], loftSectionIndex = 0, loftHollow = false
     var target: BodyVersion?, direction = ExtrudeParameters.Direction.normal
     var usesMultipleCutTargets = false, profileCutTargets: [BodyVersion] = []
@@ -1088,7 +1090,7 @@ struct ModelCommand: Equatable {
     var transformPivot = TransformPivot.origin
     var usesTransformPivot: Bool { kind == .bodyScale || (kind.usesRigidPlacement && !alignsReferences) }
     var alignmentNormalRelation = RigidTransform.FaceAlignment.NormalRelation.opposed
-    var hole: HoleCommandDraft?, shellOpening: String?, hasIndependentShellFloor = false
+    var hole: HoleCommandDraft?, shellOpening: String?, hasIndependentShellFloor = false, offsetShell = false
     private var inactiveHoleOmissions: [PatternKind: Set<HolePatternPosition>] = [:]
     private var retainsInactiveHoleOrbit = false
     private var restoresPitchCircle = false
@@ -1098,6 +1100,7 @@ struct ModelCommand: Equatable {
     fileprivate var hasThreadStartOffset = false
     var threadReliefRequired: Bool { threadSize != nil || threadHand == .left }
     var usesThreadEntryRelief: Bool { threadReliefRequired || hasThreadStartOffset }
+    var sheet = SheetMetalDraft()
     var leadScrewFamily = LeadScrewFamily.trapezoidal, leadScrewHand = LeadScrewHand.right
     var fastenerSize = HolePreset.Size.m3
     var draftNeutral: String?, draftWalls: [String] = [], draftWallChoices: [String] = []
@@ -1369,7 +1372,7 @@ struct ModelCommand: Equatable {
     var supportsPattern: Bool { supportsProfilePattern || (kind == .hole && !usesHoleSketchCenters) || kind == .bodyPattern }
     var usesPitchCircle: Bool { supportsPattern && patternKind == .circular && hole?.seedPlacement == .pitchCircle }
     var needsTarget: Bool {
-        kind != .leadScrew && kind != .fastenerBlank && (!kind.usesProfile || kind == .cut || mode != .newBody)
+        kind != .leadScrew && kind != .fastenerBlank && kind != .sheetMetal && (!kind.usesProfile || kind == .cut || mode != .newBody)
     }
 
     func accepts(_ role: BodyRole) -> Bool {
@@ -1569,6 +1572,12 @@ struct ModelCommand: Equatable {
                 throw ModelInputError("Choose a different sketch for each loft section.", fields: .profile)
             }
             inputs = sections.map(FeatureInput.profile)
+            if let loftGuide {
+                guard sections.count == 2, !sections.contains(loftGuide) else {
+                    throw ModelInputError("Choose two sections and a separate guide sketch.", fields: .path)
+                }
+                inputs.append(.featureSource(loftGuide))
+            }
         } else if kind.usesProfile {
             guard let profile else {
                 throw ModelInputError(usesThinWall ? "Select a sketch path or circle." : "Select a closed sketch profile.", fields: .profile)
@@ -1808,7 +1817,8 @@ struct ModelCommand: Equatable {
             guard let support = modelFaceSupport else { throw ModelInputError("Choose a planar opening face.", fields: .support) }
             inputs.append(support)
             let floor = hasIndependentShellFloor ? try dimensionValue(.floorThickness, unit: unit) : nil
-            return .shell(try .init(thickness: dimensionValue(.amount, unit: unit), floorThickness: floor))
+            return .shell(try .init(thickness: dimensionValue(.amount, unit: unit), floorThickness: floor,
+                                    method: offsetShell ? .offset : nil))
         case .draft:
             guard let target, let support = modelFaceSupport else { throw ModelInputError("Choose the planar face that stays fixed.", fields: .support) }
             guard !draftWalls.isEmpty else { throw ModelInputError("Choose at least one wall to taper.", fields: .faces) }
@@ -1823,6 +1833,7 @@ struct ModelCommand: Equatable {
                                      pitch: threadSize?.pitch ?? dimensionValue(.threadPitch, unit: unit),
                                      length: dimensionValue(.threadLength, unit: unit), size: threadSize, hand: threadHand,
                                      startOffset: offset))
+        case .sheetMetal: return .sheetMetal(try sheet.parameters(thickness: dimensionValue(.amount, unit: unit), unit: unit))
         case .leadScrew:
             let starts = try leadScrewStarts(unit: unit)
             return .leadScrew(try .init(family: leadScrewFamily, nominalDiameter: dimensionValue(.threadDiameter, unit: unit),
@@ -2297,6 +2308,7 @@ struct ModelNumericInput {
             case .bodyMirror: BodyMirrorParameters.offsetRange; case .bodySplit: BodySplitParameters.offsetRange
             case .shell: ShellParameters.thicknessRange; case .loft: Feature.loftWallThicknessRange
             case .sweep: SweepParameters.wallThicknessRange; case .fittedPart: FittedPartParameters.thicknessRange
+            case .sheetMetal: 0.01...1000
             case .fastenerBlank: SocketHeadFastenerParameters.lengthRange
             default: length
             }

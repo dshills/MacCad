@@ -30,6 +30,8 @@
 #include <BRepFilletAPI_MakeChamfer.hxx>
 #include <BRepLib.hxx>
 #include <BRepOffsetAPI_DraftAngle.hxx>
+#include <BRepOffsetAPI_MakeThickSolid.hxx>
+#include <Geom_BSplineCurve.hxx>
 #include <BRepOffsetAPI_MakePipeShell.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
@@ -1831,14 +1833,86 @@ bool replaceEdgeCurve(BRep_Builder &builder, const TopoDS_Edge &edge, const occ:
     return BRep_Tool::SameParameter(edge) && BRep_Tool::Tolerance(edge) <= tolerance;
 }
 
-TopoDS_Face loftEccentricWall(const gp_Ax2 &first, const gp_Ax2 &last, double firstRadius, double lastRadius) {
+// The cubic guide describes a point on each outer rim. Subtract the
+// linearly varying radius along a fixed radial direction to recover the
+// centerline. A tensor product with the exact rational circle then keeps
+// the rail on the wall at every parameter, even between control points.
+struct LoftRail {
+    std::array<gp_Pnt, 4> centers;
+    std::array<double, 4> heights;
+
+    double volume(double first, double last, double thickness) const {
+        // Area(t) * height'(t) is quartic, integrated exactly by three nodes.
+        const auto integrand = [&](double t) {
+            const double u = 1 - t, r = u * first + t * last;
+            const double dz = 3 * (u*u * heights[1] + 2*u*t * (heights[2] - heights[1])
+                                   + t*t * (heights[3] - heights[2]));
+            return kPi * (thickness ? thickness * (2*r - thickness) : r*r) * dz;
+        };
+        const double d = std::sqrt(0.15);
+        return (5 * (integrand(0.5 - d) + integrand(0.5 + d)) + 8 * integrand(0.5)) / 18;
+    }
+
+    occ::handle<Geom_BSplineSurface> surface(const occ::handle<Geom_BSplineCurve> &rim,
+                                             double first, double last) const {
+        NCollection_Array2<gp_Pnt> poles(1, rim->NbPoles(), 1, 4);
+        NCollection_Array2<double> weights(1, rim->NbPoles(), 1, 4);
+        for (int i = 1; i <= rim->NbPoles(); ++i) {
+            for (int j = 0; j < 4; ++j) {
+                const auto radius = first + (last - first) * (j / 3.0);
+                poles(i, j + 1) = gp_Pnt(rim->Pole(i).XYZ() * (radius / first) + gp_Vec(centers[0], centers[j]).XYZ());
+                weights(i, j + 1) = rim->Weight(i);
+            }
+        }
+        NCollection_Array1<double> knots(1, 2);
+        knots(1) = 0; knots(2) = 1;
+        NCollection_Array1<int> multiplicities(1, 2);
+        multiplicities(1) = multiplicities(2) = 4;
+        return new Geom_BSplineSurface(poles, weights, rim->Knots(), knots, rim->Multiplicities(), multiplicities,
+                                       rim->Degree(), 3, rim->IsPeriodic(), false);
+    }
+};
+
+MCGStatus readLoftRail(const MCGCurve &curve, MCGFrame frame, const gp_Ax2 &start, const gp_Ax2 &end,
+                       double a, double b, LoftRail &rail) {
+    SketchPlaneGeometry plane;
+    const auto poles = splinePoles(curve);
+    if (curve.kind != MCG_SPLINE || !readSketchPlane(plane, frame)
+        || !std::all_of(poles.begin(), poles.end(), localProfilePoint)) {
+        return status(MCG_INVALID_INPUT, "Choose a sketch containing a single cubic spline as the guide rail.", MCG_INPUT_PATH);
+    }
+    const gp_Vec axis(start.Direction());
+    std::array<gp_Pnt, 4> points;
+    std::transform(poles.begin(), poles.end(), points.begin(), [&](auto p) { return plane.pointAt(p); });
+    if (gp_Vec(points.front(), points.back()).Dot(axis) < 0) { std::reverse(points.begin(), points.end()); }
+    const gp_Vec first(start.Location(), points.front()), last(end.Location(), points.back());
+    const auto radial = first - axis * first.Dot(axis);
+    if (radial.Magnitude() <= Precision::Confusion() || std::abs(first.Dot(axis)) > tolerance
+        || std::abs(radial.Magnitude() - a) > tolerance || (last - radial.Normalized() * b).Magnitude() > tolerance) {
+        return status(MCG_INVALID_INPUT, "Place both guide endpoints on the circular rims at the same angular position.", MCG_INPUT_PATH);
+    }
+    rail.centers[0] = start.Location(); rail.centers[3] = end.Location();
+    for (int i : {1, 2}) {
+        rail.centers[i] = points[i].Translated(-radial.Normalized() * (a + (b - a) * (i / 3.0)));
+    }
+    for (int i = 0; i < 4; ++i) {
+        rail.heights[i] = gp_Vec(start.Location(), rail.centers[i]).Dot(axis);
+        if (i && rail.heights[i] - rail.heights[i - 1] <= Precision::Confusion()) {
+            return status(MCG_INVALID_INPUT, "Place the guide controls in order strictly between the section planes.", MCG_INPUT_PATH);
+        }
+    }
+    return status();
+}
+
+TopoDS_Face loftEccentricWall(const gp_Ax2 &first, const gp_Ax2 &last, double firstRadius, double lastRadius,
+                             const LoftRail *rail = nullptr) {
     // Keep the surface poles and derivatives local. A short loft far from the
     // origin can otherwise make OCCT's adaptive integration chase roundoff.
     const gp_Vec offset(first.Location().XYZ());
     const auto placement = translationLocation(offset);
     const gp_Circ start(gp_Ax2(gp_Pnt(), first.Direction(), first.XDirection()), firstRadius);
     const gp_Circ end(last.Translated(-offset), lastRadius);
-    if (firstRadius == lastRadius) {
+    if (!rail && firstRadius == lastRadius) {
         const gp_Vec travel(first.Location(), last.Location());
         const occ::handle<Geom_SurfaceOfLinearExtrusion> wall =
             new Geom_SurfaceOfLinearExtrusion(new Geom_Circle(start), gp_Dir(travel));
@@ -1848,11 +1922,17 @@ TopoDS_Face loftEccentricWall(const gp_Ax2 &first, const gp_Ax2 &last, double fi
     // Convert both circles to the same exact rational parameterization before
     // building the ruled surface. Passing circles directly fits each curve.
     const occ::handle<Geom_Circle> startRim = new Geom_Circle(start), endRim = new Geom_Circle(end);
-    GeomFill_Generator ruled;
-    ruled.AddCurve(GeomConvert::CurveToBSplineCurve(startRim, Convert_QuasiAngular));
-    ruled.AddCurve(GeomConvert::CurveToBSplineCurve(endRim, Convert_QuasiAngular));
-    ruled.Perform(Precision::PConfusion());
-    const auto surface = ruled.Surface();
+    const auto rim = GeomConvert::CurveToBSplineCurve(startRim, Convert_QuasiAngular);
+    occ::handle<Geom_Surface> surface;
+    if (rail) {
+        surface = rail->surface(rim, firstRadius, lastRadius);
+    } else {
+        GeomFill_Generator ruled;
+        ruled.AddCurve(rim);
+        ruled.AddCurve(GeomConvert::CurveToBSplineCurve(endRim, Convert_QuasiAngular));
+        ruled.Perform(Precision::PConfusion());
+        surface = ruled.Surface();
+    }
     double u0, u1, v0, v1;
     surface->Bounds(u0, u1, v0, v1);
     const auto face = BRepBuilderAPI_MakeFace(surface, u0, u1, v0, v1, Precision::Confusion()).Face();
@@ -2691,7 +2771,8 @@ MCGStatus loftPolygonalBody(const std::vector<LoftSection> &stations, double thi
 }
 
 MCGStatus loftSections(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
-                       size_t sectionCount, std::optional<double> requestedThickness, const char *seed, MCGShape **out) {
+                       size_t sectionCount, std::optional<double> requestedThickness, const char *seed, MCGShape **out,
+                       const MCGCurve *guide = nullptr, MCGFrame guideFrame = {}) {
     if (!out) { return status(MCG_INVALID_INPUT, "A solid output is required."); }
     *out = nullptr;
     if (requestedThickness && !dimension(*requestedThickness)) {
@@ -2752,6 +2833,9 @@ MCGStatus loftSections(const MCGCurve *curves, size_t curveCount, const MCGLoftS
         }
         if (consumed != curveCount) { return status(MCG_INVALID_INPUT, "Each loft profile must belong to a section.", MCG_INPUT_PROFILE); }
         const double thickness = requestedThickness.value_or(0);
+        if (guide && (sectionCount != 2 || hasRectangles || hasRounded || hasPolygons)) {
+            return status(MCG_UNSUPPORTED_TOPOLOGY, "A guide rail needs exactly two circular sections.", MCG_INPUT_PROFILE);
+        }
         if (hasPolygons) { return loftPolygonalBody(stations, thickness, seed, out); }
         if (hasRounded) { return loftRoundedBody(stations, hasCircles, thickness, seed, out); }
         if (hasRectangles && hasCircles) { return loftMixedBody(stations, thickness, seed, out); }
@@ -2780,7 +2864,13 @@ MCGStatus loftSections(const MCGCurve *curves, size_t curveCount, const MCGLoftS
             const double a = previous.curves->radius, b = next.curves->radius, height = std::abs(next.position - previous.position);
             const auto &start = circles[i - 1], &end = circles[i];
             const bool straight = (gp_Vec(start.Location(), end.Location()) - gp_Vec(direction) * height).Magnitude() <= Precision::Confusion();
+            LoftRail rail{};
+            if (guide) {
+                const auto checked = readLoftRail(*guide, guideFrame, start, end, a, b, rail);
+                if (checked.code != MCG_OK) { return checked; }
+            }
             const auto makeWall = [&](double r0, double r1) {
+                if (guide) { return loftEccentricWall(start, end, r0, r1, &rail); }
                 return straight ? loftRoundWall(start, r0, r1, height) : loftEccentricWall(start, end, r0, r1);
             };
             const auto wallKey = subshapeKey("history", "loft-wall", {seed, previous.id, next.id});
@@ -2789,7 +2879,7 @@ MCGStatus loftSections(const MCGCurve *curves, size_t curveCount, const MCGLoftS
                     wallKey, requestedThickness.has_value(), i + 1,
                     "OCCT could not build a ruled wall between these loft sections.");
                 added.code != MCG_OK) { return added; }
-            volume += loftRoundVolume(a, b, height, thickness);
+            volume += guide ? rail.volume(a, b, thickness) : loftRoundVolume(a, b, height, thickness);
             if (i == 1) { faces.push_back({roundSectionCap(start, a, requestedThickness ? a - thickness : 0), startKey, 0}); }
             if (i == stations.size() - 1) { faces.push_back({roundSectionCap(end, b, requestedThickness ? b - thickness : 0), endKey, 1}); }
         }
@@ -2801,6 +2891,11 @@ MCGStatus loftSections(const MCGCurve *curves, size_t curveCount, const MCGLoftS
 MCGStatus mcg_loft(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
                    size_t sectionCount, const char *seed, MCGShape **out) {
     return loftSections(curves, curveCount, sections, sectionCount, std::nullopt, seed, out);
+}
+MCGStatus mcg_loft_guided(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
+                          size_t sectionCount, MCGCurve rail, MCGFrame frame, double thickness, const char *seed, MCGShape **out) {
+    return loftSections(curves, curveCount, sections, sectionCount,
+                        thickness ? std::optional<double>(thickness) : std::nullopt, seed, out, &rail, frame);
 }
 MCGStatus mcg_loft_hollow(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
                           size_t sectionCount, double wallThickness, const char *seed, MCGShape **out) {
@@ -7732,6 +7827,58 @@ MCGStatus mcg_shell_face_options(const MCGShape *target, MCGShellOpening *openin
         return writeBuffer(matches, openings, capacity, count, "The opening buffer is too small.");
     });
 }
+MCGStatus mcg_shell_offset(const MCGShape *target, const char *openingKey, double thickness,
+                           const char *seed, MCGShape **out) {
+    if (!out || !seed || !*seed) { return status(MCG_INVALID_INPUT, "Shell requires an output and feature ID."); }
+    *out = nullptr;
+    if (!target) { return status(MCG_MISSING_INPUT, "Choose a solid to shell.", MCG_INPUT_TARGET); }
+    if (!openingKey || !*openingKey) { return status(MCG_MISSING_INPUT, "Pick a planar opening.", MCG_INPUT_SUPPORT); }
+    if (!dimension(thickness)) { return status(MCG_INVALID_INPUT, "Enter a positive wall thickness.", MCG_INPUT_AMOUNT); }
+    return guarded([&] {
+        MCGProperties before{}, after{};
+        if (const auto valid = oneValidSolid(target->solid, before); valid.code != MCG_OK) { return valid; }
+        // Offset construction can repair input topology. Isolate the published
+        // body, preserve source tags on the copy and work close to the origin.
+        const auto center = roundedCenter(before.minimum, before.maximum);
+        const auto toLocal = localCenterLocation(center);
+        auto stock = copyRelocated(*target, toLocal);
+        BRepBuilderAPI_Copy copy(stock.solid, false, false);
+        stock.solid = copy.Shape();
+        forEachMutableTag(stock, [&](ShapeTag &tag) { tag.shape = copy.ModifiedShape(tag.shape); });
+        const auto *opening = resolve(&stock, TopAbs_FACE, openingKey);
+        gp_Pln plane;
+        if (!opening || !supportPlane(TopoDS::Face(*opening), plane)) {
+            return status(MCG_REFERENCE_ERROR, "Replace the missing or nonplanar opening face.", MCG_INPUT_SUPPORT);
+        }
+        NCollection_List<TopoDS_Shape> remove;
+        remove.Append(*opening);
+        BRepOffsetAPI_MakeThickSolid operation;
+        const auto invalid = status(MCG_INVALID_SHAPE, "The inward offset could not form one closed shell. Reduce the thickness or choose another face.", MCG_INPUT_AMOUNT);
+        operation.MakeThickSolidByJoin(stock.solid, remove, -thickness, tolerance, BRepOffset_Skin,
+                                       false, false, GeomAbs_Intersection, true);
+        if (!operation.IsDone() || operation.Shape().IsNull()
+            || oneValidSolid(operation.Shape(), after).code != MCG_OK || !(after.volume < before.volume)) { return invalid; }
+        auto result = makeResultShape(soleSolid(operation.Shape()), target->bodyKey);
+        const auto shells = mapShapes(result->solid, TopAbs_SHELL);
+        if (shells.Extent() != 1 || !BRep_Tool::IsClosed(shells(1))) { return invalid; }
+        mapHistory(*result, operation, {&stock});
+        const auto faces = mapShapes(result->solid, TopAbs_FACE);
+        for (const auto &source : preferredTags(stock)) {
+            if (source.shape.ShapeType() != TopAbs_FACE) { continue; }
+            if (faces.Contains(source.shape)) { publishSemanticFaceKey(*result, source.shape, source.key); }
+            const auto &images = operation.Generated(source.shape);
+            if (images.Extent() == 1 && images.First().ShapeType() == TopAbs_FACE && faces.Contains(images.First())
+                && !images.First().IsSame(source.shape)) {
+                publishSemanticFaceKey(*result, images.First(), subshapeKey("history", "shell-offset", {seed, source.key}));
+            }
+        }
+        relocateBooleanGeometry(*result, toLocal.Inverted());
+        if (!inEnvelope(shiftPoint(after.minimum, center)) || !inEnvelope(shiftPoint(after.maximum, center))) { return invalid; }
+        *out = result.release();
+        return status();
+    });
+}
+
 MCGStatus mcg_shell_from_face(const MCGShape *target, const char *openingKey, double wallThickness,
                               double floorThickness, int32_t independentFloor, const char *seed, MCGShape **out) {
     return shellWithFloor(target, openingKey, nullptr, wallThickness,

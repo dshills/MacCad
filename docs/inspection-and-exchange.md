@@ -101,6 +101,10 @@ Choose **Slate Gradient** for a cool, darker top and a lighter base. It appears 
 
 Adjust **Softbox Reflections** to control the broad highlights on metal finishes. **Light Rotation** moves the highlights around the part, which helps show curved shoulders and bores. Set reflections to 0% to turn them off. The control affects both the preview and Studio PNG export.
 
+Turn on **Ray Tracing** to see how parts shadow and reflect one another. Try **Polished Steel** beside a colored part, raise **Softbox Reflections** and orbit until the color appears in the steel. Set the slider to zero for shadows alone. Shadows follow all three lights and can come from outside the camera frame. Hidden solids and geometry removed by Section have no effect.
+
+Studio rasterizes the camera view, traces direct shadows and follows one reflection bounce against the display triangles. The section hatch, ground shadow and ambient occlusion remain separate effects. Ray tracing uses more GPU memory and may slow down large assemblies. It requires Metal support for ray tracing from render shaders. Choose a preset first, then enable tracing. A saved Studio view keeps the choice and falls back to standard lighting on Macs without support.
+
 Use **Hero**, **Top**, **Front**, or **Right** to compose the visible model, then orbit, pan, zoom, or Fit. A current Section stays visible in Studio. **Model** restores Blueprint and the modeling controls. Studio remembers its settings during the session. Save a camera view in Studio to reuse them after reopening.
 
 Turn on **Ground Shadow** to cast a soft shadow beneath the visible solids. It follows their current positions, including an exploded layout. The shadow is visible from above the ground plane.

@@ -168,6 +168,8 @@ def check(client, scratch):
     check_sketch_region(client, scratch)
     check_curved_sketch_region(client, scratch)
     check_sketch_dxf(client, scratch)
+    check_guided_loft_and_shell(client, scratch)
+    check_sheet_metal(client, scratch)
     check_component_insertion(client, scratch)
     if os.environ.get("MACCAD_CHECK_MERIDIAN") == "1":
         check_assembly_travel(client, scratch)
@@ -1844,6 +1846,12 @@ def check_studio(client, scratch, document, revision):
     assert state["settings"]["backdrop"] == "slateGradient" and state["settings"]["showsAmbientOcclusion"]
     assert state["settings"]["exposure"] == -0.2 and state["settings"]["reflections"] == 62
     assert state["settings"]["framesForHD"]
+    assert not state["settings"]["rayTracing"]
+    if state["rayTracingSupported"]:
+        state = client.call("studio", document=document, action="show", settings={"rayTracing": True})
+        assert state["settings"]["rayTracing"] and state["settings"]["framesForHD"]
+    else:
+        client.call("studio", document=document, action="show", settings={"rayTracing": True}, error=True)
     assert client.call("export_image", **export)["revision"] == revision
     data = path.read_bytes()
     assert data.startswith(b"\x89PNG\r\n\x1a\n") and struct.unpack(">II", data[16:24]) == (1920, 1080)
@@ -1851,6 +1859,7 @@ def check_studio(client, scratch, document, revision):
     assert path.read_bytes() == data
     precision = client.call("studio", document=document, action="show", preset="precision")
     assert precision["preset"] == "precision" and precision["settings"]["showsModelEdges"]
+    assert not precision["settings"]["rayTracing"]
     client.call("export_image", overwrite=True, **export)
     assert path.read_bytes() != data
     assert not client.call("studio", document=document, action="model")["active"]
@@ -1884,6 +1893,63 @@ def check_saved_view(client, model, path):
     client.call("close_document", document=document)
 
 
+def check_guided_loft_and_shell(client, scratch):
+    document = client.call("new_document")["id"]
+    steps = [
+        {"command": "maccad_create_sketch", "as": "a",
+         "arguments": {"shape": "circle", "plane": "XY", "radius": 6}},
+        {"command": "maccad_create_sketch", "as": "b",
+         "arguments": {"shape": "circle", "plane": "XY", "radius": 6, "offset": 30}},
+        {"command": "maccad_create_sketch_geometry", "as": "rail", "arguments": {"plane": "XZ", "entities": [
+            {"id": "guide", "type": "spline", "start": [6, 0], "control1": [18, 10],
+             "control2": [18, 20], "end": [6, 30]}]}},
+        {"command": "maccad_loft", "arguments": {"sections": ["$a", "$b"], "guideRail": "$rail", "wallThickness": 1}},
+    ]
+    preview = client.call("preview_plan", document=document, revision=0, steps=steps)
+    proof = wait_for_plan(client, document, preview, "ready")
+    (duct,) = proof["bodies"]
+    assert math.isclose(duct["volumeMM3"], math.pi * 11 * 30, abs_tol=1e-4), duct
+    assert math.isclose(duct["maximumMM"][0], 15, abs_tol=1e-4), duct
+    client.call("cancel_plan", document=document, planId=proof["planId"])
+    sketch = client.call("create_sketch", document=document, revision=0, shape="rectangle", plane="XY", width=20, height=14)
+    blank = client.call("extrude", document=document, revision=sketch["revision"], sketch=sketch["feature"]["id"], distance=8)
+    (stock,) = blank["bodies"]
+    args = dict(document=document, revision=blank["revision"], method="offset", thickness=1,
+                opening={"body": stock["id"], "cap": "end"})
+    client.call("shell", error=True, floorThickness=2, **args)
+    shell = client.call("shell", **args)
+    assert shell["bodies"][0]["id"] == stock["id"]
+    assert math.isclose(shell["bodies"][0]["volumeMM3"], 20 * 14 * 8 - 18 * 12 * 7, abs_tol=1e-5), shell
+    client.call("save_document", document=document, path=str(scratch / "offset.maccad"))
+    client.call("close_document", document=document)
+
+
+def check_sheet_metal(client, scratch):
+    document = client.call("new_document")["id"]
+    sheet = dict(width=30, thickness=2, insideRadius=2,
+                 kFactor=0.5, runs=[10, 40, 12], bendDegrees=[60, -120])
+    plan = client.call("preview_plan", document=document, revision=0, steps=[
+        {"command": "maccad_sheet_metal", "arguments": dict(sheet, flat=True)}])
+    proof = wait_for_plan(client, document, plan, "ready")
+    client.call("cancel_plan", document=document, planId=proof["planId"])
+    preview = client.call("sheet_metal", document=document, revision=0, preview=True, flat=True, **sheet)
+    assert preview["revision"] == 0 and math.isclose(preview["flatLength"], 62 + 3 * math.pi)
+    assert math.isclose(proof["bodies"][0]["maximumMM"][0], preview["flatLength"], abs_tol=1e-5)
+    made = client.call("sheet_metal", document=document, revision=0, **sheet)
+    assert math.isclose(made["bodies"][0]["volumeMM3"], 60 * preview["flatLength"])
+    path = scratch / "strip.dxf"
+    export = dict(document=document, featureID=made["feature"]["id"], path=str(path))
+    client.call("export_flat_dxf", revision=0, error=True, **export)
+    assert not path.exists()
+    client.call("export_flat_dxf", revision=made["revision"], includeBends=True, **export)
+    text = path.read_text()
+    assert text.count("BEND_UP") == text.count("BEND_DOWN") == 1 and text.count("CUT") == 4
+    client.call("export_flat_dxf", revision=made["revision"], error=True, **export)
+    assert path.read_text() == text
+    client.call("save_document", document=document, path=str(scratch / "strip.maccad"))
+    client.call("close_document", document=document)
+
+
 def check_assembly_travel(client, scratch):
     source = Path(__file__).resolve().parents[2] / "Examples" / "18 Meridian Screw Lift.maccad"
     path = shutil.copytree(source, scratch / "Meridian travel.maccad")
@@ -1894,13 +1960,24 @@ def check_assembly_travel(client, scratch):
     revision = before["document"]["revision"]
     client.call("check_travel", revision=revision + 1, error=True, **request)
     travel = client.call("check_travel", revision=revision, **request)
-    assert travel["sampledOnly"] and travel["adaptive"] and travel["unit"] == "rad"
+    assert not travel["sampledOnly"] and travel["adaptive"] and travel["unit"] == "rad"
     samples = travel["samples"]
     assert len(samples) > 5 and samples[0]["position"] == drive["angle"]
     assert samples[-1]["position"] == request["target"]
     assert travel["samplesComplete"] and all(not sample["issues"] for sample in samples)
     first = next((sample["position"] for sample in samples if sample["overlaps"]), None)
     assert travel["firstSampledOverlap"] == first
+    intervals = travel["intervals"]
+    assert len(intervals) == len(samples) - 1
+    for interval, start, end in zip(intervals, samples, samples[1:]):
+        assert (interval["from"], interval["to"]) == (start["position"], end["position"])
+        if start["overlaps"] or end["overlaps"]:
+            assert interval["status"] == "observedOverlap"
+        else:
+            assert interval["status"] in ("clear", "unresolved")
+    expected = "observedOverlap" if first is not None else (
+        "unresolved" if any(i["status"] == "unresolved" for i in intervals) else "clear")
+    assert travel["travelStatus"] == expected
     assert client.call("get_model", document=document)["manifest"] == before["manifest"]
     client.call("close_document", document=document)
 

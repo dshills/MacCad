@@ -115,8 +115,13 @@ final class AssemblyMotionTests: XCTestCase {
             let quick = try await document.assemblyTravelSamples(from.id, configuration: proposal, adaptive: false)
             XCTAssertEqual(quick.count, 5)
             XCTAssertTrue(quick.allSatisfy { $0.report.isComplete && $0.report.overlaps.isEmpty })
+            XCTAssertNil(AssemblyInterference.travelCoverage(quick))
+            XCTAssertTrue(quick.allSatisfy { $0.toNext == nil })
             let adaptive = try await document.assemblyTravelSamples(from.id, configuration: proposal, adaptive: true)
             XCTAssertTrue(adaptive.allSatisfy { $0.report.isComplete })
+            XCTAssertEqual(AssemblyInterference.travelCoverage(adaptive), .observedOverlap)
+            XCTAssertNil(adaptive.last?.toNext)
+            XCTAssertTrue(adaptive.dropLast().allSatisfy { $0.toNext != nil })
             let values = adaptive.map(\.value)
             XCTAssertEqual(values, Set(values).sorted(by: from.position < to.position ? (<) : (>)))
             XCTAssertEqual(values.first, from.position)
@@ -127,6 +132,65 @@ final class AssemblyMotionTests: XCTestCase {
             XCTAssertEqual(document.part.package.manifest, before)
             XCTAssertNil(document.assemblyMotionEditorID)
         }
+    }
+
+    @MainActor func testAdaptiveHingeSubdividesToFindAStopBetweenItsInitialAngles() async throws {
+        let service = geometry
+        let (history, base, _) = try await makeStockHistory(size: Point2(2, 2), origin: Point2(-1, -1),
+                                                            thickness: 2, direction: .reverse, geometry: service)
+        let (_, armFeature) = try await makeStock(in: history, size: Point2(40, 0.12), origin: Point2(60, 0), thickness: 1)
+        let arm = try bodyFor(armFeature.id, in: history)
+        let parent = try await anchor(base, normal: SIMD3(0, 0, 1), service: service)
+        let child = try await anchor(arm, normal: SIMD3(0, 0, -1), service: service)
+        let joint = try AssemblyJoint(name: "Sweep", kind: .hinge, parent: parent, child: child, maximum: .pi / 2)
+        // The original 9 stations are multiples of π/16. Place a small obstacle
+        // halfway through the first interval, away from both endpoint poses.
+        let halfway = try await AssemblyJoint.solve([joint.withPosition(.pi / 32)], in: history.current, using: service)
+        let hit = try XCTUnwrap(halfway.placements[arm.id]).point(SIMD3(98, 0.06, 0.5))
+        let (_, postFeature) = try await makeStock(in: history, size: Point2(0.1, 0.1),
+                                                   origin: Point2(hit.x - 0.05, hit.y - 0.05), thickness: 1)
+        let post = try bodyFor(postFeature.id, in: history)
+        try history.commit(await history.prepareAssemblyJoints([joint]))
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        defer { document.cancelOperations() }
+        let proposal = AssemblyConfiguration(joints: [try joint.withPosition(.pi / 2)], drives: [])
+        let samples = try await document.assemblyTravelSamples(joint.id, configuration: proposal, adaptive: true)
+        XCTAssertEqual(AssemblyInterference.travelCoverage(samples), .observedOverlap)
+        let collided = try XCTUnwrap(samples.first { $0.value == Double.pi / 32 })
+        XCTAssertEqual(collided.report.collidingBodyIDs, [arm.id, post.id])
+        XCTAssertTrue(samples.suffix(2).first?.toNext == .clear)
+    }
+
+    @MainActor func testAdaptiveTranslationProvesSeparationInsideOverlappingBoundsButFlagsPersistentContact() async throws {
+        let service = geometry
+        let (history, square, _) = try await makeStockHistory(size: Point2(2, 2), origin: Point2(-1, -1),
+                                                              thickness: 1, geometry: service)
+        for offset in [1.25, sqrt(0.5)] {
+            let (_, postFeature) = try await makeStock(in: history, size: Point2(2, 2), origin: Point2(offset, offset), thickness: 2)
+            let post = try bodyFor(postFeature.id, in: history)
+            let samples = try await AssemblyInterference.checkMotion(from: 0, to: 0.4, moving: [square.id],
+                                                                     sampling: .linear, using: service) { z in
+                let axis = AssemblyAxis(origin: .zero, direction: SIMD3(0, 0, 1))
+                let pose = AssemblyRigidPose(rotation: simd_quatd(angle: .pi / 4, axis: axis.direction),
+                                             translation: SIMD3(0, 0, z))
+                return ([try await pose.placed(square, using: service), post],
+                        .init(axis: axis, placements: [square.id: pose], translating: [], axialPosition: z))
+            }
+            XCTAssertTrue(samples.allSatisfy { $0.report.isComplete && $0.report.overlaps.isEmpty })
+            let expected: AssemblyInterference.Coverage = offset > 1 ? .clear : .unresolved
+            XCTAssertEqual(AssemblyInterference.travelCoverage(samples), expected)
+            XCTAssertTrue(samples.dropLast().allSatisfy { $0.toNext == expected })
+        }
+        // A solver that rotates a body on the translating branch of a screw
+        // violates the motion model, even if every sampled pose is clear.
+        let unexpected = try await AssemblyInterference.checkMotion(from: 0, to: 0.01, moving: [square.id],
+                                                                    sampling: .angular, using: service) { angle in
+            let axis = AssemblyAxis(origin: .zero, direction: SIMD3(0, 0, 1))
+            let pose = AssemblyRigidPose(rotation: simd_quatd(angle: angle, axis: axis.direction), translation: .zero)
+            return ([try await pose.placed(square, using: service)],
+                    .init(axis: axis, placements: [square.id: pose], translating: [square.id], axialPosition: angle))
+        }
+        XCTAssertEqual(AssemblyInterference.travelCoverage(unexpected), .unresolved)
     }
 
     @MainActor func testHingeKeepsParentClockingAndFixedGrandchildAndDetachesAtTheCurrentPose() async throws {

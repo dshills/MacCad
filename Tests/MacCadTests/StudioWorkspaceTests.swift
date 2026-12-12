@@ -52,6 +52,7 @@ final class StudioWorkspaceTests: XCTestCase {
         XCTAssertEqual(document.studioSettings, StudioSettings.Preset.showcase.settings)
         document.studioSettings = StudioSettings.Preset.workshop.settings
         document.studioSettings.lightRotation = -70
+        document.studioSettings.rayTracing = StudioSettings.rayTracingSupported
         document.studioSettings.framesForHD = true
         document.composeStudio(.front)
         let studio = document.studioSettings, camera = document.camera
@@ -93,6 +94,7 @@ final class StudioWorkspaceTests: XCTestCase {
         document.studioSettings.backdrop = .sand
         document.studioSettings.showsGroundShadow = true
         document.studioSettings.showsAmbientOcclusion = true
+        document.studioSettings.rayTracing = StudioSettings.rayTracingSupported
         document.studioSettings.transparentPNG = true
         document.studioSettings.reflections = 55
         viewport.update(increasedContrast: false, light: false)

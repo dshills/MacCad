@@ -155,6 +155,8 @@ MCGStatus mcg_verify_extrusion_face_coverage(const MCGCurve *curves, size_t coun
 typedef struct { MCGFrame frame; const char *id; size_t count; } MCGLoftSection;
 MCGStatus mcg_loft(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
                    size_t sectionCount, const char *seed, MCGShape **out);
+MCGStatus mcg_loft_guided(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
+                          size_t sectionCount, MCGCurve rail, MCGFrame frame, double thickness, const char *seed, MCGShape **out);
 MCGStatus mcg_loft_hollow(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
                           size_t sectionCount, double wallThickness, const char *seed, MCGShape **out);
 MCGStatus mcg_sweep(MCGCurve section, MCGFrame sectionFrame, MCGFrame pathFrame, const MCGCurve *path,
@@ -351,6 +353,8 @@ typedef struct {
 } MCGShellOpening;
 // Pass NULL and zero capacity to query the number of eligible openings.
 MCGStatus mcg_shell_face_options(const MCGShape *target, MCGShellOpening *openings, size_t capacity, size_t *count);
+MCGStatus mcg_shell_offset(const MCGShape *target, const char *openingKey, double thickness,
+                           const char *seed, MCGShape **out);
 MCGStatus mcg_shell_from_face(const MCGShape *target, const char *openingKey, double wallThickness,
                               double floorThickness, int32_t independentFloor, const char *seed, MCGShape **out);
 // Pass NULL and zero capacity to query the number of selectable wall ordinals.

@@ -57,7 +57,7 @@ struct MacCadMCP {
             "exposure": range(StudioSettings.exposureRange),
             "reflections": range(StudioSettings.reflectionsRange),
             "transparentPNG": boolean, "framesForHD": boolean, "showsModelEdges": boolean,
-            "showsGroundShadow": boolean, "showsAmbientOcclusion": boolean
+            "showsGroundShadow": boolean, "showsAmbientOcclusion": boolean, "rayTracing": boolean
         ]
         return tool("studio", "Read Photo Studio status, show it, or return to the model. Show accepts a preset, partial settings overrides, projection and an orientation to fit. Rotation is in degrees, exposure in EV and reflections in percent.",
                     ["action": choice(["status", "show", "model"]), "preset": choice(StudioSettings.Preset.allCases.map(\.rawValue)),
@@ -102,6 +102,21 @@ struct MacCadMCP {
         tool("import_sketch_dxf", "Preview a local sketch DXF as an editable sketch in the active component. Omit units or use file to use declared units. Apply or cancel the returned modeling plan.",
              ["revision": integer, "path": string, "plane": choice(DatumPlane.allCases.map(\.rawValue)),
               "units": choice(["file"] + sketchDXFUnits), "name": string], requiring: ["revision", "path", "plane"]),
+        tool("loft", "Loft two to eight ordered, parallel sketch sections. For two circles, guideRail can name a sketch with a cubic spline joining matching rim points. Supply wallThickness in mm for an open duct.",
+             ["revision": integer, "sections": ["type": "array", "items": string, "minItems": 2, "maxItems": 8, "uniqueItems": true],
+              "guideRail": string, "wallThickness": number, "mode": choice(["newBody", "join", "cut"]),
+              "target": string, "name": string, "preview": boolean], requiring: ["revision", "sections"]),
+        tool("shell", "Remove one planar opening and hollow a solid. Choose enclosure for analytic stock with optional floorThickness or offset for a general uniform inward offset. Lengths in mm.",
+             ["revision": integer, "opening": faceSelector, "thickness": number, "floorThickness": number,
+              "method": choice(["enclosure", "offset"]), "name": string, "preview": boolean],
+             requiring: ["revision", "opening", "thickness"]),
+        tool("sheet_metal", "Create a constant-width sheet with circular bends. Runs are tangent lengths in mm. Use one fewer signed bend angles (degrees), positive toward +Z. Returns flat blank dimensions and bend positions in mm.",
+             ["revision": integer, "name": string, "preview": boolean, "width": number, "thickness": number,
+              "insideRadius": number, "kFactor": number, "runs": coordinates, "bendDegrees": coordinates, "flat": boolean],
+             requiring: ["revision", "width", "thickness", "insideRadius", "kFactor", "runs", "bendDegrees"]),
+        tool("export_flat_dxf", "Write the original sheet feature blank in mm before downstream cuts. Optionally add BEND_UP and BEND_DOWN centerlines separate from CUT.",
+             ["revision": integer, "featureID": string, "path": string, "includeBends": boolean, "overwrite": boolean],
+             requiring: ["revision", "featureID", "path"]),
         tool("extrude", "Create a Fixed Depth or To Face Extrude, Join, or Cut, or a Through All Cut. Lengths are millimeters and draftAngle is degrees.",
              ["revision": integer, "sketch": string, "distance": number, "direction": choice(["normal", "reverse", "symmetric", "twoSides"]),
               "mode": choice(["newBody", "join", "cut"]), "target": string, "targets": strings, "reverseDepth": number, "startOffset": number,
@@ -189,7 +204,7 @@ struct MacCadMCP {
              ["subject": choice(["viewport", "studio", "selectedPart", "sketch"]),
               "resolution": choice(ViewportPNG.Resolution.allCases.map(\.rawValue)),
               "path": string, "overwrite": boolean], requiring: ["subject", "path"]),
-        tool("check_travel", "Sample a saved joint or screw drive from its current pose to a target position, without changing the model. Use millimeters for a slider and radians for a hinge or screw drive. Adaptive sampling is on by default. Overlap between samples can be missed.",
+        tool("check_travel", "Check a saved joint or screw drive without changing the model. Use millimeters for a slider and radians for a hinge or screw drive. Adaptive checks return travelStatus and intervals. Only clear excludes positive-volume overlap throughout the path. Unresolved or sampledOnly can miss collisions.",
              ["motionID": string, "target": number, "adaptive": boolean, "revision": integer],
              requiring: ["motionID", "target", "revision"], readOnly: true),
         tool("shop_drawing", "Show, save, or export a body-specific shop drawing. Set useCurrentSection to copy the assembled viewport section. Choose PDF, SVG, or DXF with the export path extension.",
@@ -268,6 +283,30 @@ struct MacCadMCP {
         case "maccad_create_sketch_geometry": return try previewSingleStep(.createSketchGeometry, args, in: doc)
         case "maccad_edit_sketch_geometry": return try previewSingleStep(.editSketchGeometry, args, in: doc)
         case "maccad_import_sketch_dxf": return try previewSingleStep(.importSketchDXF, args, in: doc)
+        case "maccad_loft": return try await append(loft(args, in: doc.part), args: args, in: doc)
+        case "maccad_shell": return try await append(shell(args, in: doc.part), args: args, in: doc)
+        case "maccad_sheet_metal":
+            let sheet = try sheetMetal(args)
+            let row = try Feature(.sheetMetal(sheet), inputs: [], name: args.optional("name"))
+            var result = try await append(row, args: args, in: doc)
+            result["flatLength"] = sheet.flatLength
+            result["bendCenters"] = sheet.bendCenters
+            result["allowances"] = sheet.allowances
+            return result
+        case "maccad_export_flat_dxf":
+            try requireRevision(args, in: doc)
+            let id: CADID = try args.required("featureID")
+            guard doc.part.states[id] == .valid,
+                  let row = doc.part.package.manifest.features.first(where: { $0.id == id }),
+                  case .sheetMetal(let sheet) = row.parameters else {
+                throw MCPFailure("Choose a valid Sheet Metal feature.")
+            }
+            let url = try args.path(extensions: ["dxf"])
+            let data = try sheet.flatDXF(includeBends: args.optional("includeBends") ?? false)
+            try await STEPDestination.write(to: url, replacingExisting: args.optional("overwrite") ?? false) { staged in
+                try data.write(to: staged)
+            }
+            return ["path": url.path, "flatLength": sheet.flatLength, "width": sheet.width, "bendCenters": sheet.bendCenters]
         case "maccad_extrude": return try await append(extrusion(args, in: doc.part), args: args, in: doc)
         case "maccad_revolve": return try previewSingleStep(.revolve, args, in: doc)
         case "maccad_hole": return try previewSingleStep(.hole, args, in: doc)
@@ -714,6 +753,42 @@ struct MacCadMCP {
         return draft
     }
 
+    private func sheetMetal(_ args: Arguments) throws -> SheetMetalParameters {
+        try SheetMetalParameters(width: args.required("width"), thickness: args.required("thickness"),
+                                 insideRadius: args.required("insideRadius"), kFactor: args.required("kFactor"),
+                                 runs: args.required("runs"), bendDegrees: args.required("bendDegrees"),
+                                 flat: args.optional("flat") ?? false)
+    }
+
+    private func loft(_ args: Arguments, in part: PartEvaluation) throws -> Feature {
+        let sections: [CADID] = try args.required("sections")
+        guard let first = sections.first, Feature.loftSectionCount.contains(sections.count), Set(sections).count == sections.count else {
+            throw MCPFailure("Choose two to eight distinct sketch sections.")
+        }
+        let mode: ExtrudeParameters.Mode = try args.optional("mode") ?? .newBody
+        let wall: Double? = try args.optional("wallThickness")
+        var inputs = try extrusionTargets(args, mode: mode, in: part).map(FeatureInput.target)
+        inputs += sections.map(FeatureInput.profile)
+        if let rail: CADID = try args.optional("guideRail") { inputs.append(.featureSource(rail)) }
+        let parameters: Feature.Parameters
+        if mode != .newBody { parameters = .loftOnBody(try .init(mode: mode, wallThickness: wall)) }
+        else if let wall { parameters = .hollowLoft(wallThickness: wall) }
+        else { parameters = .loft }
+        return try Feature(parameters, inputs: inputs, name: args.optional("name"),
+                           componentID: part.package.manifest.componentOwner(ofFeature: first))
+    }
+
+    private func shell(_ args: Arguments, in part: PartEvaluation) throws -> Feature {
+        let opening = try planarFace(Arguments(values: args.object("opening")), in: part)
+        let method: String = try args.optional("method") ?? "enclosure"
+        guard method == "offset" || method == "enclosure" else { throw MCPFailure("Choose offset or enclosure.") }
+        let parameters = try ShellParameters(thickness: args.required("thickness"), floorThickness: args.optional("floorThickness"),
+                                             method: method == "offset" ? .offset : nil)
+        let version = opening.body.version
+        return try Feature(.shell(parameters), inputs: [.target(version), opening.input], name: args.optional("name"),
+                           componentID: part.package.manifest.componentOwner(ofFeature: version.featureId))
+    }
+
     private func extrusion(_ args: Arguments, in part: PartEvaluation) throws -> Feature {
         let sketch: CADID = try args.required("sketch")
         let mode: ExtrudeParameters.Mode = try args.optional("mode") ?? .newBody
@@ -955,6 +1030,14 @@ struct MacCadMCP {
                         }
                     }
                 case .importSketchDXF: edit = try await sketchDXFImport(args, in: part, componentID: componentID)
+                case .sheetMetal:
+                    let sheet = try sheetMetal(args)
+                    edit = nativeAppend(try Feature(.sheetMetal(sheet), inputs: [], name: args.optional("name")), in: part)
+                    result["flatLength"] = sheet.flatLength
+                    result["bendCenters"] = sheet.bendCenters
+                    result["allowances"] = sheet.allowances
+                case .loft: edit = nativeAppend(try loft(args, in: part), in: part)
+                case .shell: edit = nativeAppend(try shell(args, in: part), in: part)
                 case .extrude: edit = nativeAppend(try extrusion(args, in: part), in: part)
                 case .revolve: edit = try await nativeAppend(revolve(args, in: part, geometry: geometry), in: part)
                 case .hole: edit = try await nativeAppend(hole(args, in: part, geometry: geometry), in: part)
@@ -1211,6 +1294,9 @@ struct MacCadMCP {
                 let updated = try current.merging(args.object("settings")) { _, override in override }
                 settings = try StudioSettings(saved: Arguments.decode(updated))
             }
+            if settings.rayTracing && !StudioSettings.rayTracingSupported {
+                throw MCPFailure("Ray tracing requires a Metal device that supports tracing rays from render shaders.")
+            }
             if !doc.showsStudio { doc.toggleStudio() }
             if settings != doc.studioSettings { doc.studioSettings = settings }
             if let projection { doc.setProjection(projection, animated: false) }
@@ -1220,6 +1306,7 @@ struct MacCadMCP {
         let settings = doc.studioSettings
         let preset = StudioSettings.Preset.allCases.first { $0.settings == settings }?.rawValue ?? "custom"
         return try ["active": doc.effectiveStudioSettings != nil, "preset": preset, "settings": json(settings.snapshot()),
+                "rayTracingSupported": StudioSettings.rayTracingSupported,
                 "orientation": doc.camera.standardOrientation?.rawValue ?? "Custom", "projection": doc.camera.projection.rawValue,
                 "revision": doc.part.package.manifest.revision]
     }
@@ -1332,8 +1419,14 @@ struct MacCadMCP {
             return ["position": sample.value, "overlaps": overlaps, "issues": issues]
         }
         let first = samples.first { !$0.report.overlaps.isEmpty }
+        let intervals: [Object] = zip(samples, samples.dropFirst()).compactMap { a, b in
+            guard let coverage = a.toNext else { return nil }
+            return ["from": a.value, "to": b.value, "status": coverage.rawValue]
+        }
+        let coverage = AssemblyInterference.travelCoverage(samples)
         return ["motionID": id.description, "revision": doc.part.package.manifest.revision, "unit": unit,
-                "adaptive": adaptive, "samples": results, "sampledOnly": true,
+                "adaptive": adaptive, "samples": results, "sampledOnly": coverage == nil,
+                "travelStatus": coverage?.rawValue ?? "sampledOnly", "intervals": intervals,
                 "samplesComplete": samples.count >= AssemblyInterference.travelSampleCount && samples.allSatisfy(\.report.isComplete),
                 "firstSampledOverlap": first.map { $0.value as Any } ?? NSNull()]
     }

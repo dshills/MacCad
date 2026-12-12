@@ -6,7 +6,7 @@ import simd
 public enum ModelDiagnostics {
     public enum Command: String {
         case sketch, extrude, revolve, loft, sweep, cut, hole, boolean, fillet, chamfer, shell, draft
-        case transform, bodyScale, bodyPattern, bodyMirror, bodySplit, bodyInstance, fittedPart, thread, leadScrew, matchingNut, socketHeadFastener
+        case transform, bodyScale, bodyPattern, bodyMirror, bodySplit, bodyInstance, fittedPart, thread, leadScrew, matchingNut, socketHeadFastener, sheetMetal
         case repeatFeature, stepImport, open, save
     }
     public enum Phase: String { case solve, evaluate, read, write }
@@ -1334,7 +1334,15 @@ public struct PartEvaluator: Sendable {
                 }
                 return (id: id, draft: sketch.solution.sketch, frame: sketch.frame)
             }
-            let solid = try await geometry.loft(sections, id: feature.id, wallThickness: feature.parameters.loftWallThickness)
+            let rail = try inputs.rail.map { id in
+                guard let sketch = result.sketches[id] else {
+                    throw GeometryFailure.unavailableInput("Loft guide unavailable. Replace the guide sketch.",
+                                                           producer: id, field: .path)
+                }
+                return (draft: sketch.solution.sketch, frame: sketch.frame)
+            }
+            let solid = try await geometry.loft(sections, id: feature.id,
+                                                wallThickness: feature.parameters.loftWallThickness, rail: rail)
             if case .loftOnBody(let parameters) = feature.parameters, let target {
                 let updated: Solid
                 do {
@@ -1516,7 +1524,8 @@ public struct PartEvaluator: Sendable {
             let frame = caps?.start != nil || caps?.end != nil ? stock?.frame : nil
             let solid = try await resolvingReference(from: target.version.featureId, role: .support) {
                 try await geometry.shell(target.scene.solid, opening: opening, frame: frame,
-                                         thickness: parameters.thickness, floorThickness: parameters.floorThickness, id: feature.id)
+                                         thickness: parameters.thickness, floorThickness: parameters.floorThickness,
+                                         method: parameters.method, id: feature.id)
             }
             try await publishUpdate(solid, of: target.version, feature, index, &result)
         case .draft(let parameters):
@@ -1553,6 +1562,14 @@ public struct PartEvaluator: Sendable {
             case .intersect: try await geometry.intersect(target, with: tools)
             }
             try await publishUpdate(solid, of: inputs.target, feature, index, &result)
+        case .sheetMetal(let p):
+            let parts = try await geometry.extrude(p.profile(id: feature.id), frame: SketchFrame(.xz),
+                                                   start: -p.width, distance: p.width)
+            guard parts.count == 1, let body = parts.first else {
+                throw GeometryFailure(.invalidInput, "The sheet must form one continuous strip.", fields: .profile)
+            }
+            try publishBodies([(Feature.sheetMetalOutputKey(for: feature.id), try await geometry.scene(for: body.solid), nil)],
+                              initialName: "Sheet Metal", for: feature, at: index, result: &result)
         case .socketHeadFastener(let parameters):
             let solid = try await geometry.socketHeadFastener(parameters, id: feature.id)
             try publishBodies([(Feature.socketHeadFastenerOutputKey(for: feature.id), try await geometry.scene(for: solid), nil)],
@@ -2503,6 +2520,7 @@ extension Feature {
         case .boolean: .boolean; case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: .chamfer
         case .shell: .shell; case .draft: .draft; case .transform: .transform
         case .thread: .thread
+        case .sheetMetal: .sheetMetal
         case .socketHeadFastener: .socketHeadFastener
         case .leadScrew: .leadScrew; case .matchingNut: .matchingNut
         case .bodyPattern: .bodyPattern; case .bodyMirror: .bodyMirror; case .bodySplit: .bodySplit; case .bodyScale: .bodyScale

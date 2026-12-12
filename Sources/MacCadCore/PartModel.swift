@@ -1110,7 +1110,15 @@ public struct ShellParameters: Codable, Equatable, Sendable {
     public let floorThickness: Double?
     public var effectiveFloorThickness: Double { floorThickness ?? thickness }
 
-    public init(thickness: Double, floorThickness: Double? = nil) throws {
+    /// Absent on the original analytic enclosure feature.
+    public enum Method: String, Codable, Sendable { case offset }
+    public let method: Method?
+
+    public init(thickness: Double, floorThickness: Double? = nil, method: Method? = nil) throws {
+        guard method != .offset || floorThickness == nil else {
+            throw ModelInputError("General Offset uses one thickness on all faces.", fields: .floorThickness)
+        }
+        self.method = method
         self.thickness = try requireInRange(thickness, Self.thicknessRange, "Enter a shell thickness from 0.001 to 100,000 mm.", fields: .amount)
         if let floorThickness {
             try requireInRange(floorThickness, Self.thicknessRange, "Enter a floor thickness from 0.001 to 100,000 mm.", fields: .floorThickness)
@@ -1119,8 +1127,9 @@ public struct ShellParameters: Codable, Equatable, Sendable {
     }
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["thickness", "floorThickness"])
-        try self.init(thickness: object.get("thickness"), floorThickness: object.getIfPresent("floorThickness"))
+        let object = try decoder.wireContainer(requiring: ["thickness", "floorThickness", "method"])
+        try self.init(thickness: object.get("thickness"), floorThickness: object.getIfPresent("floorThickness"),
+                      method: object.getPresent("method"))
     }
 }
 
@@ -2406,6 +2415,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
 
     public enum Parameters: Equatable, Sendable {
         case sketch(SketchParameters), extrude(ExtrudeParameters), revolve(RevolveParameters), hole(HoleParameters), thread(ThreadParameters)
+        case sheetMetal(SheetMetalParameters)
         case socketHeadFastener(SocketHeadFastenerParameters)
         case leadScrew(LeadScrewParameters), matchingNut(MatchingNutParameters)
         case loft, hollowLoft(wallThickness: Double), loftOnBody(LoftOnBodyParameters), sweep(SweepParameters)
@@ -2423,6 +2433,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             case .sketch: "Sketch"; case .extrude(let p): p.mode == .cut ? "Cut" : "Extrude"
             case .revolve: "Revolve"; case .loft, .hollowLoft, .loftOnBody: "Loft"; case .sweep: "Sweep"; case .hole: "Hole"
             case .thread: "Thread"
+            case .sheetMetal: "Sheet Metal"
             case .socketHeadFastener: "Socket Head Fastener Blank"
             case .leadScrew: "Lead Screw"; case .matchingNut: "Matching Nut"
             case .boolean(let operation, _): "Boolean \(operation.title)"
@@ -2465,6 +2476,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
 
     public static func bodyInstanceOutputKey(for source: CADID) -> String { "instance/\(source)" }
     public static func fittedPartOutputKey(for feature: CADID) -> String { "fit/\(feature)" }
+    static func sheetMetalOutputKey(for feature: CADID) -> String { "sheet-metal/\(feature)" }
     static func socketHeadFastenerOutputKey(for feature: CADID) -> String { "socket-head-fastener/\(feature)" }
     static func leadScrewOutputKey(for feature: CADID) -> String { "lead-screw/\(feature)" }
     static func matchingNutOutputKey(for feature: CADID) -> String { "matching-nut/\(feature)" }
@@ -2779,7 +2791,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         return (section, path, target)
     }
 
-    func validatedLoftInputs() throws -> (profiles: [CADID], target: BodyVersion?) {
+    func validatedLoftInputs() throws -> (profiles: [CADID], target: BodyVersion?, rail: CADID?) {
         let target: BodyVersion?
         if case .loftOnBody = parameters {
             guard case .target(let version)? = inputs.first else {
@@ -2787,7 +2799,8 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             }
             target = version
         } else { target = nil }
-        let sections = inputs.dropFirst(target == nil ? 0 : 1)
+        let rail: CADID? = if case .featureSource(let id)? = inputs.last { id } else { nil }
+        let sections = inputs.dropFirst(target == nil ? 0 : 1).dropLast(rail == nil ? 0 : 1)
         guard Self.loftSectionCount.contains(sections.count) else {
             throw GeometryFailure(.invalidInput, "Choose 2 to 8 sketch sections for the loft.", fields: .profile)
         }
@@ -2798,7 +2811,10 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             }
             return id
         }
-        return (profiles, target)
+        if let rail, profiles.count != 2 || seen.contains(rail) {
+            throw GeometryFailure(.invalidInput, "Choose two round sections and a separate guide sketch.", fields: .path)
+        }
+        return (profiles, target, rail)
     }
 
     func validatedDraftInputs() throws -> (target: BodyVersion, neutral: String, walls: [String]) {
@@ -2883,6 +2899,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case "hole": parameters = .hole(try object.get("parameters"))
         case "repeatFeature": parameters = .repeatFeature(try object.get("parameters"))
         case "thread": parameters = .thread(try object.get("parameters"))
+        case "sheetMetal": parameters = .sheetMetal(try object.get("parameters"))
         case "socketHeadFastener": parameters = .socketHeadFastener(try object.get("parameters"))
         case "leadScrew": parameters = .leadScrew(try object.get("parameters"))
         case "matchingNut": parameters = .matchingNut(try object.get("parameters"))
@@ -2964,6 +2981,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case .hole(let p): try encodePayload("hole", p)
         case .repeatFeature(let p): try encodePayload("repeatFeature", p)
         case .thread(let p): try encodePayload("thread", p)
+        case .sheetMetal(let p): try encodePayload("sheetMetal", p)
         case .socketHeadFastener(let p): try encodePayload("socketHeadFastener", p)
         case .leadScrew(let p): try encodePayload("leadScrew", p)
         case .matchingNut(let p): try encodePayload("matchingNut", p)

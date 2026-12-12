@@ -881,9 +881,16 @@ public final class GeometryService: Sendable {
     }
 
     func loft(_ sections: [(id: CADID, draft: SketchDraft, frame: SketchFrame)], id: CADID,
-              wallThickness: Double? = nil) async throws -> Solid {
+              wallThickness: Double? = nil, rail: (draft: SketchDraft, frame: SketchFrame)? = nil) async throws -> Solid {
         try await run {
-            try Self.withCStrings(sections.map(\.id.description)) { names in
+            let guide = try rail.map { rail in
+                let curves = rail.draft.entities.compactMap(\.nativeProfileCurve)
+                guard curves.count == 1, let curve = curves.first else {
+                    throw GeometryFailure(.invalidInput, "Use one spline in the guide sketch.", fields: .path)
+                }
+                return (curve, rail.frame.native)
+            }
+            return try Self.withCStrings(sections.map(\.id.description)) { names in
                 var curves: [MCGCurve] = []
                 let stations = zip(sections, names).map { section, name in
                     let sectionCurves = section.draft.entities.compactMap(\.nativeProfileCurve)
@@ -894,6 +901,10 @@ public final class GeometryService: Sendable {
                     try stations.withUnsafeBufferPointer { stationBuffer in
                         try id.description.withCString { seed in
                             try self.makeSolid { out in
+                                if let guide {
+                                    return mcg_loft_guided(profileBuffer.baseAddress, profileBuffer.count, stationBuffer.baseAddress,
+                                                           stationBuffer.count, guide.0, guide.1, wallThickness ?? 0, seed, out)
+                                }
                                 if let wallThickness {
                                     return mcg_loft_hollow(profileBuffer.baseAddress, profileBuffer.count, stationBuffer.baseAddress,
                                                            stationBuffer.count, wallThickness, seed, out)
@@ -1623,10 +1634,11 @@ public final class GeometryService: Sendable {
     }
 
     func shell(_ solid: Solid, opening: String, frame: SketchFrame?, thickness: Double,
-               floorThickness: Double? = nil, id: CADID) async throws -> Solid {
+               floorThickness: Double? = nil, method: ShellParameters.Method? = nil, id: CADID) async throws -> Solid {
         try await runWithCString(opening) { key in
             try id.description.withCString { seed in
                 try self.makeSolid { output in
+                    if method == .offset { return mcg_shell_offset(solid.pointer, key, thickness, seed, output) }
                     guard let frame else {
                         return mcg_shell_from_face(solid.pointer, key, thickness, floorThickness ?? thickness,
                                                    floorThickness == nil ? 0 : 1, seed, output)

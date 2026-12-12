@@ -2652,6 +2652,7 @@ extension Feature.Parameters {
         case .thread: "nut"
         case .leadScrew: "screw"
         case .matchingNut: "nut"
+        case .sheetMetal: "angle"
         case .socketHeadFastener: "screw.fill"
         case .boolean: "square.on.square"
         case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: "triangle"

@@ -7,6 +7,70 @@ import XCTest
 @testable import MacCadCore
 
 final class StudioRenderTests: XCTestCase {
+    @MainActor func testStudioRaysSeeOffscreenCastersAndRespectCutsAndMovement() async throws {
+        try XCTSkipUnless(StudioSettings.rayTracingSupported)
+        let scene = try await box(), renderer = try ViewportRenderer()
+        let size = CGSize(width: 200, height: 160)
+        var camera = Camera()
+        camera.angles = Camera.Orientation.top.angles
+        camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
+        // The raised copy is outside the top view, on the line to the softbox key.
+        let blocker = SIMD3<Double>(-22, -35.2, 44)
+        try renderer.setMeshes([scene.mesh, scene.mesh])
+        renderer.setBodyOffsets([.zero, blocker])
+        var studio = StudioSettings(exposure: -1.5, transparentPNG: true, reflections: 0)
+        func image(section: ViewportSection? = nil) async throws -> Raster {
+            let clear = StudioSettings.clearColor(studio, light: false, increasedContrast: false, forPNG: true)
+            return try await Raster(renderer.captureViewport(width: 200, height: 160, camera: camera, framing: nil,
+                                                            blueprintSplit: nil, section: section, clearColor: clear,
+                                                            contourWidth: 1, studio: studio))
+        }
+        let standard = try await image()
+        XCTAssertEqual(renderer.traceBuildCount, 0)
+        studio.rayTracing = true
+        let shadow = try await image()
+        XCTAssertGreaterThan(Int(standard.center.y) - Int(shadow.center.y), 20)
+        let snapshot = ViewportPNG.Snapshot(bodies: [.init(mesh: scene.mesh), .init(mesh: scene.mesh, offset: blocker)],
+                                            camera: camera, viewportSize: size, studio: studio)
+        let png = try await Raster(ViewportPNG.image(snapshot, resolution: .viewport))
+        XCTAssertEqual(png.bytes, shadow.bytes)
+        XCTAssertEqual(png.pixel(atX: 0, y: 0).w, 0)
+        let cut = try await image(section: .init(axis: .z, offset: scene.properties.maximum.z + 2, keepPositive: false))
+        XCTAssertEqual(cut.center, standard.center)
+        camera.projection = .perspective
+        _ = try await image()
+        XCTAssertEqual(renderer.traceBuildCount, 1, "Changing a section or the lens should reuse the triangle tree.")
+        camera.projection = .orthographic
+        renderer.setBodyOffsets([.zero, SIMD3(100, 0, 44)])
+        let moved = try await image()
+        XCTAssertEqual(renderer.traceBuildCount, 2)
+        XCTAssertEqual(moved.center, standard.center)
+    }
+
+    @MainActor func testStudioMirrorReflectsColorOfOffscreenSolid() async throws {
+        try XCTSkipUnless(StudioSettings.rayTracingSupported)
+        let scene = try await box()
+        var camera = Camera()
+        camera.angles = SIMD2(-.pi / 2, .pi / 4)
+        let lift = SIMD3<Double>(0, 0, 4.5)
+        camera.fit(minimum: scene.properties.minimum + lift, maximum: scene.properties.maximum + lift)
+        var studio = StudioSettings(reflections: 100)
+        studio.rayTracing = true
+        func mirror(_ color: SIMD3<Float>) async throws -> SIMD4<UInt8> {
+            let mirror = ViewportPNG.Body(mesh: scene.mesh, preset: .polishedSteel)
+            let reflected = ViewportPNG.Body(mesh: scene.mesh, color: color, offset: SIMD3(0, 42, 46.5))
+            let snapshot = ViewportPNG.Snapshot(bodies: [mirror, reflected], camera: camera,
+                                                viewportSize: CGSize(width: 200, height: 160), studio: studio)
+            return try await Raster(ViewportPNG.image(snapshot, resolution: .viewport)).center
+        }
+        let red = try await mirror(SIMD3(1, 0, 0)), green = try await mirror(SIMD3(0, 1, 0))
+        XCTAssertGreaterThan(Int(red.x) - Int(green.x), 20)
+        XCTAssertGreaterThan(Int(green.y) - Int(red.y), 20)
+        studio.reflections = 0
+        let noRed = try await mirror(SIMD3(1, 0, 0)), noGreen = try await mirror(SIMD3(0, 1, 0))
+        XCTAssertEqual(noRed, noGreen)
+    }
+
     @MainActor func testStudioLiveRenderPathMatchesPNGAndRestoresLegacyPixels() async throws {
         let scene = try await box()
         var camera = Camera()
@@ -265,7 +329,7 @@ final class StudioRenderTests: XCTestCase {
         return try Raster(image)
     }
 
-    private func box() async throws -> SolidScene {
+    @MainActor private func box() async throws -> SolidScene {
         let service = geometry
         return try await service.scene(for: service.box(width: 24, depth: 14, height: 9))
     }

@@ -469,7 +469,7 @@ final class SceneDocument: ObservableObject {
                 resolveVariableFilletEndpoints()
             }
             if oldCommand?.kind == .shell || newCommand?.kind == .shell,
-               oldCommand?.id != newCommand?.id || oldCommand?.target != newCommand?.target {
+               oldCommand?.id != newCommand?.id || oldCommand?.target != newCommand?.target || oldCommand?.offsetShell != newCommand?.offsetShell {
                 resolveShellOpenings()
             }
             updateComponentViewport()
@@ -515,6 +515,7 @@ final class SceneDocument: ObservableObject {
     @Published var massDensityText = ""
     @Published private(set) var isCheckingShellOpenings = false
     @Published private(set) var shellOpeningIssue: String?
+    private var offsetShellChoices: (mesh: UUID, choices: [ShellOpeningChoice])?
     @Published private var resolvedShellOpenings: [UUID: [ShellOpeningChoice]] = [:]
     @Published private var chamferReferenceFaceOrdinals: [UInt32] = []
     @Published private(set) var isCheckingChamferReferenceFaces = false
@@ -4141,6 +4142,7 @@ final class SceneDocument: ObservableObject {
         if let saved = view.pose.studio, canSwitchStudio {
             if !showsStudio { toggleStudio() }
             studioSettings = StudioSettings(saved: saved)
+            if !StudioSettings.rayTracingSupported { studioSettings.rayTracing = false }
         }
         camera = Camera(savedPose: view.pose)
         showsSavedCameraViews = false
@@ -7862,7 +7864,7 @@ final class SceneDocument: ObservableObject {
     func canBegin(_ kind: ModelCommand.Kind) -> Bool {
         guard canStartFeature else { return false }
         switch kind {
-        case .leadScrew, .fastenerBlank: return true
+        case .leadScrew, .fastenerBlank, .sheetMetal: return true
         case .matchingNut: return !matchingNutSources().isEmpty
         case .extrude, .revolve: return authoringPart.sketches.keys.contains(where: hasComponentProfile)
         case .loft:
@@ -8392,6 +8394,11 @@ final class SceneDocument: ObservableObject {
         finishMeasurement()
         if kind == .hole { beginHole(); return }
         if kind == .repeatFeature { beginFeatureRepeat(); return }
+        if kind == .sheetMetal {
+            var draft = ModelCommand(kind: kind, amount: Dimensions.format(1.5, unit: unit), storedAmount: 1.5).usingParameters(parameterValues)
+            draft.sheet = SheetMetalDraft(unit: unit)
+            command = draft; error = nil; viewportGeneration = UUID(); return
+        }
         if kind == .fastenerBlank {
             var draft = ModelCommand(kind: kind, amount: "").usingParameters(parameterValues)
             draft.loadFastenerBlank(nil, unit: unit)
@@ -8430,6 +8437,8 @@ final class SceneDocument: ObservableObject {
             let focused = componentFocusedBodies
             let target = focused.count > 1 ? nil : focused.first?.version ?? componentVisibleBodies.first?.version
             var draft = ModelCommand(kind: .loft, target: target, amount: "").usingParameters(parameterValues)
+            let sections = profiles.filter { !isLoftRail($0.id) }
+            let profiles = sections.count >= 2 ? sections : profiles
             draft.loftProfiles = profiles.suffix(2).map { Optional($0.id) }
             if let selectedFeature, profiles.contains(where: { $0.id == selectedFeature }),
                !draft.loftProfiles.contains(selectedFeature), let last = profiles.last { draft.loftProfiles = [selectedFeature, last.id] }
@@ -8560,6 +8569,19 @@ final class SceneDocument: ObservableObject {
     }
 
     func shellOpeningChoices(for version: BodyVersion) -> [ShellOpeningChoice] {
+        if command?.offsetShell == true, let mesh = authoringPart.versions[version]?.scene.mesh {
+            if let cached = offsetShellChoices, cached.mesh == mesh.id { return cached.choices }
+            var normals: [UInt32: SIMD3<Double>] = [:]
+            for (triangle, ordinal) in mesh.faceKeys.enumerated() where mesh.planarFaceKeys.contains(ordinal) && normals[ordinal] == nil {
+                normals[ordinal] = SIMD3<Double>(mesh.vertices[Int(mesh.indices[3 * triangle])].normal)
+            }
+            let choices = mesh.persistentPlanarFaceOrdinals.sorted().compactMap { ordinal -> ShellOpeningChoice? in
+                guard let key = mesh.faceReferences[ordinal], let normal = normals[ordinal] else { return nil }
+                return ShellOpeningChoice(key: key, label: "Face \(ordinal)", area: nil, normal: normal, depth: 0)
+            }
+            offsetShellChoices = (mesh.id, choices)
+            return choices
+        }
         if let meshID = authoringPart.versions[version]?.scene.mesh.id,
            let choices = resolvedShellOpenings[meshID] { return choices }
         return legacyShellOpeningChoices(for: version)
@@ -8570,8 +8592,10 @@ final class SceneDocument: ObservableObject {
         isCheckingShellOpenings = false; shellOpeningIssue = nil
         guard let command, command.kind == .shell else {
             resolvedShellOpenings.removeAll()
+            offsetShellChoices = nil
             return
         }
+        guard !command.offsetShell else { return }
         guard let version = command.target,
               let body = authoringPart.versions[version], legacyShellOpeningChoices(for: version).isEmpty else { return }
         if let cached = resolvedShellOpenings[body.scene.mesh.id] {
@@ -8609,7 +8633,7 @@ final class SceneDocument: ObservableObject {
                 changeCommand { $0.shellOpening = first.key }
             }
         } else {
-            shellOpeningIssue = "Choose a supported prism or a tapered rectangle, rounded rectangle, or circle with intact end caps."
+            shellOpeningIssue = "Choose General Offset for other shapes, or use a prism or tapered blank with intact end caps."
         }
     }
 
@@ -8647,7 +8671,8 @@ final class SceneDocument: ObservableObject {
     }
 
     var shellDepths: (stock: Double, cavity: Double?)? {
-        shellOpeningView.map { ($0.choice.depth, $0.cavityDepth) }
+        guard command?.offsetShell != true else { return nil }
+        return shellOpeningView.map { ($0.choice.depth, $0.cavityDepth) }
     }
 
     var canLookAtShellOpening: Bool { shellOpeningView != nil }
@@ -9420,6 +9445,10 @@ final class SceneDocument: ObservableObject {
             var draft = editor(.matchingNut)
             draft.loadMatchingNut(parameters, unit: unit)
             return ready(draft)
+        case .sheetMetal(let p):
+            var draft = editor(.sheetMetal, amount: Dimensions.format(p.thickness, unit: unit), value: p.thickness)
+            draft.sheet = SheetMetalDraft(p, unit: unit)
+            return ready(draft)
         case .socketHeadFastener(let parameters):
             var draft = editor(.fastenerBlank)
             draft.loadFastenerBlank(parameters, unit: unit)
@@ -9491,6 +9520,7 @@ final class SceneDocument: ObservableObject {
             return ready(draft)
         case .shell(let p):
             var draft = editor(.shell, amount: Dimensions.format(p.thickness, unit: unit), value: p.thickness)
+            draft.offsetShell = p.method == .offset
             if let floor = p.floorThickness {
                 draft.hasIndependentShellFloor = true; draft.shellFloorThickness = draft.exactDimensionText(floor, for: .floorThickness, unit: unit)
             }
@@ -9506,6 +9536,7 @@ final class SceneDocument: ObservableObject {
             var draft = editor(.loft, amount: wall.map { Dimensions.format($0, unit: unit) } ?? "", value: wall)
             draft.mode = feature.parameters.loftMode ?? .newBody
             draft.loftHollow = wall != nil
+            if case .featureSource(let id)? = feature.inputs.last { draft.loftGuide = id }
             draft.loftProfiles = feature.inputs.compactMap { if case .profile(let id) = $0 { id } else { nil } }.map(Optional.some)
             draft.loftSectionIndex = draft.loftProfiles.firstIndex { $0.flatMap { part.sketches[$0] } == nil } ?? 0
             return ready(draft)
@@ -9699,7 +9730,7 @@ final class SceneDocument: ObservableObject {
                               || previous.chamferMethod != value.chamferMethod || previous.filletStartVertex != value.filletStartVertex
                               || previous.threadWall != value.threadWall || previous.threadRim != value.threadRim
                               || previous.filletEndVertex != value.filletEndVertex || previous.draftWalls != value.draftWalls
-                              || previous.loftProfiles != value.loftProfiles || previous.sweep != value.sweep) {
+                              || previous.loftProfiles != value.loftProfiles || previous.loftGuide != value.loftGuide || previous.sweep != value.sweep) {
             viewportGeneration = UUID()
         }
         error = nil; inputIssue = nil; profileIssues = []
@@ -9857,9 +9888,16 @@ final class SceneDocument: ObservableObject {
         }
     }
 
+    func isLoftRail(_ id: CADID) -> Bool {
+        guard let curves = authoringPart.sketches[id]?.solution.sketch.entities.filter(\.contributesToProfile),
+              curves.count == 1, case .spline = curves[0].curve else { return false }
+        return true
+    }
+
     func loftProfileAvailable(_ id: CADID, at index: Int, in command: ModelCommand) -> Bool {
         hasComponentProfile(id)
             && authoringPart.package.manifest.features.prefix { $0.id != command.id }.contains { $0.id == id }
+            && id != command.loftGuide
             && !command.loftProfiles.enumerated().contains { $0.offset != index && $0.element == id }
     }
 
@@ -9905,7 +9943,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func addLoftSection() {
-        guard let command, command.kind == .loft, command.loftProfiles.count < Feature.loftSectionCount.upperBound else { return }
+        guard let command, command.kind == .loft, command.loftGuide == nil, command.loftProfiles.count < Feature.loftSectionCount.upperBound else { return }
         changeCommand { let index = $0.loftProfiles.count - 1; $0.loftProfiles.insert(nil, at: index); $0.loftSectionIndex = index }
     }
 
@@ -10959,6 +10997,10 @@ final class SceneDocument: ObservableObject {
             ? authoringPart.bodies(before: command.id) : []
         for (index, input) in feature.inputs.enumerated() {
             switch input {
+            case .featureSource(let id) where command.kind == .loft:
+                guard isLoftRail(id), hasComponentProfile(id) else {
+                    throw ModelInputError("Choose a guide sketch with one cubic spline.", fields: .path)
+                }
             case .featureSource(let id):
                 let expected: [BodyVersion]
                 do {
@@ -11792,44 +11834,8 @@ final class SceneDocument: ObservableObject {
         let baseline = assemblyMotionConfiguration
         let joints = try await capturingAssemblyClocking(configuration.joints)
         let prepared = AssemblyConfiguration(joints: joints, drives: configuration.drives)
-        let sampling: AssemblyInterference.TravelSampling
-        let start: Double, end: Double, moving: Set<CADID>
-        let configurationAt: @Sendable (Double) throws -> AssemblyConfiguration
-        if let index = prepared.drives.firstIndex(where: { $0.id == id }) {
-            let drive = prepared.drives[index]
-            sampling = adaptive ? .angular : .quick
-            start = baseline.drives.first(where: { $0.id == id })?.angle ?? 0
-            end = drive.angle
-            moving = AssemblyJoint.movingBodies(for: drive, with: prepared, in: before)
-            configurationAt = { value in
-                var sample = prepared
-                sample.drives[index] = try drive.withAngle(value)
-                return sample
-            }
-        } else if let index = prepared.joints.firstIndex(where: { $0.id == id }), prepared.joints[index].kind != .fixed {
-            let joint = prepared.joints[index]
-            sampling = adaptive ? (joint.kind == .slider ? .linear : .angular) : .quick
-            let saved = baseline.joints.first(where: { $0.id == id })?.position ?? 0
-            start = min(joint.maximum, max(joint.minimum, saved))
-            end = joint.position
-            moving = AssemblyJoint.movingBodies(from: joint.child.bodyID, with: prepared, in: before)
-            configurationAt = { value in
-                var sample = prepared
-                sample.joints[index] = try joint.withPosition(value)
-                return sample
-            }
-        } else {
-            throw SketchError.invalid("Choose a hinge, slider, or screw drive to check travel.")
-        }
-        return try await AssemblyInterference.checkTravel(from: start, to: end, moving: moving,
-                                                          sampling: sampling, using: service) { value in
-            let sample = try configurationAt(value)
-            let result = try await AssemblyJoint.solve(sample.joints, drives: sample.drives, in: before, using: service)
-            let placementIssues = Array(result.diagnostics.values) + Array(result.fittedDiagnostics.values)
-                + Array(result.screwDriveDiagnostics.values)
-            if let failure = placementIssues.min() { throw SketchError.invalid(failure) }
-            return before.bodies.map { result.bodies[$0.id] ?? $0 }
-        }
+        return try await AssemblyInterference.checkTravel(id, in: before, baseline: baseline,
+                                                          configuration: prepared, adaptive: adaptive, using: service)
     }
 
     func cancelAssemblyMotion() {

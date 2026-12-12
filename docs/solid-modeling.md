@@ -315,10 +315,14 @@ With **Follow Source Position** on, the part follows both rigid source moves and
 1. Open **Model → Assembly Motion…** or search for **Assembly Motion** with Command-K. Choose **Add Joint**, then **Fixed**, **Hinge**, or **Slider**.
 2. Choose a fixed body and planar face, then a moving body and planar face. Use the pick button beside each face to select it in the viewport, or choose it from the list. At zero the faces meet with opposed normals. The fixed face's centroid is the pivot, its outward normal is the positive axis, and a persistent outer boundary sets how the faces turn in their planes.
 3. For a hinge, enter the signed angle and travel limits. For a slider, enter signed distance and limits in the document's units. Drag the slider or enter an exact value and choose **Preview**. Bodies connected downstream follow the movement. Overlapping solids are highlighted, and the inspector lists each verified pair and its shared volume.
-4. Choose **Check Travel** to test the motion from the saved position to the draft, including hidden bodies. **Quick** checks both ends and three evenly spaced points. **Adaptive** starts with those five poses. For sliders it targets intervals where moving and stationary bounding boxes intersect. For hinges and screw drives it samples extra angles. It then narrows the interval before the first observed overlap.
+4. Choose **Check Travel** to test the motion from the saved position to the draft, including hidden bodies. **Quick** checks both ends and three evenly spaced points. **Adaptive** also checks the intervals between poses. It targets likely encounters and narrows the interval before the first observed overlap.
 5. Review the first observed overlap, the body pair and the shared volume. **Preview This Position** replaces the draft position with that sample and highlights the overlapping bodies. Choose **Apply** to save the current draft or **Cancel** to discard it.
 
-Both modes test individual poses. Motion between samples can still cause interference. Adaptive limits its search to 24 additional slider positions or 12 additional angles before refining a detected overlap. For a closer inspection, shorten the travel range. An incomplete result identifies poses or pairs MacCad could not verify.
+**Reading the result.** Quick can miss an overlap between positions. Adaptive reports how many intervals it verified. A clear path rules out positive shared volume throughout this motion within the geometric kernel’s precision. Faces can still touch. This check does not establish a minimum running clearance.
+
+Adaptive varies one control with the rest of the draft held fixed. It checks every pair involving a moving body, including its descendants. The bounds assume rigid translation along the slider or screw axis and rotation about a fixed hinge or shaft axis. MacCad checks the solved placements against those motions. It encloses the full swept path, including the bow of a rotating arc. Where those bounds intersect, it can rule out collision if the native solid separation exceeds the maximum combined displacement.
+
+For close approaches MacCad subdivides uncertain intervals within a limited work budget. Contact, complex shapes, unavailable poses or unexpected motion can leave ranges **unresolved**. Open **Sampled Positions** to find them and try a shorter range. An observed overlap proves interference, but its position can be later than the first contact.
 
 Reopen **Assembly Motion** to edit a joint. Use **Detach at Current Pose** to keep its verified placement as a Move / Rotate feature, or **Remove Joint** and **Apply** to return the moving branch to its authored placement. To repair a missing anchor, select a current planar face and preview the joint. STEP and STL use the applied assembly positions. Feature and sketch editing use the authored positions, and linked solid-edge sketch projections require independent curves before joints can be added.
 
@@ -326,7 +330,7 @@ Reopen **Assembly Motion** to edit a joint. Use **Detach at Current Pose** to ke
 
 1. Model a lead screw and its linked matching nut. Choose **Assembly Motion → Add Joint → Screw Drive** and select the **Matching Nut**. The linked shaft supplies the axis, hand, and lead. The initial position is a whole pitch at or below the middle of the usable shaft.
 2. Enter a signed **Screw Angle** or use the slider. The shaft turns around its own axis and the nut stays oriented while it translates. Positive angles move a right-hand nut toward the shaft origin and a left-hand nut away from it. The inspector shows the current nut position and the available angle range.
-3. Choose **Preview** and **Check Travel**. Choose **Adaptive** for extra angles or **Quick** for five samples. Both checks include descendants of the shaft and the nut. A native overlap check that cannot be evaluated appears as incomplete. Choose **Apply** to save the new pose in one edit or **Cancel** to return to the prior pose.
+3. Choose **Preview** and **Check Travel**. Choose **Adaptive** to check the intervals or **Quick** for five samples. Both checks include descendants of the shaft and the nut. A native overlap check that cannot be evaluated appears as incomplete. Choose **Apply** to save the new pose in one edit or **Cancel** to return to the prior pose.
 4. Choose **Detach at Current Pose** to bake both bodies into editable Move / Rotate features in one undoable operation. Use **Remove Joint** and **Apply** to return the pair to its authored positions. If a source or a saved angle needs repair, reopen **Assembly Motion** to select a valid linked pair or bring the angle within the new range.
 
 Save the native document to retain the drive. Use **Insert Reusable Part → All Bodies** to bring the linked assembly into another model.
@@ -405,9 +409,29 @@ While replacing either face, the viewport shows the bodies in their input positi
 
 ## Shell an enclosure
 
+**Enclosure** is the default method. It recognizes common stock shapes and gives you separate control of the floor.
+
 1. Choose **Model → Shell** on a rectangular, rounded rectangular, circular, or obround prism without internal openings. Shell also accepts tapered rectangular or rounded rectangular blanks and circular tapers with coaxial caps. For a tapered enclosure, set the **Draft Angle** when extruding the blank. You can also use **Draft Faces → Select All Walls** on an existing extrusion, or use a two-section **Loft** with corresponding rounded corners on the same axes. Moved and imported STEP bodies can supply these shapes.
 2. Choose an eligible face in **Opening** or use the adjacent cursor button to pick it in the viewport. An original extrusion lists **Start Cap** and **End Cap**. Other solids list eligible faces and their areas. **Wall Thickness** is measured perpendicular to the exterior wall, even on a taper. By default the floor uses the same value. Turn on **Independent Floor Thickness** to set a different **Floor Thickness**. Both fields accept named parameters.
 3. Choose **Preview**, then **Look at Opening** to face the cavity. Check **Stock Depth**, **Cavity Depth**, and the remaining material volume before **Apply**. The shell keeps the outside dimensions and target body identity. You can use the cavity floor as the support for a later feature such as Hole.
+
+### Shell a solid with General Offset
+
+Choose **Model → Shell → Method → General Offset** for other solids with a planar opening. Pick one face to remove and set a uniform **Wall Thickness**. MacCad offsets the remaining faces inward, including the floor. Use **Preview** and **Section** to inspect the interior. The opening list includes all persistent planar faces. Some choices cannot form a valid shell, especially near tight concave corners, narrow necks or small details. Try a smaller thickness or a different opening.
+
+For a hexagonal socket, extrude a regular hexagon 20 mm, choose **General Offset**, pick the top face and enter 2 mm. The interior floor sits 2 mm above the bottom. Edit the wall thickness to move it along with the side walls.
+
+## Fold and unfold sheet metal
+
+Choose **Model → Sheet Metal** to create a constant-width strip. The first straight run follows X, the width runs along Y, and a positive bend turns the strip toward +Z.
+
+1. Set a width of 60 mm, thickness of 1.5 mm, inside radius of 2 mm and K-factor of 0.42. Thickness can reference a named length parameter.
+2. For a channel, enter a 20 mm first run, a 90° bend followed by 50 mm, and a second 90° bend followed by 20 mm. Measure each run between the tangent points where the straight part meets the curved bend. Change the second bend to −90° for a stepped bracket.
+3. Select **Flat** to preview the developed blank, then **Folded** to inspect the bends. The example blank is 98.262 × 60 mm. For each bend MacCad adds the absolute angle in radians multiplied by the inside radius plus K times thickness. K locates the neutral axis through the sheet. Use a value calibrated for your stock and tooling.
+4. Choose **Export Flat DXF…** from the editor. **Outline Only** puts the blank perimeter on the CUT layer. **Outline and Bend Lines** adds BEND_UP and BEND_DOWN centerlines. The drawing uses millimeters. Keep the bend layers out of the cutting operation.
+5. Choose **Apply** to keep the selected form. Use **Edit Feature** to change it later. Form changes can affect references on later features.
+
+The strip supports up to 16 parallel bends with a shared radius and thickness. The DXF describes this feature alone. Holes, cuts and other operations added later in the history are excluded.
 
 ## Join several bodies with one profile
 
@@ -502,6 +526,16 @@ If an earlier edit makes a wall ineligible, choose **Replace Reference**. Keep t
 1. Draw one rectangle, rounded rectangle, circle, or regular polygon on each of two to eight separate parallel sketch planes. Align rectangle sides and use the same corner style for every rectangular section. Circles can connect to either corner style, including a round inlet on a rounded rectangular duct. The size, center, and corner radius can change at each plane.
 2. Choose **Model → Loft**. Pick the sketches in spatial order from either end. Use **Add Section** to insert a station. The inspector shows each section's dimensions and signed distance from the first plane. **Look at Section** faces the focused sketch. Use **Sort by Plane** to correct the order or **Reverse Order** to swap the ends.
 3. Choose **New Body** for a separate solid, **Join** to add a tapered feature, or **Cut** to remove a tapered volume. For Join and Cut, choose a **Target** with material overlapping the loft. **Preview** shows the added or removed volume. **Apply** keeps the target’s identity. To revise the result, edit the source sketches or choose **Edit Feature** on the Loft. A New Body loft also supports sketches on either end face.
+
+### Bend a round loft with a guide rail
+
+1. Draw two circles with 6 mm radii centered on the origin of XY planes 30 mm apart.
+2. On XZ, draw a single cubic spline from (6, 0) to (6, 30) with control points (18, 10) and (18, 20). Finish the sketch. Construction geometry can remain.
+3. Choose **Model → Loft**. Pick the two circles for the sections and the spline sketch for **Guide Rail**. Turn on **Hollow Loft** with a 1 mm wall for a curved duct. At mid-height the center shifts 9 mm to the right. Edit the spline controls to change that bend.
+
+This option uses two circular sections on parallel planes. The radii may differ. The spline must meet both outer rims in the same radial direction, with its controls ordered strictly between the planes. Either drawing direction works. Cross sections stay parallel to the sketch planes, with radius changing linearly along the spline parameter. The outer wall follows the spline between the ends. For sections perpendicular to the route, use Sweep.
+
+### Straight transitions and hollow sections
 
 For a **polygon loft**, use the same side count and orientation on every plane. Centers and radii can vary. The Polygon tool creates 3–16 sides. Loft also accepts regular outlines drawn with up to 32 straight sides. Squares follow the rectangle rules. An eight-sided polygon uses eight straight lines, while a rounded rectangle uses lines and arcs.
 

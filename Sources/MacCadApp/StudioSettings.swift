@@ -34,13 +34,14 @@ struct StudioSettings: Equatable, Sendable {
                   showsModelEdges: saved.showsModelEdges, showsGroundShadow: saved.showsGroundShadow,
                   showsAmbientOcclusion: saved.showsAmbientOcclusion, reflections: saved.reflections)
         framesForHD = saved.framesForHD
+        rayTracing = saved.rayTracing
     }
 
     func snapshot() throws -> SavedCameraView.Studio {
         try .init(lightRig: lightRig, finish: finish, backdrop: backdrop, lightRotation: lightRotation,
                   exposure: exposure, reflections: reflections, showsModelEdges: showsModelEdges,
                   showsGroundShadow: showsGroundShadow, showsAmbientOcclusion: showsAmbientOcclusion,
-                  transparentPNG: transparentPNG, framesForHD: framesForHD)
+                  transparentPNG: transparentPNG, framesForHD: framesForHD, rayTracing: rayTracing)
     }
 
     static let lightRotationRange = -180.0...180.0
@@ -62,6 +63,8 @@ struct StudioSettings: Equatable, Sendable {
     var backdrop: Backdrop
     var transparentPNG: Bool
     var framesForHD = false
+    var rayTracing = false
+    static let rayTracingSupported = MTLCreateSystemDefaultDevice()?.supportsRaytracingFromRender == true
 
     static func hdFrame(in size: CGSize) -> CGSize {
         let unit = max(0, min(size.width / 16, size.height / 9))

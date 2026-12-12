@@ -17,12 +17,14 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
         public let showsModelEdges: Bool
         public let showsGroundShadow: Bool
         public let showsAmbientOcclusion: Bool
+        public let rayTracing: Bool
         public let transparentPNG: Bool
         public let framesForHD: Bool
 
         public init(lightRig: LightRig, finish: Finish, backdrop: Backdrop, lightRotation: Double, exposure: Double,
                     reflections: Double, showsModelEdges: Bool, showsGroundShadow: Bool,
-                    showsAmbientOcclusion: Bool, transparentPNG: Bool, framesForHD: Bool = false) throws {
+                    showsAmbientOcclusion: Bool, transparentPNG: Bool, framesForHD: Bool = false,
+                    rayTracing: Bool = false) throws {
             guard (-180...180).contains(lightRotation), (-2...2).contains(exposure), (0...100).contains(reflections) else {
                 throw SketchError.invalid("The saved view has unsupported Studio lighting values.")
             }
@@ -35,19 +37,20 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
             self.showsModelEdges = showsModelEdges
             self.showsGroundShadow = showsGroundShadow
             self.showsAmbientOcclusion = showsAmbientOcclusion
+            self.rayTracing = rayTracing
             self.transparentPNG = transparentPNG
             self.framesForHD = framesForHD
         }
 
         public init(from decoder: Decoder) throws {
             let object = try decoder.wireContainer(requiring: ["lightRig", "finish", "backdrop", "lightRotation", "exposure",
-                "reflections", "showsModelEdges", "showsGroundShadow", "showsAmbientOcclusion", "transparentPNG", "framesForHD"])
+                "reflections", "showsModelEdges", "showsGroundShadow", "showsAmbientOcclusion", "transparentPNG", "framesForHD", "rayTracing"])
             try self.init(lightRig: object.get("lightRig"), finish: object.get("finish"), backdrop: object.get("backdrop"),
                           lightRotation: object.get("lightRotation"), exposure: object.get("exposure"),
                           reflections: object.get("reflections"), showsModelEdges: object.get("showsModelEdges"),
                           showsGroundShadow: object.get("showsGroundShadow"),
                           showsAmbientOcclusion: object.get("showsAmbientOcclusion"), transparentPNG: object.get("transparentPNG"),
-                          framesForHD: object.getPresent("framesForHD") ?? false)
+                          framesForHD: object.getPresent("framesForHD") ?? false, rayTracing: object.getPresent("rayTracing") ?? false)
         }
     }
 

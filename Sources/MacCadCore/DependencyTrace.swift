@@ -449,7 +449,7 @@ private extension FeatureInput {
             default: "Profile sketch"
             }
         case .pathNormal: "Path-normal sketch plane"
-        case .featureSource: "Source feature"
+        case .featureSource: feature.parameters.loftMode != nil ? "Guide rail" : "Source feature"
         case .target:
             switch feature.parameters {
             case .fittedPart: "Fitted reference body"

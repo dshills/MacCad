@@ -484,7 +484,7 @@ struct AssemblyMotionEditor: View {
             if draft.kind != .fixed {
                 travelControls(draft.id, layout: layout, enabled: hasTravel)
                 if let travel, hasTravel {
-                    Text("Sample from \(amount(travel.start, kind: draft.kind)) to \(amount(travel.end, kind: draft.kind)).")
+                    Text("Check from \(amount(travel.start, kind: draft.kind)) to \(amount(travel.end, kind: draft.kind)).")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -592,7 +592,7 @@ struct AssemblyMotionEditor: View {
         return VStack(alignment: .leading, spacing: 7) {
             travelControls(draft.id, layout: layout, enabled: validTravel != nil)
             if let validTravel {
-                Text("Sample from \(signedAngle(saved)) to \(signedAngle(validTravel)).")
+                Text("Check from \(signedAngle(saved)) to \(signedAngle(validTravel)).")
                     .font(.caption).foregroundStyle(.secondary)
             }
             connectionActions(draft.id, isDrive: true, hasChanges: hasChanges)
@@ -603,7 +603,7 @@ struct AssemblyMotionEditor: View {
 
     private func travelControls(_ id: CADID, layout: AssemblyConfiguration?, enabled: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Picker("Travel sampling", selection: $adaptiveTravel) {
+            Picker("Travel check", selection: $adaptiveTravel) {
                 Text("Quick · 5 poses").tag(false)
                 Text("Adaptive").tag(true)
             }
@@ -668,8 +668,19 @@ struct AssemblyMotionEditor: View {
         if !samples.isEmpty {
             VStack(alignment: .leading, spacing: 5) {
                 Text("Travel Check").font(.caption.weight(.semibold))
-                Text("\(samples.count) positions sampled. Overlap between samples is possible.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                let coverage = AssemblyInterference.travelCoverage(samples)
+                if coverage == nil {
+                    Text("\(samples.count) positions sampled. Overlap between samples is possible.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    let cleared = samples.filter { $0.toNext == .clear }.count
+                    Text("\(cleared) of \(samples.count - 1) intervals verified clear.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    if samples.contains(where: { $0.toNext == .unresolved }) {
+                        Label("Unresolved intervals may contain overlaps. Try a shorter range.", systemImage: "questionmark.diamond")
+                            .font(.caption).foregroundStyle(style.count).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
                 if let first = samples.first(where: { !$0.report.overlaps.isEmpty }) {
                     let position = signed ? signedAngle(first.value) : amount(first.value, kind: kind)
                     Label("First observed overlap at \(position)", systemImage: "exclamationmark.triangle")
@@ -684,7 +695,10 @@ struct AssemblyMotionEditor: View {
                     }
                     .disabled(document.isWorking || isPickingFace || first.value == samples.last?.value)
                     .help("Replace the draft position with this sample and preview the assembly")
-                } else if samples.allSatisfy({ $0.report.isComplete }) {
+                } else if coverage == .clear {
+                    Label("No volume overlap throughout travel", systemImage: "checkmark.circle")
+                        .font(.caption).foregroundStyle(style.valid)
+                } else if coverage == nil && samples.allSatisfy({ $0.report.isComplete }) {
                     Label("No overlaps at sampled positions", systemImage: "checkmark.circle")
                         .font(.caption).foregroundStyle(style.valid)
                 }
@@ -707,7 +721,7 @@ struct AssemblyMotionEditor: View {
     }
 
     private func travelRows(_ samples: [AssemblyInterference.Sample], kind: AssemblyJoint.Kind, signed: Bool) -> some View {
-        ForEach(Array(samples.enumerated()), id: \.offset) { _, sample in
+        ForEach(Array(samples.enumerated()), id: \.offset) { index, sample in
             let position = signed ? signedAngle(sample.value) : amount(sample.value, kind: kind)
             LabeledContent(position) {
                 Label(overlapTitle(sample.report), systemImage: overlapIcon(sample.report))
@@ -720,6 +734,11 @@ struct AssemblyMotionEditor: View {
                         Text(issueText(issue)).fixedSize(horizontal: false, vertical: true)
                     }
                 }.font(.caption)
+            }
+            if sample.toNext == .unresolved, index + 1 < samples.count {
+                let end = samples[index + 1].value
+                let next = signed ? signedAngle(end) : amount(end, kind: kind)
+                Text("Unresolved from \(position) to \(next)").font(.caption).foregroundStyle(style.count)
             }
         }
     }

@@ -44,8 +44,8 @@ open .build/DerivedData/Build/Products/Debug/MacCad.app
 | <a name="build-an-editable-bracket"></a>[Getting started](docs/getting-started.md) | Start the in-app tutorial from Help or build and save your first bracket |
 | [Example models](Examples/README.md) | Open editable models from a first extrusion to the Cyclone reducer and the 249-solid Solstice R9 |
 | [Sketching](docs/sketching.md) | Sketch planes, constraints, dimensions, and curve editing |
-| [Solid modeling](docs/solid-modeling.md) | Parameters, modeling commands, body appearances, and feature history |
-| <a name="model-inspect-and-exchange"></a>[Inspection and file exchange](docs/inspection-and-exchange.md) | View controls, Blueprint, Section, measurements, STEP, and STL |
+| [Solid modeling](docs/solid-modeling.md) | Parameters, [sheet metal and flat DXF](docs/solid-modeling.md#fold-and-unfold-sheet-metal), shells, guided lofts, and feature history |
+| <a name="model-inspect-and-exchange"></a>[Inspection and file exchange](docs/inspection-and-exchange.md) | Blueprint, Section, ray tracing in Photo Studio, measurements, STEP, and STL |
 | [Exploded views](docs/inspection-and-exchange.md#exploded-views) | Group and separate assembly bodies, save the layout, and export Engineering or Presentation PDFs |
 | <a name="create-a-shop-drawing"></a>[Shop drawings](docs/shop-drawings.md) | Associative PDF sheets, sections, hole callouts, and print settings |
 | [MCP control](docs/mcp.md) | Connect a local MCP client to MacCad for modeling, inspection, and export |

@@ -6700,6 +6700,32 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(importedProperties.volume, expectedVolume(outlet: 11, depth: 30, floor: 5), accuracy: 1e-6)
     }
 
+    @MainActor func testGeneralOffsetShellKeepsHexagonalFloorThroughEditsAndReplay() async throws {
+        let history = makeHistory()
+        var polygon = SketchDraft()
+        try polygon.positionedRegularPolygon(center: .zero, radius: 12 / cos(.pi / 6), sides: 6, orientation: .flatBottom)
+        let sketch = Feature.sketch(polygon)
+        try await append([sketch, .extrude(sketch.id, distance: 20)], to: history)
+        let blank = try firstBody(in: history)
+        let top = try await blank.planarFace(normal: SIMD3(0, 0, 1), geometry: geometry)
+        var command = ModelCommand(kind: .shell, target: blank.version, amount: "2")
+        command.offsetShell = true
+        command.shellOpening = top
+        let shell = try command.feature(unit: .mm)
+        try await append([shell], to: history)
+        let hollow = try firstBody(in: history)
+        let factor = 6 * tan(Double.pi / 6)
+        assertSolid(hollow.scene.properties, volume: factor * (144 * 20 - 100 * 18), volumeAccuracy: 1e-5)
+        let floor = try await hollow.planarFace(normal: SIMD3(0, 0, 1), offset: 2, geometry: geometry)
+        try await editFeature(shell.id, in: history) { $0.parameters = .shell(try .init(thickness: 1, method: .offset)) }
+        let reopened = try await roundTrip(history, named: "Offset socket.maccad")
+        let body = try firstBody(in: reopened)
+        assertSolid(body.scene.properties, volume: factor * (144 * 20 - 121 * 19), volumeAccuracy: 1e-5)
+        let moved = try await geometry.plane(ofFace: floor, on: body.scene.solid)
+        XCTAssertEqual(moved.origin.z, 1, accuracy: 1e-6)
+        XCTAssertThrowsError(try ShellParameters(thickness: 1, floorThickness: 2, method: .offset))
+    }
+
     func testLegacyShellParametersKeepTheFloorLinkedToTheWall() throws {
         let legacy = Data(#"{"thickness":2}"#.utf8)
         let parameters = try JSONDecoder().decode(ShellParameters.self, from: legacy)
@@ -9973,6 +9999,45 @@ final class PhaseThreeTests: XCTestCase {
         return SketchDraft(entities: corners.indices.map { side in
             SketchEntity(.line(corners[side], corners[(side + 1) % corners.count]), id: edgeIDs[side])
         })
+    }
+
+    @MainActor func testGuideRailLoftFollowsSplineAndReplaysThroughReversal() async throws {
+        let history = makeHistory()
+        let start = Feature.sketch(.circleDraft(radius: 6))
+        let end = Feature.sketch(.circleDraft(radius: 6), offset: 30)
+        let path = SketchDraft(entities: [SketchEntity(.spline(start: Point2(6, 0), control1: Point2(18, 10),
+                                                               control2: Point2(18, 20), end: Point2(6, 30)))])
+        let guide = Feature.sketch(path, on: .xz)
+        var command = ModelCommand(kind: .loft, amount: "")
+        command.loftProfiles = [start.id, end.id]; command.loftGuide = guide.id
+        let loft = try command.feature(unit: .mm)
+        try await append([start, end, guide, loft], to: history)
+        let solid = try firstBody(in: history)
+        assertSolid(solid.scene.properties, volume: .pi * 36 * 30, volumeAccuracy: 1e-4)
+        XCTAssertEqual(solid.scene.properties.maximum.x, 15, accuracy: 1e-4)
+        let outer = Set(solid.scene.mesh.faceReferences.values)
+        try await editFeature(loft.id, in: history) {
+            $0.inputs.swapAt(0, 1)
+            $0.parameters = .hollowLoft(wallThickness: 1)
+        }
+        let reopened = try await roundTrip(history, named: "Guided duct.maccad")
+        let duct = try firstBody(in: reopened)
+        XCTAssertTrue(outer.isSubset(of: Set(duct.scene.mesh.faceReferences.values)))
+        XCTAssertEqual(duct.scene.properties.maximum.x, 15, accuracy: 1e-4)
+        assertSolid(duct.scene.properties, volume: .pi * 11 * 30, volumeAccuracy: 1e-4)
+    }
+
+    func testGuideRailRejectsDisconnectedAndReversingSplines() async throws {
+        let service = geometry
+        let sections = [(CADID(), SketchDraft.circleDraft(radius: 6), SketchFrame(.xy)),
+                        (CADID(), SketchDraft.circleDraft(radius: 4), SketchFrame(.xy).offsetAlongNormal(by: 30))]
+        for (endpoint, second) in [(5.0, 20.0), (4.0, 9.0)] {
+            let rail = SketchDraft(entities: [SketchEntity(.spline(start: Point2(6, 0), control1: Point2(12, 10),
+                                                                   control2: Point2(12, second), end: Point2(endpoint, 30)))])
+            try await expectGeometryFailure("Accepted an invalid rail.") {
+                _ = try await service.loft(sections, id: CADID(), rail: (rail, SketchFrame(.xz)))
+            } verify: { failure in XCTAssertEqual(failure.fields, [.path]) }
+        }
     }
 
     @MainActor func testPolygonLoftReplaysOffsetHexagonsAndKeepsReferencesWhenReversed() async throws {

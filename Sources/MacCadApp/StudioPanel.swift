@@ -46,6 +46,13 @@ struct StudioPanel: View {
                     composition("Right", orientation: .right)
                     Button("Fit", action: document.fit)
                 }
+                Toggle("Ray Tracing", isOn: $document.studioSettings.rayTracing)
+                    .toggleStyle(.checkbox)
+                    .disabled(!StudioSettings.rayTracingSupported)
+                    .help("Trace shadows and reflections between visible solids in the preview and exported PNG.")
+                if !StudioSettings.rayTracingSupported {
+                    Text("This Mac requires standard lighting.").font(.caption).foregroundStyle(.secondary)
+                }
                 Toggle("Show Model Edges", isOn: $document.studioSettings.showsModelEdges)
                     .toggleStyle(.checkbox)
                 Toggle("Ground Shadow", isOn: $document.studioSettings.showsGroundShadow)

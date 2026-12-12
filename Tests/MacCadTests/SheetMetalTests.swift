@@ -1,0 +1,78 @@
+import Foundation
+import XCTest
+import MacCadSketch
+@testable import MacCadCore
+@testable import MacCad
+
+final class SheetMetalTests: XCTestCase {
+    @MainActor func testCommandPreviewAndUnfoldPreserveMetricStockInInchDocument() async throws {
+        let document = try makeDocument(geometry: geometry)
+        defer { document.cancelOperations() }
+        document.setUnits(.inch)
+        await document.waitUntilIdle()
+        document.beginCommand(.sheetMetal)
+        await document.previewCommand { $0.sheet.bends[1].angle = "-90" }
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        XCTAssertTrue(document.part.bodies.isEmpty)
+        await document.applyCommand { _ in }
+        let folded = try document.firstBody()
+        document.editFeature(folded.version.featureId)
+        await document.applyCommand { $0.sheet.flat = true }
+        let blank = try document.firstBody()
+        XCTAssertEqual(folded.id, blank.id)
+        XCTAssertEqual(blank.scene.properties.maximum.x, 90 + 2.63 * Double.pi, accuracy: 1e-6)
+        XCTAssertEqual(blank.scene.properties.maximum.y, 60, accuracy: 1e-6)
+        XCTAssertEqual(blank.scene.properties.maximum.z, 1.5, accuracy: 1e-6)
+    }
+
+    @MainActor func testOpposingBendsUnfoldAndKeepBodyIdentity() async throws {
+        let history = makeHistory()
+        let p = try SheetMetalParameters(width: 25, thickness: 2, insideRadius: 3, kFactor: 0.4,
+                                         runs: [12, 20, 8], bendDegrees: [90, -90])
+        let (body, feature) = try await addBody(.sheetMetal(p), inputs: [], to: history)
+        XCTAssertEqual(body.scene.properties.volume, 25 * 2 * (40 + 4 * Double.pi), accuracy: 1e-5)
+        XCTAssertEqual(body.scene.properties.maximum.z, 30, accuracy: 1e-6)
+        let saved = try JSONEncoder().encode(history.current.package.manifest)
+        let reopened = try JSONDecoder().decode(PartManifest.self, from: saved)
+        XCTAssertEqual(reopened.features.first?.parameters, .sheetMetal(p))
+        var draft = SheetMetalDraft(p, unit: .mm)
+        draft.flat = true
+        let flat = try draft.parameters(thickness: 2, unit: .mm)
+        try await edit(history, editing: feature.id) { package in
+            package.manifest.features[0].parameters = .sheetMetal(flat)
+        }
+        let blank = try firstBody(in: history)
+        XCTAssertEqual(blank.id, body.id)
+        XCTAssertEqual(blank.scene.properties.volume, 25 * 2 * (40 + 3.8 * Double.pi), accuracy: 1e-5)
+        XCTAssertEqual(blank.scene.properties.maximum.x, p.flatLength, accuracy: 1e-6)
+        XCTAssertEqual(blank.scene.properties.maximum.z, 2, accuracy: 1e-6)
+    }
+
+    func testDXFSeparatesCutAndBendLayersAndUsesNeutralAxis() throws {
+        let p = try SheetMetalParameters(width: 30, thickness: 2, insideRadius: 2, kFactor: 0.5,
+                                         runs: [10, 40, 12], bendDegrees: [60, -120])
+        let outline = try p.flatDXF(includeBends: false)
+        XCTAssertEqual(try SketchDXF.decode(outline).entities.count, 4)
+        let data = try p.flatDXF(includeBends: true)
+        let text = String(decoding: data, as: UTF8.self)
+        XCTAssertTrue(text.contains("BEND_UP"))
+        XCTAssertTrue(text.contains("BEND_DOWN"))
+        let curves = try SketchDXF.decode(data).entities.map(\.curve)
+        XCTAssertEqual(curves.count, 6)
+        for (curve, x) in zip(curves.suffix(2), [10 + Double.pi / 2, 50 + 2 * Double.pi]) {
+            guard case .line(let a, let b) = curve else { return XCTFail("Missing bend line") }
+            XCTAssertEqual(a.x, x, accuracy: 1e-9)
+            XCTAssertEqual(b.x, x, accuracy: 1e-9)
+            XCTAssertEqual(b.y - a.y, 30)
+        }
+    }
+
+    func testRejectsDegenerateAndMiscountedBendsOnReadAndCreate() throws {
+        for turn in [0.0, 180.0, -.infinity, .nan] {
+            XCTAssertThrowsError(try SheetMetalParameters(width: 50, thickness: 2, insideRadius: 3, kFactor: 0.4,
+                                                          runs: [20, 10], bendDegrees: [turn]))
+        }
+        let invalid = #"{"width":30,"thickness":2,"insideRadius":1,"kFactor":0.3,"runs":[2],"bendDegrees":[90],"flat":true}"#
+        XCTAssertThrowsError(try JSONDecoder().decode(SheetMetalParameters.self, from: Data(invalid.utf8)))
+    }
+}

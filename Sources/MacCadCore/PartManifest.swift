@@ -1469,6 +1469,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
                 for id in inputs.profiles {
                     try requireSketch(id, "A loft section must reference a sketch.", field: .profile)
                 }
+                if let id = inputs.rail { try requireSketch(id, "The guide rail must reference a sketch.", field: .path) }
                 let created = feature.outputs.filter { $0.disposition == .create }
                 if let output = created.first,
                    created != [FeatureOutput(output.bodyId, .create, feature.loftOutputKey)] { throw invalidRoles() }
@@ -1498,6 +1499,11 @@ public struct PartManifest: Codable, Equatable, Sendable {
                 guard validUpdate(feature.outputs, try feature.validatedDraftInputs().target) else { throw invalidRoles() }
             case .thread:
                 guard validUpdate(feature.outputs, try feature.validatedThreadInputs().target) else { throw invalidRoles() }
+            case .sheetMetal:
+                guard feature.inputs.isEmpty, feature.outputs.count <= 1, feature.outputs.allSatisfy({ output in
+                    output.disposition == .create && output.sweepCaps == nil
+                        && output.provenanceKey == Feature.sheetMetalOutputKey(for: feature.id)
+                }) else { throw invalidRoles() }
             case .socketHeadFastener:
                 guard feature.inputs.isEmpty, feature.outputs.count <= 1, feature.outputs.allSatisfy({ output in
                     output.disposition == .create && output.sweepCaps == nil

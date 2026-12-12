@@ -47,9 +47,16 @@ public enum SketchDXF {
         return SketchDraft(entities: entities, constraints: joinedEndpoints(in: entities))
     }
 
+    public enum Layer: String, Sendable {
+        case outline = "0", cut = "CUT", up = "BEND_UP", down = "BEND_DOWN"
+    }
+
     /// Writes the analytic boundary curves of a validated closed profile, including its openings.
-    public static func encode(_ curves: [Curve], unit: Unit) throws -> Data {
-        let profile = curves.filter(\.isProfileEdge)
+    public static func encode(_ curves: [Curve], unit: Unit, layers: [Layer]? = nil) throws -> Data {
+        guard layers == nil || layers?.count == curves.count else {
+            throw SketchError.invalid("Each exported curve needs one layer.")
+        }
+        let profile = curves.enumerated().filter { $0.element.isProfileEdge }
         guard !profile.isEmpty else { throw SketchError.invalid("Choose a closed profile to export.") }
         guard profile.count <= maximumCurveCount else { throw curveLimit }
         var output = [
@@ -60,24 +67,25 @@ public enum SketchDXF {
         func position(_ point: Point2, fromCode: Int = 10) -> [String] {
             [String(fromCode), coordinate(point.x), String(fromCode + 10), coordinate(point.y), String(fromCode + 20), "0"]
         }
-        func entity(_ kind: EntityKind, subclass: String, at point: Point2) -> [String] {
-            ["0", kind.rawValue, "100", "AcDbEntity", "8", "0", "100", subclass] + position(point)
+        func entity(_ kind: EntityKind, subclass: String, at point: Point2, layer: Layer) -> [String] {
+            ["0", kind.rawValue, "100", "AcDbEntity", "8", layer.rawValue, "100", subclass] + position(point)
         }
         func degrees(_ radians: Double) -> String { String(Curve.positiveAngle(radians) * (180 / .pi)) }
-        for curve in profile {
+        for (index, curve) in profile {
+            let layer = layers?[index] ?? .outline
             try Task.checkCancellation()
             try validate(curve)
             switch curve {
             case .point: continue
             case .line(let start, let end):
-                output += entity(.line, subclass: "AcDbLine", at: start) + position(end, fromCode: 11)
+                output += entity(.line, subclass: "AcDbLine", at: start, layer: layer) + position(end, fromCode: 11)
             case .circle(let center, let radius):
-                output += entity(.circle, subclass: "AcDbCircle", at: center) + ["40", coordinate(radius)]
+                output += entity(.circle, subclass: "AcDbCircle", at: center, layer: layer) + ["40", coordinate(radius)]
             case .arc(let center, let radius, let start, let sweep):
                 let end = start + sweep
                 // DXF ARC runs counterclockwise about +Z. Reverse a clockwise trim's endpoints.
                 let angles = sweep > 0 ? (start, end) : (end, start)
-                output += entity(.arc, subclass: "AcDbCircle", at: center) + [
+                output += entity(.arc, subclass: "AcDbCircle", at: center, layer: layer) + [
                     "40", coordinate(radius), "100", "AcDbArc", "50", degrees(angles.0), "51", degrees(angles.1)
                 ]
             case .spline:

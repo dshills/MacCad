@@ -8,7 +8,7 @@ import simd
 @MainActor
 final class ViewportRenderer {
     enum Failure: LocalizedError {
-        case unavailable, shaders, allocation, presentation, viewportImage
+        case unavailable, shaders, allocation, presentation, viewportImage, rayTracing
 
         var errorDescription: String? {
             switch self {
@@ -17,6 +17,7 @@ final class ViewportRenderer {
             case .allocation: "Metal could not allocate the viewport buffers."
             case .presentation: "Metal could not render the assembly presentation."
             case .viewportImage: "Metal could not render the viewport image."
+            case .rayTracing: "Metal could not trace this scene. Try hiding some solids or using standard Studio lighting."
             }
         }
     }
@@ -235,6 +236,9 @@ final class ViewportRenderer {
     private(set) var studioGroundShadowMaskPassCount = 0
     private lazy var studioAmbientOcclusion = StudioAmbientOcclusion(device: device)
     private(set) var studioAmbientOcclusionPassCount = 0
+    private lazy var tracePipelines = TracePipelines(device: device)
+    private var traceGeometry: TraceGeometry?
+    private(set) var traceBuildCount = 0
     private static let blueprintSamples = 4
     private let faceDepth: MTLDepthStencilState
     private let edgeDepth: MTLDepthStencilState
@@ -427,7 +431,7 @@ final class ViewportRenderer {
                      blueprintSplit: blueprintSplit, section: section, light: bodyAppearance.light,
                      contourWidth: contourWidth, framing: framing,
                      allowsBlueprintMultisampling: width * height <= 5_000_000, studio: studio) else {
-            throw Failure.viewportImage
+            throw studio?.rayTracing == true ? Failure.rayTracing : Failure.viewportImage
         }
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             command.addCompletedHandler { _ in continuation.resume() }
@@ -584,6 +588,7 @@ final class ViewportRenderer {
     }
 
     private func writeBodyOrigins(using offsets: [SIMD3<Double>]) {
+        traceGeometry = nil
         bodyOffsets = offsets
         var bodyOrigins: [SIMD3<Double>] = []; bodyOrigins.reserveCapacity(activeBodies.count)
         var originOffsets: [BodyOriginKey: Int] = [:]
@@ -982,6 +987,98 @@ final class ViewportRenderer {
         return frame
     }
 
+    // The normal viewport pays no pipeline compilation or geometry cost for tracing.
+    private struct TracePipelines {
+        let expand: MTLComputePipelineState
+        let surface: MTLRenderPipelineState
+
+        init?(device: MTLDevice) {
+            guard device.supportsRaytracingFromRender,
+                  let library = try? device.makeDefaultLibrary(bundle: .main),
+                  let kernel = library.makeFunction(name: "studioTraceVertices"),
+                  let expand = try? device.makeComputePipelineState(function: kernel) else { return nil }
+            let descriptor = MTLRenderPipelineDescriptor()
+            descriptor.vertexFunction = library.makeFunction(name: "viewportVertex")
+            descriptor.fragmentFunction = library.makeFunction(name: "studioTraceFragment")
+            descriptor.depthAttachmentPixelFormat = .depth32Float
+            descriptor.colorAttachments[0].pixelFormat = .bgra8Unorm
+            guard let surface = try? device.makeRenderPipelineState(descriptor: descriptor) else { return nil }
+            self.expand = expand
+            self.surface = surface
+        }
+    }
+
+    private struct TraceGeometry {
+        let scene: MTLAccelerationStructure
+        let vertices: MTLBuffer
+        let origin: SIMD3<Double>
+    }
+
+    private struct TraceFrame {
+        let geometry: TraceGeometry
+        let surface: MTLRenderPipelineState
+        let materials: MTLBuffer
+        let cameraOffset: SIMD4<Float>
+    }
+
+    private func buildTraceGeometry(on command: MTLCommandBuffer, expand: MTLComputePipelineState) -> TraceGeometry? {
+        // The scene includes offscreen bodies. Rebase once in model space so camera
+        // motion never rebuilds the acceleration structure, even far from zero.
+        let cells = origins[OriginBatch.bodies.rawValue]
+        let count = activeBodies.reduce(0) { $0 + $1.mesh.indexCount }
+        let stride = MemoryLayout<SIMD4<Float>>.stride * 2
+        guard let origin = cells.first, count > 0, count <= min(Int(UInt32.max), device.maxBufferLength / stride),
+              let centers = Self.buffer(device, values: cells.map { SIMD4(SIMD3<Float>($0 - origin), 0) }),
+              let vertices = device.makeBuffer(length: count * stride, options: .storageModePrivate) else { return nil }
+        let triangles = MTLAccelerationStructureTriangleGeometryDescriptor()
+        triangles.vertexBuffer = vertices
+        triangles.vertexFormat = .float3
+        triangles.vertexStride = stride
+        triangles.triangleCount = count / 3
+        triangles.opaque = true
+        let descriptor = MTLPrimitiveAccelerationStructureDescriptor()
+        descriptor.geometryDescriptors = [triangles]
+        let sizes = device.accelerationStructureSizes(descriptor: descriptor)
+        guard let scene = device.makeAccelerationStructure(size: sizes.accelerationStructureSize),
+              let scratch = device.makeBuffer(length: max(1, sizes.buildScratchBufferSize), options: .storageModePrivate),
+              let compute = command.makeComputeCommandEncoder() else { return nil }
+        compute.setComputePipelineState(expand)
+        compute.setBuffer(vertices, offset: 0, index: 3)
+        var start = 0
+        for (index, body) in activeBodies.enumerated() where body.mesh.indexCount > 0 {
+            var rotation = bodyRotations[index].map { SIMD4<Float>($0.quaternion.vector) } ?? .zero
+            var parameters = SIMD2(UInt32(index), UInt32(start))
+            compute.setBuffer(body.mesh.vertices, offset: 0, index: 0)
+            compute.setBuffer(body.mesh.indices, offset: 0, index: 1)
+            compute.setBuffer(centers, offset: body.originOffset * MemoryLayout<SIMD4<Float>>.stride, index: 2)
+            compute.setBytes(&rotation, length: MemoryLayout<SIMD4<Float>>.stride, index: 4)
+            compute.setBytes(&parameters, length: MemoryLayout<SIMD2<UInt32>>.stride, index: 5)
+            compute.dispatchThreads(MTLSize(width: body.mesh.indexCount, height: 1, depth: 1),
+                                    threadsPerThreadgroup: MTLSize(width: expand.threadExecutionWidth, height: 1, depth: 1))
+            start += body.mesh.indexCount
+        }
+        compute.endEncoding()
+        guard let builder = command.makeAccelerationStructureCommandEncoder() else { return nil }
+        builder.build(accelerationStructure: scene, descriptor: descriptor, scratchBuffer: scratch, scratchBufferOffset: 0)
+        builder.endEncoding()
+        traceBuildCount += 1
+        return TraceGeometry(scene: scene, vertices: vertices, origin: origin)
+    }
+
+    private func prepareTraceFrame(on command: MTLCommandBuffer, camera: Camera, studio: StudioSettings) -> TraceFrame? {
+        guard let pipelines = tracePipelines else { return nil }
+        let neutral = Self.neutralBodyColor(light: bodyAppearance.light)
+        let styles = activeBodies.enumerated().map { index, body in
+            let finish = bodyAppearance.presets[index].flatMap(SurfaceFinish.init)
+                ?? SurfaceFinish(studio.finish, base: body.color ?? neutral)
+            return SurfaceStyle(tint: SIMD4(finish.color, -1), response: finish.response)
+        }
+        guard let materials = Self.buffer(device, values: styles),
+              let geometry = traceGeometry ?? buildTraceGeometry(on: command, expand: pipelines.expand) else { return nil }
+        return TraceFrame(geometry: geometry, surface: pipelines.surface, materials: materials,
+                          cameraOffset: SIMD4(SIMD3<Float>(camera.center - geometry.origin), 0))
+    }
+
     // Keep body indices stable for picking and selection. Exclude only occurrences
     // wholly outside a side plane. Offscreen parts still contribute Studio shadows.
     private func prepareDrawIndices(camera: Camera, projection: simd_float4x4, pixels: Int, split: Bool) {
@@ -1052,6 +1149,14 @@ final class ViewportRenderer {
             else { originOffsetsScratch.withUnsafeBytes { encoder.setVertexBytes($0.baseAddress!, length: $0.count, index: 2) } }
         }
 
+        let trace: TraceFrame?
+        if divider == nil, let studio, studio.rayTracing, hasSurfaces, !usesVertexColor {
+            guard let frame = prepareTraceFrame(on: command, camera: camera, studio: studio) else { return false }
+            trace = frame
+        } else {
+            trace = nil
+            traceGeometry = nil
+        }
         let shadow = if divider == nil, studio?.showsGroundShadow == true {
             prepareStudioGroundShadow(section: section, camera: camera, projection: shadedProjection, on: command)
         } else { nil as StudioGroundShadow.Receiver? }
@@ -1116,12 +1221,14 @@ final class ViewportRenderer {
             if studio?.backdrop == .slateGradient, pass.colorAttachments[0].clearColor.alpha == 1, let colorTexture {
                 drawSlateBackdrop(height: colorTexture.height, in: encoder)
             }
-            draw(with: encoder, originStarts: frame.starts, pipelines: geometryPipelines, section: sectionEquation, studio: studio)
+            draw(with: encoder, originStarts: frame.starts, pipelines: geometryPipelines, section: sectionEquation,
+                 studio: studio, trace: trace)
             if let shadow { studioGroundShadow?.draw(shadow, camera: camera, projection: shadedProjection, in: encoder) }
             encoder.endEncoding()
             if let occlusion, let colorTexture, let solidDepth, let studioAmbientOcclusion {
-                return studioAmbientOcclusion.composite(occlusion, into: colorTexture, solidDepth: solidDepth, on: command)
+                guard studioAmbientOcclusion.composite(occlusion, into: colorTexture, solidDepth: solidDepth, on: command) else { return false }
             }
+            traceGeometry = trace?.geometry
         }
         return true
     }
@@ -1242,7 +1349,8 @@ final class ViewportRenderer {
 
     private func draw(with encoder: MTLRenderCommandEncoder, originStarts: [UInt32], pipelines: GeometryPipelines,
                       faceColor: SIMD4<Float> = .zero, edgeColor: SIMD4<Float> = .zero,
-                      section: SIMD4<Float>? = nil, stroke: BlueprintStroke? = nil, studio: StudioSettings? = nil) {
+                      section: SIMD4<Float>? = nil, stroke: BlueprintStroke? = nil, studio: StudioSettings? = nil,
+                      trace: TraceFrame? = nil) {
         let style = bodyAppearance, neutral = Self.neutralBodyColor(light: style.light)
         let targetTint: SIMD3<Float> = style.light ? SIMD3(0.15, 0.39, 0.92) : SIMD3(0.22, 0.74, 0.97)
         let toolTint: SIMD3<Float> = style.light ? SIMD3(0.67, 0.32, 0.02) : SIMD3(0.96, 0.62, 0.10)
@@ -1307,6 +1415,14 @@ final class ViewportRenderer {
         sectionPlane(section ?? .zero); lineDepthOffset(0)
         encoder.setDepthBias(0, slopeScale: 0, clamp: 0); encoder.setDepthStencilState(faceDepth)
         if !activeBodies.isEmpty {
+            if let trace {
+                var offset = trace.cameraOffset
+                encoder.setRenderPipelineState(trace.surface)
+                encoder.setFragmentAccelerationStructure(trace.geometry.scene, bufferIndex: 4)
+                encoder.setFragmentBuffer(trace.geometry.vertices, offset: 0, index: 5)
+                encoder.setFragmentBuffer(trace.materials, offset: 0, index: 6)
+                encoder.setFragmentBytes(&offset, length: MemoryLayout<SIMD4<Float>>.stride, index: 7)
+            }
             for index in drawIndices {
                 let body = activeBodies[index]
                 setRotation(for: index)
@@ -1341,6 +1457,7 @@ final class ViewportRenderer {
                 }
                 triangles(start..<mesh.indexCount, color: tint, finish: finish)
             }
+            if trace != nil { encoder.setRenderPipelineState(pipelines.surface) }
             if studio?.showsModelEdges ?? true {
                 if style.showsTangentEdges {
                     let tangentColor: SIMD4<Float> = edgeColor.w > 0
