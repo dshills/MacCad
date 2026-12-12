@@ -8,6 +8,8 @@ import XCTest
 
 final class GroupedHoleViewportTests: XCTestCase {
     @MainActor func testNativeStockPickingPreviewsAtomicallyAndReopensWithBothBodyIDs() async throws {
+        let application = try XCTUnwrap(NSApp.delegate as? Application)
+        XCTAssertFalse(application.applicationShouldTerminateAfterLastWindowClosed(NSApp))
         let service = geometry
         let history = makeHistory(geometry: service)
         let entry = try await stock("Entry Plate", x: 0, z: 8, width: 20, in: history)

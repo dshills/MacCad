@@ -569,7 +569,13 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         Task { await self.presentRecovery(automatically: true) }
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { mcpOutput == nil }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        #if DEBUG
+        // Closing a fixture window must not end the hosted XCTest process.
+        if NSClassFromString("XCTestCase") != nil { return false }
+        #endif
+        return mcpOutput == nil
+    }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !quitting else { return .terminateLater }
