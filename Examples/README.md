@@ -314,4 +314,18 @@ On a fresh copy, select **Base aperture plate**. Follow the [PNG export exercise
 1. On a copy, change `post_height` from **28 mm** to **40 mm** in **Parameters**. **Suspended frame layout** tracks the midpoint between the base and the first pillar's top. The frame rises **6 mm**.
 2. Change `opening` from **30°** to **65°**. Each blade turns around the front edge of its own slot. The highest points now sit **39.25 mm** above the base's top face.
 
+### 36 Kepler Fit Kit
+
+[Editable model](36%20Kepler%20Fit%20Kit.maccad) · [Build a fitted part](../docs/solid-modeling.md#build-a-fitted-part) · [Fit through MCP](../docs/mcp.md#fit-a-part-around-a-source-body)
+
+[![Three linked copper heat sinks in a blue enclosure, L bracket and sleeve](screenshots/36-kepler-fit-kit.png)](screenshots/36-kepler-fit-kit.png)
+
+1. In a copy, switch to **Front** and cut a **Y** section at **0 mm**. Compare the closed floor on the left, the bracket in the middle and the open sleeve on the right.
+2. In **Parameters**, change `fin_height` from **13 mm** to **21 mm** and `fit_gap` from **1 mm** to **3 mm**. Keep `wall` at **2 mm**.
+3. The three fin banks now reach **Z = 29 mm**. Select each heat sink with its matching blue part and measure clearance. All three gaps should be **3 mm** with no overlap.
+
+| 1 mm clearance | 3 mm clearance · taller fins |
+| --- | --- |
+| [![Section showing the original one millimeter gaps](screenshots/36-kepler-tight.png)](screenshots/36-kepler-tight.png) | [![Taller fins and three millimeter gaps at the floors and sidewalls](screenshots/36-kepler-wide.png)](screenshots/36-kepler-wide.png) |
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

@@ -41,6 +41,7 @@ struct MacCadModelingPlan {
         case splitBody = "maccad_split_body"
         case linkedInstance = "maccad_linked_instance"
         case makeIndependent = "maccad_make_independent"
+        case fittedPart = "maccad_fitted_part"
         case repeatFeature = "maccad_repeat_feature"
         case bodyPattern = "maccad_body_pattern"
         case revolve = "maccad_revolve"
@@ -100,6 +101,7 @@ struct MacCadModelingPlan {
             case .splitBody: "Split Body"
             case .linkedInstance: "Linked Instance"
             case .makeIndependent: "Make Independent"
+            case .fittedPart: "Build Fitted Part"
             case .repeatFeature: "Repeat Feature"
             case .bodyPattern: "Body Pattern"
             case .revolve: "Revolve"
@@ -176,7 +178,7 @@ struct MacCadModelingPlan {
                 switch command {
                 case .createSketch, .createFaceSketch, .createSketchGeometry, .importSketchDXF, .extrude,
                      .revolve, .hole, .pocket, .fillet, .chamfer, .loft, .shell, .splitBody, .boolean,
-                     .bodyPattern, .repeatFeature, .linkedInstance, .sheetMetal, .leadScrew, .matchingNut:
+                     .bodyPattern, .repeatFeature, .linkedInstance, .fittedPart, .sheetMetal, .leadScrew, .matchingNut:
                     guard arguments["replace"] == nil else { throw MCPFailure("Insert a new feature, not a replacement.") }
                 case .getTopology, .getPlanarFace, .getSketchRegions:
                     guard object["continueBodyHistory"] == nil else { throw MCPFailure("Discovery cannot continue body history.") }

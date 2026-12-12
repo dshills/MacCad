@@ -39,6 +39,65 @@ extension MacCadMCP {
         "instances": .instances, "patternCenterX": .patternCenterX, "patternCenterY": .patternCenterY, "sweep": .sweep
     ]
 
+    static var fittedPartTool: Tool {
+        let formulas = modelingObject(["clearance": string, "thickness": string], requiring: [])
+        return tool("fitted_part", "Preview an open enclosure, L bracket or adapter sleeve around the local rectangular bounds of a source body. Clearance and thickness in mm. By default the new part follows the source. Use followsSource false to hold its pose. Use replace with a fitted feature ID to revise the fit.",
+                    ["revision": integer, "source": string, "featureID": string, "replace": string,
+                     "kind": choice(FittedPartKind.allCases.map(\.rawValue)), "name": string,
+                     "clearance": number, "thickness": number, "followsSource": boolean, "formulas": formulas],
+                    requiring: ["revision", "source", "kind", "clearance", "thickness"])
+    }
+
+    func fittedPart(_ args: Arguments, in part: PartEvaluation) throws -> Feature {
+        let source: CADID = try args.required("source")
+        let expected: CADID? = try args.optional("featureID")
+        let replaceID: CADID? = try args.optional("replace")
+        let manifest = part.package.manifest
+        let stock = replaceID.map { part.bodies(before: $0) } ?? part.bodies
+        guard let body = stock.first(where: { $0.id == source }), expected == nil || expected == body.version.featureId else {
+            throw MCPFailure("Choose a source version available at the fitted part's history step.")
+        }
+        let owner = manifest.componentOwner(ofBody: source)
+        var prior: Feature?
+        var saved: FittedPartParameters?
+        if let replaceID {
+            guard let feature = manifest.features.first(where: { $0.id == replaceID }), feature.enabled,
+                  case .fittedPart(let fit) = feature.parameters,
+                  manifest.componentOwner(ofFeature: feature.id) == owner else {
+                throw MCPFailure("Choose a fitted feature and earlier stock in the same component.")
+            }
+            guard feature.expressions.isEmpty || args.values["formulas"] != nil else {
+                throw MCPFailure("Include the fit formulas to keep, or explicitly pass an empty formulas object.")
+            }
+            prior = feature
+            saved = fit
+        }
+        let follows: Bool = try args.optional("followsSource") ?? saved?.followsSource ?? true
+        let fixed: FittedPartPlacement?
+        if follows {
+            fixed = nil
+        } else if let placement = saved?.fixedPlacement {
+            fixed = placement
+        } else {
+            let pose = replaceID.flatMap { part.fittedPartPlacement(for: $0) } ?? part.resolvedPlacement(for: body.version)
+            let component = manifest.componentPlacement(owner).rigidPose
+            fixed = FittedPartPlacement(component.inverse.composed(with: pose))
+        }
+        let fit = try FittedPartParameters(kind: args.required("kind"), clearance: args.required("clearance"),
+                                           thickness: args.required("thickness"), followsSource: follows, fixedPlacement: fixed)
+        let formulas: [String: String] = try args.optional("formulas") ?? [:]
+        let expressions = try formulas.sorted { $0.key < $1.key }.map { key, value -> FeatureExpression in
+            let field: ModelInputError.Field = key == "clearance" ? .fitClearance : .amount
+            return .init(field: field, formula: try ParameterFormula(value, unit: .mm, locale: Locale(identifier: "en_US_POSIX")))
+        }
+        var feature = prior ?? Feature(.fittedPart(fit), inputs: [], componentID: owner)
+        feature.inputs = [.target(body.version)]
+        feature.parameters = .fittedPart(fit)
+        feature.expressions = expressions
+        if let name: String = try args.optional("name") { feature.name = name }
+        return feature
+    }
+
     static var repeatFeatureTool: Tool {
         let formulas = modelingObject(["count": string, "spacing": string, "centerX": string,
                                        "centerY": string, "sweep": string], requiring: [])

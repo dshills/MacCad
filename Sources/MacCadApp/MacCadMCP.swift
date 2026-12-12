@@ -130,7 +130,7 @@ struct MacCadMCP {
                               "required": ["type"], "additionalProperties": false]], requiring: ["revision", "sketch"]),
         revolveTool,
         holeTool,
-        booleanTool, splitBodyTool, bodyPatternTool, repeatFeatureTool, linkedInstanceTool,
+        booleanTool, splitBodyTool, bodyPatternTool, repeatFeatureTool, linkedInstanceTool, fittedPartTool,
         tool("make_independent", "Preview converting a Linked Instance feature to a separate editable history. Keeps the placed body ID. Inspect copied feature IDs and parameter names, then apply or cancel.",
              ["revision": integer, "featureID": string], requiring: ["revision", "featureID"]),
         filletTool,
@@ -361,6 +361,7 @@ struct MacCadMCP {
         case "maccad_split_body": return try previewSingleStep(.splitBody, args, in: doc)
         case "maccad_linked_instance": return try previewSingleStep(.linkedInstance, args, in: doc)
         case "maccad_make_independent": return try previewSingleStep(.makeIndependent, args, in: doc)
+        case "maccad_fitted_part": return try previewSingleStep(.fittedPart, args, in: doc)
         case "maccad_repeat_feature": return try previewSingleStep(.repeatFeature, args, in: doc)
         case "maccad_body_pattern": return try previewSingleStep(.bodyPattern, args, in: doc)
         case "maccad_fillet": return try previewSingleStep(.fillet, args, in: doc)
@@ -1226,8 +1227,13 @@ struct MacCadMCP {
                     result["copiedFeatureIDs"] = after.features.filter { !oldIDs.contains($0.id) }.map { $0.id.description }
                     result["copiedParameters"] = (after.parameters ?? []).map(\.name).filter { !oldNames.contains($0) }
                     edit = NativeEdit(featureID: id, selection: id) { _ in candidate }
-                case .repeatFeature, .linkedInstance:
-                    let feature = try step.command == .linkedInstance ? linkedInstance(args, in: part) : featureRepeat(args, in: part)
+                case .repeatFeature, .linkedInstance, .fittedPart:
+                    let feature: Feature
+                    switch step.command {
+                    case .linkedInstance: feature = try linkedInstance(args, in: part)
+                    case .fittedPart: feature = try fittedPart(args, in: part)
+                    default: feature = try featureRepeat(args, in: part)
+                    }
                     if args.values["replace"] != nil {
                         var package = part.package
                         guard let index = package.manifest.features.firstIndex(where: { $0.id == feature.id }),
@@ -1326,7 +1332,11 @@ struct MacCadMCP {
                  "volumeChangeMM3": change.volumeChange]
             }
         }
-        if [.extrude, .revolve, .hole, .captureTargets, .repeatFeature, .linkedInstance].contains(command), let editedFeature {
+        if command == .fittedPart, let editedFeature, case .fittedPart(let fit) = editedFeature.parameters {
+            receipt["fit"] = ["kind": fit.kind.rawValue, "clearanceMM": fit.clearance, "thicknessMM": fit.thickness,
+                              "followsSource": fit.followsSource] as Object
+        }
+        if [.extrude, .revolve, .hole, .captureTargets, .repeatFeature, .linkedInstance, .fittedPart].contains(command), let editedFeature {
             receipt["targetVersions"] = editedFeature.inputs.compactMap { input -> Object? in
                 guard case .target(let version) = input else { return nil }
                 return ["bodyID": version.bodyId.description, "featureID": version.featureId.description]

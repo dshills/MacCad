@@ -185,6 +185,7 @@ def check(client, scratch):
     check_workflow(client, scratch)
     check_world_sketch_point_measurement(client, scratch)
     check_geometry_measurements(client, scratch)
+    check_fitted_parts(client, scratch)
     check_historical_insertion(client, scratch)
     check_linked_instances(client, scratch)
     check_parts_list(client, scratch)
@@ -219,6 +220,77 @@ def check(client, scratch):
     check_midplane_reference_repair(client, scratch)
     check_angled_reference_repair(client, scratch)
     assert client.call("list_documents") == {"documents": []}
+
+
+def check_fitted_parts(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def edit(tool, **args):
+        return call(tool, revision=call("get_model")["document"]["revision"], **args)
+
+    def preview(expected="ready", **args):
+        return wait_for_plan(client, doc, edit("fitted_part", **args), expected)
+
+    def move(distance):
+        source = next(b for b in call("get_model")["document"]["bodies"] if b["id"] == body)
+        target = dict(kind="body", role="target", bodyId=body, featureId=source["featureID"])
+        return edit("edit_feature", action="append", feature=dict(type="transform", name="Slide source",
+                    inputs=[target], parameters=dict(rotation=[0, 0, 0], translation=[distance, 0, 0])))
+
+    def dimensions(depth):
+        return edit("set_parameters", parameters=[
+            dict(name=name, kind="length", formula=dict(text=f"{value} mm", lengthUnit="mm"))
+            for name, value in [("source_depth", depth), ("gap", 2), ("wall", 2)]])
+
+    dimensions(5)
+    profile = edit("create_sketch", plane="XY", shape="rectangle", width=20, height=10)
+    seed = edit("extrude", sketch=profile["feature"]["id"], distance=5, distanceFormula="source_depth")["bodies"][0]
+    body = seed["id"]
+    args = dict(source=body, featureID=seed["featureID"], clearance=1, thickness=1,
+                formulas=dict(clearance="gap", thickness="wall"))
+    baseline = call("get_model")["manifest"]
+    preview("failed", kind="enclosure", **dict(args, thickness=0))
+    preview("failed", kind="sleeve", **dict(args, featureID=profile["feature"]["id"]))
+    trial = preview(kind="bracket", **args)
+    call("cancel_plan", planId=trial["planId"])
+    assert call("get_model")["manifest"] == baseline
+    fit = None
+    for kind, volume in [("enclosure", 2520), ("bracket", 1400), ("sleeve", 1512)]:
+        plan = preview(kind=kind, **args)
+        record = plan["results"][0]
+        assert record["fit"] == dict(kind=kind, clearanceMM=2, thicknessMM=2, followsSource=True)
+        if fit:
+            assert record["featureID"] == fit["featureID"] and record["bodyID"] == fit["bodyID"]
+        fit = record
+        applied = call("apply_plan", planId=plan["planId"])
+        actual = next(b for b in applied["bodies"] if b["id"] == fit["bodyID"])
+        assert math.isclose(actual["volumeMM3"], volume)
+        gap = call("measure", body=body, kind="clearance", otherBody=fit["bodyID"])
+        assert math.isclose(gap["distanceMM"], 2) and gap["overlapMM3"] == 0
+        args["replace"] = fit["featureID"]
+
+    def sleeve(model):
+        return next(b for b in model["bodies"] if b["id"] == fit["bodyID"])
+
+    shifted = move(30)
+    assert_body_bounds(sleeve(shifted), [26, -4, -2], [54, 14, 7])
+    freeze = preview(kind="sleeve", followsSource=False, **args)
+    frozen = call("apply_plan", planId=freeze["planId"])
+    assert sleeve(frozen) == sleeve(shifted)
+    assert sleeve(move(40)) == sleeve(frozen)
+    changed = dimensions(8)
+    assert_body_bounds(sleeve(changed), [26, -4, -2], [54, 14, 10])
+    edit("history", action="undo")
+    assert sleeve(edit("history", action="redo")) == sleeve(changed)
+    path = str(scratch / "Fitted sleeve.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    reopened = client.call("open_document", path=path)
+    assert reopened["bodies"] == changed["bodies"]
+    client.call("close_document", document=reopened["id"])
 
 
 def check_historical_insertion(client, scratch):
@@ -3449,4 +3521,4 @@ if __name__ == "__main__":
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
     if not benchmark_only:
-        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")

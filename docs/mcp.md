@@ -218,6 +218,26 @@ To change the angle in [Altair Tilt Table](../Examples/README.md#33-altair-tilt-
 
 Call `maccad_replace_vertex_plane` with `document`, `revision`, `sketch` and the three ordered `vertices`. Check the preview with `maccad_plan_status`. The index table's maximum Z changes from 18.8 to 34 mm with unchanged volume. Apply or cancel the plan. The edit keeps the sketch ID, dimensions, offset and projected links.
 
+### Fit a part around a source body
+
+`maccad_fitted_part` builds a separate solid around the source's local rectangular bounds. Choose `enclosure` for an open top, `bracket` for a floor and back, or `sleeve` for two open ends. Send the document and revision with the source body ID, optionally pinning its version with `featureID`.
+
+~~~json
+{
+  "source": "<heat sink body ID>",
+  "kind": "enclosure",
+  "clearance": 1,
+  "thickness": 2,
+  "formulas": {"clearance": "fit_gap", "thickness": "wall"}
+}
+~~~
+
+Omit formulas for literal millimeters. Check the resolved `fit`, `bodyID` and `targetVersions` in the ready plan, then apply or cancel. To edit a saved fit, pass its feature ID as `replace` and provide the new source, shape and dimensions. Include formulas you want to retain, or pass `formulas: {}` to clear them.
+
+New fits follow the source pose by default. Set `followsSource: false` to hold the current placement while still updating dimensions. An edited fit keeps the previous follow setting unless you change it.
+
+Try the [Kepler Fit Kit](../Examples/README.md#36-kepler-fit-kit). After changing the parameters, call `maccad_measure` with `kind: "clearance"`, `body` and `otherBody` for each matched pair. Expect `distanceMM` of 3 and `overlapMM3` of 0.
+
 ### Repeat a machining feature
 
 `maccad_repeat_feature` creates an associative repeat from a single-center Hole (except To Face), a fixed-depth Extrude Cut or a single-stock fixed-depth Extrude Join. Use the source **feature** ID. The native evaluator follows the stock through intervening edits and rigid moves. Changing the original machining dimensions updates its copies.

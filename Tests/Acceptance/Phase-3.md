@@ -3724,3 +3724,9 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 - Run `check_historical_insertion` through stdio. Read the original end cap before a link, insert a face sketch and pocket at that point, and verify the native replay redirects both the link and the later local cut. The linked copy loses 18π mm³ and the source loses 22π mm³ in total.
 - Reject a future target, unsupported step and disconnected history. Check Cancel, one revision on Apply, Undo, Redo and reopen.
 - On [Pulsar](../../Examples/README.md#machine-all-six-sleeves-at-once), each of six sleeves loses 63π mm³. Verify the other 20 volumes and the reopened model.
+
+## Local MCP fitted parts
+
+- Run `check_fitted_parts` through stdio. Change one fit from an open enclosure to a bracket and then a sleeve while retaining both IDs. For 20 × 10 × 5 mm stock, 2 mm clearance and 2 mm thickness, verify volumes of 2,520, 1,400 and 1,512 mm³, zero overlap and exact clearance.
+- Check cancellation and stale versions. Move the stock 30 mm, freeze the sleeve, then move the source another 40 mm. Change the depth to 8 mm. Verify independent position and linked height through Undo, Redo and reopen.
+- On [Kepler](../../Examples/README.md#36-kepler-fit-kit), measure all three clearances before and after the parameter change. Verify 3 mm gaps and no overlap after reopening.
