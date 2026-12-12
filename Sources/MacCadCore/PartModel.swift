@@ -617,6 +617,7 @@ public struct SketchParameters: Codable, Equatable, Sendable {
     public static let pathDistanceRange = 0.001...1_000_000.0
 
     /// The frame on the unshifted support, used to reattach to an edited face.
+    /// A placed face support stores this frame in the source component's coordinates.
     public var frame: SketchFrame
     public var entities: [SketchEntity]
     public var constraints: [SketchConstraint]
@@ -630,6 +631,8 @@ public struct SketchParameters: Codable, Equatable, Sendable {
     public var pathDistance: Double?
     /// Projected entities that use the relative placement of their source and destination components.
     public var worldProjectedEdgeIDs: Set<CADID>
+    /// Rebuild a single planar face support through the source-to-destination component pose.
+    public var usesPlacedFaceSupport: Bool
     var hasLinkedCopies: Bool { !rectangularPatterns.isEmpty || !circularPatterns.isEmpty || !mirrorLinks.isEmpty }
     public var draft: SketchDraft {
         SketchDraft(entities: entities, constraints: constraints, outlineOffsets: outlineOffsets,
@@ -638,7 +641,7 @@ public struct SketchParameters: Codable, Equatable, Sendable {
 
     public init(frame: SketchFrame, draft: SketchDraft, planeOffset: Double = 0,
                 planeAngle: Double? = nil, pathAngle: Double? = nil, pathDistance: Double? = nil,
-                worldProjectedEdgeIDs: Set<CADID> = []) {
+                worldProjectedEdgeIDs: Set<CADID> = [], usesPlacedFaceSupport: Bool = false) {
         self.frame = frame
         // Linked copies are rebuilt from the solved source on every replay.
         let derived = draft.linkedCopyEntities
@@ -647,12 +650,13 @@ public struct SketchParameters: Codable, Equatable, Sendable {
         rectangularPatterns = draft.rectangularPatterns; circularPatterns = draft.circularPatterns; mirrorLinks = draft.mirrorLinks
         self.planeOffset = planeOffset; self.planeAngle = planeAngle; self.pathAngle = pathAngle; self.pathDistance = pathDistance
         self.worldProjectedEdgeIDs = worldProjectedEdgeIDs
+        self.usesPlacedFaceSupport = usesPlacedFaceSupport
     }
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: ["frame", "entities", "constraints", "outlineOffsets", "rectangularPatterns",
                                                            "circularPatterns", "mirrorLinks", "planeOffset", "planeAngle", "pathAngle", "pathDistance",
-                                                           "worldProjectedEdgeIDs"])
+                                                           "worldProjectedEdgeIDs", "usesPlacedFaceSupport"])
         let entities: [SketchEntity] = try object.get("entities")
         let rectangular: [SketchRectangularPattern] = try object.getIfPresent("rectangularPatterns") ?? []
         let circular: [SketchCircularPattern] = try object.getIfPresent("circularPatterns") ?? []
@@ -671,7 +675,8 @@ public struct SketchParameters: Codable, Equatable, Sendable {
                                      rectangularPatterns: rectangular, circularPatterns: circular, mirrorLinks: mirrors),
                   planeOffset: try object.getIfPresent("planeOffset") ?? 0,
                   planeAngle: try object.getIfPresent("planeAngle"), pathAngle: try object.getIfPresent("pathAngle"),
-                  pathDistance: try object.getIfPresent("pathDistance"), worldProjectedEdgeIDs: Set(worldProjectedEdges))
+                  pathDistance: try object.getIfPresent("pathDistance"), worldProjectedEdgeIDs: Set(worldProjectedEdges),
+                  usesPlacedFaceSupport: try object.getPresent("usesPlacedFaceSupport") ?? false)
         try Self.validatePlaneOffset(planeOffset)
         if let planeAngle { try Self.validatePlaneAngle(planeAngle) }
         if let pathAngle { try Self.validatePathAngle(pathAngle) }
@@ -689,6 +694,7 @@ public struct SketchParameters: Codable, Equatable, Sendable {
         try object.encodeIfPresent(planeAngle, forKey: "planeAngle"); try object.encodeIfPresent(pathAngle, forKey: "pathAngle")
         try object.encodeIfPresent(pathDistance, forKey: "pathDistance")
         if !worldProjectedEdgeIDs.isEmpty { try object.encode(worldProjectedEdgeIDs.sorted(), forKey: "worldProjectedEdgeIDs") }
+        if usesPlacedFaceSupport { try object.encode(true, forKey: "usesPlacedFaceSupport") }
     }
 
     static func validatePlaneOffset(_ distance: Double) throws {
@@ -2543,6 +2549,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         switch (parameters, input) {
         case (_, .projectedEdge), (.boolean, .tool),
              (.bodyInstance, .target), (.fittedPart, .target), (.matchingNut, .target): true
+        case (.sketch(let sketch), .face): sketch.usesPlacedFaceSupport && index == 0
         case (.transform(let transform), .face), (.transform(let transform), .edge), (.transform(let transform), .vertex):
             transform.faceAlignment != nil && index == 2
         default: false

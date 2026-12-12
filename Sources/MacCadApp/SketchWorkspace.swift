@@ -1514,6 +1514,10 @@ struct SketchCanvas: View {
             .overlay(alignment: .topLeading) {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 8) {
+                        if session.startsNamedPart,
+                           let component = document.componentRows.first(where: { $0.id == document.componentOwner(ofFeature: session.id) }) {
+                            Text(component.name).fontWeight(.medium)
+                        }
                         Text("\(session.name) · \(supportLabel)").foregroundStyle(style.secondary)
                         if labelLayout.hasCrowding {
                             Label("Crowded labels", systemImage: "exclamationmark.triangle")
@@ -3352,7 +3356,7 @@ struct SketchInspector: View {
             if let message = inputIssue?.message ?? document.error ?? document.rejectedSketchEdit?.message {
                 ErrorBanner(message: message, icon: "exclamationmark.circle.fill", tint: style.invalid)
             }
-            if document.canFinishSketchAndModel {
+            if document.canFinishSketchAndModel && !session.startsNamedPart {
                 Button("Finish & Model", systemImage: "cube") { finish(startModeling: true) }
                     .disabled(document.isWorking || document.isReviewingSketchClosingEdge)
                     .help("Finish this sketch and open an extrusion preview or choose a region.")

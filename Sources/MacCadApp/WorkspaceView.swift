@@ -530,6 +530,7 @@ struct WorkspaceView: View {
         }
         .onChange(of: document.error) { _, error in if let error { AccessibilityNotification.Announcement("Error. " + error).post() } }
         .onChange(of: document.componentCreationRequest) { _, _ in openAddComponent() }
+        .onChange(of: document.namedPartCreationRequest) { _, _ in openStartNamedPart() }
         .onChange(of: document.componentPlacementRequest) { _, _ in openMoveComponent() }
         .onChange(of: document.canApplyPreview) { _, preview in
             if preview {
@@ -551,6 +552,11 @@ struct WorkspaceView: View {
                 switch request.operation {
                 case .create: document.createComponent(named: name)
                 case .rename(let id): document.renameComponent(id, to: name)
+                case .startNamedPart(let evaluation):
+                    guard document.part.evaluationID == evaluation else {
+                        document.report(SketchError.invalid("The part changed. Start the named part again.")); return
+                    }
+                    document.beginNamedPart(named: name)
                 }
             }
         }
@@ -610,6 +616,7 @@ struct WorkspaceView: View {
         if document.takeSaveOrExportRequest() { document.showSaveOrExport() }
         else if document.takeBodyGroupMoveRequest() { openBodyGroupMove() }
         else if document.takeComponentCreationRequest() { openAddComponent() }
+        else if document.takeNamedPartCreationRequest() { openStartNamedPart() }
         else if document.takeComponentPlacementRequest() { openMoveComponent() }
         else if let request = document.takePartLibraryRequest() { openPartLibrary(request) }
         else if document.takePartsListRequest() { openPartsList() }
@@ -633,6 +640,11 @@ struct WorkspaceView: View {
     private func openAddComponent() {
         guard document.canManageComponents else { return }
         componentNameRequest = .init(operation: .create, name: "")
+    }
+
+    private func openStartNamedPart() {
+        guard document.canStartNamedPart else { return }
+        componentNameRequest = .init(operation: .startNamedPart(document.part.evaluationID), name: "")
     }
 
     private func openRenameComponent(_ id: CADID?, _ name: String) {
@@ -826,6 +838,7 @@ struct WorkspaceView: View {
                 Menu("Model") {
                     Button("Find Command…", action: document.showCommandSearch).disabled(!document.canFindCommand)
                     Button("Parameters…", action: document.beginParameterEditing).disabled(!document.canEditParameters)
+                    Button("Start Named Part…", action: openStartNamedPart).disabled(!document.canStartNamedPart)
                     Button("Add Component…", action: openAddComponent).disabled(!document.canManageComponents)
                     Button("Move Component…", action: openMoveComponent)
                         .disabled(!document.canBeginComponentPlacement(document.activeComponentID))
@@ -949,6 +962,11 @@ struct WorkspaceView: View {
             ScrollViewReader { scroll in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
+                        if !document.hasNavigatorEntries && document.canStartNamedPart {
+                            Button("Start Named Part…", systemImage: "square.and.pencil", action: openStartNamedPart)
+                                .buttonStyle(.borderedProminent)
+                                .accessibilityIdentifier("start-named-part")
+                        }
                         if let feature = document.selectedRecord { featureInspector(feature).id("selectedFeature") }
                         let part = document.authoringPart
                         if let id = document.selectedBody, let version = part.active[id], let body = part.versions[version] {
@@ -966,32 +984,41 @@ struct WorkspaceView: View {
     }
 
     private var sketchPlaneInspector: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Sketch Plane").font(.headline).accessibilityAddTraits(.isHeader)
-            Text("Pick a datum or planar face in the viewport, or choose a construction plane below.").font(.callout).foregroundStyle(style.secondary)
+        let namedPart = document.startingPartName
+        return VStack(alignment: .leading, spacing: 12) {
+            Text(namedPart == nil ? "Sketch Plane" : "Choose the First Sketch Plane").font(.headline).accessibilityAddTraits(.isHeader)
+            if let namedPart { Text(namedPart).font(.subheadline.weight(.medium)).lineLimit(1) }
+            Text(namedPart == nil ? "Pick a datum or planar face in the viewport, or choose a construction plane below."
+                 : "Pick a datum below or a supported planar face in the viewport.").font(.callout).foregroundStyle(style.secondary)
             HStack(spacing: 8) {
                 ForEach(document.sketchSupportDatums, id: \.plane) { datum in
                     Button { document.selectSketchSupport(.datum(datum.plane), generation: document.viewportGeneration) } label: {
                         let rgb = datum.tint * (style.light ? 0.72 : 1)
                         HStack(spacing: 4) {
                             Image(systemName: "square.fill").foregroundStyle(Color(red: Double(rgb.x), green: Double(rgb.y), blue: Double(rgb.z)))
-                            Text(datum.plane.rawValue)
+                            Text(namedPart == nil ? datum.plane.rawValue : namedPartPlaneLabel(datum.plane))
                         }
                     }.accessibilityLabel("\(datum.plane.rawValue) datum plane").disabled(document.isWorking)
                 }
             }
-            Button("Normal to Path", systemImage: "line.diagonal", action: document.choosePathPlane)
-                .disabled(!document.canChoosePathPlane).help("Create a sketch plane perpendicular to the tangent at a path endpoint")
-            Button("Midplane", systemImage: "square.split.1x2", action: document.chooseMidplane)
-                .disabled(!document.canChooseMidplane).help("Create a sketch halfway between two parallel faces")
-            Button("At Angle", systemImage: "angle", action: document.chooseAngledPlane)
-                .disabled(!document.canChooseAngledPlane).help("Create a sketch plane that rotates around a straight edge")
-            Button("Through Three Vertices", systemImage: "triangle", action: document.chooseVertexPlane)
-                .disabled(!document.canChooseVertexPlane).help("Create a sketch plane through three solid vertices")
+            if namedPart == nil {
+                Button("Normal to Path", systemImage: "line.diagonal", action: document.choosePathPlane)
+                    .disabled(!document.canChoosePathPlane).help("Create a sketch plane perpendicular to the tangent at a path endpoint")
+                Button("Midplane", systemImage: "square.split.1x2", action: document.chooseMidplane)
+                    .disabled(!document.canChooseMidplane).help("Create a sketch halfway between two parallel faces")
+                Button("At Angle", systemImage: "angle", action: document.chooseAngledPlane)
+                    .disabled(!document.canChooseAngledPlane).help("Create a sketch plane that rotates around a straight edge")
+                Button("Through Three Vertices", systemImage: "triangle", action: document.chooseVertexPlane)
+                    .disabled(!document.canChooseVertexPlane).help("Create a sketch plane through three solid vertices")
+            }
             if let error = document.error { commandErrorBanner(error) }
             Spacer()
             Button("Cancel", action: document.cancelEditing).keyboardShortcut(.cancelAction)
         }.padding(14)
+    }
+
+    private func namedPartPlaneLabel(_ datum: DatumPlane) -> String {
+        switch datum { case .xy: "Top (XY)"; case .xz: "Front (XZ)"; case .yz: "Side (YZ)" }
     }
 
     private func pathPlaneInspector(_ draft: PathPlaneDraft) -> some View {
@@ -2499,12 +2526,13 @@ private struct ComponentPlacementInspector: View {
 private struct ComponentNamePanel: View {
     struct Request: Identifiable {
         enum Operation {
-            case create, rename(CADID?)
+            case create, rename(CADID?), startNamedPart(UUID)
 
             var title: String {
                 switch self {
                 case .create: "Add Component"
                 case .rename: "Rename Component"
+                case .startNamedPart: "Start Named Part"
                 }
             }
 
@@ -2512,6 +2540,7 @@ private struct ComponentNamePanel: View {
                 switch self {
                 case .create: "Add"
                 case .rename: "Rename"
+                case .startNamedPart: "Choose Plane"
                 }
             }
         }
@@ -2534,10 +2563,11 @@ private struct ComponentNamePanel: View {
 
     var body: some View {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let valid = !trimmedName.isEmpty && trimmedName != request.name
+        let isNamedPart = if case .startNamedPart = request.operation { true } else { false }
+        let valid = if isNamedPart { (try? PartComponent.validatedName(name)) != nil } else { !trimmedName.isEmpty && trimmedName != request.name }
         VStack(alignment: .leading, spacing: 14) {
             Text(request.operation.title).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
-            TextField("Component name", text: $name)
+            TextField(isNamedPart ? "Part name" : "Component name", text: $name)
                 .focused($nameFocused).accessibilityIdentifier("component-name")
             InspectorFooter(cancel: { finish(nil) }, primaryTitle: request.operation.confirm, primaryDisabled: !valid) {
                 guard valid else { return }

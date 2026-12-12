@@ -1062,7 +1062,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             projectableEdgesOnly: projectEdge,
             circularEdgesOnly: circularEdges != nil || threadRims != nil,
             persistentVerticesOnly: vertexPlane,
-            persistentFacesOnly: assemblyFace || midplane || angled != nil || draftWalls || finishFace || projectFace || threadReference == .wall
+            persistentFacesOnly: assemblyFace || document.startingPartName != nil || midplane || angled != nil || draftWalls || finishFace || projectFace || threadReference == .wall
                 || document.alignmentReferencePick != nil
                 || (modelPlane && (command?.kind == .draft || command?.kind == .shell || command?.isToFace == true)),
             analyticFilter: document.measurementAnalyticFilter,

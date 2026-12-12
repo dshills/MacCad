@@ -79,6 +79,8 @@ For component insertion, copy a named, placed source with both modeled and unmod
 
 For whole-component library copies, save a placed component with an unused sketch, transfer it in a mixed pack with a body-group entry, and stage its authored origin at a world XY drop point. Verify the saved rotation, exact body and sketch placement, Cancel, one Apply and Undo, and sketch-only storage. [Part Library guide](docs/solid-modeling.md#keep-a-reusable-part-library)
 
+For named part creation, choose XZ on a blank model, verify that one Undo removes both the named component and empty sketch, then draw and Finish Sketch to preview an extrusion. Verify exact solid volume, reopened ownership, and STL orientation. Start another part on a placed component's planar cap and verify that the face follows upstream thickness and placement changes while the original stock remains independent. [Named part guide](docs/getting-started.md#start-a-named-part)
+
 For guided sketch repair, reopen a solid with one missing profile edge and review the dashed closure and its endpoints. Cancel a preview, then add the verified line in one Sketch Undo step. Check the newly joined endpoints, exact rebuilt volume, saved geometry, and positive STL volume. Reject ambiguous or crossing closures. [Closing edge guide](docs/sketching.md#close-a-gap-in-a-profile)
 
 For analytic sketch snaps, use finite lines and arcs at two zooms, draw from an external anchor to a circular tangent, and hold Option to place the raw point. Verify that a retained Horizontal guide survives sketch Undo and Redo, a driving dimension edit, native replay, and reopening. [Drawing snap guide](docs/sketching.md#snap-while-drawing)

@@ -46,7 +46,7 @@ struct CommandSearch: View {
         case sketch, sketchPlane, faceSketch, pathSketch, midplaneSketch, angledSketch, edit, measure, measureAngle, measureFaceDistance, measureEdgeDistance, clearance, fit, fitSelection
         case measureEdgeFaceDistance, measureVertexFaceDistance, measureVertexEdgeDistance
         case tangentEdges, projectEdge, sketchMirror, sketchMove, sketchRotate, sketchScale, sketchOutline, sketchFillet, sketchChamfer, featureMove, featureInsert
-        case alignFaces, alignCircularEdges, moveBodies, addComponent, moveComponent
+        case alignFaces, alignCircularEdges, moveBodies, addComponent, startNamedPart, moveComponent
         case thinExtrude, sketchPlaneHole, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
         case vertexPlaneSketch, explodedView, assemblyMotion, screwDrive
         case makeInstanceIndependent, insertReusablePart, partLibrary, saveBodyToLibrary, saveComponentToLibrary, partsList
@@ -240,6 +240,10 @@ struct CommandSearch: View {
                                      { $0.canManageComponents ? nil : "Finish the active edit" }) {
                 $0.requestComponentCreation()
             }
+            case .startNamedPart: Spec("Start Named Part", "new part draw first shape sketch plane component",
+                                      { $0.canStartNamedPart ? nil : "Finish the current operation or free a component slot" }) {
+                $0.requestNamedPartCreation()
+            }
             case .moveComponent: Spec("Move Component", "place position rotate translate world axes component placement", {
                 $0.canBeginComponentPlacement($0.activeComponentID) ? nil : "Activate a component with a movable solid in Solid view"
             }) { $0.requestComponentPlacement() }
@@ -296,7 +300,7 @@ struct CommandSearch: View {
                 ]
             } else if document.canStartFeature {
                 let historyAndInspection: [Self] = document.featureInsertion == nil
-                    ? [.edit, .featureMove, .featureInsert, .moveBodies, .addComponent, .moveComponent, .makeInstanceIndependent,
+                    ? [.edit, .featureMove, .featureInsert, .moveBodies, .startNamedPart, .addComponent, .moveComponent, .makeInstanceIndependent,
                        .insertReusablePart, .partLibrary, .saveBodyToLibrary, .saveComponentToLibrary, .partsList, .measure,
                        .measureAngle, .measureFaceDistance, .measureEdgeDistance,
                        .measureEdgeFaceDistance, .measureVertexFaceDistance, .measureVertexEdgeDistance,
@@ -333,7 +337,7 @@ struct CommandSearch: View {
         @MainActor func run(in document: SceneDocument) {
             let spec = self.spec
             guard spec.prerequisite(document) == nil else { return }
-            if self == .saveOrExport || self == .addComponent || self == .moveComponent {
+            if self == .saveOrExport || self == .addComponent || self == .startNamedPart || self == .moveComponent {
                 spec.run(document)
                 document.commandSearch = false
                 return

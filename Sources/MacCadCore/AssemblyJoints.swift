@@ -366,6 +366,11 @@ public struct AssemblyRigidPose: Sendable {
 
     public func point(_ location: SIMD3<Double>) -> SIMD3<Double> { rotation.act(location) + translation }
 
+    public func applied(to frame: SketchFrame) -> SketchFrame {
+        if isIdentity { return frame }
+        return SketchFrame(origin: point(frame.origin), xDirection: rotation.act(frame.xDirection), yDirection: rotation.act(frame.yDirection))
+    }
+
     /// Apply the local pose first and this pose second.
     public func composed(with local: Self) -> Self {
         if isIdentity { return local }

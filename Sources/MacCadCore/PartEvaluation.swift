@@ -74,12 +74,6 @@ public struct FeatureRepeatResult: Sendable {
     public let volumeChange: Double
 }
 
-private extension AssemblyRigidPose {
-    func repeatFrame(_ frame: SketchFrame) -> SketchFrame {
-        SketchFrame(origin: point(frame.origin), xDirection: rotation.act(frame.xDirection), yDirection: rotation.act(frame.yDirection))
-    }
-}
-
 public enum BodyCopyPlacement: Sendable {
     case move(rotation: simd_quatd, translation: SIMD3<Double>)
     case reflection(origin: SIMD3<Double>, normal: SIMD3<Double>)
@@ -224,7 +218,7 @@ public struct PartEvaluation: Sendable {
         package.manifest.componentPlacement(feature(id: version.featureId)?.componentID).rigidPose
     }
 
-    func relativeComponentPlacement(from source: BodyVersion, to componentID: CADID?) -> AssemblyRigidPose {
+    public func relativeComponentPlacement(from source: BodyVersion, to componentID: CADID?) -> AssemblyRigidPose {
         let manifest = package.manifest
         let sourceID = manifest.normalizedComponentOwner(feature(id: source.featureId)?.componentID)
         let destinationID = manifest.normalizedComponentOwner(componentID)
@@ -496,7 +490,7 @@ public struct PartEvaluation: Sendable {
            let sketch = sketches[id] {
             frame = try? ExtrudeParameters.startFrame(from: sketch.frame, offset: parameters.startOffset)
         } else { frame = holeLayoutFrames[source] }
-        return frame.map { placement.repeatFrame($0) }
+        return frame.map { placement.applied(to: $0) }
     }
 
     /// Drawing diagnostics for new Hole copies. The original is drawn under its source feature.
@@ -1065,9 +1059,13 @@ public struct PartEvaluator: Sendable {
                 }
                 return try hinge.frame(angle: angle)
             }
-            return try await resolvingReference(from: version.featureId, role: .support) {
+            let sourceFrame = try await resolvingReference(from: version.featureId, role: .support) {
                 try await geometry.frame(of: key, on: support.scene.solid, preserving: sketch.frame)
             }
+            if sketch.usesPlacedFaceSupport {
+                return result.relativeComponentPlacement(from: version, to: feature.componentID).applied(to: sourceFrame)
+            }
+            return sourceFrame
         case .pathNormal(let pathID, let entityID, let endpoint):
             guard let path = result.sketches[pathID] else {
                 throw GeometryFailure.unavailableInput("The path sketch is unavailable. Select a replacement path.",
@@ -1236,7 +1234,8 @@ public struct PartEvaluator: Sendable {
                 let accepted = SketchParameters(frame: sketch.frame, draft: solution.sketch,
                                                 planeOffset: sketch.planeOffset, planeAngle: sketch.planeAngle,
                                                 pathAngle: sketch.pathAngle, pathDistance: sketch.pathDistance,
-                                                worldProjectedEdgeIDs: sketch.worldProjectedEdgeIDs)
+                                                worldProjectedEdgeIDs: sketch.worldProjectedEdgeIDs,
+                                                usesPlacedFaceSupport: sketch.usesPlacedFaceSupport)
                 result.package.manifest.features[index].parameters = .sketch(accepted)
             }
         case .extrude(let parameters):
@@ -1943,7 +1942,7 @@ public struct PartEvaluator: Sendable {
             let placed = if pose.rotation.imag != .zero || pose.translation != .zero {
                 try await geometry.transform(tool.solid, by: ResolvedFaceMove(rotation: pose.rotation, translation: pose.translation))
             } else { tool.solid }
-            return (placed, pose.repeatFrame(prepared.frame))
+            return (placed, pose.applied(to: prepared.frame))
         case .hole(let parameters):
             let inputs = try seed.validatedHoleInputs(parameters)
             let layout: SketchFrame, cutter: SketchFrame
@@ -1964,9 +1963,9 @@ public struct PartEvaluator: Sendable {
             }
             // Every copy starts in the posed entry plane and keeps its inward axis.
             // Bound the temporary drilling tool by the current stocks; the original Hole is never reapplied.
-            let placedCutter = pose.repeatFrame(cutter)
+            let placedCutter = pose.applied(to: cutter)
             let length = holeCutterLength(parameters, in: placedCutter, targets: stocks)
-            return (try await geometry.holeTool(parameters, frame: placedCutter, length: length, id: id), pose.repeatFrame(layout))
+            return (try await geometry.holeTool(parameters, frame: placedCutter, length: length, id: id), pose.applied(to: layout))
         default:
             throw GeometryFailure(.invalidInput, "Choose an earlier single-position Hole or distance Extrude.", fields: .profile)
         }

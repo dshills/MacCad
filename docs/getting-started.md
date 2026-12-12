@@ -2,6 +2,12 @@
 
 [MacCad README](../README.md)
 
+## Start a named part
+
+On a blank model, choose **Start Named Part…** in the inspector. You can also use the workspace **Model** menu or Command Search. Enter a name, choose **Choose Plane**, then pick **Top (XY)**, **Front (XZ)**, **Side (YZ)**, or a supported planar face in the viewport. The plane choice creates the component and opens its **Sketch 1**. Cancel at the plane picker to leave the project as it was. After leaving the sketch, one document **Undo** removes the initial component and empty sketch together when that creation is the most recent edit.
+
+Draw a closed outline and choose **Finish Sketch**. Check the extrusion preview, enter its depth, and choose **Apply**. The solid belongs to the named component. Starting on another component's face keeps the face link and makes a separate solid. The link follows edits to the support face and its component's saved placement. For a body posed by an assembly relationship, choose a datum or pick a face at its authored position.
+
 ## Start from a part template
 
 Choose **File → New from Template** and select a starting part. Each template opens in a new unsaved document with editable sketches and solid features. **File → New** opens a blank part.

@@ -108,13 +108,66 @@ public final class PartHistory {
 
     public func prepareCreateComponent(name: String) async throws -> (Candidate, CADID) {
         var manifest = current.package.manifest
+        let componentID = try Self.appendComponent(named: name, to: &manifest)
+        return (try prepareComponentMetadata(manifest), componentID)
+    }
+
+    /// Prepare the component and its first editable sketch as one undoable change.
+    public func prepareNamedPartSketch(name: String, support: FeatureInput) async throws
+        -> (candidate: Candidate, componentID: CADID, sketchID: CADID) {
+        let before = current, preparing = generation
+        var package = before.package
+        let componentID = try Self.appendComponent(named: name, to: &package.manifest)
+        let frame: SketchFrame, usesPlacedFaceSupport: Bool
+        switch support {
+        case .datum(let datum):
+            frame = SketchFrame(datum)
+            usesPlacedFaceSupport = false
+        case .face(let version, let key):
+            guard key.isProvenanceKey, before.active[version.bodyId] == version, before.states[version.featureId] == .valid,
+                  let body = before.versions[version], body.scene.mesh.planarFaceKeys.contains(where: { body.scene.mesh.faceReferences[$0] == key }) else {
+                throw SketchError.invalid("Choose a current planar face with a persistent reference.")
+            }
+            guard before.assembly.placements[version.bodyId]?.isIdentity != false else {
+                throw SketchError.invalid("Choose a support at its authored position or use a datum plane.")
+            }
+            frame = try await evaluator.geometry.frame(of: key, on: body.scene.solid)
+            usesPlacedFaceSupport = true
+        default:
+            throw SketchError.invalid("Start the part on a datum plane or a current planar face.")
+        }
+        try Task.checkCancellation()
+        guard generation == preparing else { throw SketchError.invalid("The document changed. Start the named part again.") }
+
+        let parameters = SketchParameters(frame: frame, draft: SketchDraft(), usesPlacedFaceSupport: usesPlacedFaceSupport)
+        let sketch = Feature(.sketch(parameters), inputs: [support], name: "Sketch 1", componentID: componentID)
+        package.manifest.features.append(sketch)
+        try Self.checkSaveSize(package.manifest, overLimit: "The named part would exceed the 32 MiB native manifest limit.")
+        let candidate = try await prepare(package, editing: sketch.id)
+        try Task.checkCancellation()
+        guard generation == preparing else { throw SketchError.invalid("The document changed. Start the named part again.") }
+        let result = candidate.result
+        guard result.states[sketch.id] == .valid, result.sketches[sketch.id]?.solution.sketch.entities.isEmpty == true,
+              result.package.manifest.componentOwner(ofFeature: sketch.id) == componentID,
+              candidate.downstreamProblems.isEmpty, result.active == before.active,
+              before.states.allSatisfy({ result.states[$0.key] == $0.value }),
+              before.active.values.allSatisfy({ result.versions[$0]?.scene.solid === before.versions[$0]?.scene.solid }),
+              result.assembly.diagnostics == before.assembly.diagnostics,
+              result.assembly.fittedDiagnostics == before.assembly.fittedDiagnostics,
+              result.assembly.screwDriveDiagnostics == before.assembly.screwDriveDiagnostics else {
+            throw SketchError.invalid("The named part could not start without changing the existing model.")
+        }
+        return (candidate, componentID, sketch.id)
+    }
+
+    private static func appendComponent(named name: String, to manifest: inout PartManifest) throws -> CADID {
         if manifest.components.isEmpty { manifest.components = [PartComponent(name: PartComponent.rootName)] }
         guard manifest.components.count < PartComponent.maximumCount else {
             throw SketchError.invalid("A document can store up to \(PartComponent.maximumCount) components, including Root.")
         }
         let component = PartComponent(name: try PartComponent.validatedName(name))
         manifest.components.append(component)
-        return (try prepareComponentMetadata(manifest), component.id)
+        return component.id
     }
 
     public func prepareRenameComponent(_ id: CADID?, name: String) async throws -> Candidate {

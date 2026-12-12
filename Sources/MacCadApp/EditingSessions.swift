@@ -149,6 +149,8 @@ struct SketchSession {
     var planeAngle: SketchDimensionInput?
     var pathAngle: SketchDimensionInput?
     var pathDistance: SketchDimensionInput?
+    var placedFaceAnchor: SketchFrame?
+    var startsNamedPart = false
     var placedFrame: SketchFrame? { try? frame.placed(atSketchOffset: planeOffset.value) }
 
     var projectedEntities: Set<CADID> {
@@ -737,6 +739,11 @@ struct FaceReferenceRepair {
     let source: Source
     let bodies: [EvaluatedBody]
     var support: Support?, faceKey: String?, frame: SketchFrame?, holeLayoutFrame: SketchFrame? = nil, faceDetails: FaceDetails?
+    var placedFaceAnchor: SketchFrame?
+
+    var usesPlacedFaceSupport: Bool {
+        if case .feature(let feature) = source, case .sketch(let sketch) = feature.parameters { sketch.usesPlacedFaceSupport } else { false }
+    }
 
     var allowsDatum: Bool { if case .feature(let f) = source, case .sketch = f.parameters { true } else { false } }
     var returnsToHoleEditor: Bool { if case .hole = source { true } else { false } }

@@ -168,6 +168,8 @@ The reference workload and response targets in Section 11 define the 1.0 size en
 
 **SK-53.** Command Search shall recognize local requests to resize a rectangle and make selected lines horizontal or vertical. Those requests shall open the same validated preview as the corresponding desktop tools and wait for explicit Apply. Handle supported units and decimal separators locally and make no provider request.
 
+**SK-54.** Start Named Part shall accept the component name before selecting Top (XY), Front (XZ), Side (YZ), or an eligible persistent planar face at its authored placement. Confirming the plane shall create and activate the named component and its empty first sketch in one history edit. Canceling a pending confirmation shall publish neither. Finishing a supported closed outline shall open the new-body extrusion workflow. The initial face link may reference another component and shall replay in the new component's frame using the support's current authored geometry and both component placements. Lost support shall remain repairable, and the separate new body shall leave the support body intact.
+
 ## 5. Modeling commands
 
 All operations shall require the inputs listed below. Normal orientation for a sketch comes from its frame. Result validity is defined in GEO-03. A profile feature in **New Body** mode shall accept one or more disjoint solids and assign a distinct body to each. Each other mode that targets one existing body shall publish exactly one resulting solid. Operations that fail to yield their required number of solids shall fail as a whole, with the previous document revision intact.

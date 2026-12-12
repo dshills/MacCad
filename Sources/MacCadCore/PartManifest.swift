@@ -775,7 +775,7 @@ public struct PartComponent: Identifiable, Codable, Equatable, Sendable {
         name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
     }
 
-    static func validatedName(_ name: String) throws -> String {
+    public static func validatedName(_ name: String) throws -> String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard (1...128).contains(trimmed.unicodeScalars.count), trimmed.rangeOfCharacter(from: .controlCharacters) == nil else {
             throw SketchError.invalid("Enter a component name with 1 to 128 characters.")
@@ -1391,6 +1391,9 @@ public struct PartManifest: Codable, Equatable, Sendable {
                 guard feature.outputs.isEmpty, supports.count + projections.count == feature.inputs.count,
                       supports.count == 1 || feature.isMidplaneSketch || feature.isAngledSketch || feature.isThreeVertexSketch,
                       (sketch.planeAngle != nil) == feature.isAngledSketch else { throw invalidRoles() }
+                if sketch.usesPlacedFaceSupport {
+                    guard supports.count == 1, case .face(_, let key) = supports[0], key.isProvenanceKey else { throw invalidRoles() }
+                }
                 try SketchParameters.validatePlaneOffset(sketch.planeOffset)
                 if let angle = sketch.planeAngle { try SketchParameters.validatePlaneAngle(angle) }
                 if case .pathNormal(_, _, .customAngle) = supports[0] {

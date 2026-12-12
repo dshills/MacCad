@@ -228,12 +228,18 @@ final class SceneDocument: ObservableObject {
     }
 
     private enum EditingMode {
-        case none, sketch(SketchSession), sketchPlane([ViewportDatum]), pathPlane(PathPlaneDraft)
+        case none, sketch(SketchSession), sketchPlane([ViewportDatum], NamedPartStart?), pathPlane(PathPlaneDraft)
         case midplane(MidplaneDraft), angledPlane(AngledPlaneDraft), vertexPlane(VertexPlaneDraft)
         case faceRepair(FaceReferenceRepair), command(ModelCommand), parameters, featureMove(FeatureMoveDraft)
         case independentInstance(CADID), productConfigurations(UUID), manufacturingChecks(UUID)
         case nativeInsertion(NativeInsertionDraft), inlineSolidDimension(InlineSolidDimensionDraft)
         case componentPlacement(ComponentPlacementDraft)
+    }
+
+    private struct NamedPartStart {
+        let id = UUID()
+        let name: String
+        let evaluationID: UUID
     }
 
     private enum SketchSubEditor {
@@ -401,6 +407,7 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var part: PartEvaluation { didSet { manifestCache = ManifestCache() } }
     @Published private(set) var activeComponentID: CADID?
     @Published private(set) var componentCreationRequest: UUID?
+    @Published private(set) var namedPartCreationRequest: UUID?
     @Published private(set) var componentPlacementRequest: UUID?
     @Published private var settledPreview: PartHistory.Candidate?
     @Published private var transientPreview: PartHistory.Candidate?
@@ -714,9 +721,13 @@ final class SceneDocument: ObservableObject {
         }
     }
     private(set) var sketchSupportDatums: [ViewportDatum] {
-        get { if case .sketchPlane(let v) = editingMode { v } else { [] } }
-        set { if !newValue.isEmpty { editingMode = .sketchPlane(newValue) } else if case .sketchPlane = editingMode { editingMode = .none } }
+        get { if case .sketchPlane(let v, _) = editingMode { v } else { [] } }
+        set { if !newValue.isEmpty { editingMode = .sketchPlane(newValue, nil) } else if case .sketchPlane = editingMode { editingMode = .none } }
     }
+    private var namedPartStart: NamedPartStart? {
+        if case .sketchPlane(_, let draft) = editingMode { draft } else { nil }
+    }
+    var startingPartName: String? { namedPartStart?.name }
     private(set) var pathPlane: PathPlaneDraft? {
         get { if case .pathPlane(let v) = editingMode { v } else { nil } }
         set { if let newValue { editingMode = .pathPlane(newValue) } else if case .pathPlane = editingMode { editingMode = .none } }
@@ -786,6 +797,7 @@ final class SceneDocument: ObservableObject {
     private var pendingNativeInsertionPicker = false
     private var pendingBodyGroupMove = false
     private var pendingComponentCreation = false
+    private var pendingNamedPartCreation = false
     private var pendingComponentPlacement = false
     @Published private(set) var isPreparingBodyGroupMove = false
     @Published private(set) var isPreparingComponentPlacement = false
@@ -1298,6 +1310,10 @@ final class SceneDocument: ObservableObject {
     }
 
     var canManageComponents: Bool { !editing && !saving && !openingNativeFile && !waitingForInitialContents && !isExporting }
+    var canStartNamedPart: Bool {
+        canManageComponents && saveOrExportRequest == nil && exportRequest == nil
+            && componentRows.count < PartComponent.maximumCount
+    }
 
     private var componentOwnership: (features: [CADID: CADID], bodies: [CADID: CADID]) {
         if let indexed = manifestCache.componentOwnership { return indexed }
@@ -1409,6 +1425,17 @@ final class SceneDocument: ObservableObject {
     func takeComponentCreationRequest() -> Bool {
         defer { pendingComponentCreation = false }
         return pendingComponentCreation && canManageComponents
+    }
+
+    func requestNamedPartCreation() {
+        guard canStartNamedPart else { return }
+        if commandSearch { pendingNamedPartCreation = true }
+        else { namedPartCreationRequest = UUID() }
+    }
+
+    func takeNamedPartCreationRequest() -> Bool {
+        defer { pendingNamedPartCreation = false }
+        return pendingNamedPartCreation && canStartNamedPart
     }
 
     @discardableResult
@@ -2682,7 +2709,7 @@ final class SceneDocument: ObservableObject {
         case .midplane(let draft): boundary = draft.sketchToReplace
         case .angledPlane(let draft): boundary = draft.sketchToReplace
         case .vertexPlane(let draft): boundary = draft.sketchToReplace
-        case .sketchPlane: boundary = nil
+        case .sketchPlane(_, nil): boundary = nil
         case .none where featureInsertion != nil: boundary = featureInsertion?.anchor
         default:
             restoreComponentViewport()
@@ -4807,11 +4834,26 @@ final class SceneDocument: ObservableObject {
 
     func chooseSketchPlane() {
         guard canStartFeature else { return }
-        let halfWidth = max(0.001, camera.radius * camera.scale * 0.55)
-        enterPlaneDraft { sketchSupportDatums = DatumPlane.allCases.map { ViewportDatum(plane: $0, halfWidth: halfWidth) } }
+        showSketchPlanePicker(namedPart: nil)
     }
 
-    var canChoosePathPlane: Bool { (canStartFeature || (isChoosingSketchPlane && !isWorking)) && !pathPlaneOptions(before: nil).isEmpty }
+    func beginNamedPart(named name: String) {
+        guard canStartNamedPart, !commandSearch else { return }
+        do {
+            let name = try PartComponent.validatedName(name)
+            showSketchPlanePicker(namedPart: NamedPartStart(name: name, evaluationID: part.evaluationID))
+        } catch { report(error) }
+    }
+
+    private func showSketchPlanePicker(namedPart: NamedPartStart?) {
+        let halfWidth = max(0.001, camera.radius * camera.scale * 0.55)
+        let datums = DatumPlane.allCases.map { ViewportDatum(plane: $0, halfWidth: halfWidth) }
+        enterPlaneDraft { editingMode = .sketchPlane(datums, namedPart) }
+    }
+
+    private var canSwitchToConstructionPlane: Bool { isChoosingSketchPlane && namedPartStart == nil && !isWorking }
+
+    var canChoosePathPlane: Bool { (canStartFeature || canSwitchToConstructionPlane) && !pathPlaneOptions(before: nil).isEmpty }
 
     func pathPlaneOptions(before sketch: CADID?) -> [Feature] {
         authoringPart.package.manifest.features.prefix { $0.id != sketch }.filter {
@@ -4970,7 +5012,7 @@ final class SceneDocument: ObservableObject {
     }
 
     var canChooseMidplane: Bool {
-        guard canStartFeature || (isChoosingSketchPlane && !isWorking) else { return false }
+        guard canStartFeature || canSwitchToConstructionPlane else { return false }
         return midplaneBodies(before: nil).reduce(0) { $0 + $1.scene.mesh.persistentPlanarFaceOrdinals.count } >= 2
     }
 
@@ -5072,7 +5114,7 @@ final class SceneDocument: ObservableObject {
     }
 
     var canChooseVertexPlane: Bool {
-        guard canStartFeature || (isChoosingSketchPlane && !isWorking) else { return false }
+        guard canStartFeature || canSwitchToConstructionPlane else { return false }
         return vertexPlaneBodies(before: nil).reduce(0) { $0 + $1.scene.mesh.vertexReferences.count } >= 3
     }
 
@@ -5176,7 +5218,7 @@ final class SceneDocument: ObservableObject {
     }
 
     var canChooseAngledPlane: Bool {
-        (canStartFeature || (isChoosingSketchPlane && !isWorking)) && !angledPlaneBodies(before: nil).isEmpty
+        (canStartFeature || canSwitchToConstructionPlane) && !angledPlaneBodies(before: nil).isEmpty
     }
 
     func angledPlaneBodies(before feature: CADID?) -> [EvaluatedBody] {
@@ -5303,6 +5345,27 @@ final class SceneDocument: ObservableObject {
 
     func selectSketchSupport(_ selection: ViewportPick.Selection, generation: UUID) {
         guard generation == viewportGeneration, isChoosingSketchPlane, canPickInViewport else { return }
+        if let draft = namedPartStart {
+            switch selection {
+            case .datum(let datum):
+                guard sketchSupportDatums.contains(where: { $0.plane == datum }) else { return }
+                createNamedPart(draft) { _ in .datum(datum) }
+            case .solid(let pick):
+                guard pick.kind == .face, let displayed = visibleGeometry.first(where: { $0.version == pick.version }),
+                      displayed.scene.mesh.hasPersistentPlanarFace(for: pick.key) else {
+                    report(SketchError.invalid("Choose a visible planar face with a persistent reference."))
+                    return
+                }
+                let source = part.componentPlacement(for: pick.version)
+                guard sameComponentPose(source, part.placementFromComponentLocal(for: pick.version)) else {
+                    report(SketchError.invalid("Choose a datum or a face at its authored position. This body is posed by an assembly relationship."))
+                    return
+                }
+                createNamedPart(draft) { document in try await document.resolveNamedPartFace(pick, displayed: displayed) }
+            case .sketch: break
+            }
+            return
+        }
         switch selection {
         case .datum(let plane):
             guard sketchSupportDatums.contains(where: { $0.plane == plane }) else { return }
@@ -5313,6 +5376,57 @@ final class SceneDocument: ObservableObject {
                   body.scene.mesh.hasPersistentPlanarFace(for: pick.key) else { return }
             beginSketch(on: pick, in: body)
         case .sketch: break
+        }
+    }
+
+    private func resolveNamedPartFace(_ pick: Pick, displayed: EvaluatedBody) async throws -> FeatureInput {
+        guard let authored = part.versions[pick.version] else {
+            throw SketchError.invalid("The support body is unavailable.")
+        }
+        if displayed.scene.solid === authored.scene.solid {
+            return .face(pick.version, pick.key)
+        }
+        // A placed mesh can have different face keys. Prove the selected face in the author's frame.
+        let inverse = part.componentPlacement(for: pick.version).inverse
+        let visibleFace = try await geometry.planarFaceCentroid(of: pick.key, on: displayed.scene.solid)
+        let center = inverse.point(visibleFace.centroid), normal = inverse.rotation.act(visibleFace.normal)
+        let location = pick.location.map(inverse.point)
+        var match: String?
+        for ordinal in authored.scene.mesh.persistentPlanarFaceOrdinals {
+            try Task.checkCancellation()
+            guard let key = authored.scene.mesh.faceReferences[ordinal], key.isProvenanceKey else { continue }
+            let source = try await geometry.planarFaceCentroid(of: key, on: authored.scene.solid)
+            guard simd_distance(center, source.centroid) <= 1e-5, simd_dot(normal, source.normal) >= 1 - 1e-9 else { continue }
+            if let location {
+                let point = location - simd_dot(location - source.centroid, source.normal) * source.normal
+                guard try await geometry.contains(point, onPlanarFace: key, of: authored.scene.solid) else { continue }
+            }
+            guard match == nil else { throw SketchError.invalid("The placed face matches more than one authored face. Choose another support.") }
+            match = key
+        }
+        guard let match else { throw SketchError.invalid("The placed face could not be matched to its authored face. Choose another support.") }
+        return .face(pick.version, match)
+    }
+
+    private func createNamedPart(_ draft: NamedPartStart, resolveSupport: @escaping (SceneDocument) async throws -> FeatureInput) {
+        guard !commandSearch, !saving, !isExporting, !fileFinalizing, !openingNativeFile,
+              draft.evaluationID == part.evaluationID else { return }
+        run { document in
+            let support = try await resolveSupport(document)
+            try Task.checkCancellation()
+            guard document.namedPartStart?.id == draft.id, document.part.evaluationID == draft.evaluationID else { return }
+            let result = try await document.history.prepareNamedPartSketch(name: draft.name, support: support)
+            try Task.checkCancellation()
+            guard document.namedPartStart?.id == draft.id, document.part.evaluationID == draft.evaluationID,
+                  !document.commandSearch, !document.saving, !document.isExporting, !document.fileFinalizing,
+                  let sketch = result.candidate.result.package.manifest.features.first(where: { $0.id == result.sketchID }),
+                  case .sketch(let parameters) = sketch.parameters else { return }
+            try document.accept(result.candidate)
+            document.selectedBody = nil
+            document.selectedFeature = sketch.id
+            document.updateComponentContext(result.componentID)
+            if case .datum(let plane) = support { document.sketchDatum = plane }
+            document.openSketchEditor(sketch, parameters, support: support, startsNamedPart: true)
         }
     }
 
@@ -5412,7 +5526,10 @@ final class SceneDocument: ObservableObject {
         else if case .face(let version, let key) = session.support {
             session.draft.coordinateSpace = .planarFace
             if let mesh = part.versions[version]?.scene.mesh {
-                session.supportOutline = SketchSupportOutline(mesh: mesh, face: mesh.preferredFaceReference(key), frame: session.frame)
+                let frame = if session.placedFaceAnchor != nil {
+                    part.relativeComponentPlacement(from: version, to: componentOwner(ofFeature: session.id)).inverse.applied(to: session.frame)
+                } else { session.frame }
+                session.supportOutline = SketchSupportOutline(mesh: mesh, face: mesh.preferredFaceReference(key), frame: frame)
             }
         } else if case .pathNormal = session.support { session.draft.coordinateSpace = .planarFace }
         else { session.draft.coordinateSpace = .datum }
@@ -7169,7 +7286,7 @@ final class SceneDocument: ObservableObject {
         guard let session = sketch, !isWorking, !hasSketchPreviewCommand, sketchProjectionVisit == nil else { return }
         let sourceSketch = linkedEntity.flatMap { sketchProjectionSources(for: session)[$0]?.sketch?.id }
         if linkedEntity != nil, (!canEditSketchProjectionSource || sourceSketch == nil) { return }
-        let model = (startModeling && canFinishSketchAndModel) || profileRepair?.command.sketchHandoff != nil
+        let model = ((startModeling || session.startsNamedPart) && canFinishSketchAndModel) || profileRepair?.command.sketchHandoff != nil
         var finishedProfile: FinishedSketchProfile?
         var editSource = false
         let previous = solveDraft
@@ -7193,6 +7310,9 @@ final class SceneDocument: ObservableObject {
             if let planeOffset { try document.placeSketch(at: planeOffset) }
             guard let current = document.sketch, current.id == session.id else { return }
             let feature = document.sketchFeature(current)
+            if current.startsNamedPart, current.draft.entities.isEmpty, document.matchesSavedSketch(feature) {
+                document.closeEditor(); return
+            }
             if sourceSketch != nil, document.matchesSavedSketch(feature) {
                 document.closeEditor(); editSource = true
                 return
@@ -7222,10 +7342,12 @@ final class SceneDocument: ObservableObject {
               saved.inputs == draft.inputs, saved.name == draft.name, saved.enabled == draft.enabled,
               saved.expressions.count == draft.expressions.count,
               saved.expressions.allSatisfy(draft.expressions.contains) else { return false }
-        var replayed = SketchParameters(frame: solved.supportFrame, draft: solved.solution.sketch,
+        let replayed = SketchParameters(frame: savedParameters.usesPlacedFaceSupport ? savedParameters.frame : solved.supportFrame,
+                                        draft: solved.solution.sketch,
                                         planeOffset: savedParameters.planeOffset, planeAngle: savedParameters.planeAngle,
-                                        pathAngle: savedParameters.pathAngle, pathDistance: savedParameters.pathDistance)
-        replayed.worldProjectedEdgeIDs = savedParameters.worldProjectedEdgeIDs
+                                        pathAngle: savedParameters.pathAngle, pathDistance: savedParameters.pathDistance,
+                                        worldProjectedEdgeIDs: savedParameters.worldProjectedEdgeIDs,
+                                        usesPlacedFaceSupport: savedParameters.usesPlacedFaceSupport)
         return draft.parameters == .sketch(replayed)
     }
 
@@ -7235,7 +7357,7 @@ final class SceneDocument: ObservableObject {
               let source = part.package.manifest.features.first(where: { $0.id == id }) else { return }
         finishMeasurement()
         let handoff: ModelCommand.SketchHandoff
-        if case .face(let support, _)? = source.inputs.first {
+        if case .face(let support, _)? = source.inputs.first, componentOwner(ofBody: support.bodyId) == componentOwner(ofFeature: id) {
             guard let target = part.active[support.bodyId], authoringVisibleBodyIDs.contains(target.bodyId),
                   isWithinBodyIsolation(target.bodyId) else {
                 report(SketchError.invalid("Show the sketch’s supporting body before adding or removing material."))
@@ -7301,9 +7423,9 @@ final class SceneDocument: ObservableObject {
         if let formula = session.planeAngle?.formula { expressions.append(.init(field: .planeAngle, formula: formula)) }
         if let formula = session.pathAngle?.formula { expressions.append(.init(field: .pathAngle, formula: formula)) }
         if let formula = session.pathDistance?.formula { expressions.append(.init(field: .pathDistance, formula: formula)) }
-        var parameters = SketchParameters(frame: session.frame, draft: session.draft, planeOffset: session.planeOffset.value,
+        var parameters = SketchParameters(frame: session.placedFaceAnchor ?? session.frame, draft: session.draft, planeOffset: session.planeOffset.value,
                                           planeAngle: session.planeAngle?.value, pathAngle: session.pathAngle?.value,
-                                          pathDistance: session.pathDistance?.value)
+                                          pathDistance: session.pathDistance?.value, usesPlacedFaceSupport: session.placedFaceAnchor != nil)
         parameters.worldProjectedEdgeIDs = session.worldProjectedEdgeIDs.intersection(session.projectedEntities)
         return Feature(.sketch(parameters), inputs: session.supports + session.projectedEdges,
                        name: session.name, id: session.id, enabled: session.enabled, expressions: expressions)
@@ -8431,7 +8553,11 @@ final class SceneDocument: ObservableObject {
     }
 
     private func showFaceRepair(_ source: FaceReferenceRepair.Source, before feature: CADID, preferredBody: CADID?) {
-        let bodies = componentBodies(before: feature).filter(\.scene.mesh.hasPersistentPlanarFace)
+        let allowsForeignFace: Bool = if case .feature(let record) = source, case .sketch(let parameters) = record.parameters {
+            parameters.usesPlacedFaceSupport
+        } else { false }
+        let choices = allowsForeignFace ? authoringPart.bodies(before: feature) : componentBodies(before: feature)
+        let bodies = choices.filter(\.scene.mesh.hasPersistentPlanarFace)
         var repair = FaceReferenceRepair(source: source, bodies: bodies)
         if let preferred = bodies.first(where: { $0.id == preferredBody }) ?? bodies.first { repair.support = .body(preferred.version) }
         else if repair.allowsDatum { repair.support = .datum(.xy); repair.frame = SketchFrame(.xy) }
@@ -8446,7 +8572,7 @@ final class SceneDocument: ObservableObject {
         case nil: repair.frame = nil
         }
         if isWorking { cancelLoad() }
-        repair.support = support; repair.faceKey = nil; repair.faceDetails = nil; repair.holeLayoutFrame = nil
+        repair.support = support; repair.faceKey = nil; repair.faceDetails = nil; repair.holeLayoutFrame = nil; repair.placedFaceAnchor = nil
         faceRepair = repair; picks = []; error = nil; viewportGeneration = UUID(); fit()
     }
 
@@ -8456,7 +8582,7 @@ final class SceneDocument: ObservableObject {
             error = "Select a planar face with a persistent reference."; return
         }
         if isWorking { cancelLoad() }
-        repair.faceKey = key; repair.frame = nil; repair.faceDetails = nil; repair.holeLayoutFrame = nil
+        repair.faceKey = key; repair.frame = nil; repair.faceDetails = nil; repair.holeLayoutFrame = nil; repair.placedFaceAnchor = nil
         faceRepair = repair; picks = []; error = nil; viewportGeneration = UUID()
         guard let key, let original = repair.originalFrame else { return }
         let followsCentroid: Bool = switch repair.source {
@@ -8465,11 +8591,24 @@ final class SceneDocument: ObservableObject {
         }
         run { document in
             let plane = try await document.geometry.frame(of: key, on: body.scene.solid)
-            let frame = try original.reattached(to: plane)
+            let frame: SketchFrame
+            let placedFaceAnchor: SketchFrame?
+            if repair.usesPlacedFaceSupport, case .feature(let feature) = repair.source,
+               case .face(let previous, _) = feature.inputs.first {
+                let before = document.part.componentPlacement(for: previous)
+                let after = document.part.componentPlacement(for: body.version)
+                let anchor = try after.inverse.composed(with: before).applied(to: original).reattached(to: plane)
+                placedFaceAnchor = anchor
+                frame = document.part.relativeComponentPlacement(from: body.version, to: feature.componentID).applied(to: anchor)
+            } else {
+                placedFaceAnchor = nil
+                frame = try original.reattached(to: plane)
+            }
             let properties = try? await document.geometry.measure(body.scene.solid, key: key, kind: .area)
             let holeLayout = followsCentroid ? try await document.geometry.holeLayoutFrame(of: key, on: body.scene.solid, preserving: frame, origin: .faceCentroid) : nil
             try Task.checkCancellation()
             document.faceRepair?.frame = frame; document.faceRepair?.holeLayoutFrame = holeLayout
+            document.faceRepair?.placedFaceAnchor = placedFaceAnchor
             document.faceRepair?.faceDetails = .init(plane: plane, properties: properties)
             document.picks = [Pick(kind: .face, version: body.version, key: key)]; document.viewportGeneration = UUID()
         }
@@ -8491,7 +8630,11 @@ final class SceneDocument: ObservableObject {
         switch repair.source {
         case .feature(let feature):
             switch feature.parameters {
-            case .sketch(let parameters):
+            case .sketch(var parameters):
+                if parameters.usesPlacedFaceSupport {
+                    parameters.usesPlacedFaceSupport = repair.placedFaceAnchor != nil
+                    parameters.frame = repair.placedFaceAnchor ?? frame
+                }
                 openSketchEditor(feature, parameters, frame: frame, support: support, refreshProjections: true)
                 if sketch?.status == nil { editSketch { _ in } }
             case .hole(let parameters):
@@ -8804,7 +8947,7 @@ final class SceneDocument: ObservableObject {
                                   frame: SketchFrame? = nil, support: FeatureInput, secondSupport: FeatureInput? = nil,
                                   thirdSupport: FeatureInput? = nil, planeAngle: SketchDimensionInput? = nil,
                                   pathAngle: SketchDimensionInput? = nil, pathDistance: SketchDimensionInput? = nil,
-                                  refreshProjections: Bool = false) {
+                                  refreshProjections: Bool = false, startsNamedPart: Bool = false) {
         let solved = part.sketches[feature.id]
         let formulas = Dictionary(uniqueKeysWithValues: feature.expressions.compactMap {
             if case .sketchDimension(let field) = $0.field { (field, $0.formula) } else { nil }
@@ -8828,7 +8971,9 @@ final class SceneDocument: ObservableObject {
                                     draft: solved?.solution.sketch ?? parameters.draft,
                                     status: solved?.solution.status, degreesOfFreedom: solved?.solution.degreesOfFreedom,
                                     enabled: feature.enabled, dimensionFormulas: formulas, planeOffset: offset, planeAngle: angle,
-                                    pathAngle: stationAngle, pathDistance: stationDistance)
+                                    pathAngle: stationAngle, pathDistance: stationDistance,
+                                    placedFaceAnchor: parameters.usesPlacedFaceSupport ? parameters.frame : nil,
+                                    startsNamedPart: startsNamedPart)
         guard refreshProjections, !session.projectedEdges.isEmpty else { showSketch(session); return }
         let needsRepairSession = solved == nil
         run { document in

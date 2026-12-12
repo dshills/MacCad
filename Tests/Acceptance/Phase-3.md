@@ -3331,6 +3331,14 @@ Focused tests verified Undo and Redo for component creation and renaming, implic
 
 All four focused tests passed. The full Xcode suite finished in 312.40 seconds of testing with 1,189 passes, three opt-in skips, and zero failures. Build input and recovery hashes matched. Managed scratch and MacCad entries in `/tmp` were empty, and the hosted app had exited.
 
+### Start a named part
+
+The hosted app found **Start Named Part** in Command Search, confirmed **Front (XZ)**, and opened **Inspection Bracket · Sketch 1**. The component and empty sketch were created in one document edit. A stale plane click and a canceled native face check published neither. Drawing a 24 × 16 mm rectangle and choosing **Finish Sketch** opened the extrusion preview. At 7.5 mm, the 2,880 mm³ body occupied (3, −7.5, 5) to (27, 0, 21) mm. Undo and Redo traversed the extrusion, sketch geometry, and initial component and sketch. Native reopening and STL retained the same orientation and volume.
+
+A viewport pick on the cap of a fixture rotated 90° about Z mapped back to the persistent authored face. The new component held a separate 96 mm³ body. Increasing the fixture depth from 5 to 7 mm raised it 2 mm. Moving and rotating the fixture again carried the new part with its supporting face. After reopening, choosing the underside as the replacement support moved the same solid to Z = 11–14 mm and kept its extrusion direction and volume.
+
+All 21 focused Xcode checks passed. The December 12, 2026 full suite reported 1,218 passes, three opt-in skips, and zero failures in 331.49 seconds of testing. Source and recovery inventories matched. All test instances exited, managed scratch and the MacCad `/tmp` inventory matched their baselines, and the temporary AppKit test state was removed.
+
 ### Component visibility and isolation
 
 In the hosted Solid workspace, hiding Cover left the Bracket solid and sketch overlay. Fit centered at (5, 4, 2) mm. Isolating Cover showed its 20 × 8 × 6 mm solid, centered at (110, 4, 3) mm. The Project timeline labels identified the owner of each visible feature row. A sketch-only Layout component fit around (110, 40, 0) mm and restored the previous camera on exit.
