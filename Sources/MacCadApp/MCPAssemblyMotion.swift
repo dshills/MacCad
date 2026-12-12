@@ -75,3 +75,110 @@ extension MacCadMCP {
         return MotionChange(id: id, unit: unit, configuration: configuration, movingBodyIDs: moving, receipt: receipt)
     }
 }
+
+extension MacCadMCP {
+    private static var jointArguments: Object {
+        let face = modelingObject(["body": string, "featureID": string, "reference": string],
+                                  requiring: ["body", "featureID", "reference"])
+        return ["revision": integer, "name": string, "kind": choice(AssemblyJoint.Kind.allCases.map(\.rawValue)),
+                "parent": face, "child": face, "position": number, "minimum": number, "maximum": number]
+    }
+
+    static var createJointTool: Tool {
+        tool("create_joint", "Preview a fixed joint, hinge or slider. Choose parent and child planar face selectors from maccad_get_topology in authored space. Position and limits use radians for hinges and mm for sliders. Apply or cancel the plan.",
+             jointArguments, requiring: ["revision", "name", "kind", "parent", "child"])
+    }
+
+    static var editJointTool: Tool {
+        tool("edit_joint", "Preview changes to a saved joint by ID. Supply only changed fields. Anchor selectors use authored space. A new kind resets position and limits to its defaults unless explicitly supplied. Apply or cancel the plan.",
+             jointArguments.merging(["jointID": string]) { _, value in value }, requiring: ["revision", "jointID"])
+    }
+
+    private func jointSummary(_ joint: AssemblyJoint, in part: PartEvaluation) -> Object {
+        func anchor(_ value: AssemblyJoint.Anchor) -> Object {
+            var selector: Object = ["body": value.bodyID.description, "reference": value.faceKey]
+            selector["featureID"] = part.active[value.bodyID]?.featureId.description
+            return selector
+        }
+        var item: Object = ["id": joint.id.description, "name": joint.name, "kind": joint.kind.rawValue,
+                            "parent": anchor(joint.parent), "child": anchor(joint.child)]
+        if joint.kind != .fixed {
+            item["unit"] = joint.kind == .hinge ? "rad" : "mm"
+            item["position"] = joint.position
+            item["minimum"] = joint.minimum
+            item["maximum"] = joint.maximum
+        }
+        item["diagnostic"] = part.assembly.diagnostics[joint.id]
+        return item
+    }
+
+    func jointList(in part: PartEvaluation) -> Object {
+        let manifest = part.package.manifest
+        return ["revision": manifest.revision, "joints": manifest.assemblyJoints.map { jointSummary($0, in: part) }]
+    }
+
+    private func jointDefinition(_ args: Arguments, replacing prior: AssemblyJoint?,
+                                 in part: PartEvaluation, geometry: GeometryService) async throws -> AssemblyJoint {
+        func anchor(_ role: String, prior: AssemblyJoint.Anchor?) async throws -> AssemblyJoint.Anchor {
+            if let prior, args.values[role] == nil { return prior }
+            let face = try planarFace(Arguments(values: args.object(role)), in: part)
+            if let prior, prior.bodyID == face.body.id, prior.faceKey == face.key { return prior }
+            let value = try AssemblyJoint.Anchor(bodyID: face.body.id, faceKey: face.key)
+            return try await value.capturingClocking(for: face.body, using: geometry)
+        }
+        guard let kind: AssemblyJoint.Kind = try args.optional("kind") ?? prior?.kind,
+              let name: String = try args.optional("name") ?? prior?.name else {
+            throw MCPFailure("Choose a joint type and name.")
+        }
+        let existing = kind == prior?.kind ? prior : nil
+        let defaults = kind.defaultTravelRange
+        let parent = try await anchor("parent", prior: prior?.parent)
+        let child = try await anchor("child", prior: prior?.child)
+        return try AssemblyJoint(id: prior?.id ?? CADID(), name: name, kind: kind, parent: parent, child: child,
+                                 position: args.optional("position") ?? existing?.position ?? 0,
+                                 minimum: args.optional("minimum") ?? existing?.minimum ?? defaults.lowerBound,
+                                 maximum: args.optional("maximum") ?? existing?.maximum ?? defaults.upperBound)
+    }
+
+    func jointStep(_ command: MacCadModelingPlan.Command, args: Arguments, history: PartHistory,
+                   geometry: GeometryService) async throws -> Object {
+        let before = history.current
+        let manifest = before.package.manifest
+        var joints = manifest.assemblyJoints
+        let index: Int?
+        if command == .createJoint {
+            index = nil
+        } else {
+            let id: CADID = try args.required("jointID")
+            guard let match = joints.firstIndex(where: { $0.id == id }) else {
+                throw MCPFailure("Choose a saved joint from maccad_list_joints.")
+            }
+            index = match
+        }
+        let prior = index.map { joints[$0] }
+        let candidate: PartHistory.Candidate
+        var affected = Set<CADID>()
+        if let prior {
+            affected = AssemblyJoint.movingBodies(from: prior.child.bodyID, with: joints, in: before)
+        }
+        var result: Object
+        if command == .removeJoint, let prior, let index {
+            let keep: Bool = try args.required("keepPose")
+            joints.remove(at: index)
+            candidate = keep ? try await history.prepareAssemblyDetach(prior.id) : try await history.prepareAssemblyJoints(joints)
+            result = ["id": prior.id.description, "keepPose": keep]
+            if keep { result["featureID"] = candidate.result.active[prior.child.bodyID]?.featureId.description }
+        } else {
+            let joint = try await jointDefinition(args, replacing: prior, in: before, geometry: geometry)
+            guard joint != prior else { throw MCPFailure("Change a joint setting before previewing.") }
+            if let index { joints[index] = joint } else { joints.append(joint) }
+            candidate = try await history.prepareAssemblyJoints(joints)
+            affected.formUnion(AssemblyJoint.movingBodies(from: joint.child.bodyID, with: joints, in: candidate.result))
+            result = jointSummary(joint, in: candidate.result)
+        }
+        try Task.checkCancellation()
+        try history.acceptModelingPlanStep(candidate)
+        result["bodies"] = history.current.assembledBodies.filter { affected.contains($0.id) }.map(Self.bodySummary)
+        return result
+    }
+}

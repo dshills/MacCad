@@ -62,11 +62,11 @@ Use `maccad_preview_plan` to evaluate a sequence of edits against the current do
 
 Use **Current** and **Proposed** to compare the model in the native viewport. Click **Apply Plan** or call `maccad_apply_plan` with the matching `document` and `planId`. One Undo reverses the whole plan. Use **Cancel**, Escape, or `maccad_cancel_plan` to discard it. Changes to the accepted model or selection invalidate the preview. Saving during review saves the accepted model.
 
-Plans allow the sketch, extrusion, feature, parameter, body metadata, sketch visibility, component, assembly motion, and units tools. Put named result aliases in `as` and refer to earlier IDs with `$outline`, or specify a named field such as `$plate.bodyID`. Use `{"$result":{"step":1,"path":["bodies",0,"id"]}}` to reference a typed value by zero-based step number and field path. The preview owns the document, revision, and commit settings for every step. MacCad stops on the first invalid edit. A plan can use up to 256 KiB of JSON, 100 total steps, and 16 edits while active solids exist. Preview preparation has a 90-second deadline.
+Plans allow the sketch, extrusion, feature, parameter, body metadata, sketch visibility, component, joint, assembly motion, and units tools. Put named result aliases in `as` and refer to earlier IDs with `$outline`, or specify a named field such as `$plate.bodyID`. Use `{"$result":{"step":1,"path":["bodies",0,"id"]}}` to reference a typed value by zero-based step number and field path. The preview owns the document, revision, and commit settings for every step. MacCad stops on the first invalid edit. A plan can use up to 256 KiB of JSON, 100 total steps, and 16 edits while active solids exist. Preview preparation has a 90-second deadline.
 
 ### Find geometry created earlier in a plan
 
-Run `maccad_get_sketch_regions`, `maccad_get_topology`, `maccad_get_planar_face`, `maccad_list_components` and `maccad_list_motions` as read-only plan steps. They see the successful steps before them. A normal tool call reads the committed document. Discovery steps count toward the total step limit and take no edit or Undo slot. Use `expectedCount` on a region or topology query to fail the plan if the full match count differs, even when `limit` only returns the first page.
+Run `maccad_get_sketch_regions`, `maccad_get_topology`, `maccad_get_planar_face`, `maccad_list_components`, `maccad_list_joints` and `maccad_list_motions` as read-only plan steps. They see the successful steps before them. A normal tool call reads the committed document. Discovery steps count toward the total step limit and take no edit or Undo slot. Use `expectedCount` on a region or topology query to fail the plan if the full match count differs, even when `limit` only returns the first page.
 
 For topology, pass the current body ID and optionally pin its producing `featureID`. Filter edges by `curve`, or faces by `surface` and `extrusionCap`. To match by position, give `nearPointMM: [x, y, z]` and a positive `withinMM`. The distance is to the exact edge or face centroid or vertex position. Coordinates default to the assembled model. Set `space: "authored"` to use the body’s component frame. A topology result exposes the ordered page of `references` and a `selector` with `body`, `featureID`, and `reference` for each item.
 
@@ -338,6 +338,36 @@ Use `maccad_studio` with only `document` and `action: "status"` to read the sess
 Call `maccad_saved_view` with `document`, `action: "save"`, a unique `name` and the current `revision`. Saving in Studio stores lighting and image settings with the camera. Save the document to keep the result after closing it.
 
 Use `action: "list"` to read `views`. Pass an entry’s `id` as `viewID` to `action: "recall"` to restore it. To capture the current composition in an existing view, use `action: "update"`. The `update`, `rename` and `delete` actions require both `viewID` and the latest `revision`. Include the new `name` for `rename`.
+
+### Define and edit assembly joints
+
+Use `maccad_list_joints` to read the revision and all saved fixed, hinge and slider joints. Each record has an `id`, name, kind and two face selectors. Moving joints also report position, limits and units. Check any `diagnostic` before reusing a saved anchor. Screw drives appear in `maccad_list_motions`.
+
+**Create a joint.** For each body, call `maccad_get_topology` with `kind: "face"`, `space: "authored"` and a planar face filter. Use the returned `items[i].selector` objects as `parent` and `child`. Use the authored faces even when a joint has already moved one body. Pass both selectors, a `name`, a `kind`, the document and its revision to `maccad_create_joint`. At zero, the face centers coincide and their normals oppose. The parent normal defines the positive axis. MacCad saves an outer edge on each face to preserve its orientation.
+
+| Kind | Position and limits | Default range |
+| --- | --- | --- |
+| `fixed` | Omit position and limits | Locked at zero |
+| `hinge` | Radians | −π to π |
+| `slider` | Millimeters | −10 to 10 mm |
+
+**Edit a joint.** Call `maccad_edit_joint` with `jointID` and the fields to change. You can rename it, replace either face, or set `minimum`, `maximum` and `position`. Changing `kind` resets the position to zero and uses the new default range unless you supply other values. The joint keeps its ID. Use this same ID as `motionID` for [travel checks](#check-assembly-travel).
+
+**Try a linked move.** Open a copy of [Lyra Transfer Arm](../Examples/README.md#23-lyra-transfer-arm). In the original package, **Elbow sweep** is the third joint and **Pickup stroke** is the ninth. Confirm their names with `maccad_list_joints` first. Run these steps in one `maccad_preview_plan` using the current revision.
+
+```json
+[
+  {"command":"maccad_list_joints","as":"arm","arguments":{}},
+  {"command":"maccad_edit_joint","arguments":{"jointID":"$arm.joints.2.id","position":-0.6108652381980153}},
+  {"command":"maccad_edit_joint","arguments":{"jointID":"$arm.joints.8.id","maximum":18,"position":18}}
+]
+```
+
+The angle is −35°. The vacuum pad's center drops from 23.5 mm to 9.5 mm above the base plane. For other documents or reordered joints, select the IDs by name. When creating a joint in the same plan, its result alias resolves to the new ID.
+
+**Remove or detach.** Call `maccad_remove_joint` with the document, revision, `jointID` and an explicit `keepPose`. Use `true` to preserve a verified pose as an editable Move / Rotate feature. Use `false` to restore the child's authored placement.
+
+Each joint edit opens a reviewable plan. Poll `maccad_plan_status` and inspect the affected bodies. Apply or cancel the matching plan. A valid joint can still intersect other parts, so check travel separately.
 
 ### Check assembly travel
 

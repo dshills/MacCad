@@ -3564,6 +3564,14 @@ Run the [MCP harness](../../docs/mcp.md#verify-a-build). Verify component creati
 
 On a copy of [Orion Index Table](../../Examples/README.md#21-orion-index-table), rotate the index arm to 90° about Z. Its five bodies retain the 19 mm placement height. The handle insert’s center moves to XY (0, 54) mm. The eight fixed bodies and all 40 feature records stay unchanged.
 
+## Local MCP joint definitions
+
+Run `AssemblyMotionTests` and `ModelingPlanTests`. Create a slider with a fixed follower, extend its travel and move it 15 mm in one plan. The follower's bottom reaches Z = 19 mm. Both anchors on each joint retain their clocking edges. One Undo removes the new chain.
+
+The [MCP harness](../../docs/mcp.md#verify-a-build) checks versioned face selectors, replacement anchors, invalid limits, cycle rejection, a hinge converted to a slider, save/reopen, both removal modes and Undo after detachment.
+
+Run the [Lyra exercise](../../docs/mcp.md#define-and-edit-assembly-joints) on a copy. Verify that the elbow moves to −35°, the slider reaches its new 18 mm maximum and the pad descends 14 mm. Undo restores the original joint definitions.
+
 ## Local MCP assembly positions
 
 Run `AssemblyMotionTests` and `ModelingPlanTests`. A slider lifts the hinge on its runner by 12 mm before the arm swings 90°. The proposed arm starts at Z = 16 mm. Both moves apply in one revision, leave the feature list intact and undo together. An out-of-range second move must leave the slider at its original position.

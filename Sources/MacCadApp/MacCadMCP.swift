@@ -211,6 +211,10 @@ struct MacCadMCP {
         tool("rename_component", "Preview renaming a component while retaining its bodies and placement. Apply or cancel the returned plan.",
              ["revision": integer, "componentID": string, "name": string], requiring: ["revision", "componentID", "name"]),
         placeComponentTool, alignComponentTool,
+        tool("list_joints", "List saved fixed joints, hinges and sliders with their anchors, limits and diagnostics.", readOnly: true),
+        createJointTool, editJointTool,
+        tool("remove_joint", "Preview removing a joint. Set keepPose to true to detach with an editable Move, or false to restore the authored pose. Apply or cancel the plan.",
+             ["revision": integer, "jointID": string, "keepPose": boolean], requiring: ["revision", "jointID", "keepPose"]),
         tool("list_motions", "List saved hinges, sliders and screw drives with current positions, units, travel limits and any diagnostics.", readOnly: true),
         tool("set_motion", "Preview an absolute position on a saved motion from maccad_list_motions. Use mm for sliders and radians for hinges or screw drives. Check travel separately for collisions. Apply or cancel the returned plan.",
              ["motionID": string, "target": number, "revision": integer], requiring: ["motionID", "target", "revision"]),
@@ -394,6 +398,10 @@ struct MacCadMCP {
         case "maccad_rename_component": return try previewSingleStep(.renameComponent, args, in: doc)
         case "maccad_place_component": return try previewSingleStep(.placeComponent, args, in: doc)
         case "maccad_align_component": return try previewSingleStep(.alignComponent, args, in: doc)
+        case "maccad_list_joints": return jointList(in: doc.part)
+        case "maccad_create_joint": return try previewSingleStep(.createJoint, args, in: doc)
+        case "maccad_edit_joint": return try previewSingleStep(.editJoint, args, in: doc)
+        case "maccad_remove_joint": return try previewSingleStep(.removeJoint, args, in: doc)
         case "maccad_list_motions": return motionList(in: doc.part)
         case "maccad_set_motion": return try previewSingleStep(.setMotion, args, in: doc)
         case "maccad_check_travel": return try await checkTravel(args, in: doc)
@@ -1030,6 +1038,9 @@ struct MacCadMCP {
                 case .listComponents: result = componentList(in: part)
                 case .createComponent, .renameComponent, .placeComponent, .alignComponent:
                     result = try await componentStep(step.command, args: args, history: history)
+                case .listJoints: result = jointList(in: part)
+                case .createJoint, .editJoint, .removeJoint:
+                    result = try await jointStep(step.command, args: args, history: history, geometry: geometry)
                 case .listMotions: result = motionList(in: part)
                 case .setMotion:
                     let move = try motionChange(args, in: part)

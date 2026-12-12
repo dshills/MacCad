@@ -2,6 +2,16 @@ import MacCadCore
 import MacCadSketch
 import SwiftUI
 
+extension AssemblyJoint.Kind {
+    var defaultTravelRange: ClosedRange<Double> {
+        switch self {
+        case .fixed: 0...0
+        case .hinge: -.pi ... .pi
+        case .slider: -10...10
+        }
+    }
+}
+
 struct AssemblyMotionEditor: View {
     private enum Side: String {
         case parent = "Fixed", child = "Moving"
@@ -81,24 +91,16 @@ struct AssemblyMotionEditor: View {
             self.kind = kind
             parent = AnchorDraft(body: fixed)
             child = AnchorDraft(body: moving)
-            let range = Self.defaultRange(kind)
+            let range = kind.defaultTravelRange
             position = NumberDraft(0, kind: kind, unit: unit)
             minimum = NumberDraft(range.lowerBound, kind: kind, unit: unit)
             maximum = NumberDraft(range.upperBound, kind: kind, unit: unit)
         }
 
-        private static func defaultRange(_ kind: AssemblyJoint.Kind) -> ClosedRange<Double> {
-            switch kind {
-            case .fixed: 0...0
-            case .hinge: -.pi ... .pi
-            case .slider: -10...10
-            }
-        }
-
         mutating func setKind(_ kind: AssemblyJoint.Kind, unit: LengthUnit) {
             guard self.kind != kind else { return }
             self.kind = kind
-            let range = Self.defaultRange(kind)
+            let range = kind.defaultTravelRange
             position = NumberDraft(0, kind: kind, unit: unit)
             minimum = NumberDraft(range.lowerBound, kind: kind, unit: unit)
             maximum = NumberDraft(range.upperBound, kind: kind, unit: unit)

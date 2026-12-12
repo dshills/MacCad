@@ -6,6 +6,49 @@ import XCTest
 @testable import MacCadCore
 
 final class AssemblyMotionTests: XCTestCase {
+    @MainActor func testJointPlanCapturesAnchorsAndMovesAFixedFollowerInOneUndo() async throws {
+        let (history, base, _) = try await makeStockHistory(size: Point2(20, 10), thickness: 5, direction: .reverse)
+        let (_, runnerFeature) = try await makeStock(in: history, size: Point2(20, 10), origin: Point2(60, 0), thickness: 4)
+        let (_, capFeature) = try await makeStock(in: history, size: Point2(8, 6), origin: Point2(90, 0), thickness: 2)
+        let runner = try bodyFor(runnerFeature.id, in: history)
+        let cap = try bodyFor(capFeature.id, in: history)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        let baseline = document.part.package.manifest
+        func face(_ body: EvaluatedBody, _ z: Double) async throws -> MacCadMCP.Object {
+            let key = try await body.planarFace(normal: SIMD3(0, 0, z), geometry: geometry)
+            return ["body": body.id.description, "featureID": body.version.featureId.description, "reference": key]
+        }
+        let steps: [MacCadMCP.Object] = [
+            ["command": "maccad_create_joint", "as": "lift", "arguments": [
+                "kind": "slider", "name": "Lift", "parent": try await face(base, 1), "child": try await face(runner, -1)]],
+            ["command": "maccad_create_joint", "arguments": [
+                "kind": "fixed", "name": "Cap", "parent": try await face(runner, 1), "child": try await face(cap, -1)]],
+            ["command": "maccad_edit_joint", "arguments": ["jointID": "$lift", "maximum": 18]],
+            ["command": "maccad_set_motion", "arguments": ["motionID": "$lift", "target": 15]],
+            ["command": "maccad_list_joints", "arguments": MacCadMCP.Object()]
+        ]
+        let plan = try MacCadModelingPlan(label: "Lift with cap", objects: steps)
+        try MacCadMCP(application: Application()).beginPlan(plan, in: document, revision: baseline.revision)
+        try await waitUntil(iterations: 600) { document.modelingPlan?.phase != .preparing }
+        let ready = try XCTUnwrap(document.modelingPlan)
+        guard ready.phase == .ready else { return XCTFail(ready.issue ?? "Joint preview did not finish") }
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        let staged = try XCTUnwrap(ready.results.last?["joints"] as? [MacCadMCP.Object])
+        XCTAssertEqual(staged.compactMap { $0["kind"] as? String }, ["slider", "fixed"])
+        document.setReviewView(.proposed)
+        let follower = try XCTUnwrap(document.visibleGeometry.first { $0.id == cap.id })
+        XCTAssertEqual(follower.scene.properties.minimum.z, 19, accuracy: 1e-7)
+        try document.applyModelingPlan(id: ready.id)
+        XCTAssertEqual(document.assemblyMotionJoints.first?.maximum, 18)
+        XCTAssertTrue(document.assemblyMotionJoints.allSatisfy { $0.parent.clockingEdgeKey != nil && $0.child.clockingEdgeKey != nil })
+        XCTAssertEqual(document.part.package.manifest.revision, baseline.revision + 1)
+        document.undo()
+        XCTAssertTrue(document.assemblyMotionJoints.isEmpty)
+        XCTAssertEqual(document.part.package.manifest.features, baseline.features)
+        await document.discardRecovery()
+    }
+
     @MainActor func testMotionPlanStagesLinkedJointsAndRollsBackAnInvalidSecondMove() async throws {
         let service = geometry
         let (history, base, _) = try await makeStockHistory(size: Point2(20, 10), thickness: 5, direction: .reverse, geometry: service)

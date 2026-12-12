@@ -78,6 +78,7 @@ def check(client, scratch):
     assert {"maccad_studio", "maccad_saved_view", "maccad_export_image", "maccad_check_travel",
             "maccad_list_components", "maccad_create_component", "maccad_rename_component", "maccad_place_component",
             "maccad_align_component",
+            "maccad_list_joints", "maccad_create_joint", "maccad_edit_joint", "maccad_remove_joint",
             "maccad_boolean", "maccad_split_body", "maccad_body_pattern", "maccad_list_motions", "maccad_set_motion",
             "maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole",
             "maccad_create_sketch_geometry", "maccad_edit_sketch_geometry", "maccad_fillet", "maccad_chamfer"} <= {
@@ -177,6 +178,7 @@ def check(client, scratch):
     check_component_insertion(client, scratch)
     check_component_placement(client, scratch)
     check_component_alignment(client, scratch)
+    check_joint_definitions(client, scratch)
     if os.environ.get("MACCAD_CHECK_MERIDIAN") == "1":
         check_assembly_travel(client, scratch)
         print("MacCad MCP verified Meridian adaptive travel, motion preview, Undo and reopen")
@@ -274,6 +276,80 @@ def check_component_placement(client, scratch):
     components = client.call("list_components", document=reopened["id"])["components"]
     assert components[1] == {**arm, "name": "Index arm", "rotationDegrees": [0, 0, 0]}
     client.call("close_document", document=reopened["id"])
+
+
+def check_joint_definitions(client, scratch):
+    document = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=document, **args)
+
+    def preview(tool, expected="ready", **args):
+        response = call(tool, revision=call("list_joints")["revision"], **args)
+        return wait_for_plan(client, document, response, expected)
+
+    def apply(proof):
+        return call("apply_plan", planId=proof["planId"])
+
+    steps = []
+    for name, x, width, height, depth in [("base", 0, 20, 10, 5), ("arm", 60, 12, 4, 3)]:
+        steps.extend([
+            {"command": "maccad_create_sketch", "as": name + "Sketch", "arguments": {
+                "plane": "XY", "shape": "rectangle", "origin": [x, 0], "width": width, "height": height}},
+            {"command": "maccad_extrude", "as": name, "arguments": {"sketch": "$" + name + "Sketch", "distance": depth}},
+        ])
+    stock = preview("preview_plan", steps=steps)
+    apply(stock)
+    base, arm = [stock["results"][i]["bodyID"] for i in (1, 3)]
+
+    def cap(body, end):
+        return call("get_topology", body=body, kind="face", space="authored", expectedCount=1,
+                    filter={"extrusionCap": end})["items"][0]["selector"]
+
+    top, bottom = cap(base, "end"), cap(arm, "start")
+    joint = dict(name="Swivel", kind="hinge", parent=top, child=bottom)
+    before = call("get_model")["manifest"]
+    preview("create_joint", "failed", **{**joint, "child": {**bottom, "featureID": top["featureID"]}})
+    preview("create_joint", "failed", **{**joint, "child": top})
+    canceled = preview("create_joint", **joint)
+    call("cancel_plan", planId=canceled["planId"])
+    assert call("get_model")["manifest"] == before
+    ready = preview("create_joint", **joint)
+    jid = ready["results"][0]["id"]
+    assert not call("list_joints")["joints"]
+    apply(ready)
+    saved, = call("list_joints")["joints"]
+    assert saved["id"] == jid and saved["unit"] == "rad" and saved["parent"] == top and saved["child"] == bottom
+    replacement = cap(arm, "end")
+    changed = preview("edit_joint", jointID=jid, child=replacement)
+    assert changed["results"][0]["child"] == replacement
+    assert changed["results"][0]["parent"] == top
+    call("cancel_plan", planId=changed["planId"])
+    preview("create_joint", "failed", name="Cycle", kind="fixed", parent=bottom, child=top)
+    preview("edit_joint", "failed", jointID=jid, minimum=1)
+    assert call("list_joints")["joints"] == [saved]
+    applied = apply(preview("edit_joint", jointID=jid, name="Lift", kind="slider", position=6))
+    lift, = call("list_motions")["motions"]
+    assert lift["motionID"] == jid and lift["unit"] == "mm" and lift["maximum"] == 10
+    moved = next(b for b in applied["bodies"] if b["id"] == arm)
+    assert math.isclose(moved["minimumMM"][2], 11, abs_tol=1e-7)
+    path = str(scratch / "Joint definition.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    document = client.call("open_document", path=path)["id"]
+    assert call("list_motions")["motions"] == [lift]
+    restore = preview("remove_joint", jointID=jid, keepPose=False)
+    assert_body_bounds(restore["results"][0]["bodies"][0], [60, 0, 0], [72, 4, 3])
+    call("cancel_plan", planId=restore["planId"])
+    detached = apply(preview("remove_joint", jointID=jid, keepPose=True))
+    assert not call("list_joints")["joints"]
+    frozen = next(b for b in detached["bodies"] if b["id"] == arm)
+    assert frozen["featureID"] != moved["featureID"]
+    assert_body_bounds(frozen, moved["minimumMM"], moved["maximumMM"])
+    call("history", revision=detached["revision"], action="undo")
+    assert call("list_motions")["motions"] == [lift]
+    call("save_document")
+    call("close_document")
 
 
 def check_component_alignment(client, scratch):
@@ -2279,4 +2355,4 @@ if __name__ == "__main__":
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
     if not benchmark_only:
-        print("MacCad MCP verified: Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+        print("MacCad MCP verified: Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions and detachment, reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")

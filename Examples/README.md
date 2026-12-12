@@ -97,4 +97,18 @@ Set the opening by picking the two brass faces that would touch the workpiece.
 3. Pick the inner face of **Sliding brass liner** as **Source** and the opposing face of **Fixed brass liner** as **Destination**. Orbit the view to see each face.
 4. Compare **Current** and **Proposed**. The sliding jaw and its hardware move **44 mm** along the rails. Choose **Apply Placement**, then **Undo** to restore the original opening.
 
+### 23 Lyra Transfer Arm
+
+[Open the editable model](23%20Lyra%20Transfer%20Arm.maccad) · [Assembly Motion](../docs/solid-modeling.md#connect-bodies-and-check-motion) · [Define joints through MCP](../docs/mcp.md#define-and-edit-assembly-joints)
+
+| Elbow at −90° · pickup at 4 mm | Elbow at −35° · pickup at 18 mm |
+| --- | --- |
+| [![Lyra with its silver forearm folded across the blue shoulder link and its pickup raised](screenshots/23-lyra-transfer-arm.png)](screenshots/23-lyra-transfer-arm.png) | [![Lyra reaching out with the steel slide extended below the brass bushing](screenshots/23-lyra-lowered.png)](screenshots/23-lyra-lowered.png) |
+
+Two hinges swing the arm and a slider lowers the vacuum pad. Seven fixed joints carry the bearings, caps and pad with their parent bodies.
+
+1. Open a copy and choose **Model → Assembly Motion…**. Select **Elbow sweep** in the **Joint** menu. Change **Angle** from **−90°** to **−35°**.
+2. Select **Pickup stroke**. Change **Maximum** from **20 mm** to **18 mm**, then set **Distance** to **18 mm**. Choose **Preview**.
+3. The forearm reaches outward and the black pad drops **14 mm**. The shoulder stays at **15°**. Choose **Apply**, then **Undo** to restore both the original pose and the 20 mm travel limit.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).
