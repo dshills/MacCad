@@ -3203,6 +3203,16 @@ Opening the source from an unchanged destination created no revision. Changing t
 
 Four focused tests and the hosted Metal capture passed. The full Xcode suite passed 1,088 tests with three opt-in skips and zero failures in 287.16 seconds of testing. Source hashes matched. The Debug app and test hosts exited, managed scratch was empty, and recovery and MacCad `/tmp` matched their baselines.
 
+## Automatic sketch previews
+
+In the hosted AppKit workspace, choosing an Offset Outline boundary showed a 2 mm inset automatically. **Show Solid Preview** displayed its 1,472 mm³ wall. Entering 11 mm showed the collapsed-offset error, kept the earlier wall visible, and disabled Apply. The original 4,800 mm³ solid stayed committed.
+
+With the OCCT worker held on a 4 mm check, the inspector accepted 5 mm and then 3 mm. The older wall stayed visible until the latest proof succeeded. The preview then showed 2,112 mm³, and Escape returned to the same sketch, selection, and camera. Apply and Sketch Undo each changed the draft once. Saving and reopening the native document retained the 3 mm offset and the original body identity.
+
+A separate hosted test shortened the deadline to two seconds and kept the worker held. The editor reported the timeout, kept the last valid result, and accepted a manual Preview after the worker resumed. Mirror checked an existing extrusion automatically, and rectangular and circular patterns verified the latest layout before enabling Apply. Circular center picking suspended the check until the center was chosen.
+
+All six focused tests passed. The full Xcode suite passed 1,090 tests with three opt-in skips and zero failures in 292.78 seconds of testing. The tested source hashes matched. The test app exited, managed scratch was empty, and recovery and MacCad `/tmp` matched their baselines.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

@@ -300,6 +300,7 @@ final class SceneDocument: ObservableObject {
     @Published var sketchDatum = DatumPlane.xy
     @Published private(set) var inspectingSolidDuringSketch = false
     @Published private(set) var sketchProjectionVisit: SketchProjectionVisit?
+    @Published private var sketchSolidPreviewReturnCamera: Camera?
     private var projectionSourceAfterReview: CADID?
     @Published private var sketchSubEditor: SketchSubEditor?
     @Published private(set) var part: PartEvaluation { didSet { manifestCache = ManifestCache() } }
@@ -411,6 +412,7 @@ final class SceneDocument: ObservableObject {
     @Published private var directBodyPlacement: DirectBodyPlacementGesture?
     @Published private(set) var showsTangentEdges = false
     @Published private var solveDraft: Task<Void, Never>?
+    @Published private var queuedSketchPreview: Task<Void, Never>?
 
     let geometry: GeometryService
     let sketchTools = SketchTools()
@@ -482,6 +484,8 @@ final class SceneDocument: ObservableObject {
     private var chamferReferenceTask: Task<Void, Never>?, variableFilletEndpointTask: Task<Void, Never>?
     private var waitingForInitialContents = false
     private let history: PartHistory, sketchSolver: SketchSolver
+    private let automaticSketchPreviewTimeout: Duration
+    private var automaticSketchPreviewRequest: UUID?, automaticSketchPreviewDeadline: Task<Void, Never>?
     private var cameraTurn: Task<Void, Never>?, projectionTransition: Task<Void, Never>?, load: Task<Void, Never>?
     private var inspectedLoftSection: CADID?
     private var pendingPreview: PreviewRequest?, parameterPreviewManifest: PartManifest?
@@ -689,8 +693,10 @@ final class SceneDocument: ObservableObject {
     private var hasActiveModelPlacement: Bool { modelPlacement != nil }
 
     init(geometry: GeometryService, recoveryRoot: URL = RecoveryStore.defaultRoot,
-         recoveryDelay: Duration = .seconds(25), sketchSolver: SketchSolver = SketchSolver()) {
+         recoveryDelay: Duration = .seconds(25), sketchSolver: SketchSolver = SketchSolver(),
+         automaticSketchPreviewTimeout: Duration = .seconds(120)) {
         self.geometry = geometry; self.recoveryDelay = recoveryDelay; self.sketchSolver = sketchSolver
+        self.automaticSketchPreviewTimeout = automaticSketchPreviewTimeout
         history = PartHistory(evaluator: PartEvaluator(geometry: geometry))
         part = history.current
         recovery = RecoveryStore.Session(root: recoveryRoot, id: history.sessionId)
@@ -1303,6 +1309,7 @@ final class SceneDocument: ObservableObject {
 
     var viewportSubshapePicks: [Pick] {
         if let sketchProjectionVisit { return [sketchProjectionVisit.source.pick] }
+        if isShowingSketchSolidPreview { return [] }
         if let pick = assemblyMotionFaceSelection?.pick { return [pick] }
         guard showsModelInputs, !isChoosingSketchPlane, !isEditingParameters,
               productConfigurationEditorID == nil, manufacturingChecksEditorID == nil else { return [] }
@@ -1455,6 +1462,7 @@ final class SceneDocument: ObservableObject {
 
     var visibleGeometry: [EvaluatedBody] {
         if let visit = sketchProjectionVisit { return part.versions[visit.source.pick.version].map { [$0] } ?? [] }
+        if isShowingSketchSolidPreview { return sketchGeometryPreview?.rebuiltBodies ?? [] }
         if let faceRepair { return faceRepair.body.map { [$0] } ?? [] }
         let visible = authoringVisibleBodyIDs
         if let projection = sketchEdgeProjection, let sketch {
@@ -1648,7 +1656,7 @@ final class SceneDocument: ObservableObject {
     }
 
     var viewportSketches: [ViewportSketch] {
-        if sketchProjectionVisit != nil { return [] }
+        if sketchProjectionVisit != nil || isShowingSketchSolidPreview { return [] }
         let draft = inspectingSolidDuringSketch && confirmation == nil ? sketch : nil
         let boundaries = handoffRegionBoundaries
         var geometry: [ViewportSketch] = visibleSketches.filter { $0.id != draft?.id }.flatMap { id, sketch in
@@ -2885,6 +2893,7 @@ final class SceneDocument: ObservableObject {
 
     func cancelLoad(keepingPreview: Bool = false) {
         guard !fileFinalizing else { return }
+        retireAutomaticSketchPreview()
         retireIntersectingProfileTargetCapture()
         cancelHolePointPlacement()
         revision += 1; load?.cancel(); load = nil
@@ -2961,7 +2970,7 @@ final class SceneDocument: ObservableObject {
             var package = source; package.manifest.reidentify(CADID()); package.manifest.revision = 1
             let evaluated = try await document.history.prepareOpen(package)
             try Task.checkCancellation()
-            if document.productConfigurationEditorID != nil { document.closeEditor() }
+            if document.productConfigurationEditorID != nil || document.sketchSubEditor != nil { document.closeEditor() }
             document.recoveryClaim = claim; document.history.open(evaluated)
             document.discardWorkflowRecording()
             document.bodyIsolation = nil; document.resetStudio(); document.refresh(); document.fit()
@@ -2978,6 +2987,7 @@ final class SceneDocument: ObservableObject {
         } == true
         let copyLocationError = SketchError.invalid("Choose a different location for the copy.")
         if asCopy && sameLocation { error = copyLocationError.localizedDescription; return Task { false } }
+        cancelAutomaticSketchPreview()
         var captured = part.package
         let copiedID = asCopy ? CADID() : nil
         if let copiedID { captured.manifest.reidentify(copiedID) }
@@ -3860,6 +3870,8 @@ final class SceneDocument: ObservableObject {
     }
 
     func showSketch(_ session: SketchSession) {
+        cancelAutomaticSketchPreview()
+        returnFromSketchSolidPreview()
         var session = session
         if session.secondSupport != nil { session.draft.coordinateSpace = .planarFace }
         else if case .face(let version, let key) = session.support {
@@ -4176,8 +4188,107 @@ final class SceneDocument: ObservableObject {
     }
 
     private func cancelSketchPreviewSubEditor() {
+        cancelAutomaticSketchPreview()
+        returnFromSketchSolidPreview()
         if isWorking && isPreviewing { cancelLoad() }
         sketchSubEditor = nil; error = nil
+    }
+
+    var sketchPreviewIsQueued: Bool { queuedSketchPreview != nil }
+    var canChangeAutomaticSketchPreviewInputs: Bool {
+        (showsSketchCanvas || isShowingSketchSolidPreview) && !fileFinalizing && !saving && !isExporting && !commandSearch
+            && (!isWorking || automaticSketchPreviewRequest != nil)
+    }
+
+    var isShowingSketchSolidPreview: Bool { sketchSolidPreviewReturnCamera != nil }
+    var canShowSketchSolidPreview: Bool {
+        canChangeAutomaticSketchPreviewInputs && sketchGeometryPreview?.rebuiltBodies?.isEmpty == false
+    }
+    var sketchSolidPreviewIsCurrent: Bool {
+        guard let preview = sketchGeometryPreview, sketchPreviewMatchesDocument(preview) else { return false }
+        return switch sketchSubEditor {
+        case .outline(let outline): outline.previewIsCurrent
+        case .mirror(let mirror): mirror.previewIsCurrent
+        case .pattern(let pattern): pattern.previewIsCurrent && !pattern.pickingCenter
+        default: false
+        }
+    }
+
+    func toggleSketchSolidPreview() {
+        if isShowingSketchSolidPreview { returnFromSketchSolidPreview(); return }
+        guard canShowSketchSolidPreview, let bodies = sketchGeometryPreview?.rebuiltBodies else { return }
+        stopCameraAnimations()
+        sketchSolidPreviewReturnCamera = camera
+        var bounds = ViewBounds()
+        for body in bodies { bounds.include(body.scene.properties) }
+        camera.angles = Camera.Orientation.isometric.angles
+        camera.fit(minimum: bounds.minimum, maximum: bounds.maximum)
+        inspectingSolidDuringSketch = true; viewportGeneration = UUID()
+    }
+
+    private func returnFromSketchSolidPreview() {
+        guard let previous = sketchSolidPreviewReturnCamera else { return }
+        stopCameraAnimations()
+        sketchSolidPreviewReturnCamera = nil; inspectingSolidDuringSketch = false
+        camera = previous; viewportGeneration = UUID()
+    }
+
+    private func redrawSketchSolidPreview() {
+        guard isShowingSketchSolidPreview else { return }
+        if sketchGeometryPreview?.rebuiltBodies?.isEmpty == false { viewportGeneration = UUID() }
+        else { returnFromSketchSolidPreview() }
+    }
+
+    private var readyAutomaticSketchPreview: UUID? {
+        switch sketchSubEditor {
+        case .outline(let outline) where canPreviewSketchOutline: outline.id
+        case .mirror(let mirror) where canPreviewSketchMirror: mirror.id
+        case .pattern(let pattern) where canPreviewSketchPattern: pattern.id
+        default: nil
+        }
+    }
+
+    private func scheduleAutomaticSketchPreview() {
+        cancelAutomaticSketchPreview()
+        if isShowingSketchSolidPreview && sketchGeometryPreview?.rebuiltBodies?.isEmpty != false { returnFromSketchSolidPreview() }
+        guard let editor = readyAutomaticSketchPreview else { return }
+        queuedSketchPreview = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            queuedSketchPreview = nil
+            guard readyAutomaticSketchPreview == editor else { return }
+            switch sketchSubEditor {
+            case .outline: previewSketchOutline()
+            case .mirror: previewSketchMirror()
+            case .pattern: previewSketchPattern()
+            default: break
+            }
+        }
+    }
+
+    private func retireAutomaticSketchPreview() {
+        if let queuedSketchPreview { queuedSketchPreview.cancel(); self.queuedSketchPreview = nil }
+        automaticSketchPreviewDeadline?.cancel(); automaticSketchPreviewDeadline = nil
+        automaticSketchPreviewRequest = nil
+    }
+
+    private func cancelAutomaticSketchPreview() {
+        if automaticSketchPreviewRequest != nil { cancelLoad(keepingPreview: true) }
+        else if queuedSketchPreview != nil { retireAutomaticSketchPreview() }
+    }
+
+    private func runAutomaticSketchPreview(_ action: @escaping (SceneDocument) async throws -> Void) {
+        let request = UUID(), timeout = automaticSketchPreviewTimeout
+        run(previewing: true, then: { document in
+            if document.automaticSketchPreviewRequest == request { document.retireAutomaticSketchPreview() }
+        }, action)
+        automaticSketchPreviewRequest = request
+        automaticSketchPreviewDeadline = Task { [weak self] in
+            do { try await Task.sleep(for: timeout) } catch { return }
+            guard let self, automaticSketchPreviewRequest == request else { return }
+            cancelLoad(keepingPreview: true)
+            error = "The sketch preview timed out. Choose Preview to retry."
+        }
     }
 
     var canBeginSketchMirror: Bool {
@@ -4191,20 +4302,20 @@ final class SceneDocument: ObservableObject {
         let axes = sketchMirrorAxes.filter { $0.construction && (selection.count > 1 || !selection.contains($0.id)) }
         sketchTools.choose(.select)
         sketchMirror = SketchMirrorDraft(selection: selection, axis: axes.count == 1 ? axes.first?.id : nil)
-        error = nil
+        error = nil; scheduleAutomaticSketchPreview()
     }
 
     func chooseSketchMirrorAxis(_ axis: CADID?) {
-        guard !isWorking, let mirror = sketchMirror, mirror.axis != axis,
+        guard canChangeAutomaticSketchPreviewInputs, let mirror = sketchMirror, mirror.axis != axis,
               axis.map({ id in sketchMirrorAxes.contains { $0.id == id } }) ?? true else { return }
-        sketchMirror?.axis = axis; sketchMirror?.previewIsCurrent = false; error = nil
+        sketchMirror?.axis = axis; sketchMirror?.previewIsCurrent = false; error = nil; scheduleAutomaticSketchPreview()
     }
 
     func setSketchMirrorLinked(_ enabled: Bool) {
-        guard !isWorking, var mirror = sketchMirror, mirror.editingLink == nil, mirror.linked != enabled else { return }
+        guard canChangeAutomaticSketchPreviewInputs, var mirror = sketchMirror, mirror.editingLink == nil, mirror.linked != enabled else { return }
         mirror.linked = enabled; mirror.previewIsCurrent = false
         if enabled, let axis = mirror.axis, sketch?.draft.linkedCopyEntities.contains(axis) == true { mirror.axis = nil }
-        sketchMirror = mirror; error = nil
+        sketchMirror = mirror; error = nil; scheduleAutomaticSketchPreview()
     }
 
     func editSketchMirror(_ id: CADID) {
@@ -4213,12 +4324,18 @@ final class SceneDocument: ObservableObject {
         sketchTools.choose(.select)
         sketchTools.replaceSelection(sketch.draft.entities.filter { sources.contains($0.id) }.map(\.wholeReference))
         sketchMirror = .init(selection: Set(link.sourceIDs), axis: link.axisID, linked: true, editingLink: id); error = nil
+        scheduleAutomaticSketchPreview()
+    }
+
+    var canPreviewSketchMirror: Bool {
+        guard let mirror = sketchMirror, let axis = mirror.axis else { return false }
+        return canChangeAutomaticSketchPreviewInputs && mirror.selection.contains { $0 != axis }
     }
 
     func previewSketchMirror() {
-        guard !isWorking, let mirror = sketchMirror, let axis = mirror.axis, let source = sketch else { return }
+        guard canPreviewSketchMirror, let mirror = sketchMirror, let axis = mirror.axis, let source = sketch else { return }
         sketchMirror?.previewIsCurrent = false
-        run(previewing: true) { document in
+        runAutomaticSketchPreview { document in
             let selected = mirror.selection.subtracting([axis])
             var proposed = source
             let outputs: Set<CADID>
@@ -4246,11 +4363,13 @@ final class SceneDocument: ObservableObject {
                 action: "mirror", allowingDownstreamProblems: mirror.linked)
             guard var current = document.sketchMirror, current.id == mirror.id else { return }
             current.preview = preview; current.previewIsCurrent = true; current.downstreamProblems = candidate.downstreamProblems
-            document.sketchMirror = current
+            document.sketchMirror = current; document.redrawSketchSolidPreview()
         }
     }
 
-    var canApplySketchMirror: Bool { sketchMirror?.previewIsCurrent == true && canApplySketchGeometry(sketchMirror?.preview) }
+    var canApplySketchMirror: Bool {
+        canChangeAutomaticSketchPreviewInputs && sketchMirror?.previewIsCurrent == true && canApplySketchGeometry(sketchMirror?.preview)
+    }
     func applySketchMirror() { if canApplySketchMirror { applySketchGeometry(sketchMirror?.preview) } }
     func cancelSketchMirror() { if sketchMirror != nil { cancelSketchPreviewSubEditor() } }
 
@@ -4457,6 +4576,7 @@ final class SceneDocument: ObservableObject {
         let boundary = picked.count == 1 ? picked.first?.id : (options.count == 1 ? options.first?.id : nil)
         sketchTools.choose(.select)
         sketchOutline = SketchOutlineDraft(boundary: boundary, distance: Dimensions.format(2, unit: unit)); error = nil
+        scheduleAutomaticSketchPreview()
     }
 
     func editSketchOutline(_ id: CADID) {
@@ -4464,7 +4584,7 @@ final class SceneDocument: ObservableObject {
         let distance = sketch.dimensionFormulas[.outlineOffset(id)]?.localized() ?? Dimensions.format(link.distance, unit: unit)
         sketchTools.choose(.select)
         sketchOutline = SketchOutlineDraft(boundary: link.seed, distance: distance, direction: link.outward ? .outward : .inward, editingLink: id)
-        error = nil
+        error = nil; scheduleAutomaticSketchPreview()
     }
 
     func setSketchOutlineBoundary(_ boundary: CADID?) {
@@ -4480,18 +4600,24 @@ final class SceneDocument: ObservableObject {
         if sketchOutline?.editingLink == nil, sketchOutline?.linked != linked { changeSketchOutline { $0.linked = linked } }
     }
     private func changeSketchOutline(_ change: (inout SketchOutlineDraft) -> Void) {
-        guard !isWorking, var outline = sketchOutline else { return }
+        guard canChangeAutomaticSketchPreviewInputs, var outline = sketchOutline else { return }
         let boundary = outline.boundary
         change(&outline)
         if outline.boundary != boundary { outline.preview = nil }
-        outline.previewIsCurrent = false; sketchOutline = outline; error = nil
+        outline.previewIsCurrent = false; sketchOutline = outline; error = nil; scheduleAutomaticSketchPreview()
     }
     func cancelSketchOutline() { if sketchOutline != nil { cancelSketchPreviewSubEditor() } }
 
+    var canPreviewSketchOutline: Bool {
+        guard let outline = sketchOutline else { return false }
+        return canChangeAutomaticSketchPreviewInputs && outline.boundary != nil
+            && !outline.distance.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     func previewSketchOutline() {
-        guard !isWorking, let outline = sketchOutline, let boundary = outline.boundary, let source = sketch else { return }
+        guard canPreviewSketchOutline, let outline = sketchOutline, let boundary = outline.boundary, let source = sketch else { return }
         sketchOutline?.previewIsCurrent = false
-        run(previewing: true) { document in
+        runAutomaticSketchPreview { document in
             let original = source.draft.outlineOffsets.first { $0.id == outline.editingLink }, unit = document.unit
             let input: SketchDimensionInput = if let original, source.dimensionFormulas[.outlineOffset(original.id)] == nil,
                                                  outline.distance == Dimensions.format(original.distance, unit: unit) {
@@ -4499,10 +4625,13 @@ final class SceneDocument: ObservableObject {
             } else {
                 try SketchDimensionInput(outline.distance, kind: .length, unit: unit, parameters: document.parameterValues)
             }
-            let outward = outline.direction == .outward
-            let offset = if let id = outline.editingLink { try source.draft.editingOutlineOffset(id, distance: input.value, outward: outward) }
-                else if outline.linked { try source.draft.linkedOffsetOutline(from: boundary, distance: input.value, outward: outward) }
-                else { try source.draft.offsetOutline(from: boundary, distance: input.value, outward: outward) }
+            let outward = outline.direction == .outward, draft = source.draft
+            let editingLink = outline.editingLink, linked = outline.linked, distance = input.value
+            let offset = try await document.runDetached {
+                if let id = editingLink { return try draft.editingOutlineOffset(id, distance: distance, outward: outward) }
+                if linked { return try draft.linkedOffsetOutline(from: boundary, distance: distance, outward: outward) }
+                return try draft.offsetOutline(from: boundary, distance: distance, outward: outward)
+            }
             var proposed = source; proposed.draft = offset.draft
             if outline.linked {
                 guard let id = outline.editingLink ?? offset.draft.outlineOffsets.last?.id else {
@@ -4516,12 +4645,12 @@ final class SceneDocument: ObservableObject {
             let (preview, _) = try await document.evaluateSketchGeometry(proposed, source: offset.sourceIDs, created: offset.copiedIDs, action: "offset")
             guard var current = document.sketchOutline, current.id == outline.id else { return }
             current.preview = preview; current.previewIsCurrent = true
-            document.sketchOutline = current
+            document.sketchOutline = current; document.redrawSketchSolidPreview()
         }
     }
 
     var canApplySketchOutline: Bool {
-        sketchOutline?.previewIsCurrent == true && canApplySketchGeometry(sketchOutline?.preview)
+        canChangeAutomaticSketchPreviewInputs && sketchOutline?.previewIsCurrent == true && canApplySketchGeometry(sketchOutline?.preview)
     }
     func applySketchOutline() { if canApplySketchOutline { applySketchGeometry(sketchOutline?.preview) } }
 
@@ -4568,38 +4697,51 @@ final class SceneDocument: ObservableObject {
         let sources = Set(pattern.sources)
         sketchTools.choose(.select)
         sketchTools.replaceSelection(sketch?.draft.entities.filter { sources.contains($0.id) }.map(\.wholeReference) ?? [])
-        sketchPattern = pattern; error = nil
+        sketchPattern = pattern; error = nil; scheduleAutomaticSketchPreview()
     }
 
     func setSketchPatternField(_ field: SketchPatternDimension, text: String) {
-        guard !isWorking, var pattern = sketchPattern, pattern.kind.dimensions.contains(field), pattern.fields[field] != text else { return }
+        guard canChangeAutomaticSketchPreviewInputs, var pattern = sketchPattern, !pattern.pickingCenter,
+              pattern.kind.dimensions.contains(field), pattern.fields[field] != text else { return }
         pattern.fields[field] = text; pattern.previewIsCurrent = false; sketchPattern = pattern; error = nil
+        scheduleAutomaticSketchPreview()
     }
 
     func setSketchPatternKind(_ kind: SketchPatternDraft.Kind) {
-        guard !isWorking, var pattern = sketchPattern, !pattern.editing, pattern.kind != kind else { return }
+        guard canChangeAutomaticSketchPreviewInputs, var pattern = sketchPattern, !pattern.editing, !pattern.pickingCenter, pattern.kind != kind else { return }
         pattern.kind = kind; pattern.pickingCenter = false; pattern.preview = nil
         pattern.previewIsCurrent = false; pattern.downstreamProblems = []; sketchPattern = pattern; error = nil
+        scheduleAutomaticSketchPreview()
     }
 
     func toggleSketchPatternCenterPicking() {
-        guard !isWorking, var pattern = sketchPattern, pattern.kind == .circular else { return }
+        guard canChangeAutomaticSketchPreviewInputs, var pattern = sketchPattern, pattern.kind == .circular else { return }
         pattern.pickingCenter.toggle(); sketchPattern = pattern; error = nil
+        if pattern.pickingCenter { cancelAutomaticSketchPreview(); returnFromSketchSolidPreview() }
+        else if !pattern.previewIsCurrent { scheduleAutomaticSketchPreview() }
     }
 
     func setSketchPatternCenter(_ point: Point2) {
-        guard !isWorking, var pattern = sketchPattern, pattern.pickingCenter,
+        guard canChangeAutomaticSketchPreviewInputs, var pattern = sketchPattern, pattern.pickingCenter,
               sketch?.draft.coordinateSpace.contains(point) == true else { return }
         let number = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0...11)).grouping(.never)
         pattern.fields[.centerX] = (point.x / unit.multiplier).formatted(number)
         pattern.fields[.centerY] = (point.y / unit.multiplier).formatted(number)
         pattern.pickingCenter = false; pattern.previewIsCurrent = false; sketchPattern = pattern; error = nil
+        scheduleAutomaticSketchPreview()
+    }
+
+    var canPreviewSketchPattern: Bool {
+        guard let pattern = sketchPattern, !pattern.pickingCenter else { return false }
+        return canChangeAutomaticSketchPreviewInputs && pattern.kind.dimensions.allSatisfy {
+            !pattern.fields[$0, default: ""].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
     }
 
     func previewSketchPattern() {
-        guard !isWorking, let pattern = sketchPattern, !pattern.pickingCenter, let source = sketch else { return }
+        guard canPreviewSketchPattern, let pattern = sketchPattern, let source = sketch else { return }
         sketchPattern?.previewIsCurrent = false
-        run(previewing: true) { document in
+        runAutomaticSketchPreview { document in
             let unit = document.unit, parameters = document.parameterValues
             var proposed = source, values: [SketchPatternDimension: Double] = [:]
             for field in pattern.kind.dimensions {
@@ -4636,12 +4778,13 @@ final class SceneDocument: ObservableObject {
                 action: "pattern", allowingDownstreamProblems: true)
             guard var current = document.sketchPattern, current.id == pattern.id else { return }
             current.preview = preview; current.previewIsCurrent = true; current.downstreamProblems = candidate.downstreamProblems
-            document.sketchPattern = current
+            document.sketchPattern = current; document.redrawSketchSolidPreview()
         }
     }
 
     var canApplySketchPattern: Bool {
-        sketchPattern?.previewIsCurrent == true && sketchPattern?.pickingCenter == false && canApplySketchGeometry(sketchPattern?.preview)
+        canChangeAutomaticSketchPreviewInputs && sketchPattern?.previewIsCurrent == true
+            && sketchPattern?.pickingCenter == false && canApplySketchGeometry(sketchPattern?.preview)
     }
     func applySketchPattern() { if canApplySketchPattern { applySketchGeometry(sketchPattern?.preview) } }
     func cancelSketchPattern() { if sketchPattern != nil { cancelSketchPreviewSubEditor() } }
@@ -4765,8 +4908,9 @@ final class SceneDocument: ObservableObject {
 
     private func evaluateSketchGeometry(_ session: SketchSession, source: Set<CADID>, created: Set<CADID>, action: String,
                                         allowingDownstreamProblems: Bool = false) async throws -> (SketchGeometryPreview, PartHistory.Candidate) {
-        let revision = part.package.manifest.revision
+        let previous = part, manifest = previous.package.manifest, keepsBodies = automaticSketchPreviewRequest != nil
         let candidate = try await prepareCandidate(for: sketchFeature(session))
+        try Task.checkCancellation()
         if !allowingDownstreamProblems, let problem = candidate.downstreamProblems.first {
             throw SketchError.invalid("The \(action) affects \(problem.name). \(problem.state.message ?? "Review its inputs before applying the \(action).")")
         }
@@ -4775,12 +4919,24 @@ final class SceneDocument: ObservableObject {
         }
         var proposed = session
         proposed.draft = solved.sketch; proposed.status = solved.status; proposed.degreesOfFreedom = solved.degreesOfFreedom
-        return (SketchGeometryPreview(session: proposed, source: source, created: created, documentRevision: revision), candidate)
+        let rebuiltBodies: [EvaluatedBody]? = if keepsBodies && candidate.downstreamProblems.isEmpty {
+            candidate.result.bodies.filter { body in
+                let original = previous.active[body.id].flatMap { previous.versions[$0] }
+                return candidate.result.upstreamFailures[body.version] == nil && original?.scene.solid !== body.scene.solid
+            }
+        } else { nil }
+        return (SketchGeometryPreview(session: proposed, source: source, created: created, documentID: manifest.documentId,
+                                      documentRevision: manifest.revision, rebuiltBodies: rebuiltBodies), candidate)
     }
 
     private func canApplySketchGeometry(_ preview: SketchGeometryPreview?) -> Bool {
         guard !isWorking, !fileFinalizing, let preview else { return false }
-        return preview.session.id == sketch?.id && preview.documentRevision == part.package.manifest.revision
+        return sketchPreviewMatchesDocument(preview)
+    }
+
+    private func sketchPreviewMatchesDocument(_ preview: SketchGeometryPreview) -> Bool {
+        let manifest = part.package.manifest
+        return preview.session.id == sketch?.id && preview.documentID == manifest.documentId && preview.documentRevision == manifest.revision
     }
 
     private func applySketchGeometry(_ preview: SketchGeometryPreview?) {
@@ -8548,6 +8704,7 @@ final class SceneDocument: ObservableObject {
         if isShowingExplodedView { showExplodedView(false); return }
         if confirmation != nil { cancelSketchEditing(); return }
         if !commandSearch {
+            if isShowingSketchSolidPreview { returnFromSketchSolidPreview(); return }
             switch sketchSubEditor {
             case .pattern(let p) where p.pickingCenter: toggleSketchPatternCenterPicking(); return
             case .move(let move) where move.pickingPivot: toggleSketchPivotPicking(); return
@@ -10488,6 +10645,8 @@ final class SceneDocument: ObservableObject {
 
     private func closeEditor(restoringSketchSelection: Bool = false) {
         cancelCurrentModelingPlan()
+        cancelAutomaticSketchPreview()
+        returnFromSketchSolidPreview()
         if assemblyMotionEditorID != nil { cancelAssemblyMotion() }
         if productConfigurationEditorID != nil { clearProductConfigurationComparison() }
         if manufacturingChecksEditorID != nil { clearManufacturingChecks() }

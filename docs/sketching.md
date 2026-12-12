@@ -137,7 +137,7 @@ Opening a precision tool with **Command-K** focuses its first coordinate. Press 
 
 1. Select whole curves in Sketch and choose **Pattern** in the sketch toolbar. Choose **Rectangular** or **Circular**, or open either layout directly through Command-K. You can repeat profile and construction curves together.
 2. For **Rectangular**, set the columns, rows, and signed X and Y spacing. For **Circular**, set the instance count, center, and signed sweep. Enter center coordinates or use **Pick Center** on the sketch. A full turn spaces the copies evenly, and a partial turn places the last copy at the entered angle. Counts include the original. All fields accept named expressions.
-3. Choose **Preview**, then **Apply Pattern**. **Finish Sketch** rebuilds features that use the profile. Edit the original curves to update the copies, or choose the pattern under **Sketch Patterns** to change its placement. **Make Independent** releases the copies for direct editing. **Remove Pattern** removes the copies and keeps the original curves.
+3. Review the automatic preview, then choose **Apply Pattern**. **Finish Sketch** rebuilds features that use the profile. Edit the original curves to update the copies, or choose the pattern under **Sketch Patterns** to change its placement. **Make Independent** releases the copies for direct editing. **Remove Pattern** removes the copies and keeps the original curves.
 
 A circular pattern rejects a coincident copy, including a half-turn of a line centered on the pivot. The inspector identifies the instance and keeps the last valid preview visible while you correct the sweep or center.
 
@@ -179,10 +179,14 @@ Choose **Sketch Chamfer** to bevel a profile corner. Pick two meeting lines, cho
 
 ## Mirror curves and offset outlines
 
-Select the curves for a symmetric layout, then choose **Mirror** in the sketch toolbar or search for **Mirror Sketch**. Pick a straight line as the axis, preview the copies, then choose **Apply Mirror**. Select all curves involved in the constraints you want to copy. The independent copies retain compatible constraints and share any named dimensions. If an oblique axis cannot preserve a horizontal or vertical constraint, MacCad identifies it before applying the mirror.
+Select the curves for a symmetric layout, then choose **Mirror** in the sketch toolbar or search for **Mirror Sketch**. Pick a straight line as the axis, review the preview, then choose **Apply Mirror**. Select all curves involved in the constraints you want to copy. The independent copies retain compatible constraints and share any named dimensions. If an oblique axis cannot preserve a horizontal or vertical constraint, MacCad identifies it before applying the mirror.
 
 Turn on **Link to Source** to keep the reflected curves tied to the originals and the mirror line. Edit the originals or move the line to update the copies. Under **Linked Mirrors**, choose a mirror to replace its axis. **Make Independent** keeps the reflected geometry and releases it for editing. **Remove Mirror** keeps the originals and removes the reflected curves.
 
-Choose **Offset Outline** to copy a closed boundary inward or outward. Click a curve on the boundary, enter a positive distance or named parameter, and preview the offset. With **Link to Source** enabled, the copy follows edits to the original circle, line, or arc outline. Choose **Apply Offset**, finish the sketch, and extrude between the outlines to make a wall or rim. Reopen the sketch and select the link under **Outline Offsets** to edit its distance or direction. Use **Make Independent** to edit the copied curves directly.
+Choose **Offset Outline** to copy a closed boundary inward or outward. Click a curve on the boundary and enter a positive distance or named parameter. With **Link to Source** enabled, the copy follows edits to the original circle, line, or arc outline. Choose **Apply Offset**, finish the sketch, and extrude between the outlines to make a wall or rim. Reopen the sketch and select the link under **Outline Offsets** to edit its distance or direction. Use **Make Independent** to edit the copied curves directly.
 
-If the distance or direction makes an offset collapse, **Previous preview** keeps the last valid outline visible while you correct the input. Preview the corrected offset before applying it. Picking a different boundary clears the previous outline.
+## Preview sketch changes
+
+Offset Outline, Mirror, and both Sketch Pattern layouts preview automatically when the required inputs are present. Keep editing while MacCad checks the model. Apply becomes available after the latest preview passes. **Preview** and Return in a numeric field run the check immediately.
+
+If an input fails, the inspector explains the problem and keeps the last valid preview visible. Choosing a different offset boundary or pattern layout clears that preview. When the operation rebuilds an existing solid, choose **Show Solid Preview** to inspect the proposed bodies while editing the settings. Choose **Back to Sketch** or press Escape to return to the sketch. Apply records one sketch edit, and **Finish Sketch** commits the rebuild to the document.

@@ -58,6 +58,63 @@ private struct SketchOperationStatus: View {
     }
 }
 
+private struct AutomaticSketchPreviewStatus: View {
+    @ObservedObject var document: SceneDocument
+    let workingTitle: String
+    let preview: SketchGeometryPreview?
+    let isCurrent: Bool
+    let style: WorkspaceStyle
+    var isPicking = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if document.sketchPreviewIsQueued {
+                ProgressView("Updating Preview…").controlSize(.small)
+            } else {
+                SketchOperationStatus(working: document.isWorking, workingTitle: workingTitle, error: document.error, style: style)
+            }
+            if let preview {
+                if !isCurrent {
+                    Text("Showing the last valid preview.").font(.caption).foregroundStyle(style.secondary)
+                } else if !isPicking && !document.isWorking && !document.sketchPreviewIsQueued && document.error == nil {
+                    Label(readyTitle(for: preview), systemImage: "checkmark.circle").font(.caption).foregroundStyle(style.valid)
+                }
+            }
+            let showingSolid = document.isShowingSketchSolidPreview
+            if document.canShowSketchSolidPreview || showingSolid {
+                Button(showingSolid ? "Back to Sketch" : "Show Solid Preview",
+                       systemImage: showingSolid ? "arrow.uturn.backward" : "cube",
+                       action: document.toggleSketchSolidPreview)
+                    .controlSize(.small)
+            }
+        }
+    }
+
+    private func readyTitle(for preview: SketchGeometryPreview) -> LocalizedStringKey {
+        switch preview.rebuiltBodyCount {
+        case nil: "Preview ready"
+        case 0: "Preview ready · sketch only"
+        case 1: "Preview ready · 1 solid rebuilt"
+        case let count?: "Preview ready · \(count.formatted()) solids rebuilt"
+        }
+    }
+}
+
+private struct AutomaticSketchPreviewFooter: View {
+    let applyTitle: LocalizedStringKey
+    let canPreview: Bool, canApply: Bool
+    let cancel: () -> Void, preview: () -> Void, apply: () -> Void
+
+    var body: some View {
+        HStack {
+            Button("Cancel", action: cancel)
+            Spacer()
+            Button("Preview", action: preview).disabled(!canPreview)
+            Button(applyTitle, action: apply).buttonStyle(.borderedProminent).disabled(!canApply)
+        }
+    }
+}
+
 struct SketchEdgeProjectionInspector: View {
     @ObservedObject var document: SceneDocument
     let projection: SketchEdgeProjectionDraft
@@ -137,7 +194,8 @@ struct SketchMirrorInspector: View {
             Text(mirror.editingLink == nil ? "Mirror Sketch" : "Edit Linked Mirror").font(.headline)
             if mirror.editingLink == nil {
                 Toggle("Link to Source", isOn: Binding(get: { mirror.linked }, set: document.setSketchMirrorLinked))
-                    .help("Keep the copies linked to their source curves and mirror line").disabled(document.isWorking)
+                    .help("Keep the copies linked to their source curves and mirror line")
+                    .disabled(!document.canChangeAutomaticSketchPreviewInputs)
             }
             Picker("Mirror axis", selection: Binding(get: { mirror.axis }, set: document.chooseSketchMirrorAxis)) {
                 Text("Choose a line").tag(nil as CADID?)
@@ -147,7 +205,7 @@ struct SketchMirrorInspector: View {
                         Text(entity.construction ? "Line \(index + 1) · Construction" : "Line \(index + 1)").tag(Optional(entity.id))
                     }
                 }
-            }.disabled(document.isWorking)
+            }.disabled(!document.canChangeAutomaticSketchPreviewInputs)
             if mirror.axis == nil {
                 Text("Pick a line in the sketch or choose it above.").font(.caption).foregroundStyle(style.secondary)
             } else if copyCount == 0 {
@@ -156,17 +214,11 @@ struct SketchMirrorInspector: View {
                 LabeledContent("Curves to copy", value: "\(copyCount)")
             }
             if mirror.previewIsCurrent { SketchDownstreamWarning(problems: mirror.downstreamProblems, style: style) }
-            SketchOperationStatus(working: document.isWorking, workingTitle: "Checking Mirror…", error: document.error, style: style)
-            HStack {
-                Button("Cancel", action: document.cancelSketchMirror)
-                Spacer()
-                Button("Preview", action: document.previewSketchMirror)
-                    .keyboardShortcut(mirror.previewIsCurrent ? nil : .defaultAction)
-                    .disabled(mirror.previewIsCurrent || mirror.axis == nil || copyCount == 0 || document.isWorking)
-                Button("Apply Mirror", action: document.applySketchMirror)
-                    .buttonStyle(.borderedProminent).keyboardShortcut(mirror.previewIsCurrent ? .defaultAction : nil)
-                    .disabled(!document.canApplySketchMirror)
-            }
+            AutomaticSketchPreviewStatus(document: document, workingTitle: "Checking Mirror…",
+                                         preview: mirror.preview, isCurrent: document.sketchSolidPreviewIsCurrent, style: style)
+            AutomaticSketchPreviewFooter(applyTitle: "Apply Mirror", canPreview: document.canPreviewSketchMirror,
+                                         canApply: document.canApplySketchMirror, cancel: document.cancelSketchMirror,
+                                         preview: document.previewSketchMirror, apply: document.applySketchMirror)
         }.padding(14)
     }
 }
@@ -176,7 +228,6 @@ struct SketchOutlineInspector: View {
     let outline: SketchOutlineDraft
     let session: SketchSession
     let style: WorkspaceStyle
-    @FocusState private var distanceFocused: Bool
 
     var body: some View {
         let available = Set(document.sketchOutlineOptions.map(\.id))
@@ -204,16 +255,15 @@ struct SketchOutlineInspector: View {
                     let label = "Distance (\(document.unit.rawValue))"
                     Text(label)
                     TextField(label, text: Binding(get: { outline.distance }, set: { document.setSketchOutlineDistance($0) }))
-                        .labelsHidden().accessibilityLabel(label).focused($distanceFocused)
-                        .onSubmit { Task { @MainActor in await Task.yield(); if !document.canApplySketchOutline { document.previewSketchOutline() } } }
+                        .labelsHidden().accessibilityLabel(label)
+                        .onSubmit { if !document.canApplySketchOutline { document.previewSketchOutline() } }
                 }
-            }.disabled(document.isWorking)
-            SketchOperationStatus(working: document.isWorking, workingTitle: "Checking Offset…", error: document.error, style: style)
-            InspectorFooter(cancelShortcut: false, cancel: document.cancelSketchOutline,
-                            primaryTitle: outline.previewIsCurrent ? "Apply Offset" : "Preview",
-                            primaryShortcut: !distanceFocused,
-                            primaryDisabled: outline.previewIsCurrent ? !document.canApplySketchOutline : (outline.boundary == nil || document.isWorking),
-                            primary: outline.previewIsCurrent ? document.applySketchOutline : document.previewSketchOutline)
+            }.disabled(!document.canChangeAutomaticSketchPreviewInputs)
+            AutomaticSketchPreviewStatus(document: document, workingTitle: "Checking Offset…",
+                                         preview: outline.preview, isCurrent: document.sketchSolidPreviewIsCurrent, style: style)
+            AutomaticSketchPreviewFooter(applyTitle: "Apply Offset", canPreview: document.canPreviewSketchOutline,
+                                         canApply: document.canApplySketchOutline, cancel: document.cancelSketchOutline,
+                                         preview: document.previewSketchOutline, apply: document.applySketchOutline)
         }.padding(14)
     }
 }
@@ -232,7 +282,7 @@ struct SketchPatternInspector: View {
                 VStack(alignment: .leading, spacing: 11) {
                     if !pattern.editing {
                         enumPicker("Layout", selection: Binding(get: { pattern.kind }, set: document.setSketchPatternKind))
-                            .pickerStyle(.segmented).disabled(document.isWorking || pattern.pickingCenter)
+                            .pickerStyle(.segmented).disabled(!document.canChangeAutomaticSketchPreviewInputs || pattern.pickingCenter)
                     }
                     LabeledContent("Source curves", value: pattern.sources.count.formatted())
                     Text(pattern.kind == .rectangular ? "Counts include the original. Use signed spacing along the sketch axes."
@@ -243,25 +293,23 @@ struct SketchPatternInspector: View {
                         PickToggleButton(active: pattern.pickingCenter, title: "Pick Center",
                                          activeTitle: "Cancel Center Pick", icon: "scope", activeIcon: "scope") {
                             focused = nil; document.toggleSketchPatternCenterPicking()
-                        }.disabled(document.isWorking)
+                        }.disabled(!document.canChangeAutomaticSketchPreviewInputs)
                         if pattern.pickingCenter {
                             Text("Click the sketch to place the center. It snaps to nearby points or line midpoints.")
                                 .font(.caption).foregroundStyle(style.secondary)
                         }
                     }
-                    if let count = previewCount { LabeledContent("Positions", value: count.formatted()).monospacedDigit() }
-                    if pattern.previewIsCurrent { SketchDownstreamWarning(problems: pattern.downstreamProblems, style: style) }
-                    SketchOperationStatus(working: document.isWorking, workingTitle: "Checking Pattern…", error: document.error, style: style)
+                    if document.sketchSolidPreviewIsCurrent {
+                        if let count = previewCount { LabeledContent("Positions", value: count.formatted()).monospacedDigit() }
+                        SketchDownstreamWarning(problems: pattern.downstreamProblems, style: style)
+                    }
                 }
             }
-            HStack {
-                Button("Cancel", action: document.cancelSketchPattern)
-                Spacer()
-                Button("Preview", action: document.previewSketchPattern).disabled(document.isWorking || pattern.pickingCenter)
-                Button("Apply Pattern", action: document.applySketchPattern)
-                    .buttonStyle(.borderedProminent).keyboardShortcut(focused == nil ? .defaultAction : nil)
-                    .disabled(!document.canApplySketchPattern)
-            }
+            AutomaticSketchPreviewStatus(document: document, workingTitle: "Checking Pattern…", preview: pattern.preview,
+                                         isCurrent: document.sketchSolidPreviewIsCurrent, style: style, isPicking: pattern.pickingCenter)
+            AutomaticSketchPreviewFooter(applyTitle: "Apply Pattern", canPreview: document.canPreviewSketchPattern,
+                                         canApply: document.canApplySketchPattern, cancel: document.cancelSketchPattern,
+                                         preview: document.previewSketchPattern, apply: document.applySketchPattern)
         }.padding(14)
     }
 
@@ -282,8 +330,8 @@ struct SketchPatternInspector: View {
         return LabeledContent(label) {
             TextField(label, text: Binding(get: { pattern.fields[field, default: ""] }, set: { document.setSketchPatternField(field, text: $0) }))
                 .labelsHidden().accessibilityLabel(field.label).focused($focused, equals: field).frame(maxWidth: 145)
-                .onSubmit { document.previewSketchPattern() }
-        }.disabled(document.isWorking || pattern.pickingCenter)
+                .onSubmit { if !document.canApplySketchPattern { document.previewSketchPattern() } }
+        }.disabled(!document.canChangeAutomaticSketchPreviewInputs || pattern.pickingCenter)
     }
 }
 

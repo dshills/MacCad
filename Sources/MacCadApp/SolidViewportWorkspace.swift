@@ -78,9 +78,11 @@ struct SolidViewportWorkspace: View {
         let bodies = document.visibleGeometry, bounds = bodies.map(\.scene.properties)
         let studio = document.effectiveStudioSettings != nil
         let exploded = document.isShowingExplodedView, sourceVisit = document.sketchProjectionVisit
-        let comparesGeometry = !exploded && !studio && sourceVisit == nil
+        let solidPreview = document.isShowingSketchSolidPreview
+        let inspectingSketchGeometry = sourceVisit != nil || solidPreview
+        let comparesGeometry = !exploded && !studio && !inspectingSketchGeometry
         let comparison = comparesGeometry ? split : nil
-        let activeSection = !exploded && sourceVisit == nil && !document.showsSketchCanvas && !bodies.isEmpty ? section : nil
+        let activeSection = !exploded && !inspectingSketchGeometry && !document.showsSketchCanvas && !bodies.isEmpty ? section : nil
         let dimensionBodies = comparison != nil && activeSection == nil ? document.blueprintDimensionBodies : []
         let dimensions = BlueprintDimensions(bounds: dimensionBodies.map(\.scene.properties))
         let showsCallouts = comparison != nil && activeSection == nil && document.measurementMode == nil
@@ -95,10 +97,10 @@ struct SolidViewportWorkspace: View {
         }
         let result = sectionResult.flatMap { $0.request == request ? $0 : nil }
         let focusedSlice = result?.geometry?.surfaces.first { $0.body.bodyId == sectionFocus }
-        let prompt = exploded || studio ? nil : activePickPrompt
+        let prompt = exploded || studio || solidPreview ? nil : activePickPrompt
         GeometryReader { geometry in
             let availableTrailWidth = geometry.size.width - 24
-            let showsTrail = !exploded && !studio && !trail.isEmpty && availableTrailWidth >= 38
+            let showsTrail = !exploded && !studio && !solidPreview && !trail.isEmpty && availableTrailWidth >= 38
             let controlsTopInset: CGFloat = comparison == nil ? 12 : 40
             let bottomControlsHeight = max(showsTrail ? featureTrailFrame.height : 0, prompt == nil ? 0 : pickPromptFrame.height)
             let sectionPanelSpace = max(0, geometry.size.height - controlsTopInset - toolStripHeight - bottomControlsHeight - 28)
@@ -115,8 +117,8 @@ struct SolidViewportWorkspace: View {
                 MetalViewport(document: document, viewportCamera: viewportCamera, blueprintSplit: comparison, section: activeSection,
                               sectionGeometry: result?.geometry, focusedSectionBody: focusedSlice?.body, refinements: refinements,
                               changeSplit: comparesGeometry ? { split = $0 } : nil,
-                              toggleFeatureTrail: exploded || studio ? nil : { showHistory.toggle() },
-                              dropLibraryPart: dropLibraryPart)
+                              toggleFeatureTrail: exploded || studio || solidPreview ? nil : { showHistory.toggle() },
+                              dropLibraryPart: solidPreview ? nil : dropLibraryPart)
                 if !exploded, !studio, let reading = document.viewportReading, let span = reading.span {
                     MeasurementSpanOverlay(span: span, annotation: reading.formatted(in: document.unit),
                                            camera: viewportCamera.value, split: split, section: activeSection, style: style,
@@ -185,7 +187,7 @@ struct SolidViewportWorkspace: View {
                                 .accessibilityAddTraits(comparison == nil ? [] : .isSelected)
                                 .help(exploded ? "Close Exploded View to use Blueprint." :
                                       split == nil ? "Open the Blueprint comparison" : "Close the Blueprint comparison")
-                                .disabled(exploded || sourceVisit != nil)
+                                .disabled(exploded || inspectingSketchGeometry)
                                 Button {
                                     if section != nil { section = nil }
                                     else if let extent = ViewportSection.Axis.y.extent(of: bounds) {
@@ -198,7 +200,7 @@ struct SolidViewportWorkspace: View {
                                 }
                                 .accessibilityLabel(activeSection == nil ? "Show Section" : "Hide Section")
                                 .help(exploded ? "Close Exploded View to inspect a section." : "Inspect an interior section through visible bodies")
-                                .disabled(exploded || sourceVisit != nil || (section == nil && bodies.isEmpty))
+                                .disabled(exploded || inspectingSketchGeometry || (section == nil && bodies.isEmpty))
                                 savedViewsButton
                                 Button("Studio", systemImage: "camera.aperture", action: document.toggleStudio)
                                     .disabled(!document.canSwitchStudio)
@@ -241,7 +243,7 @@ struct SolidViewportWorkspace: View {
                 }
             }
             .overlay(alignment: .topLeading) {
-                if sourceVisit == nil, !studio, document.showsBodyIsolation {
+                if !inspectingSketchGeometry, !studio, document.showsBodyIsolation {
                     Button("Exit Isolation", systemImage: "scope", action: document.exitBodyIsolation)
                         .help("Restore the previous view and saved visibility")
                         .padding(6).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
@@ -251,6 +253,8 @@ struct SolidViewportWorkspace: View {
             .overlay(alignment: .bottomLeading) {
                 if let source = sourceVisit?.source {
                     projectionSourceBanner(source).padding(12)
+                } else if solidPreview {
+                    sketchSolidPreviewBanner.padding(12)
                 } else if let prompt {
                     pickPrompt(prompt.message, icon: prompt.icon, tint: prompt.tint)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("Solid viewport")) } action: { pickPromptFrame = $0 }
@@ -298,6 +302,17 @@ struct SolidViewportWorkspace: View {
             Text(document.projectedEdgeLabel(source.pick.version, key: source.pick.key)).font(.callout)
             Text(source.featureName).font(.caption).foregroundStyle(.secondary)
             Button("Back to Sketch", systemImage: "arrow.uturn.backward", action: document.returnToProjectingSketch)
+        }
+        .padding(10).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private var sketchSolidPreviewBanner: some View {
+        let current = document.sketchSolidPreviewIsCurrent
+        let title: LocalizedStringKey = current ? "Proposed Solid" : "Previous Solid Preview"
+        return VStack(alignment: .leading, spacing: 8) {
+            Label(title, systemImage: current ? "cube" : "clock.arrow.circlepath")
+                .font(.subheadline.weight(.semibold)).foregroundStyle(current ? style.linear : style.secondary)
+            Button("Back to Sketch", systemImage: "arrow.uturn.backward", action: document.toggleSketchSolidPreview)
         }
         .padding(10).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
     }

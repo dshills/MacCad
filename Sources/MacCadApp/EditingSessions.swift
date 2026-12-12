@@ -152,7 +152,10 @@ extension SketchConstraint {
 struct SketchGeometryPreview {
     let session: SketchSession
     let source: Set<CADID>, created: Set<CADID>
+    let documentID: CADID
     let documentRevision: UInt64
+    let rebuiltBodies: [EvaluatedBody]?
+    var rebuiltBodyCount: Int? { rebuiltBodies?.count }
     var selectionAfterApply: Set<CADID>? = nil
 }
 

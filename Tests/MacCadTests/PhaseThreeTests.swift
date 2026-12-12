@@ -13590,14 +13590,19 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(CommandSearch.Command.matching("mirror sketch", in: document).first, .sketchMirror)
         document.beginSketchMirror()
         document.chooseSketchMirrorAxis(invalidAxis.id)
-        document.previewSketchMirror()
-        await document.waitUntilIdle()
+        XCTAssertTrue(document.sketchPreviewIsQueued)
+        _ = try await waitForObservation("automatic Mirror checks the existing extrusion", timeout: .seconds(5)) {
+            document.error
+        }
         XCTAssertFalse(document.canApplySketchMirror)
         XCTAssertTrue(document.error?.contains("Extrude") == true, document.error ?? "")
         XCTAssertEqual(document.sketch?.draft, before)
         document.chooseSketchMirrorAxis(axis.id)
-        document.previewSketchMirror()
-        await document.waitUntilIdle()
+        let ready = try await waitForObservation("automatic Mirror recovers on the valid axis", timeout: .seconds(5)) {
+            document.canApplySketchMirror ? document.sketchMirror?.preview : nil
+        }
+        XCTAssertEqual(ready.rebuiltBodyCount, 1)
+        XCTAssertFalse(document.sketchPreviewIsQueued)
         XCTAssertTrue(document.canApplySketchMirror, document.error ?? "")
         XCTAssertEqual(document.sketch?.draft, before)
         document.cancelCommand()
@@ -14414,6 +14419,7 @@ final class PhaseThreeTests: XCTestCase {
         var package = history.current.package
         package.manifest.setParameters([.init(name: "wall_width", kind: .length, formula: try ParameterFormula("2 mm", unit: .mm))])
         await document.openCopy(package).value
+        defer { document.cancelOperations() }
         document.editFeature(sketch.id)
         let before = try XCTUnwrap(document.sketch?.draft)
         document.sketchTools.select(.init(boundary, .entity), additive: false)
@@ -14421,10 +14427,12 @@ final class PhaseThreeTests: XCTestCase {
         document.beginSketchOutline()
         XCTAssertEqual(document.sketchOutline?.boundary, boundary)
         XCTAssertEqual(document.sketchOutline?.linked, true)
-        document.previewSketchOutline()
-        await document.waitUntilIdle()
-        XCTAssertTrue(document.canApplySketchOutline, document.error ?? "")
-        let previous = try XCTUnwrap(document.sketchOutline?.preview)
+        XCTAssertTrue(document.sketchPreviewIsQueued)
+        XCTAssertFalse(document.canApplySketchOutline)
+        let previous = try await waitForObservation("automatic Offset Outline produces the default wall", timeout: .seconds(5)) {
+            document.canApplySketchOutline ? document.sketchOutline?.preview : nil
+        }
+        XCTAssertEqual(previous.rebuiltBodyCount, 1)
         XCTAssertEqual(previous.source.count, 4)
         XCTAssertEqual(document.sketch?.draft, before)
         document.setSketchOutlineDistance("11 mm")
@@ -14432,8 +14440,9 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.sketchOutline?.preview?.session.draft, previous.session.draft)
         document.applySketchOutline()
         XCTAssertEqual(document.sketch?.draft, before)
-        document.previewSketchOutline()
-        await document.waitUntilIdle()
+        _ = try await waitForObservation("automatic Offset Outline rejects a collapsed wall", timeout: .seconds(5)) {
+            document.error
+        }
         XCTAssertFalse(document.canApplySketchOutline)
         XCTAssertNotNil(document.error)
         XCTAssertEqual(document.sketchOutline?.preview?.created, previous.created)
@@ -14461,11 +14470,11 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.sketch?.dimensionFormulas[.outlineOffset(link.id)]?.text, "wall_width")
         document.editSketchOutline(link.id)
         XCTAssertEqual(document.sketchOutline?.distance, "wall_width")
+        XCTAssertTrue(document.sketchPreviewIsQueued)
         document.setSketchOutlineDistance("wall_width + 1 mm")
-        document.previewSketchOutline()
-        await document.waitUntilIdle()
-        XCTAssertTrue(document.canApplySketchOutline, document.error ?? "")
-        let proposedLink = try XCTUnwrap(document.sketchOutline?.preview)
+        let proposedLink = try await waitForObservation("automatic Offset Outline checks the edited link", timeout: .seconds(5)) {
+            document.canApplySketchOutline ? document.sketchOutline?.preview : nil
+        }
         document.setSketchOutlineDistance("11 mm")
         document.previewSketchOutline()
         await document.waitUntilIdle()
@@ -14492,7 +14501,137 @@ final class PhaseThreeTests: XCTestCase {
         await document.finishSketchAndWait()
         let body = try document.firstBody()
         XCTAssertEqual(body.version, original.version)
-        XCTAssertEqual(body.scene.properties.volume, (600 - 24 * 14) * 8, accuracy: 1e-7)
+        let wallVolume = Double((600 - 24 * 14) * 8)
+        XCTAssertEqual(body.scene.properties.volume, wallVolume, accuracy: 1e-7)
+        try await reopenSaved(document, named: "Automatic Outline.maccad")
+        let reopened = try document.firstBody()
+        XCTAssertEqual(reopened.version, original.version)
+        XCTAssertEqual(reopened.scene.properties.volume, wallVolume, accuracy: 1e-7)
+        XCTAssertEqual(document.part.sketches[sketch.id]?.solution.sketch.outlineOffsets.first, edited)
+    }
+
+    @MainActor func testAutomaticSketchOutlineSupersedesABlockedWorkerAndAppliesOnlyLatestPreview() async throws {
+        let history = makeHistory(), gate = QualificationGate(resources: testResources, holdTimeout: .seconds(15))
+        let draft = try SketchDraft.rectangle(.zero, Point2(30, 20)), boundary = try XCTUnwrap(draft.entities.first?.id)
+        let sketch = Feature.sketch(draft), extrude = Feature.extrude(sketch.id, distance: 8)
+        try await append([sketch, extrude], to: history)
+        let document = try await openDocument(copyOf: history.current.package, geometry: gate.geometry)
+        defer { gate.signal(); document.cancelOperations() }
+        document.editFeature(sketch.id)
+        let before = try XCTUnwrap(document.sketch?.draft), baseline = document.part.package.manifest
+        document.sketchTools.select(.init(boundary, .entity), additive: false)
+        document.beginSketchOutline()
+        let previous = try await waitForObservation("initial Offset Outline preview", timeout: .seconds(5)) {
+            document.canApplySketchOutline ? document.sketchOutline?.preview : nil
+        }
+        XCTAssertEqual(previous.session.draft.outlineOffsets.first?.distance, 2)
+        XCTAssertTrue(document.canShowSketchSolidPreview)
+        document.camera.angles = Camera.Orientation.top.angles
+        let returnCamera = document.camera, selection = document.sketchTools.selection
+        document.toggleSketchSolidPreview()
+        XCTAssertTrue(document.isShowingSketchSolidPreview)
+        XCTAssertTrue(document.sketchSolidPreviewIsCurrent)
+        XCTAssertFalse(document.showsSketchCanvas)
+        XCTAssertNotEqual(document.camera, returnCamera)
+        XCTAssertEqual(document.visibleGeometry.count, 1)
+        let firstPreviewBody = try XCTUnwrap(document.visibleGeometry.first)
+        XCTAssertEqual(firstPreviewBody.scene.properties.volume, 1_472, accuracy: 1e-7)
+        XCTAssertEqual(try document.firstBody().scene.properties.volume, 4_800, accuracy: 1e-7)
+
+        gate.arm()
+        document.setSketchOutlineDistance("4 mm")
+        _ = try await waitForObservation("obsolete Offset Outline reaches the OCCT worker", timeout: .seconds(5)) {
+            gate.isEntered && document.isWorking ? true : nil
+        }
+        XCTAssertTrue(gate.geometry.isWorkerBusy)
+        XCTAssertTrue(document.canChangeAutomaticSketchPreviewInputs)
+        document.setSketchOutlineDistance("5 mm")
+        document.setSketchOutlineDistance("3 mm")
+        XCTAssertEqual(document.sketchOutline?.distance, "3 mm")
+        XCTAssertTrue(document.sketchPreviewIsQueued)
+        XCTAssertFalse(document.canApplySketchOutline)
+        XCTAssertTrue(document.isShowingSketchSolidPreview)
+        XCTAssertFalse(document.sketchSolidPreviewIsCurrent)
+        XCTAssertTrue(document.visibleGeometry.first?.scene.solid === firstPreviewBody.scene.solid)
+        XCTAssertEqual(try XCTUnwrap(document.visibleGeometry.first).scene.properties.volume, 1_472, accuracy: 1e-7)
+        XCTAssertEqual(document.sketchOutline?.preview?.session.draft, previous.session.draft)
+        document.applySketchOutline()
+        XCTAssertEqual(document.sketch?.draft, before)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        _ = try await waitForObservation("latest Offset Outline request starts while OCCT is held", timeout: .seconds(5)) {
+            document.isWorking && !document.sketchPreviewIsQueued ? true : nil
+        }
+        XCTAssertTrue(gate.geometry.isWorkerBusy)
+        gate.signal()
+        let accepted = try await waitForObservation("first applicable Offset Outline after supersession", timeout: .seconds(5)) {
+            document.canApplySketchOutline ? document.sketchOutline?.preview : nil
+        }
+        XCTAssertEqual(accepted.session.draft.outlineOffsets.first?.distance, 3)
+        XCTAssertEqual(accepted.rebuiltBodyCount, 1)
+        XCTAssertTrue(document.isShowingSketchSolidPreview)
+        XCTAssertTrue(document.sketchSolidPreviewIsCurrent)
+        XCTAssertEqual(try XCTUnwrap(document.visibleGeometry.first).scene.properties.volume, 2_112, accuracy: 1e-7)
+        XCTAssertEqual(try document.firstBody().scene.properties.volume, 4_800, accuracy: 1e-7)
+        document.cancelCommand()
+        XCTAssertFalse(document.isShowingSketchSolidPreview)
+        XCTAssertTrue(document.showsSketchCanvas)
+        XCTAssertEqual(document.camera, returnCamera)
+        XCTAssertEqual(document.sketchTools.selection, selection)
+        XCTAssertEqual(document.sketch?.draft, before)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        document.applySketchOutline()
+        XCTAssertEqual(document.sketch?.draft, accepted.session.draft)
+        document.undo()
+        XCTAssertEqual(document.sketch?.draft, before)
+        XCTAssertFalse(document.canUndo)
+    }
+
+    @MainActor func testAutomaticSketchOutlineTimeoutRetainsPreviewAndAllowsManualRetry() async throws {
+        let history = makeHistory(), gate = QualificationGate(resources: testResources, holdTimeout: .seconds(15))
+        let draft = try SketchDraft.rectangle(.zero, Point2(30, 20)), boundary = try XCTUnwrap(draft.entities.first?.id)
+        let sketch = Feature.sketch(draft), extrude = Feature.extrude(sketch.id, distance: 8)
+        try await append([sketch, extrude], to: history)
+        let document = SceneDocument(geometry: gate.geometry, recoveryRoot: try temporaryFolder(), automaticSketchPreviewTimeout: .seconds(2))
+        defer { gate.signal(); document.cancelOperations() }
+        await document.openCopy(history.current.package).value
+        document.editFeature(sketch.id)
+        let before = try XCTUnwrap(document.sketch?.draft), baseline = document.part.package.manifest
+        document.sketchTools.select(.init(boundary, .entity), additive: false)
+        document.beginSketchOutline()
+        let previous = try await waitForObservation("initial Offset Outline preview before timeout", timeout: .seconds(5)) {
+            document.canApplySketchOutline ? document.sketchOutline?.preview : nil
+        }
+
+        gate.arm()
+        document.setSketchOutlineDistance("3 mm")
+        _ = try await waitForObservation("Offset Outline reaches the blocked OCCT worker", timeout: .seconds(5)) {
+            gate.isEntered && document.isWorking ? true : nil
+        }
+        let message = try await waitForObservation("Offset Outline times out while OCCT is held", timeout: .seconds(5)) {
+            document.isWorking ? nil : document.error
+        }
+        XCTAssertTrue(gate.geometry.isWorkerBusy)
+        XCTAssertTrue(message.localizedCaseInsensitiveContains("timed out"), message)
+        XCTAssertTrue(document.canPreviewSketchOutline)
+        XCTAssertFalse(document.canApplySketchOutline)
+        XCTAssertFalse(document.sketchPreviewIsQueued)
+        XCTAssertEqual(document.sketchOutline?.preview?.session.draft, previous.session.draft)
+        XCTAssertEqual(document.sketch?.draft, before)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+
+        gate.signal()
+        document.previewSketchOutline()
+        XCTAssertTrue(document.isWorking)
+        let retried = try await waitForObservation("manual Offset Outline retry accepts the exact input", timeout: .seconds(5)) {
+            document.canApplySketchOutline ? document.sketchOutline?.preview : nil
+        }
+        XCTAssertEqual(retried.session.draft.outlineOffsets.first?.distance, 3)
+        XCTAssertNil(document.error)
+        document.cancelCommand()
+        XCTAssertNil(document.sketchOutline)
+        XCTAssertEqual(document.sketch?.draft, before)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertFalse(document.canUndo)
     }
 
     @MainActor func testLinkedSketchMirrorReplaysNamedAxisAndSourceIntoOneThroughCut() async throws {
@@ -14887,16 +15026,21 @@ final class PhaseThreeTests: XCTestCase {
         document.showSketch(.init(frame: SketchFrame(.xy), support: .datum(.xy), draft: source))
         document.sketchTools.select(.init(seed, .entity), additive: false)
         document.beginSketchPattern()
-        document.previewSketchPattern()
-        await document.waitUntilIdle()
-        XCTAssertTrue(document.canApplySketchPattern, document.error ?? "Expected the default 2 × 2 grid.")
-        let lastGood = try XCTUnwrap(document.sketchPattern?.preview?.session.draft)
+        XCTAssertTrue(document.sketchPreviewIsQueued)
+        let initial = try await waitForObservation("automatic default 2 × 2 sketch grid", timeout: .seconds(5)) {
+            document.canApplySketchPattern ? document.sketchPattern?.preview : nil
+        }
+        XCTAssertEqual(initial.rebuiltBodyCount, 0)
+        let lastGood = initial.session.draft
         let link = try XCTUnwrap(lastGood.rectangularPatterns.first)
         XCTAssertEqual(lastGood.entities.count, 4)
         XCTAssertEqual(document.sketch?.draft, source)
         document.setSketchPatternField(.columnSpacing, text: "0")
-        document.previewSketchPattern()
-        await document.waitUntilIdle()
+        XCTAssertFalse(document.canApplySketchPattern)
+        XCTAssertEqual(document.sketchPattern?.preview?.session.draft, lastGood)
+        _ = try await waitForObservation("automatic sketch grid rejects zero spacing", timeout: .seconds(5)) {
+            document.error
+        }
         XCTAssertFalse(document.canApplySketchPattern)
         XCTAssertEqual(document.sketchPattern?.previewIsCurrent, false)
         XCTAssertNotNil(document.error)
@@ -14906,13 +15050,14 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertFalse(document.canUndo)
         document.setSketchPatternField(.columnSpacing, text: "20 mm")
         document.setSketchPatternField(.columns, text: "3")
-        document.previewSketchPattern()
-        await document.waitUntilIdle()
-        XCTAssertTrue(document.canApplySketchPattern, document.error ?? "Expected a 3 × 2 grid.")
-        let revised = try XCTUnwrap(document.sketchPattern?.preview?.session.draft)
+        let revisedPreview = try await waitForObservation("automatic sketch grid uses the final counts and spacing", timeout: .seconds(5)) {
+            document.canApplySketchPattern ? document.sketchPattern?.preview : nil
+        }
+        let revised = revisedPreview.session.draft
         let revisedLink = try XCTUnwrap(revised.rectangularPatterns.first)
         XCTAssertEqual(revised.entities.count, 6)
         XCTAssertEqual(revisedLink.id, link.id)
+        XCTAssertEqual(revisedLink.columnSpacing, 20)
         XCTAssertTrue(link.outputIDs.isSubset(of: revisedLink.outputIDs))
         document.applySketchPattern()
         XCTAssertNil(document.sketchPattern)
@@ -15157,7 +15302,11 @@ final class PhaseThreeTests: XCTestCase {
         document.showSketch(.init(frame: SketchFrame(.xy), support: .datum(.xy), draft: source))
         document.sketchTools.select(.init(seed, .entity), additive: false)
         document.beginSketchCircularPattern()
+        XCTAssertTrue(document.sketchPreviewIsQueued)
         document.toggleSketchPatternCenterPicking()
+        XCTAssertFalse(document.sketchPreviewIsQueued)
+        XCTAssertFalse(document.canPreviewSketchPattern)
+        XCTAssertFalse(document.canApplySketchPattern)
         document.cancelCommand()
         XCTAssertNotNil(document.sketchPattern, "Escape should cancel center picking before the whole pattern.")
         document.toggleSketchPatternCenterPicking()
@@ -15165,10 +15314,10 @@ final class PhaseThreeTests: XCTestCase {
         document.setSketchPatternCenter(center)
         document.setSketchPatternField(.instances, text: "4")
         document.setSketchPatternField(.sweep, text: "-180 deg")
-        document.previewSketchPattern()
-        await document.waitUntilIdle()
-        XCTAssertTrue(document.canApplySketchPattern, document.error ?? "Expected a clockwise half turn.")
-        let accepted = try XCTUnwrap(document.sketchPattern?.preview?.session.draft)
+        let initial = try await waitForObservation("automatic circular sketch pattern after picking a center", timeout: .seconds(5)) {
+            document.canApplySketchPattern ? document.sketchPattern?.preview : nil
+        }
+        let accepted = initial.session.draft
         let orbit = try XCTUnwrap(accepted.circularPatterns.first)
         XCTAssertEqual(orbit.center, center)
         XCTAssertEqual(orbit.count, 4)
@@ -15178,9 +15327,9 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.sketch?.draft, source)
         document.toggleSketchPatternCenterPicking()
         document.setSketchPatternCenter(seedCenter)
-        await document.waitUntilIdle()
-        document.previewSketchPattern()
-        await document.waitUntilIdle()
+        _ = try await waitForObservation("automatic circular sketch pattern rejects a coincident center", timeout: .seconds(5)) {
+            document.error
+        }
         XCTAssertFalse(document.canApplySketchPattern)
         XCTAssertEqual(document.sketchPattern?.preview?.session.draft, accepted)
         XCTAssertNotNil(document.error)
@@ -15188,10 +15337,10 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.sketch?.draft, source)
         document.toggleSketchPatternCenterPicking()
         document.setSketchPatternCenter(center)
-        await document.waitUntilIdle()
-        document.previewSketchPattern()
-        await document.waitUntilIdle()
-        XCTAssertTrue(document.canApplySketchPattern)
+        let corrected = try await waitForObservation("automatic circular sketch pattern recovers after center repair", timeout: .seconds(5)) {
+            document.canApplySketchPattern ? document.sketchPattern?.preview : nil
+        }
+        XCTAssertEqual(corrected.session.draft, accepted)
         document.applySketchPattern()
         XCTAssertNil(document.sketchPattern)
         XCTAssertEqual(document.sketch?.draft, accepted)
