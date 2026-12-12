@@ -6,6 +6,43 @@ import XCTest
 @testable import MacCadCore
 
 final class ModelConfigurationTests: XCTestCase {
+    @MainActor func testMCPConfigurationPlanPreviewsNewDepthAndUndoesCaptureAndApplyTogether() async throws {
+        let history = makeHistory()
+        try await setParameters([parameter("stock_depth", "4 mm")], in: history)
+        let plate = try await addPlate(to: history, drivenBy: "stock_depth")
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        let baseline = document.part.package.manifest
+        let steps: [MacCadMCP.Object] = [
+            ["command": "maccad_capture_configuration", "as": "thin", "arguments": ["name": "Thin"]],
+            ["command": "maccad_capture_configuration", "as": "thick", "arguments": ["name": "Thick"]],
+            ["command": "maccad_edit_configuration", "arguments": ["configurationID": "$thick", "overrides": [
+                ["parameterID": "$thick.overrides.0.parameterID", "formula": ["text": "0.5", "lengthUnit": "in"]]]]],
+            ["command": "maccad_compare_configurations", "arguments": ["configurationIDs": ["$thin", "$thick"]]],
+            ["command": "maccad_preview_configuration", "arguments": ["configurationID": "$thick"]]
+        ]
+        let plan = try MacCadModelingPlan(label: "Stock options", objects: steps)
+        try MacCadMCP(application: Application()).beginPlan(plan, in: document, revision: baseline.revision)
+        try await waitUntil(iterations: 600) { document.modelingPlan?.phase != .preparing }
+        let ready = try XCTUnwrap(document.modelingPlan)
+        guard ready.phase == .ready else { return XCTFail(ready.issue ?? "Configuration preview failed") }
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        let rows = try XCTUnwrap(ready.results[3]["rows"] as? [MacCadMCP.Object])
+        XCTAssertEqual(rows.compactMap { $0["name"] as? String }, ["Thin", "Thick"])
+        document.setReviewView(.proposed)
+        let preview = try XCTUnwrap(document.visibleGeometry.first { $0.id == plate.id })
+        XCTAssertEqual(preview.scene.properties.maximum.z, 12.7, accuracy: 1e-7)
+        try document.applyModelingPlan(id: ready.id)
+        XCTAssertEqual(document.part.package.manifest.revision, baseline.revision + 1)
+        XCTAssertEqual(document.productConfigurations.count, 2)
+        XCTAssertTrue(document.part.assembledBodies.first?.scene.solid === preview.scene.solid)
+        document.undo()
+        XCTAssertTrue(document.productConfigurations.isEmpty)
+        XCTAssertEqual(document.part.package.manifest.parameters, baseline.parameters)
+        XCTAssertEqual(try XCTUnwrap(document.part.assembledBodies.first).scene.properties.maximum.z, 4, accuracy: 1e-7)
+        await document.discardRecovery()
+    }
+
     @MainActor func testConfigurationComparisonKeepsLivePartAndAppliesThePreviewedSolidIDs() async throws {
         let history = makeHistory()
         try await setParameters([parameter("stock_depth", "4 mm"), parameter("column_count", "2", kind: .number)], in: history)

@@ -62,11 +62,11 @@ Use `maccad_preview_plan` to evaluate a sequence of edits against the current do
 
 Use **Current** and **Proposed** to compare the model in the native viewport. Click **Apply Plan** or call `maccad_apply_plan` with the matching `document` and `planId`. One Undo reverses the whole plan. Use **Cancel**, Escape, or `maccad_cancel_plan` to discard it. Changes to the accepted model or selection invalidate the preview. Saving during review saves the accepted model.
 
-Plans allow the sketch, extrusion, feature, parameter, body metadata, sketch visibility, component, joint, assembly motion, and units tools. Put named result aliases in `as` and refer to earlier IDs with `$outline`, or specify a named field such as `$plate.bodyID`. Use `{"$result":{"step":1,"path":["bodies",0,"id"]}}` to reference a typed value by zero-based step number and field path. The preview owns the document, revision, and commit settings for every step. MacCad stops on the first invalid edit. A plan can use up to 256 KiB of JSON, 100 total steps, and 16 edits while active solids exist. Preview preparation has a 90-second deadline.
+Plans allow the sketch, extrusion, feature, parameter, body metadata, sketch visibility, component, joint, assembly motion, product configuration, and units tools. Put named result aliases in `as` and refer to earlier IDs with `$outline`, or specify a named field such as `$plate.bodyID`. Use `{"$result":{"step":1,"path":["bodies",0,"id"]}}` to reference a typed value by zero-based step number and field path. The preview owns the document, revision, and commit settings for every step. MacCad stops on the first invalid edit. A plan can use up to 256 KiB of JSON, 100 total steps, and 16 edits while active solids exist. Preview preparation has a 90-second deadline.
 
 ### Find geometry created earlier in a plan
 
-Run `maccad_get_sketch_regions`, `maccad_get_topology`, `maccad_get_planar_face`, `maccad_list_components`, `maccad_list_joints`, `maccad_list_screw_drives` and `maccad_list_motions` as read-only plan steps. They see the successful steps before them. A normal tool call reads the committed document. Discovery steps count toward the total step limit and take no edit or Undo slot. Use `expectedCount` on a region or topology query to fail the plan if the full match count differs, even when `limit` only returns the first page.
+Run `maccad_get_sketch_regions`, `maccad_get_topology`, `maccad_get_planar_face`, `maccad_list_components`, `maccad_list_joints`, `maccad_list_screw_drives`, `maccad_list_motions`, `maccad_list_configurations` and `maccad_compare_configurations` as read-only plan steps. They see the successful steps before them. A normal tool call reads the committed document. Discovery steps count toward the total step limit and take no edit or Undo slot. Use `expectedCount` on a region or topology query to fail the plan if the full match count differs, even when `limit` only returns the first page.
 
 For topology, pass the current body ID and optionally pin its producing `featureID`. Filter edges by `curve`, or faces by `surface` and `extrusionCap`. To match by position, give `nearPointMM: [x, y, z]` and a positive `withinMM`. The distance is to the exact edge or face centroid or vertex position. Coordinates default to the assembled model. Set `space: "authored"` to use the body’s component frame. A topology result exposes the ordered page of `references` and a `selector` with `body`, `featureID`, and `reference` for each item.
 
@@ -390,6 +390,31 @@ Poll `maccad_plan_status`. The nut starts at a neutral position of 1 mm. A quart
 - **Remove or detach.** Use `maccad_remove_screw_drive` with `driveID` and an explicit `keepPose`. Choose `false` to restore the authored positions or `true` to preserve the verified poses as two editable Move / Rotate features. The latter returns `shaftMoveID` and `nutMoveID`.
 
 Each edit is also available individually with `document` and `revision` and opens a reviewable plan. To compare opposite thread hands, open a copy of [Gemini Twin Screws](../Examples/README.md#24-gemini-twin-screws). Set **Left feed** and **Right feed** to `angle: 9.42477796076938` (540°) in one plan. Check the proposed nut positions of 28 mm and 4 mm before applying.
+
+### Compare and switch product configurations
+
+Open a copy of [25 Atlas Radial Cooler](../Examples/README.md#25-atlas-radial-cooler). Call `maccad_list_configurations` with `document` to read the current `revision`, saved IDs and parameter overrides.
+
+1. Call `maccad_compare_configurations` with `document`, `revision` and `configurationIDs` in Tower, Low profile order. Each of the one to eight distinct IDs gets a row with either assembled bodies or a `diagnostic`. The live model stays unchanged.
+2. Expect 36 bodies for Tower and 20 for Low profile. Compare the blue **Cooling fin** by ID. Its `sizeMM` along Z drops from 36 to 12. The flange stays 116 mm across. Each body also reports `minimumMM`, `maximumMM`, `solidCount` and `volumeMM3`.
+3. Call `maccad_preview_configuration` with `document`, `revision` and the Low profile ID as `configurationID`. This rebuilds the selected variant. Check `maccad_plan_status` for a ready preview, then pass `document` and `planId` to `maccad_apply_plan` or `maccad_cancel_plan`. Apply accepts the previewed solids in one undoable edit.
+
+To try a third size, send these steps to `maccad_preview_plan` with the latest revision. The example captures the current unlocked formulas, edits the new variant and previews it in one plan. The two original configurations stay available.
+
+```json
+[
+  {"command":"maccad_capture_configuration","as":"medium","arguments":{"name":"Medium"}},
+  {"command":"maccad_edit_configuration","arguments":{"configurationID":"$medium","overrides":[
+    {"parameterID":"$medium.overrides.0.parameterID","formula":{"text":"24 mm","lengthUnit":"mm"}},
+    {"parameterID":"$medium.overrides.1.parameterID","formula":{"text":"24","lengthUnit":"mm"}}
+  ]}},
+  {"command":"maccad_preview_configuration","arguments":{"configurationID":"$medium"}}
+]
+```
+
+The proposed cooler has 24 fins, each 24 mm tall. The indices above follow Atlas's parameter order. In another document, match `parameterName` to `parameterID` before editing. Omitted overrides keep their formulas. A name-only edit renames the variant.
+
+To replace a saved set with all current unlocked formulas, pass its `configurationID` and a `name` to `maccad_capture_configuration`. To delete a saved set while keeping the current geometry, use `maccad_remove_configuration` with its ID. Like edits, these calls require `document` and `revision` and return a plan for review. Saving formulas can succeed even when a solid cannot rebuild. Compare before switching to catch errors.
 
 ### Check assembly travel
 

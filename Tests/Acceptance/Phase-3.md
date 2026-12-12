@@ -3564,6 +3564,14 @@ Run the [MCP harness](../../docs/mcp.md#verify-a-build). Verify component creati
 
 On a copy of [Orion Index Table](../../Examples/README.md#21-orion-index-table), rotate the index arm to 90° about Z. Its five bodies retain the 19 mm placement height. The handle insert’s center moves to XY (0, 54) mm. The eight fixed bodies and all 40 feature records stay unchanged.
 
+## Local MCP product configurations
+
+Run `ModelConfigurationTests` and `ModelingPlanTests`. Capture two variants, edit the second through a parameter ID returned in the plan, compare and preview it. The 4 mm plate should appear 12.7 mm thick in Proposed. Apply must retain that solid and advance one revision. One Undo restores the original depth and configuration list.
+
+Run the stdio harness. An invalid zero depth must produce a diagnostic beside a valid 240 mm³ row. Reject duplicate IDs, duplicate overrides and stale revisions. Cancel the repaired preview, then apply it and reopen the 720 mm³ plate. Recapture in place and delete one variant while retaining the other.
+
+On a copy of [Atlas](../../Examples/README.md#25-atlas-radial-cooler), compare Tower and Low profile. Verify 36 and 20 bodies respectively. Preview and apply the shorter variant, Undo, Redo, save and reopen. Both configurations must remain available.
+
 ## Local MCP screw drives
 
 Run `ScrewDriveTests`, `LeadScrewTests`, `AssemblyMotionTests` and `ModelingPlanTests`. On a shaft rotated onto the X axis, discovery should retain the original hardware identities. A quarter turn positions the nut 0.75 mm from the shaft origin. Travel outside the modeled range must roll back the entire plan.

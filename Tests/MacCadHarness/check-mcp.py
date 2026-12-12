@@ -81,6 +81,8 @@ def check(client, scratch):
             "maccad_list_joints", "maccad_create_joint", "maccad_edit_joint", "maccad_remove_joint",
             "maccad_lead_screw", "maccad_matching_nut", "maccad_list_screw_drives",
             "maccad_create_screw_drive", "maccad_edit_screw_drive", "maccad_remove_screw_drive",
+            "maccad_list_configurations", "maccad_capture_configuration", "maccad_edit_configuration",
+            "maccad_remove_configuration", "maccad_compare_configurations", "maccad_preview_configuration",
             "maccad_boolean", "maccad_split_body", "maccad_body_pattern", "maccad_list_motions", "maccad_set_motion",
             "maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole",
             "maccad_create_sketch_geometry", "maccad_edit_sketch_geometry", "maccad_fillet", "maccad_chamfer"} <= {
@@ -182,6 +184,7 @@ def check(client, scratch):
     check_component_alignment(client, scratch)
     check_joint_definitions(client, scratch)
     check_screw_drives(client, scratch)
+    check_configurations(client, scratch)
     if os.environ.get("MACCAD_CHECK_MERIDIAN") == "1":
         check_assembly_travel(client, scratch)
         print("MacCad MCP verified Meridian adaptive travel, motion preview, Undo and reopen")
@@ -279,6 +282,62 @@ def check_component_placement(client, scratch):
     components = client.call("list_components", document=reopened["id"])["components"]
     assert components[1] == {**arm, "name": "Index arm", "rotationDegrees": [0, 0, 0]}
     client.call("close_document", document=reopened["id"])
+
+
+def check_configurations(client, scratch):
+    document = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=document, **args)
+
+    def preview(tool, expected="ready", **args):
+        receipt = call(tool, revision=call("list_configurations")["revision"], **args)
+        return wait_for_plan(client, document, receipt, expected)
+
+    def apply(tool, **args):
+        plan = preview(tool, **args)
+        call("apply_plan", planId=plan["planId"])
+        return plan["results"][0]
+
+    preview("capture_configuration", "failed", name="Empty")
+    profile = call("create_sketch", revision=0, plane="XY", shape="rectangle", width=6, height=10)
+    params = call("set_parameters", revision=profile["revision"], parameters=[
+        {"name": "depth", "kind": "length", "formula": {"text": "4 mm", "lengthUnit": "mm"}}])
+    call("extrude", revision=params["revision"], sketch=profile["feature"]["id"], distance=4, distanceFormula="depth")
+    low = apply("capture_configuration", name="Short")["id"]
+    tall = apply("capture_configuration", name="Tall")
+    high = tall["id"]
+    change = dict(parameterID=tall["overrides"][0]["parameterID"], formula=dict(text="0 mm", lengthUnit="mm"))
+    preview("edit_configuration", "failed", configurationID=high, overrides=[change, change])
+    apply("edit_configuration", configurationID=high, overrides=[change])
+    before = call("get_model")["manifest"]
+    rev = call("list_configurations")["revision"]
+    call("compare_configurations", revision=rev - 1, configurationIDs=[low], error=True)
+    call("compare_configurations", revision=rev, configurationIDs=[low, low], error=True)
+    invalid, valid = call("compare_configurations", revision=rev, configurationIDs=[high, low])["rows"]
+    assert invalid["diagnostic"] and "bodies" not in invalid
+    assert math.isclose(valid["bodies"][0]["volumeMM3"], 240)
+    preview("preview_configuration", "failed", configurationID=high)
+    assert call("get_model")["manifest"] == before
+    change["formula"]["text"] = "12 mm"
+    apply("edit_configuration", configurationID=high, name="Long", overrides=[change])
+    proof = preview("preview_configuration", configurationID=high)
+    assert math.isclose(proof["bodies"][0]["volumeMM3"], 720)
+    call("cancel_plan", planId=proof["planId"])
+    assert math.isclose(call("get_model")["document"]["bodies"][0]["volumeMM3"], 240)
+    apply("preview_configuration", configurationID=high)
+    path = str(scratch / "Two lengths.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    document = client.call("open_document", path=path)["id"]
+    assert math.isclose(call("get_model")["document"]["bodies"][0]["volumeMM3"], 720)
+    assert [row["name"] for row in call("list_configurations")["configurations"]] == ["Short", "Long"]
+    updated = apply("capture_configuration", configurationID=low, name="Duplicate")
+    assert updated["id"] == low and updated["overrides"] == call("list_configurations")["configurations"][1]["overrides"]
+    apply("remove_configuration", configurationID=low)
+    assert [row["id"] for row in call("list_configurations")["configurations"]] == [high]
+    call("save_document")
+    call("close_document")
 
 
 def check_screw_drives(client, scratch):
@@ -2424,4 +2483,4 @@ if __name__ == "__main__":
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
     if not benchmark_only:
-        print("MacCad MCP verified: Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+        print("MacCad MCP verified: Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations, reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")

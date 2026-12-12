@@ -125,4 +125,18 @@ Turn both handwheels in the same direction and watch the nuts travel in opposite
 2. Select **Right feed**, enter the same **540°**, then choose **Preview**. Both nuts started at **16 mm**. The copper nut rises to **28 mm** and the brass nut drops to **4 mm**, measured from their shaft origins.
 3. Choose **Apply**, then **Undo** to return both nuts to the same height.
 
+### 25 Atlas Radial Cooler
+
+[Open the editable model](25%20Atlas%20Radial%20Cooler.maccad) · [Compare product configurations](../docs/solid-modeling.md#compare-product-configurations) · [Create a third variant through MCP](../docs/mcp.md#compare-and-switch-product-configurations)
+
+| Tower · 32 fins, 36 mm tall | Low profile · 16 fins, 12 mm tall |
+| --- | --- |
+| [![Tall radial fins around the copper hub](screenshots/25-atlas-tower.png)](screenshots/25-atlas-tower.png) | [![Short fins with wider gaps on the same mounting flange](screenshots/25-atlas-low-profile.png)](screenshots/25-atlas-low-profile.png) |
+
+The blue fin is the source of the circular pattern. Two parameters control the design. `fin_count` changes the spacing around the hub, and `fin_height` drives the fins, copper hub and steel sleeve together.
+
+1. Open a copy, press **Command-K** and choose **Product Configurations**. Select **Tower** and **Low profile**, then choose **Compare**.
+2. Choose **Preview** on **Low profile**. The fin count drops from 32 to 16 and overall height falls from 46 to 22 mm. The 116 mm flange and all eight mounting holes stay in place.
+3. Choose **Apply** to switch to the shorter cooler. **Undo** restores the tower in one step.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

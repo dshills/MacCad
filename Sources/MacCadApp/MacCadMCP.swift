@@ -230,7 +230,7 @@ struct MacCadMCP {
         tool("shop_drawing", "Show, save, or export a body-specific shop drawing. Set useCurrentSection to copy the assembled viewport section. Choose PDF, SVG, or DXF with the export path extension.",
              ["body": string, "action": choice(["show", "saveLayout", "export"]), "settings": object,
               "useCurrentSection": boolean, "revision": integer, "path": string, "overwrite": boolean], requiring: ["body", "action"])
-    ]
+    ] + configurationTools
 
     func call(_ name: String, _ values: Object) async throws -> Object {
         let args = Arguments(values: values)
@@ -339,6 +339,15 @@ struct MacCadMCP {
             try requireRevision(args, in: doc)
             return try await evaluate(pocket(args, in: doc.part, geometry: doc.geometry), args: args, in: doc)
         case "maccad_set_extrusion_depth": return try await evaluate(extrusionDepth(args, in: doc.part), args: args, in: doc)
+        case "maccad_list_configurations": return configurationList(in: doc.part.package.manifest)
+        case "maccad_compare_configurations":
+            try requireRevision(args, in: doc)
+            let comparison = try await doc.inspectProductConfigurations(args.required("configurationIDs"))
+            return comparisonSummary(comparison, revision: doc.part.package.manifest.revision)
+        case "maccad_capture_configuration": return try previewSingleStep(.captureConfiguration, args, in: doc)
+        case "maccad_edit_configuration": return try previewSingleStep(.editConfiguration, args, in: doc)
+        case "maccad_remove_configuration": return try previewSingleStep(.removeConfiguration, args, in: doc)
+        case "maccad_preview_configuration": return try previewSingleStep(.previewConfiguration, args, in: doc)
         case "maccad_set_parameters", "maccad_set_body", "maccad_set_sketch_visibility", "maccad_set_units":
             try await editMetadata(name, args: args, in: doc)
         case "maccad_preview_plan":
@@ -1110,6 +1119,12 @@ struct MacCadMCP {
                 case .pocket: edit = try await pocket(args, in: part, geometry: geometry)
                 case .setExtrusionDepth: edit = try extrusionDepth(args, in: part)
                 case .editFeature: edit = try nativeFeatureEdit(args, in: part)
+                case .listConfigurations: result = configurationList(in: part.package.manifest)
+                case .compareConfigurations:
+                    let comparison = try await history.compareConfigurations(args.required("configurationIDs"))
+                    result = comparisonSummary(comparison, revision: part.package.manifest.revision)
+                case .captureConfiguration, .editConfiguration, .removeConfiguration, .previewConfiguration:
+                    result = try await configurationStep(step.command, args: args, history: history)
                 case .setParameters, .setBody, .setSketchVisibility, .setUnits:
                     edit = try nativeMetadataEdit(step.command.rawValue, args: args, in: part)
                 }
@@ -1585,7 +1600,7 @@ struct MacCadMCP {
         try JSONSerialization.jsonObject(with: JSONEncoder().encode(value), options: .fragmentsAllowed)
     }
 
-    private func vector(_ point: SIMD3<Double>) -> [Double] { [point.x, point.y, point.z] }
+    func vector(_ point: SIMD3<Double>) -> [Double] { [point.x, point.y, point.z] }
 
     struct Arguments {
         let values: Object

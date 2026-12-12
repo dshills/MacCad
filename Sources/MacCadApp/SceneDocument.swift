@@ -1925,6 +1925,15 @@ final class SceneDocument: ObservableObject {
         viewportGeneration = UUID()
     }
 
+    func inspectProductConfigurations(_ ids: [CADID]) async throws -> ConfigurationComparison {
+        guard canEditProductConfigurations else { throw ModelInputError("Finish editing before comparing saved configurations.") }
+        let comparison = try await history.compareConfigurations(ids)
+        guard history.configurationComparisonIsCurrent(comparison) else {
+            throw ModelInputError("The model changed. Compare the configurations again.")
+        }
+        return comparison
+    }
+
     func compareProductConfigurations(_ ids: [CADID]) {
         guard let editor = productConfigurationEditorID, !isWorking, !saving, !fileFinalizing else { return }
         clearProductConfigurationComparison()
