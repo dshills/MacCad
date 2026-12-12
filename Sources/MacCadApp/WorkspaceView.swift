@@ -846,7 +846,7 @@ struct WorkspaceView: View {
             ZStack(alignment: .topLeading) {
                 SketchInspector(document: document, tools: document.sketchTools, session: session, planeOffsetFocus: offsetFocus).id(session.id)
                     .opacity(showsSketchInspector ? 1 : 0).allowsHitTesting(showsSketchInspector)
-                    .disabled(!showsSketchInspector).accessibilityHidden(!showsSketchInspector)
+                    .disabled(!showsSketchInspector || document.sketchProjectionVisit != nil).accessibilityHidden(!showsSketchInspector)
                 if let projection { SketchEdgeProjectionInspector(document: document, projection: projection, style: style) }
                 else if let mirror = document.sketchMirror { SketchMirrorInspector(document: document, mirror: mirror, session: session, style: style) }
                 else if let outline = document.sketchOutline { SketchOutlineInspector(document: document, outline: outline, session: session, style: style) }

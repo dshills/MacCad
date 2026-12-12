@@ -77,8 +77,10 @@ struct SolidViewportWorkspace: View {
     var body: some View {
         let bodies = document.visibleGeometry, bounds = bodies.map(\.scene.properties)
         let studio = document.effectiveStudioSettings != nil
-        let exploded = document.isShowingExplodedView, comparison = exploded || studio ? nil : split
-        let activeSection = !exploded && !document.showsSketchCanvas && !bodies.isEmpty ? section : nil
+        let exploded = document.isShowingExplodedView, sourceVisit = document.sketchProjectionVisit
+        let comparesGeometry = !exploded && !studio && sourceVisit == nil
+        let comparison = comparesGeometry ? split : nil
+        let activeSection = !exploded && sourceVisit == nil && !document.showsSketchCanvas && !bodies.isEmpty ? section : nil
         let dimensionBodies = comparison != nil && activeSection == nil ? document.blueprintDimensionBodies : []
         let dimensions = BlueprintDimensions(bounds: dimensionBodies.map(\.scene.properties))
         let showsCallouts = comparison != nil && activeSection == nil && document.measurementMode == nil
@@ -112,7 +114,7 @@ struct SolidViewportWorkspace: View {
             ZStack(alignment: .topTrailing) {
                 MetalViewport(document: document, viewportCamera: viewportCamera, blueprintSplit: comparison, section: activeSection,
                               sectionGeometry: result?.geometry, focusedSectionBody: focusedSlice?.body, refinements: refinements,
-                              changeSplit: exploded || studio ? nil : { split = $0 },
+                              changeSplit: comparesGeometry ? { split = $0 } : nil,
                               toggleFeatureTrail: exploded || studio ? nil : { showHistory.toggle() },
                               dropLibraryPart: dropLibraryPart)
                 if !exploded, !studio, let reading = document.viewportReading, let span = reading.span {
@@ -183,7 +185,7 @@ struct SolidViewportWorkspace: View {
                                 .accessibilityAddTraits(comparison == nil ? [] : .isSelected)
                                 .help(exploded ? "Close Exploded View to use Blueprint." :
                                       split == nil ? "Open the Blueprint comparison" : "Close the Blueprint comparison")
-                                .disabled(exploded)
+                                .disabled(exploded || sourceVisit != nil)
                                 Button {
                                     if section != nil { section = nil }
                                     else if let extent = ViewportSection.Axis.y.extent(of: bounds) {
@@ -196,7 +198,7 @@ struct SolidViewportWorkspace: View {
                                 }
                                 .accessibilityLabel(activeSection == nil ? "Show Section" : "Hide Section")
                                 .help(exploded ? "Close Exploded View to inspect a section." : "Inspect an interior section through visible bodies")
-                                .disabled(exploded || (section == nil && bodies.isEmpty))
+                                .disabled(exploded || sourceVisit != nil || (section == nil && bodies.isEmpty))
                                 savedViewsButton
                                 Button("Studio", systemImage: "camera.aperture", action: document.toggleStudio)
                                     .disabled(!document.canSwitchStudio)
@@ -239,7 +241,7 @@ struct SolidViewportWorkspace: View {
                 }
             }
             .overlay(alignment: .topLeading) {
-                if !studio, document.showsBodyIsolation {
+                if sourceVisit == nil, !studio, document.showsBodyIsolation {
                     Button("Exit Isolation", systemImage: "scope", action: document.exitBodyIsolation)
                         .help("Restore the previous view and saved visibility")
                         .padding(6).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
@@ -247,7 +249,9 @@ struct SolidViewportWorkspace: View {
                 }
             }
             .overlay(alignment: .bottomLeading) {
-                if let prompt {
+                if let source = sourceVisit?.source {
+                    projectionSourceBanner(source).padding(12)
+                } else if let prompt {
                     pickPrompt(prompt.message, icon: prompt.icon, tint: prompt.tint)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("Solid viewport")) } action: { pickPromptFrame = $0 }
                         .padding(12)
@@ -287,6 +291,16 @@ struct SolidViewportWorkspace: View {
         }
     }
 
+    private func projectionSourceBanner(_ source: SceneDocument.SketchProjectionSource) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Projection Source", systemImage: "link").font(.subheadline.weight(.semibold))
+                .foregroundStyle(style.linear)
+            Text(document.projectedEdgeLabel(source.pick.version, key: source.pick.key)).font(.callout)
+            Text(source.featureName).font(.caption).foregroundStyle(.secondary)
+            Button("Back to Sketch", systemImage: "arrow.uturn.backward", action: document.returnToProjectingSketch)
+        }
+        .padding(10).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+    }
 
     private var savedViewsButton: some View {
         Button("Saved Views", systemImage: "bookmark") { document.showSavedCameraViews() }

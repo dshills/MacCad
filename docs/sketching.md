@@ -155,7 +155,11 @@ In Rotate or Scale, **Pick Pivot** shows the original sketch so you can snap to 
 
 ## Project geometry from an earlier solid
 
-Choose **Project Edge** in the Sketch toolbar to link a straight edge, circle, arc, or supported single-span spline from an earlier solid. Circular edges must lie in a plane parallel to the sketch. Click the edge in Solid or select it by name, then use **Look at Projection** to inspect it face-on. Choose **Construction** for guides or **Profile** for geometry you plan to extrude or cut. **Add Linked Edge** preserves access to the projected endpoints, centers, control points, and line midpoints. Use **Projected Edges** to replace the source with the same curve kind or make the curve independent at its current coordinates.
+Choose **Project Edge** in the Sketch toolbar to link a straight edge, circle, arc, or supported single-span spline from an earlier solid. Circular edges must lie in a plane parallel to the sketch. Click the edge in Solid or select it by name, then use **Look at Projection** to inspect it face-on. Choose **Construction** for guides or **Profile** for geometry you plan to extrude or cut. **Add Linked Edge** preserves access to the projected endpoints, centers, control points, and line midpoints.
+
+Projected curves are dashed on the canvas and marked **Linked** in **Projected Edges**. Select the edge name to find its curve in the sketch. **Show Source** highlights the original solid edge at its position in the feature history. Choose **Back to Sketch** or press Escape to return to the same draft and selection.
+
+For an edge that MacCad can trace to an editable source sketch, open the edge’s menu and choose **Finish & Edit Source Sketch…**. Finish or cancel any drawing gesture first. MacCad applies pending dimension edits through the normal sketch checks before opening the source sketch. Finishing a change to that source rebuilds the linked curve and dependent features. Use **Replace Edge…** to repair the link with a compatible curve or **Make Independent** to keep the current curve and edit it directly.
 
 When you edit or replace the sketch's support plane, **Open Sketch** refreshes the linked curves and solves their constraints on the proposed plane. If a projection fails, MacCad identifies the link. With a usable original sketch, adjust the proposed plane or cancel and repair the link in the original sketch. When the original sketch is blocked, the editor opens for link repair on the replacement plane.
 

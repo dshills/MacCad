@@ -9288,6 +9288,131 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertThrowsError(try duplicateLink.validate())
     }
 
+    @MainActor func testShowProjectedEdgeSourcePreservesTheNativeDraftAndEditsTheAuthoringSketch() async throws {
+        let history = makeHistory()
+        var base = SketchDraft()
+        let sides = try base.rectangle(.zero, Point2(60, 40), dimensioned: true)
+        let width = try XCTUnwrap(base.constraints.first { $0.kind == .length && $0.refs == [SketchRef(sides[0], .entity)] })
+        let profile = Feature.sketch(base, name: "Stock Profile")
+        let stock = Feature.extrude(profile.id, distance: 8, name: "Stock Extrusion")
+        try await append([profile, stock], to: history)
+        let original = try bodyFor(stock.id, in: history)
+        let registered = Feature(.transform(.init(translation: SIMD3(12, 0, 0))), inputs: [.target(original.version)], name: "Register Stock")
+        try await append(registered, to: history)
+        let source = try bodyFor(registered.id, in: history)
+        let edge = try source.edgeKey { points in
+            points.count == 2 && points.allSatisfy { abs($0.y - 40) < 1e-6 && abs($0.z - 8) < 1e-6 }
+        }
+        let (rawLayout, guide, circle, _) = try await projectedMidpointCircle(from: source, edge: edge, offset: 10)
+        var layout = rawLayout
+        layout.name = "Linked Pin Layout"
+        let pin = Feature.extrude(layout.id, distance: 3, name: "Locator Pin")
+        let moved = Feature(.transform(.init(translation: SIMD3(65, 0, 0))), inputs: [.target(source.version)], name: "Later Stock Move")
+        try await append([layout, pin, moved], to: history)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        let saved = document.part.package.manifest, camera = document.camera
+        let pinID = try bodyFor(pin.id, in: history).id
+        document.editFeature(layout.id)
+        await document.waitUntilIdle()
+        let session = try XCTUnwrap(document.sketch)
+        let reference = try XCTUnwrap(document.sketchProjectionSources(for: session)[guide])
+        XCTAssertEqual(reference.featureName, "Register Stock")
+        XCTAssertEqual(reference.sketch?.id, profile.id)
+        XCTAssertEqual(reference.sketch?.name, "Stock Profile")
+        let selection = SketchRef(circle, .entity)
+        document.sketchTools.select(selection, additive: false)
+
+        document.sketchTools.guides = [.zero]
+        document.showSketchProjectionSource(guide)
+        document.finishSketch(editingSourceOf: guide)
+        XCTAssertTrue(document.showsSketchCanvas)
+        XCTAssertNil(document.sketchProjectionVisit)
+        XCTAssertFalse(document.isWorking)
+        document.sketchTools.guides = []
+
+        let returnCamera = document.camera
+        document.showSketchProjectionSource(guide)
+        XCTAssertEqual(document.workspace, .solid)
+        XCTAssertEqual(document.part.active[source.id]?.featureId, moved.id)
+        XCTAssertEqual(document.visibleGeometry.map(\.version), [source.version])
+        XCTAssertEqual(document.visibleGeometry.first?.scene.properties.minimum.x, 12)
+        XCTAssertEqual(document.viewportSubshapePicks, [reference.pick])
+        XCTAssertEqual(reference.pick.key, edge)
+        XCTAssertNotNil(reference.pick.meshOrdinal)
+        XCTAssertFalse(document.canPickInViewport)
+
+        let renderer = try ViewportRenderer()
+        try renderer.setMeshes(document.visibleGeometry.map(\.scene.mesh), light: false)
+        func viewportImage() async throws -> CGImage {
+            try await renderer.captureViewport(width: 640, height: 420, camera: document.camera, framing: nil,
+                                               blueprintSplit: nil, section: nil, clearColor: ViewportRenderer.background,
+                                               contourWidth: 1)
+        }
+        let unmarked = try await viewportImage()
+        try renderer.setSelection(document.viewportSubshapePicks, in: document.visibleGeometry, light: false, increasedContrast: false)
+        let marked = try await viewportImage()
+        let plainPixels = try XCTUnwrap(unmarked.dataProvider?.data) as Data
+        let highlightedPixels = try XCTUnwrap(marked.dataProvider?.data) as Data
+        XCTAssertGreaterThan(zip(plainPixels, highlightedPixels).filter { abs(Int($0.0) - Int($0.1)) > 12 }.count, 100)
+
+        document.switchWorkspace(to: .sketch)
+        XCTAssertEqual(document.camera, returnCamera)
+        document.showSketchProjectionSource(guide)
+        document.orient(.bottom, animated: false)
+        document.cancelCommand()
+        XCTAssertEqual(document.camera, returnCamera)
+        XCTAssertEqual(document.sketch?.draft, session.draft)
+        XCTAssertTrue(document.sketchTools.selection.contains(selection))
+        XCTAssertEqual(document.part.package.manifest, saved)
+
+        document.finishSketch(editingSourceOf: guide)
+        await document.waitUntilIdle()
+        XCTAssertEqual(document.sketch?.id, profile.id, document.error ?? "")
+        XCTAssertEqual(document.part.package.manifest, saved)
+        XCTAssertFalse(document.canUndo)
+        func assertPin(at x: Double) throws {
+            let downstream = try bodyFor(pin.id, in: document.part)
+            XCTAssertEqual(downstream.id, pinID)
+            XCTAssertEqual(downstream.scene.properties.minimum.x, x - 2, accuracy: 1e-5)
+            XCTAssertEqual(document.part.states[layout.id], .valid)
+        }
+        try assertPin(at: 42)
+        await document.finishSketchAndWait(applying: [width.id: .scalar(80)])
+        try assertPin(at: 52)
+        XCTAssertEqual(document.camera, camera)
+        document.undo(); try assertPin(at: 42)
+        document.redo(); try assertPin(at: 52)
+        try await reopenSaved(document, named: "Linked Source.maccad")
+        try assertPin(at: 52)
+    }
+
+    @MainActor func testEditingProjectionSourceCommitsPendingDestinationDimensionsFirst() async throws {
+        let history = makeHistory()
+        let profile = try Feature.rectSketch(.zero, Point2(60, 40), dimensioned: true)
+        let stock = Feature.extrude(profile.id, distance: 8)
+        try await append([profile, stock], to: history)
+        let source = try bodyFor(stock.id, in: history)
+        let edge = try source.edgeKey { points in
+            points.count == 2 && points.allSatisfy { abs($0.y - 40) < 1e-6 && abs($0.z - 8) < 1e-6 }
+        }
+        let (layout, guide, circle, _) = try await projectedMidpointCircle(from: source, edge: edge, offset: 10)
+        let pin = Feature.extrude(layout.id, distance: 3)
+        try await append([layout, pin], to: history)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        document.editFeature(layout.id)
+        await document.waitUntilIdle()
+        let radius = try XCTUnwrap(document.sketch?.draft.constraints.first { $0.kind == .radius && $0.refs == [SketchRef(circle, .entity)] })
+        document.finishSketch(applying: [radius.id: .scalar(3)], editingSourceOf: guide)
+        await document.waitUntilIdle()
+        XCTAssertEqual(document.sketch?.id, profile.id, document.error ?? "")
+        XCTAssertEqual(try bodyFor(pin.id, in: document.part).scene.properties.volume, 27 * .pi, accuracy: 1e-6)
+        document.cancelSketchEditing()
+        document.undo()
+        XCTAssertEqual(try bodyFor(pin.id, in: document.part).scene.properties.volume, 12 * .pi, accuracy: 1e-6)
+    }
+
     @MainActor func testEditingThreeVertexPlaneRefreshesItsLinkedProjectionBeforeFinish() async throws {
         let service = geometry
         let (history, stock, _) = try await makeStockHistory(size: Point2(60, 20), thickness: 20, geometry: service)

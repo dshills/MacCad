@@ -393,6 +393,19 @@ public struct DisplayMesh: Sendable {
     /// Use the published name for an exact legacy match when displaying edge selections.
     public func preferredEdgeReference(_ key: String) -> String { legacyEdgeReferences[key] ?? key }
 
+    /// Follow the kernel's persistent names and aliases to one edge in an earlier body version.
+    public func sharedEdgeReference(_ key: String, in earlier: DisplayMesh) -> String? {
+        let current = preferredEdgeReference(key)
+        guard edgeReferences.values.contains(current) else { return nil }
+        var candidates = Set<String>()
+        let earlierNames = Set(earlier.edgeReferences.values)
+        for name in [current] + legacyEdgeReferences.compactMap({ $0.value == current ? $0.key : nil }) {
+            let prior = earlier.preferredEdgeReference(name)
+            if earlierNames.contains(prior) { candidates.insert(prior) }
+        }
+        return candidates.count == 1 ? candidates.first : nil
+    }
+
     fileprivate init(_ view: MCGMeshView, shape: OpaquePointer?, buildPickIndex: Bool = true) {
         func slice<T>(_ p: UnsafePointer<T>?, _ n: Int) -> UnsafeBufferPointer<T> { UnsafeBufferPointer(start: p, count: n) }
         origin = view.origin.vector

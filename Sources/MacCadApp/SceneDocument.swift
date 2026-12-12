@@ -120,6 +120,17 @@ final class SceneDocument: ObservableObject {
         }
     }
 
+    struct SketchProjectionSource {
+        let pick: Pick
+        let featureName: String
+        let sketch: (id: CADID, name: String)?
+    }
+
+    struct SketchProjectionVisit {
+        let source: SketchProjectionSource
+        let returnCamera: Camera
+    }
+
     enum AssemblyMotionFaceRole: Equatable { case parent, child }
 
     struct AssemblyMotionFaceSelection: Equatable {
@@ -288,6 +299,8 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var sketchFitRequest = SketchFitRequest.all(UUID())
     @Published var sketchDatum = DatumPlane.xy
     @Published private(set) var inspectingSolidDuringSketch = false
+    @Published private(set) var sketchProjectionVisit: SketchProjectionVisit?
+    private var projectionSourceAfterReview: CADID?
     @Published private var sketchSubEditor: SketchSubEditor?
     @Published private(set) var part: PartEvaluation { didSet { manifestCache = ManifestCache() } }
     @Published private var settledPreview: PartHistory.Candidate?
@@ -1289,6 +1302,7 @@ final class SceneDocument: ObservableObject {
     }
 
     var viewportSubshapePicks: [Pick] {
+        if let sketchProjectionVisit { return [sketchProjectionVisit.source.pick] }
         if let pick = assemblyMotionFaceSelection?.pick { return [pick] }
         guard showsModelInputs, !isChoosingSketchPlane, !isEditingParameters,
               productConfigurationEditorID == nil, manufacturingChecksEditorID == nil else { return [] }
@@ -1440,6 +1454,7 @@ final class SceneDocument: ObservableObject {
     func isWithinBodyIsolation(_ id: CADID) -> Bool { !showsBodyIsolation || bodyIsolation?.ids.contains(id) == true }
 
     var visibleGeometry: [EvaluatedBody] {
+        if let visit = sketchProjectionVisit { return part.versions[visit.source.pick.version].map { [$0] } ?? [] }
         if let faceRepair { return faceRepair.body.map { [$0] } ?? [] }
         let visible = authoringVisibleBodyIDs
         if let projection = sketchEdgeProjection, let sketch {
@@ -1633,6 +1648,7 @@ final class SceneDocument: ObservableObject {
     }
 
     var viewportSketches: [ViewportSketch] {
+        if sketchProjectionVisit != nil { return [] }
         let draft = inspectingSolidDuringSketch && confirmation == nil ? sketch : nil
         let boundaries = handoffRegionBoundaries
         var geometry: [ViewportSketch] = visibleSketches.filter { $0.id != draft?.id }.flatMap { id, sketch in
@@ -3155,7 +3171,9 @@ final class SceneDocument: ObservableObject {
 
     func switchWorkspace(to workspace: Workspace) {
         guard canSwitchWorkspace, self.workspace != workspace else { return }
-        if sketch != nil {
+        if workspace == .sketch, sketchProjectionVisit != nil {
+            returnToProjectingSketch()
+        } else if sketch != nil {
             stopCameraTurn(); inspectingSolidDuringSketch = workspace == .solid; viewportGeneration = UUID()
         } else if featureInsertion == nil, let selectedRecord, case .sketch = selectedRecord.parameters {
             editSelected()
@@ -3853,7 +3871,7 @@ final class SceneDocument: ObservableObject {
         else { session.draft.coordinateSpace = .datum }
         finishMeasurement(); saveViewForEditing()
         sketchTools.reset(); sketchHistory = SketchDraftHistory(); canceledSketchGestures.removeAll()
-        sketchSubEditor = nil; inspectingSolidDuringSketch = false
+        sketchSubEditor = nil; sketchProjectionVisit = nil; inspectingSolidDuringSketch = false
         sketch = session; sketchEditFeedback = SketchEditFeedback(); picks = []; error = nil
     }
 
@@ -3893,6 +3911,83 @@ final class SceneDocument: ObservableObject {
             return "Unavailable edge · \(name)"
         }
         return "\(name) · \(mesh.edges.first { $0.key == number }?.isSpline == true ? "Spline edge" : "Edge") \(number)"
+    }
+
+    var canVisitSketchProjectionSource: Bool {
+        canBeginSketchPreviewCommand && !saving && !isExporting && !commandSearch
+            && sketchTools.marquee == nil && !sketchTools.placingCurveSpan
+    }
+
+    var canEditSketchProjectionSource: Bool {
+        canVisitSketchProjectionSource && featureInsertion == nil && profileRepair == nil
+    }
+
+    func sketchProjectionSources(for session: SketchSession) -> [CADID: SketchProjectionSource] {
+        let features = Dictionary(uniqueKeysWithValues: part.package.manifest.features.map { ($0.id, $0) })
+        var sources: [CADID: SketchProjectionSource] = [:]
+        for case .projectedEdge(let version, let key, let entity) in session.projectedEdges {
+            guard !key.isEmpty, let feature = features[version.featureId], let mesh = part.versions[version]?.scene.mesh else { continue }
+            let reference = mesh.preferredEdgeReference(key)
+            guard let ordinal = mesh.edgeOrdinal(for: reference) else { continue }
+            let pick = Pick(kind: .edge, version: version, key: reference, meshOrdinal: ordinal)
+            let profile = projectionSourceSketch(of: pick, features: features)
+            sources[entity] = .init(pick: pick, featureName: feature.name, sketch: profile.map { ($0.id, $0.name) })
+        }
+        return sources
+    }
+
+    private func projectionSourceSketch(of pick: Pick, features: [CADID: Feature]) -> Feature? {
+        var version = pick.version, key = pick.key
+        var visited: Set<BodyVersion> = []
+        while visited.insert(version).inserted, let feature = features[version.featureId],
+              let output = feature.outputs.first(where: { $0.bodyId == version.bodyId }) {
+            if output.disposition == .create {
+                switch feature.parameters {
+                case .extrude, .revolve:
+                    guard let profile = feature.inputs.first(where: { if case .profile = $0 { return true }; return false }),
+                          case .profile(let id) = profile, let source = features[id], case .sketch = source.parameters,
+                          part.sketches[id] != nil else { return nil }
+                    return source
+                default: return nil
+                }
+            }
+            // Follow the same body only when the parent still publishes this exact edge reference.
+            guard let target = feature.inputs.first(where: {
+                if case .target(let body) = $0 { return body.bodyId == version.bodyId }; return false
+            }), case .target(let parent) = target, let mesh = part.versions[version]?.scene.mesh,
+                  let prior = part.versions[parent]?.scene.mesh, let priorKey = mesh.sharedEdgeReference(key, in: prior) else { return nil }
+            version = parent; key = priorKey
+        }
+        return nil
+    }
+
+    func showSketchProjectionSource(_ entity: CADID) {
+        guard canVisitSketchProjectionSource, let sketch, let source = sketchProjectionSources(for: sketch)[entity],
+              let body = part.versions[source.pick.version] else { return }
+        stopCameraAnimations()
+        let previous = camera, bounds = body.scene.properties
+        var view = previous
+        view.fit(minimum: bounds.minimum, maximum: bounds.maximum)
+        if let ordinal = source.pick.meshOrdinal, let edge = body.scene.mesh.edges.first(where: { $0.key == ordinal }) {
+            let mesh = body.scene.mesh
+            var minimum = SIMD3<Double>(repeating: .infinity), maximum = SIMD3<Double>(repeating: -.infinity)
+            mesh.forEachDisplaySegment(of: edge) { start, end in
+                minimum = simd_min(minimum, simd_min(start, end)); maximum = simd_max(maximum, simd_max(start, end))
+            }
+            let extent = simd_max(bounds.maximum - bounds.minimum, SIMD3<Double>(repeating: 0.001))
+            let edgeCenter = mesh.worldPoint((minimum + maximum) / 2)
+            let direction = (edgeCenter - view.center) / extent
+            if simd_length(direction) > 0.001 { view.angles = Camera.angles(facing: direction) }
+        }
+        sketchProjectionVisit = .init(source: source, returnCamera: previous)
+        inspectingSolidDuringSketch = true; camera = view; viewportGeneration = UUID()
+    }
+
+    func returnToProjectingSketch() {
+        guard let visit = sketchProjectionVisit else { return }
+        stopCameraAnimations()
+        sketchProjectionVisit = nil; inspectingSolidDuringSketch = false
+        camera = visit.returnCamera; viewportGeneration = UUID()
     }
 
     func sketchProjectionFaceOptions(for version: BodyVersion) -> [Pick] {
@@ -5008,13 +5103,18 @@ final class SceneDocument: ObservableObject {
     }
 
     func finishSketch(applying edits: [CADID: SketchDimensionEdit] = [:], planeOffset: SketchDimensionInput? = nil,
-                      startModeling: Bool = false) {
-        guard let session = sketch, !isWorking, !hasSketchPreviewCommand else { return }
+                      startModeling: Bool = false, editingSourceOf linkedEntity: CADID? = nil) {
+        guard let session = sketch, !isWorking, !hasSketchPreviewCommand, sketchProjectionVisit == nil else { return }
+        let sourceSketch = linkedEntity.flatMap { sketchProjectionSources(for: session)[$0]?.sketch?.id }
+        if linkedEntity != nil, (!canEditSketchProjectionSource || sourceSketch == nil) { return }
         let model = (startModeling && canFinishSketchAndModel) || profileRepair?.command.sketchHandoff != nil
         var finishedProfile: FinishedSketchProfile?
+        var editSource = false
         let previous = solveDraft
         run(then: { document in
-            if let finishedProfile { document.modelFinishedSketch(session.id, profile: finishedProfile) }
+            if editSource, let sourceSketch {
+                document.selectFeature(sourceSketch); document.editSelected()
+            } else if let finishedProfile { document.modelFinishedSketch(session.id, profile: finishedProfile) }
         }) { document in
             await previous?.value
             try Task.checkCancellation()
@@ -5031,8 +5131,13 @@ final class SceneDocument: ObservableObject {
             if let planeOffset { try document.placeSketch(at: planeOffset) }
             guard let current = document.sketch, current.id == session.id else { return }
             let feature = document.sketchFeature(current)
+            if sourceSketch != nil, document.matchesSavedSketch(feature) {
+                document.closeEditor(); editSource = true
+                return
+            }
             let candidate = try await document.prepareCandidate(for: feature)
             if document.featureInsertion != nil || !candidate.downstreamProblems.isEmpty {
+                document.projectionSourceAfterReview = sourceSketch
                 document.review(candidate)
                 return
             }
@@ -5045,8 +5150,20 @@ final class SceneDocument: ObservableObject {
             } else { profile = nil }
             try Task.checkCancellation()
             try document.accept(candidate, selection: feature.id)
-            finishedProfile = profile
+            finishedProfile = profile; editSource = sourceSketch != nil
         }
+    }
+
+    private func matchesSavedSketch(_ draft: Feature) -> Bool {
+        guard let saved = part.package.manifest.features.first(where: { $0.id == draft.id }),
+              case .sketch(let savedParameters) = saved.parameters, let solved = part.sketches[draft.id],
+              saved.inputs == draft.inputs, saved.name == draft.name, saved.enabled == draft.enabled,
+              saved.expressions.count == draft.expressions.count,
+              saved.expressions.allSatisfy(draft.expressions.contains) else { return false }
+        let replayed = SketchParameters(frame: solved.supportFrame, draft: solved.solution.sketch,
+                                        planeOffset: savedParameters.planeOffset, planeAngle: savedParameters.planeAngle,
+                                        pathAngle: savedParameters.pathAngle, pathDistance: savedParameters.pathDistance)
+        return draft.parameters == .sketch(replayed)
     }
 
     private func modelFinishedSketch(_ id: CADID, profile: FinishedSketchProfile) {
@@ -8311,7 +8428,7 @@ final class SceneDocument: ObservableObject {
                 error = issue.failure.message
             }
         } else if featureMove == nil { previewMatchesInputs = true; settledPreview = candidate }
-        confirmation = nil; viewportGeneration = UUID()
+        projectionSourceAfterReview = nil; confirmation = nil; viewportGeneration = UUID()
     }
 
     private func restoreReviewCamera() {
@@ -10226,7 +10343,11 @@ final class SceneDocument: ObservableObject {
     }
 
     private func commit(_ candidate: PartHistory.Candidate) {
-        do { try accept(candidate, selection: sketch?.id ?? command?.id ?? featureMove?.featureID ?? independentInstance) }
+        let source = projectionSourceAfterReview
+        do {
+            try accept(candidate, selection: sketch?.id ?? command?.id ?? featureMove?.featureID ?? independentInstance)
+            if let source { selectFeature(source); editSelected() }
+        }
         catch { self.error = error.localizedDescription }
     }
 
@@ -10386,6 +10507,7 @@ final class SceneDocument: ObservableObject {
         sketchSupportScrub = nil
         if sketch != nil { sketchTools.reset() }
         editingMode = .none; sketchSubEditor = nil; modelPlacement = nil; featureInsertion = nil
+        sketchProjectionVisit = nil; projectionSourceAfterReview = nil
         inspectingSolidDuringSketch = false; resumesPreviewAfterPlacement = false
         parameterPreviewManifest = nil; automaticPreview = false; inputIssue = nil
         sketchEditFeedback = SketchEditFeedback(); profileIssues = []

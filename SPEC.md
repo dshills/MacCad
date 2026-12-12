@@ -139,6 +139,8 @@ The reference workload and response targets in Section 11 define the 1.0 size en
 
 **SK-40.** Finish & Model shall commit an unused sketch through the ordinary sketch checks and open Extrude on that exact sketch. Open a native thickness preview for a single closed profile. For several regions, let the user choose by viewport or area. A face sketch shall require an explicit Add Material or Remove Material choice on the supporting body. Report an open or unusable outline and make Edit Sketch available. Only Apply shall add the modeling feature. Cancel shall keep the finished sketch and its existing history.
 
+**SK-41.** Identify projected curves with a dashed stroke and a Linked label. Show Source shall highlight the exact persistent edge on the referenced historical body. Returning shall restore the destination sketch draft, selection, and view. Where that edge traces to a known editable sketch, offer Finish & Edit Source Sketch. Block navigation during an unfinished sketch gesture or file operation. Finish pending destination edits through the normal sketch checks and create history only for actual edits. Expose missing sources and retain Replace Edge and Make Independent.
+
 ## 5. Modeling commands
 
 All operations shall require the inputs listed below. Normal orientation for a sketch comes from its frame. Result validity is defined in GEO-03. A profile feature in **New Body** mode shall accept one or more disjoint solids and assign a distinct body to each. Each other mode that targets one existing body shall publish exactly one resulting solid. Operations that fail to yield their required number of solids shall fail as a whole, with the previous document revision intact.

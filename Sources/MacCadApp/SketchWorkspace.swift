@@ -1327,14 +1327,15 @@ struct SketchCanvas: View {
                 let isMirrorAxis = mirror?.axis == entity.id
                 let isOutline = outline?.boundary == entity.id || outline?.preview?.source.contains(entity.id) == true
                 let isCornerLine = cornerLines.contains(entity.id), isCornerJoin = cornerReview?.preview.created.contains(entity.id) == true
+                let isProjected = projected.contains(entity.id)
                 let ink = isMirrorAxis ? style.count : invalid ? style.invalid
                     : isCornerJoin ? (corner?.previewMatchesInputs == true ? style.count : style.secondary)
                     : isCornerLine ? style.linear : isOutline ? style.linear.opacity(0.75)
                     : chosen ? (marqueeHits.contains(entity.id) ? marqueeInk ?? style.linear : style.linear)
-                    : (projected.contains(entity.id) || linked.contains(entity.id)) ? style.linear.opacity(0.75) : style.ink
+                    : (isProjected || linked.contains(entity.id)) ? style.linear.opacity(0.75) : style.ink
                 context.stroke(plane.path(for: entity.curve), with: .color(ink),
                                style: StrokeStyle(lineWidth: invalid || chosen || isMirrorAxis || isOutline || isCornerLine || isCornerJoin ? 2.4 : 1.6,
-                                                  dash: entity.construction ? [5, 4] : []))
+                                                  dash: isProjected ? [7, 3] : entity.construction ? [5, 4] : []))
                 if isCornerLine, let corner, corner.kind == .chamfer, corner.usesTwoSetbacks, case .line(let start, let end) = entity.curve {
                     let a = plane.screen(start), b = plane.screen(end), dx = b.x - a.x, dy = b.y - a.y, length = hypot(dx, dy)
                     if length > 42 {
@@ -2296,7 +2297,7 @@ struct SketchInspector: View {
         try draft.edit(for: constraint, unit: document.unit, formulas: session.dimensionFormulas, parameters: document.parameterValues)
     }
 
-    private func finish(startModeling: Bool = false) {
+    private func finish(startModeling: Bool = false, editingSourceOf linkedEntity: CADID? = nil) {
         let offset: SketchDimensionInput?
         do { offset = try readPlaneOffset(); planeOffsetIssue = nil }
         catch { planeOffsetIssue = error.localizedDescription; return }
@@ -2306,7 +2307,7 @@ struct SketchInspector: View {
                 if let draft = dimensionDrafts[constraint.id], let edit = try dimensionEdit(draft, for: constraint) { changes[constraint.id] = edit }
             }
             dimensionFailure = nil
-            document.finishSketch(applying: changes, planeOffset: offset, startModeling: startModeling)
+            document.finishSketch(applying: changes, planeOffset: offset, startModeling: startModeling, editingSourceOf: linkedEntity)
         } catch let failure as SketchDimensionDraft.Failure {
             dimensionFailure = failure; tools.focus(failure.constraint)
         } catch { document.report(error) }
@@ -2486,26 +2487,52 @@ struct SketchInspector: View {
 
     @ViewBuilder private var projectedEdges: some View {
         if !session.projectedEdges.isEmpty {
+            let sources = document.sketchProjectionSources(for: session)
             VStack(alignment: .leading, spacing: 6) {
                 Text("Projected Edges").font(.subheadline.weight(.semibold))
                 ForEach(session.projectedEdges.indices, id: \.self) { index in
                     if case .projectedEdge(let body, let key, let entity) = session.projectedEdges[index] {
-                        HStack {
-                            Button { tools.select(SketchRef(entity, .entity), additive: false) } label: {
-                                Label(document.projectedEdgeLabel(body, key: key), systemImage: "link").foregroundStyle(style.linear).lineLimit(1)
-                            }.buttonStyle(.plain)
-                            Spacer(minLength: 4)
-                            Menu {
-                                Button("Replace Edge…") { document.beginSketchProjection(replacing: entity) }.disabled(!document.canProjectSketchEdge)
-                                Button("Make Independent") { document.makeSketchProjectionIndependent(entity) }
-                                Button("Remove Projection", role: .destructive) { document.deleteSketchCurves([entity]) }
-                                    .disabled(!document.canDeleteSketchCurves)
-                            } label: { Image(systemName: "ellipsis.circle") }
-                                .menuIndicator(.hidden).fixedSize().accessibilityLabel("Projected edge actions \(index + 1)").disabled(document.isWorking)
-                        }
+                        projectedEdgeRow(body, key: key, entity: entity, source: sources[entity], number: index + 1)
                     }
                 }
             }
+        }
+    }
+
+    private func projectedEdgeRow(_ body: BodyVersion, key: String, entity: CADID,
+                                  source: SceneDocument.SketchProjectionSource?, number: Int) -> some View {
+        let edgeLabel = document.projectedEdgeLabel(body, key: key)
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Button { tools.select(SketchRef(entity, .entity), additive: false) } label: {
+                    Text(edgeLabel).foregroundStyle(style.linear).lineLimit(1)
+                }.buttonStyle(.plain).help(edgeLabel)
+                Spacer(minLength: 4)
+                Label("Linked", systemImage: "link")
+                    .font(.caption2.weight(.medium)).foregroundStyle(style.linear).fixedSize()
+                Menu {
+                    Button("Finish & Edit Source Sketch…") { finish(editingSourceOf: entity) }
+                        .disabled(source?.sketch == nil || !document.canEditSketchProjectionSource)
+                        .help("Finish this sketch through the normal checks before editing the source sketch.")
+                    Divider()
+                    Button("Replace Edge…") { document.beginSketchProjection(replacing: entity) }.disabled(!document.canProjectSketchEdge)
+                    Button("Make Independent") { document.makeSketchProjectionIndependent(entity) }
+                    Button("Remove Projection", role: .destructive) { document.deleteSketchCurves([entity]) }
+                        .disabled(!document.canDeleteSketchCurves)
+                } label: { Image(systemName: "ellipsis.circle") }
+                    .menuIndicator(.hidden).fixedSize().accessibilityLabel("Projected edge actions \(number)").disabled(document.isWorking)
+            }
+            HStack(spacing: 6) {
+                if let source {
+                    let origin = source.sketch.map { "\(source.featureName) · \($0.name)" } ?? source.featureName
+                    Text(origin).foregroundStyle(.secondary).lineLimit(1).help(origin)
+                    Spacer(minLength: 4)
+                    Button("Show Source", systemImage: "scope") { document.showSketchProjectionSource(entity) }
+                        .fixedSize().disabled(!document.canVisitSketchProjectionSource)
+                } else {
+                    Text("Replace the edge to repair this link.").foregroundStyle(style.invalid)
+                }
+            }.font(.caption)
         }
     }
 

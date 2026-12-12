@@ -3195,6 +3195,14 @@ Changed the selection, camera, and document state in separate checks. A stale ha
 
 All five focused checks and the live MCP regression passed. The full Xcode suite passed 1,086 tests with three opt-in skips and zero failures in 284.65 seconds of testing. Source hashes matched. Test instances exited, managed test scratch was empty, and recovery and MacCad `/tmp` matched their baselines.
 
+## Projected sketch source navigation
+
+The hosted MacCad workspace rendered a dashed, linked guide and the source sketch name in the inspector. **Show Source** highlighted the exact edge on the 12 mm translated version of the stock, before a second 65 mm move. The Metal frame showed the cyan highlight. Returning via the Sketch workspace switch or Escape restored the destination sketch, its selection, and its camera without creating a document revision. Navigation while drawing a curve left the draft open.
+
+Opening the source from an unchanged destination created no revision. Changing the stock width from 60 to 80 mm moved the downstream pin center from 42 to 52 mm and kept its body ID. Undo, Redo, and native save and reopen preserved the association. A separate case finished a pending destination radius change from 2 to 3 mm before opening its source. One Undo restored the former pin volume.
+
+Four focused tests and the hosted Metal capture passed. The full Xcode suite passed 1,088 tests with three opt-in skips and zero failures in 287.16 seconds of testing. Source hashes matched. The Debug app and test hosts exited, managed scratch was empty, and recovery and MacCad `/tmp` matched their baselines.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.
