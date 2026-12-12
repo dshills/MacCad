@@ -354,4 +354,14 @@ On a fresh copy, select **Base aperture plate**. Follow the [PNG export exercise
 | --- | --- |
 | [![Section through the six steel socket heads and short shanks](screenshots/37-vela-short.png)](screenshots/37-vela-short.png) | [![All six tips extend a further eight millimeters below the rail](screenshots/37-vela-long.png)](screenshots/37-vela-long.png) |
 
+#### Check an oversized blank and move it clear
+
+[Scale Body](../docs/solid-modeling.md#scale-a-solid) · [Move / Rotate](../docs/solid-modeling.md#rotate-a-solid-around-a-pivot) · [Placement through MCP](../docs/mcp.md#move-rotate-or-scale-a-body)
+
+1. Open a fresh Vela copy. Select the steel **M10 × 1.5** blank and choose **Scale Body**. Set the factor to **1.05** and **World Point** to **(50, −12, 0) mm**, the center under the head.
+2. Apply and measure the gap to **Clearance gauge**. The shank grows from 10 to 10.5 mm, so radial clearance falls from **0.50** to **0.25 mm**.
+3. In **Move / Rotate → By Axes**, use the same pivot. Rotate **+90° about Y** and translate **+26 mm along Z**. In Front view the shank points left above the rail.
+
+[![The oversized steel blank turned sideways above the other eleven fasteners](screenshots/37-vela-pivot.png)](screenshots/37-vela-pivot.png)
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

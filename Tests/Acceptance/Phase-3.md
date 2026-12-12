@@ -3741,3 +3741,8 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 - Run `check_hardware` through stdio. Inspect metric, UNC and UNF entries before opening a document. Verify pitch and pilot differences on the same nominal quarter-inch shaft. Reuse the catalog result in a plan with a named half-inch length.
 - Replace the 1/4-20 blank with an M3. Verify the head datum, length and analytic volume including the blind hex socket. Check invalid length, Cancel, Apply, Undo, Redo and reopen.
 - On [Vela](../../Examples/README.md#37-vela-hardware-rail), measure the 12 clearances at 16 and 24 mm and after reopening. Check zero overlap and unchanged head tops against catalog dimensions.
+
+## Local MCP body placement
+
+- Run `check_body_placement` and `check_linked_instances` through stdio. Rotate a block around a custom point, translate it, and reuse the moved version in a centroid scale. Verify the pivot, analytic bounds and volume. Reject a stale source, incompatible replacement, invalid factor and conflicting pivot inputs.
+- Check a canceled upstream move, replace a formula with an explicit scale and verify Undo, Redo and reopen. On [Vela](../../Examples/README.md#check-an-oversized-blank-and-move-it-clear), the measured radial gap halves to 0.25 mm. Verify the lifted blank's X bounds are 33.2 and 60.5 mm after reopening.

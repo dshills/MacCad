@@ -131,7 +131,8 @@ struct MacCadMCP {
                               "required": ["type"], "additionalProperties": false]], requiring: ["revision", "sketch"]),
         revolveTool,
         holeTool,
-        booleanTool, splitBodyTool, bodyPatternTool, repeatFeatureTool, linkedInstanceTool, fittedPartTool,
+        booleanTool, splitBodyTool, bodyPatternTool, repeatFeatureTool, fittedPartTool,
+        bodyPlacementTool(.linked), bodyPlacementTool(.move), bodyPlacementTool(.scale),
         tool("make_independent", "Preview converting a Linked Instance feature to a separate editable history. Keeps the placed body ID. Inspect copied feature IDs and parameter names, then apply or cancel.",
              ["revision": integer, "featureID": string], requiring: ["revision", "featureID"]),
         filletTool,
@@ -364,6 +365,8 @@ struct MacCadMCP {
         case "maccad_hole": return try previewSingleStep(.hole, args, in: doc)
         case "maccad_boolean": return try previewSingleStep(.boolean, args, in: doc)
         case "maccad_split_body": return try previewSingleStep(.splitBody, args, in: doc)
+        case "maccad_move_body": return try previewSingleStep(.moveBody, args, in: doc)
+        case "maccad_scale_body": return try previewSingleStep(.scaleBody, args, in: doc)
         case "maccad_linked_instance": return try previewSingleStep(.linkedInstance, args, in: doc)
         case "maccad_make_independent": return try previewSingleStep(.makeIndependent, args, in: doc)
         case "maccad_fitted_part": return try previewSingleStep(.fittedPart, args, in: doc)
@@ -1234,10 +1237,12 @@ struct MacCadMCP {
                     result["copiedFeatureIDs"] = after.features.filter { !oldIDs.contains($0.id) }.map { $0.id.description }
                     result["copiedParameters"] = (after.parameters ?? []).map(\.name).filter { !oldNames.contains($0) }
                     edit = NativeEdit(featureID: id, selection: id) { _ in candidate }
-                case .repeatFeature, .linkedInstance, .fittedPart, .thread, .fastener:
+                case .repeatFeature, .linkedInstance, .moveBody, .scaleBody, .fittedPart, .thread, .fastener:
                     let feature: Feature
                     switch step.command {
-                    case .linkedInstance: feature = try linkedInstance(args, in: part)
+                    case .linkedInstance: feature = try bodyPlacement(.linked, args, in: part)
+                    case .moveBody: feature = try bodyPlacement(.move, args, in: part)
+                    case .scaleBody: feature = try bodyPlacement(.scale, args, in: part)
                     case .fastener: feature = try fastener(args, in: part, componentID: componentID)
                     case .thread: feature = try threadFeature(args, in: part)
                     case .fittedPart: feature = try fittedPart(args, in: part)
@@ -1349,7 +1354,16 @@ struct MacCadMCP {
             receipt["fit"] = ["kind": fit.kind.rawValue, "clearanceMM": fit.clearance, "thicknessMM": fit.thickness,
                               "followsSource": fit.followsSource] as Object
         }
-        if [.extrude, .revolve, .hole, .captureTargets, .repeatFeature, .linkedInstance, .fittedPart, .thread].contains(command), let editedFeature {
+        if let id = editedFeature?.id {
+            if let scale = part.resolvedBodyScalePivots[id], case .bodyScale(let values) = editedFeature?.parameters {
+                receipt["pivotMM"] = vector(scale)
+                receipt["factor"] = values.factor
+            } else if let move = part.resolvedAxisMoves[id] {
+                receipt["pivotMM"] = vector(move.pivot)
+            }
+        }
+        if [.extrude, .revolve, .hole, .captureTargets, .repeatFeature, .linkedInstance, .fittedPart, .thread,
+            .moveBody, .scaleBody].contains(command), let editedFeature {
             receipt["targetVersions"] = editedFeature.inputs.compactMap { input -> Object? in
                 guard case .target(let version) = input else { return nil }
                 return ["bodyID": version.bodyId.description, "featureID": version.featureId.description]

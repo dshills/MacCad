@@ -185,6 +185,7 @@ def check(client, scratch):
     check_workflow(client, scratch)
     check_world_sketch_point_measurement(client, scratch)
     check_geometry_measurements(client, scratch)
+    check_body_placement(client, scratch)
     check_hardware(client, scratch)
     check_fitted_parts(client, scratch)
     check_historical_insertion(client, scratch)
@@ -221,6 +222,65 @@ def check(client, scratch):
     check_midplane_reference_repair(client, scratch)
     check_angled_reference_repair(client, scratch)
     assert client.call("list_documents") == {"documents": []}
+
+
+def check_body_placement(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def edit(tool, **args):
+        return call(tool, revision=call("get_model")["document"]["revision"], **args)
+
+    def preview(tool, status="ready", **args):
+        return wait_for_plan(client, doc, edit(tool, **args), status)
+
+    def dimensions(factor):
+        return edit("set_parameters", parameters=[
+            dict(name="ratio", kind="number", formula=dict(text=str(factor), lengthUnit="mm")),
+            dict(name="turn", kind="angle", formula=dict(text="90 deg", lengthUnit="mm"))])
+
+    dimensions(1.5)
+    profile = edit("create_sketch", plane="XY", shape="rectangle", origin=[2, 4], width=8, height=6)
+    seed = edit("extrude", sketch=profile["feature"]["id"], distance=4)["bodies"][0]
+    body = seed["id"]
+    preview("scale_body", "failed", body=body, factor=1)
+    preview("scale_body", "failed", body=body, factor=2, pivot="centroid", formulas={"pivotX": "2 mm"})
+    preview("move_body", "failed", body=body, pivot="origin", pivotMM=[0, 0, 0])
+    move = dict(body=body, featureID=seed["featureID"], translationMM=[10, 3, 5], rotationDegrees=[0, 0, 90],
+                pivot="custom", pivotMM=[2, 4, 0], formulas={"rotationZ": "turn"})
+    scale = dict(body=body, pivot="centroid", factor=2, formulas={"factor": "ratio"})
+    steps = [{"command": "maccad_move_body", "as": "moved", "arguments": move},
+             {"command": "maccad_scale_body", "arguments": dict(scale, featureID="$moved.featureID")}]
+    plan = preview("preview_plan", steps=steps)
+    shifted, resized = plan["results"]
+    assert shifted["pivotMM"] == [2, 4, 0] and resized["factor"] == 1.5
+    assert all(math.isclose(a, b) for a, b in zip(resized["pivotMM"], [9, 11, 7]))
+    assert_body_bounds(shifted["bodies"][0], [6, 7, 5], [12, 15, 9])
+    changed = call("apply_plan", planId=plan["planId"])
+    assert_body_bounds(changed["bodies"][0], [4.5, 5, 4], [13.5, 17, 10])
+    preview("move_body", "failed", **move)
+    preview("move_body", "failed", **move, replace=resized["featureID"])
+    doubled = dimensions(2)["bodies"][0]
+    assert doubled["id"] == body and math.isclose(doubled["volumeMM3"], 8 * 6 * 4 * 8)
+    assert_body_bounds(doubled, [3, 3, 3], [15, 19, 11])
+    replacement = dict(move, replace=shifted["featureID"], translationMM=[20, 3, 5])
+    moved = preview("move_body", **replacement)
+    assert_body_bounds(moved["bodies"][0], [13, 3, 3], [25, 19, 11])
+    call("cancel_plan", planId=moved["planId"])
+    small = preview("scale_body", body=body, replace=resized["featureID"], factor=0.5, formulas={}, pivot="centroid")
+    applied = call("apply_plan", planId=small["planId"])
+    assert applied["bodies"][0]["featureID"] == resized["featureID"]
+    assert_body_bounds(applied["bodies"][0], [7.5, 9, 6], [10.5, 13, 8])
+    assert edit("history", action="undo")["bodies"][0] == doubled
+    edit("history", action="redo")
+    path = str(scratch / "Moved and scaled.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    reopened = client.call("open_document", path=path)
+    assert reopened["bodies"] == applied["bodies"]
+    client.call("close_document", document=reopened["id"])
 
 
 def check_hardware(client, scratch):
@@ -3600,4 +3660,4 @@ if __name__ == "__main__":
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
     if not benchmark_only:
-        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, thread discovery and machining, catalog hardware, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, thread discovery and machining, catalog hardware, body placement and scale, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")

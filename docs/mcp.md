@@ -652,6 +652,17 @@ Use `preview: true` to check the shape, `flatLength`, `allowances` and `bendCent
 
 For a full-scale blank, pass the returned `feature.id` as `featureID` to `maccad_export_flat_dxf` with the document, current revision and absolute `.dxf` path. Set `includeBends` to true to add centerlines on separate BEND_UP and BEND_DOWN layers. The default is a CUT outline only. Export uses the sheet feature before any later machining. See [Sheet Metal](solid-modeling.md#fold-and-unfold-sheet-metal).
 
+## Move, rotate or scale a body
+
+Use `maccad_move_body` or `maccad_scale_body` with the current document and revision, a `body` ID and an optional producing `featureID`. Both keep the body ID. Choose `pivot` of `origin` (default), `centroid` or `custom`. A custom pivot requires `pivotMM` in authored XYZ coordinates. Inspect `pivotMM` in the preview receipt to check the resolved point before applying.
+
+- Move / Rotate takes `rotationDegrees` in XYZ order, followed by `translationMM`. Omitted triples default to zero. The transform acts on the input shape at that step.
+- Scale Body takes a positive `factor` other than 1 and scales uniformly. Doubling the factor doubles lengths and multiplies volume by eight.
+
+Use `formulas` for `factor`, `rotationX`, `translationZ` or other active axis fields. A custom pivot enables `pivotX`, `pivotY` and `pivotZ`. To edit a matching feature, supply its ID in `replace`, the complete new operation and the formulas to keep. Use `formulas: {}` to remove existing formulas.
+
+Try the [oversized Vela blank](../Examples/README.md#check-an-oversized-blank-and-move-it-clear). Reuse `pivot: "custom"` and `pivotMM: [50,-12,0]` on both steps. Set `factor: 1.05`, then use `rotationDegrees: [0,90,0]` and `translationMM: [0,0,26]`. The final X bounds should be 33.2 and 60.5 mm.
+
 ## Place and separate linked instances
 
 `maccad_linked_instance` previews a linked copy of an active `body`. Include the document and revision. Pin the source version with `featureID` if needed. The copy defaults to the source component. Specify `componentID` to place it in another component. Review the new `bodyID`, link `featureID` and source `targetVersions` in the ready plan before applying.
