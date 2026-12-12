@@ -324,6 +324,8 @@ A Mirror Body in New Body mode retains the created body's identity, name, and vi
 
 **HIST-14.** A project shall have a root component and allow additional named components in one ordered feature history. Save component identities, names, and the ownership of authored features. Derive body ownership from the feature that creates the body and retain it through subsequent edits. Ordinary profile and stock choices shall stay within the active component, including during preview and native replay validation. Keep explicit cross-component references available where supported, including Boolean tools. The navigator shall switch between the project and active component timelines. Adding or renaming a component shall be undoable. Activation shall be transient, with the root active on opening.
 
+**HIST-15.** The project timeline shall show the component owner of each feature and sketch and support searching by owner name. The navigator shall allow transient hiding and isolation of a component's visible solids and sketch overlays. Fit shall frame the component view. Exit Isolation shall restore the prior camera. Preserve saved body and sketch visibility, modeling history, and STEP and STL export scope. Opening or reloading a package shall reset component visibility and select the Project timeline scope.
+
 ## 7. Native file format, saving, and recovery
 
 **FILE-01.** Use a macOS file package with extension `.maccad`. Its required root entry is `manifest.json`, UTF-8 JSON. Package-relative OCCT shape payloads shall be listed by path, byte length, and SHA-256 digest. Imported geometry requires matching payloads to reopen. Computed geometry and tessellation are disposable caches. Editability comes from the parametric manifest and required imported payloads.

@@ -165,6 +165,8 @@ struct NavigatorFilter {
     }
 }
 
+private enum NavigatorScope: Hashable { case project, activeComponent }
+
 struct AssemblyNavigator {
     struct GroupID: Hashable { let importFeature: CADID; let path: [String] }
     enum Item: Hashable { case group(GroupID), body(CADID) }
@@ -468,6 +470,7 @@ struct WorkspaceView: View {
     @State private var bodyRename = BodyRenameDraft()
     @FocusState private var renameFocus: RenameField?
     @State private var navigatorQuery = ""
+    @State private var navigatorScope = NavigatorScope.project
     @State private var navigatorFocusClear = UUID()
     @State private var subshape = SceneDocument.Pick.Kind.edge
     @State private var addSelection = false
@@ -516,6 +519,10 @@ struct WorkspaceView: View {
         .onChange(of: bodyRenameTarget, initial: true) { _, target in bodyRename.update(target) }
         .onChange(of: document.selectedFeature) { _, _ in
             featureName = document.selectedRecord?.name ?? ""; showsIntermediateBlockers = false
+        }
+        .onChange(of: document.componentViewReset) { _, _ in navigatorScope = .project }
+        .onChange(of: document.componentRows.count > 1) { _, available in
+            if !available { navigatorScope = .project }
         }
         .onChange(of: document.command?.id) { _, id in
             if inlineScrub != id { inlineScrub = nil }
@@ -646,7 +653,8 @@ struct WorkspaceView: View {
             } else {
                 VSplitView {
                     let hasComponents = document.componentRows.count > 1
-                    NavigatorSidebarView(document: document, style: style, query: $navigatorQuery, clearFocusToken: navigatorFocusClear,
+                    NavigatorSidebarView(document: document, style: style, query: $navigatorQuery, scope: $navigatorScope,
+                                         clearFocusToken: navigatorFocusClear,
                                          addComponent: openAddComponent, renameComponent: openRenameComponent)
                         .frame(minHeight: hasComponents ? 150 : 105, idealHeight: hasComponents ? 245 : 180,
                                maxHeight: hasComponents ? 340 : 250)
@@ -2272,15 +2280,13 @@ private struct ComponentNamePanel: View {
 }
 
 private struct NavigatorSidebarView: View {
-    private enum Scope: Hashable { case project, activeComponent }
-
     @ObservedObject var document: SceneDocument
     let style: WorkspaceStyle
     @Binding var query: String
+    @Binding var scope: NavigatorScope
     let clearFocusToken: UUID
     let addComponent: () -> Void
     let renameComponent: (CADID?, String) -> Void
-    @State private var scope = Scope.project
     @State private var showsComponents = true
     @State private var groupBodiesByAssembly = false
     @State private var collapsedAssemblies: Set<AssemblyNavigator.GroupID> = []
@@ -2304,18 +2310,17 @@ private struct NavigatorSidebarView: View {
         .onChange(of: clearFocusToken) { _, _ in searchFocused = false }
         .onChange(of: document.canFindInNavigator) { _, available in if !available { searchFocused = false } }
         .onChange(of: hasComponents) { _, available in
-            if !available {
-                scope = .project
-                showsComponents = true
-            }
+            if !available { showsComponents = true }
         }
+        .onChange(of: document.componentViewReset) { _, _ in showsComponents = true }
     }
 
     private var searchField: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
-            TextField("Filter features and bodies", text: $query).textFieldStyle(.plain)
-                .focused($searchFocused).onSubmit { searchFocused = false }.accessibilityIdentifier("navigator-filter")
+            TextField(hasComponents ? "Filter features, bodies, or owners" : "Filter features and bodies", text: $query)
+                .textFieldStyle(.plain).focused($searchFocused).onSubmit { searchFocused = false }
+                .accessibilityIdentifier("navigator-filter")
             if !query.isEmpty {
                 Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
                     .buttonStyle(.plain).accessibilityLabel("Clear navigator filter")
@@ -2357,11 +2362,18 @@ private struct NavigatorSidebarView: View {
                 .accessibilityHint(showsComponents ? "Hides the component list" : "Shows the component list")
                 .accessibilityIdentifier("navigator-active-component")
                 Spacer(minLength: 2)
+                if document.hasComponentVisibilityChange {
+                    Button("Show All Components", systemImage: "eye", action: document.showAllComponents)
+                        .labelStyle(.iconOnly).buttonStyle(.borderless).controlSize(.small)
+                        .disabled(!document.canManageComponents)
+                        .help("Show All Components")
+                        .accessibilityIdentifier("components-show-all")
+                }
                 addComponentButton
             }
             Picker("Timeline scope", selection: $scope) {
-                Text("Project").tag(Scope.project)
-                Text("Active Component").tag(Scope.activeComponent)
+                Text("Project").tag(NavigatorScope.project)
+                Text("Active Component").tag(NavigatorScope.activeComponent)
             }
             .pickerStyle(.segmented).labelsHidden().controlSize(.small)
             .accessibilityIdentifier("component-scope")
@@ -2374,6 +2386,8 @@ private struct NavigatorSidebarView: View {
             ForEach(document.componentRows, id: \.id) { row in
                 let active = row.id == document.activeComponentID
                 let identifier = row.id.map { String(describing: $0) } ?? "root"
+                let visible = document.componentIsVisible(row.id)
+                let visibilityAction = visible ? "Hide component \(row.name)" : "Show component \(row.name)"
                 HStack(spacing: 6) {
                     Button { document.activateComponent(row.id) } label: {
                         Label(row.name, systemImage: active ? "checkmark.circle.fill" : "square.stack.3d.up")
@@ -2383,6 +2397,14 @@ private struct NavigatorSidebarView: View {
                     .disabled(!document.canManageComponents).help(row.name)
                     .accessibilityAddTraits(active ? .isSelected : [])
                     .accessibilityIdentifier("component-row-\(identifier)")
+                    Button(visibilityAction, systemImage: visible ? "eye" : "eye.slash") {
+                        document.setComponentVisible(!visible, for: row.id)
+                    }
+                    .labelStyle(.iconOnly).disabled(!document.canManageComponents).help(visibilityAction)
+                    .accessibilityIdentifier("component-visibility-\(identifier)")
+                    Button("Isolate component \(row.name)", systemImage: "scope") { document.isolateComponent(row.id) }
+                        .labelStyle(.iconOnly).disabled(!document.canIsolateComponent(row.id))
+                        .help("Isolate component \(row.name)").accessibilityIdentifier("component-isolate-\(identifier)")
                     Button { renameComponent(row.id, row.name) } label: {
                         Label("Rename \(row.name)", systemImage: "pencil").labelStyle(.iconOnly)
                     }
@@ -2399,19 +2421,31 @@ private struct NavigatorSidebarView: View {
         let part = document.authoringPart, upstreamFailures = part.upstreamFailures, records = part.package.manifest.bodies
         let recordsByID = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0) })
         let names = BodyDisplayNames(records), filter = NavigatorFilter(query), history = part.package.manifest.features
+        let components = document.componentRows, hasComponents = components.count > 1
         let componentScoped = hasComponents && scope == .activeComponent
+        let componentNames = hasComponents ? Dictionary(uniqueKeysWithValues: components.map { ($0.id, $0.name) }) : [:]
         let activeComponent = document.activeComponentID
         let scopedHistory = componentScoped ? history.filter { document.componentOwner(ofFeature: $0.id) == activeComponent } : history
         let scopedBodies = componentScoped ? part.bodies.filter { document.componentOwner(ofBody: $0.id) == activeComponent } : part.bodies
-        let features = scopedHistory.filter { filter.matches($0.name, $0.parameters.title, part.states[$0.id]?.title ?? "Pending") }
+        let features = filter.isActive ? scopedHistory.filter { feature in
+            var labels = [feature.name, feature.parameters.title, part.states[feature.id]?.title ?? "Pending"]
+            if hasComponents, let owner = componentNames[document.componentOwner(ofFeature: feature.id)] { labels.append(owner) }
+            return filter.matches(labels)
+        } : scopedHistory
         let hasAssemblies = history.contains {
             if case .importSTEP(_, let parts) = $0.parameters { return parts.contains { $0.instancePath.count > 1 && part.active[$0.bodyId] != nil } }
             return false
         }
         let assembly = groupBodiesByAssembly && hasAssemblies ? AssemblyNavigator(features: history, activeBodies: Set(part.active.keys)) : nil
         let bodies = scopedBodies.filter { body in
+            guard filter.isActive else { return true }
             let name = names.label(for: body.id), vis = recordsByID[body.id]?.visible == false ? "Hidden" : "Visible"
-            return assembly?.labelsByBody[body.id].map { filter.matchesAssembly($0 + [name], visibility: vis) } ?? filter.matches(name, vis)
+            let owner = hasComponents ? componentNames[document.componentOwner(ofBody: body.id)] : nil
+            let searchNames = [name] + (owner.map { [$0] } ?? [])
+            if let assemblyLabels = assembly?.labelsByBody[body.id] {
+                return filter.matchesAssembly(assemblyLabels + searchNames, visibility: vis)
+            }
+            return filter.matches(searchNames + [vis])
         }
         let bodiesByID = Dictionary(uniqueKeysWithValues: bodies.map { ($0.id, $0) })
         let matchingBodyIDs = Set(bodiesByID.keys)
@@ -2437,13 +2471,15 @@ private struct NavigatorSidebarView: View {
                 }
                 ForEach(features) { feature in
                     let selected = document.selectedFeature == feature.id
+                    let owner = hasComponents && !componentScoped ? componentNames[document.componentOwner(ofFeature: feature.id)] : nil
+                    let details = [feature.name, owner, part.states[feature.id]?.title ?? "Pending"].compactMap { $0 }.joined(separator: ", ")
                     HStack(spacing: 5) {
                         Button { document.selectFeature(feature.id) } label: {
                             Label(feature.name, systemImage: selected ? "checkmark.circle.fill" : feature.parameters.workspaceIcon)
                                 .foregroundStyle(selectionColor(selected)).lineLimit(1)
                         }
                         .buttonStyle(.borderless).disabled(!document.canStartFeature)
-                        .accessibilityLabel("\(feature.name), \(part.states[feature.id]?.title ?? "Pending")")
+                        .accessibilityLabel(details)
                         .accessibilityAddTraits(selected ? .isSelected : [])
                         .onHover { document.timelineBuildStory.hover(feature, in: document, entered: $0) }
                         .contextMenu {
@@ -2457,6 +2493,11 @@ private struct NavigatorSidebarView: View {
                             }
                         }
                         Spacer(minLength: 0)
+                        if let owner {
+                            Text(owner).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                .frame(maxWidth: 104, alignment: .trailing)
+                                .help(owner).accessibilityHidden(true)
+                        }
                         if case .sketch = feature.parameters {
                             let visible = part.sketchVisible(feature.id)
                             Button { document.toggleSketchVisibility(feature.id) } label: { Image(systemName: visible ? "eye" : "eye.slash") }

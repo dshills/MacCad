@@ -243,8 +243,130 @@ final class NativeComponentTests: XCTestCase {
         check(newBody, volume: 240, minimum: .zero, maximum: SIMD3(10, 6, 4))
     }
 
-    @MainActor private func captureIfRequested(_ document: SceneDocument) async throws {
-        guard let path = ProcessInfo.processInfo.environment["MACCAD_COMPONENT_SCREENSHOT"] else { return }
+    @MainActor func testComponentVisibilityAndIsolationOnlyChangeViewportFraming() async throws {
+        let (history, bracket, bracketExtrusion) = try await makeStockHistory(size: Point2(10, 8), thickness: 4)
+        let (_, hiddenFeature) = try await makeStock(in: history, size: Point2(10, 8), origin: Point2(300, 0), thickness: 4)
+        let hiddenBody = try bodyFor(hiddenFeature.id, in: history)
+        let (create, coverID) = try await history.prepareCreateComponent(name: "Cover")
+        try history.commit(create)
+        try history.commit(await history.prepareRenameComponent(nil, name: "Bracket"))
+
+        var coverProfile = try Feature.rectSketch(Point2(100, 0), Point2(120, 8))
+        coverProfile.componentID = coverID
+        var coverExtrusion = Feature.extrude(coverProfile.id, distance: 6)
+        coverExtrusion.componentID = coverID
+        var hiddenSketch = try Feature.rectSketch(Point2(100, 40), Point2(120, 48))
+        hiddenSketch.componentID = coverID
+        try await append([coverProfile, coverExtrusion, hiddenSketch], to: history)
+        let cover = try bodyFor(coverExtrusion.id, in: history)
+        let bracketProfile = try XCTUnwrap(bracketExtrusion.inputs.first?.producer)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        document.setBodyVisibility(false, for: [hiddenBody.id])
+        document.toggleSketchVisibility(bracketProfile)
+        await document.waitUntilIdle()
+        document.toggleSketchVisibility(coverProfile.id)
+        await document.waitUntilIdle()
+        document.toggleSketchVisibility(hiddenSketch.id)
+        await document.waitUntilIdle()
+        let baseline = document.part.package.manifest
+
+        func checkViewport(bodies: Set<CADID>, sketches: Set<CADID>, file: StaticString = #filePath, line: UInt = #line) {
+            XCTAssertEqual(Set(document.visibleGeometry.map(\.id)), bodies, file: file, line: line)
+            XCTAssertEqual(Set(document.viewportSketches.map(\.reference.profile)), sketches, file: file, line: line)
+        }
+        let storedBodies: Set<CADID> = [bracket.id, cover.id]
+        let storedSketches: Set<CADID> = [bracketProfile, coverProfile.id]
+        checkViewport(bodies: storedBodies, sketches: storedSketches)
+        document.setComponentVisible(false, for: coverID)
+        XCTAssertFalse(document.componentIsVisible(coverID))
+        checkViewport(bodies: [bracket.id], sketches: [bracketProfile])
+        document.fit()
+        assertDistance(document.camera.center, SIMD3<Double>(5, 4, 2))
+
+        document.showAllComponents()
+        XCTAssertTrue(document.componentIsVisible(coverID))
+        checkViewport(bodies: storedBodies, sketches: storedSketches)
+        document.fit()
+        assertDistance(document.camera.center, SIMD3<Double>(60, 4, 3))
+        let projectCamera = document.camera
+
+        document.activateComponent(coverID)
+        document.setComponentVisible(false, for: nil)
+        XCTAssertFalse(document.componentIsVisible(nil))
+        XCTAssertTrue(document.canIsolateComponent(coverID))
+        document.isolateComponent(coverID)
+        XCTAssertFalse(document.canIsolateComponent(coverID))
+        checkViewport(bodies: [cover.id], sketches: [coverProfile.id])
+        assertDistance(document.camera.center, SIMD3<Double>(110, 4, 3))
+        XCTAssertLessThan(document.camera.radius, projectCamera.radius)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        try await captureIfRequested(document, environmentKey: "MACCAD_COMPONENT_VISIBILITY_SCREENSHOT")
+
+        document.chooseExport(.stl)
+        let scope = try XCTUnwrap(document.exportRequest?.scope)
+        XCTAssertEqual(Set(scope.visibleBodies.map(\.id)), storedBodies)
+        XCTAssertTrue(scope.isolatedBodyIDs.isEmpty)
+        document.exportRequest = nil
+
+        document.showAllComponents()
+        XCTAssertTrue(document.componentIsVisible(nil))
+        XCTAssertEqual(document.camera, projectCamera)
+        checkViewport(bodies: storedBodies, sketches: storedSketches)
+
+        document.setComponentVisible(false, for: nil)
+        checkViewport(bodies: [cover.id], sketches: [coverProfile.id])
+        let url = try temporaryFolder().appendingPathComponent("Component Visibility.maccad")
+        await document.saveAndAssert(to: url)
+        await document.openPart(url, replacing: true).value
+        XCTAssertNil(document.error)
+        XCTAssertNil(document.activeComponentID)
+        XCTAssertTrue(document.componentIsVisible(nil))
+        XCTAssertTrue(document.componentIsVisible(coverID))
+        checkViewport(bodies: storedBodies, sketches: storedSketches)
+        XCTAssertEqual(document.part.package.manifest.components, baseline.components)
+    }
+
+    @MainActor func testSketchOnlyComponentIsolationRestoresPriorHiddenRowsAndCamera() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(10, 8), thickness: 4)
+        let (layout, layoutID) = try await history.prepareCreateComponent(name: "Layout")
+        try history.commit(layout)
+        let (notes, notesID) = try await history.prepareCreateComponent(name: "Notes")
+        try history.commit(notes)
+        var drawing = try Feature.rectSketch(Point2(100, 30), Point2(120, 50))
+        drawing.componentID = layoutID
+        var annotation = try Feature.rectSketch(Point2(200, 0), Point2(220, 10))
+        annotation.componentID = notesID
+        try await append([drawing, annotation], to: history)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+
+        document.setComponentVisible(false, for: nil)
+        document.setComponentVisible(false, for: layoutID)
+        XCTAssertFalse(document.componentIsVisible(layoutID))
+        XCTAssertEqual(Set(document.viewportSketches.map(\.reference.profile)), [annotation.id])
+        document.fit()
+        let priorCamera = document.camera
+        XCTAssertTrue(document.canIsolateComponent(layoutID))
+        document.isolateComponent(layoutID)
+        XCTAssertTrue(document.componentIsVisible(layoutID))
+        XCTAssertFalse(document.componentIsVisible(nil))
+        XCTAssertTrue(document.visibleGeometry.isEmpty)
+        XCTAssertEqual(Set(document.viewportSketches.map(\.reference.profile)), [drawing.id])
+        assertDistance(document.camera.center, SIMD3<Double>(110, 40, 0))
+
+        document.exitBodyIsolation()
+        XCTAssertFalse(document.componentIsVisible(nil))
+        XCTAssertTrue(document.componentIsVisible(layoutID))
+        XCTAssertTrue(document.visibleGeometry.isEmpty)
+        XCTAssertEqual(document.camera, priorCamera)
+        XCTAssertEqual(Set(document.viewportSketches.map(\.reference.profile)), [drawing.id, annotation.id])
+        document.showAllComponents()
+        XCTAssertEqual(document.visibleGeometry.map(\.id), [stock.id])
+    }
+
+    @MainActor private func captureIfRequested(_ document: SceneDocument, environmentKey: String = "MACCAD_COMPONENT_SCREENSHOT") async throws {
+        guard let path = ProcessInfo.processInfo.environment[environmentKey] else { return }
         let controller = DocumentWindow(document: document, openSTEP: {}, exportToFile: { _ in }, save: { nil })
         let window = try XCTUnwrap(controller.window)
         window.appearance = NSAppearance(named: .darkAqua)

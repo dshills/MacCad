@@ -375,6 +375,8 @@ final class SceneDocument: ObservableObject {
     }
     @Published private var bodyIsolation: BodyIsolation?
     @Published private var temporarilyHiddenBodyIDs: Set<CADID> = []
+    @Published private var hiddenComponentIDs: Set<CADID?> = []
+    @Published private(set) var componentViewReset = UUID()
     @Published private(set) var sketchFitRequest = SketchFitRequest.all(UUID())
     @Published var sketchDatum = DatumPlane.xy
     @Published private(set) var inspectingSolidDuringSketch = false
@@ -516,7 +518,16 @@ final class SceneDocument: ObservableObject {
     private(set) var fileGeneration: NativePackage.Generation?
 
     enum SketchFitRequest: Equatable { case all(UUID), selection(Paper.Bounds, UUID), reveal(Paper.Bounds, UUID) }
-    private struct BodyIsolation { let ids: Set<CADID>; let previousCamera: Camera }
+    private struct BodyIsolation {
+        enum Scope: Equatable { case bodies(Set<CADID>), component(CADID?) }
+
+        let scope: Scope
+        let previousCamera: Camera
+
+        var bodyIDs: Set<CADID>? {
+            if case .bodies(let ids) = scope { ids } else { nil }
+        }
+    }
     private enum PreviewInput { case feature(Feature), parameters(PartManifest) }
     private struct PreviewRequest { let input: PreviewInput; let earliest: ContinuousClock.Instant; let allowsTransientResult: Bool }
     private enum SketchControlKey: Equatable { case point(SketchRef), dimension(SketchDimensionField), planeOffset }
@@ -873,6 +884,77 @@ final class SceneDocument: ObservableObject {
         finishMeasurement()
         picks = []; selectedFeature = nil; selectedBody = nil
         updateComponentContext(id)
+    }
+
+    func componentIsVisible(_ id: CADID?) -> Bool { !hiddenComponentIDs.contains(id) }
+
+    var hasComponentVisibilityChange: Bool {
+        if case .component? = bodyIsolation?.scope { return true }
+        return !hiddenComponentIDs.isEmpty
+    }
+
+    func setComponentVisible(_ shown: Bool, for id: CADID?) {
+        guard canManageComponents, componentRows.contains(where: { $0.id == id }), componentIsVisible(id) != shown else { return }
+        if shown {
+            hiddenComponentIDs.remove(id)
+        } else {
+            hiddenComponentIDs.insert(id)
+            if let scope = bodyIsolation?.scope, scope == .component(id) || !hasIsolatedGeometry(scope) { exitBodyIsolation() }
+        }
+        refreshComponentVisibility()
+    }
+
+    func canIsolateComponent(_ id: CADID?) -> Bool {
+        canManageComponents && !commandSearch && bodyIsolation?.scope != .component(id)
+            && componentRows.contains(where: { $0.id == id }) && componentHasVisibleGeometry(id)
+    }
+
+    func isolateComponent(_ id: CADID?) {
+        guard canIsolateComponent(id) else { return }
+        hiddenComponentIDs.remove(id)
+        stopCameraAnimations()
+        bodyIsolation = BodyIsolation(scope: .component(id), previousCamera: bodyIsolation?.previousCamera ?? camera)
+        refreshComponentVisibility()
+        fit()
+    }
+
+    func showAllComponents() {
+        guard canManageComponents, hasComponentVisibilityChange else { return }
+        hiddenComponentIDs.removeAll()
+        if case .component? = bodyIsolation?.scope { exitBodyIsolation() }
+        refreshComponentVisibility()
+    }
+
+    private func resetComponentView() {
+        updateComponentContext(nil)
+        hiddenComponentIDs.removeAll()
+        componentViewReset = UUID()
+    }
+
+    private func componentHasVisibleGeometry(_ id: CADID?) -> Bool {
+        part.active.contains { body, version in
+            componentOwner(ofBody: body) == id && visibleBodyIDs.contains(body)
+                && !temporarilyHiddenBodyIDs.contains(body) && part.assembledBody(version) != nil
+        } || part.sketches.keys.contains {
+            componentOwner(ofFeature: $0) == id && part.sketchVisible($0)
+        }
+    }
+
+    private func isBodyComponentVisible(_ id: CADID) -> Bool {
+        hiddenComponentIDs.isEmpty || componentIsVisible(componentOwner(ofBody: id))
+    }
+
+    private func refreshComponentVisibility() {
+        let visible = Set(visibleGeometry.map(\.id))
+        picks = picks.filter { visible.contains($0.version.bodyId) }
+        if let selectedBody, !visible.contains(selectedBody) { self.selectedBody = picks.last?.version.bodyId }
+        if let selectedFeature {
+            let owner = componentOwner(ofFeature: selectedFeature)
+            if !componentIsVisible(owner) || (showsComponentIsolation && bodyIsolation?.scope != .component(owner)) {
+                self.selectedFeature = nil
+            }
+        }
+        viewportGeneration = UUID()
     }
 
     func requestComponentCreation() {
@@ -1777,7 +1859,8 @@ final class SceneDocument: ObservableObject {
         let fallbacks = manifestCache.canvasFallbackVersions ?? Set(part.upstreamFailures.keys)
         manifestCache.canvasFallbackVersions = fallbacks
         let visible = Set(targets.filter {
-            visibleBodyIDs.contains($0.id) && !temporarilyHiddenBodyIDs.contains($0.id) && isWithinBodyIsolation($0.id)
+            visibleBodyIDs.contains($0.id) && !temporarilyHiddenBodyIDs.contains($0.id)
+                && isBodyComponentVisible($0.id) && isWithinBodyIsolation($0.id)
                 && !fallbacks.contains($0.version)
         }.map(\.id))
         guard !visible.isEmpty else { return [] }
@@ -1871,7 +1954,7 @@ final class SceneDocument: ObservableObject {
             version = picks.allSatisfy { $0.version == first.version } ? first.version : nil
         } else { version = focusedBody?.version }
         guard let version, part.active[version.bodyId] == version, visibleBodyIDs.contains(version.bodyId),
-              !temporarilyHiddenBodyIDs.contains(version.bodyId), isWithinBodyIsolation(version.bodyId),
+              !temporarilyHiddenBodyIDs.contains(version.bodyId), isBodyComponentVisible(version.bodyId), isWithinBodyIsolation(version.bodyId),
               part.states[version.featureId] == .valid, let resolved = part.versions[version] else { return nil }
         let fallbacks = manifestCache.canvasFallbackVersions ?? Set(part.upstreamFailures.keys)
         manifestCache.canvasFallbackVersions = fallbacks
@@ -1888,7 +1971,7 @@ final class SceneDocument: ObservableObject {
         if base != nil { actions.append(.editBaseFeature) }
         if planarFace != nil { actions.append(.sketchOnFace) }
         actions.append(.hidePart)
-        if bodyIsolation?.ids != [version.bodyId] { actions.append(.isolatePart) }
+        if bodyIsolation?.bodyIDs != [version.bodyId] { actions.append(.isolatePart) }
         if base != nil { actions.append(.deleteBaseFeature) }
 
         let manifest = part.package.manifest
@@ -1964,7 +2047,7 @@ final class SceneDocument: ObservableObject {
         temporarilyHiddenBodyIDs.insert(body)
         picks.removeAll { $0.version.bodyId == body }
         if selectedPart { selectedFeature = nil; selectedBody = picks.last?.version.bodyId }
-        if let isolation = bodyIsolation, isolation.ids.isSubset(of: temporarilyHiddenBodyIDs) { exitBodyIsolation() }
+        if let scope = bodyIsolation?.scope, !hasIsolatedGeometry(scope) { exitBodyIsolation() }
         else { viewportGeneration = UUID() }
     }
 
@@ -1972,22 +2055,40 @@ final class SceneDocument: ObservableObject {
         guard bodyIsolation != nil, confirmation == nil, !isShowingExplodedView else { return false }
         switch editingMode { case .none, .pathPlane, .featureMove: return true; default: return false }
     }
+    private var showsComponentIsolation: Bool {
+        if case .component? = bodyIsolation?.scope { return showsBodyIsolation }
+        return false
+    }
+
+    private func hasIsolatedGeometry(_ scope: BodyIsolation.Scope) -> Bool {
+        switch scope {
+        case .bodies(let ids):
+            return part.active.keys.contains {
+                ids.contains($0) && visibleBodyIDs.contains($0) && !temporarilyHiddenBodyIDs.contains($0) && isBodyComponentVisible($0)
+            }
+        case .component(let owner):
+            return componentHasVisibleGeometry(owner)
+        }
+    }
+
     private var bodySelectionForIsolation: Set<CADID> { Set(picks.isEmpty ? focusedBodies.map(\.id) : picks.map(\.version.bodyId)) }
     private func bodiesToIsolate(_ ids: Set<CADID>) -> [EvaluatedBody] {
         guard !editing, !commandSearch, !ids.isEmpty else { return [] }
-        return part.visibleAssembledBodies.filter { ids.contains($0.id) && !temporarilyHiddenBodyIDs.contains($0.id) }
+        return part.visibleAssembledBodies.filter {
+            ids.contains($0.id) && !temporarilyHiddenBodyIDs.contains($0.id) && isBodyComponentVisible($0.id)
+        }
     }
     var canIsolateSelection: Bool { canIsolateBodies(bodySelectionForIsolation) }
     func canIsolateBodies(_ bodyIDs: Set<CADID>) -> Bool {
-        let ids = Set(bodiesToIsolate(bodyIDs).map(\.id)); return !ids.isEmpty && ids != bodyIsolation?.ids
+        let ids = Set(bodiesToIsolate(bodyIDs).map(\.id)); return !ids.isEmpty && ids != bodyIsolation?.bodyIDs
     }
     func isolateSelection() { isolateBodies(bodySelectionForIsolation) }
 
     func isolateBodies(_ bodyIDs: Set<CADID>) {
         let bodies = bodiesToIsolate(bodyIDs), ids = Set(bodies.map(\.id))
-        guard !ids.isEmpty, bodyIsolation?.ids != ids else { return }
+        guard !ids.isEmpty, bodyIsolation?.bodyIDs != ids else { return }
         stopCameraAnimations()
-        bodyIsolation = BodyIsolation(ids: ids, previousCamera: bodyIsolation?.previousCamera ?? camera)
+        bodyIsolation = BodyIsolation(scope: .bodies(ids), previousCamera: bodyIsolation?.previousCamera ?? camera)
         let retained = picks.filter { ids.contains($0.version.bodyId) }
         if retained != picks { picks = retained; selectedBody = retained.last?.version.bodyId }
         let focused = focusedBodies
@@ -2005,13 +2106,24 @@ final class SceneDocument: ObservableObject {
         stopCameraTurn(); cancelProjectionTransition()
         bodyIsolation = nil; camera = isolation.previousCamera; viewportGeneration = UUID()
     }
-    func isWithinBodyIsolation(_ id: CADID) -> Bool { !showsBodyIsolation || bodyIsolation?.ids.contains(id) == true }
+    func isWithinBodyIsolation(_ id: CADID) -> Bool {
+        guard showsBodyIsolation, let scope = bodyIsolation?.scope else { return true }
+        return isWithinIsolation(id, scope: scope)
+    }
+
+    private func isWithinIsolation(_ id: CADID, scope: BodyIsolation.Scope) -> Bool {
+        switch scope {
+        case .bodies(let ids): ids.contains(id)
+        case .component(let owner): componentOwner(ofBody: id) == owner
+        }
+    }
 
     var visibleGeometry: [EvaluatedBody] {
         if let visit = sketchProjectionVisit { return part.versions[visit.source.pick.version].map { [$0] } ?? [] }
         if isShowingSketchSolidPreview { return sketchGeometryPreview?.rebuiltBodies ?? [] }
         if let faceRepair { return faceRepair.body.map { [$0] } ?? [] }
-        let visible = authoringVisibleBodyIDs.subtracting(temporarilyHiddenBodyIDs)
+        var visible = authoringVisibleBodyIDs.subtracting(temporarilyHiddenBodyIDs)
+        if !hiddenComponentIDs.isEmpty { visible = visible.filter(isBodyComponentVisible) }
         if let projection = sketchEdgeProjection, let sketch {
             return authoringPart.bodies(before: sketch.id).filter { visible.contains($0.id) || projection.body == $0.version }
         }
@@ -2062,7 +2174,8 @@ final class SceneDocument: ObservableObject {
         if manufacturingChecksEditorID != nil {
             let highlighted = manufacturingHighlightedBodyIDs
             return displayed.assembledBodies.filter { body in
-                highlighted.contains(body.id) || (visible.contains(body.id) && (bodyIsolation?.ids.contains(body.id) ?? true))
+                highlighted.contains(body.id) || (visible.contains(body.id) &&
+                    (bodyIsolation.map { isWithinIsolation(body.id, scope: $0.scope) } ?? true))
             }
         }
         if nativeInsertion?.candidate != nil {
@@ -2077,16 +2190,18 @@ final class SceneDocument: ObservableObject {
             let feature = displayed.package.manifest.features.first { $0.id == command.id }
             let coveredTools = Set(feature?.booleanTools.map(\.bodyId) ?? [])
             return displayed.package.manifest.bodies.compactMap { body in
-                guard !coveredTools.contains(body.id), (body.visible && !temporarilyHiddenBodyIDs.contains(body.id)) || outputs.contains(body.id),
+                guard !coveredTools.contains(body.id),
+                      (body.visible && !temporarilyHiddenBodyIDs.contains(body.id) && isBodyComponentVisible(body.id)) || outputs.contains(body.id),
                       let version = displayed.active[body.id] else { return nil }
                 return displayed.versions[version]
             }
         }
         let bodies = featureInsertion == nil && (assemblyMotionEditorID != nil || command == nil && sketch == nil)
             ? displayed.visibleAssembledBodies : displayed.visibleBodies
-        let isolation = showsBodyIsolation ? bodyIsolation?.ids : nil
-        guard isolation != nil || !temporarilyHiddenBodyIDs.isEmpty else { return bodies }
-        return bodies.filter { !temporarilyHiddenBodyIDs.contains($0.id) && (isolation?.contains($0.id) ?? true) }
+        guard showsBodyIsolation || !temporarilyHiddenBodyIDs.isEmpty || !hiddenComponentIDs.isEmpty else { return bodies }
+        return bodies.filter {
+            !temporarilyHiddenBodyIDs.contains($0.id) && isBodyComponentVisible($0.id) && isWithinBodyIsolation($0.id)
+        }
     }
 
     func changedBodyIndices(in bodies: [EvaluatedBody]) -> IndexSet {
@@ -2188,17 +2303,22 @@ final class SceneDocument: ObservableObject {
 
     private var visibleSketches: [(id: CADID, sketch: EvaluatedSketch)] {
         let displayed = displayPart, inputCommand = showsModelInputs ? command : nil
-        if faceRepair != nil || (showsBodyIsolation && inputCommand?.sketchHandoff == nil) { return [] }
+        if faceRepair != nil || (showsBodyIsolation && !showsComponentIsolation && inputCommand?.sketchHandoff == nil) { return [] }
         let diagnosed = visibleInvalidProfile?.sketch, inspectedSection = viewportLoftSectionOutline?.sketch
+        let filteredComponents = !hiddenComponentIDs.isEmpty || showsComponentIsolation
         return displayed.package.manifest.features.prefix { $0.id != inputCommand?.id }.compactMap { feature in
             let id = feature.id
             let source = id == inspectedSection ? authoringPart : displayed
             if let inputCommand, inputCommand.sketchHandoff != nil, id != inputCommand.profile { return nil }
-            guard let sketch = source.sketches[id],
-                  displayed.sketchVisible(id) || diagnosed == id || inspectedSection == id || inputCommand?.editingProfile == id ||
+            let required = diagnosed == id || inspectedSection == id || inputCommand?.editingProfile == id ||
                   pathPlane?.path == id || inputCommand?.profile == id || inputCommand?.sweep.pathSketch == id ||
                   (inputCommand?.isSketchPlaneHole == true && inputCommand?.hole?.layoutSketch == id) ||
-                  inputCommand?.loftProfiles.contains(Optional(id)) == true else { return nil }
+                  inputCommand?.loftProfiles.contains(Optional(id)) == true
+            guard let sketch = source.sketches[id], required || displayed.sketchVisible(id) else { return nil }
+            if filteredComponents && !required {
+                let owner = componentOwner(ofFeature: id)
+                guard componentIsVisible(owner), !showsComponentIsolation || bodyIsolation?.scope == .component(owner) else { return nil }
+            }
             return (id, sketch)
         }
     }
@@ -2699,8 +2819,8 @@ final class SceneDocument: ObservableObject {
 
     private var bodyGroupMoveVisibleIDs: Set<CADID> {
         let visible = visibleBodyIDs.subtracting(temporarilyHiddenBodyIDs)
-        if showsBodyIsolation, let isolation = bodyIsolation { return visible.intersection(isolation.ids) }
-        return visible
+        guard showsBodyIsolation || !hiddenComponentIDs.isEmpty else { return visible }
+        return visible.filter { isBodyComponentVisible($0) && isWithinBodyIsolation($0) }
     }
 
     var canBeginBodyGroupMove: Bool {
@@ -2925,7 +3045,7 @@ final class SceneDocument: ObservableObject {
         let selected = Set(picks.map(\.version.bodyId) + focusedBodies.map(\.id))
         let names = bodyDisplayNames, manifest = part.package.manifest
         let assemblyPaths = assemblyNavigator.breadcrumbsByBody
-        let isolated = showsBodyIsolation ? (bodyIsolation?.ids ?? []) : []
+        let isolated = showsBodyIsolation ? (bodyIsolation?.bodyIDs ?? []) : []
         let unavailable = part.parameterBlockedBodyVersions
         var bodies = manifest.bodies.compactMap { record -> ExportScope.Body? in
             guard let version = part.active[record.id], !unavailable.contains(version), let body = part.assembledBody(version) else { return nil }
@@ -3679,7 +3799,7 @@ final class SceneDocument: ObservableObject {
                 }
                 document.finishMeasurement(); document.closeEditor(); document.bodyIsolation = nil; document.resetStudio()
                 document.temporarilyHiddenBodyIDs.removeAll()
-                document.updateComponentContext(nil)
+                document.resetComponentView()
                 document.discardWorkflowRecording()
                 document.replacementToken = UUID(); document.fileGeneration = loaded.generation
                 document.savedRevision = document.history.current.package.manifest.revision
@@ -3717,7 +3837,7 @@ final class SceneDocument: ObservableObject {
             if document.productConfigurationEditorID != nil || document.sketchSubEditor != nil { document.closeEditor() }
             document.recoveryClaim = claim; document.history.open(evaluated)
             document.discardWorkflowRecording()
-            document.updateComponentContext(nil)
+            document.resetComponentView()
             document.bodyIsolation = nil; document.resetStudio(); document.refresh(); document.fit()
         }
     }
@@ -11580,7 +11700,7 @@ final class SceneDocument: ObservableObject {
             $selectedFeature.removeDuplicates().dropFirst().map { _ in () }.eraseToAnyPublisher(),
             $selectedBody.removeDuplicates().dropFirst().map { _ in () }.eraseToAnyPublisher(),
             $picks.removeDuplicates().dropFirst().map { _ in () }.eraseToAnyPublisher(),
-            $bodyIsolation.map { $0?.ids }.removeDuplicates().dropFirst().map { _ in () }.eraseToAnyPublisher()
+            $bodyIsolation.map { $0?.scope }.removeDuplicates().dropFirst().map { _ in () }.eraseToAnyPublisher()
         ]
         modelingPlanObservation = Publishers.MergeMany(changes).sink { [weak self] in
             self?.finishModelingPlan(status.id, phase: .invalidated, issue: "The document or selection changed. Preview the plan again.")
@@ -11755,10 +11875,18 @@ final class SceneDocument: ObservableObject {
         if let activeComponentID, !componentRows.contains(where: { $0.id == activeComponentID }) {
             updateComponentContext(nil)
         }
+        if !hiddenComponentIDs.isEmpty {
+            let rows = componentRows
+            if rows.count > 1 { hiddenComponentIDs.formIntersection(rows.map(\.id)) }
+            else { hiddenComponentIDs.removeAll() }
+        }
         if part.package.manifest.documentId != previous.package.manifest.documentId { temporarilyHiddenBodyIDs.removeAll() }
         else if !temporarilyHiddenBodyIDs.isEmpty { temporarilyHiddenBodyIDs.formIntersection(part.active.keys) }
         captureWorkflowEdit(from: previous, authoredFeature: workflowFeature)
-        if let isolation = bodyIsolation, !part.visibleBodies.contains(where: { isolation.ids.contains($0.id) }) { exitBodyIsolation() }
+        if let scope = bodyIsolation?.scope {
+            if case .component = scope, componentRows.count == 1 { exitBodyIsolation() }
+            else if !hasIsolatedGeometry(scope) { exitBodyIsolation() }
+        }
         entry = part.bodies.first.map { body in
             Entry(name: part.package.manifest.bodies.first { $0.id == body.id }?.name ?? "Body", scene: body.scene)
         }

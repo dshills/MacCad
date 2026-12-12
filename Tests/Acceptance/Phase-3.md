@@ -3297,6 +3297,14 @@ Focused tests verified Undo and Redo for component creation and renaming, implic
 
 All four focused tests passed. The full Xcode suite finished in 312.40 seconds of testing with 1,189 passes, three opt-in skips, and zero failures. Build input and recovery hashes matched. Managed scratch and MacCad entries in `/tmp` were empty, and the hosted app had exited.
 
+### Component visibility and isolation
+
+In the hosted Solid workspace, hiding Cover left the Bracket solid and sketch overlay. Fit centered at (5, 4, 2) mm. Isolating Cover showed its 20 × 8 × 6 mm solid, centered at (110, 4, 3) mm. The Project timeline labels identified the owner of each visible feature row. A sketch-only Layout component fit around (110, 40, 0) mm and restored the previous camera on exit.
+
+The visibility changes left the saved manifest identical. STL's All Visible scope still offered both visible parts. Reload cleared the component visibility and activation state, and the saved body and sketch settings still applied. Both new tests passed in the six-test focused component suite.
+
+The full Xcode suite finished in 312.88 seconds of testing with 1,191 passes, three opt-in skips, and zero failures. Build input and recovery hashes matched. Managed scratch and MacCad entries in `/tmp` were empty, and the hosted app had exited.
+
 ## Compare a modeling feature
 
 The hosted Solid workspace opened **Four Counterbored Holes** on the Counterbored Mounting Plate while **10 mm Plate Blank** stayed selected. The comparison showed one solid in each frame. The updated cyan plate showed all four new counterbores. Stock volume decreased from 44,000 mm³ to 42,462.882 mm³. The exact difference matched −489.28π mm³. Both views used the same isometric framing.

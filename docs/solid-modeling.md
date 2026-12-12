@@ -8,6 +8,10 @@ Choose **Model → Add Component…** or **Add Component** in Command Search. Gi
 
 Click a component in the navigator to activate it. Selecting one of its sketches, features, or bodies also activates it when you are browsing. Use **Active Component** to show only its rows or **Project** to see the complete timeline. Use the pencil beside a component to rename it.
 
+In **Project**, feature and sketch rows show their component names. Enter a component name in the navigator filter to find its features and bodies.
+
+Use the eye beside a component to hide or show its solids and sketch overlays. Use the scope icon to show and fit just that component. **Exit Isolation** restores the earlier camera, and **Show All Components** clears the temporary component view settings. The eye controls on individual body and sketch rows set saved visibility. STEP and STL use the saved body visibility for **All Visible**.
+
 Profile and stock pickers for ordinary modeling operations show choices from the active component. To cut a plate in another component, activate the plate's component and use a sketch in that component. Boolean tool selection can use solids from across the project. Use the usual Preview and Apply workflow for modeling edits.
 
 The native document saves component names and ownership. Renaming a component or updating one of its bodies preserves the body's identity. Undo and Redo include component creation and renaming. Reopening starts in **Root**.
