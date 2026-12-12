@@ -498,6 +498,14 @@ Use `preview: true` to check the shape, `flatLength`, `allowances` and `bendCent
 
 For a full-scale blank, pass the returned `feature.id` as `featureID` to `maccad_export_flat_dxf` with the document, current revision and absolute `.dxf` path. Set `includeBends` to true to add centerlines on separate BEND_UP and BEND_DOWN layers. The default is a CUT outline only. Export uses the sheet feature before any later machining. See [Sheet Metal](solid-modeling.md#fold-and-unfold-sheet-metal).
 
+## Inspect and export a parts list
+
+Call `maccad_parts_list` with the document handle. Each row groups [linked instances](solid-modeling.md#place-a-linked-instance) of one design version. Use `memberIDs` to find the occurrences in the model. The row identifies its source with `sourceBodyID` and `sourceFeatureID`. Hidden bodies contribute to the quantity and volume.
+
+On [Pulsar Socket Bank](../Examples/README.md#29-pulsar-socket-bank), expect 26 parts across six rows. Hide **Socket barrel 6** with `maccad_set_body` and `visible: false`, then read the list again. **Socket barrel** shows `quantity: 6` and `hiddenQuantity: 1`.
+
+Check `complete` and `incompleteReasons`. To export a complete, nonempty list, send `maccad_export_parts_list_csv` the document handle, the report's `revision` and an absolute `.csv` path in `path`. An existing destination requires `overwrite: true`. The native [Parts List](shop-drawings.md#parts-list) writer protects spreadsheet cells that could be interpreted as formulas. Reading and exporting leave Undo history intact.
+
 ## Review manufacturing corrections
 
 Use `maccad_manufacturing_checks` on an open document. The [native checks](solid-modeling.md#run-manufacturing-checks) include hidden solids. Start on a copy of [Nova Inspection Gauge](../Examples/README.md#28-nova-inspection-gauge).

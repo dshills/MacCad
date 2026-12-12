@@ -1,0 +1,7 @@
+item,part,quantity,hidden_quantity,unit_volume_mm3,solid_count_per_unit,source_body_id,source_feature_id
+1,"Insulating base",1,0,55018.03570714305,1,"e45962a3-ef3d-4efd-b83b-b14b0b3556a2","35f36c4a-fdb8-488d-b9e9-c632b2358016"
+2,"Socket deck",1,0,137545.08926785755,1,"3be155a8-b1e3-4f0c-aef9-ded81f38337c","89fb4dee-6c61-4e52-bba4-54250657ec64"
+3,"Brass bezel",6,0,2261.946710584645,1,"aee7a186-482d-4f9c-8578-ef0129782698","76933c9f-1d8d-47d6-b190-c7cde4f4ace2"
+4,"Socket barrel",6,0,6408.849013323157,1,"135413b2-ab64-4997-9b0b-6284a5d4d712","48951e1a-f216-480b-99f3-51576d08c12f"
+5,"Contact sleeve",6,0,1716.0949870234203,1,"2e346ac1-ea40-4112-b629-bd4490129fc8","0468622e-59a4-4222-9320-2d0591c1d995"
+6,"Retaining ring",6,0,160.22122533307908,1,"eaf92288-4755-4f3c-8006-5c1ec6c0a316","13c04f8f-af63-4d80-8b7a-704466dbfaec"

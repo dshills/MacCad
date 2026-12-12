@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 import MacCadCore
 import MacCadPersistence
 import MacCadSketch
@@ -104,31 +103,27 @@ extension MacCadMCP {
         let doc = window.sceneDocument
         let part = doc.part
         let revision: UInt64 = try args.required("revision")
-        guard part.package.manifest.revision == revision, let modelWindow = window.window,
-              doc.canShowExplodedDrawing, doc.explodedEditorID == nil, !doc.saving, !doc.isExporting else {
+        guard part.package.manifest.revision == revision,
+              doc.canShowExplodedDrawing, doc.explodedEditorID == nil, !doc.saving else {
             throw MCPFailure("Finish the current edit and use the current revision with a saved exploded layout.")
         }
         let style: String = try args.required("style")
         let url = try args.path(extensions: ["pdf"])
         let overwrite: Bool = try args.optional("overwrite") ?? false
         let title = doc.url?.deletingPathExtension().lastPathComponent ?? "Untitled Assembly"
-        let ticket = ShopDrawingExportTicket()
-        let changes = doc.$part.dropFirst().sink { _ in ticket.stop(.drawingChanged) }
-        let rename = doc.$url.dropFirst().sink { _ in ticket.stop(.drawingChanged) }
-        let close = NotificationCenter.default.publisher(for: NSWindow.willCloseNotification, object: modelWindow)
-            .sink { _ in ticket.stop(.closed) }
-        defer { changes.cancel(); rename.cancel(); close.cancel() }
-        let geometry = doc.geometry
-        try await STEPDestination.write(to: url, replacingExisting: overwrite, beforeReplacement: { try ticket.validate() }) { staged in
-            let drawing = try await ExplodedAssemblyDrawing.prepare(for: part, geometry: geometry, title: title)
-            try ticket.validate()
-            guard drawing.issues.isEmpty else { throw MCPFailure(drawing.issues.joined(separator: "\n")) }
-            let shading = style == "presentation" ? try await drawing.makePresentation(in: part) : nil
-            let pdf = try await ShopDrawingPDF.renderPreview { try drawing.render(presentation: shading) }
-            try ticket.validate()
-            guard pdf.issues.isEmpty else { throw MCPFailure(pdf.issues.joined(separator: "\n")) }
-            guard PDFDocument(data: pdf.data)?.pageCount == 1 else { throw MCPFailure("The exported assembly sheet could not be opened.") }
-            try pdf.data.write(to: staged)
+        try await withModelExportTicket(in: window) { ticket in
+            let geometry = doc.geometry
+            try await STEPDestination.write(to: url, replacingExisting: overwrite, beforeReplacement: { try ticket.validate() }) { staged in
+                let drawing = try await ExplodedAssemblyDrawing.prepare(for: part, geometry: geometry, title: title)
+                try ticket.validate()
+                guard drawing.issues.isEmpty else { throw MCPFailure(drawing.issues.joined(separator: "\n")) }
+                let shading = style == "presentation" ? try await drawing.makePresentation(in: part) : nil
+                let pdf = try await ShopDrawingPDF.renderPreview { try drawing.render(presentation: shading) }
+                try ticket.validate()
+                guard pdf.issues.isEmpty else { throw MCPFailure(pdf.issues.joined(separator: "\n")) }
+                guard PDFDocument(data: pdf.data)?.pageCount == 1 else { throw MCPFailure("The exported assembly sheet could not be opened.") }
+                try pdf.data.write(to: staged)
+            }
         }
         return ["revision": revision, "style": style, "path": url.path]
     }

@@ -179,4 +179,16 @@ The completed carousel has 49 solids and nine saved groups. Each roller moves ou
 
 [![After applying the correction, the blue disc has larger holes than the copper disc](screenshots/28-nova-cnc-correction.png)](screenshots/28-nova-cnc-correction.png)
 
+### 29 Pulsar Socket Bank
+
+[Editable model](29%20Pulsar%20Socket%20Bank.maccad) · [Parts list CSV](drawings/pulsar-parts-list.csv) · [Parts list guide](../docs/shop-drawings.md#parts-list) · [Export through MCP](../docs/mcp.md#inspect-and-export-a-parts-list)
+
+| Six complete sockets | Socket barrel 6 hidden |
+| --- | --- |
+| [![Six blue sockets with copper contacts and brass bezels](screenshots/29-pulsar-socket-bank.png)](screenshots/29-pulsar-socket-bank.png) | [![The exposed sleeve, ring and bezel of the sixth socket](screenshots/29-pulsar-hidden-barrel.png)](screenshots/29-pulsar-hidden-barrel.png) |
+
+1. Open a copy and choose **File → Parts List…**. The 26 solids share six rows. Each socket uses a brass bezel, a blue barrel, a copper sleeve and a steel ring.
+2. Hide **Socket barrel 6** in the body navigator. Its copper sleeve is now exposed. Check the **Socket barrel** row again. The quantity stays at **6** and the hidden count becomes **1**.
+3. Choose **Export CSV…** and compare the hidden count with the sample CSV. Undo the visibility change to restore all six barrels.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

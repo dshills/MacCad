@@ -3564,6 +3564,10 @@ Run the [MCP harness](../../docs/mcp.md#verify-a-build). Verify component creati
 
 On a copy of [Orion Index Table](../../Examples/README.md#21-orion-index-table), rotate the index arm to 90° about Z. Its five bodies retain the 19 mm placement height. The handle insert’s center moves to XY (0, 54) mm. The eight fixed bodies and all 40 feature records stay unchanged.
 
+## Local MCP parts list
+
+The stdio harness creates a 288 mm³ shim and a linked copy, hides the copy and verifies a single row with 576 mm³ total volume. It tests spreadsheet quoting and formula protection, preserved destination bytes on stale revision and overwrite refusal, and Undo after export. On a copy of [Pulsar](../../Examples/README.md#29-pulsar-socket-bank), hiding the sixth barrel retains all 26 parts in six rows and increments the barrel row's hidden count. Undo restores the original list.
+
 ## Local MCP manufacturing checks
 
 The stdio harness screens an extrusion for FDM and laser, checks a 2.5 mm blind pilot 12 mm deep against a 4 mm CNC tool and verifies a 4.8 depth ratio. Preview clears both warnings. Cancel preserves the manifest, and Apply rejects the old preview and the current-geometry view. Applying a fresh preview changes volume in one revision. Undo, Redo and reopen preserve the expected geometry.
