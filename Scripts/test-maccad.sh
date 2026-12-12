@@ -16,6 +16,32 @@ Scripts/build-occt.sh --ensure
         Tests/MacCadHarness/OCCTSurfaceAdaptor.cpp -lTKG3d -lTKMath -lTKernel -o "$probe"
     "$probe"
 )
+
+focused=false
+parallel_setting=
+has_worker_count=false
+expect_parallel_setting=false
+for argument in "$@"; do
+    if $expect_parallel_setting; then
+        parallel_setting="$argument"
+        expect_parallel_setting=false
+        continue
+    fi
+    case "$argument" in
+        -only-testing|-only-testing:*) focused=true ;;
+        -parallel-testing-enabled) expect_parallel_setting=true ;;
+        -parallel-testing-worker-count|-maximum-parallel-testing-workers) has_worker_count=true ;;
+    esac
+done
+if ! $focused; then
+    if [[ "$parallel_setting" != NO ]] && ! $has_worker_count; then
+        set -- -parallel-testing-worker-count 2 "$@"
+    fi
+    if [[ -z "$parallel_setting" ]] && ! $expect_parallel_setting; then
+        set -- -parallel-testing-enabled YES "$@"
+    fi
+fi
+
 exec xcodebuild test -project MacCad.xcodeproj -scheme MacCad -configuration Debug \
     -destination 'platform=macOS,arch=arm64' -derivedDataPath "$PWD/.build/DerivedData" \
     "$@"

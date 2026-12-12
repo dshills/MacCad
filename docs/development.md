@@ -20,6 +20,8 @@ After a native walkthrough, quit the MacCad instance opened for that test with *
 
 The test script reuses one DerivedData directory and prunes disposable build artifacts older than seven days or above a 2 GiB cache budget. The cleanup preserves current builds, Dock pins, running apps, saved models, and installed OCCT files. Run `python3 Scripts/prune-build-cache.py --dry-run` to preview cleanup, or omit `--dry-run` to run it on its own.
 
+Full runs of `Scripts/test-maccad.sh` use two Xcode test workers. Pass `-parallel-testing-enabled NO` for a serial run, or `-parallel-testing-worker-count N` to choose a different count. Runs filtered with `-only-testing` use the Xcode scheme settings unless you supply parallelism flags.
+
 Tests launched from Xcode, `Scripts/test-maccad.sh`, and `Scripts/check-file-transactions.sh` put their temporary fixtures in a fresh directory under `.build/test-scratch`. The file transaction driver also puts its logs and Xcode results there. On failure, it prints the last 40 lines of each driver log before cleanup. The runner removes scratch at the end of the test run or when the test host exits. A later run removes abandoned scratch directories after 24 hours if their locks have been released. Wrap standalone probes too, and reuse `.build/scratch-module-cache` for Swift compiler modules.
 
 ```sh
