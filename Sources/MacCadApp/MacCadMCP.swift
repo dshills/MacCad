@@ -77,6 +77,7 @@ struct MacCadMCP {
              sketchArguments.merging(["support": faceSelector], uniquingKeysWith: { existing, _ in existing }),
              requiring: ["revision", "support", "shape"]),
         sketchGeometryTool,
+        sketchEditsTool,
         tool("import_sketch_dxf", "Preview a local sketch DXF as an editable sketch in the active component. Omit units or use file to use declared units. Apply or cancel the returned modeling plan.",
              ["revision": integer, "path": string, "plane": choice(DatumPlane.allCases.map(\.rawValue)),
               "units": choice(["file"] + sketchDXFUnits), "name": string], requiring: ["revision", "path", "plane"]),
@@ -233,6 +234,7 @@ struct MacCadMCP {
             try requireRevision(args, in: doc)
             return try await append(faceSketch(args, in: doc.part, geometry: doc.geometry), args: args, in: doc)
         case "maccad_create_sketch_geometry": return try previewSingleStep(.createSketchGeometry, args, in: doc)
+        case "maccad_edit_sketch_geometry": return try previewSingleStep(.editSketchGeometry, args, in: doc)
         case "maccad_import_sketch_dxf": return try previewSingleStep(.importSketchDXF, args, in: doc)
         case "maccad_extrude": return try await append(extrusion(args, in: doc.part), args: args, in: doc)
         case "maccad_revolve": return try previewSingleStep(.revolve, args, in: doc)
@@ -565,6 +567,28 @@ struct MacCadMCP {
         }
     }
 
+    private func nativeSketchReplacement(_ sketch: Feature, preserving baseline: SketchDraft?, in part: PartEvaluation) throws -> NativeEdit {
+        var package = part.package
+        guard let index = package.manifest.features.firstIndex(where: { $0.id == sketch.id }) else {
+            throw MCPFailure("The sketch is no longer in the active modeling history.")
+        }
+        package.manifest.features[index] = sketch
+        return NativeEdit(featureID: sketch.id, selection: sketch.id) { history in
+            let candidate = try await history.prepare(package, editing: sketch.id)
+            guard let solved = candidate.result.sketches[sketch.id]?.solution, solved.status.accepted else {
+                throw MCPFailure("The edited sketch did not solve.")
+            }
+            if let baseline {
+                let after = solved.sketch
+                let verification = Task.detached(priority: .userInitiated) {
+                    try SceneDocument.validateSketchProfiles(before: baseline, after: after, action: "relation edit")
+                }
+                try await withTaskCancellationHandler { try await verification.value } onCancel: { verification.cancel() }
+            }
+            return candidate
+        }
+    }
+
     private func append(_ feature: Feature, args: Arguments, in doc: SceneDocument) async throws -> Object {
         try await evaluate(nativeAppend(feature, in: doc.part), args: args, in: doc)
     }
@@ -881,6 +905,19 @@ struct MacCadMCP {
                     edit = nativeAppend(sketch.feature, in: part)
                     result["entityIDs"] = sketch.entityIDs.mapValues(\.description)
                     result["constraintIDs"] = sketch.constraintIDs.mapValues(\.description)
+                case .editSketchGeometry:
+                    let sketch = try sketchEdits(args, in: part)
+                    edit = try nativeSketchReplacement(sketch.feature, preserving: sketch.relationProfileBaseline, in: part)
+                    result["constraintIDs"] = sketch.constraintIDs.mapValues(\.description)
+                    if !sketch.deletions.isEmpty {
+                        result["deletions"] = sketch.deletions.map { deletion in
+                            ["entityIDs": deletion.entityIDs.sorted().map(\.description),
+                             "constraintIDs": deletion.constraintIDs.sorted().map(\.description),
+                             "outlineIDs": deletion.outlineIDs.sorted().map(\.description),
+                             "patternIDs": deletion.patternIDs.sorted().map(\.description),
+                             "mirrorIDs": deletion.mirrorIDs.sorted().map(\.description)]
+                        }
+                    }
                 case .importSketchDXF: edit = try await sketchDXFImport(args, in: part, componentID: componentID)
                 case .extrude: edit = nativeAppend(try extrusion(args, in: part), in: part)
                 case .revolve: edit = try await nativeAppend(revolve(args, in: part, geometry: geometry), in: part)

@@ -139,7 +139,7 @@ final class ModelingPlanTests: XCTestCase {
             XCTAssertTrue(corners.contains { simd_distance($0, SIMD3(x, 3, 8)) < 1e-8 })
             XCTAssertTrue(corners.contains { simd_distance($0, SIMD3(x, 0, 7)) < 1e-8 })
         }
-        try await captureStagedTopologyIfRequested(beveled)
+        try await captureBodyIfRequested(beveled, environmentKey: "MACCAD_MCP_TOPOLOGY_SCREENSHOT")
 
         document.keepChange()
         XCTAssertEqual(document.modelingPlan?.phase, .applied)
@@ -156,8 +156,73 @@ final class ModelingPlanTests: XCTestCase {
         XCTAssertTrue(discardedRecovery)
     }
 
-    @MainActor private func captureStagedTopologyIfRequested(_ body: EvaluatedBody) async throws {
-        guard let path = ProcessInfo.processInfo.environment["MACCAD_MCP_TOPOLOGY_SCREENSHOT"] else { return }
+    @MainActor func testSavedSketchDimensionEditRebuildsTheSameSolidInOneUndo() async throws {
+        let history = makeHistory()
+        var draft = SketchDraft()
+        try draft.positionedRoundedRectangle(lowerLeft: .zero, width: 46, height: 26, radius: 4)
+        let bore = try draft.positionedCircle(center: Point2(13, 13), radius: 3)
+        try draft.positionedCircle(center: Point2(33, 13), radius: 4)
+        let dimension = try XCTUnwrap(draft.constraints.first { $0.kind == .radius && $0.refs == [SketchRef(bore, .entity)] })
+        try await setParameters([
+            .init(name: "pilot_radius", kind: .length, formula: try ParameterFormula("3 mm", unit: .mm)),
+            .init(name: "bore_radius", kind: .length, formula: try ParameterFormula("7.5 mm", unit: .mm))
+        ], in: history)
+        let outline = try await add(.sketch(.init(frame: SketchFrame(.xy), draft: draft)), inputs: [.datum(.xy)],
+                                    name: "Bearing Plate Outline", expressions: [
+                                        .init(field: .sketchDimension(.scalar(dimension.id)),
+                                              formula: try ParameterFormula("pilot_radius", unit: .mm))
+                                    ], to: history)
+        let extrusion = try await add(Feature.extrude(outline.id, distance: 6), to: history)
+        let saved = try await roundTrip(history, named: "Bearing Plate.maccad")
+        let document = try await openDocument(copyOf: saved.package)
+        defer { document.cancelOperations() }
+        let baseline = document.part.package.manifest
+        let stock = try document.firstBody()
+        let plateArea = 46.0 * 26 - (4 - .pi) * 16
+        func expectedVolume(_ radius: Double) -> Double { (plateArea - .pi * (radius * radius + 16)) * 6 }
+
+        let plan = try MacCadModelingPlan(label: "Enlarge the bearing bore", objects: [
+            ["command": "maccad_edit_sketch_geometry", "arguments": ["sketch": outline.id.description, "edits": [
+                ["type": "setDimension", "constraint": dimension.id.description, "field": "scalar", "formula": "bore_radius"]
+            ]]]
+        ])
+        try MacCadMCP(application: Application()).beginPlan(plan, in: document, revision: baseline.revision)
+        try await waitUntil(iterations: 600) { document.modelingPlan?.phase != .preparing }
+        XCTAssertEqual(document.modelingPlan?.phase, .ready, document.modelingPlan?.issue ?? "")
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        document.setReviewView(.current)
+        let current = try XCTUnwrap(document.visibleGeometry.first)
+        XCTAssertEqual(current.version, stock.version)
+        XCTAssertEqual(current.scene.properties.volume, expectedVolume(3), accuracy: 1e-6)
+        document.setReviewView(.proposed)
+        let proposed = try XCTUnwrap(document.visibleGeometry.first)
+        XCTAssertEqual(proposed.version, stock.version)
+        XCTAssertEqual(proposed.scene.properties.volume, expectedVolume(7.5), accuracy: 1e-6)
+        try await captureBodyIfRequested(proposed, environmentKey: "MACCAD_MCP_SKETCH_EDIT_SCREENSHOT")
+
+        document.keepChange()
+        XCTAssertEqual(document.modelingPlan?.phase, .applied)
+        let manifest = document.part.package.manifest
+        XCTAssertEqual(manifest.revision, baseline.revision + 1)
+        XCTAssertEqual(manifest.features.map(\.id), [outline.id, extrusion.id])
+        let edited = try XCTUnwrap(manifest.features.first)
+        guard case .sketch(let sketch) = edited.parameters else { return XCTFail("The edited outline must still be a sketch.") }
+        XCTAssertEqual(sketch.draft.entities.map(\.id), draft.entities.map(\.id))
+        XCTAssertEqual(sketch.draft.constraints.map(\.id), draft.constraints.map(\.id))
+        XCTAssertEqual(edited.expressions.first?.formula.text, "bore_radius")
+        document.undo()
+        XCTAssertFalse(document.canUndo)
+        XCTAssertEqual(document.part.package.manifest.features, baseline.features)
+        XCTAssertEqual(try document.firstBody().scene.properties.volume, expectedVolume(3), accuracy: 1e-6)
+        document.redo()
+        XCTAssertEqual(try document.firstBody().version, stock.version)
+        XCTAssertEqual(try document.firstBody().scene.properties.volume, expectedVolume(7.5), accuracy: 1e-6)
+        let discardedRecovery = await document.discardRecovery()
+        XCTAssertTrue(discardedRecovery)
+    }
+
+    @MainActor private func captureBodyIfRequested(_ body: EvaluatedBody, environmentKey: String) async throws {
+        guard let path = ProcessInfo.processInfo.environment[environmentKey] else { return }
         let renderer = try ViewportRenderer()
         try renderer.setMeshes([body.scene.mesh], colors: [SIMD3(0.87, 0.59, 0.33)])
         var camera = Camera()

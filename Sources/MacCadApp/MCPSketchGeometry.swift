@@ -16,20 +16,23 @@ extension MacCadMCP {
             "position": point, "start": point, "end": point, "center": point, "radius": number,
             "startAngleDegrees": number, "sweepDegrees": number, "control1": point, "control2": point
         ], requiring: ["id", "type"])
+        return tool("create_sketch_geometry", "Stage a native sketch on one datum plane or persistent planar face. Supply local millimeter coordinates, angles in degrees, and ordered constraints by entity alias. The receipt maps aliases to stable IDs. Apply or cancel the returned modeling plan.",
+                    ["revision": integer, "name": string, "plane": choice(DatumPlane.allCases.map(\.rawValue)),
+                     "support": faceSelector, "offset": number, "offsetFormula": string,
+                     "entities": ["type": "array", "items": entity, "minItems": 1],
+                     "constraints": ["type": "array", "items": sketchConstraintDefinition]], requiring: ["revision", "entities"])
+    }
+
+    static var sketchConstraintDefinition: Object {
         let reference = modelingObject([
             "entity": string, "role": choice(["origin", "entity", "point", "start", "end", "center", "control1", "control2"])
         ], requiring: ["role"])
-        let constraint = modelingObject([
+        return modelingObject([
             "id": string, "type": choice(SketchConstraint.Kind.allCases.filter { $0 != .lockCurve }.map(\.rawValue)),
             "references": ["type": "array", "items": reference, "minItems": 1, "maxItems": 3],
             "value": ["type": ["number", "array"], "items": number, "minItems": 2, "maxItems": 2],
             "formula": string, "xFormula": string, "yFormula": string
         ], requiring: ["id", "type", "references"])
-        return tool("create_sketch_geometry", "Stage a native sketch on one datum plane or persistent planar face. Supply local millimeter coordinates, angles in degrees, and ordered constraints by entity alias. The receipt maps aliases to stable IDs. Apply or cancel the returned modeling plan.",
-                    ["revision": integer, "name": string, "plane": choice(DatumPlane.allCases.map(\.rawValue)),
-                     "support": faceSelector, "offset": number, "offsetFormula": string,
-                     "entities": ["type": "array", "items": entity, "minItems": 1],
-                     "constraints": ["type": "array", "items": constraint]], requiring: ["revision", "entities"])
     }
 
     func sketchGeometry(_ args: Arguments, in part: PartEvaluation, geometry: GeometryService, componentID: CADID?) async throws
@@ -71,7 +74,13 @@ extension MacCadMCP {
             let constraint = Arguments(values: value)
             let alias = try sketchAlias(constraint, availableIn: constraintIDs, subject: "constraint")
             let kind: SketchConstraint.Kind = try constraint.required("type")
-            let references = try constraint.array("references").map { try sketchReference($0, entities: entityIDs) }
+            let references = try constraint.array("references").map { value in
+                try sketchReference(value) { reference in
+                    let alias: String = try reference.required("entity")
+                    guard let entity = entityIDs[alias] else { throw MCPFailure("There is no sketch entity with alias \(alias).") }
+                    return entity
+                }
+            }
             guard let choice = draft.constraintChoices(for: references).first(where: { $0.kind == kind }) else {
                 throw MCPFailure("Sketch constraint \(alias) duplicates a relation or needs compatible \(kind.title) references.")
             }
@@ -89,7 +98,7 @@ extension MacCadMCP {
         return (feature, entityIDs, constraintIDs)
     }
 
-    private func sketchAlias(_ args: Arguments, availableIn aliases: [String: CADID], subject: String) throws -> String {
+    func sketchAlias(_ args: Arguments, availableIn aliases: [String: CADID], subject: String) throws -> String {
         let alias: String = try args.required("id")
         guard alias.wholeMatch(of: #/[A-Za-z_][A-Za-z0-9_]{0,47}/#) != nil, aliases[alias] == nil else {
             throw MCPFailure("Each sketch \(subject) needs a unique alias of up to 48 ASCII letters, digits, or underscores, beginning with a letter or underscore.")
@@ -119,21 +128,19 @@ extension MacCadMCP {
         }
     }
 
-    private func sketchReference(_ value: Any, entities: [String: CADID]) throws -> SketchRef {
+    func sketchReference(_ value: Any, entity: (Arguments) throws -> CADID) throws -> SketchRef {
         guard let object = value as? Object else { throw MCPFailure("Each sketch reference must be an object.") }
         let args = Arguments(values: object)
         let role: SketchRef.Role = try args.required("role")
         if role == .origin {
-            guard object["entity"] == nil else { throw MCPFailure("Use the origin role without an entity alias.") }
+            guard object["entity"] == nil else { throw MCPFailure("Use the origin role without an entity.") }
             return .origin
         }
-        let alias: String = try args.required("entity")
-        guard let entity = entities[alias] else { throw MCPFailure("There is no sketch entity with alias \(alias).") }
-        return SketchRef(entity, role)
+        return SketchRef(try entity(args), role)
     }
 
-    private func sketchConstraintValue(_ args: Arguments, choice: SketchDraft.ConstraintChoice, id: CADID,
-                                       in space: SketchCoordinateSpace) throws
+    func sketchConstraintValue(_ args: Arguments, choice: SketchDraft.ConstraintChoice, id: CADID,
+                               in space: SketchCoordinateSpace) throws
         -> (value: SketchConstraint.Value?, expressions: [FeatureExpression]) {
         let formula: String? = try args.optional("formula")
         let xFormula: String? = try args.optional("xFormula"), yFormula: String? = try args.optional("yFormula")
@@ -162,6 +169,10 @@ extension MacCadMCP {
     }
 
     private func sketchExpression(_ field: ModelInputError.Field, _ source: String) throws -> FeatureExpression {
-        .init(field: field, formula: try ParameterFormula(source, unit: .mm, locale: Locale(identifier: "en_US_POSIX")))
+        .init(field: field, formula: try sketchFormula(source))
+    }
+
+    func sketchFormula(_ source: String) throws -> ParameterFormula {
+        try ParameterFormula(source, unit: .mm, locale: Locale(identifier: "en_US_POSIX"))
     }
 }

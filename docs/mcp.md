@@ -104,6 +104,22 @@ Give each entity a unique local `id` and set `construction: true` for guides. Co
 
 Lengths use millimeters and angle constraints use degrees. Omit a dimension's `value` to seed it from the supplied geometry. Use `formula` for a scalar dimension and `xFormula` or `yFormula` for a Fix Point coordinate. MacCad checks reference compatibility and solves the sketch during Preview. The receipt maps aliases to saved IDs in `entityIDs` and `constraintIDs`. A later plan step can pass `$outline.entityIDs.bore` to Hole or pass `$outline` to Extrude.
 
+### Edit a saved sketch
+
+Call `maccad_edit_sketch_geometry` with the current revision, a finished `sketch` ID, and an ordered `edits` list. Use the stable IDs in the sketch's native record from `maccad_get_model` or the receipts from a previous plan step. Each edit uses a `type`. Apply commits the sketch and all affected solids in one Undo step. Canceling a preview leaves the document unchanged.
+
+| Edit type | Fields |
+| --- | --- |
+| `setDimension` | `constraint`, `field` (`scalar`, `x`, or `y`), and `value`, `formula`, or both |
+| `setConstruction` | `entity`, `construction` |
+| `addConstraint` | `definition` with the same fields as a new sketch constraint. Use stable entity IDs in its references. |
+| `removeConstraint` | `constraint` |
+| `deleteEntities` | `entities`, an array of stable entity IDs |
+
+Absolute dimensions use millimeters or degrees. A literal replaces the formula on that field. A formula by itself uses the accepted value as its initial value. Changing one coordinate of Fix Point preserves the other coordinate and its formula. Relations use the native reference rules and protect projection anchors. Deleting geometry follows the sketch's native dependency cascade. Each cascade reports deleted entity, constraint, outline, pattern, and mirror IDs in `deletions`.
+
+Use `maccad_plan_status` to review the downstream geometry before Apply. Invalid relations and broken downstream features fail the preview at the edit that caused them. The sketch keeps its feature ID and support. A new constraint's local alias maps to its saved ID in `constraintIDs`.
+
 ### Round or bevel solid edges
 
 Use `maccad_get_topology` with `kind: "edge"` on the target body and copy the persistent keys into `edges` in selection order. Pass the body ID as `target` and include its producing `featureID` to require that version. The preview keeps the target body ID. Call `maccad_fillet` or `maccad_chamfer` with the current revision, or include the commands in a modeling plan. Use the native plan status, Apply, and Cancel tools.

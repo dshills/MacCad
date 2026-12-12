@@ -3548,6 +3548,14 @@ The same plan applied a 3 mm top setback and a 1 mm front setback, preserving th
 
 All eight focused native Xcode tests and the live MCP harness passed. The full Xcode suite used two workers and passed 1,236 tests with three opt-in skips and zero failures in 149.82 seconds. Both test hosts exited. Managed scratch and MacCad entries in `/private/tmp` were clear. The release app remained open, all 48 recovery files matched the baseline, and AppKit window-restoration state matched after cleanup.
 
+## Local MCP saved sketch edits
+
+On December 12, 2026, the hosted native review reopened a saved 46 × 26 × 6 mm bearing plate. A formula-only change replaced the left bore radius of 3 mm with 7.5 mm. Current and Proposed measured 6,622.354 and 5,731.712 mm³ respectively. The edit kept the sketch, curve, constraint, extrusion, and body IDs. Apply advanced the document by one revision. One Undo restored the small bore and Redo restored the enlarged bore.
+
+The live MCP harness reopened a spline plate and edited the same radius constraint, whose named parameter then replayed at 4 mm. Changing the opening to construction geometry restored the full 2,400 mm³ volume. A native entity deletion reported the arc and its dependent constraint in the cascade. Duplicate constraints, a change that broke the outside profile, and a direct edit to a projected edge anchor all failed before Apply. Cancel, Undo, Redo, and native save and reopen preserved the expected state. The sketch editor also cleared focus and hover from a removed driving dimension while keeping its curve selected, and one sketch Undo restored the dimension.
+
+All 14 focused Xcode checks and the live MCP harness passed. The full two-worker Xcode suite passed 1,238 tests with three opt-in skips and zero failures in 148.85 seconds. Both test hosts exited, the existing release app stayed open, and managed scratch, `/private/tmp`, AppKit window state, and all 48 recovery files matched their baselines after cleanup.
+
 ## Native STEP cancellation acknowledgment
 
 The development run measured 117 ms for Cancel Import and 101 ms for Cancel Export. The intervals start at the native pointer press and end at the first AppKit redraw of the changed progress overlay. The STEP reader and writer were held before the kernel call at both the press and redraw. The progress controls stayed above the visible feature trail during export. Clicking Fillet in the trail selected it while the writer remained held. After Cancel Export, the row showed **Canceling export…** and Fillet stayed selected. The committed plate and existing STEP destination stayed intact. The window closed normally.

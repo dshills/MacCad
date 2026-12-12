@@ -69,7 +69,9 @@ def check(client, scratch):
     assert any(tool["name"] == "maccad_edit_feature" for tool in tools)
     assert any(tool["name"] == "maccad_reference_repair" for tool in tools)
     assert {"maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole",
-            "maccad_create_sketch_geometry", "maccad_fillet", "maccad_chamfer"} <= {tool["name"] for tool in tools}
+            "maccad_create_sketch_geometry", "maccad_edit_sketch_geometry", "maccad_fillet", "maccad_chamfer"} <= {
+        tool["name"] for tool in tools
+    }
     assert client.call("list_documents") == {"documents": []}
 
     new = client.call("new_document")
@@ -814,6 +816,7 @@ def check_staged_candidate_discovery(client, scratch):
 def check_typed_sketch_geometry(client, scratch):
     document = client.call("new_document")["id"]
     radius_parameter = {"name": "window_radius", "kind": "length", "formula": {"text": "2 mm", "lengthUnit": "mm"}}
+    resize_parameter = {"name": "resize_radius", "kind": "length", "formula": {"text": "3 mm", "lengthUnit": "mm"}}
     entities = [
         {"id": "spline", "type": "spline", "start": [0, 0], "control1": [10, 20], "control2": [20, 20], "end": [30, 0]},
         {"id": "chord", "type": "line", "start": [30, 0], "end": [0, 0]},
@@ -835,7 +838,7 @@ def check_typed_sketch_geometry(client, scratch):
     ]
     sketch_step = {"command": "maccad_create_sketch_geometry", "as": "outline",
                    "arguments": {"plane": "XY", "name": "Spline plate outline", "entities": entities, "constraints": constraints}}
-    parameter_step = {"command": "maccad_set_parameters", "arguments": {"parameters": [radius_parameter]}}
+    parameter_step = {"command": "maccad_set_parameters", "arguments": {"parameters": [radius_parameter, resize_parameter]}}
     extrusion_step = {"command": "maccad_extrude", "arguments": {"sketch": "$outline", "distance": 8}}
 
     def preview(steps, status):
@@ -871,16 +874,18 @@ def check_typed_sketch_geometry(client, scratch):
     redone = client.call("history", document=document, revision=undone["revision"], action="redo")
     assert redone["bodies"] == [body], redone
 
-    radius_parameter = {**radius_parameter, "formula": {"text": "3 mm", "lengthUnit": "mm"}}
-    resized = client.call("set_parameters", document=document, revision=redone["revision"], parameters=[radius_parameter])
-    (wider_window,) = resized["bodies"]
-    assert wider_window["id"] == body["id"] and wider_window["featureID"] == body["featureID"], resized
-    assert math.isclose(wider_window["volumeMM3"], 2400 - 72 * math.pi, abs_tol=1e-6), wider_window
+    path = str(scratch / "MCP Spline Plate.maccad")
+    client.call("save_document", document=document, path=path)
+    client.call("close_document", document=document)
+    saved = client.call("open_document", path=path)
+    assert saved["bodies"] == [body], saved
+    document = saved["id"]
+    revision, wider_window = edit_saved_spline_outline(client, saved, sketch, body, radius_parameter, resize_parameter)
 
     # Offset the native planar support to prove face sketches use the committed body reference and frame.
     face = client.call("get_planar_face", document=document, body=body["id"], cap="end")
     support = {"body": body["id"], "featureID": face["featureID"], "reference": face["reference"]}
-    face_preview = client.call("create_sketch_geometry", document=document, revision=resized["revision"],
+    face_preview = client.call("create_sketch_geometry", document=document, revision=revision,
                                support=support, offset=2, entities=[
                                    {"id": "first", "type": "point", "position": [0, 0]},
                                    {"id": "second", "type": "point", "position": [3, 0]},
@@ -888,26 +893,150 @@ def check_typed_sketch_geometry(client, scratch):
     face_ready = wait_for_plan(client, document, face_preview, "ready")
     (layout,) = face_ready["results"]
     committed = client.call("apply_plan", document=document, planId=face_ready["planId"])
-    assert committed["revision"] == resized["revision"] + 1 and committed["bodies"] == [wider_window], committed
+    assert committed["revision"] == revision + 1 and committed["bodies"] == [wider_window], committed
     points = {alias: {"sketch": layout["featureID"], "point": layout["entityIDs"][alias]} for alias in ("first", "second")}
     span = client.call("measure_sketch_points", document=document, **points)
     assert math.isclose(span["distanceMM"], 3), span
     assert all(math.isclose(span[key][2], 10) for key in ("firstPointMM", "secondPointMM")), span
+    check_projected_anchor_protection(client, document, committed["revision"], wider_window)
 
     model = client.call("get_model", document=document)
-    outline, _, face_sketch = model["manifest"]["features"]
+    outline, _, face_sketch, _ = model["manifest"]["features"]
     assert outline["id"] == sketch["featureID"] and face_sketch["id"] == layout["featureID"], model
     assert {entry["id"] for entry in outline["parameters"]["entities"]} == set(sketch["entityIDs"].values()), outline
     assert {entry["id"] for entry in outline["parameters"]["constraints"]} == set(sketch["constraintIDs"].values()), outline
-    assert outline["expressions"][0]["formula"]["text"] == "window_radius", outline
+    assert outline["expressions"][0]["formula"]["text"] == "resize_radius", outline
     assert face_sketch["inputs"][0]["provenanceKey"] == face["reference"], face_sketch
-    path = str(scratch / "MCP Spline Plate.maccad")
-    client.call("save_document", document=document, path=path)
+    client.call("save_document", document=document)
     client.call("close_document", document=document)
     reopened = client.call("open_document", path=path)
     assert reopened["bodies"] == [wider_window], reopened
     assert client.call("get_model", document=reopened["id"])["manifest"]["features"] == model["manifest"]["features"]
     client.call("close_document", document=reopened["id"])
+
+
+def edit_saved_spline_outline(client, saved, sketch, body, radius_parameter, resize_parameter):
+    document, revision, sketch_id = saved["id"], saved["revision"], sketch["featureID"]
+    radius_id, window_id = sketch["constraintIDs"]["windowRadius"], sketch["entityIDs"]["window"]
+
+    def model():
+        return client.call("get_model", document=document)
+
+    def edit(at, edits, status="ready"):
+        receipt = client.call("edit_sketch_geometry", document=document, revision=at, sketch=sketch_id, edits=edits)
+        return wait_for_plan(client, document, receipt, status)
+
+    def apply(proof):
+        return client.call("apply_plan", document=document, planId=proof["planId"])
+
+    def check_window(receipt, radius):
+        (result,) = receipt["bodies"]
+        assert result["id"] == body["id"] and result["featureID"] == body["featureID"] and result["solidCount"] == 1, result
+        assert math.isclose(result["volumeMM3"], 2400 - 8 * math.pi * radius**2, abs_tol=1e-6), result
+        return result
+
+    binding = {"type": "setDimension", "constraint": radius_id, "field": "scalar", "formula": resize_parameter["name"]}
+    fixed_point = {"type": "addConstraint", "definition": {
+        "id": "fixDatum", "type": "fixPoint", "references": [{"entity": sketch["entityIDs"]["datum"], "role": "point"}],
+    }}
+    before = model()["manifest"]
+    abandoned = edit(revision, [binding, fixed_point])
+    check_window(abandoned, 3)
+    client.call("cancel_plan", document=document, planId=abandoned["planId"])
+    assert model()["manifest"] == before
+    ready = edit(revision, [binding, fixed_point])
+    new_window = check_window(ready, 3)
+    (receipt,) = ready["results"]
+    fixed_id = receipt["constraintIDs"]["fixDatum"]
+    assert receipt["featureID"] == sketch_id and fixed_id not in sketch["constraintIDs"].values(), receipt
+    assert model()["manifest"] == before
+    applied = apply(ready)
+    assert applied["revision"] == revision + 1 and applied["bodies"] == [new_window], applied
+    outline = model()["manifest"]["features"][0]
+    assert {entity["id"] for entity in outline["parameters"]["entities"]} == set(sketch["entityIDs"].values()), outline
+    assert {constraint["id"] for constraint in outline["parameters"]["constraints"]} == set(sketch["constraintIDs"].values()) | {fixed_id}, outline
+    assert outline["expressions"][0]["formula"]["text"] == resize_parameter["name"], outline
+    undone = client.call("history", document=document, revision=applied["revision"], action="undo")
+    assert undone["bodies"] == [body] and model()["manifest"]["features"] == before["features"], undone
+    redone = client.call("history", document=document, revision=undone["revision"], action="redo")
+    assert redone["bodies"] == [new_window], redone
+
+    construction_window = {"type": "setConstruction", "entity": window_id, "construction": True}
+    construction_chord = {"type": "setConstruction", "entity": sketch["entityIDs"]["chord"], "construction": True}
+    staged = {"command": "maccad_edit_sketch_geometry", "arguments": {"sketch": sketch_id, "edits": [construction_window]}}
+    baseline = model()["manifest"]
+    for invalid in (fixed_point, construction_chord):
+        invalid_step = {**staged, "arguments": {**staged["arguments"], "edits": [invalid]}}
+        preview = client.call("preview_plan", document=document, revision=redone["revision"], steps=[staged, invalid_step])
+        failed = wait_for_plan(client, document, preview, "failed")
+        assert failed["completedSteps"] == 1 and "Step 2" in failed["message"], failed
+        client.call("apply_plan", document=document, planId=failed["planId"], error=True)
+        assert model()["manifest"] == baseline
+
+    removed = apply(edit(redone["revision"], [{"type": "removeConstraint", "constraint": fixed_id}]))
+    assert removed["bodies"] == [new_window], removed
+    outline = model()["manifest"]["features"][0]
+    assert {constraint["id"] for constraint in outline["parameters"]["constraints"]} == set(sketch["constraintIDs"].values()), outline
+    resize_parameter = {**resize_parameter, "formula": {"text": "4 mm", "lengthUnit": "mm"}}
+    updated = client.call("set_parameters", document=document, revision=removed["revision"], parameters=[radius_parameter, resize_parameter])
+    wide_window = check_window(updated, 4)
+
+    literal = {"type": "setDimension", "constraint": radius_id, "field": "scalar", "value": 3}
+    unbound = apply(edit(updated["revision"], [literal]))
+    check_window(unbound, 3)
+    assert not model()["manifest"]["features"][0].get("expressions")
+    restored = client.call("history", document=document, revision=unbound["revision"], action="undo")
+    assert restored["bodies"] == [wide_window], restored
+
+    arc_id = sketch["entityIDs"]["arc"]
+    fix_arc = {"type": "addConstraint", "definition": {
+        "id": "fixArc", "type": "fixPoint", "references": [{"entity": arc_id, "role": "center"}],
+    }}
+    construction = edit(restored["revision"], [construction_window, fix_arc])
+    closed = check_window(construction, 0)
+    assert model()["document"]["bodies"] == [wide_window]
+    toggled = apply(construction)
+    assert toggled["bodies"] == [closed], toggled
+    with_arc = model()["manifest"]["features"][0]["parameters"]
+    window = next(entity for entity in with_arc["entities"] if entity["id"] == window_id)
+    assert window["construction"], window
+    arc_constraint = construction["results"][0]["constraintIDs"]["fixArc"]
+    deleted = apply(edit(toggled["revision"], [{"type": "deleteEntities", "entities": [arc_id]}]))
+    assert deleted["bodies"] == [closed], deleted
+    remaining = model()["manifest"]["features"][0]["parameters"]
+    assert {entity["id"] for entity in remaining["entities"]} == {entity["id"] for entity in with_arc["entities"]} - {arc_id}
+    assert {relation["id"] for relation in remaining["constraints"]} == {relation["id"] for relation in with_arc["constraints"]} - {arc_constraint}
+    restored_arc = client.call("history", document=document, revision=deleted["revision"], action="undo")
+    assert model()["manifest"]["features"][0]["parameters"] == with_arc
+    reverted = client.call("history", document=document, revision=restored_arc["revision"], action="undo")
+    assert reverted["bodies"] == [wide_window], reverted
+    return reverted["revision"], wide_window
+
+
+def check_projected_anchor_protection(client, document, revision, body):
+    topology = client.call("get_topology", document=document, body=body["id"], kind="edge", filter={"curve": "circle"})
+    (rim,) = [edge for edge in topology["items"] if math.isclose(edge["centerMM"][2], 8, abs_tol=1e-7)]
+    curve_id, lock_id = str(uuid4()), str(uuid4())
+    projection = client.call("edit_feature", document=document, revision=revision, action="append", feature={
+        "type": "sketch", "name": "Projected window guide",
+        "inputs": [{"role": "support", "kind": "datum", "plane": "XY"},
+                   {"role": "projection", "kind": "subshape", "subshapeType": "edge", "bodyId": body["id"],
+                    "featureId": body["featureID"], "provenanceKey": rim["reference"], "entityId": curve_id}],
+        "parameters": {
+            "frame": {"origin": [0, 0, 0], "xDirection": [1, 0, 0], "yDirection": [0, 1, 0]}, "planeOffset": 12,
+            "entities": [{"id": curve_id, "kind": "circle", "center": [15, 6], "radius": 4, "construction": True}],
+            "constraints": [{"id": lock_id, "kind": "lockCurve", "refs": [{"entityId": curve_id, "role": "entity"}]}],
+            "worldProjectedEdgeIDs": [curve_id],
+        },
+    })
+    assert projection["bodies"] == [body], projection
+    original = client.call("get_model", document=document)["manifest"]
+    preview = client.call("edit_sketch_geometry", document=document, revision=projection["revision"],
+                          sketch=projection["feature"]["id"], edits=[{"type": "removeConstraint", "constraint": lock_id}])
+    failed = wait_for_plan(client, document, preview, "failed")
+    assert failed["completedSteps"] == 0 and "projected" in failed["message"].lower(), failed
+    client.call("apply_plan", document=document, planId=failed["planId"], error=True)
+    assert client.call("get_model", document=document)["manifest"] == original
 
 
 def check_typed_edge_finishes(client, scratch):
@@ -1695,4 +1824,4 @@ if __name__ == "__main__":
             client.process.wait()
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
-    print("MacCad MCP verified: sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch geometry, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+    print("MacCad MCP verified: sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")

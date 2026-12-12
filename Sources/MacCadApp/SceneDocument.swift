@@ -6372,7 +6372,7 @@ final class SceneDocument: ObservableObject {
         }
     }
 
-    nonisolated private static func validateSketchProfiles(before: SketchDraft, after: SketchDraft, action: String) throws {
+    nonisolated static func validateSketchProfiles(before: SketchDraft, after: SketchDraft, action: String) throws {
         let contours = Set(ProfileContour.closed(in: before).map { Set($0.entities) })
         let updated = Set(ProfileContour.closed(in: after).map { Set($0.entities) })
         guard contours.isSubset(of: updated) else { throw SketchError.invalid("This \(action) opens an existing closed contour.") }
@@ -7526,9 +7526,12 @@ final class SceneDocument: ObservableObject {
                     let retained = sketchTools.selection.filter { $0.entityId.map(remainingEntities.contains) != false }
                     if retained != sketchTools.selection { sketchTools.selection = retained }
                     if sketchTools.highlightedReference?.entityId.map(remainingEntities.contains) == false { sketchTools.highlightedReference = nil }
-                    let constraints = Set(solution.sketch.constraints.map(\.id))
-                    if let id = sketchTools.focusedConstraint, !constraints.contains(id) { sketchTools.focusedConstraint = nil }
-                    if let id = sketchTools.highlightedConstraint, !constraints.contains(id) { sketchTools.highlightedConstraint = nil }
+                }
+                if let id = sketchTools.focusedConstraint, !solution.sketch.constraints.contains(where: { $0.id == id }) {
+                    sketchTools.focusedConstraint = nil
+                }
+                if let id = sketchTools.highlightedConstraint, !solution.sketch.constraints.contains(where: { $0.id == id }) {
+                    sketchTools.highlightedConstraint = nil
                 }
                 if inspectingSolidDuringSketch && solution.sketch != old { viewportGeneration = UUID() }
                 if edit.drag == nil {

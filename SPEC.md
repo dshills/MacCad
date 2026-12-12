@@ -357,6 +357,8 @@ New projected sketch links shall record their entity IDs in the optional `worldP
 
 **HIST-23.** MCP modeling plans shall discover bounded sketch regions, persistent topology, and exact planar-face frames from the evaluated plan prefix. Later steps shall accept their native references and version-pinned selectors. Region and topology queries shall support a full match count check before pagination. Topology proximity shall use native geometric centroids or vertex positions in the chosen coordinate frame. Reads shall consume no edit slot, leave the committed document unchanged, and fail the entire candidate when a required count or version does not match.
 
+**HIST-24.** Typed MCP edits to a saved sketch shall change driving dimensions and formulas, mark construction geometry, add and remove native constraints, and delete selected entities using the native dependency cascade. Address geometry and constraints by stable ID and retain the existing feature and reference identities where their inputs remain valid. Preserve support and untouched dimension bindings. Preview shall solve the sketch, verify its downstream features, and show the calculated deletion cascade before one undoable Apply.
+
 ## 7. Native file format, saving, and recovery
 
 **FILE-01.** Use a macOS file package with extension `.maccad`. Its required root entry is `manifest.json`, UTF-8 JSON. Package-relative OCCT shape payloads shall be listed by path, byte length, and SHA-256 digest. Imported geometry requires matching payloads to reopen. Computed geometry and tessellation are disposable caches. Editability comes from the parametric manifest and required imported payloads.

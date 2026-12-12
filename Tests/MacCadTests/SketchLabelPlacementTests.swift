@@ -7,6 +7,28 @@ import XCTest
 @testable import MacCadCore
 
 final class SketchLabelPlacementTests: XCTestCase {
+    @MainActor func testRemovingDrivingDimensionClearsItsFocusAndRetainsTheSelectedCurve() async throws {
+        let history = makeHistory()
+        let circle = SketchEntity(.circle(center: .zero, radius: 8))
+        let radius = SketchConstraint(.radius, [circle.wholeReference], .scalar(8))
+        let feature = try await add(Feature.sketch(SketchDraft(entities: [circle], constraints: [radius])), to: history)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        document.editFeature(feature.id)
+        document.sketchTools.replaceSelection([circle.wholeReference])
+        document.sketchTools.focus(radius.id)
+        document.sketchTools.highlightedConstraint = radius.id
+
+        document.replaceSketchConstraint(radius.id, with: nil, scrubbing: false)
+        try await waitUntil { document.sketch?.draft.constraints.isEmpty == true && !document.isSolvingSketchDraft }
+        XCTAssertNil(document.sketchTools.focusedConstraint)
+        XCTAssertNil(document.sketchTools.highlightedConstraint)
+        XCTAssertEqual(document.sketchTools.selection, [circle.wholeReference])
+        XCTAssertEqual(document.sketch?.draft.entities, [circle])
+        document.undo()
+        XCTAssertEqual(document.sketch?.draft.constraints, [radius])
+    }
+
     func testManualConstraintReservesSpaceBeforeTheAutomaticDimensionAndKeepsItsLeader() throws {
         let paper = Paper(size: CGSize(width: 560, height: 440), center: .zero, zoom: 1)
         let line = SketchEntity(.line(Point2(-24, -12), Point2(24, -12)))

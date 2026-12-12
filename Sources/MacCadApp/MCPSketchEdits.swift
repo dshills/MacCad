@@ -1,0 +1,204 @@
+import Foundation
+import MacCadCore
+import MacCadSketch
+
+extension MacCadMCP {
+    private enum SavedSketchEdit: String, CaseIterable, Decodable {
+        case setDimension, setConstruction, addConstraint, removeConstraint, deleteEntities
+
+        var fields: Set<String> {
+            switch self {
+            case .setDimension: ["constraint", "field", "value", "formula"]
+            case .setConstruction: ["entity", "construction"]
+            case .addConstraint: ["definition"]
+            case .removeConstraint: ["constraint"]
+            case .deleteEntities: ["entities"]
+            }
+        }
+    }
+
+    private enum SavedSketchDimension: String, CaseIterable, Decodable {
+        case scalar, x, y
+    }
+
+    static var sketchEditsTool: Tool {
+        let edit = modelingObject([
+            "type": choice(SavedSketchEdit.allCases.map(\.rawValue)), "constraint": string,
+            "field": choice(SavedSketchDimension.allCases.map(\.rawValue)), "value": number, "formula": string,
+            "entity": string, "construction": boolean, "definition": sketchConstraintDefinition,
+            "entities": ["type": "array", "items": string, "minItems": 1, "uniqueItems": true]
+        ], requiring: ["type"])
+        return tool("edit_sketch_geometry", "Stage an edit to a solved sketch by stable identity. Set a driving dimension or construction flag, add or remove a constraint, or delete entities with their dependent sketch geometry. Apply or cancel the returned native modeling plan.",
+                    ["revision": integer, "sketch": string, "edits": ["type": "array", "items": edit, "minItems": 1]],
+                    requiring: ["revision", "sketch", "edits"])
+    }
+
+    func sketchEdits(_ args: Arguments, in part: PartEvaluation) throws
+        -> (feature: Feature, constraintIDs: [String: CADID], relationProfileBaseline: SketchDraft?, deletions: [SketchDeletion]) {
+        let id: CADID = try args.required("sketch")
+        guard let original = part.package.manifest.features.first(where: { $0.id == id }), original.enabled,
+              case .sketch(let parameters) = original.parameters, let solved = part.sketches[id] else {
+            throw MCPFailure("Choose an enabled sketch with a valid solution.")
+        }
+        guard let edits = try args.array("edits") as? [Object], !edits.isEmpty else {
+            throw MCPFailure("Supply at least one sketch edit.")
+        }
+        let projected = Set(original.projectedEdgeInputs.compactMap { input -> CADID? in
+            if case .projectedEdge(_, _, let entity) = input { entity } else { nil }
+        })
+        let priorFormulas = Dictionary(uniqueKeysWithValues: original.expressions.compactMap { expression -> (SketchDimensionField, ParameterFormula)? in
+            if case .sketchDimension(let field) = expression.field { (field, expression.formula) } else { nil }
+        })
+        var draft = solved.solution.sketch, formulas = priorFormulas
+        var aliases: [String: CADID] = [:], relations: Set<CADID> = [], deletions: [SketchDeletion] = []
+        for (index, object) in edits.enumerated() {
+            try Task.checkCancellation()
+            let change = Arguments(values: object)
+            do {
+                let type: SavedSketchEdit = try change.required("type")
+                guard Set(object.keys).isSubset(of: type.fields.union(["type"])) else {
+                    throw MCPFailure("Unexpected fields for \(type.rawValue).")
+                }
+                switch type {
+                case .setDimension:
+                    let index = try editableConstraint(change, in: draft, projected: projected)
+                    try setSketchDimension(change, on: &draft.constraints[index], formulas: &formulas)
+                case .setConstruction:
+                    try setSketchConstruction(change, in: &draft)
+                case .addConstraint:
+                    let definition = Arguments(values: try change.object("definition"))
+                    let alias = try sketchAlias(definition, availableIn: aliases, subject: "constraint")
+                    let constraint = try addSavedSketchConstraint(definition, to: &draft, projected: projected, formulas: &formulas)
+                    aliases[alias] = constraint.id
+                    if SceneDocument.stagedSketchRelationKinds.contains(constraint.kind) { relations.insert(constraint.id) }
+                case .removeConstraint:
+                    let index = try editableConstraint(change, in: draft, projected: projected)
+                    let removed = draft.constraints.remove(at: index)
+                    for field in SketchDimensionField.fields(of: removed) { formulas[field] = nil }
+                case .deleteEntities:
+                    let entities: [CADID] = try change.required("entities")
+                    let selection = Set(entities)
+                    guard !selection.isEmpty, selection.count == entities.count,
+                          selection.isSubset(of: Set(draft.entities.map(\.id))) else {
+                        throw MCPFailure("Choose one or more distinct entities in the current sketch.")
+                    }
+                    deletions.append(draft.delete(selection))
+                }
+            } catch {
+                throw MCPFailure("Sketch edit \(index + 1). \(error.localizedDescription)")
+            }
+        }
+        let remainingConstraints = Set(draft.constraints.map(\.id))
+        let baseline: SketchDraft? = if remainingConstraints.isDisjoint(with: relations) {
+            nil
+        } else {
+            draftWithoutRelations(draft, dropping: relations)
+        }
+        guard draft != solved.solution.sketch || formulas != priorFormulas else {
+            return (original, [:], nil, [])
+        }
+        let entities = Set(draft.entities.map(\.id))
+        var feature = original
+        feature.inputs = original.inputs.filter { input in
+            if case .projectedEdge(_, _, let entity) = input { entities.contains(entity) } else { true }
+        }
+        feature.parameters = .sketch(.init(frame: parameters.usesPlacedFaceSupport ? parameters.frame : solved.supportFrame,
+                                           draft: draft, planeOffset: parameters.planeOffset, planeAngle: parameters.planeAngle,
+                                           pathAngle: parameters.pathAngle, pathDistance: parameters.pathDistance,
+                                           worldProjectedEdgeIDs: parameters.worldProjectedEdgeIDs.intersection(entities),
+                                           usesPlacedFaceSupport: parameters.usesPlacedFaceSupport))
+        feature.expressions = savedSketchExpressions(formulas, for: feature)
+        return (feature, aliases.filter { remainingConstraints.contains($0.value) }, baseline, deletions)
+    }
+
+    private func editableConstraint(_ args: Arguments, in draft: SketchDraft, projected: Set<CADID>) throws -> Int {
+        let id: CADID = try args.required("constraint")
+        guard let index = draft.constraints.firstIndex(where: { $0.id == id }) else {
+            throw MCPFailure("There is no constraint with ID \(id) in the current sketch.")
+        }
+        let constraint = draft.constraints[index]
+        guard constraint.kind != .lockCurve, !constraint.anchorsProjectedCurve(in: projected) else {
+            throw MCPFailure("The projected edge controls this constraint. Make the projection independent before editing its anchor.")
+        }
+        return index
+    }
+
+    private func setSketchDimension(_ args: Arguments, on constraint: inout SketchConstraint,
+                                    formulas: inout [SketchDimensionField: ParameterFormula]) throws {
+        let field: SavedSketchDimension = try args.required("field")
+        let amount: Double? = try args.optional("value")
+        let source: String? = try args.optional("formula")
+        guard amount != nil || source != nil else { throw MCPFailure("Supply a value, formula, or both for the driving dimension.") }
+        let formula = try source.map(sketchFormula)
+        let edit: SketchDimensionEdit
+        switch (field, constraint.value) {
+        case (.scalar, .scalar(let prior)):
+            let value = amount.map { constraint.kind == .angle ? $0 * (.pi / 180) : $0 } ?? prior
+            edit = .scalar(value, formula: formula)
+        case (.x, .point(let prior)):
+            edit = .point(x: amount ?? prior.x, y: nil, xFormula: formula)
+        case (.y, .point(let prior)):
+            edit = .point(x: nil, y: amount ?? prior.y, yFormula: formula)
+        default: throw MCPFailure("Choose a scalar driving dimension or a Fix Point coordinate that matches this constraint.")
+        }
+        constraint.value = edit.applying(to: constraint.value)
+        for field in edit.fields(of: constraint.id) { formulas[field] = edit.formula(for: field) }
+    }
+
+    private func setSketchConstruction(_ args: Arguments, in draft: inout SketchDraft) throws {
+        let id: CADID = try args.required("entity")
+        let construction: Bool = try args.required("construction")
+        guard let index = draft.entities.firstIndex(where: { $0.id == id }), draft.entities[index].curve.isProfileEdge else {
+            throw MCPFailure("Choose a current sketch curve to set its construction flag.")
+        }
+        guard !draft.linkedGeneratedEntities.contains(id) else {
+            throw MCPFailure("Edit the linked operation or make its output independent before changing this construction flag.")
+        }
+        draft.entities[index].construction = construction
+    }
+
+    private func addSavedSketchConstraint(_ args: Arguments, to draft: inout SketchDraft, projected: Set<CADID>,
+                                          formulas: inout [SketchDimensionField: ParameterFormula]) throws -> SketchConstraint {
+        let kind: SketchConstraint.Kind = try args.required("type")
+        let refs = try args.array("references").map { value in
+            try sketchReference(value) { try $0.required("entity") }
+        }
+        let entities = Set(draft.entities.map(\.id))
+        guard refs.compactMap(\.entityId).allSatisfy(entities.contains),
+              refs.contains(where: { $0.entityId.map { !projected.contains($0) } == true }),
+              let choice = draft.constraintChoices(for: refs).first(where: { $0.kind == kind }) else {
+            throw MCPFailure("Choose compatible \(kind.title) references including an editable entity and a relation that is not already applied.")
+        }
+        let id = CADID()
+        let dimension = try sketchConstraintValue(args, choice: choice, id: id, in: draft.coordinateSpace)
+        let constraint = SketchConstraint(choice.kind, choice.references, dimension.value, id: id)
+        draft.constraints.append(constraint)
+        for expression in dimension.expressions {
+            if case .sketchDimension(let field) = expression.field { formulas[field] = expression.formula }
+        }
+        return constraint
+    }
+
+    private func draftWithoutRelations(_ draft: SketchDraft, dropping relations: Set<CADID>) -> SketchDraft {
+        var baseline = draft
+        baseline.constraints.removeAll { relations.contains($0.id) }
+        return baseline
+    }
+
+    private func savedSketchExpressions(_ formulas: [SketchDimensionField: ParameterFormula], for feature: Feature) -> [FeatureExpression] {
+        let active = feature.parameters.expressionFields.map(\.0)
+        let allowed = Set(active)
+        var pending = formulas
+        var expressions = feature.expressions.compactMap { expression -> FeatureExpression? in
+            guard case .sketchDimension(let field) = expression.field else { return expression }
+            guard allowed.contains(expression.field), let formula = pending.removeValue(forKey: field) else { return nil }
+            return .init(field: expression.field, formula: formula)
+        }
+        for field in active {
+            if case .sketchDimension(let dimension) = field, let formula = pending.removeValue(forKey: dimension) {
+                expressions.append(.init(field: field, formula: formula))
+            }
+        }
+        return expressions
+    }
+}
