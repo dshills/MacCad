@@ -49,6 +49,8 @@ For reusable solid groups, choose two dependent solids from a larger model and v
 
 For inline solid dimensions, select a feature in the viewport and change a shared thickness, then replace one feature's formula independently. Verify downstream native geometry, explicit target choice, retained preview on failure, one-step Undo, and save and reopen. [Viewport dimension guide](docs/solid-modeling.md#edit-a-dimension-in-the-viewport)
 
+For contextual sketch relations, preview the solved geometry and downstream solids before applying. Verify a skewed plate's changed exact volume, grouped constraints in one Sketch Undo, and rejection of conflicts, stale selections, and failed native rebuilds. [Sketch relation guide](docs/sketching.md#preview-a-sketch-relation)
+
 For the unified file-output workflow, open Save or Export from File or Command Search. Verify that it hands off to native Save, verified STEP, printing STL, scoped PNG, and Part Library backup. Reject document and selection changes before the handoff. [Save or Export guide](docs/inspection-and-exchange.md#save-or-export)
 
 | Priority | MacCad milestone | Acceptance |

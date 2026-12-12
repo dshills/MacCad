@@ -849,6 +849,9 @@ struct WorkspaceView: View {
                     .opacity(showsSketchInspector ? 1 : 0).allowsHitTesting(showsSketchInspector)
                     .disabled(!showsSketchInspector || document.sketchProjectionVisit != nil).accessibilityHidden(!showsSketchInspector)
                 if let projection { SketchEdgeProjectionInspector(document: document, projection: projection, style: style) }
+                else if let relation = document.sketchRelation {
+                    SketchRelationInspector(document: document, tools: document.sketchTools, relation: relation, style: style)
+                }
                 else if let mirror = document.sketchMirror { SketchMirrorInspector(document: document, mirror: mirror, session: session, style: style) }
                 else if let outline = document.sketchOutline { SketchOutlineInspector(document: document, outline: outline, session: session, style: style) }
                 else if let fillet = document.sketchFillet { SketchCornerInspector(document: document, corner: fillet, session: session, style: style) }

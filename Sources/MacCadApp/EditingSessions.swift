@@ -159,6 +159,22 @@ struct SketchGeometryPreview {
     var selectionAfterApply: Set<CADID>? = nil
 }
 
+struct SketchRelationDraft {
+    struct Scope: Equatable {
+        let documentID: CADID
+        let documentRevision: UInt64
+        let evaluation: UUID
+        let canvas: UUID
+        let selection: UUID
+    }
+
+    let id = UUID()
+    let kind: SketchConstraint.Kind
+    let constraints: [SketchConstraint]
+    let scope: Scope
+    var preview: SketchGeometryPreview?
+}
+
 struct FeatureMoveDraft {
     let featureID: CADID
     let bounds: FeatureMoveBounds

@@ -60,6 +60,12 @@ If the first coordinate preview lands entirely outside the canvas, MacCad brings
 
 To reposition existing geometry, select whole curves and choose **Move**. Enter signed X and Y displacements and preview the move. The inspector reports any changes in solid volume before you choose **Apply Move**. The curves keep their identities and internal constraints. Select every curve in an attached group or linked offset boundary so it can move together. A projection must be made independent before it can move.
 
+### Preview a sketch relation
+
+1. Select two points for **Coincident**, one or more lines for **Horizontal** or **Vertical**, or two lines for **Parallel** or **Perpendicular**. Select a line and a circular curve, or two circular curves, for **Tangent**.
+2. Open **Constrain** and choose the matching relation. MacCad solves the proposal and shows changed curves over dashed originals. Check the remaining degrees of freedom. If the sketch drives a solid, use **Show Solid Preview** to inspect the rebuilt result.
+3. Choose **Apply Constraint** to accept one sketch edit, or **Cancel** to keep the original sketch. **Finish Sketch** commits the rebuild. If the relation conflicts with existing constraints, removes a closed profile, or breaks a dependent feature, read the diagnostic and choose a different relation or selection.
+
 ## Export a sketch image
 
 Select a solved sketch feature in the navigator or keep a settled sketch open in the editor. Choose **File → Export Sketch PNG…** or find it with Command-K. The 1800 × 1320 image fits the sketch and includes construction geometry and dimension labels on a light background. Selection, live tool guides, and solver controls stay in the editor.

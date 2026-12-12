@@ -17,10 +17,22 @@ struct SketchConstraintMenu: View {
     var body: some View {
         let projected = session.projectedEntities, linked = session.linkedEntities
         let selectsLinked = tools.selection.contains { $0.entityId.map(linked.contains) ?? false }
+        let relations = document.sketchRelationChoices
+        let selection = tools.selectionRevision
         let choices = session.draft.constraintChoices(for: tools.selection).filter { choice in
-            !selectsLinked && choice.references.contains { $0.entityId.map { !projected.contains($0) } == true }
+            !SceneDocument.stagedSketchRelationKinds.contains(choice.kind) && !selectsLinked
+                && choice.references.contains { $0.entityId.map { !projected.contains($0) } == true }
         }
         return Menu {
+            if !relations.isEmpty {
+                ForEach(relations, id: \.self) { kind in
+                    Button(kind.title + "…") {
+                        guard tools.selectionRevision == selection else { return }
+                        document.beginSketchRelation(kind)
+                    }
+                }
+                if !choices.isEmpty { Divider() }
+            }
             ForEach(choices, id: \.kind) { choice in
                 Button(choice.kind.hasScalar ? choice.kind.title + "…" : choice.kind.title) {
                     if choice.kind.hasScalar {
@@ -34,10 +46,10 @@ struct SketchConstraintMenu: View {
             Label("Constrain", systemImage: "link")
         }
         .menuStyle(.borderlessButton).fixedSize()
-        .disabled(choices.isEmpty || document.isWorking)
+        .disabled((choices.isEmpty && relations.isEmpty) || document.isWorking || document.hasSketchPreviewCommand)
         .help(selectsLinked ? "Make linked curves independent before constraining them"
               : tools.selection.isEmpty ? "Select sketch points or curves"
-              : choices.isEmpty ? "No additional constraint fits this selection"
+              : choices.isEmpty && relations.isEmpty ? "No additional constraint fits this selection"
               : choices.contains(where: { $0.kind == .symmetricPoints }) ? "Keep the two selected points symmetric about the line"
               : "Constrain the selected sketch geometry")
         .popover(item: dimension, arrowEdge: .bottom) { request in

@@ -147,6 +147,8 @@ The reference workload and response targets in Section 11 define the 1.0 size en
 
 **SK-43.** Show applicable Offset Outline, Mirror, Sketch Pattern, and Delete actions for the current whole-curve selection. Right click and Shift+F10 with canvas focus shall expose the same actions for that selection. Preserve right-drag pan and active value-field focus. Recheck the captured selection, draft, and tool state at dispatch. Use the ordinary linked-curve and constraint protections and Sketch Undo.
 
+**SK-44.** Constrain shall stage Coincident, Horizontal, Vertical, Parallel, Perpendicular, and Tangent for matching selected points or curves. Apply Horizontal or Vertical to a selection of lines as one sketch edit. Automatically solve the proposed relation and rebuild dependent solids before enabling Apply. Show moved geometry against the original sketch, degrees of freedom, and the rebuilt solids when available. Keep existing geometry identities, constraints, named formulas, and closed profiles. Reject conflicting or stale proposals, lost profiles, and new downstream failures. Cancel shall leave the sketch and document intact. Apply shall create one Sketch Undo step, and Finish Sketch shall commit the native rebuild.
+
 ## 5. Modeling commands
 
 All operations shall require the inputs listed below. Normal orientation for a sketch comes from its frame. Result validity is defined in GEO-03. A profile feature in **New Body** mode shall accept one or more disjoint solids and assign a distinct body to each. Each other mode that targets one existing body shall publish exactly one resulting solid. Operations that fail to yield their required number of solids shall fail as a whole, with the previous document revision intact.

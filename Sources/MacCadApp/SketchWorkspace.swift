@@ -115,6 +115,35 @@ private struct AutomaticSketchPreviewFooter: View {
     }
 }
 
+struct SketchRelationInspector: View {
+    @ObservedObject var document: SceneDocument
+    @ObservedObject var tools: SketchTools
+    let relation: SketchRelationDraft
+    let style: WorkspaceStyle
+
+    var body: some View {
+        let current = tools.selectionRevision == relation.scope.selection && document.sketchRelationIsCurrent
+        VStack(alignment: .leading, spacing: 12) {
+            Text(relation.kind.title).font(.headline).accessibilityAddTraits(.isHeader)
+            if relation.constraints.count > 1 {
+                LabeledContent("Lines to constrain", value: relation.constraints.count.formatted())
+            }
+            if current {
+                if let count = relation.preview?.session.degreesOfFreedom {
+                    LabeledContent("Degrees of freedom", value: count.formatted())
+                }
+                AutomaticSketchPreviewStatus(document: document, workingTitle: "Checking Relation…",
+                                             preview: relation.preview, isCurrent: current, style: style)
+            } else {
+                ErrorBanner(message: "The sketch or selection changed. Cancel and choose the relation again.", tint: style.invalid)
+            }
+            AutomaticSketchPreviewFooter(applyTitle: "Apply Constraint", canPreview: current && document.canPreviewSketchRelation,
+                                         canApply: current && document.canApplySketchRelation, cancel: document.cancelSketchRelation,
+                                         preview: { document.previewSketchRelation() }, apply: document.applySketchRelation)
+        }.padding(14)
+    }
+}
+
 struct SketchEdgeProjectionInspector: View {
     @ObservedObject var document: SceneDocument
     let projection: SketchEdgeProjectionDraft
@@ -1066,9 +1095,11 @@ struct SketchCanvas: View {
                 $0.draft == session.draft ? try? $0.preview.get() : nil
             }
             let rejection = document.rejectedSketchEdit
+            let relation = relationPreview
+            let relationChanges = movedRelationCurves(in: relation)
             ZStack(alignment: .topLeading) {
                 drawing(plane, handles: currentHandles, marks: marks, trim: trim,
-                        extensionPreview: extensionPreview, rejection: rejection)
+                        extensionPreview: extensionPreview, rejection: rejection, relation: relation, relationChanges: relationChanges)
                 if showsMarks {
                     ForEach(marks) { mark in
                         let active = mark.id == activeConstraint
@@ -1110,7 +1141,9 @@ struct SketchCanvas: View {
             .overlay(alignment: .topLeading) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("\(session.name) · \(supportLabel)").foregroundStyle(style.secondary).allowsHitTesting(false)
-                    if let pendingTrim = tools.pendingTrim {
+                    if !relationChanges.isEmpty {
+                        Text("Proposed shape · original dashed").foregroundStyle(style.linear).allowsHitTesting(false)
+                    } else if let pendingTrim = tools.pendingTrim {
                         let labels = pendingTrim.releasedConstraints.map(\.kind.title).joined(separator: ", ")
                         let message = ["This trim removes \(labels).", retainedTrimMessage(pendingTrim)].compactMap { $0 }.joined(separator: " ")
                         constraintReleaseReview(message, cancelTitle: "Keep Span",
@@ -1211,7 +1244,9 @@ struct SketchCanvas: View {
             interaction.trim = nil; interaction.extend = nil; cancelMarqueeDrag()
             tools.refreshCurveStart(in: draft)
         }
-        .onChange(of: document.hasSketchPreviewCommand) { _, previewing in if previewing { cancelMarqueeDrag() } }
+        .onChange(of: document.hasSketchPreviewCommand) { _, previewing in
+            if previewing { cancelMarqueeDrag(); interaction.clearHover() }
+        }
         .onChange(of: document.sketchPaste != nil || document.sketchMove != nil) { _, _ in interaction.clearTransientPointers() }
         .onChange(of: document.sketchPattern?.pickingCenter) { _, _ in interaction.patternCenterPointer = nil; interaction.hover = nil }
         .onChange(of: document.sketchMove?.pickingPivot) { _, _ in interaction.patternCenterPointer = nil; interaction.hover = nil }
@@ -1225,6 +1260,17 @@ struct SketchCanvas: View {
     }
 
     private var activeConstraint: CADID? { tools.highlightedConstraint ?? tools.focusedConstraint }
+    private var relationPreview: SketchGeometryPreview? {
+        document.sketchRelationIsCurrent ? document.sketchRelation?.preview : nil
+    }
+
+    private func movedRelationCurves(in preview: SketchGeometryPreview?) -> Set<CADID> {
+        guard let preview else { return [] }
+        let prior = Dictionary(uniqueKeysWithValues: session.draft.entities.map { ($0.id, $0.curve) })
+        return Set(preview.session.draft.entities.compactMap { entity in
+            prior[entity.id] == entity.curve ? nil : entity.id
+        })
+    }
     private func marqueeColor(_ marquee: SketchTools.Marquee) -> Color { marquee.mode == .window ? style.linear : style.valid }
 
     private var allowsSelectionActions: Bool {
@@ -1404,7 +1450,8 @@ struct SketchCanvas: View {
     }
 
     private func drawing(_ plane: Paper, handles: [(SketchRef, Point2)], marks: [SketchDimensionMark], trim: SketchTrim?,
-                         extensionPreview: SketchExtend?, rejection: RejectedSketchEdit?) -> some View {
+                         extensionPreview: SketchExtend?, rejection: RejectedSketchEdit?, relation: SketchGeometryPreview?,
+                         relationChanges: Set<CADID>) -> some View {
         let style = style, marquee = tools.marquee, selection = marquee?.prospectiveSelection ?? tools.selection
         let marqueeHits = Set(marquee?.hits.compactMap(\.entityId) ?? []), marqueeInk = marquee.map(marqueeColor)
         let selectedEntities = Set(selection.compactMap(\.entityId))
@@ -1421,7 +1468,7 @@ struct SketchCanvas: View {
         let geometryPreview = mirror?.preview ?? outline?.preview ?? pasted ?? patternPreview
         let editingMirror = mirror?.editingLink == nil ? nil : mirror?.preview
         let editingOffset = outline?.editingLink == nil ? nil : outline?.preview
-        let previewDraft = cornerReview?.preview.session.draft ?? editingMirror?.session.draft ?? editingOffset?.session.draft
+        let previewDraft: SketchDraft? = relation?.session.draft ?? cornerReview?.preview.session.draft ?? editingMirror?.session.draft ?? editingOffset?.session.draft
             ?? pasted?.session.draft ?? movePreview?.session.draft ?? patternPreview?.session.draft
         let previewCurves = editingMirror?.created ?? editingOffset?.created ?? pasted?.created ?? movePreview?.source ?? patternPreview?.created ?? []
         let extendBoundary = extensionPreview?.boundaryCurve?.entityId ?? extensionPreview?.boundaryEndpoint?.entityId
@@ -1439,6 +1486,10 @@ struct SketchCanvas: View {
                 let path = Path { p in for s in support.segments { p.move(to: plane.screen(s.start)); p.addLine(to: plane.screen(s.end)) } }
                 context.stroke(path, with: .color(style.secondary.opacity(0.68)), lineWidth: 1)
             }
+            for entity in session.draft.entities where relationChanges.contains(entity.id) {
+                drawPreviewGeometry(entity.curve, color: style.secondary.opacity(0.7),
+                                    stroke: StrokeStyle(lineWidth: 1.5, dash: [4, 5]), in: plane, context: context)
+            }
             for entity in previewDraft?.entities ?? session.draft.entities where !previewCurves.contains(entity.id) {
                 let chosen = selectedEntities.contains(entity.id) || tools.highlightedReference?.entityId == entity.id
                     || relatedEntities.contains(entity.id) || interaction.hover == SketchRef(entity.id, .entity) || extendBoundary == entity.id
@@ -1447,13 +1498,14 @@ struct SketchCanvas: View {
                 let isOutline = outline?.boundary == entity.id || outline?.preview?.source.contains(entity.id) == true
                 let isCornerLine = cornerLines.contains(entity.id), isCornerJoin = cornerReview?.preview.created.contains(entity.id) == true
                 let isProjected = projected.contains(entity.id)
-                let ink = isMirrorAxis ? style.count : invalid ? style.invalid
+                let relationChanged = relationChanges.contains(entity.id)
+                let ink = isMirrorAxis ? style.count : invalid ? style.invalid : relationChanged ? style.linear
                     : isCornerJoin ? (corner?.previewMatchesInputs == true ? style.count : style.secondary)
                     : isCornerLine ? style.linear : isOutline ? style.linear.opacity(0.75)
                     : chosen ? (marqueeHits.contains(entity.id) ? marqueeInk ?? style.linear : style.linear)
                     : (isProjected || linked.contains(entity.id)) ? style.linear.opacity(0.75) : style.ink
                 context.stroke(plane.path(for: entity.curve), with: .color(ink),
-                               style: StrokeStyle(lineWidth: invalid || chosen || isMirrorAxis || isOutline || isCornerLine || isCornerJoin ? 2.4 : 1.6,
+                               style: StrokeStyle(lineWidth: invalid || relationChanged || chosen || isMirrorAxis || isOutline || isCornerLine || isCornerJoin ? 2.4 : 1.6,
                                                   dash: isProjected ? [7, 3] : entity.construction ? [5, 4] : []))
                 if isCornerLine, let corner, corner.kind == .chamfer, corner.usesTwoSetbacks, case .line(let start, let end) = entity.curve {
                     let a = plane.screen(start), b = plane.screen(end), dx = b.x - a.x, dy = b.y - a.y, length = hypot(dx, dy)
@@ -1496,6 +1548,7 @@ struct SketchCanvas: View {
                     guard !previewCurves.contains(id) else { return }
                     let invalid = document.profileIssues.contains(id.description) || rejection?.entities.contains(id) == true
                     let ink = invalid ? style.invalid
+                        : relationChanges.contains(id) ? style.linear
                         : emphasized ? (marqueeHits.contains(id) ? marqueeInk ?? style.linear : style.linear)
                         : linked.contains(id) ? style.linear.opacity(0.75) : style.ink
                     drawStandalonePoint(loc, color: ink, emphasized: emphasized || invalid, in: context)
@@ -1572,6 +1625,7 @@ struct SketchCanvas: View {
             guard tools.marquee == nil else { return }
             switch phase {
             case .active(let location):
+                if document.sketchRelation != nil { return }
                 if document.sketchPattern != nil || document.sketchMove != nil {
                     if document.sketchPattern?.pickingCenter == true || document.sketchMove?.pickingPivot == true {
                         let next = drawingSnap(at: location, plane: plane)?.point ?? plane.world(location)
@@ -1737,6 +1791,7 @@ struct SketchCanvas: View {
     }
 
     private var movedCurveBounds: Paper.Bounds? {
+        if let preview = relationPreview { return Paper.Bounds(draft: preview.session.draft) }
         guard let preview = document.sketchMove?.presentedPreview else { return nil }
         return Paper.Bounds(draft: preview.session.draft, selection: preview.source.map { SketchRef($0, .entity) })
     }
@@ -1804,6 +1859,7 @@ struct SketchCanvas: View {
     private func cancelMarqueeDrag() { if case .marquee? = interaction.canvasDrag { cancelCanvasDrag() } }
 
     private func click(_ location: CGPoint, plane: Paper, handles: [(SketchRef, Point2)]) {
+        if document.sketchRelation != nil { return }
         if let pattern = document.sketchPattern {
             if pattern.pickingCenter { document.setSketchPatternCenter(drawingSnap(at: location, plane: plane)?.point ?? plane.world(location)) }
             return

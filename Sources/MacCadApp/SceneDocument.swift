@@ -238,6 +238,7 @@ final class SceneDocument: ObservableObject {
     private enum SketchSubEditor {
         case projection(SketchEdgeProjectionDraft), mirror(SketchMirrorDraft), move(SketchMoveDraft)
         case pattern(SketchPatternDraft), paste(SketchPasteDraft), outline(SketchOutlineDraft), fillet(SketchFilletDraft)
+        case relation(SketchRelationDraft)
     }
 
     private enum ModelPlacement: Equatable {
@@ -735,6 +736,10 @@ final class SceneDocument: ObservableObject {
     private(set) var sketchFillet: SketchFilletDraft? {
         get { if case .fillet(let v) = sketchSubEditor { v } else { nil } }
         set { if let newValue { sketchSubEditor = .fillet(newValue) } else if case .fillet = sketchSubEditor { sketchSubEditor = nil } }
+    }
+    var sketchRelation: SketchRelationDraft? {
+        if case .relation(let draft) = sketchSubEditor { return draft }
+        return nil
     }
 
     var bodyPickRole: ModelCommand.BodyRole? {
@@ -4526,6 +4531,7 @@ final class SceneDocument: ObservableObject {
         switch sketchSubEditor {
         case .mirror(let d): d.preview; case .outline(let d): d.preview; case .fillet(let d): d.review?.preview
         case .paste(let d): d.preview; case .move(let d): d.presentedPreview; case .pattern(let d): d.preview
+        case .relation(let d): sketchRelationIsCurrent ? d.preview : nil
         default: nil
         }
     }
@@ -4553,6 +4559,7 @@ final class SceneDocument: ObservableObject {
         case .outline(let outline): outline.previewIsCurrent
         case .mirror(let mirror): mirror.previewIsCurrent
         case .pattern(let pattern): pattern.previewIsCurrent && !pattern.pickingCenter
+        case .relation: sketchRelationIsCurrent
         default: false
         }
     }
@@ -4587,6 +4594,7 @@ final class SceneDocument: ObservableObject {
         case .outline(let outline) where canPreviewSketchOutline: outline.id
         case .mirror(let mirror) where canPreviewSketchMirror: mirror.id
         case .pattern(let pattern) where canPreviewSketchPattern: pattern.id
+        case .relation(let relation) where canPreviewSketchRelation: relation.id
         default: nil
         }
     }
@@ -4604,6 +4612,7 @@ final class SceneDocument: ObservableObject {
             case .outline: previewSketchOutline()
             case .mirror: previewSketchMirror()
             case .pattern: previewSketchPattern()
+            case .relation: previewSketchRelation()
             default: break
             }
         }
@@ -4633,6 +4642,118 @@ final class SceneDocument: ObservableObject {
             error = "The sketch preview timed out. Choose Preview to retry."
         }
     }
+
+    static let stagedSketchRelationKinds: Set<SketchConstraint.Kind> = [
+        .coincident, .horizontal, .vertical, .parallel, .perpendicular, .tangent
+    ]
+
+    private var sketchRelationScope: SketchRelationDraft.Scope {
+        let manifest = part.package.manifest
+        return .init(documentID: manifest.documentId, documentRevision: manifest.revision, evaluation: part.evaluationID,
+                     canvas: sketchCanvasGeneration, selection: sketchTools.selectionRevision)
+    }
+
+    private var eligibleSketchRelations: [SketchConstraint.Kind: [SketchDraft.ConstraintChoice]] {
+        guard canBeginSketchPreviewCommand, !commandSearch, !saving, !isExporting, let sketch, sketch.enabled,
+              sketchEdgeProjection == nil, sketchTools.marquee == nil else { return [:] }
+        let selection = sketchTools.selection
+        guard (1...32).contains(selection.count), Set(selection).count == selection.count else { return [:] }
+        let projected = sketch.projectedEntities
+        func hasEditableCurve(_ choice: SketchDraft.ConstraintChoice) -> Bool {
+            choice.references.contains { $0.entityId.map { !projected.contains($0) } == true }
+        }
+        var result: [SketchConstraint.Kind: [SketchDraft.ConstraintChoice]] = [:]
+        for choice in sketch.draft.constraintChoices(for: selection)
+            where Self.stagedSketchRelationKinds.contains(choice.kind) && hasEditableCurve(choice) {
+            result[choice.kind] = [choice]
+        }
+        if selection.count > 1 {
+            let individual = selection.map { sketch.draft.constraintChoices(for: [$0]) }
+            for kind in [SketchConstraint.Kind.horizontal, .vertical] {
+                let choices = individual.compactMap { $0.first { $0.kind == kind && hasEditableCurve($0) } }
+                if choices.count == selection.count { result[kind] = choices }
+            }
+        }
+        return result
+    }
+
+    var sketchRelationChoices: [SketchConstraint.Kind] {
+        let eligible = eligibleSketchRelations
+        return SketchConstraint.Kind.allCases.filter { eligible[$0] != nil }
+    }
+
+    func beginSketchRelation(_ kind: SketchConstraint.Kind) {
+        guard let choices = eligibleSketchRelations[kind], let sketch else { return }
+        guard sketch.draft.entities.count <= 512 else {
+            error = "Relation preview supports sketches with up to 512 entities."
+            return
+        }
+        sketchTools.choose(.select)
+        let constraints = choices.map { SketchConstraint(kind, $0.references, $0.currentValue) }
+        sketchSubEditor = .relation(.init(kind: kind, constraints: constraints, scope: sketchRelationScope))
+        error = nil; scheduleAutomaticSketchPreview()
+    }
+
+    var sketchRelationIsCurrent: Bool { sketchRelation?.scope == sketchRelationScope }
+    var canPreviewSketchRelation: Bool { sketchRelationIsCurrent && canChangeAutomaticSketchPreviewInputs }
+    var canApplySketchRelation: Bool { sketchRelationIsCurrent && canApplySketchGeometry(sketchRelation?.preview) }
+
+    func previewSketchRelation() {
+        guard canPreviewSketchRelation, let relation = sketchRelation, let source = sketch else { return }
+        runAutomaticSketchPreview { document in
+            let baseline = try await document.runSketchSolver(source.draft)
+            guard baseline.status.accepted else {
+                throw SketchError.invalid("Repair the existing sketch constraints first. \(baseline.status.rawValue).")
+            }
+            var proposed = source
+            proposed.draft = baseline.sketch; proposed.draft.constraints += relation.constraints
+            let selected = Set(relation.constraints.flatMap(\.refs).compactMap(\.entityId))
+            let (preview, candidate) = try await document.evaluateSketchGeometry(proposed, source: selected, created: [],
+                                                                                 action: relation.kind.title.lowercased() + " relation")
+            let before = baseline.sketch, after = preview.session.draft
+            try await document.runDetached { try Self.validateRelationProfiles(before: before, after: after) }
+            let base = document.part
+            let result = candidate.result
+            guard Set(result.active.keys) == Set(base.active.keys), preview.rebuiltBodies?.allSatisfy({ body in
+                let properties = body.scene.properties
+                return properties.solidCount == 1 && properties.volume.isFinite && properties.volume > 0
+                    && (0..<3).allSatisfy { properties.minimum[$0].isFinite && properties.maximum[$0].isFinite }
+            }) == true else {
+                throw SketchError.invalid("The relation did not preserve a valid set of solid bodies.")
+            }
+            let old = base.assembly, new = result.assembly
+            for (before, after) in [(old.diagnostics, new.diagnostics), (old.fittedDiagnostics, new.fittedDiagnostics),
+                                    (old.screwDriveDiagnostics, new.screwDriveDiagnostics)] {
+                if let issue = after.first(where: { before[$0.key] != $0.value })?.value { throw SketchError.invalid(issue) }
+            }
+            try Task.checkCancellation()
+            guard var current = document.sketchRelation, current.id == relation.id, document.sketchRelationIsCurrent else { return }
+            current.preview = preview; document.sketchSubEditor = .relation(current); document.redrawSketchSolidPreview()
+        }
+    }
+
+    nonisolated private static func validateRelationProfiles(before: SketchDraft, after: SketchDraft) throws {
+        let contours = Set(ProfileContour.closed(in: before).map { Set($0.entities) })
+        let updated = Set(ProfileContour.closed(in: after).map { Set($0.entities) })
+        guard contours.isSubset(of: updated) else { throw SketchError.invalid("This relation opens an existing closed contour.") }
+        guard let regions = try? SketchRegions.find(in: before), !regions.isEmpty else { return }
+        try Task.checkCancellation()
+        let afterRegions: Set<SketchRegionReference>
+        do { afterRegions = Set(try SketchRegions.find(in: after).map(\.reference)) }
+        catch is CancellationError { throw CancellationError() }
+        catch { throw SketchError.invalid("This relation makes an existing closed region unusable. \(error.localizedDescription)") }
+        guard Set(regions.map(\.reference)).isSubset(of: afterRegions) else {
+            throw SketchError.invalid("This relation removes an existing closed region.")
+        }
+    }
+
+    func applySketchRelation() {
+        guard canApplySketchRelation, let relation = sketchRelation else { return }
+        applySketchGeometry(relation.preview, keepingSelection: true)
+        if let constraint = relation.constraints.first { sketchTools.focus(constraint.id) }
+    }
+
+    func cancelSketchRelation() { if sketchRelation != nil { cancelSketchPreviewSubEditor() } }
 
     var canBeginSketchMirror: Bool {
         canBeginSketchPreviewCommand && sketchTools.selection.contains { $0.entityId != nil } && !sketchMirrorAxes.isEmpty
@@ -5266,7 +5387,7 @@ final class SceneDocument: ObservableObject {
             candidate.result.bodies.filter { body in
                 let original = previous.active[body.id].flatMap { previous.versions[$0] }
                 return candidate.result.upstreamFailures[body.version] == nil && original?.scene.solid !== body.scene.solid
-            }
+            }.compactMap { candidate.result.assembledBody($0.version) }
         } else { nil }
         return (SketchGeometryPreview(session: proposed, source: source, created: created, documentID: manifest.documentId,
                                       documentRevision: manifest.revision, rebuiltBodies: rebuiltBodies), candidate)
@@ -5282,13 +5403,13 @@ final class SceneDocument: ObservableObject {
         return preview.session.id == sketch?.id && preview.documentID == manifest.documentId && preview.documentRevision == manifest.revision
     }
 
-    private func applySketchGeometry(_ preview: SketchGeometryPreview?) {
+    private func applySketchGeometry(_ preview: SketchGeometryPreview?, keepingSelection: Bool = false) {
         guard canApplySketchGeometry(preview), let preview, let sketch else { return }
+        let previous = sketchTools.selection
         sketchHistory.record(sketch, gesture: nil)
         self.sketch = preview.session; sketchEditFeedback = SketchEditFeedback(); profileIssues = []
-        sketchTools.clearSelection()
         let selection = preview.selectionAfterApply ?? preview.created
-        sketchTools.selection = preview.session.draft.entities.filter { selection.contains($0.id) }.map(\.wholeReference)
+        sketchTools.replaceSelection(keepingSelection ? previous : preview.session.draft.entities.filter { selection.contains($0.id) }.map(\.wholeReference))
         cancelSketchPreviewSubEditor()
     }
 
@@ -9054,7 +9175,7 @@ final class SceneDocument: ObservableObject {
             case .pattern(let p) where p.pickingCenter: toggleSketchPatternCenterPicking(); return
             case .move(let move) where move.pickingPivot: toggleSketchPivotPicking(); return
             case .projection: cancelSketchProjection(); return
-            case .mirror, .move, .pattern, .paste, .outline, .fillet: cancelSketchPreviewSubEditor(); return
+            case .mirror, .move, .pattern, .paste, .outline, .fillet, .relation: cancelSketchPreviewSubEditor(); return
             case nil: break
             }
             if faceRepair != nil { cancelFaceRepair(); return }
