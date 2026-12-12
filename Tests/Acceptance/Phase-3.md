@@ -2997,6 +2997,16 @@ The MacCad executable reopened a native document with a quarter-inch variant and
 
 All 12 focused tests passed. The full Xcode suite reported 880 passes, three opt-in skips, and zero failures in 267.91 seconds. The source hashes matched before and after testing. All test instances exited, managed scratch was empty, and temporary and recovery inventories matched their starting values.
 
+## Verified STL export for printing
+
+The hosted export workflow selected four bodies, including one hidden body with a 90° rotation and a translation. **Per-body ZIP** produced four separately readable STL entries with unique, safe names. The rotated 120 mm³ part retained world bounds from (28, 3, 0) to (32, 9, 5) mm.
+
+The separate-shell review identified an overlap and a containment. Changing the body list invalidated that review. Acknowledging the current warnings enabled a 48-facet STL with 2,128 mm³ of signed shell volume. **Native union** removed 508 mm³ of shared material, preserved the model bounds, and retained the disconnected part. The result measured 1,620 mm³.
+
+An edge-touching pair required acknowledgment in **Separate shells**. Its non-manifold union failed and left the existing file unchanged. Canceling a blocked native write and changing the document revision during another write both preserved the existing archive.
+
+The 10 focused tests and the full Xcode suite passed. The full run finished in 352.06 seconds with 1,052 passes, three opt-in skips, and zero failures. The desktop tool could not find a MacCad window for a separate save-panel walkthrough. The walkthrough instances and hosted test process exited, the managed scratch directory was empty, and all 96 recovery paths matched the baseline. The test-generated window state was removed.
+
 ## Configuration STL archives
 
 Compared the counterbored mounting plate at 5.2 and 6.35 mm bore diameters with a hidden companion solid at (150, 75, 0) mm. The hosted Product Configurations export produced four positioned binary STLs and a JSON manifest. Independent `unzip` and binary parsing verified the ZIP and CRCs, distinct filenames, facet counts, body and configuration IDs, exact native measurements, and measured STL bounds. Archive export kept the current model, comparison, and history.

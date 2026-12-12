@@ -26,7 +26,7 @@ public enum ConfigurationSTLArchive {
                 guard bodies.count == row.bodies.count, !bodies.isEmpty else {
                     throw SketchError.invalid("The compared solids of “\(row.name)” are unavailable.")
                 }
-                let variantName = "v\(ordinal(variantIndex))-\(filenameComponent(row.name))"
+                let variantName = "v\(ordinal(variantIndex))-\(StoredZIPWriter.asciiFilenameComponent(row.name))"
                 var files: [ArchiveManifest.Part] = []
                 for (bodyIndex, pair) in zip(bodies, row.bodies).enumerated() {
                     let (body, compared) = pair
@@ -40,7 +40,7 @@ public enum ConfigurationSTLArchive {
                     do { stl = try await geometry.verifiedSTL(for: body) }
                     catch is CancellationError { throw CancellationError() }
                     catch { throw SketchError.invalid("\(row.name) · \(compared.name)\n\(error.localizedDescription)") }
-                    let filename = "\(variantName)--p\(ordinal(bodyIndex))-\(filenameComponent(compared.name)).stl"
+                    let filename = "\(variantName)--p\(ordinal(bodyIndex))-\(StoredZIPWriter.asciiFilenameComponent(compared.name)).stl"
                     try archive.append(path: filename, data: stl.bytes)
                     files.append(.init(bodyId: body.id, name: compared.name, filename: filename, solidCount: compared.solidCount,
                                        volumeMm3: compared.volume, boundsMm: .init(minimum: compared.minimum, maximum: compared.maximum),
@@ -66,12 +66,6 @@ public enum ConfigurationSTLArchive {
 
     private static func ordinal(_ index: Int) -> String { String(format: "%02d", index + 1) }
 
-    private static func filenameComponent(_ name: String) -> String {
-        let folded = name.folding(options: .diacriticInsensitive, locale: Locale(identifier: "en_US_POSIX"))
-        let normalized = folded.replacingOccurrences(of: #"[^A-Za-z0-9_-]+"#, with: "-", options: .regularExpression)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "-_"))
-        return normalized.isEmpty ? "unnamed" : String(normalized.prefix(48))
-    }
 
     private struct ArchiveManifest: Encodable {
         let version = 1

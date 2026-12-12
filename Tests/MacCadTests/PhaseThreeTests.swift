@@ -22241,8 +22241,8 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(second.part.visibleBodies.count, 1)
         let original = first.part.package.manifest
         let originalGeometry = try XCTUnwrap(first.part.visibleBodies.first?.scene.solid)
-        let working = DocumentWindow(document: first, openSTEP: {}, exportToFile: { _, _, _ in }, save: { nil })
-        let controls = DocumentWindow(document: second, openSTEP: {}, exportToFile: { _, _, _ in }, save: { nil })
+        let working = DocumentWindow(document: first, openSTEP: {}, exportToFile: { _ in }, save: { nil })
+        let controls = DocumentWindow(document: second, openSTEP: {}, exportToFile: { _ in }, save: { nil })
         defer { working.close(); controls.close() }
         let workingWindow = try XCTUnwrap(working.window), controlWindow = try XCTUnwrap(controls.window)
         workingWindow.title = "MacCad Responsiveness — Cancel Preparation"
@@ -22431,7 +22431,7 @@ final class PhaseThreeTests: XCTestCase {
         document.observeExchangeRedraw = { status, timestamp in
             if lastRedraw?.status != status { lastRedraw = Redraw(status: status, timestamp: timestamp, workerBusy: held.isWorkerBusy) }
         }
-        let controller = DocumentWindow(document: document, openSTEP: {}, exportToFile: { _, _, _ in }, save: { nil })
+        let controller = DocumentWindow(document: document, openSTEP: {}, exportToFile: { _ in }, save: { nil })
         let window = try XCTUnwrap(controller.window)
         defer { controller.close() }
         controller.showWindow(nil)

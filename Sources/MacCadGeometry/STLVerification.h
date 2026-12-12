@@ -23,7 +23,7 @@ struct Cancellation {
     bool cancelled() const { return check && check(context); }
 };
 
-inline MCGStatus cancelledProof() { return status(MCG_CANCELLED, "The configuration STL proof was canceled."); }
+inline MCGStatus cancelledProof() { return status(MCG_CANCELLED, "The STL proof was canceled."); }
 
 using Vertex = std::array<float, 3>;
 using Vector = std::array<double, 3>;
@@ -288,10 +288,10 @@ inline MCGStatus screenIntersections(const std::vector<Triangle> &triangles, con
         if (!finished) {
             if (cancel.cancelled()) { return cancelledProof(); }
             if (pairs > maximumIntersectionPairs || boundsTests > maximumBoundsTests) {
-                return status(MCG_MESH_BUDGET_EXCEEDED, "Configuration STL intersection validation is incomplete because it "
+                return status(MCG_MESH_BUDGET_EXCEEDED, "STL intersection validation is incomplete because it "
                               "exceeds the geometry check budget. Simplify the part and retry.");
             }
-            return status(MCG_INVALID_SHAPE, "Configuration STL has intersecting or numerically inseparable non-adjacent facets.");
+            return status(MCG_INVALID_SHAPE, "STL has intersecting or numerically inseparable non-adjacent facets.");
         }
     }
     return status();
@@ -329,7 +329,7 @@ inline MCGStatus verifySurface(const std::vector<MCGSTLFacet> &facets, const std
         }
         const auto &ids = triangle.vertices;
         if (ids[0] == ids[1] || ids[1] == ids[2] || ids[0] == ids[2]) {
-            return status(MCG_INVALID_SHAPE, "Configuration STL has a degenerate facet.");
+            return status(MCG_INVALID_SHAPE, "STL has a degenerate facet.");
         }
         triangles.push_back(triangle);
         for (uint32_t corner = 0; corner < ids.size(); ++corner) {
@@ -339,11 +339,11 @@ inline MCGStatus verifySurface(const std::vector<MCGSTLFacet> &facets, const std
             if (inserted) { ++unpairedEdges; continue; }
             auto &other = entry->second;
             if (other.paired || other.forward == (a < b)) {
-                return status(MCG_INVALID_SHAPE, "Configuration STL has a non-manifold edge or inconsistent facet winding.");
+                return status(MCG_INVALID_SHAPE, "STL has a non-manifold edge or inconsistent facet winding.");
             }
             const uint32_t otherFace = other.corner / 3, otherNext = (other.corner % 3 + 1) % 3;
             if (sourceShells[face] != sourceShells[otherFace]) {
-                return status(MCG_INVALID_SHAPE, "Configuration STL merges separate native shells.");
+                return status(MCG_INVALID_SHAPE, "STL merges separate native shells.");
             }
             fans.join(3 * face + corner, 3 * otherFace + otherNext);
             fans.join(3 * face + next, other.corner);
@@ -352,7 +352,7 @@ inline MCGStatus verifySurface(const std::vector<MCGSTLFacet> &facets, const std
             --unpairedEdges;
         }
     }
-    if (unpairedEdges) { return status(MCG_INVALID_SHAPE, "Configuration STL has an open mesh boundary."); }
+    if (unpairedEdges) { return status(MCG_INVALID_SHAPE, "STL has an open mesh boundary."); }
 
     std::vector<uint32_t> firstFan(vertices.size(), missing);
     std::vector<uint32_t> firstShell(nativeShellVolumes.size(), missing);
@@ -364,14 +364,14 @@ inline MCGStatus verifySurface(const std::vector<MCGSTLFacet> &facets, const std
             auto &prior = firstFan[triangles[face].vertices[corner]];
             if (prior == missing) { prior = fan; }
             if (prior != fan) {
-                return status(MCG_INVALID_SHAPE, "Configuration STL has disconnected triangle fans at a vertex.");
+                return status(MCG_INVALID_SHAPE, "STL has disconnected triangle fans at a vertex.");
             }
         }
         const auto nativeShell = sourceShells[face];
         auto &first = firstShell[nativeShell];
         if (first == missing) { first = shells.root(face); }
         if (first != shells.root(face)) {
-            return status(MCG_INVALID_SHAPE, "Configuration STL separates a native shell into disconnected components.");
+            return status(MCG_INVALID_SHAPE, "STL separates a native shell into disconnected components.");
         }
         const auto &[a, b, c] = points(triangles[face], vertices);
         const auto &origin = vertices[triangles[first].vertices[0]];
@@ -380,11 +380,11 @@ inline MCGStatus verifySurface(const std::vector<MCGSTLFacet> &facets, const std
     volume = std::accumulate(volumes.begin(), volumes.end(), 0.0);
     for (size_t i = 0; i < volumes.size(); ++i) {
         if (!matchesVolume(volumes[i], nativeShellVolumes[i])) {
-            return status(MCG_INVALID_SHAPE, "Configuration STL shell winding or signed volume differs from the native solid by more than 2%.");
+            return status(MCG_INVALID_SHAPE, "STL shell winding or signed volume differs from the native solid by more than 2%.");
         }
     }
     if (!matchesVolume(volume, expectedVolume)) {
-        return status(MCG_INVALID_SHAPE, "Configuration STL volume differs from the native solid by more than 2%.");
+        return status(MCG_INVALID_SHAPE, "STL volume differs from the native solid by more than 2%.");
     }
     return screenIntersections(triangles, vertices, cancel);
 }

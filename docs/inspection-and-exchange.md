@@ -95,3 +95,13 @@ Choose **Export Studio PNG…** for the current render at viewport pixels, 1920 
 - If an export is waiting to replace a file another application has open for coordinated access, choose **Cancel Export** to stop the wait. The existing file stays available for a later retry.
 - If the saved file changes externally, MacCad offers **Save a Copy**, **Reload**, or **Cancel**. The **Recover Unsaved Documents** menu offers committed snapshots from interrupted sessions. If removal of a discarded snapshot was interrupted, the next recovery scan finishes removing that snapshot and preserves any newer saved recovery point.
 - If a folder cannot be written or space runs out during a save, choose **Save a Copy** to try another location or **Cancel** to keep working in the same window. This also applies to a first save and a failed copy. Your edits and Undo history stay open.
+
+### Export bodies for printing
+
+Choose **File → Export STL** and select the bodies to print. MacCad starts with your current body selection when you have one. For a single body, save a binary STL. For multiple bodies, choose **Output Files**.
+
+- **Per-body ZIP** writes one verified STL per body. Each file keeps its world position and includes an ordered, filesystem-safe name.
+- **Separate shells** puts all selected bodies in one STL. MacCad checks nearby pairs for overlap, containment, and contact or near contact. It names any warnings and asks you to acknowledge them before saving. Choose **Per-body ZIP** if the slicer should handle the parts independently.
+- **Native union** fuses connected material before meshing and retains disconnected solids. Choose up to 64 bodies. If the union cannot be verified, select fewer bodies or export separate files.
+
+All three modes verify the exported float32 surface and use millimeters. Each verified mesh is limited to 100,000 triangles. The ZIP and separate-shell file have a 64 MiB limit. Cancel an export from the progress row. MacCad checks the current revision before writing over an existing destination.

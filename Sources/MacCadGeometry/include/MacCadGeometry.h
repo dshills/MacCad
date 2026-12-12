@@ -514,6 +514,12 @@ MCGStatus mcg_clearance(const MCGShape *first, const MCGShape *second,
                         MCGClearance *out, MCGShape **overlap);
 // Returns shared solid volume in cubic millimeters. A warning or failed proof is an error.
 MCGStatus mcg_overlap_volume(const MCGShape *first, const MCGShape *second, double *volume);
+// Printing checks use exact native shared volume and clearance without creating display geometry.
+MCGStatus mcg_stl_shell_relation(const MCGShape *first, const MCGShape *second, MCGShouldCancel shouldCancel,
+                                 const void *context, double *distance, double *volume);
+// Export-only union. Disconnected output solids remain separate within the result.
+MCGStatus mcg_union_for_stl(const MCGShape *const *bodies, size_t count, MCGShouldCancel shouldCancel,
+                            const void *context, MCGShape **out);
 // A mesh ordinal addresses the subshape in the mesh of this exact shape handle.
 // Persistent feature references use provenance keys.
 MCGStatus mcg_measure(const MCGShape *shape, MCGSubshape kind, const char *key, uint32_t meshOrdinal,
@@ -635,7 +641,7 @@ typedef struct { MCGSTLPoint normal, a, b, c; } MCGSTLFacet;
 typedef struct { const MCGSTLFacet *facets; size_t count; } MCGSTLView;
 typedef struct { MCGPoint minimum, maximum; double volume; } MCGSTLProof;
 MCGStatus mcg_tessellate_stl(const MCGShape *shape, MCGSTLMesh **out);
-/* Verify the exact Float32 surface returned for configuration fabrication. */
+/* Verify the exact Float32 surface returned for fabrication. */
 MCGStatus mcg_tessellate_stl_verified(const MCGShape *shape, double expectedVolume, MCGShouldCancel shouldCancel,
                                      const void *context, MCGSTLMesh **out, MCGSTLProof *proof);
 MCGSTLView mcg_stl_view(const MCGSTLMesh *mesh);

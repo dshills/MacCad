@@ -10605,6 +10605,125 @@ MCGStatus mcg_overlap_volume(const MCGShape *first, const MCGShape *second, doub
 }
 
 namespace {
+constexpr ScopedBooleanPolicy stlBoolean{"STL preparation was canceled.", false};
+
+occ::handle<LeadProgress> stlProgress(MCGShouldCancel cancel, const void *context) {
+    return cancel ? occ::handle<LeadProgress>(new LeadProgress(cancel, context)) : occ::handle<LeadProgress>{};
+}
+}
+
+MCGStatus mcg_stl_shell_relation(const MCGShape *first, const MCGShape *second, MCGShouldCancel shouldCancel,
+                                 const void *context, double *distance, double *volume) {
+    if (!first || !second || !distance || !volume) {
+        return status(MCG_INVALID_INPUT, "An STL shell check requires two bodies and measurement outputs.");
+    }
+    *distance = *volume = 0;
+    return guarded([&] {
+        const auto progress = stlProgress(shouldCancel, context);
+        if (leadCancelled(progress)) { return status(MCG_CANCELLED, stlBoolean.canceled); }
+        MCGProperties a{}, b{};
+        if (const auto check = properties(first->solid, a); check.code != MCG_OK) { return check; }
+        if (const auto check = properties(second->solid, b); check.code != MCG_OK) { return check; }
+        const MCGPoint lo{std::min(a.minimum.x, b.minimum.x), std::min(a.minimum.y, b.minimum.y), std::min(a.minimum.z, b.minimum.z)};
+        const MCGPoint hi{std::max(a.maximum.x, b.maximum.x), std::max(a.maximum.y, b.maximum.y), std::max(a.maximum.z, b.maximum.z)};
+        const auto toLocal = localCenterLocation(roundedCenter(lo, hi));
+        const auto lhs = BRepBuilderAPI_Copy(first->solid.Moved(toLocal), false, false).Shape();
+        const auto rhs = BRepBuilderAPI_Copy(second->solid.Moved(toLocal), false, false).Shape();
+        if (a.maximum.x > b.minimum.x && b.maximum.x > a.minimum.x
+            && a.maximum.y > b.minimum.y && b.maximum.y > a.minimum.y
+            && a.maximum.z > b.minimum.z && b.maximum.z > a.minimum.z) {
+            BRepAlgoAPI_Common common;
+            if (const auto check = buildScopedBoolean(common, {lhs}, {rhs}, false, progress, MCG_INPUT_NONE, 0,
+                                                      "OCCT could not prove the shells' shared volume.", stlBoolean);
+                check.code != MCG_OK) { return check; }
+            if (const auto check = scopedCommonVolume(common.Shape(), MCG_INPUT_NONE, 0, *volume);
+                check.code != MCG_OK) { return check; }
+            if (*volume > 0) { return status(); }
+        }
+        BRepExtrema_DistShapeShape extrema;
+        extrema.LoadS1(lhs);
+        extrema.LoadS2(rhs);
+        extrema.SetDeflection(Precision::Confusion());
+        const auto done = extrema.Perform(Message_ProgressIndicator::Start(progress));
+        if (leadCancelled(progress)) { return status(MCG_CANCELLED, stlBoolean.canceled); }
+        if (!done || extrema.InnerSolution() || extrema.NbSolution() < 1 || !std::isfinite(extrema.Value())) {
+            return status(MCG_KERNEL_ERROR, "OCCT could not prove the clearance between the STL shells.");
+        }
+        *distance = extrema.Value();
+        return status();
+    });
+}
+
+MCGStatus mcg_union_for_stl(const MCGShape *const *bodies, size_t count, MCGShouldCancel shouldCancel,
+                            const void *context, MCGShape **out) {
+    if (out) { *out = nullptr; }
+    if (!out || !bodies || count < 2 || count > 64) {
+        return status(MCG_INVALID_INPUT, "Select 2 to 64 bodies for a native STL union.");
+    }
+    return guarded([&] {
+        const auto progress = stlProgress(shouldCancel, context);
+        std::vector<MCGProperties> sourceProperties(count);
+        Bnd_Box bounds;
+        double sum = 0;
+        for (size_t i = 0; i < count; ++i) {
+            if (leadCancelled(progress)) { return status(MCG_CANCELLED, stlBoolean.canceled); }
+            if (!bodies[i]) { return status(MCG_MISSING_INPUT, "An STL union body is unavailable."); }
+            auto &source = sourceProperties[i];
+            if (const auto check = oneValidSolid(bodies[i]->solid, source); check.code != MCG_OK) { return check; }
+            sum += source.volume;
+            bounds.Add(toPnt(source.minimum));
+            bounds.Add(toPnt(source.maximum));
+        }
+        const auto toLocal = localCenterLocation(roundedCenter(toPoint(bounds.CornerMin()), toPoint(bounds.CornerMax())));
+        NCollection_List<TopoDS_Shape> primary, tools;
+        std::vector<TopoDS_Shape> inputs;
+        inputs.reserve(count);
+        for (size_t i = 0; i < count; ++i) {
+            if (leadCancelled(progress)) { return status(MCG_CANCELLED, stlBoolean.canceled); }
+            inputs.push_back(BRepBuilderAPI_Copy(bodies[i]->solid.Moved(toLocal), false, false).Shape());
+            (i == 0 ? primary : tools).Append(inputs.back());
+        }
+        BRepAlgoAPI_Fuse fuse;
+        if (const auto check = buildScopedBoolean(fuse, primary, tools, false, progress, MCG_INPUT_NONE, 0,
+                                                  "OCCT could not produce a native STL union. Try exporting the bodies separately.",
+                                                  stlBoolean);
+            check.code != MCG_OK) { return check; }
+        const auto parts = mapShapes(fuse.Shape(), TopAbs_SOLID);
+        if (parts.IsEmpty()) { return status(MCG_EMPTY_RESULT, "The native STL union contains no solids."); }
+        const auto merged = parts.Extent() == 1 ? parts(1) : TopoDS_Shape(makeCompound(parts));
+        for (int index = 1; index <= parts.Extent(); ++index) {
+            if (leadCancelled(progress)) { return status(MCG_CANCELLED, stlBoolean.canceled); }
+            MCGProperties part{};
+            if (const auto check = oneValidSolid(parts(index), part, 2 * kEnvelopeLimit); check.code != MCG_OK) { return check; }
+        }
+        const auto world = merged.Moved(toLocal.Inverted());
+        MCGProperties result{};
+        if (const auto check = properties(world, result); check.code != MCG_OK) { return check; }
+        const double boundsTolerance = std::max(2e-6, 1e-10 * bounds.CornerMax().Distance(bounds.CornerMin()));
+        if (result.volume > sum + std::max(1e-7, sum * 1e-8)
+            || toPnt(result.minimum).Distance(bounds.CornerMin()) > boundsTolerance
+            || toPnt(result.maximum).Distance(bounds.CornerMax()) > boundsTolerance) {
+            return status(MCG_INVALID_SHAPE, "The native STL union changed the source bounds or added unexpected volume.");
+        }
+        for (size_t i = 0; i < count; ++i) {
+            BRepAlgoAPI_Common covered;
+            if (const auto check = buildScopedBoolean(covered, {inputs[i]}, {merged}, false, progress, MCG_INPUT_NONE, 0,
+                                                      "OCCT could not prove that the STL union contains every selected body.", stlBoolean);
+                check.code != MCG_OK) { return check; }
+            double shared = 0;
+            if (const auto check = scopedCommonVolume(covered.Shape(), MCG_INPUT_NONE, 0, shared); check.code != MCG_OK) { return check; }
+            const auto expected = sourceProperties[i].volume;
+            if (std::abs(shared - expected) > std::max(1e-7, expected * 1e-8)) {
+                return status(MCG_INVALID_SHAPE, "The native STL union did not retain all source material.");
+            }
+        }
+        if (leadCancelled(progress)) { return status(MCG_CANCELLED, stlBoolean.canceled); }
+        *out = makeResultShape(world, "stl-union").release();
+        return status();
+    });
+}
+
+namespace {
 std::optional<gp_Circ> analyticEdgeCircle(const TopoDS_Edge &edge) {
     if (!isGeometricEdge(edge)) { return std::nullopt; }
     const BRepAdaptor_Curve curve(edge);

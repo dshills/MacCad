@@ -70,7 +70,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     }
 
     init(document: SceneDocument, openSTEP: @escaping () -> Void,
-         exportToFile: @escaping (SceneDocument.ExchangeFormat, String, [GeometryService.ExchangeBody]) -> Void,
+         exportToFile: @escaping (SceneDocument.ExchangeSaveJob) -> Void,
          openPartLibrary: @escaping (Bool) -> Void = { _ in },
          dropLibraryPart: @escaping (UUID, SIMD3<Double>) -> Bool = { _, _ in false },
          save: @escaping () -> Task<Bool, Never>?, startsTutorial: Bool = false) {
@@ -459,8 +459,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let document = SceneDocument(geometry: geometry)
         document.qualificationPresentations = presentations
         let controller = DocumentWindow(document: document, openSTEP: { [weak self] in self?.openSTEP() },
-                                        exportToFile: { [weak self, weak document] format, name, bodies in
-            if let document { self?.chooseExportDestination(document, format: format, fileName: name, bodies: bodies) }
+                                        exportToFile: { [weak self, weak document] job in
+            if let document { self?.chooseExportDestination(document, job: job) }
         }, openPartLibrary: { [weak self, weak document] capturing in
             self?.partLibraryWindow.show(for: document, capturing: capturing)
         }, dropLibraryPart: { [weak self, weak document] id, origin in
@@ -856,14 +856,13 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let current, current.window?.attachedSheet == nil { current.sceneDocument.chooseExport(format) }
     }
 
-    private func chooseExportDestination(_ document: SceneDocument, format: SceneDocument.ExchangeFormat,
-                                         fileName: String, bodies: [GeometryService.ExchangeBody]) {
-        guard !bodies.isEmpty, let window = windows.first(where: { $0.sceneDocument === document })?.window else { return }
+    private func chooseExportDestination(_ document: SceneDocument, job: SceneDocument.ExchangeSaveJob) {
+        guard !job.bodyIDs.isEmpty, let window = windows.first(where: { $0.sceneDocument === document })?.window else { return }
         let panel = NSSavePanel()
-        panel.allowedContentTypes = [UTType(filenameExtension: format.rawValue.lowercased()) ?? .data]
-        panel.nameFieldStringValue = fileName
+        panel.allowedContentTypes = [UTType(filenameExtension: job.fileExtension) ?? .data]
+        panel.nameFieldStringValue = job.fileName
         panel.beginSheetModal(for: window) { [weak document] response in
-            if response == .OK, let url = panel.url { document?.exportGeometry(bodies, format: format, to: url) }
+            if response == .OK, let url = panel.url { document?.exportSelection(job, to: url) }
         }
     }
 

@@ -1478,7 +1478,7 @@ final class PhaseTwoTests: XCTestCase {
             var draft = try SketchDraft.rectangle(.zero, Point2(60, 40), dimensioned: true)
             let width = try XCTUnwrap(draft.constraints.first { $0.kind == .length })
             let session = document.showSketch(draft: draft)
-            let controller = DocumentWindow(document: document, openSTEP: {}, exportToFile: { _, _, _ in }, save: { nil })
+            let controller = DocumentWindow(document: document, openSTEP: {}, exportToFile: { _ in }, save: { nil })
             defer { controller.close() }
             let window = try XCTUnwrap(controller.window), gesture = UUID()
             func scrub(_ value: Double) {

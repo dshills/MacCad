@@ -450,7 +450,7 @@ struct WorkspaceView: View {
 
     @ObservedObject var document: SceneDocument
     let openSTEP: () -> Void
-    let exportToFile: (SceneDocument.ExchangeFormat, String, [GeometryService.ExchangeBody]) -> Void
+    let exportToFile: (SceneDocument.ExchangeSaveJob) -> Void
     let openShopDrawing: () -> Void
     let openExplodedDrawing: () -> Void
     let openPartsList: () -> Void
@@ -474,7 +474,7 @@ struct WorkspaceView: View {
     @State private var showsIntermediateBlockers = false
     @State private var inlineScrub: CADID?
     @State private var modelFocus: ModelFocus?
-    @State private var pendingExport: (SceneDocument.ExchangeFormat, String, [GeometryService.ExchangeBody])?
+    @State private var pendingExport: SceneDocument.ExchangeSaveJob?
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -523,8 +523,8 @@ struct WorkspaceView: View {
         }
         .sheet(isPresented: $document.commandSearch, onDismiss: openRequestedPartCommand) { CommandSearch(document: document) }
         .sheet(item: $document.exportRequest, onDismiss: openExportSavePanel) { request in
-            ExportOptionsView(request: request) { bodies in
-                pendingExport = (request.format, request.fileName, bodies); document.exportRequest = nil
+            ExportOptionsView(request: request, inspect: { try await document.inspectExportShells(request, bodyIDs: $0) }) { job in
+                pendingExport = job; document.exportRequest = nil
             } cancel: { document.exportRequest = nil }
         }
     }
@@ -549,8 +549,8 @@ struct WorkspaceView: View {
     }
 
     private func openExportSavePanel() {
-        guard let (format, name, bodies) = pendingExport else { return }
-        pendingExport = nil; exportToFile(format, name, bodies)
+        guard let job = pendingExport else { return }
+        pendingExport = nil; exportToFile(job)
     }
 
     private func openRequestedPartCommand() {

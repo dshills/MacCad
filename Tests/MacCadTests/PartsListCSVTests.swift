@@ -12,7 +12,7 @@ final class PartsListCSVTests: XCTestCase {
         let service = geometry
         let (history, _, _) = try await makeStockHistory(thickness: 3, geometry: service)
         let document = try await openDocument(copyOf: history.current.package, geometry: service)
-        let controller = DocumentWindow(document: document, openSTEP: {}, exportToFile: { _, _, _ in }, save: { nil })
+        let controller = DocumentWindow(document: document, openSTEP: {}, exportToFile: { _ in }, save: { nil })
         defer { controller.close(); document.cancelOperations() }
         let baseline = document.part.package.manifest
         let previous = Set(NSApp.windows.map(ObjectIdentifier.init))

@@ -914,7 +914,7 @@ MCGStatus stlNativeShellVolumes(const ShapeMap &shells, double expectedVolume, s
         if (cancel.cancelled()) { return stl::cancelledProof(); }
         const auto bounds = solidGeometryBounds(shell);
         if (bounds.IsVoid() || bounds.IsOpen() || BRepCheck_Shell(TopoDS::Shell(shell)).Closed(false) != BRepCheck_NoError) {
-            return status(MCG_INVALID_SHAPE, "A configuration STL needs the native solid's closed shells.");
+            return status(MCG_INVALID_SHAPE, "A STL needs the native solid's closed shells.");
         }
         const auto low = bounds.CornerMin(), high = bounds.CornerMax();
         const gp_Pln plane(low.Translated(gp_Vec(low, high) * 0.5), gp_Dir(0, 0, 1));
@@ -922,7 +922,7 @@ MCGStatus stlNativeShellVolumes(const ShapeMap &shells, double expectedVolume, s
         const double error = BRepGProp::VolumePropertiesGK(shell, measured, plane, 1e-10, false, true);
         if (!std::isfinite(error) || error < 0) { BRepGProp::VolumeProperties(shell, measured, 1e-10, false); }
         if (!std::isfinite(measured.Mass()) || measured.Mass() == 0) {
-            return status(MCG_INVALID_SHAPE, "A configuration STL needs a measurable signed volume for each native shell.");
+            return status(MCG_INVALID_SHAPE, "A STL needs a measurable signed volume for each native shell.");
         }
         volumes.push_back(measured.Mass());
     }
@@ -1398,14 +1398,14 @@ MCGStatus mcg_tessellate_stl_verified(const MCGShape *shape, double expectedVolu
     if (out) { *out = nullptr; }
     if (proof) { *proof = {}; }
     if (!out || !proof || !(expectedVolume > 0) || !std::isfinite(expectedVolume)) {
-        return status(MCG_INVALID_INPUT, "Configuration STL verification requires mesh and proof outputs and a positive native volume.");
+        return status(MCG_INVALID_INPUT, "STL verification requires mesh and proof outputs and a positive native volume.");
     }
-    if (!shape) { return status(MCG_MISSING_INPUT, "A configuration STL export requires a solid."); }
+    if (!shape) { return status(MCG_MISSING_INPUT, "A STL export requires a solid."); }
     const stl::Cancellation cancel{shouldCancel, context};
     return guarded([&] {
         if (cancel.cancelled()) { return stl::cancelledProof(); }
         const auto shells = mapShapes(shape->solid, TopAbs_SHELL);
-        if (shells.IsEmpty()) { return status(MCG_INVALID_SHAPE, "A configuration STL requires at least one native shell."); }
+        if (shells.IsEmpty()) { return status(MCG_INVALID_SHAPE, "A STL requires at least one native shell."); }
         NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> faceShells;
         TopExp::MapShapesAndAncestors(shape->solid, TopAbs_FACE, TopAbs_SHELL, faceShells);
         std::vector<double> nativeVolumes;
@@ -1430,7 +1430,7 @@ MCGStatus mcg_tessellate_stl_verified(const MCGShape *shape, double expectedVolu
         }, limit);
         if (meshed.code == MCG_CANCELLED) { return stl::cancelledProof(); }
         if (meshed.code == MCG_MESH_BUDGET_EXCEEDED) {
-            return status(MCG_MESH_BUDGET_EXCEEDED, "The part exceeds the 100,000-triangle limit for configuration STL verification.");
+            return status(MCG_MESH_BUDGET_EXCEEDED, "The part exceeds the 100,000-triangle limit for STL verification.");
         }
         if (meshed.code != MCG_OK) { return meshed; }
         if (mesh->facets.empty()) { return status(MCG_INVALID_SHAPE, "There are no valid triangles to export."); }

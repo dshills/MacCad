@@ -63,6 +63,13 @@ final class StoredZIPWriter {
         handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
     }
 
+    static func asciiFilenameComponent(_ name: String) -> String {
+        let folded = name.folding(options: .diacriticInsensitive, locale: Locale(identifier: "en_US_POSIX"))
+        let normalized = folded.replacingOccurrences(of: #"[^A-Za-z0-9_-]+"#, with: "-", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "-_"))
+        return normalized.isEmpty ? "unnamed" : String(normalized.prefix(48))
+    }
+
     func append(path: String, data: Data) throws {
         guard let handle else { throw Failure.closed }
         do {

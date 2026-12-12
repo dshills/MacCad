@@ -454,7 +454,7 @@ final class SceneDocument: ObservableObject {
     private var sketchSupportScrub: SketchSupportScrub?
     private var edgeInspectionTask: Task<Void, Never>?, export: Task<Void, Never>?
     private var configurationArchiveRequest: ConfigurationArchiveRequest?
-    private var imageExportObservation: AnyCancellable?
+    private var fileExportObservation: AnyCancellable?
     private var previewMatchesInputs = false, automaticPreview = false, revision = 0
     private var pendingSketchEdits: [SketchEdit] = [], sketchHistory = SketchDraftHistory(), sketchRevision = 0
     private var solvingSketchGesture: UUID?, canceledSketchGestures: Set<UUID> = []
@@ -1696,14 +1696,18 @@ final class SceneDocument: ObservableObject {
         }
     }
 
-    enum ExchangeFormat: String { case step = "STEP", stl = "STL" }
+    enum ExchangeFormat: String, Sendable { case step = "STEP", stl = "STL" }
     enum ExportProgress { case writing, canceling }
     var isExporting: Bool { exportProgress != nil }
 
-    struct ExportScope {
-        struct Body: Identifiable {
+    struct ExportScope: Sendable {
+        struct Body: Identifiable, Sendable {
             let id: CADID, label: String, assemblyPath: [String], visible: Bool
             let item: GeometryService.ExchangeBody, properties: SolidProperties
+
+            var printingBody: PrintingSTLExport.SelectedBody {
+                .init(id: id, name: label, solid: item.solid, properties: properties)
+            }
         }
         let bodies: [Body], initialSelection: Set<CADID>, isolatedBodyIDs: Set<CADID>, problems: [String]
         var visibleBodies: [Body] { bodies.filter(\.visible) }
@@ -1713,9 +1717,40 @@ final class SceneDocument: ObservableObject {
         func chosen(_ ids: Set<CADID>) -> [GeometryService.ExchangeBody] { selectedBodies(ids).map(\.item) }
     }
 
-    struct ExportRequest: Identifiable {
+    struct ExportRequest: Identifiable, Sendable {
         let id = UUID()
         let format: ExchangeFormat, fileName: String, displayUnit: LengthUnit, scope: ExportScope
+        let evaluationID: UUID, modelRevision: UInt64, entryID: UUID?
+    }
+
+    struct STLShellReview: Sendable {
+        let requestID: UUID
+        let bodyIDs: [CADID]
+        let report: PrintingSTLExport.ShellReport
+    }
+
+    struct ExchangeSaveJob: Sendable {
+        let request: ExportRequest
+        let bodyIDs: [CADID]
+        let stlMode: PrintingSTLExport.Mode
+        let review: STLShellReview?
+        let acknowledged: Bool
+
+        var fileExtension: String {
+            if request.format == .stl, stlMode == .perBody, bodyIDs.count > 1 { return "zip" }
+            return request.format.rawValue.lowercased()
+        }
+
+        var fileName: String {
+            if fileExtension == "zip" { return String(request.fileName.dropLast(4)) + "-STL.zip" }
+            return request.fileName
+        }
+
+        var hasCurrentShellReview: Bool {
+            guard request.format == .stl, stlMode == .separateShells, bodyIDs.count > 1 else { return true }
+            guard let review, review.requestID == request.id, review.bodyIDs == bodyIDs else { return false }
+            return !review.report.needsAcknowledgment || acknowledged
+        }
     }
 
     var canChooseExport: Bool { entry != nil && !editing && !isExporting && exportRequest == nil && !commandSearch }
@@ -1970,7 +2005,27 @@ final class SceneDocument: ObservableObject {
         guard canChooseExport else { return }
         let baseName = url?.deletingPathExtension().lastPathComponent ?? entry?.name ?? "Model"
         exportRequest = ExportRequest(format: format, fileName: baseName + "." + format.rawValue.lowercased(),
-                                      displayUnit: unit, scope: exportScope())
+                                      displayUnit: unit, scope: exportScope(), evaluationID: part.evaluationID,
+                                      modelRevision: part.package.manifest.revision, entryID: entry?.id)
+    }
+
+    private func exportRevisionMatches(_ request: ExportRequest) -> Bool {
+        request.evaluationID == part.evaluationID && request.modelRevision == part.package.manifest.revision
+            && request.entryID == entry?.id
+    }
+
+    func inspectExportShells(_ request: ExportRequest, bodyIDs: [CADID]) async throws -> STLShellReview {
+        guard request.format == .stl, request.id == exportRequest?.id, exportRevisionMatches(request) else {
+            throw SketchError.invalid("The model changed. Reopen STL export to check its current bodies.")
+        }
+        let bodies = request.scope.selectedBodies(Set(bodyIDs))
+        guard bodies.map(\.id) == bodyIDs else { throw SketchError.invalid("Choose current bodies for the STL shell check.") }
+        let report = try await PrintingSTLExport.inspectShells(bodies.map(\.printingBody), geometry: geometry)
+        try Task.checkCancellation()
+        guard request.id == exportRequest?.id, exportRevisionMatches(request) else {
+            throw SketchError.invalid("The model changed. Reopen STL export to check its current bodies.")
+        }
+        return STLShellReview(requestID: request.id, bodyIDs: bodyIDs, report: report)
     }
 
     enum ImageExportSubject: Hashable {
@@ -1999,14 +2054,15 @@ final class SceneDocument: ObservableObject {
         fileprivate let studio: StudioSettings?
     }
 
-    private struct ImageExportTicket: Sendable {
+    private struct ExportTicket: Sendable {
+        let staleMessage: String
         private let stale = OSAllocatedUnfairLock(initialState: false)
 
         func invalidate() { stale.withLock { $0 = true } }
 
         func validate() throws {
             try Task.checkCancellation()
-            if stale.withLock({ $0 }) { throw SketchError.invalid("The model or view changed. Export the current image again.") }
+            if stale.withLock({ $0 }) { throw SketchError.invalid(staleMessage) }
         }
     }
 
@@ -2078,7 +2134,7 @@ final class SceneDocument: ObservableObject {
             report(SketchError.invalid("The Studio settings changed. Export the current image again."))
             return nil
         }
-        let ticket = ImageExportTicket()
+        let ticket = ExportTicket(staleMessage: "The model or view changed. Export the current image again.")
         let common = [$part.dropFirst().map { _ in () }.eraseToAnyPublisher(),
                       $viewportGeneration.dropFirst().map { _ in () }.eraseToAnyPublisher()]
         let changes: [AnyPublisher<Void, Never>]
@@ -2091,7 +2147,7 @@ final class SceneDocument: ObservableObject {
         case .sketch:
             changes = common + [$editingMode.dropFirst().map { _ in () }.eraseToAnyPublisher()]
         }
-        imageExportObservation = Publishers.MergeMany(changes).sink { ticket.invalidate() }
+        fileExportObservation = Publishers.MergeMany(changes).sink { ticket.invalidate() }
         return startFileExport(to: url, activity: "Rendering PNG…") {
             try ticket.validate()
             switch request.content {
@@ -2111,6 +2167,38 @@ final class SceneDocument: ObservableObject {
 
     @discardableResult
     func exportSTEP(to url: URL) -> Task<Void, Never>? { exportGeometry(exportScope().visible, format: .step, to: url) }
+
+    @discardableResult
+    func exportSelection(_ job: ExchangeSaveJob, to url: URL) -> Task<Void, Never>? {
+        guard !isExporting, !editing else { return nil }
+        guard exportRevisionMatches(job.request) else {
+            report(SketchError.invalid("The model changed. Reopen export to select the current bodies."))
+            return nil
+        }
+        let bodies = job.request.scope.selectedBodies(Set(job.bodyIDs))
+        guard !bodies.isEmpty, bodies.map(\.id) == job.bodyIDs, job.hasCurrentShellReview else {
+            report(SketchError.invalid("Review the current body selection and any shell warnings before exporting."))
+            return nil
+        }
+        let geometry = geometry, printing = bodies.map(\.printingBody), exchange = bodies.map(\.item)
+        let ticket = ExportTicket(staleMessage: "The model changed during export. Reopen export to use its current bodies.")
+        let partChanges = $part.dropFirst()
+            .filter { $0.evaluationID != job.request.evaluationID || $0.package.manifest.revision != job.request.modelRevision }
+            .map { _ in () }.eraseToAnyPublisher()
+        let entryChanges = $entry.map { $0?.id }.removeDuplicates().dropFirst().map { _ in () }.eraseToAnyPublisher()
+        fileExportObservation = partChanges.merge(with: entryChanges).sink { ticket.invalidate() }
+        let activity = job.request.format == .step ? "Writing STEP…"
+            : job.stlMode == .nativeUnion && printing.count > 1 ? "Union and STL verification…" : "Verifying STL meshes…"
+        return startFileExport(to: url, activity: activity) {
+            try await STEPDestination.write(to: url, beforeReplacement: { try ticket.validate() }) { stage in
+                try ticket.validate()
+                switch job.request.format {
+                case .step: try await geometry.writeSTEP(exchange, to: stage)
+                case .stl: try await PrintingSTLExport.write(printing, mode: job.stlMode, to: stage, geometry: geometry)
+                }
+            }
+        }
+    }
 
     @discardableResult
     func exportGeometry(_ bodies: [GeometryService.ExchangeBody], format: ExchangeFormat, to url: URL,
@@ -2137,7 +2225,7 @@ final class SceneDocument: ObservableObject {
         let operation = Task { [weak self] in
             defer {
                 self?.export = nil; self?.configurationArchiveRequest = nil
-                self?.imageExportObservation = nil
+                self?.fileExportObservation = nil
                 self?.exportProgress = nil; self?.exportActivity = nil
             }
             do {

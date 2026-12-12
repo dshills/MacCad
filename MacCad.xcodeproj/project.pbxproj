@@ -36,6 +36,7 @@
 		2DEE3FC16A720AC1FDA0BB1D /* RecoveryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED5AAD80A9FA80B425FA6508 /* RecoveryStore.swift */; };
 		30167596A70DCDABCB1D9D11 /* STEPDestination.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BDF6C7D0DDB6E803E0AA2EB /* STEPDestination.swift */; };
 		57A100010000000000000002 /* ConfigurationSTLArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A100010000000000000001 /* ConfigurationSTLArchive.swift */; };
+		51A74C170000000000000292 /* PrintingSTLExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000291 /* PrintingSTLExport.swift */; };
 		57A100010000000000000008 /* ConfigurationFabricationPackage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A10001000000000000000B /* ConfigurationFabricationPackage.swift */; };
 		57A100010000000000000004 /* StoredZIPWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57A100010000000000000003 /* StoredZIPWriter.swift */; };
 		305459D58F6D432E825A1C68 /* PartEvaluation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 759D7682E13042903F26C1CF /* PartEvaluation.swift */; };
@@ -161,6 +162,7 @@
 		51A74C170000000000000252 /* SketchPointSolverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000251 /* SketchPointSolverTests.swift */; };
 		51A74C170000000000000262 /* SketchPointModelingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000261 /* SketchPointModelingTests.swift */; };
 		51A74C170000000000000272 /* SketchPointDraftTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000271 /* SketchPointDraftTests.swift */; };
+		51A74C1700000000000002A2 /* PrintingSTLExportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C1700000000000002A1 /* PrintingSTLExportTests.swift */; };
 		51A74C170000000000000242 /* SketchPlaneSplitTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000241 /* SketchPlaneSplitTests.swift */; };
 		51A74C170000000000000232 /* SketchPlaneHoleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000231 /* SketchPlaneHoleTests.swift */; };
 		51A74C170000000000000222 /* SketchPlaneHoleDraftTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000221 /* SketchPlaneHoleDraftTests.swift */; };
@@ -292,6 +294,7 @@
 		89C3D43FE97B52B4C60CC7B4 /* SketchConstraintMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchConstraintMenu.swift; sourceTree = "<group>"; };
 		8BDF6C7D0DDB6E803E0AA2EB /* STEPDestination.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = STEPDestination.swift; sourceTree = "<group>"; };
 		57A100010000000000000001 /* ConfigurationSTLArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationSTLArchive.swift; sourceTree = "<group>"; };
+		51A74C170000000000000291 /* PrintingSTLExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrintingSTLExport.swift; sourceTree = "<group>"; };
 		57A10001000000000000000B /* ConfigurationFabricationPackage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationFabricationPackage.swift; sourceTree = "<group>"; };
 		57A100010000000000000003 /* StoredZIPWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoredZIPWriter.swift; sourceTree = "<group>"; };
 		8D824E4493C43D64EF1A8ADD /* SolidViewportWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SolidViewportWorkspace.swift; sourceTree = "<group>"; };
@@ -388,6 +391,7 @@
 		51A74C170000000000000251 /* SketchPointSolverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchPointSolverTests.swift; sourceTree = "<group>"; };
 		51A74C170000000000000261 /* SketchPointModelingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchPointModelingTests.swift; sourceTree = "<group>"; };
 		51A74C170000000000000271 /* SketchPointDraftTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchPointDraftTests.swift; sourceTree = "<group>"; };
+		51A74C1700000000000002A1 /* PrintingSTLExportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrintingSTLExportTests.swift; sourceTree = "<group>"; };
 		51A74C170000000000000241 /* SketchPlaneSplitTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchPlaneSplitTests.swift; sourceTree = "<group>"; };
 		51A74C170000000000000231 /* SketchPlaneHoleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchPlaneHoleTests.swift; sourceTree = "<group>"; };
 		51A74C170000000000000221 /* SketchPlaneHoleDraftTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchPlaneHoleDraftTests.swift; sourceTree = "<group>"; };
@@ -438,6 +442,7 @@
 				ED5AAD80A9FA80B425FA6508 /* RecoveryStore.swift */,
 				8BDF6C7D0DDB6E803E0AA2EB /* STEPDestination.swift */,
 				57A100010000000000000001 /* ConfigurationSTLArchive.swift */,
+				51A74C170000000000000291 /* PrintingSTLExport.swift */,
 				57A10001000000000000000B /* ConfigurationFabricationPackage.swift */,
 				57A100010000000000000003 /* StoredZIPWriter.swift */,
 			);
@@ -480,6 +485,7 @@
 				51A74C170000000000000251 /* SketchPointSolverTests.swift */,
 				51A74C170000000000000261 /* SketchPointModelingTests.swift */,
 				51A74C170000000000000271 /* SketchPointDraftTests.swift */,
+				51A74C1700000000000002A1 /* PrintingSTLExportTests.swift */,
 				51A74C170000000000000241 /* SketchPlaneSplitTests.swift */,
 				51A74C170000000000000231 /* SketchPlaneHoleTests.swift */,
 				51A74C170000000000000221 /* SketchPlaneHoleDraftTests.swift */,
@@ -1083,6 +1089,7 @@
 				51A74C170000000000000252 /* SketchPointSolverTests.swift in Sources */,
 				51A74C170000000000000262 /* SketchPointModelingTests.swift in Sources */,
 				51A74C170000000000000272 /* SketchPointDraftTests.swift in Sources */,
+				51A74C1700000000000002A2 /* PrintingSTLExportTests.swift in Sources */,
 				51A74C170000000000000242 /* SketchPlaneSplitTests.swift in Sources */,
 				51A74C170000000000000232 /* SketchPlaneHoleTests.swift in Sources */,
 				51A74C170000000000000222 /* SketchPlaneHoleDraftTests.swift in Sources */,
@@ -1136,6 +1143,7 @@
 				2DEE3FC16A720AC1FDA0BB1D /* RecoveryStore.swift in Sources */,
 				30167596A70DCDABCB1D9D11 /* STEPDestination.swift in Sources */,
 				57A100010000000000000002 /* ConfigurationSTLArchive.swift in Sources */,
+				51A74C170000000000000292 /* PrintingSTLExport.swift in Sources */,
 				57A100010000000000000008 /* ConfigurationFabricationPackage.swift in Sources */,
 				57A100010000000000000004 /* StoredZIPWriter.swift in Sources */,
 			);

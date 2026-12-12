@@ -1811,6 +1811,30 @@ public final class GeometryService: Sendable {
         }
     }
 
+    public func stlShellRelation(between first: Solid, and second: Solid) async throws -> (distance: Double, overlap: Double) {
+        try await runCancellable { cancellation in
+            var distance = 0.0, volume = 0.0
+            let status = withUnsafePointer(to: cancellation) { context in
+                mcg_stl_shell_relation(first.pointer, second.pointer, WorkerCancellation.nativeCheck, context, &distance, &volume)
+            }
+            if status.code == MCG_CANCELLED { throw CancellationError() }
+            try Self.check(status)
+            return (distance, volume)
+        }
+    }
+
+    public func unionForSTL(_ solids: [Solid]) async throws -> Solid {
+        try await runCancellable { cancellation in
+            try withUnsafePointer(to: cancellation) { context in
+                try Self.withSolidPointers(solids) { bodies in
+                    try self.makeSolid {
+                        mcg_union_for_stl(bodies.baseAddress, bodies.count, WorkerCancellation.nativeCheck, context, $0)
+                    }
+                }
+            }
+        }
+    }
+
     public enum Measurement: Sendable { case length, area, vertex }
     public enum DiameterSource: String, CaseIterable, Sendable { case edge = "Edge", face = "Face" }
 
@@ -2609,10 +2633,19 @@ public final class GeometryService: Sendable {
     }
 
     public func verifiedSTL(for body: EvaluatedBody) async throws -> VerifiedSTL {
+        try await verifiedSTL(for: body.scene.solid, expectedVolume: body.scene.properties.volume)
+    }
+
+    public func verifiedSTL(for solid: Solid) async throws -> VerifiedSTL {
+        let properties = try await properties(of: solid)
+        return try await verifiedSTL(for: solid, expectedVolume: properties.volume)
+    }
+
+    private func verifiedSTL(for solid: Solid, expectedVolume: Double) async throws -> VerifiedSTL {
         try await runCancellable { cancellation in
             var mesh: OpaquePointer?, proof = MCGSTLProof()
             let status = withUnsafePointer(to: cancellation) { context in
-                mcg_tessellate_stl_verified(body.scene.solid.pointer, body.scene.properties.volume,
+                mcg_tessellate_stl_verified(solid.pointer, expectedVolume,
                                             WorkerCancellation.nativeCheck, context, &mesh, &proof)
             }
             if status.code == MCG_CANCELLED { throw CancellationError() }
