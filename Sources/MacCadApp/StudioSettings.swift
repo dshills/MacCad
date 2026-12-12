@@ -42,6 +42,7 @@ struct StudioSettings: Equatable, Sendable {
 
     static let lightRotationRange = -180.0...180.0
     static let exposureRange = -2.0...2.0
+    static let reflectionsRange = 0.0...100.0
 
     var lightRig: LightRig
     var lightRotation: Double {
@@ -49,6 +50,9 @@ struct StudioSettings: Equatable, Sendable {
     }
     var exposure: Double {
         didSet { exposure = Self.bounded(exposure, to: Self.exposureRange) }
+    }
+    var reflections: Double {
+        didSet { reflections = Self.bounded(reflections, to: Self.reflectionsRange) }
     }
     var finish: Finish
     var backdrop: Backdrop
@@ -59,10 +63,11 @@ struct StudioSettings: Equatable, Sendable {
 
     init(lightRig: LightRig = .softbox, lightRotation: Double = 0, exposure: Double = 0, finish: Finish = .original,
          backdrop: Backdrop = .theme, transparentPNG: Bool = false, showsModelEdges: Bool = false,
-         showsGroundShadow: Bool = false, showsAmbientOcclusion: Bool = false) {
+         showsGroundShadow: Bool = false, showsAmbientOcclusion: Bool = false, reflections: Double = 75) {
         self.lightRig = lightRig
         self.lightRotation = Self.bounded(lightRotation, to: Self.lightRotationRange)
         self.exposure = Self.bounded(exposure, to: Self.exposureRange)
+        self.reflections = Self.bounded(reflections, to: Self.reflectionsRange)
         self.finish = finish; self.backdrop = backdrop
         self.transparentPNG = transparentPNG; self.showsModelEdges = showsModelEdges
         self.showsGroundShadow = showsGroundShadow
@@ -99,7 +104,10 @@ struct StudioSettings: Equatable, Sendable {
         var keyTint = SIMD4<Float>.zero
         var fillTint = SIMD4<Float>.zero
         var rimTint = SIMD4<Float>.zero
-        var exposureAmbientEnabled = SIMD4<Float>.zero
+        var exposure: Float = 0
+        var ambient: Float = 0
+        var enabled: Float = 0
+        var reflections: Float = 0
     }
 
     var lighting: Lighting {
@@ -112,7 +120,7 @@ struct StudioSettings: Equatable, Sendable {
         func tint(_ light: Source) -> SIMD4<Float> { SIMD4(light.tint * (scale * light.energy), 0) }
         return Lighting(keyDirection: direction(key), fillDirection: direction(fill), rimDirection: direction(rim),
                         keyTint: tint(key), fillTint: tint(fill), rimTint: tint(rim),
-                        exposureAmbientEnabled: SIMD4(Float(exp2(exposure)), 0.20, 1, 0))
+                        exposure: Float(exp2(exposure)), ambient: 0.20, enabled: 1, reflections: Float(reflections / 100))
     }
 
     private typealias Source = (direction: SIMD3<Float>, spread: Float, energy: Float, tint: SIMD3<Float>)

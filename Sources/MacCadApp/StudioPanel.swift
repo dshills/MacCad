@@ -26,6 +26,9 @@ struct StudioPanel: View {
                 }
                 slider("Light Rotation", value: $document.studioSettings.lightRotation,
                        in: StudioSettings.lightRotationRange, step: 5, suffix: "°", fractionalDigits: 0)
+                slider("Softbox Reflections", value: $document.studioSettings.reflections,
+                       in: StudioSettings.reflectionsRange, step: 5, suffix: "%", fractionalDigits: 0)
+                    .help("Adjust the broad light reflections in the Studio preview and exported PNG.")
                 slider("Exposure", value: $document.studioSettings.exposure,
                        in: StudioSettings.exposureRange, step: 0.1, suffix: " EV", fractionalDigits: 1)
                 HStack(spacing: 5) {

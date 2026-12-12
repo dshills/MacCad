@@ -29,6 +29,7 @@ final class StudioWorkspaceTests: XCTestCase {
         document.studioSettings.showsGroundShadow = true
         document.studioSettings.showsAmbientOcclusion = true
         document.studioSettings.transparentPNG = true
+        document.studioSettings.reflections = 55
         viewport.update(increasedContrast: false, light: false)
         XCTAssertEqual(viewport.meshUploadCount, uploads)
         let request = try document.imageExportRequest(for: .studio)
@@ -44,7 +45,7 @@ final class StudioWorkspaceTests: XCTestCase {
         let bytes = try Data(contentsOf: output)
         let image = try XCTUnwrap(CGImageSourceCreateWithData(bytes as CFData, nil))
         XCTAssertEqual(CGImageSourceCreateImageAtIndex(image, 0, nil)?.width, 720)
-        document.studioSettings.lightRotation = -35
+        document.studioSettings.reflections = 25
         XCTAssertNil(document.exportImage(request, resolution: .viewport, to: output, replacingExisting: true))
         XCTAssertEqual(try Data(contentsOf: output), bytes)
 

@@ -27,7 +27,10 @@ struct StudioLighting {
     float4 keyTint;
     float4 fillTint;
     float4 rimTint;
-    float4 exposureAmbientEnabled;
+    float exposure;
+    float ambient;
+    float enabled;
+    float reflections;
 };
 
 static float3 linearFromSRGB(float3 color) {
@@ -48,15 +51,41 @@ static float3 studioLight(float3 normal, float3 eye, float3 base, float3 reflect
     return tint * (base * diffuse * (1.0 - 0.50 * surface.x) + reflectedColor * (0.9 - 0.45 * surface.y) * highlight);
 }
 
+static float studioSoftbox(float3 ray, float3 light, float2 extent, float feather) {
+    // Put a vertical reflection card at the light's azimuth. Its lower center
+    // lets a rising view reflect it on vertical walls and inside bores.
+    const float2 heading = normalize(light.xy);
+    const float3 center = float3(heading * 0.8944, -0.4472);
+    const float3 horizontal = float3(-heading.y, heading.x, 0.0);
+    const float3 vertical = cross(center, horizontal);
+    const float forward = dot(ray, center);
+    const float2 edge = abs(float2(dot(ray, horizontal), dot(ray, vertical))) - extent * forward;
+    const float2 coverage = 1.0 - smoothstep(-feather, feather, edge);
+    return smoothstep(0.0, 0.35, forward) * coverage.x * coverage.y;
+}
+
 static float3 shadedStudioColor(float3 color, float3 normal, float3 eye, float2 surface,
                                 constant StudioLighting &lighting) {
     const float3 base = linearFromSRGB(saturate(color));
     const float3 reflectedColor = mix(float3(0.04), base, surface.x);
-    float3 shaded = base * lighting.exposureAmbientEnabled.y;
+    float3 shaded = base * lighting.ambient;
     shaded += studioLight(normal, eye, base, reflectedColor, surface, lighting.keyDirection, lighting.keyTint.rgb);
     shaded += studioLight(normal, eye, base, reflectedColor, surface, lighting.fillDirection, lighting.fillTint.rgb);
     shaded += studioLight(normal, eye, base, reflectedColor, surface, lighting.rimDirection, lighting.rimTint.rgb);
-    shaded *= lighting.exposureAmbientEnabled.x;
+    if (lighting.reflections > 0.0) {
+        const float3 ray = reflect(-eye, normal);
+        const float feather = mix(0.04, 0.39, surface.y);
+        const float key = studioSoftbox(ray, lighting.keyDirection.xyz, float2(0.29, 0.81), feather);
+        const float fill = studioSoftbox(ray, lighting.fillDirection.xyz, float2(0.23, 0.70), feather);
+        const float grazing = 1.0 - saturate(dot(normal, eye));
+        const float3 fresnel = mix(reflectedColor, float3(1.0), powr(grazing, 5.0));
+        const float3 cards = key * lighting.keyTint.rgb + 1.45 * fill * lighting.fillTint.rgb;
+        // Trade some of the broad metal fill for the reflected sources, leaving
+        // the powder and plastic color under the direct lighting.
+        const float metalFill = surface.x * mix(0.66, 0.12, smoothstep(-0.45, 0.45, ray.z));
+        shaded += lighting.reflections * (2.0 * (1.0 - 0.56 * surface.y) * fresnel * cards - shaded * metalFill);
+    }
+    shaded *= lighting.exposure;
     // Compress highlights without independently clipping the color channels.
     const float peak = max(shaded.r, max(shaded.g, shaded.b));
     const float knee = 0.75;
@@ -105,7 +134,7 @@ fragment float4 viewportFragment(Varying v [[stage_in]], constant SurfaceStyle &
     if (dot(v.normal, v.normal) == 0.0) { return float4(color, v.color.a); }
 
     float3 normal = normalize(v.normal);
-    if (lighting.exposureAmbientEnabled.z != 0.0 && style.response.y > 0.0) {
+    if (lighting.enabled != 0.0 && style.response.y > 0.0) {
         float3 towardEye = normalize(eye.xyz - v.cameraRelative * eye.w);
         return float4(shadedStudioColor(color, normal, towardEye, style.response.xy, lighting), v.color.a);
     }
