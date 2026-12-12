@@ -5232,7 +5232,7 @@ final class CutWorkflowTests: XCTestCase {
         let service = geometry
         let history = try await cycloneExplodedHistory(geometry: service)
         let part = history.current, before = part.package.manifest
-        let title = "Cyclone Reducer"
+        let title = "17 Cyclone Exploded Assembly"
         let drawing = try await ExplodedAssemblyDrawing.prepare(for: part, geometry: service, title: title)
         let presentation = try await drawing.makePresentation(in: part)
         let layout = try XCTUnwrap(before.explodedView)
@@ -5275,6 +5275,8 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertTrue(rendered.issues.isEmpty, rendered.issues.joined(separator: "\n"))
         let pdf = try XCTUnwrap(PDFDocument(data: rendered.data))
         XCTAssertEqual(pdf.pageCount, 1)
+        XCTAssertFalse(pdf.findString("Assembly", withOptions: []).isEmpty)
+        XCTAssertFalse(pdf.findString("Exploded", withOptions: []).isEmpty)
         let page = try XCTUnwrap(pdf.page(at: 0)), pageBox = page.bounds(for: .mediaBox)
         XCTAssertEqual(pageBox.width * 25.4 / 72, 420, accuracy: 0.01)
         XCTAssertEqual(pageBox.height * 25.4 / 72, 297, accuracy: 0.01)

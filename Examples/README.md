@@ -153,4 +153,16 @@ The empty socket sits at the world origin. Each roller is a seven-solid componen
 2. In **File → Part Library…**, select **Vega spare** and choose **Insert at Origin**. The 8 mm locating pin should sit inside the empty 8.2 mm socket.
 3. Choose **Apply**. Look for **Guide roller 6** and 49 solids in total. **Undo** removes all seven new solids together. The spare stays in your library until you remove it.
 
+### 27 Vega Exploded Assembly
+
+[Editable model](27%20Vega%20Exploded%20Assembly.maccad) · [Engineering PDF](drawings/vega-engineering.pdf) · [Presentation PDF](drawings/vega-presentation.pdf) · [Exploded views](../docs/inspection-and-exchange.md#exploded-views) · [Edit through MCP](../docs/mcp.md#edit-an-exploded-layout-and-export-a-pdf)
+
+[![Completed Vega carousel in Photo Studio with the rollers separated and the spindle lifted](screenshots/27-vega-exploded.png)](screenshots/27-vega-exploded.png)
+
+The completed carousel has 49 solids and nine saved groups. Each roller moves outward and up as one unit while the index table stays fixed.
+
+1. Open a copy and choose **View → Show Exploded View**. Open **Edit Exploded Layout…** from **Views**.
+2. Select **Spindle and collar**. Change **Distance** from **110 mm** to **140 mm**. The two top pieces rise another 30 mm while the rollers hold their positions.
+3. Choose **Save Layout**, then **Drawing…**. Compare the vector **Engineering** sheet with the shaded **Presentation** sheet. The assembled inset still shows all six rollers seated.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

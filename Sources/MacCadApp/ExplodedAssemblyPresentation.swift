@@ -120,11 +120,15 @@ enum ExplodedAssemblyPresentation {
 
         private func drawTitle(_ title: String, x: CGFloat, top: CGFloat, width: CGFloat) {
             let font = "AvenirNextCondensed-DemiBold"
-            let singleWidth = extent(makeText(title, font: font, size: 38, color: foreground))
-            let lines = singleWidth <= width ? [title] : split(title)
+            func measure(_ line: String) -> CGFloat {
+                extent(makeText(line, font: font, size: 38, color: foreground))
+            }
+            let lines = measure(title) <= width ? [title] : split(title)
+            let widest = lines.map(measure).max() ?? 0
+            let size = min(54, max(34, 38 * width / max(1, widest)))
             for (index, titleLine) in lines.enumerated() {
                 text(titleLine, x: x - 2, y: top - 53 - CGFloat(index) * 51,
-                     font: font, size: 54, color: foreground, width: width, minimumSize: 34)
+                     font: font, size: size, color: foreground, width: width)
             }
         }
 
@@ -277,9 +281,8 @@ enum ExplodedAssemblyPresentation {
             guard value.count > 1 else { return [value] }
             let half = value.count / 2
             let middle = value.index(value.startIndex, offsetBy: half)
-            let near = value.indices.dropFirst().filter { index in
-                value[index].isWhitespace && abs(value.distance(from: middle, to: index)) < max(half / 3, 1)
-            }.min { abs(value.distance(from: middle, to: $0)) < abs(value.distance(from: middle, to: $1)) }
+            let near = value.indices.dropFirst().filter { value[$0].isWhitespace }
+                .min { abs(value.distance(from: middle, to: $0)) < abs(value.distance(from: middle, to: $1)) }
             let cut = near ?? middle
             return [String(value[..<cut]), String(value[cut...]).trimmingCharacters(in: .whitespaces)]
         }

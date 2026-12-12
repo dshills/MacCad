@@ -96,6 +96,7 @@
 		518CF07D87AB7462F96B4A11 /* MCPScrewDrives.swift in Sources */ = {isa = PBXBuildFile; fileRef = 518CF07D87AB7462F96B4A10 /* MCPScrewDrives.swift */; };
 		FC79076E37A233F307D6B801 /* MCPConfigurations.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC79076E37A233F307D6B800 /* MCPConfigurations.swift */; };
 		43C00926B9160F41A1DD5081 /* MCPPartLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43C00926B9160F41A1DD5080 /* MCPPartLibrary.swift */; };
+		139FA177EE24767A26C0A011 /* MCPExplodedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 139FA177EE24767A26C0A010 /* MCPExplodedView.swift */; };
 		1081CD815BCD361336AA7A81 /* MCPComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1081CD815BCD361336AA7A80 /* MCPComponents.swift */; };
 		3B2A464D5F19BD06C864DC91 /* MCPSolidOperations.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B2A464D5F19BD06C864DC90 /* MCPSolidOperations.swift */; };
 		4F9D6C238A9C4BC9B15E259D /* MCPSketchGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F9D6C238A9C4BC9B15E259C /* MCPSketchGeometry.swift */; };
@@ -419,6 +420,7 @@
 		518CF07D87AB7462F96B4A10 /* MCPScrewDrives.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPScrewDrives.swift; sourceTree = "<group>"; };
 		FC79076E37A233F307D6B800 /* MCPConfigurations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPConfigurations.swift; sourceTree = "<group>"; };
 		43C00926B9160F41A1DD5080 /* MCPPartLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPPartLibrary.swift; sourceTree = "<group>"; };
+		139FA177EE24767A26C0A010 /* MCPExplodedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPExplodedView.swift; sourceTree = "<group>"; };
 		1081CD815BCD361336AA7A80 /* MCPComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPComponents.swift; sourceTree = "<group>"; };
 		3B2A464D5F19BD06C864DC90 /* MCPSolidOperations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPSolidOperations.swift; sourceTree = "<group>"; };
 		4F9D6C238A9C4BC9B15E259C /* MCPSketchGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPSketchGeometry.swift; sourceTree = "<group>"; };
@@ -809,6 +811,7 @@
 				518CF07D87AB7462F96B4A10 /* MCPScrewDrives.swift */,
 				FC79076E37A233F307D6B800 /* MCPConfigurations.swift */,
 				43C00926B9160F41A1DD5080 /* MCPPartLibrary.swift */,
+				139FA177EE24767A26C0A010 /* MCPExplodedView.swift */,
 				1081CD815BCD361336AA7A80 /* MCPComponents.swift */,
 				3B2A464D5F19BD06C864DC90 /* MCPSolidOperations.swift */,
 				4F9D6C238A9C4BC9B15E259C /* MCPSketchGeometry.swift */,
@@ -1224,6 +1227,7 @@
 				518CF07D87AB7462F96B4A11 /* MCPScrewDrives.swift in Sources */,
 				FC79076E37A233F307D6B801 /* MCPConfigurations.swift in Sources */,
 				43C00926B9160F41A1DD5081 /* MCPPartLibrary.swift in Sources */,
+				139FA177EE24767A26C0A011 /* MCPExplodedView.swift in Sources */,
 				1081CD815BCD361336AA7A81 /* MCPComponents.swift in Sources */,
 				3B2A464D5F19BD06C864DC91 /* MCPSolidOperations.swift in Sources */,
 				4F9D6C238A9C4BC9B15E259D /* MCPSketchGeometry.swift in Sources */,

@@ -335,6 +335,17 @@ Only the latest successful pack preview is available. Apply uses the reviewed co
 
 If a listing reports damage, export the readable copies first. To remove one damaged row, use `maccad_remove_damaged_library_part` with its latest `id` as `damagedID` and its exact `label` as `confirmLabel`. List again after each change. **Reset permanently deletes all copies, including readable ones.** Only a library needing recovery offers a `recoveryID`. The last-resort `maccad_reset_library` call requires that current ID and `confirmDeleteAll: true`.
 
+### Edit an exploded layout and export a PDF
+
+Open a copy of [27 Vega Exploded Assembly](../Examples/README.md#27-vega-exploded-assembly). Use `maccad_exploded_view` with the open `document` and the following actions.
+
+1. **status** returns the current `revision`, saved `groups` and assembled bodies with their display offsets and bounds in millimeters. Use **show** to display the saved offsets and **model** to return to the assembly before editing. The model's solids stay in their assembled positions.
+2. **preview** takes the revision and a complete replacement `groups` array. Copy all nine saved groups and change only `distanceMM` for **Spindle and collar** from 110 to 140. Check the returned `proposedGroups` and the extra 30 mm of Z offset on both bodies.
+3. **apply** takes the returned `previewID` and saves the reviewed layout in one undoable edit. **cancel** takes the same ID and discards the draft. A manual edit invalidates the ID. Inspect the native editor before starting another preview.
+4. Call `maccad_export_exploded_pdf` with `document`, the new `revision`, an absolute PDF `path` and `style` set to `engineering` or `presentation`. The first produces vector outlines and the second produces a dark shaded sheet with an assembled inset. Set `overwrite` to true only when replacing an existing file. Save the document separately to keep the layout.
+
+Each group contains a `name`, distinct active `bodyIDs`, a nonzero XYZ `direction` and a `distanceMM` from 0 to 100,000. MacCad normalizes the direction. Preserve the `id` of each existing group and omit it for a new one. Each body can appear once across the 64 groups and 256 assigned bodies allowed. Ungrouped bodies stay put. Preview an empty array to remove the layout.
+
 ### Render a native Studio image
 
 To give a solid a lasting finish, call `maccad_set_body` with `document`, its current `revision`, a `body` ID and an `appearance`. Choices include `brushedAluminum`, `polishedSteel`, `anodizedBlue`, `brass`, `copper`, `castIron` and `rubber`. Use `default` to return control to the Studio finish.

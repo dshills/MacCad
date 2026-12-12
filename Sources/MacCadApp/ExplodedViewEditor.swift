@@ -75,7 +75,7 @@ struct ExplodedViewEditor: View {
     init(document: SceneDocument, openDrawing: @escaping () -> Void) {
         self.document = document
         self.openDrawing = openDrawing
-        let initial = document.part.package.manifest.explodedView?.groups.map { GroupDraft($0, unit: document.unit) } ?? []
+        let initial = document.explodedDraftLayout?.groups.map { GroupDraft($0, unit: document.unit) } ?? []
         _groups = State(initialValue: initial)
         _selectedID = State(initialValue: initial.first?.id)
     }
@@ -142,6 +142,7 @@ struct ExplodedViewEditor: View {
         .padding(14)
         .onChange(of: groups, initial: true) { _, _ in
             if case .success(let layout) = candidate { document.updateExplodedDraft(layout) }
+            else { document.invalidateExplodedPreview() }
         }
         .onChange(of: selectedID) { _, _ in filter = "" }
     }

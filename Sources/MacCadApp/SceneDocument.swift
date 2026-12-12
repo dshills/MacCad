@@ -379,7 +379,8 @@ final class SceneDocument: ObservableObject {
     @Published var studioSettings = StudioSettings.Preset.showcase.settings
     @Published private(set) var explodedEditorID: UUID?
     @Published private(set) var isShowingExplodedView = false
-    @Published private var explodedDraftLayout: ExplodedViewLayout?
+    @Published private(set) var explodedDraftLayout: ExplodedViewLayout?
+    private(set) var explodedAutomationPreview: UUID?
     @Published private(set) var assemblyMotionEditorID: UUID?
     @Published private var assemblyMotionCandidate: PartHistory.Candidate?
     @Published private(set) var assemblyMotionInterference: AssemblyInterference.Report?
@@ -11883,15 +11884,33 @@ final class SceneDocument: ObservableObject {
     }
 
     func beginExplodedView() {
+        openExplodedEditor(part.package.manifest.explodedView)
+    }
+
+    func previewAutomatedExplosion(_ layout: ExplodedViewLayout?) throws -> UUID {
+        guard canEditExplodedView, !isShowingExplodedView, !showsStudio, !isExporting, !waitingForInitialContents else {
+            throw ModelInputError("Return to the assembled model and finish editing before previewing an explosion.")
+        }
+        try validateExplodedPlacement(layout)
+        let id = UUID()
+        openExplodedEditor(layout)
+        explodedAutomationPreview = id
+        return id
+    }
+
+    private func openExplodedEditor(_ layout: ExplodedViewLayout?) {
         guard canEditExplodedView else { return }
-        explodedDraftLayout = part.package.manifest.explodedView
+        explodedDraftLayout = layout
         explodedEditorID = UUID()
         error = nil
         showExplodedView(true)
     }
 
+    func invalidateExplodedPreview() { explodedAutomationPreview = nil }
+
     func updateExplodedDraft(_ layout: ExplodedViewLayout?) {
         guard explodedEditorID != nil, explodedDraftLayout != layout else { return }
+        invalidateExplodedPreview()
         explodedDraftLayout = layout
     }
 
@@ -11914,6 +11933,7 @@ final class SceneDocument: ObservableObject {
         guard explodedEditorID != nil, !isWorking, !saving, !fileFinalizing else { return false }
         do {
             try validateExplodedPlacement(layout)
+            invalidateExplodedPreview()
             if try history.saveExplodedView(layout) { refresh(retainingVisiblePicks: true) }
             updateExplodedDraft(layout)
             error = nil
@@ -11949,6 +11969,7 @@ final class SceneDocument: ObservableObject {
 
     func closeExplodedEditor() {
         showExplodedView(false)
+        invalidateExplodedPreview()
         explodedEditorID = nil
         explodedDraftLayout = nil
         error = nil

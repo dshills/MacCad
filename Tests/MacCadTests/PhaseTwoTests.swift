@@ -47,6 +47,30 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertNil(try draft.settings(for: otherBodyID).detailView)
     }
 
+    @MainActor func testManualChangesInvalidateTheMCPExplodedPreview() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(10, 10), thickness: 4)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        let mcp = MacCadMCP(application: Application())
+        let revision = document.part.package.manifest.revision
+        let group: MacCadMCP.Object = ["name": "Lid", "direction": [3, 4, 0], "distanceMM": 10,
+                                       "bodyIDs": [stock.id.description]]
+        let preview = try mcp.explodedView(.init(values: ["action": "preview", "revision": revision, "groups": [group]]), in: document)
+        let id = try XCTUnwrap(preview["previewID"] as? String)
+        XCTAssertEqual(document.explodedPreviewOffsets[stock.id], SIMD3(6, 8, 0))
+        let changed = try ExplodedViewLayout(groups: [
+            .init(name: "Manual", bodyIDs: [stock.id], direction: SIMD3(0, 0, 1), distance: 12)
+        ])
+        document.updateExplodedDraft(changed)
+        for action in ["apply", "cancel"] {
+            XCTAssertThrowsError(try mcp.explodedView(.init(values: ["action": action, "previewID": id]), in: document))
+        }
+        XCTAssertEqual(document.explodedPreviewOffsets[stock.id], SIMD3(0, 0, 12))
+        XCTAssertEqual(document.part.package.manifest.revision, revision)
+        XCTAssertNil(document.part.package.manifest.explodedView)
+        document.closeExplodedEditor()
+    }
+
     @MainActor func testExplodedViewEditorSavesPresentationAndRestoresAssembledCamera() async throws {
         let (history, stock, _) = try await makeStockHistory(size: Point2(10, 10), thickness: 4)
         let profile = try Feature.rectSketch(Point2(25, 0), Point2(37, 12))

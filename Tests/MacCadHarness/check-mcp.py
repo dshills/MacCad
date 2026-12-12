@@ -88,6 +88,7 @@ def check(client, scratch):
             "maccad_remove_damaged_library_part", "maccad_reset_library",
             "maccad_export_library_pack", "maccad_preview_library_import", "maccad_apply_library_import",
             "maccad_cancel_library_import",
+            "maccad_exploded_view", "maccad_export_exploded_pdf",
             "maccad_boolean", "maccad_split_body", "maccad_body_pattern", "maccad_list_motions", "maccad_set_motion",
             "maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole",
             "maccad_create_sketch_geometry", "maccad_edit_sketch_geometry", "maccad_fillet", "maccad_chamfer"} <= {
@@ -193,6 +194,7 @@ def check(client, scratch):
     check_joint_definitions(client, scratch)
     check_screw_drives(client, scratch)
     check_configurations(client, scratch)
+    check_exploded_view(client, scratch)
     if os.environ.get("MACCAD_CHECK_MERIDIAN") == "1":
         check_assembly_travel(client, scratch)
         print("MacCad MCP verified Meridian adaptive travel, motion preview, Undo and reopen")
@@ -201,6 +203,69 @@ def check(client, scratch):
     check_midplane_reference_repair(client, scratch)
     check_angled_reference_repair(client, scratch)
     assert client.call("list_documents") == {"documents": []}
+
+
+def check_exploded_view(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def view(action, **args):
+        return client.call("exploded_view", document=doc, action=action, **args)
+
+    def export(style, path, revision, **args):
+        return client.call("export_exploded_pdf", document=doc, revision=revision, style=style, path=str(path), **args)
+
+    steps = []
+    for name, z in [("base", 0), ("cover", 4)]:
+        steps.extend([{"command": "maccad_create_sketch", "as": name, "arguments": {
+            "plane": "XY", "offset": z, "shape": "rectangle", "width": 30, "height": 20}},
+            {"command": "maccad_extrude", "arguments": {"sketch": "$" + name, "distance": 4}}])
+    plan = client.call("preview_plan", document=doc, revision=0, steps=steps)
+    ready = wait_for_plan(client, doc, plan, "ready")
+    model = client.call("apply_plan", document=doc, planId=plan["planId"])
+    rev = model["revision"]
+    cover = ready["results"][-1]["bodyID"]
+    group = dict(name="Cover", bodyIDs=[cover], direction=[0, 0, 5], distanceMM=12)
+    for invalid in [[group, group], [dict(group, direction=[0, 0, 0])], [dict(group, bodyIDs=[str(uuid4())])]]:
+        view("preview", revision=rev, groups=invalid, error=True)
+    assert not view("status")["editing"]
+    view("preview", revision=rev - 1, groups=[group], error=True)
+    draft = view("preview", revision=rev, groups=[group])
+    assert draft["shown"] and not draft["groups"] and draft["revision"] == rev
+    raised = next(b for b in draft["bodies"] if b["id"] == cover)
+    assert_body_bounds(raised, [0, 0, 16], [30, 20, 20])
+    assert not view("cancel", previewID=draft["previewID"])["shown"]
+    proposal = view("preview", revision=rev, groups=[group])
+    view("apply", previewID=draft["previewID"], error=True)
+    saved = view("apply", previewID=proposal["previewID"])
+    assert saved["groups"] == proposal["proposedGroups"] and saved["revision"] == rev + 1
+    path = str(scratch / "Exploded cover.maccad")
+    client.call("save_document", document=doc, path=path)
+    client.call("close_document", document=doc)
+    doc = client.call("open_document", path=path)["id"]
+    shown = view("show")
+    assert shown["groups"] == saved["groups"] and shown["shown"]
+    for style in ["engineering", "presentation"]:
+        pdf = scratch / (style + ".pdf")
+        export(style, pdf, rev, error=True)
+        assert not pdf.exists()
+        export(style, pdf, shown["revision"])
+        contents = pdf.read_bytes()
+        assert contents.startswith(b"%PDF-")
+        export(style, pdf, shown["revision"], error=True)
+        assert pdf.read_bytes() == contents
+    assert not view("model")["shown"]
+    cover_body = next(b for b in client.call("get_model", document=doc)["document"]["bodies"] if b["id"] == cover)
+    assert_body_bounds(cover_body, [0, 0, 4], [30, 20, 8])
+    changed = view("preview", revision=shown["revision"], groups=[dict(shown["groups"][0], distanceMM=25)])
+    updated = view("apply", previewID=changed["previewID"])
+    assert updated["groups"][0]["id"] == saved["groups"][0]["id"]
+    clear = view("preview", revision=updated["revision"], groups=[])
+    empty = view("apply", previewID=clear["previewID"])
+    assert not empty["groups"]
+    client.call("history", document=doc, revision=empty["revision"], action="undo")
+    assert view("status")["groups"] == updated["groups"]
+    client.call("save_document", document=doc)
+    client.call("close_document", document=doc)
 
 
 def check_component_insertion(client, scratch):
@@ -2578,4 +2643,4 @@ if __name__ == "__main__":
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
     if not benchmark_only:
-        print("MacCad MCP verified: Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations, reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+        print("MacCad MCP verified: Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations, exploded layouts and PDFs, reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")

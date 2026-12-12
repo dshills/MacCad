@@ -230,7 +230,7 @@ struct MacCadMCP {
         tool("shop_drawing", "Show, save, or export a body-specific shop drawing. Set useCurrentSection to copy the assembled viewport section. Choose PDF, SVG, or DXF with the export path extension.",
              ["body": string, "action": choice(["show", "saveLayout", "export"]), "settings": object,
               "useCurrentSection": boolean, "revision": integer, "path": string, "overwrite": boolean], requiring: ["body", "action"])
-    ] + configurationTools + libraryTools
+    ] + configurationTools + libraryTools + explodedTools
 
     func call(_ name: String, _ values: Object) async throws -> Object {
         let args = Arguments(values: values)
@@ -300,6 +300,8 @@ struct MacCadMCP {
         case "maccad_get_sketch_regions": return try await sketchRegions(args, in: doc.part)
         case "maccad_edit_feature": return try await editFeature(args, in: doc)
         case "maccad_reference_repair": return try referenceRepair(args, in: doc)
+        case "maccad_exploded_view": return try explodedView(args, in: doc)
+        case "maccad_export_exploded_pdf": return try await exportExplodedPDF(args, in: window)
         case "maccad_save_library_part":
             try requireRevision(args, in: doc)
             return try await saveLibraryPart(args, from: doc)

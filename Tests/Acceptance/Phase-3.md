@@ -3564,6 +3564,12 @@ Run the [MCP harness](../../docs/mcp.md#verify-a-build). Verify component creati
 
 On a copy of [Orion Index Table](../../Examples/README.md#21-orion-index-table), rotate the index arm to 90° about Z. Its five bodies retain the 19 mm placement height. The handle insert’s center moves to XY (0, 54) mm. The eight fixed bodies and all 40 feature records stay unchanged.
 
+## Local MCP exploded views
+
+Run the hosted exploded editor and Cyclone drawing tests and the stdio harness. A 10 mm shift along [3, 4, 0] should move the preview by [6, 8, 0]. A manual edit must prevent a stale Apply or Cancel from changing the draft. Reject duplicate body membership, missing bodies, zero directions and stale revisions. Verify Cancel, saved IDs after native reopen, both PDF styles, existing-file protection and Undo after clearing the layout.
+
+On [Vega](../../Examples/README.md#27-vega-exploded-assembly), compare the nine saved groups with the assembled model. Raise **Spindle and collar** by another 30 mm, then Undo. Export both PDFs from the saved layout and verify the assembled inset and group labels.
+
 ## Local MCP Part Library
 
 Run `ComponentLibraryStoreTests`, `PartLibraryGeometryTests`, `NativeComponentTests` and `ModelingPlanTests`. Verify that a stale name cannot confirm removal and that exporting to an occupied destination preserves the original package generation and pack contents.
