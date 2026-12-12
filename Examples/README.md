@@ -193,4 +193,20 @@ The completed carousel has 49 solids and nine saved groups. Each roller moves ou
 2. Hide **Socket barrel 6** in the body navigator. Its copper sleeve is now exposed. Check the **Socket barrel** row again. The quantity stays at **6** and the hidden count becomes **1**.
 3. Choose **Export CSV…** and compare the hidden count with the sample CSV. Undo the visibility change to restore all six barrels.
 
+### 30 Eclipse Aperture Stack
+
+[Editable model](30%20Eclipse%20Aperture%20Stack.maccad) · [Repair a linked boundary](../docs/sketching.md#replace-or-detach-a-linked-boundary) · [Edit through MCP](../docs/mcp.md#project-and-repair-a-face-boundary)
+
+[![Eclipse with three perforated plates, four brass spacers per level and blue retainers](screenshots/30-eclipse-aperture-stack.png)](screenshots/30-eclipse-aperture-stack.png)
+
+Each upper sketch projects 25 edges from the blue base. Eight edges form the outside, and 17 circles form the aperture, vents and guide holes.
+
+1. Edit **Upper linked outline**. Clear the selection and choose **Projected Edges → All (25) → Replace Boundary…**. Pick the underside of **Base aperture plate**. Choose **Replace Boundary**. All 25 curves stay in place.
+2. With those links selected, choose **Make Independent** in the **Projected Edges** menu. Finish the sketch. Change `aperture_radius` from **14 mm** to **20 mm**. The blue and copper openings grow to **40 mm** across. The silver opening stays at **28 mm**.
+3. Compare with a fresh copy where you change only the radius. All three openings now measure **40 mm**. Use **Front** and a **Y** section at **0 mm** to compare the cut edges.
+
+| Independent upper plate | All three linked |
+| --- | --- |
+| [![The silver plate overhangs the two larger openings](screenshots/30-eclipse-independent-top.png)](screenshots/30-eclipse-independent-top.png) | [![The three cut openings align at 40 mm](screenshots/30-eclipse-linked-openings.png)](screenshots/30-eclipse-linked-openings.png) |
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

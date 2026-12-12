@@ -123,7 +123,7 @@ Local MCP is the supported AI interface. A client must be able to discover and i
 
 World-space sketch point measurement has direct viewport and MCP paths. Use the 13 mm cross-plane span and its parameter-driven update as a shared inspection fixture. Before claiming parity, reconcile the native menus, panels, operation registry, and file formats against the public MCP schema and real stdio results. Record each missing or partial workflow and continue until its native equivalence is verified. [Sketch point measurement acceptance](Tests/Acceptance/Phase-3.md#world-space-sketch-point-measurement)
 
-Complete linked face-boundary repair in the desktop sketch editor and expose it through MCP. A full face projection can include the plate perimeter and its openings. Replace or detach those links as one operation while preserving curve and endpoint identities and downstream profiles. Prove this by switching a projected cap with a circular opening to its opposite cap, rejecting an incompatible face, and verifying Apply, Undo, and native reopen.
+[Linked face-boundary repair](Tests/Acceptance/Phase-3.md#linked-face-boundary-repair) supports projection, replacement and detachment through the desktop sketch editor and MCP. Opposite caps keep curve identities, endpoints and downstream profiles.
 
 ## Completed core CAD milestones
 

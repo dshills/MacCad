@@ -115,10 +115,21 @@ Call `maccad_edit_sketch_geometry` with the current revision, a finished `sketch
 | `addConstraint` | `definition` with the same fields as a new sketch constraint. Use stable entity IDs in its references. |
 | `removeConstraint` | `constraint` |
 | `deleteEntities` | `entities`, an array of stable entity IDs |
+| `projectFaceBoundary` | `face`, with optional `construction` |
+| `replaceFaceBoundary` | `face` and all projected `entities` in the matching boundary |
+| `detachProjections` | `entities`, the projected IDs to make independent |
 
 Absolute dimensions use millimeters or degrees. A literal replaces the formula on that field. A formula by itself uses the accepted value as its initial value. Changing one coordinate of Fix Point preserves the other coordinate and its formula. Relations use the native reference rules and protect projection anchors. Deleting geometry follows the sketch's native dependency cascade. Each cascade reports deleted entity, constraint, outline, pattern, and mirror IDs in `deletions`.
 
 Use `maccad_plan_status` to review the downstream geometry before Apply. Invalid relations and broken downstream features fail the preview at the edit that caused them. The sketch keeps its feature ID and support. A new constraint's local alias maps to its saved ID in `constraintIDs`.
+
+### Project and repair a face boundary
+
+Use `maccad_create_sketch_geometry` with a plane or support, a `boundaryFace` selector and `entities: []` to start a sketch from a parallel face with its openings. To add the same geometry to an existing sketch use `projectFaceBoundary` with `face` in `maccad_edit_sketch_geometry`. Review the plan's `projectedEntityIDs`. A saved sketch also records these IDs in its inputs with `role: "projection"` and `entityId`.
+
+On [Eclipse](../Examples/README.md#30-eclipse-aperture-stack), use the ID of **Upper linked outline** as `sketch`. Send a `replaceFaceBoundary` edit with all 25 projected IDs in `entities` and the **Base aperture plate** body's `start` cap as `face`. The order of the IDs is immaterial. Check the preview before Apply. Missing curves, extra openings, duplicate links and changes to the projected outline fail before the model changes.
+
+Send `detachProjections` with the same IDs to release the whole outline in one plan. After Apply the guide's [parameter exercise](sketching.md#replace-or-detach-a-linked-boundary) leaves the upper aperture unchanged.
 
 ### Round or bevel solid edges
 

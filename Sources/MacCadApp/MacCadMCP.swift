@@ -1112,10 +1112,12 @@ struct MacCadMCP {
                     edit = nativeAppend(sketch.feature, in: part)
                     result["entityIDs"] = sketch.entityIDs.mapValues(\.description)
                     result["constraintIDs"] = sketch.constraintIDs.mapValues(\.description)
+                    result["projectedEntityIDs"] = sketch.feature.inputs.projectedEntityIDs.map(\.description)
                 case .editSketchGeometry:
-                    let sketch = try sketchEdits(args, in: part)
+                    let sketch = try await sketchEdits(args, in: part, geometry: geometry)
                     edit = try nativeSketchReplacement(sketch.feature, preserving: sketch.relationProfileBaseline, in: part)
                     result["constraintIDs"] = sketch.constraintIDs.mapValues(\.description)
+                    result["projectedEntityIDs"] = sketch.feature.inputs.projectedEntityIDs.map(\.description)
                     if !sketch.deletions.isEmpty {
                         result["deletions"] = sketch.deletions.map { deletion in
                             ["entityIDs": deletion.entityIDs.sorted().map(\.description),

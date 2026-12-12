@@ -476,6 +476,9 @@ public enum SketchProjection {
             }
             throw GeometryFailure(.reference, replacement, fields: .edges, sketchEntity: entity)
         }
+        // A replacement cap can traverse the same curve backwards. Keep the sketch's
+        // start and end anchors stable when replaying an equivalent source edge.
+        let curve = existing.curve.coincidesWithWholeCurve(curve) ? existing.curve : curve
         let anchors = fixedConstraintIndices(for: existing, in: draft)
         guard !anchors.isEmpty else { throw SketchError.invalid("The projected curve is missing its source-controlled constraints.") }
         if case .line(let start, let end) = curve {

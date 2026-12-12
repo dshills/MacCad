@@ -228,6 +228,15 @@ When you edit or replace the sketch's support plane, **Open Sketch** refreshes t
 
 Choose **Project Face Boundary** on a sketch parallel to an earlier planar face. Select the face and choose **Add Linked Boundary** to bring its outline and openings into the sketch together. The default **Profile** mode can form a new solid. The linked edges follow edits to the source. If an edge, such as the other end of an extrusion, would repeat an existing projected curve, the entire boundary is rejected and the sketch stays editable. Use the sketch ledger to switch any linked curve between Profile and Construction.
 
+### Replace or detach a linked boundary
+
+Edit the receiving sketch and find **Projected Edges**. With no linked curves selected, **All** acts on every projection in the sketch. If the sketch contains more than one boundary, select the curves of the one you want, including its openings. The **Selected** menu shows how many links will change.
+
+- **Replace Boundary…** previews a parallel face from an earlier solid. The projected outline and openings must match the selected curves one to one. An opposite cap can list edges in reverse order. MacCad keeps the sketch's curve IDs, endpoints and construction flags. Choose **Replace Boundary** to accept the new links.
+- **Make Independent** keeps the current geometry and removes the selected source links and their automatic locks. Later source edits leave these curves in place. Other projections stay linked.
+
+Each operation takes one sketch Undo step. Finish the sketch to rebuild downstream features. Try the [Eclipse Aperture Stack](../Examples/README.md#30-eclipse-aperture-stack) to compare linked and independent openings.
+
 ## Close a gap in a profile
 
 Open the source sketch through **Edit Profile** on the failed feature, or edit the sketch directly. In **Select**, MacCad marks the two open endpoints and shows a dashed closing line when the profile is one continuous chain of straight lines or circular arcs. Construction geometry stays outside the profile.

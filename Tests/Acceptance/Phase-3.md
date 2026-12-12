@@ -3636,6 +3636,14 @@ The hosted modeling-plan test patterns two copies of a cylindrical tool, cuts th
 
 The local MCP harness checks each Boolean operation with retained tools, a circular pattern on a face, a joined rectangular pattern with a spacing formula, and each single-side split on a face or sketch plane. It verifies cancellation, stale-version rejection, invalid supports and tool lists, and a saved joined pattern after reopening.
 
+## Linked face boundary repair
+
+The hosted face-boundary test switches a 60 × 40 mm plate with a 10 mm bore to the opposite cap while keeping a second boundary intact. An incompatible face cannot be applied. Replacement, detachment and Undo preserve the selected curves and unrelated links. Native reopen and extrusion retain both profiles and the bore.
+
+The stdio harness creates the receiving sketch directly from the source cap, reverses the list of projected IDs in a replacement request, then compares the saved parameters, link references and downstream volume. It rejects incomplete selections, repeated geometry and unknown IDs. Detach, Undo and reopen restore the repaired references.
+
+On [Eclipse](../../Examples/README.md#30-eclipse-aperture-stack), changing the master radius from 14 to 20 mm removes π × (20² − 14²) × thickness in cubic millimeters from each linked plate. Releasing the upper outline leaves its volume unchanged. Undoing that detachment restores the expected volume change on all three plates.
+
 ## Local MCP saved sketch edits
 
 On December 12, 2026, the hosted native review reopened a saved 46 × 26 × 6 mm bearing plate. A formula-only change replaced the left bore radius of 3 mm with 7.5 mm. Current and Proposed measured 6,622.354 and 5,731.712 mm³ respectively. The edit kept the sketch, curve, constraint, extrusion, and body IDs. Apply advanced the document by one revision. One Undo restored the small bore and Redo restored the enlarged bore.

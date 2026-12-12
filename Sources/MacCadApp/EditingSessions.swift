@@ -154,7 +154,7 @@ struct SketchSession {
     var placedFrame: SketchFrame? { try? frame.placed(atSketchOffset: planeOffset.value) }
 
     var projectedEntities: Set<CADID> {
-        Set(projectedEdges.compactMap { if case .projectedEdge(_, _, let id) = $0 { id } else { nil } })
+        Set(projectedEdges.projectedEntityIDs)
     }
     var linkedEntities: Set<CADID> { draft.linkedGeneratedEntities }
     var visibleConstraints: [SketchConstraint] {
@@ -467,14 +467,15 @@ struct SketchFilletDraft {
 struct SketchEdgeProjectionDraft {
     let id = UUID()
     let entity: CADID
-    let replacing: Bool, faceBoundary: Bool
+    let replacementIDs: Set<CADID>, faceBoundary: Bool
+    var replacing: Bool { !replacementIDs.isEmpty }
     let returnCamera: Camera
     var construction: Bool
     var body: BodyVersion? = nil
     var source: SceneDocument.Pick? = nil
     var solution: SketchSolution? = nil
     var links: [FeatureInput] = []
-    var projectedEntities: [CADID] { links.compactMap { if case .projectedEdge(_, _, let id) = $0 { id } else { nil } } }
+    var projectedEntities: [CADID] { links.projectedEntityIDs }
 }
 
 struct PathPlaneDraft: Equatable {

@@ -605,7 +605,7 @@ final class SceneDocument: ObservableObject {
     private struct SketchEdit {
         var key: SketchControlKey? = nil, gesture: UUID? = nil, drag: SketchSolver.Drag? = nil
         var dimensionFields: Set<SketchDimensionField> = []
-        var planeOffset: SketchOffsetEdit? = nil, unlinkProjection: CADID? = nil, selectAddedProfile = false
+        var planeOffset: SketchOffsetEdit? = nil, unlinkProjections: Set<CADID> = [], selectAddedProfile = false
         var change: (inout SketchDraft, inout [SketchDimensionField: ParameterFormula]) throws -> [SketchConstraint] = { _, _ in [] }
     }
     private struct SketchSupportScrub {
@@ -6111,14 +6111,18 @@ final class SceneDocument: ObservableObject {
     }
 
     func beginSketchProjection(replacing entity: CADID? = nil, faceBoundary: Bool = false) {
-        guard canBeginSketchPreviewCommand, let sketch, entity.map(sketch.projectedEntities.contains) ?? true,
-              !faceBoundary || entity == nil else { return }
+        beginSketchProjection(replacing: Set([entity].compactMap { $0 }), faceBoundary: faceBoundary)
+    }
+
+    func beginSketchProjection(replacing ids: Set<CADID>, faceBoundary: Bool) {
+        guard canBeginSketchPreviewCommand, let sketch, ids.isSubset(of: sketch.projectedEntities),
+              faceBoundary || ids.count <= 1 else { return }
         let bodies = sketchProjectionBodies(forFaceBoundary: faceBoundary)
         guard !bodies.isEmpty else { return }
         let support: BodyVersion? = if case .face(let version, _) = sketch.support { version } else { nil }
         let preferred = bodies.first { $0.version == support } ?? bodies.first
         stopCameraTurn(); cancelProjectionTransition()
-        sketchEdgeProjection = SketchEdgeProjectionDraft(entity: entity ?? CADID(), replacing: entity != nil,
+        sketchEdgeProjection = SketchEdgeProjectionDraft(entity: ids.first ?? CADID(), replacementIDs: ids,
                                                          faceBoundary: faceBoundary, returnCamera: camera,
                                                          construction: !faceBoundary, body: preferred?.version)
         inspectingSolidDuringSketch = true; error = nil; viewportGeneration = UUID()
@@ -6167,36 +6171,26 @@ final class SceneDocument: ObservableObject {
         sketchEdgeProjection = projection; viewportGeneration = UUID()
         run(previewing: true) { document in
             let evaluation = document.authoringPart, owner = document.activeComponentID
-            let keys = try await document.sketchProjectionEdgeKeys(for: pick, on: body, in: frame, placement: evaluation,
-                                                                  destination: owner)
-            let mesh = body.scene.mesh
-            let existing = Set(sketch.projectedEdges.compactMap { input -> String? in
-                guard case .projectedEdge(let v, let k, let id) = input, v == pick.version, id != projection.entity else { return nil }
-                return mesh.preferredEdgeReference(k)
-            })
-            guard keys.allSatisfy({ !existing.contains($0) }) else {
-                throw SketchError.invalid(projection.faceBoundary ? "The boundary includes an edge already linked to this sketch."
-                    : "This edge is already linked to the sketch.")
-            }
-            let projectedIDs = sketch.projectedEntities
-            var projectedCurves = projection.faceBoundary
-                ? sketch.draft.entities.filter { projectedIDs.contains($0.id) }.map(\.curve) : []
-            var draft = sketch.draft, links: [FeatureInput] = []
-            for (index, key) in keys.enumerated() {
-                try Task.checkCancellation()
-                let entity = index == 0 ? projection.entity : CADID()
-                let edge = try await PartEvaluator(geometry: document.geometry).projectableEdge(key, on: body,
-                                                                                               destinationComponentID: owner, in: evaluation)
-                let curve = try SketchProjection.curve(edge, in: frame, coordinateSpace: draft.coordinateSpace)
-                if projection.faceBoundary {
-                    guard !projectedCurves.contains(where: { $0.coincidesWithWholeCurve(curve) }) else {
-                        throw SketchError.invalid("A boundary edge coincides with another projected curve. Choose a different face.")
-                    }
-                    projectedCurves.append(curve)
+            var draft = sketch.draft
+            let links: [FeatureInput]
+            if projection.faceBoundary {
+                let boundary = try await SketchBoundaryProjection.project(face: pick.key, on: body, frame: frame, owner: owner,
+                    evaluation: evaluation, geometry: document.geometry, draft: draft, existing: sketch.projectedEdges,
+                    replacing: projection.replacementIDs, construction: projection.construction)
+                draft = boundary.draft
+                links = boundary.links
+            } else {
+                let mesh = body.scene.mesh, key = mesh.preferredEdgeReference(pick.key)
+                for case .projectedEdge(let version, let existing, let id) in sketch.projectedEdges
+                    where id != projection.entity && version == pick.version && mesh.preferredEdgeReference(existing) == key {
+                    throw SketchError.invalid("This edge is already linked to the sketch.")
                 }
-                if projection.replacing { try SketchProjection.update(curve, entity: entity, in: &draft) }
-                else { try SketchProjection.add(curve, id: entity, to: &draft, construction: projection.construction) }
-                links.append(.projectedEdge(pick.version, key, entity))
+                let edge = try await PartEvaluator(geometry: document.geometry).projectableEdge(key, on: body,
+                    destinationComponentID: owner, in: evaluation)
+                let curve = try SketchProjection.curve(edge, in: frame, coordinateSpace: draft.coordinateSpace)
+                if projection.replacing { try SketchProjection.update(curve, entity: projection.entity, in: &draft) }
+                else { try SketchProjection.add(curve, id: projection.entity, to: &draft, construction: projection.construction) }
+                links = [.projectedEdge(pick.version, key, projection.entity)]
             }
             let solved = try await document.runSketchSolver(draft)
             try Task.checkCancellation()
@@ -6205,24 +6199,6 @@ final class SceneDocument: ObservableObject {
             current.solution = solved; current.links = links; document.sketchEdgeProjection = current
             document.viewportGeneration = UUID()
         }
-    }
-
-    private func sketchProjectionEdgeKeys(for source: Pick, on body: EvaluatedBody, in frame: SketchFrame,
-                                          placement: PartEvaluation, destination: CADID?) async throws -> [String] {
-        let mesh = body.scene.mesh
-        if source.kind == .edge { return [mesh.preferredEdgeReference(source.key)] }
-        let plane = try await geometry.plane(ofFace: source.key, on: body.scene.solid)
-        let inverse = placement.package.manifest.componentPlacement(destination).rigidPose.inverse
-        let normal = inverse.rotation.act(placement.componentPlacement(for: body.version).rotation.act(plane.normal))
-        guard simd_length(simd_cross(normal, frame.normal)) <= sin(SketchSolver.angularTolerance) else {
-            throw SketchError.invalid("Choose a planar face parallel to the sketch plane.")
-        }
-        let ordinals = try await geometry.projectionBoundaryEdges(ofFace: source.key, on: body.scene.solid)
-        let keys = ordinals.compactMap { mesh.edgeReferences[$0].map(mesh.preferredEdgeReference) }
-        guard keys.count == ordinals.count, !keys.isEmpty, Set(keys).count == keys.count else {
-            throw SketchError.invalid("The face boundary needs a persistent reference for every edge.")
-        }
-        return keys
     }
 
     func lookAtSketchProjection(animated: Bool = true) {
@@ -6235,11 +6211,8 @@ final class SceneDocument: ObservableObject {
         guard !isWorking, let projection = sketchEdgeProjection, !projection.links.isEmpty,
               let result = projection.solution, var session = sketch else { return }
         sketchHistory.record(session, gesture: nil)
-        if let index = session.projectedEdges.firstIndex(where: {
-            if case .projectedEdge(_, _, let id) = $0 { id == projection.entity } else { false }
-        }) {
-            session.projectedEdges[index] = projection.links[0]
-        } else { session.projectedEdges += projection.links }
+        session.projectedEdges = SketchBoundaryProjection.merging(projection.links, into: session.projectedEdges,
+                                                                   replacing: projection.replacementIDs)
         session.draft = result.sketch
         let ids = Set(projection.projectedEntities)
         session.worldProjectedEdgeIDs.formUnion(ids)
@@ -6264,9 +6237,14 @@ final class SceneDocument: ObservableObject {
     }
 
     func makeSketchProjectionIndependent(_ entity: CADID) {
-        guard sketch?.projectedEntities.contains(entity) == true else { return }
-        enqueueSketchEdit(SketchEdit(unlinkProjection: entity) { draft, _ in
-            SketchProjection.makeIndependent(entity, in: &draft); return []
+        makeSketchProjectionsIndependent([entity])
+    }
+
+    func makeSketchProjectionsIndependent(_ ids: Set<CADID>) {
+        guard let sketch, !ids.isEmpty, ids.isSubset(of: sketch.projectedEntities) else { return }
+        enqueueSketchEdit(SketchEdit(unlinkProjections: ids) { draft, _ in
+            for id in ids { SketchProjection.makeIndependent(id, in: &draft) }
+            return []
         })
     }
 
@@ -7597,9 +7575,9 @@ final class SceneDocument: ObservableObject {
         }
         let remainingEntities = Set(proposed.entities.map(\.id))
         let projections = session.projectedEdges.filter {
-            if case .projectedEdge(_, _, let entity) = $0 { entity != edit.unlinkProjection && remainingEntities.contains(entity) } else { false }
+            if case .projectedEdge(_, _, let entity) = $0 { !edit.unlinkProjections.contains(entity) && remainingEntities.contains(entity) } else { false }
         }
-        let linked = session.projectedEntities.intersection(remainingEntities).subtracting([edit.unlinkProjection].compactMap { $0 })
+        let linked = session.projectedEntities.intersection(remainingEntities).subtracting(edit.unlinkProjections)
         if !linked.isEmpty {
             let proposedLinks = proposed.entities.filter { linked.contains($0.id) }
             let originalLinks = old.entities.filter { linked.contains($0.id) }

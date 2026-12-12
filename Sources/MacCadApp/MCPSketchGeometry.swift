@@ -16,10 +16,10 @@ extension MacCadMCP {
             "position": point, "start": point, "end": point, "center": point, "radius": number,
             "startAngleDegrees": number, "sweepDegrees": number, "control1": point, "control2": point
         ], requiring: ["id", "type"])
-        return tool("create_sketch_geometry", "Stage a native sketch on one datum plane or persistent planar face. Supply local millimeter coordinates, angles in degrees, and ordered constraints by entity alias. The receipt maps aliases to stable IDs. Apply or cancel the returned modeling plan.",
+        return tool("create_sketch_geometry", "Stage a native sketch on one datum plane or persistent planar face. Supply local millimeter coordinates, angles in degrees, and ordered constraints by entity alias. Optionally project a parallel boundaryFace with all openings. Use entities: [] for only the boundary. The receipt maps aliases to stable IDs and lists projectedEntityIDs. Apply or cancel the returned modeling plan.",
                     ["revision": integer, "name": string, "componentID": string, "plane": choice(DatumPlane.allCases.map(\.rawValue)),
                      "support": faceSelector, "offset": number, "offsetFormula": string,
-                     "entities": ["type": "array", "items": entity, "minItems": 1],
+                     "boundaryFace": faceSelector, "entities": ["type": "array", "items": entity],
                      "constraints": ["type": "array", "items": sketchConstraintDefinition]], requiring: ["revision", "entities"])
     }
 
@@ -55,7 +55,7 @@ extension MacCadMCP {
         let offset: Double = try args.optional("offset") ?? 0
         var draft = SketchDraft(coordinateSpace: space), expressions: [FeatureExpression] = []
         var entityIDs: [String: CADID] = [:], constraintIDs: [String: CADID] = [:]
-        guard let entities = try args.array("entities") as? [Object], !entities.isEmpty else {
+        guard let entities = try args.array("entities") as? [Object], !entities.isEmpty || args.values["boundaryFace"] != nil else {
             throw MCPFailure("Supply at least one sketch entity.")
         }
         for entry in entities {
@@ -95,7 +95,18 @@ extension MacCadMCP {
         if let offsetFormula: String = try args.optional("offsetFormula") {
             expressions.append(try sketchExpression(.planeOffset, offsetFormula))
         }
-        let feature = Feature(.sketch(.init(frame: frame, draft: draft, planeOffset: offset)), inputs: [support],
+        var inputs = [support]
+        var worldIDs: Set<CADID> = []
+        if args.values["boundaryFace"] != nil {
+            let face = try planarFace(Arguments(values: args.object("boundaryFace")), in: part)
+            let boundary = try await SketchBoundaryProjection.project(face: face.key, on: face.body, frame: frame, owner: owner,
+                evaluation: part, geometry: geometry, draft: draft, existing: [], replacing: [], construction: false)
+            draft = boundary.draft
+            inputs += boundary.links
+            worldIDs.formUnion(boundary.links.projectedEntityIDs)
+        }
+        let feature = Feature(.sketch(.init(frame: frame, draft: draft, planeOffset: offset,
+                                           worldProjectedEdgeIDs: worldIDs)), inputs: inputs,
                               name: try args.optional("name"), expressions: expressions, componentID: owner)
         return (feature, entityIDs, constraintIDs)
     }

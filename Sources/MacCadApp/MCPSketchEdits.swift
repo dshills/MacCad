@@ -5,6 +5,7 @@ import MacCadSketch
 extension MacCadMCP {
     private enum SavedSketchEdit: String, CaseIterable, Decodable {
         case setDimension, setConstruction, addConstraint, removeConstraint, deleteEntities
+        case projectFaceBoundary, replaceFaceBoundary, detachProjections
 
         var fields: Set<String> {
             switch self {
@@ -12,7 +13,9 @@ extension MacCadMCP {
             case .setConstruction: ["entity", "construction"]
             case .addConstraint: ["definition"]
             case .removeConstraint: ["constraint"]
-            case .deleteEntities: ["entities"]
+            case .deleteEntities, .detachProjections: ["entities"]
+            case .projectFaceBoundary: ["face", "construction"]
+            case .replaceFaceBoundary: ["face", "entities"]
             }
         }
     }
@@ -25,15 +28,15 @@ extension MacCadMCP {
         let edit = modelingObject([
             "type": choice(SavedSketchEdit.allCases.map(\.rawValue)), "constraint": string,
             "field": choice(SavedSketchDimension.allCases.map(\.rawValue)), "value": number, "formula": string,
-            "entity": string, "construction": boolean, "definition": sketchConstraintDefinition,
+            "entity": string, "construction": boolean, "face": faceSelector, "definition": sketchConstraintDefinition,
             "entities": ["type": "array", "items": string, "minItems": 1, "uniqueItems": true]
         ], requiring: ["type"])
-        return tool("edit_sketch_geometry", "Stage an edit to a solved sketch by stable identity. Set a driving dimension or construction flag, add or remove a constraint, or delete entities with their dependent sketch geometry. Apply or cancel the returned native modeling plan.",
+        return tool("edit_sketch_geometry", "Stage an edit to a solved sketch by stable identity. Set a driving dimension or construction flag, add or remove a constraint, or delete entities with their dependent sketch geometry. Use projectFaceBoundary with face and optional construction, replaceFaceBoundary with face and linked entities, or detachProjections with linked entities. Apply or cancel the returned native modeling plan.",
                     ["revision": integer, "sketch": string, "edits": ["type": "array", "items": edit, "minItems": 1]],
                     requiring: ["revision", "sketch", "edits"])
     }
 
-    func sketchEdits(_ args: Arguments, in part: PartEvaluation) throws
+    func sketchEdits(_ args: Arguments, in part: PartEvaluation, geometry: GeometryService) async throws
         -> (feature: Feature, constraintIDs: [String: CADID], relationProfileBaseline: SketchDraft?, deletions: [SketchDeletion]) {
         let id: CADID = try args.required("sketch")
         guard let original = part.package.manifest.features.first(where: { $0.id == id }), original.enabled,
@@ -43,9 +46,8 @@ extension MacCadMCP {
         guard let edits = try args.array("edits") as? [Object], !edits.isEmpty else {
             throw MCPFailure("Supply at least one sketch edit.")
         }
-        let projected = Set(original.projectedEdgeInputs.compactMap { input -> CADID? in
-            if case .projectedEdge(_, _, let entity) = input { entity } else { nil }
-        })
+        var inputs = original.inputs, worldIDs = parameters.worldProjectedEdgeIDs
+        var projected = Set(inputs.projectedEntityIDs)
         let priorFormulas = Dictionary(uniqueKeysWithValues: original.expressions.compactMap { expression -> (SketchDimensionField, ParameterFormula)? in
             if case .sketchDimension(let field) = expression.field { (field, expression.formula) } else { nil }
         })
@@ -75,6 +77,26 @@ extension MacCadMCP {
                     let index = try editableConstraint(change, in: draft, projected: projected)
                     let removed = draft.constraints.remove(at: index)
                     for field in SketchDimensionField.fields(of: removed) { formulas[field] = nil }
+                case .projectFaceBoundary, .replaceFaceBoundary:
+                    let ids = type == .replaceFaceBoundary ? try linkedEntities(change, in: projected) : []
+                    let face = try planarFace(Arguments(values: change.object("face")), in: part)
+                    guard part.bodies(before: id).contains(where: { $0.version == face.body.version }) else {
+                        throw MCPFailure("Choose a source body available before the edited sketch.")
+                    }
+                    let owner = part.package.manifest.componentOwner(ofFeature: id)
+                    let boundary = try await SketchBoundaryProjection.project(face: face.key, on: face.body, frame: solved.frame,
+                        owner: owner, evaluation: part, geometry: geometry, draft: draft, existing: inputs, replacing: ids,
+                        construction: change.optional("construction") ?? false)
+                    draft = boundary.draft
+                    inputs = SketchBoundaryProjection.merging(boundary.links, into: inputs, replacing: ids)
+                    projected.formUnion(boundary.links.projectedEntityIDs)
+                    worldIDs.formUnion(boundary.links.projectedEntityIDs)
+                case .detachProjections:
+                    let ids = try linkedEntities(change, in: projected)
+                    for id in ids { SketchProjection.makeIndependent(id, in: &draft) }
+                    inputs.removeAll { if case .projectedEdge(_, _, let id) = $0 { ids.contains(id) } else { false } }
+                    projected.subtract(ids)
+                    worldIDs.subtract(ids)
                 case .deleteEntities:
                     let entities: [CADID] = try change.required("entities")
                     let selection = Set(entities)
@@ -82,7 +104,10 @@ extension MacCadMCP {
                           selection.isSubset(of: Set(draft.entities.map(\.id))) else {
                         throw MCPFailure("Choose one or more distinct entities in the current sketch.")
                     }
-                    deletions.append(draft.delete(selection))
+                    let removal = draft.delete(selection)
+                    projected.subtract(removal.entityIDs)
+                    inputs.removeAll { if case .projectedEdge(_, _, let id) = $0 { removal.entityIDs.contains(id) } else { false } }
+                    deletions.append(removal)
                 }
             } catch {
                 throw MCPFailure("Sketch edit \(index + 1). \(error.localizedDescription)")
@@ -94,21 +119,28 @@ extension MacCadMCP {
         } else {
             draftWithoutRelations(draft, dropping: relations)
         }
-        guard draft != solved.solution.sketch || formulas != priorFormulas else {
+        guard draft != solved.solution.sketch || formulas != priorFormulas || inputs != original.inputs || worldIDs != parameters.worldProjectedEdgeIDs else {
             return (original, [:], nil, [])
         }
         let entities = Set(draft.entities.map(\.id))
         var feature = original
-        feature.inputs = original.inputs.filter { input in
-            if case .projectedEdge(_, _, let entity) = input { entities.contains(entity) } else { true }
-        }
+        feature.inputs = inputs
         feature.parameters = .sketch(.init(frame: parameters.usesPlacedFaceSupport ? parameters.frame : solved.supportFrame,
                                            draft: draft, planeOffset: parameters.planeOffset, planeAngle: parameters.planeAngle,
                                            pathAngle: parameters.pathAngle, pathDistance: parameters.pathDistance,
-                                           worldProjectedEdgeIDs: parameters.worldProjectedEdgeIDs.intersection(entities),
+                                           worldProjectedEdgeIDs: worldIDs.intersection(entities),
                                            usesPlacedFaceSupport: parameters.usesPlacedFaceSupport))
         feature.expressions = savedSketchExpressions(formulas, for: feature)
         return (feature, aliases.filter { remainingConstraints.contains($0.value) }, baseline, deletions)
+    }
+
+    private func linkedEntities(_ args: Arguments, in projected: Set<CADID>) throws -> Set<CADID> {
+        let entities: [CADID] = try args.required("entities")
+        let ids = Set(entities)
+        guard !ids.isEmpty, ids.count == entities.count, ids.isSubset(of: projected) else {
+            throw MCPFailure("Choose distinct projected entity IDs from this sketch.")
+        }
+        return ids
     }
 
     private func editableConstraint(_ args: Arguments, in draft: SketchDraft, projected: Set<CADID>) throws -> Int {

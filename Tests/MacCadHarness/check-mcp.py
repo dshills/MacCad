@@ -176,6 +176,7 @@ def check(client, scratch):
     check_pocket(client, scratch)
     check_modeling_plan(client, scratch)
     check_staged_candidate_discovery(client, scratch)
+    check_face_boundary(client, scratch)
     check_typed_sketch_geometry(client, scratch)
     check_typed_edge_finishes(client, scratch)
     check_typed_revolve_and_hole(client, scratch)
@@ -1549,6 +1550,68 @@ def check_staged_candidate_discovery(client, scratch):
     client.call("close_document", document=reopened["id"])
 
 
+def check_face_boundary(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def stage(tool, expected="ready", **args):
+        revision = call("get_model")["document"]["revision"]
+        plan = call(tool, revision=revision, **args)
+        return wait_for_plan(client, doc, plan, expected)
+
+    def apply(plan):
+        return call("apply_plan", planId=plan["planId"])
+
+    def sketch():
+        return next(f for f in call("get_model")["manifest"]["features"] if f["id"] == profile)
+
+    corners = [[0, 0], [60, 0], [60, 40], [0, 40]]
+    entities = [dict(type="line", id=f"side{i}", start=pt, end=corners[(i + 1) % 4]) for i, pt in enumerate(corners)]
+    entities.append(dict(type="circle", id="bore", center=[30, 20], radius=5))
+    source = stage("create_sketch_geometry", plane="XY", entities=entities)
+    plate = call("extrude", revision=apply(source)["revision"], sketch=source["results"][0]["id"], distance=8)
+    body = plate["bodies"][0]["id"]
+    top, bottom = ({"body": body, "cap": cap} for cap in ("end", "start"))
+    projection = stage("create_sketch_geometry", plane="XY", offset=12, boundaryFace=top, entities=[])
+    profile = projection["results"][0]["id"]
+    ids = projection["results"][0]["projectedEntityIDs"]
+    assert len(set(ids)) == 5
+    extruded = call("extrude", revision=apply(projection)["revision"], sketch=profile, distance=3)
+    expected = (2400 - 25 * math.pi) * 3
+    assert math.isclose(next(b for b in extruded["bodies"] if b["id"] != body)["volumeMM3"], expected)
+    original = sketch()
+
+    def edit(kind, expected="ready", **options):
+        return stage("edit_sketch_geometry", expected, sketch=profile, edits=[dict(type=kind, **options)])
+
+    edit("replaceFaceBoundary", "failed", entities=ids, face=top)
+    edit("replaceFaceBoundary", "failed", entities=ids[:-1], face=bottom)
+    edit("projectFaceBoundary", "failed", face=bottom)
+    edit("detachProjections", "failed", entities=[str(uuid4())])
+    assert sketch() == original
+    repair = edit("replaceFaceBoundary", entities=ids[::-1], face=bottom)
+    assert repair["results"][0]["projectedEntityIDs"] == ids
+    assert sketch() == original
+    result = apply(repair)
+    updated = sketch()
+    assert updated["inputs"] != original["inputs"] and updated["parameters"] == original["parameters"]
+    assert math.isclose(next(b for b in result["bodies"] if b["id"] != body)["volumeMM3"], expected)
+    released = apply(edit("detachProjections", entities=ids))
+    assert not any(i["role"] == "projection" for i in sketch()["inputs"])
+    call("history", revision=released["revision"], action="undo")
+    assert sketch() == updated
+    path = str(scratch / "Linked plate.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    reopened = client.call("open_document", path=path)
+    doc = reopened["id"]
+    assert sketch() == updated
+    assert math.isclose(next(b for b in reopened["bodies"] if b["id"] != body)["volumeMM3"], expected)
+    call("close_document")
+
+
 def check_typed_sketch_geometry(client, scratch):
     document = client.call("new_document")["id"]
     radius_parameter = {"name": "window_radius", "kind": "length", "formula": {"text": "2 mm", "lengthUnit": "mm"}}
@@ -2868,4 +2931,4 @@ if __name__ == "__main__":
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
     if not benchmark_only:
-        print("MacCad MCP verified: Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+        print("MacCad MCP verified: Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")

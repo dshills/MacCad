@@ -198,9 +198,11 @@ struct SketchEdgeProjectionInspector: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(projection.faceBoundary ? "Project Face Boundary" : projection.replacing ? "Replace Projected Edge" : "Project Edge").font(.headline)
+            Text(projection.faceBoundary ? (projection.replacing ? "Replace Linked Boundary" : "Project Face Boundary")
+                 : projection.replacing ? "Replace Projected Edge" : "Project Edge").font(.headline)
             Text(projection.faceBoundary
-                 ? "Pick a face parallel to the sketch plane. Its outer boundary and openings project together."
+                 ? (projection.replacing ? "Choose a parallel face with the same projected outline and openings."
+                    : "Pick a face parallel to the sketch plane. Its outer boundary and openings project together.")
                  : "Pick a straight edge, circular edge, or single-span spline. Circular edges must be parallel to the sketch plane.")
                 .font(.callout).foregroundStyle(style.secondary)
             Picker("Source body", selection: Binding(get: { projection.body }, set: { if let body = $0 { document.chooseSketchProjectionBody(body) } })) {
@@ -249,7 +251,8 @@ struct SketchEdgeProjectionInspector: View {
             }
             if let message = document.error { ErrorBanner(message: message, icon: "exclamationmark.circle.fill", tint: style.invalid) }
             InspectorFooter(cancel: document.cancelSketchProjection,
-                            primaryTitle: projection.faceBoundary ? "Add Linked Boundary" : projection.replacing ? "Replace Edge" : "Add Linked Edge",
+                            primaryTitle: projection.faceBoundary ? (projection.replacing ? "Replace Boundary" : "Add Linked Boundary")
+                                : projection.replacing ? "Replace Edge" : "Add Linked Edge",
                             primaryShortcut: false, primaryDisabled: projection.solution == nil || document.isWorking,
                             primary: document.applySketchProjection)
         }.padding(14)
@@ -3640,7 +3643,19 @@ struct SketchInspector: View {
         if !session.projectedEdges.isEmpty {
             let sources = document.sketchProjectionSources(for: session)
             VStack(alignment: .leading, spacing: 6) {
-                Text("Projected Edges").font(.subheadline.weight(.semibold))
+                let linked = session.projectedEntities
+                let selected = linked.intersection(tools.selection.compactMap(\.entityId))
+                let group = selected.isEmpty ? linked : selected
+                HStack {
+                    Text("Projected Edges").font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Menu(selected.isEmpty ? "All (\(linked.count))" : "Selected (\(group.count))") {
+                        Button("Replace Boundary…") { document.beginSketchProjection(replacing: group, faceBoundary: true) }
+                            .disabled(!document.canProjectSketchFaceBoundary)
+                        Button("Make Independent") { document.makeSketchProjectionsIndependent(group) }
+                            .disabled(!document.canVisitSketchProjectionSource)
+                    }.fixedSize().help("Select linked curves in the sketch or clear the selection to work on all links.")
+                }
                 ForEach(session.projectedEdges.indices, id: \.self) { index in
                     if case .projectedEdge(let body, let key, let entity) = session.projectedEdges[index] {
                         projectedEdgeRow(body, key: key, entity: entity, source: sources[entity], number: index + 1)
