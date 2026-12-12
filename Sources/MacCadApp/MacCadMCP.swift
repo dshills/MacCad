@@ -204,8 +204,8 @@ struct MacCadMCP {
         tool("saved_view", "List, save, update, rename, recall or delete native camera views. Changes require revision. Save takes a name. Update, rename, recall and delete take viewID. Rename also takes a name.",
              ["action": choice(["list", "save", "update", "rename", "recall", "delete"]),
               "viewID": string, "name": string, "revision": integer], requiring: ["action"]),
-        tool("export_image", "Export a native PNG to an absolute path. For studio, first show Photo Studio. Sketch uses native sketch dimensions. For solids choose viewport, hd or uhd.",
-             ["subject": choice(["viewport", "studio", "selectedPart", "sketch"]),
+        tool("export_image", "Export a native PNG. For selectedPart or sketch, optionally pass sourceID (active body ID or solved sketch feature ID) and revision to export without changing selection. Sketch uses native dimensions. Show Studio first for studio.",
+             ["subject": choice(["viewport", "studio", "selectedPart", "sketch"]), "sourceID": string, "revision": integer,
               "resolution": choice(ViewportPNG.Resolution.allCases.map(\.rawValue)),
               "path": string, "overwrite": boolean], requiring: ["subject", "path"]),
         tool("list_components", "List component IDs, names, active body IDs and absolute XYZ placements. Use an id or root as componentID. Refresh IDs after creating the first saved component.", readOnly: true),
@@ -1518,6 +1518,13 @@ struct MacCadMCP {
             subject = .sketch
         default: throw MCPFailure("Choose a supported PNG subject.")
         }
+        let sourceID: CADID? = try args.optional("sourceID")
+        if sourceID != nil, subject != .selectedPart, subject != .sketch {
+            throw MCPFailure("Use sourceID only with selectedPart or sketch.")
+        }
+        if sourceID != nil || args.values["revision"] != nil {
+            try requireRevision(args, in: doc)
+        }
         let evaluation = doc.part.evaluationID, revision = doc.part.package.manifest.revision
         let section = doc.viewportSection, split = doc.blueprintSplit, studio = doc.effectiveStudioSettings
         let camera = doc.camera, selected = doc.selectedBody
@@ -1532,10 +1539,10 @@ struct MacCadMCP {
                 throw MCPFailure("The model or view changed. Request a new PNG.")
             }
             do {
-                request = try doc.imageExportRequest(for: subject)
+                request = try doc.imageExportRequest(for: subject, sourceID: sourceID)
                 break
             } catch {
-                guard subject != .sketch, doc.canExportImage(subject), ContinuousClock.now < deadline else { throw error }
+                guard subject != .sketch, doc.canExportImage(subject, sourceID: sourceID), ContinuousClock.now < deadline else { throw error }
                 try await Task.sleep(for: .milliseconds(25))
             }
         }
@@ -1544,7 +1551,9 @@ struct MacCadMCP {
         }
         await withTaskCancellationHandler { await operation.value } onCancel: { operation.cancel() }
         guard doc.exportedName == url.path else { throw MCPFailure(doc.error ?? "PNG export was canceled.") }
-        return ["path": url.path, "subject": subjectName, "revision": revision]
+        var result: Object = ["path": url.path, "subject": subjectName, "revision": revision]
+        if let sourceID { result["sourceID"] = sourceID.description }
+        return result
     }
 
     private func checkTravel(_ args: Arguments, in doc: SceneDocument) async throws -> Object {

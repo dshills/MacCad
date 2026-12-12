@@ -396,6 +396,14 @@ Call `maccad_export_image` with the same `document`, `subject: "studio"`, `resol
 
 Use `maccad_studio` with only `document` and `action: "status"` to read the session settings or `action: "model"` to return to modeling. These calls preserve the model revision.
 
+### Export a sketch or part by ID
+
+Use `sourceID` and the current `revision` with `maccad_export_image` to export a solved sketch or one active body while leaving the selection and camera alone. With no ID, MacCad uses the current selection. A supplied revision also protects viewport and Studio exports against a stale model.
+
+1. Open [Eclipse Aperture Stack](../Examples/README.md#30-eclipse-aperture-stack). From `maccad_get_model`, read the IDs of the **Upper linked outline** feature and the **Upper aperture plate** body. Select **Base aperture plate** with `maccad_select`.
+2. Show Studio with the Showcase preset, Isometric orientation and Midnight backdrop. Call `maccad_export_image` with the document handle, revision, `subject: "sketch"`, the sketch feature ID as `sourceID` and an absolute PNG path. Leave out `resolution`. The 1800 × 1320 image shows the projected curves.
+3. Change the path and use `subject: "selectedPart"`, the upper body ID as `sourceID` and `resolution: "hd"`. The isolated silver plate fills its own frame and uses the active lighting. Check the returned `sourceID` and read the model again. The base is still selected.
+
 ### Save and recall a camera
 
 Call `maccad_saved_view` with `document`, `action: "save"`, a unique `name` and the current `revision`. Saving in Studio stores lighting and image settings with the camera. Save the document to keep the result after closing it.
@@ -596,7 +604,7 @@ Copy the entire [Spindle Cartridge example](../Examples/16%20Spindle%20Cartridge
 
 ## Verify a build
 
-The harness checks Studio PNG export, overwrite protection, and saved view recall after reopening. To also check adaptive screw travel, position previews, Undo and persistence on a disposable copy of Meridian, prefix the command with `MACCAD_CHECK_MERIDIAN=1`. The additional native solid checks can take tens of seconds.
+The harness checks native sketch, isolated body, viewport and Studio PNGs, selection preservation, overwrite protection and saved view recall after reopening. To also check adaptive screw travel, position previews, Undo and persistence on a disposable copy of Meridian, prefix the command with `MACCAD_CHECK_MERIDIAN=1`. The additional native solid checks can take tens of seconds.
 
 ```sh
 python3 Scripts/with-maccad-scratch.py python3 Tests/MacCadHarness/check-mcp.py \

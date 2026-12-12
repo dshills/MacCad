@@ -3688,3 +3688,9 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 - Run `check_target_capture` and `check_typed_revolve_and_hole` in the stdio harness. Preview a Through All Cut across visible and hidden plates, cancel, then cut only the lower plate. Add another plate above both. Recapture the saved cut and verify the exact original stock versions, unchanged preview manifest and one revision on Apply.
 - Each earlier plate loses 16π mm³. The later stock stays at 1,280 mm³. Check unchanged scope rejection, Undo, Redo and reopen. A Join can keep the hidden plate as primary and must reject a primary outside the sweep.
 - Exercise [Strata Drill Stack](../../Examples/README.md#32-strata-drill-stack) on a copy. After Apply and reopen each plate holds 41,472 − 1,728π mm³. The later carrier retains all 53,200 mm³.
+
+## Local MCP native images and views
+
+- Run `check_png_sources`, `check_studio` and `check_saved_view` in the stdio harness. Compare each by-ID PNG to the corresponding selection export, compare an isolated part to the sectioned Blueprint viewport, and check dimensions, revision and selection. Reject wrong source types, stale revisions and scaled sketch output before creating files.
+- Verify overwrite protection, a Studio preset change, and save, update, rename, reopen, recall and delete of a camera with lighting.
+- On [Eclipse](../../Examples/README.md#export-an-isolated-part-and-its-source-sketch), keep the blue base selected while exporting the upper plate and linked sketch. Inspect the 17 openings in each image.

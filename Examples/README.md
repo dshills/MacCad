@@ -219,6 +219,14 @@ Each upper sketch projects 25 edges from the blue base. Eight edges form the out
 | --- | --- |
 | [![The silver plate overhangs the two larger openings](screenshots/30-eclipse-independent-top.png)](screenshots/30-eclipse-independent-top.png) | [![The three cut openings align at 40 mm](screenshots/30-eclipse-linked-openings.png)](screenshots/30-eclipse-linked-openings.png) |
 
+#### Export an isolated part and its source sketch
+
+On a fresh copy, select **Base aperture plate**. Follow the [PNG export exercise](../docs/mcp.md#export-a-sketch-or-part-by-id) to export **Upper linked outline** and **Upper aperture plate** by ID. The PNGs show the 25 projected curves and just the silver plate. The blue base stays selected.
+
+| Upper linked outline | Upper aperture plate |
+| --- | --- |
+| [![Projected outline with clipped corners and 17 circles](screenshots/30-eclipse-outline.png)](screenshots/30-eclipse-outline.png) | [![Isolated silver plate framed in Studio](screenshots/30-eclipse-isolated.png)](screenshots/30-eclipse-isolated.png) |
+
 ### 31 Lumen Depth Fixture
 
 [Editable model](31%20Lumen%20Depth%20Fixture.maccad) · [Hole depth and end offsets](../docs/solid-modeling.md#drill-a-hole-or-bolt-circle) · [Repair through MCP](../docs/mcp.md#repair-a-native-reference)

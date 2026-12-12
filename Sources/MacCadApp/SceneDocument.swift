@@ -3443,7 +3443,7 @@ final class SceneDocument: ObservableObject {
 
     private func fileOutputImageOptions(hasRebuildIssues: Bool) -> [SaveOrExportRequest.ImageOption] {
         let selectedPart = focusedBody.map { bodyDisplayNames.label(for: $0.id) }
-        let sketchName = sketchImageSource?.name
+        let sketchName = sketchImageSource(nil)?.name
         let choices: [(ImageExportSubject, String, String, String)] = [
             (.viewport, "Viewport", "Capture the visible solids and current camera.", "Show a valid solid in the Solid workspace."),
             (.selectedPart, "Selected Part", selectedPart.map { "Capture only \($0)." } ?? "",
@@ -3938,6 +3938,7 @@ final class SceneDocument: ObservableObject {
 
         let title: String, filename: String
         let content: Content
+        fileprivate let sourceID: CADID?
         fileprivate let documentID: CADID, evaluationID: UUID, revision: UInt64, generation: UUID
         fileprivate let section: ViewportSection?, split: Double?
         fileprivate let studio: StudioSettings?
@@ -3955,27 +3956,34 @@ final class SceneDocument: ObservableObject {
         }
     }
 
-    func canExportImage(_ subject: ImageExportSubject) -> Bool {
+    private func imageBody(_ sourceID: CADID?) -> EvaluatedBody? {
+        guard let sourceID else { return focusedBody }
+        guard let version = part.active[sourceID] else { return nil }
+        return part.assembledBody(version)
+    }
+
+    func canExportImage(_ subject: ImageExportSubject, sourceID: CADID? = nil) -> Bool {
+        if sourceID != nil, editing || (subject != .sketch && subject != .selectedPart) { return false }
         guard !isWorking, !saving, !fileFinalizing, !isExporting, !waitingForInitialContents, exportRequest == nil else { return false }
-        if subject == .sketch { return sketchImageSource != nil }
+        if subject == .sketch { return sketchImageSource(sourceID) != nil }
         guard !hasCloseableDraft, !showsSketchCanvas, solidViewport != nil else { return false }
         if subject == .studio, effectiveStudioSettings == nil { return false }
-        if subject == .selectedPart { return focusedBody != nil }
+        if subject == .selectedPart { return imageBody(sourceID) != nil }
         return !visibleGeometry.isEmpty || legacyViewportScene != nil
     }
 
-    func imageExportRequest(for subject: ImageExportSubject) throws -> ImageExportRequest {
-        guard canExportImage(subject) else { throw SketchError.invalid("Choose a settled sketch, solid, or viewport to export.") }
+    func imageExportRequest(for subject: ImageExportSubject, sourceID: CADID? = nil) throws -> ImageExportRequest {
+        guard canExportImage(subject, sourceID: sourceID) else { throw SketchError.invalid("Choose a settled sketch, solid, or viewport to export.") }
         let content: ImageExportRequest.Content
         let name: String
         switch subject {
         case .sketch:
-            guard let source = sketchImageSource else { throw SketchError.invalid("Choose a solved sketch to export.") }
+            guard let source = sketchImageSource(sourceID) else { throw SketchError.invalid("Choose a solved sketch to export.") }
             content = .sketch(source.source)
             name = source.name
         case .viewport, .selectedPart, .studio:
             guard let solidViewport else { throw SketchError.invalid("Open the Solid workspace before exporting.") }
-            let body = subject == .selectedPart ? focusedBody : nil
+            let body = subject == .selectedPart ? imageBody(sourceID) : nil
             content = .solid(try solidViewport.pngSnapshot(selected: body))
             let modelName = body.map { bodyDisplayNames.label(for: $0.id) } ?? url?.deletingPathExtension().lastPathComponent ?? "MacCad View"
             name = subject == .studio ? modelName + " Studio" : modelName
@@ -3983,17 +3991,19 @@ final class SceneDocument: ObservableObject {
         let forbidden = CharacterSet.controlCharacters.union(CharacterSet(charactersIn: "/:"))
         let stem = String(name.components(separatedBy: forbidden).joined(separator: "-").prefix(96))
         let manifest = part.package.manifest
-        return .init(title: subject.menuTitle, filename: stem + ".png", content: content, documentID: manifest.documentId,
+        return .init(title: subject.menuTitle, filename: stem + ".png", content: content, sourceID: sourceID,
+                     documentID: manifest.documentId,
                      evaluationID: part.evaluationID, revision: manifest.revision, generation: viewportGeneration,
                      section: viewportSection, split: blueprintSplit, studio: effectiveStudioSettings)
     }
 
-    private var sketchImageSource: (name: String, source: SketchPNG.Source)? {
-        if let sketch, showsSketchCanvas, canChooseSketchTool, sketchSubEditor == nil,
+    private func sketchImageSource(_ sourceID: CADID?) -> (name: String, source: SketchPNG.Source)? {
+        if sourceID == nil, let sketch, showsSketchCanvas, canChooseSketchTool, sketchSubEditor == nil,
            !isSolvingSketchDraft, sketchEditFeedback.summary == nil, sketch.status?.accepted == true, !sketch.draft.entities.isEmpty {
             return (sketch.name, .init(session: sketch, unit: unit))
         }
-        guard !editing, let feature = selectedRecord, case .sketch = feature.parameters,
+        guard !editing, let id = sourceID ?? selectedFeature,
+              let feature = part.package.manifest.features.first(where: { $0.id == id }), case .sketch = feature.parameters,
               let solution = part.sketches[feature.id]?.solution, solution.status.accepted,
               !solution.sketch.entities.isEmpty else { return nil }
         let projected = Set(feature.inputs.compactMap { input -> CADID? in
@@ -4015,7 +4025,7 @@ final class SceneDocument: ObservableObject {
             report(SketchError.invalid("The model or view changed. Export the current image again."))
             return nil
         }
-        if case .sketch(let source) = request.content, sketchImageSource?.source != source {
+        if case .sketch(let source) = request.content, sketchImageSource(request.sourceID)?.source != source {
             report(SketchError.invalid("The sketch changed. Export the current sketch again."))
             return nil
         }

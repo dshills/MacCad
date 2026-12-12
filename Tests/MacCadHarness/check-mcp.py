@@ -130,6 +130,7 @@ def check(client, scratch):
     assert selected["selectedBody"] == body_id
     client.call("set_view", document=document, orientation="Top", projection="Orthographic", blueprintSplit=.5,
                 section={"axis": "z", "offset": 5}, fit="all")
+    check_png_sources(client, scratch, document, updated["revision"], sketch, body_id)
     check_studio(client, scratch, document, updated["revision"])
     client.call("set_view", document=document, section=None)
 
@@ -2806,6 +2807,40 @@ def check_pocket(client, scratch):
     client.call("close_document", document=document)
 
 
+def check_png_sources(client, scratch, document, revision, sketch, body):
+    before = client.call("get_model", document=document)
+
+    def export(subject, name, **args):
+        path = scratch / (name + ".png")
+        result = client.call("export_image", document=document, subject=subject, path=str(path), **args)
+        if args.get("error"):
+            assert not path.exists()
+            return
+        assert result["revision"] == revision and result.get("sourceID") == args.get("sourceID")
+        data = path.read_bytes()
+        assert data.startswith(b"\x89PNG\r\n\x1a\n")
+        assert struct.unpack(">II", data[16:24]) == ((1800, 1320) if subject == "sketch" else (1920, 1080))
+        return data
+
+    export("sketch", "missing-revision", sourceID=sketch, error=True)
+    export("sketch", "invalid-sketch", sourceID=body, revision=revision, error=True)
+    export("sketch", "scaled-sketch", sourceID=sketch, resolution="hd", revision=revision, error=True)
+    export("selectedPart", "invalid-body", sourceID=sketch, revision=revision, error=True)
+    export("viewport", "extra-source", sourceID=body, revision=revision, error=True)
+    export("viewport", "stale-view", revision=revision-1, error=True)
+    outline = export("sketch", "profile", sourceID=sketch, revision=revision)
+    assert client.call("get_model", document=document)["document"] == before["document"]
+    scene = export("viewport", "section", resolution="hd", revision=revision)
+    isolated = export("selectedPart", "selection", resolution="hd")
+    assert isolated != scene
+    client.call("select", document=document, feature=sketch)
+    assert export("selectedPart", "isolated", sourceID=body, resolution="hd", revision=revision) == isolated
+    assert export("sketch", "selected-profile") == outline
+    after = client.call("get_model", document=document)
+    assert after["document"]["selectedFeature"] == sketch and after["manifest"] == before["manifest"]
+    client.call("select", document=document, body=body)
+
+
 def check_studio(client, scratch, document, revision):
     path = scratch / "Studio Section.png"
     export = dict(document=document, subject="studio", path=str(path), resolution="hd")
@@ -3122,4 +3157,4 @@ if __name__ == "__main__":
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
     if not benchmark_only:
-        print("MacCad MCP verified: Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
