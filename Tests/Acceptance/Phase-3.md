@@ -3027,6 +3027,12 @@ The hosted MacCad app exported the Steel Bolt-Circle Flange at 1920 × 1080 usin
 
 Enabled **Ground Shadow** in the hosted MacCad document and inspected its 1920 × 1080 Warm Workshop PNG of the Steel Bolt-Circle Flange. The soft shadow sat beneath the flange with the bore and all six countersinks visible. A transparent test PNG kept the model opaque, rendered partial alpha in the shadow, and cleared the distant corners. Metal checks verified that orbit and exposure reused the mask. Changing placement regenerated it, Section removed the shadow of the clipped geometry, and hidden solids and underside views left no stray shadows.
 
+## Studio ambient occlusion
+
+Inspected the hosted app's 1920 × 1080 Warm Workshop PNG of the Steel Bolt-Circle Flange with ambient occlusion and ground shadow enabled. In a separate Metal fixture, ambient occlusion darkened a recess near an upright more than the open floor. The effect preserved all alpha bytes and all transparent background and ground-shadow pixels. Section clipping removed the upright's contribution. Camera pan, projection changes, and part movement invalidated the field. Adjusting exposure reused it. The UHD export path uses a 720 × 405 sampling target.
+
+The 15 focused tests passed in 0.79 seconds of testing. The integrated December 11, 2026 Xcode run covered multi-body profile Cut and Studio ambient occlusion with 970 passes, three opt-in skips, and zero failures in 280.54 seconds. The source checksums matched. The test host exited, managed scratch was empty, and the recovery inventory matched its baseline. Removed the test-generated macOS window state.
+
 ## Direct world-axis placement
 
 Delivered AppKit mouse-down, drag, and mouse-up events to the hosted native viewport for a 20 × 12 × 4 mm solid. The X handle moved its display by +15 mm with the original mesh and document revision. Escape returned to the pre-drag position. Releasing the second drag ran native Preview and moved the bounding-box minimum to X = 15 mm. Apply kept the body identity and its 960 mm³ volume, and one Undo recovered its initial version.

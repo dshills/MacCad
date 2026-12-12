@@ -309,3 +309,87 @@ fragment float4 studioShadowReceiverFragment(StudioShadowReceiver v [[stage_in]]
     constexpr sampler linearClamp(min_filter::linear, mag_filter::linear, address::clamp_to_edge);
     return float4(0, 0, 0, shadow.sample(linearClamp, v.uv).r * 0.22);
 }
+
+fragment float4 studioAONormalsFragment(Varying v [[stage_in]], constant float4 &section [[buffer(0)]],
+                                        constant float4 &capNormal [[buffer(1)]]) {
+    if (dot(section, float4(v.cameraRelative, 1)) < 0.0) { discard_fragment(); }
+    const float3 normal = capNormal.w > 0.0 ? capNormal.xyz : v.normal;
+    if (dot(normal, normal) < 1e-8) { discard_fragment(); }
+    return float4(normalize(normal) * 0.5 + 0.5, 1.0);
+}
+
+static float3 studioAOPosition(float2 uv, float depth, constant float4x4 &inverse) {
+    const float4 point = inverse * float4(2.0 * uv.x - 1.0, 1.0 - 2.0 * uv.y, depth, 1.0);
+    return point.xyz / point.w;
+}
+
+fragment float4 studioAOSampleFragment(float4 position [[position]],
+                                       texture2d<float, access::read> normals [[texture(0)]],
+                                       depth2d<float, access::read> depths [[texture(1)]],
+                                       constant float4x4 &inverse [[buffer(0)]], constant float &radius [[buffer(1)]]) {
+    const int2 pixel = int2(position.xy);
+    const int2 size = int2(normals.get_width(), normals.get_height());
+    const float4 normalSample = normals.read(uint2(pixel));
+    if (normalSample.a < 0.5) { return float4(0); }
+    const float centerDepth = depths.read(uint2(pixel));
+    if (centerDepth >= 1.0) { return float4(0); }
+    const float2 texel = 1.0 / float2(size);
+    const float2 uv = (float2(pixel) + 0.5) * texel;
+    const float3 center = studioAOPosition(uv, centerDepth, inverse);
+    const float3 normal = normalize(normalSample.xyz * 2.0 - 1.0);
+    const float spacing = max(1e-6, length(studioAOPosition(uv + float2(texel.x, 0), centerDepth, inverse) - center));
+    const float reach = clamp(radius / spacing, 2.0, 22.0);
+    const float phase = float((pixel.x + 2 * pixel.y) & 3) * 0.18;
+    float occlusion = 0.0;
+    for (int i = 0; i < 12; ++i) {
+        const float angle = float(i) * 2.399963 + phase;
+        const float distanceInPixels = reach * sqrt((float(i) + 0.5) / 12.0);
+        const int2 neighbor = int2(floor(float2(pixel) + 0.5 + float2(cos(angle), sin(angle)) * distanceInPixels));
+        if (any(neighbor < 0) || any(neighbor >= size) || normals.read(uint2(neighbor)).a < 0.5) { continue; }
+        const float depth = depths.read(uint2(neighbor));
+        if (depth >= 1.0) { continue; }
+        const float3 offset = studioAOPosition((float2(neighbor) + 0.5) * texel, depth, inverse) - center;
+        const float distance = length(offset);
+        if (distance <= 1e-6 || distance >= radius) { continue; }
+        const float horizon = dot(normal, offset) / distance;
+        occlusion += max(0.0, horizon - 0.12) * (1.0 - smoothstep(radius * 0.12, radius, distance));
+    }
+    return float4(min(occlusion * 0.105, 0.30), 0, 0, 1);
+}
+
+fragment float4 studioAOCompositeFragment(float4 position [[position]],
+                                          texture2d<float, access::read> normals [[texture(0)]],
+                                          depth2d<float, access::read> depths [[texture(1)]],
+                                          texture2d<float, access::read> occlusion [[texture(2)]],
+                                          depth2d<float, access::read> solidDepth [[texture(3)]],
+                                          constant float4x4 &inverse [[buffer(0)]], constant float &radius [[buffer(1)]]) {
+    const float depth = solidDepth.read(uint2(position.xy));
+    // Neither the backdrop nor the ground shadow writes solid depth.
+    if (depth >= 1.0) { discard_fragment(); }
+    const float2 uv = position.xy / float2(solidDepth.get_width(), solidDepth.get_height());
+    const float3 center = studioAOPosition(uv, depth, inverse);
+    const int2 size = int2(normals.get_width(), normals.get_height());
+    const float2 low = uv * float2(size) - 0.5;
+    const int2 base = int2(floor(low));
+    const float2 part = fract(low);
+    float total = 0.0;
+    float coverage = 0.0;
+    for (int j = 0; j <= 1; ++j) {
+        for (int i = 0; i <= 1; ++i) {
+            const int2 point = base + int2(i, j);
+            if (any(point < 0) || any(point >= size)) { continue; }
+            const float4 normal = normals.read(uint2(point));
+            if (normal.a < 0.5) { continue; }
+            const float sampleDepth = depths.read(uint2(point));
+            if (sampleDepth >= 1.0) { continue; }
+            const float3 surface = studioAOPosition((float2(point) + 0.5) / float2(size), sampleDepth, inverse);
+            const float separation = abs(dot(normalize(normal.xyz * 2.0 - 1.0), center - surface));
+            const float proximity = 1.0 - smoothstep(0.0, max(1e-4, radius * 0.10), separation);
+            const float weight = (i == 0 ? 1.0 - part.x : part.x) * (j == 0 ? 1.0 - part.y : part.y) * proximity;
+            total += weight * occlusion.read(uint2(point)).r;
+            coverage += weight;
+        }
+    }
+    const float opacity = total / max(coverage, 0.5);
+    return float4(0, 0, 0, opacity);
+}

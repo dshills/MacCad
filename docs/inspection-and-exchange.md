@@ -82,6 +82,8 @@ Use **Hero**, **Top**, **Front**, or **Right** to compose the visible model, the
 
 Turn on **Ground Shadow** to cast a soft shadow beneath the visible solids. It follows their current positions, including an exploded layout. The shadow is visible from above the ground plane.
 
+Turn on **Ambient Occlusion** to give recesses and nearby surfaces more definition. The shading returns when you stop moving the camera and is included in Studio PNGs, including transparent exports.
+
 Choose **Export Studio PNG…** for the current render at viewport pixels, 1920 × 1080, or 3840 × 2160. **Transparent PNG** removes the exported backdrop while keeping it in the Studio preview. The PNG uses the same lighting, finishes, camera, and section as the preview. When enabled, the ground shadow stays partially transparent in the PNG.
 
 ## Open, export, and recover files

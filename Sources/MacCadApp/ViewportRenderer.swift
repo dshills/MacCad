@@ -236,6 +236,8 @@ final class ViewportRenderer {
     private var blueprintTargets: BlueprintTargets?
     private lazy var studioGroundShadow = StudioGroundShadow(device: device)
     private(set) var studioGroundShadowMaskPassCount = 0
+    private lazy var studioAmbientOcclusion = StudioAmbientOcclusion(device: device)
+    private(set) var studioAmbientOcclusionPassCount = 0
     private static let blueprintSamples = 4
     private let faceDepth: MTLDepthStencilState
     private let edgeDepth: MTLDepthStencilState
@@ -259,7 +261,7 @@ final class ViewportRenderer {
     private var interference: Overlay?
     private var profileDiagnostic: Overlay?
     private var sectionFill: Overlay?
-    private var sectionShadowID: UUID?
+    private var sectionGeometryID: UUID?
     private var sectionOutline: Overlay?
     private var sectionRanges: [BodyVersion: (fill: Range<Int>, outline: Range<Int>)] = [:]
     var focusedSectionBody: BodyVersion?
@@ -752,7 +754,7 @@ final class ViewportRenderer {
     }
 
     func setSection(_ section: ViewportSectionGeometry?) throws {
-        sectionFill = nil; sectionOutline = nil; sectionShadowID = nil; sectionRanges = [:]; origins[OriginBatch.section.rawValue] = []
+        sectionFill = nil; sectionOutline = nil; sectionGeometryID = nil; sectionRanges = [:]; origins[OriginBatch.section.rawValue] = []
         guard let section else { return }
         var triangles: [Vertex] = [], outlines: [Vertex] = [], grid = GridOrigins()
         triangles.reserveCapacity(section.surfaces.reduce(0) { $0 + $1.mesh.indices.count })
@@ -768,7 +770,7 @@ final class ViewportRenderer {
         sectionFill = try makeOverlay(triangles, primitive: .triangle)
         sectionOutline = try makeOverlay(outlines, primitive: .line)
         origins[OriginBatch.section.rawValue] = grid.origins
-        sectionShadowID = section.id
+        sectionGeometryID = section.id
     }
 
     func setHolePlacementGuide(_ placement: HolePlacementGuide?, light: Bool) {
@@ -861,8 +863,8 @@ final class ViewportRenderer {
             return .init(id: body.id, vertices: body.mesh.vertices, indices: body.mesh.indices, count: body.mesh.indexCount,
                          origins: body.mesh.origins, offset: offset, bounds: bounds.translated(by: offset))
         }
-        if section != nil, let sectionFill, let sectionShadowID {
-            casters.append(.init(id: sectionShadowID, vertices: sectionFill.buffer, indices: nil, count: sectionFill.count,
+        if section != nil, let sectionFill, let sectionGeometryID {
+            casters.append(.init(id: sectionGeometryID, vertices: sectionFill.buffer, indices: nil, count: sectionFill.count,
                                  origins: origins[OriginBatch.section.rawValue], offset: .zero, bounds: nil))
         }
         let receiver = studioGroundShadow.prepare(casters, section: section, camera: camera, projection: projection, on: command)
@@ -870,10 +872,58 @@ final class ViewportRenderer {
         return receiver
     }
 
+    private func prepareStudioAmbientOcclusion(section: ViewportSection?, camera: Camera, projection: simd_float4x4,
+                                               width: Int, height: Int, originStarts: [UInt32], on command: MTLCommandBuffer,
+                                               bindOrigins: (MTLRenderCommandEncoder) -> Void) -> StudioAmbientOcclusion.Frame? {
+        guard !activeBodies.isEmpty, bodyRotations.isEmpty, !usesVertexColor, let studioAmbientOcclusion else { return nil }
+        var minimum = SIMD3<Double>(repeating: .infinity), maximum = SIMD3<Double>(repeating: -.infinity)
+        let bodies = activeBodies.enumerated().map { index, body -> StudioAmbientOcclusion.GeometryKey.Body in
+            let offset = bodyOffsets.indices.contains(index) ? bodyOffsets[index] : .zero
+            if let bounds = body.mesh.shadowBounds?.translated(by: offset), bounds.canCast(in: section) {
+                minimum = simd_min(minimum, bounds.minimum); maximum = simd_max(maximum, bounds.maximum)
+            }
+            return .init(meshID: body.id, offset: offset)
+        }
+        let geometry = StudioAmbientOcclusion.GeometryKey(bodies: bodies, section: section, capID: section == nil ? nil : sectionGeometryID)
+        let frame = studioAmbientOcclusion.prepare(geometry: geometry, camera: camera, projection: projection,
+                                                   bounds: .init(minimum: minimum, maximum: maximum), width: width,
+                                                   height: height, on: command) { encoder in
+            var matrix = projection, depthBias: Float = 0
+            encoder.setVertexBytes(&matrix, length: MemoryLayout<simd_float4x4>.stride, index: 1)
+            encoder.setVertexBytes(&depthBias, length: MemoryLayout<Float>.stride, index: 4)
+            Self.setVertexRotation(.zero, on: encoder)
+            bindOrigins(encoder)
+            var sectionEquation = section.map { SIMD4<Float>($0.equation(relativeTo: camera.center)) } ?? .zero
+            var capNormal = SIMD4<Float>.zero
+            encoder.setFragmentBytes(&sectionEquation, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+            encoder.setFragmentBytes(&capNormal, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
+            let originStart = originStarts[OriginBatch.bodies.rawValue]
+            for body in activeBodies where body.mesh.indexCount > 0 {
+                var offset = originStart + UInt32(body.originOffset)
+                encoder.setVertexBytes(&offset, length: MemoryLayout<UInt32>.stride, index: 3)
+                encoder.setVertexBuffer(body.mesh.vertices, offset: 0, index: 0)
+                encoder.drawIndexedPrimitives(type: .triangle, indexCount: body.mesh.indexCount, indexType: .uint32,
+                                              indexBuffer: body.mesh.indices, indexBufferOffset: 0)
+            }
+            if let section, let sectionFill {
+                sectionEquation = .zero; capNormal = SIMD4(SIMD3<Float>(section.cutSide), 1)
+                encoder.setFragmentBytes(&sectionEquation, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+                encoder.setFragmentBytes(&capNormal, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
+                var offset = originStarts[OriginBatch.section.rawValue]
+                encoder.setVertexBytes(&offset, length: MemoryLayout<UInt32>.stride, index: 3)
+                encoder.setDepthBias(-0.00001, slopeScale: 0, clamp: 0)
+                encoder.setVertexBuffer(sectionFill.buffer, offset: 0, index: 0)
+                encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: sectionFill.count)
+            }
+        }
+        studioAmbientOcclusionPassCount = studioAmbientOcclusion.samplePassCount
+        return frame
+    }
+
     func encode(on command: MTLCommandBuffer, pass: MTLRenderPassDescriptor, camera: Camera, aspect: Float,
                 blueprintSplit: Double? = nil, section: ViewportSection? = nil, light: Bool = false,
                 contourWidth: Int = 1, framing: CaptureFraming? = nil, allowsBlueprintMultisampling: Bool = true,
-                studio: StudioSettings? = nil) -> Bool {
+                studio: StudioSettings? = nil, allowsStudioAmbientOcclusion: Bool = true) -> Bool {
         let colorTexture = pass.colorAttachments[0].texture
         let divider = colorTexture.flatMap { ViewportDivider(blueprintSplit, drawableWidth: $0.width)?.column }
         let hasSurfaces = activeBodies.contains { $0.mesh.indexCount > 0 }
@@ -912,10 +962,21 @@ final class ViewportRenderer {
             prepareStudioGroundShadow(section: section, camera: camera, projection: shadedProjection, on: command)
         } else { nil as StudioGroundShadow.Receiver? }
 
+        let solidDepth = pass.depthAttachment.texture
+        let occlusion: StudioAmbientOcclusion.Frame?
+        if divider == nil, allowsStudioAmbientOcclusion, studio?.showsAmbientOcclusion == true,
+           let colorTexture, colorTexture.pixelFormat == .bgra8Unorm, colorTexture.sampleCount == 1,
+           let solidDepth, solidDepth.pixelFormat == .depth32Float, solidDepth.sampleCount == 1,
+           solidDepth.storageMode != .memoryless, solidDepth.usage.contains(.shaderRead) {
+            occlusion = prepareStudioAmbientOcclusion(section: section, camera: camera, projection: shadedProjection,
+                                                      width: colorTexture.width, height: colorTexture.height,
+                                                      originStarts: frame.starts, on: command, bindOrigins: setOrigins)
+        } else { occlusion = nil }
+
         let originalDepthStore = pass.depthAttachment.storeAction
-        if contourDepth != nil { pass.depthAttachment.storeAction = .store }
+        if contourDepth != nil || occlusion != nil { pass.depthAttachment.storeAction = .store }
         let renderEncoder = command.makeRenderCommandEncoder(descriptor: pass)
-        if contourDepth != nil { pass.depthAttachment.storeAction = originalDepthStore }
+        if contourDepth != nil || occlusion != nil { pass.depthAttachment.storeAction = originalDepthStore }
         guard let encoder = renderEncoder else { return false }
         setOrigins(on: encoder)
         setProjection(on: encoder, usesStudioLighting: studio != nil)
@@ -960,6 +1021,9 @@ final class ViewportRenderer {
             draw(with: encoder, originStarts: frame.starts, pipelines: geometryPipelines, section: sectionEquation, studio: studio)
             if let shadow { studioGroundShadow?.draw(shadow, camera: camera, projection: shadedProjection, in: encoder) }
             encoder.endEncoding()
+            if let occlusion, let colorTexture, let solidDepth, let studioAmbientOcclusion {
+                return studioAmbientOcclusion.composite(occlusion, into: colorTexture, solidDepth: solidDepth, on: command)
+            }
         }
         return true
     }

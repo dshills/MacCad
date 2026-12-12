@@ -189,6 +189,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     private var didDrag = false, orbitOnly = false
     private var scrollMode: ViewportScrollMode?, scrollDivider: Double?
     private var orbit: (camera: Camera, started: TimeInterval?, presentations: ViewportPresentations)?
+    private var studioOcclusionCamera: Camera?
+    private var pendingStudioOcclusion: Task<Void, Never>?
     private static let signposts = OSSignposter(subsystem: "org.maccad.app", category: "performance")
 
     init(document: SceneDocument) throws {
@@ -533,8 +535,29 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         guard renderer.encode(on: command, pass: pass, camera: camera, aspect: aspect,
                               blueprintSplit: orbit == nil ? blueprintSplit : nil,
                               section: orbit == nil ? section : nil, light: light,
-                              contourWidth: Int(view.convertToBacking(NSSize(width: 1, height: 1)).width.rounded()), studio: studio) else { return }
+                              contourWidth: Int(view.convertToBacking(NSSize(width: 1, height: 1)).width.rounded()), studio: studio,
+                              allowsStudioAmbientOcclusion: allowsStudioOcclusion(studio, camera: camera)) else { return }
         command.present(drawable); command.commit()
+    }
+
+    private func allowsStudioOcclusion(_ studio: StudioSettings?, camera: Camera) -> Bool {
+        guard studio?.showsAmbientOcclusion == true else {
+            pendingStudioOcclusion?.cancel()
+            pendingStudioOcclusion = nil
+            studioOcclusionCamera = nil
+            return false
+        }
+        if let previous = studioOcclusionCamera, previous != camera {
+            pendingStudioOcclusion?.cancel()
+            pendingStudioOcclusion = Task { [weak self] in
+                do { try await Task.sleep(for: .milliseconds(120)) }
+                catch { return }
+                self?.pendingStudioOcclusion = nil
+                self?.needsDisplay = true
+            }
+        }
+        studioOcclusionCamera = camera
+        return pendingStudioOcclusion == nil
     }
 
     override var acceptsFirstResponder: Bool { document?.showsSketchCanvas != true }

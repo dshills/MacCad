@@ -136,8 +136,10 @@
 		51A74C170000000000000012 /* StudioSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000011 /* StudioSettings.swift */; };
 		51A74C170000000000000022 /* StudioPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000021 /* StudioPanel.swift */; };
 		51A74C1700000000000000B2 /* StudioGroundShadow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C1700000000000000B1 /* StudioGroundShadow.swift */; };
+		51A74C1700000000000000D2 /* StudioAmbientOcclusion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C1700000000000000D1 /* StudioAmbientOcclusion.swift */; };
 		51A74C170000000000000032 /* StudioRenderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000031 /* StudioRenderTests.swift */; };
 		51A74C1700000000000000C2 /* StudioGroundShadowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C1700000000000000C1 /* StudioGroundShadowTests.swift */; };
+		51A74C1700000000000000F2 /* StudioAmbientOcclusionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C1700000000000000F1 /* StudioAmbientOcclusionTests.swift */; };
 		51A74C170000000000000042 /* StudioWorkspaceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000041 /* StudioWorkspaceTests.swift */; };
 		51A74C170000000000000052 /* BodyPlacementHandles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000051 /* BodyPlacementHandles.swift */; };
 		51A74C170000000000000092 /* BodyRotationHandles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000091 /* BodyRotationHandles.swift */; };
@@ -338,8 +340,10 @@
 		51A74C170000000000000011 /* StudioSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioSettings.swift; sourceTree = "<group>"; };
 		51A74C170000000000000021 /* StudioPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioPanel.swift; sourceTree = "<group>"; };
 		51A74C1700000000000000B1 /* StudioGroundShadow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioGroundShadow.swift; sourceTree = "<group>"; };
+		51A74C1700000000000000D1 /* StudioAmbientOcclusion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioAmbientOcclusion.swift; sourceTree = "<group>"; };
 		51A74C170000000000000031 /* StudioRenderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioRenderTests.swift; sourceTree = "<group>"; };
 		51A74C1700000000000000C1 /* StudioGroundShadowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioGroundShadowTests.swift; sourceTree = "<group>"; };
+		51A74C1700000000000000F1 /* StudioAmbientOcclusionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioAmbientOcclusionTests.swift; sourceTree = "<group>"; };
 		51A74C170000000000000041 /* StudioWorkspaceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioWorkspaceTests.swift; sourceTree = "<group>"; };
 		51A74C170000000000000051 /* BodyPlacementHandles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyPlacementHandles.swift; sourceTree = "<group>"; };
 		51A74C170000000000000091 /* BodyRotationHandles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyRotationHandles.swift; sourceTree = "<group>"; };
@@ -426,6 +430,7 @@
 				51A74C170000000000000041 /* StudioWorkspaceTests.swift */,
 				51A74C170000000000000031 /* StudioRenderTests.swift */,
 				51A74C1700000000000000C1 /* StudioGroundShadowTests.swift */,
+				51A74C1700000000000000F1 /* StudioAmbientOcclusionTests.swift */,
 				19E46A170000000000000041 /* SavedCameraViewWorkspaceTests.swift */,
 				19E46A170000000000000031 /* SavedCameraViewsTests.swift */,
 				3C45AB170000000000000051 /* PartLibraryGeometryTests.swift */,
@@ -547,6 +552,7 @@
 				19E46A170000000000000021 /* SavedCameraViews.swift */,
 				51A74C170000000000000021 /* StudioPanel.swift */,
 				51A74C1700000000000000B1 /* StudioGroundShadow.swift */,
+				51A74C1700000000000000D1 /* StudioAmbientOcclusion.swift */,
 				B47E677002ED48838DB20901 /* NativeInsertionEditor.swift */,
 				35B87FFB591C4852962E2044 /* ExplodedAssemblyDrawing.swift */,
 				35B87FFB591C4852962E2046 /* ExplodedAssemblyPresentation.swift */,
@@ -897,6 +903,7 @@
 				19E46A170000000000000022 /* SavedCameraViews.swift in Sources */,
 				51A74C170000000000000022 /* StudioPanel.swift in Sources */,
 				51A74C1700000000000000B2 /* StudioGroundShadow.swift in Sources */,
+				51A74C1700000000000000D2 /* StudioAmbientOcclusion.swift in Sources */,
 				B47E677002ED48838DB20902 /* NativeInsertionEditor.swift in Sources */,
 				35B87FFB591C4852962E2043 /* ExplodedAssemblyDrawing.swift in Sources */,
 				35B87FFB591C4852962E2045 /* ExplodedAssemblyPresentation.swift in Sources */,
@@ -1002,6 +1009,7 @@
 				51A74C170000000000000042 /* StudioWorkspaceTests.swift in Sources */,
 				51A74C170000000000000032 /* StudioRenderTests.swift in Sources */,
 				51A74C1700000000000000C2 /* StudioGroundShadowTests.swift in Sources */,
+				51A74C1700000000000000F2 /* StudioAmbientOcclusionTests.swift in Sources */,
 				19E46A170000000000000042 /* SavedCameraViewWorkspaceTests.swift in Sources */,
 				19E46A170000000000000032 /* SavedCameraViewsTests.swift in Sources */,
 				3C45AB170000000000000052 /* PartLibraryGeometryTests.swift in Sources */,
