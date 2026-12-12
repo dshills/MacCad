@@ -1,0 +1,244 @@
+import AppKit
+import SwiftUI
+import XCTest
+import MacCadSketch
+@testable import MacCad
+@testable import MacCadCore
+
+final class SketchRectangleResizeTests: XCTestCase {
+    @MainActor func testNativeRectangleResizePreviewsAndReopensTheExtrusion() async throws {
+        let fixture = try await plate()
+        let document = try await openDocument(copyOf: fixture.history.current.package)
+        defer { document.cancelOperations() }
+        document.editFeature(fixture.sketch.id)
+        let original = try XCTUnwrap(document.sketch?.draft)
+        let manifest = document.part.package.manifest
+        let stock = try document.firstBody()
+        XCTAssertEqual(stock.scene.properties.volume, 3_072, accuracy: 1e-7)
+        XCTAssertFalse(document.canUndo)
+        document.sketchTools.replaceSelection([.init(fixture.dimensions.edgeIDs[2], .start)])
+
+        XCTAssertTrue(document.canBeginSketchRectangleResize)
+        document.beginSketchRectangleResize()
+        document.updateSketchRectangleResize(width: "6 cm", height: "40 mm")
+        XCTAssertFalse(document.canApplySketchRectangleResize)
+        let canceled = try await resizePreview(in: document)
+        XCTAssertEqual(canceled.rebuiltBodyCount, 1)
+        checkResized(try XCTUnwrap(canceled.rebuiltBodies?.first), sameAs: stock)
+        XCTAssertEqual(document.part.package.manifest, manifest)
+        XCTAssertEqual(document.sketch?.draft, original)
+        XCTAssertFalse(document.canUndo)
+
+        let camera = document.camera
+        document.toggleSketchSolidPreview()
+        XCTAssertTrue(document.sketchSolidPreviewIsCurrent)
+        checkResized(try XCTUnwrap(document.visibleGeometry.first), sameAs: stock)
+        document.updateSketchRectangleResize(width: "0 mm")
+        XCTAssertFalse(document.canApplySketchRectangleResize)
+        _ = try await waitForObservation("the invalid width is diagnosed", timeout: .seconds(5)) { document.error }
+        XCTAssertFalse(document.sketchSolidPreviewIsCurrent)
+        XCTAssertEqual(document.sketchGeometryPreview?.session.draft, canceled.session.draft)
+        checkResized(try XCTUnwrap(document.visibleGeometry.first), sameAs: stock)
+        document.cancelSketchRectangleResize()
+        XCTAssertFalse(document.isShowingSketchSolidPreview)
+        XCTAssertEqual(document.camera, camera)
+        XCTAssertEqual(document.sketch?.draft, original)
+        XCTAssertEqual(document.part.package.manifest, manifest)
+        XCTAssertFalse(document.canUndo)
+
+        document.commandSearch = true
+        let shortcut = CommandSearch.Command.search("make this rectangle 60 x 40 mm", in: document).defaultCommand
+        XCTAssertEqual(shortcut, .sketchLocalRequest(.resize(width: "60 mm", height: "40 mm")))
+        try XCTUnwrap(shortcut).run(in: document)
+        XCTAssertFalse(document.commandSearch)
+        let preview = try await resizePreview(in: document)
+        let proposed = preview.session.draft
+        XCTAssertEqual(proposed.entities.map(\.id), original.entities.map(\.id))
+        XCTAssertEqual(proposed.constraints.map(\.id), original.constraints.map(\.id))
+        XCTAssertEqual(proposed.constraints.first { $0.id == fixture.dimensions.width }?.value, .scalar(60))
+        XCTAssertEqual(proposed.constraints.first { $0.id == fixture.dimensions.height }?.value, .scalar(40))
+        XCTAssertEqual(proposed.constraints.first { $0.id == fixture.dimensions.anchor }, original.constraints.first { $0.id == fixture.dimensions.anchor })
+        try await captureIfRequested(document)
+        document.applySketchRectangleResize()
+        XCTAssertEqual(document.sketch?.draft, proposed)
+        XCTAssertEqual(document.part.package.manifest, manifest)
+        XCTAssertTrue(document.canUndo)
+        document.undo()
+        XCTAssertEqual(document.sketch?.draft, original)
+        XCTAssertFalse(document.canUndo)
+        document.redo()
+        XCTAssertEqual(document.sketch?.draft, proposed)
+
+        await document.finishSketchAndWait()
+        XCTAssertNil(document.sketch)
+        XCTAssertNil(document.error)
+        XCTAssertEqual(document.part.package.manifest.revision, manifest.revision + 1)
+        XCTAssertEqual(document.part.package.manifest.features.map(\.id), manifest.features.map(\.id))
+        XCTAssertEqual(document.part.states[fixture.extrusion.id], .valid)
+        checkResized(try document.firstBody(), sameAs: stock)
+
+        let reopened = try await saveAndReopenDocument(document, named: "Resized Plate.maccad").document
+        defer { reopened.cancelOperations() }
+        checkResized(try reopened.firstBody(), sameAs: stock)
+        let replayed = try XCTUnwrap(reopened.part.sketches[fixture.sketch.id]?.solution.sketch)
+        XCTAssertEqual(replayed.entities.map(\.id), proposed.entities.map(\.id))
+        XCTAssertEqual(replayed.constraints, proposed.constraints)
+
+        reopened.chooseExport(.stl)
+        let request = try XCTUnwrap(reopened.exportRequest)
+        let job = SceneDocument.ExchangeSaveJob(request: request, bodyIDs: [stock.id], stlMode: .perBody,
+                                               review: nil, acknowledged: false)
+        reopened.exportRequest = nil
+        let output = try temporaryFolder().appendingPathComponent("Resized Plate.stl")
+        let export = try XCTUnwrap(reopened.exportSelection(job, to: output), reopened.error ?? "")
+        await export.value
+        XCTAssertNil(reopened.error)
+        let mesh = try BinarySTL(contentsOf: output)
+        XCTAssertEqual(mesh.signedVolume, 19_200, accuracy: 1e-7)
+        assertDistance(mesh.bounds.minimum, SIMD3<Double>(3, 5, 0))
+        assertDistance(mesh.bounds.maximum, SIMD3<Double>(63, 45, 8))
+    }
+
+    @MainActor func testCommandSearchPreviewsLocalLineRelations() async throws {
+        XCTAssertEqual(SketchLocalRequest("resize selected rectangle 2,5 × 4 in.", locale: Locale(identifier: "fr_FR")),
+                       .resize(width: "2,5 in", height: "4 in"))
+        XCTAssertNil(SketchLocalRequest("redesign the rectangle and add holes"))
+        let document = try makeDocument()
+        defer { document.cancelOperations() }
+        let line = SketchEntity(.line(Point2(2, 4), Point2(12, 5)))
+        document.showSketch(draft: SketchDraft(entities: [line]))
+        document.commandSearch = true
+        let query = "make selected lines horizontal"
+        XCTAssertNil(CommandSearch.Command.search(query, in: document).defaultCommand)
+        document.sketchTools.replaceSelection([line.wholeReference])
+        let result = CommandSearch.Command.search(query, in: document)
+        XCTAssertEqual(result.defaultCommand, .sketchLocalRequest(.align(.horizontal)))
+        try XCTUnwrap(result.defaultCommand).run(in: document)
+        let preview = try await waitForObservation("the local relation previews", timeout: .seconds(5)) {
+            document.canApplySketchRelation ? document.sketchGeometryPreview : nil
+        }
+        guard case .line(let start, let end) = preview.session.draft.entities.first?.curve else { return XCTFail("Missing preview line") }
+        XCTAssertEqual(start.y, end.y, accuracy: SketchSolver.linearTolerance)
+        XCTAssertEqual(document.sketch?.draft.entities, [line])
+        document.cancelSketchRelation()
+        XCTAssertFalse(document.canUndo)
+    }
+
+    @MainActor func testRectangleResizePreservesParameterBoundWidth() async throws {
+        let fixture = try await plate(linkWidth: true)
+        let document = try await openDocument(copyOf: fixture.history.current.package)
+        defer { document.cancelOperations() }
+        document.editFeature(fixture.sketch.id)
+        let original = try XCTUnwrap(document.sketch)
+        let manifest = document.part.package.manifest
+        document.sketchTools.replaceSelection([.init(fixture.dimensions.edgeIDs[0], .entity)])
+        XCTAssertTrue(document.canBeginSketchRectangleResize)
+        document.beginSketchRectangleResize()
+        document.updateSketchRectangleResize(width: "60 mm", height: "40 mm")
+        document.previewSketchRectangleResize()
+        let diagnostic = try await waitForObservation("the resize reports the protected dimension", timeout: .seconds(5)) {
+            document.error
+        }
+        XCTAssertTrue(diagnostic.localizedCaseInsensitiveContains("parameter"), diagnostic)
+        XCTAssertFalse(document.canApplySketchRectangleResize)
+        XCTAssertNil(document.sketchGeometryPreview)
+        document.applySketchRectangleResize()
+        document.cancelSketchRectangleResize()
+        XCTAssertEqual(document.sketch?.draft, original.draft)
+        XCTAssertEqual(document.sketch?.dimensionFormulas, original.dimensionFormulas)
+        XCTAssertEqual(document.sketch?.dimensionFormulas[.scalar(fixture.dimensions.width)]?.text, "plate_width")
+        XCTAssertEqual(document.part.package.manifest, manifest)
+        XCTAssertEqual(try document.firstBody().scene.properties.volume, 3_072, accuracy: 1e-7)
+        XCTAssertFalse(document.canUndo)
+    }
+
+    @MainActor func testRectangleResizeRejectsLatePreviewFromChangedSelection() async throws {
+        let gate = QualificationGate(resources: testResources, holdTimeout: .seconds(10))
+        let fixture = try await plate(geometry: gate.geometry)
+        let document = try await openDocument(copyOf: fixture.history.current.package, geometry: gate.geometry)
+        defer { gate.signal(); document.cancelOperations() }
+        document.editFeature(fixture.sketch.id)
+        let original = try XCTUnwrap(document.sketch?.draft)
+        let first = SketchRef(fixture.dimensions.edgeIDs[0], .entity)
+        let other = SketchRef(fixture.dimensions.edgeIDs[1], .entity)
+        document.sketchTools.replaceSelection([first])
+        document.beginSketchRectangleResize()
+        gate.arm()
+        document.updateSketchRectangleResize(width: "60 mm", height: "40 mm")
+        _ = try await waitForObservation("resize reaches the native extrusion proof", timeout: .seconds(5)) {
+            gate.isEntered ? true : nil
+        }
+        document.sketchTools.replaceSelection([other])
+        document.sketchTools.replaceSelection([first])
+        XCTAssertFalse(document.canApplySketchRectangleResize)
+        gate.signal()
+        await document.waitUntilIdle()
+        XCTAssertFalse(document.canApplySketchRectangleResize)
+        XCTAssertNil(document.sketchGeometryPreview)
+        document.applySketchRectangleResize()
+        document.cancelSketchRectangleResize()
+        XCTAssertEqual(document.sketch?.draft, original)
+        XCTAssertFalse(document.canUndo)
+    }
+
+    private struct PlateFixture {
+        let history: PartHistory
+        let sketch: Feature
+        let extrusion: Feature
+        let dimensions: SketchDraft.RectangleDimensions
+    }
+
+    @MainActor private func plate(linkWidth: Bool = false, geometry: GeometryService? = nil) async throws -> PlateFixture {
+        let history = makeHistory(geometry: geometry)
+        var draft = SketchDraft()
+        let dimensions = try draft.positionedRectangle(anchor: Point2(3, 5), placement: .lowerLeft, width: 24, height: 16)
+        var expressions: [FeatureExpression] = []
+        if linkWidth {
+            let name = "plate_width"
+            try await setParameters([.init(name: name, kind: .length, formula: try .init("24 mm", unit: .mm))], in: history)
+            expressions = [.init(field: .sketchDimension(.scalar(dimensions.width)), formula: try .init(name, unit: .mm))]
+        }
+        let sketch = try await add(Feature.sketch(draft, name: "Plate Outline", expressions: expressions), to: history)
+        let extrusion = try await add(Feature.extrude(sketch.id, distance: 8, name: "Plate"), to: history)
+        return .init(history: history, sketch: sketch, extrusion: extrusion, dimensions: dimensions)
+    }
+
+    @MainActor private func resizePreview(in document: SceneDocument) async throws -> SketchGeometryPreview {
+        try await waitForObservation("the rectangle resize preview is ready for Apply", timeout: .seconds(5)) {
+            document.canApplySketchRectangleResize ? document.sketchGeometryPreview : nil
+        }
+    }
+
+    private func checkResized(_ body: EvaluatedBody, sameAs original: EvaluatedBody,
+                              file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(body.version, original.version, file: file, line: line)
+        XCTAssertEqual(body.scene.properties.solidCount, 1, file: file, line: line)
+        XCTAssertEqual(body.scene.properties.volume, 19_200, accuracy: 1e-7, file: file, line: line)
+        assertBounds(body.scene.properties, min: SIMD3(3, 5, 0), max: SIMD3(63, 45, 8), accuracy: 1e-8, file: file, line: line)
+    }
+
+    @MainActor private func captureIfRequested(_ document: SceneDocument) async throws {
+        guard let path = ProcessInfo.processInfo.environment["MACCAD_SKETCH_RESIZE_SCREENSHOT"] else { return }
+        let window = MacCadWindow(contentRect: NSRect(x: 80, y: 100, width: 1_100, height: 690),
+                                  styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.sceneDocument = document
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .darkAqua)
+        let host = NSHostingView(rootView: WorkspaceView(document: document, openSTEP: {}, exportToFile: { _ in },
+            openShopDrawing: {}, openExplodedDrawing: {}, openPartsList: {}, openModelingWorkflows: {},
+            chooseImageExport: { _ in }, completeSaveOrExport: { _, _ in }, openReusablePart: {},
+            openPartLibrary: { _ in }, dropLibraryPart: { _, _ in false }, chooseConfigurationSTLArchive: { _ in },
+            chooseConfigurationFabricationPackage: { _ in }))
+        window.contentView = host
+        window.orderFrontRegardless()
+        defer { window.close() }
+        host.layoutSubtreeIfNeeded()
+        document.fit()
+        try await Task.sleep(for: .milliseconds(160))
+        host.displayIfNeeded()
+        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let data = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        try data.write(to: URL(fileURLWithPath: path), options: .atomic)
+    }
+}

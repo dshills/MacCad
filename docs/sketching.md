@@ -140,6 +140,14 @@ Opening a precision tool with **Command-K** focuses its first coordinate. Press 
 1. In Sketch, open **Precision tools** or search Command-K for **Dimensioned Rectangle**. Set **Anchor** to **Lower left** or **Center**, then enter its X and Y coordinates, width, and height. The dimensions accept named length expressions.
 2. Choose **Add Dimensioned Rectangle**. Editing width or height keeps the selected anchor fixed.
 
+## Resize a rectangle
+
+Select an edge or corner of one closed, axis-aligned rectangle. If the sketch has only one eligible rectangle, you can leave the selection empty. Choose **Resize Rectangle** under **Precision tools** or in Command Search. Enter the new width and height in the displayed units or type explicit units such as `6 cm` and `40 mm`.
+
+The dashed lines show the original outline. **Show Solid Preview** displays the rebuilt solids. Choose **Apply Resize** to accept one sketch edit, then **Finish Sketch** to commit it to the model. Existing driving dimension IDs and fixed anchors carry through. If a dimension or position is linked to a named parameter, edit that parameter directly. Rotated, nested, shared, and linked boundaries need their existing dimension or sketch tools.
+
+In Command Search you can also type `make this rectangle 60 x 40 mm`, `make selected lines horizontal`, or `make selected lines vertical`. Press Return to open the corresponding preview. With a single unit after the rectangle dimensions, MacCad uses it for both. These requests are evaluated locally.
+
 ## Sketch a rounded rectangle
 
 1. In Sketch, open **Rounded Rectangle** under **Precision tools** or search for it with Command-K.

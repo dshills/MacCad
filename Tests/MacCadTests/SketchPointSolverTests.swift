@@ -340,6 +340,77 @@ final class SketchPointSolverTests: XCTestCase {
         XCTAssertEqual(solved.sketch.constraints, [horizontal, fixed])
     }
 
+    func testRectangleResizeDimensionsImportedEdgesAndKeepsTheirIdentityAndWinding() throws {
+        let corners = [Point2(5, 7), Point2(29, 7), Point2(29, 23), Point2(5, 23)]
+        let edges = [SketchEntity(.line(corners[1], corners[0])), SketchEntity(.line(corners[1], corners[2])),
+                     SketchEntity(.line(corners[3], corners[2])), SketchEntity(.line(corners[3], corners[0]))]
+        let draft = SketchDraft(entities: edges)
+        let rectangle = try SketchRectangleResize.find(in: draft, selection: [.init(edges[2].id, .end)])
+        XCTAssertEqual(rectangle.edgeIDs, Set(edges.map(\.id)))
+        assertPoint(rectangle.size, Point2(24, 16))
+
+        let proposed = try rectangle.resized(draft, to: Point2(60, 40), parameterBound: [], unavailable: [])
+        XCTAssertEqual(proposed.entities.map(\.id), edges.map(\.id))
+        XCTAssertEqual(proposed.constraints.filter { $0.kind == .coincident }.count, 4)
+        XCTAssertEqual(proposed.constraints.filter { $0.kind == .length }.count, 2)
+        let solved = try solver.solve(proposed)
+        XCTAssertTrue(solved.status.accepted, solved.status.rawValue)
+        let resized = try SketchRectangleResize.find(in: solved.sketch, selection: [])
+        XCTAssertEqual(resized.edgeIDs, rectangle.edgeIDs)
+        assertPoint(resized.size, Point2(60, 40))
+        assertPoint(try XCTUnwrap(solved.sketch.point(.init(edges[0].id, .end))), corners[0])
+        assertPoint(try XCTUnwrap(solved.sketch.point(.init(edges[0].id, .start))), Point2(65, 7))
+    }
+
+    func testRectangleResizeRetainsNativeCenterAnchorAndDimensionIDs() throws {
+        var draft = SketchDraft()
+        let center = Point2(15, 17)
+        let dims = try draft.positionedRectangle(anchor: center, placement: .center, width: 24, height: 16)
+        let baseline = try solver.solve(draft)
+        XCTAssertTrue(baseline.status.accepted)
+        let rectangle = try SketchRectangleResize.find(in: baseline.sketch, selection: [])
+        let resized = try rectangle.resized(baseline.sketch, to: Point2(60, 40), parameterBound: [], unavailable: [])
+        let solved = try solver.solve(resized)
+        XCTAssertTrue(solved.status.accepted, solved.status.rawValue)
+        XCTAssertEqual(solved.sketch.entities.map(\.id), draft.entities.map(\.id))
+        XCTAssertEqual(solved.sketch.constraints.map(\.id), draft.constraints.map(\.id))
+        XCTAssertEqual(solved.sketch.constraints.first { $0.id == dims.width }?.value, .scalar(60))
+        XCTAssertEqual(solved.sketch.constraints.first { $0.id == dims.height }?.value, .scalar(40))
+        XCTAssertEqual(solved.sketch.constraints.first { $0.id == dims.anchor }?.value, .point(center))
+        assertPoint(try XCTUnwrap(solved.sketch.point(.init(dims.edgeIDs[0], .start))), center - Point2(30, 20))
+        assertPoint(try XCTUnwrap(solved.sketch.point(.init(dims.edgeIDs[2], .start))), center + Point2(30, 20))
+
+        for protected in [dims.width, dims.anchor] {
+            XCTAssertThrowsError(try rectangle.resized(draft, to: Point2(60, 40), parameterBound: [protected], unavailable: [])) {
+                XCTAssertTrue($0.localizedDescription.contains("parameter-bound"), $0.localizedDescription)
+            }
+        }
+        XCTAssertThrowsError(try rectangle.resized(draft, to: Point2(60, 40), parameterBound: [], unavailable: [dims.edgeIDs[0]]))
+    }
+
+    func testRectangleResizeRejectsAmbiguityAndNestedOrOtherDrivingGeometry() throws {
+        var draft = SketchDraft()
+        let first = try draft.rectangle(.zero, Point2(20, 15))
+        let second = try draft.rectangle(Point2(30, 3), Point2(50, 12))
+        XCTAssertThrowsError(try SketchRectangleResize.find(in: draft, selection: []))
+        XCTAssertThrowsError(try SketchRectangleResize.find(in: draft, selection: [.init(first[0], .entity), .init(second[0], .start)]))
+        let rectangle = try SketchRectangleResize.find(in: draft, selection: [.init(second[0], .start)])
+        XCTAssertEqual(rectangle.edgeIDs, Set(second))
+
+        var dimensioned = draft
+        dimensioned.constraints.append(.init(.horizontalDistance, [.origin, .init(second[0], .start)], .scalar(30)))
+        XCTAssertThrowsError(try rectangle.resized(dimensioned, to: Point2(19, 8), parameterBound: [], unavailable: [])) {
+            XCTAssertTrue($0.localizedDescription.contains("Horizontal Distance"), $0.localizedDescription)
+        }
+        var nested = draft
+        let inner = try nested.rectangle(Point2(5, 3), Point2(12, 9))
+        for edge in [first[0], inner[0]] {
+            XCTAssertThrowsError(try SketchRectangleResize.find(in: nested, selection: [.init(edge, .entity)]))
+        }
+        let diamond = SketchDraft.polygon([Point2(0, 6), Point2(6, 0), Point2(12, 6), Point2(6, 12)])
+        XCTAssertThrowsError(try SketchRectangleResize.find(in: diamond, selection: []))
+    }
+
     private func assertPoint(_ actual: Point2, _ expected: Point2, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertEqual(actual.x, expected.x, accuracy: 1e-7, file: file, line: line)
         XCTAssertEqual(actual.y, expected.y, accuracy: 1e-7, file: file, line: line)

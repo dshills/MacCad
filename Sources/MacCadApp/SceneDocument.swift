@@ -239,7 +239,7 @@ final class SceneDocument: ObservableObject {
     private enum SketchSubEditor {
         case projection(SketchEdgeProjectionDraft), mirror(SketchMirrorDraft), move(SketchMoveDraft)
         case pattern(SketchPatternDraft), paste(SketchPasteDraft), outline(SketchOutlineDraft), fillet(SketchFilletDraft)
-        case relation(SketchRelationDraft), closingEdge(ClosingEdgeDraft)
+        case relation(SketchRelationDraft), resizeRectangle(SketchRectangleResizeDraft), closingEdge(ClosingEdgeDraft)
     }
 
     private struct ClosingEdgeDraft {
@@ -829,6 +829,11 @@ final class SceneDocument: ObservableObject {
     }
     var sketchRelation: SketchRelationDraft? {
         if case .relation(let draft) = sketchSubEditor { return draft }
+        return nil
+    }
+
+    var sketchRectangleResize: SketchRectangleResizeDraft? {
+        if case .resizeRectangle(let draft) = sketchSubEditor { return draft }
         return nil
     }
 
@@ -5721,6 +5726,7 @@ final class SceneDocument: ObservableObject {
         case .mirror(let d): d.preview; case .outline(let d): d.preview; case .fillet(let d): d.review?.preview
         case .paste(let d): d.preview; case .move(let d): d.presentedPreview; case .pattern(let d): d.preview
         case .relation(let d): sketchRelationIsCurrent ? d.preview : nil
+        case .resizeRectangle(let d): sketchRectangleResizeIsCurrent ? d.preview : nil
         case .closingEdge(let d): isCurrentClosingEdge(d) ? d.preview : nil
         default: nil
         }
@@ -5750,6 +5756,7 @@ final class SceneDocument: ObservableObject {
         case .mirror(let mirror): mirror.previewIsCurrent
         case .pattern(let pattern): pattern.previewIsCurrent && !pattern.pickingCenter
         case .relation: sketchRelationIsCurrent
+        case .resizeRectangle(let resize): sketchRectangleResizeIsCurrent && resize.previewIsCurrent
         case .closingEdge: sketchClosingEdgeReady
         default: false
         }
@@ -5786,6 +5793,7 @@ final class SceneDocument: ObservableObject {
         case .mirror(let mirror) where canPreviewSketchMirror: mirror.id
         case .pattern(let pattern) where canPreviewSketchPattern: pattern.id
         case .relation(let relation) where canPreviewSketchRelation: relation.id
+        case .resizeRectangle(let resize) where canPreviewSketchRectangleResize: resize.id
         default: nil
         }
     }
@@ -5804,6 +5812,7 @@ final class SceneDocument: ObservableObject {
             case .mirror: previewSketchMirror()
             case .pattern: previewSketchPattern()
             case .relation: previewSketchRelation()
+            case .resizeRectangle: previewSketchRectangleResize()
             default: break
             }
         }
@@ -5845,7 +5854,7 @@ final class SceneDocument: ObservableObject {
     }
 
     private var eligibleSketchRelations: [SketchConstraint.Kind: [SketchDraft.ConstraintChoice]] {
-        guard canBeginSketchPreviewCommand, !commandSearch, !saving, !isExporting, let sketch, sketch.enabled,
+        guard canBeginSketchPreviewCommand, !saving, !isExporting, let sketch, sketch.enabled,
               sketchEdgeProjection == nil, sketchTools.marquee == nil else { return [:] }
         let selection = sketchTools.selection
         guard (1...32).contains(selection.count), Set(selection).count == selection.count else { return [:] }
@@ -5874,7 +5883,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func beginSketchRelation(_ kind: SketchConstraint.Kind) {
-        guard let choices = eligibleSketchRelations[kind], let sketch else { return }
+        guard !commandSearch, let choices = eligibleSketchRelations[kind], let sketch else { return }
         guard sketch.draft.entities.count <= 512 else {
             error = "Relation preview supports sketches with up to 512 entities."
             return
@@ -5903,20 +5912,7 @@ final class SceneDocument: ObservableObject {
                                                                                  action: relation.kind.title.lowercased() + " relation")
             let before = baseline.sketch, after = preview.session.draft
             try await document.runDetached { try Self.validateSketchProfiles(before: before, after: after, action: "relation") }
-            let base = document.part
-            let result = candidate.result
-            guard Set(result.active.keys) == Set(base.active.keys), preview.rebuiltBodies?.allSatisfy({ body in
-                let properties = body.scene.properties
-                return properties.solidCount == 1 && properties.volume.isFinite && properties.volume > 0
-                    && (0..<3).allSatisfy { properties.minimum[$0].isFinite && properties.maximum[$0].isFinite }
-            }) == true else {
-                throw SketchError.invalid("The relation did not preserve a valid set of solid bodies.")
-            }
-            let old = base.assembly, new = result.assembly
-            for (before, after) in [(old.diagnostics, new.diagnostics), (old.fittedDiagnostics, new.fittedDiagnostics),
-                                    (old.screwDriveDiagnostics, new.screwDriveDiagnostics)] {
-                if let issue = after.first(where: { before[$0.key] != $0.value })?.value { throw SketchError.invalid(issue) }
-            }
+            try document.validateSketchBodyPreview(preview, candidate: candidate, action: "relation")
             try Task.checkCancellation()
             guard var current = document.sketchRelation, current.id == relation.id, document.sketchRelationIsCurrent else { return }
             current.preview = preview; document.sketchSubEditor = .relation(current); document.redrawSketchSolidPreview()
@@ -5945,6 +5941,109 @@ final class SceneDocument: ObservableObject {
     }
 
     func cancelSketchRelation() { if sketchRelation != nil { cancelSketchPreviewSubEditor() } }
+
+    var canBeginSketchRectangleResize: Bool {
+        guard canBeginSketchPreviewCommand, !saving, !isExporting, sketchTools.marquee == nil,
+              sketchProjectionVisit == nil, let sketch, sketch.enabled else { return false }
+        return (4...512).contains(sketch.draft.entities.count)
+    }
+
+    func beginSketchRectangleResize() {
+        guard canBeginSketchRectangleResize, !commandSearch, let sketch else { return }
+        do {
+            guard sketch.status?.accepted == true else { throw SketchError.invalid("Repair the sketch constraints before resizing a rectangle.") }
+            let rectangle = try SketchRectangleResize.find(in: sketch.draft, selection: sketchTools.selection)
+            sketchTools.choose(.select)
+            sketchSubEditor = .resizeRectangle(.init(rectangle: rectangle, scope: sketchRelationScope, unit: unit))
+            error = nil
+        } catch { report(error) }
+    }
+
+    var sketchRectangleResizeIsCurrent: Bool {
+        sketchRectangleResize?.scope == sketchRelationScope
+    }
+
+    var canPreviewSketchRectangleResize: Bool {
+        sketchRectangleResizeIsCurrent && canChangeAutomaticSketchPreviewInputs
+    }
+
+    var canApplySketchRectangleResize: Bool {
+        sketchRectangleResizeIsCurrent && canChangeAutomaticSketchPreviewInputs
+            && sketchRectangleResize?.previewIsCurrent == true && canApplySketchGeometry(sketchRectangleResize?.preview)
+    }
+
+    func updateSketchRectangleResize(width: String? = nil, height: String? = nil) {
+        guard canPreviewSketchRectangleResize, var resize = sketchRectangleResize else { return }
+        let newWidth = width ?? resize.width, newHeight = height ?? resize.height
+        guard newWidth != resize.width || newHeight != resize.height else { return }
+        resize.width = newWidth; resize.height = newHeight; resize.inputRevision = UUID()
+        resize.previewIsCurrent = false; sketchSubEditor = .resizeRectangle(resize)
+        error = nil; scheduleAutomaticSketchPreview()
+    }
+
+    func previewSketchRectangleResize() {
+        guard canPreviewSketchRectangleResize, let resize = sketchRectangleResize, let source = sketch else { return }
+        runAutomaticSketchPreview { document in
+            let requested = try resize.requestedSize()
+            guard requested != resize.rectangle.size else {
+                throw SketchError.invalid("Change the width or height to preview a resize.")
+            }
+            let size = resize.rectangle, baseline = source.draft
+            let unavailable = source.projectedEntities.union(source.linkedEntities)
+            let bound = try Set(source.dimensionFormulas.compactMap { field, formula in
+                try formula.references().isEmpty ? nil : field.constraint
+            })
+            let changed = try await document.runDetached {
+                try size.resized(baseline, to: requested, parameterBound: bound, unavailable: unavailable)
+            }
+            let prior = Dictionary(uniqueKeysWithValues: baseline.constraints.map { ($0.id, $0) })
+            let changedDimensions = Set(changed.constraints.filter { $0.kind == .length && prior[$0.id] != $0 }.map(\.id))
+            var proposed = source
+            proposed.draft = changed
+            for id in changedDimensions { proposed.dimensionFormulas.removeValue(forKey: .scalar(id)) }
+            let (preview, candidate) = try await document.evaluateSketchGeometry(proposed, source: size.edgeIDs, created: [],
+                                                                                 action: "rectangle resize")
+            let solved = preview.session.draft
+            try await document.runDetached {
+                try Self.validateSketchProfiles(before: baseline, after: solved, action: "rectangle resize")
+                let selection = size.edgeIDs.map { SketchRef($0, .entity) }
+                let actual = try SketchRectangleResize.find(in: solved, selection: selection)
+                guard actual.edgeIDs == size.edgeIDs,
+                      abs(actual.size.x - requested.x) <= SketchSolver.linearTolerance,
+                      abs(actual.size.y - requested.y) <= SketchSolver.linearTolerance else {
+                    throw SketchError.invalid("The resized rectangle could not reach the requested dimensions.")
+                }
+            }
+            try document.validateSketchBodyPreview(preview, candidate: candidate, action: "rectangle resize")
+            try Task.checkCancellation()
+            guard var current = document.sketchRectangleResize, current.id == resize.id,
+                  current.inputRevision == resize.inputRevision, document.sketchRectangleResizeIsCurrent else { return }
+            current.preview = preview; current.previewIsCurrent = true
+            document.sketchSubEditor = .resizeRectangle(current); document.redrawSketchSolidPreview()
+        }
+    }
+
+    func applySketchRectangleResize() {
+        if canApplySketchRectangleResize { applySketchGeometry(sketchRectangleResize?.preview, keepingSelection: true) }
+    }
+
+    func cancelSketchRectangleResize() { if sketchRectangleResize != nil { cancelSketchPreviewSubEditor() } }
+
+    private func validateSketchBodyPreview(_ preview: SketchGeometryPreview, candidate: PartHistory.Candidate, action: String) throws {
+        let result = candidate.result
+        guard Set(result.active.keys) == Set(part.active.keys), preview.rebuiltBodies?.allSatisfy({ body in
+            let properties = body.scene.properties
+            return properties.solidCount == 1 && properties.volume.isFinite && properties.volume > 0
+                && (0..<3).allSatisfy { properties.minimum[$0].isFinite && properties.maximum[$0].isFinite }
+        }) == true else {
+            throw SketchError.invalid("The \(action) did not preserve a valid set of solid bodies.")
+        }
+        let before = part.assembly, after = result.assembly
+        for (old, new) in [(before.diagnostics, after.diagnostics), (before.fittedDiagnostics, after.fittedDiagnostics),
+                           (before.screwDriveDiagnostics, after.screwDriveDiagnostics)] {
+            if let issue = new.first(where: { old[$0.key] != $0.value })?.value { throw SketchError.invalid(issue) }
+        }
+    }
 
     private var closingEdgeDraft: ClosingEdgeDraft? {
         if case .closingEdge(let draft) = sketchSubEditor { draft } else { nil }
@@ -10629,7 +10728,7 @@ final class SceneDocument: ObservableObject {
             case .move(let move) where move.pickingPivot: toggleSketchPivotPicking(); return
             case .projection: cancelSketchProjection(); return
             case .closingEdge: cancelSketchClosingEdge(); return
-            case .mirror, .move, .pattern, .paste, .outline, .fillet, .relation: cancelSketchPreviewSubEditor(); return
+            case .mirror, .move, .pattern, .paste, .outline, .fillet, .relation, .resizeRectangle: cancelSketchPreviewSubEditor(); return
             case nil: break
             }
             if faceRepair != nil { cancelFaceRepair(); return }

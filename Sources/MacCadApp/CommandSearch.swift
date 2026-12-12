@@ -1,5 +1,43 @@
+import Foundation
 import MacCadCore
+import MacCadSketch
 import SwiftUI
+
+enum SketchLocalRequest: Hashable {
+    case resize(width: String, height: String)
+    case align(SketchConstraint.Kind)
+
+    private static let rectangle = try? NSRegularExpression(
+        pattern: #"^(?:make|resize)\s+(?:this|the|selected)\s+rectangle\s+(\d+(?:[.,]\d+)?)\s*(mm|cm|in)?\s*[x×]\s*(\d+(?:[.,]\d+)?)\s*(mm|cm|in)?\.?$"#,
+        options: .caseInsensitive
+    )
+    private static let alignment = try? NSRegularExpression(
+        pattern: #"^make\s+(?:these|the\s+selected|selected)\s+lines?\s+(horizontal|vertical)\.?$"#,
+        options: .caseInsensitive
+    )
+
+    init?(_ query: String, locale: Locale = .current) {
+        guard query.utf8.count <= 1_000 else { return nil }
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        func capture(_ match: NSTextCheckingResult, _ index: Int) -> String? {
+            Range(match.range(at: index), in: text).map { String(text[$0]).lowercased() }
+        }
+        if let match = Self.rectangle?.firstMatch(in: text, range: range), match.range == range,
+           let width = capture(match, 1), let height = capture(match, 3) {
+            let widthUnit = capture(match, 2), heightUnit = capture(match, 4)
+            let decimal = locale.decimalSeparator ?? "."
+            func length(_ number: String, unit: String?) -> String {
+                let localized = number.replacingOccurrences(of: ",", with: ".").replacingOccurrences(of: ".", with: decimal)
+                return unit.map { "\(localized) \($0)" } ?? localized
+            }
+            self = .resize(width: length(width, unit: widthUnit ?? heightUnit), height: length(height, unit: heightUnit ?? widthUnit))
+        } else if let match = Self.alignment?.firstMatch(in: text, range: range), match.range == range,
+                  let direction = capture(match, 1), let kind = SketchConstraint.Kind(rawValue: direction) {
+            self = .align(kind)
+        } else { return nil }
+    }
+}
 
 struct CommandSearch: View {
     enum Command: Hashable {
@@ -14,7 +52,8 @@ struct CommandSearch: View {
         case makeInstanceIndependent, insertReusablePart, partLibrary, saveBodyToLibrary, saveComponentToLibrary, partsList
         case savedViews, studio, saveOrExport, imageExport(SceneDocument.ImageExportSubject)
         case productConfigurations, manufacturingChecks, modelingWorkflows, dependencyInspector
-        case sketchPattern, sketchCircularPattern, dimensionedRectangle, dimensionedSlot, regularPolygon, roundedRectangle
+        case sketchPattern, sketchCircularPattern, dimensionedRectangle, resizeRectangle, dimensionedSlot, regularPolygon, roundedRectangle
+        case sketchLocalRequest(SketchLocalRequest)
 
         private struct Spec {
             let title: String, keywords: String
@@ -130,6 +169,17 @@ struct CommandSearch: View {
             case .sketchFillet: Spec("Sketch Fillet", "round radius corner tangent sketch profile", { $0.canBeginSketchFillet ? nil : "Finish the current interaction and draw two connected profile lines" }) { $0.beginSketchFillet() }
             case .sketchChamfer: Spec("Sketch Chamfer", "bevel straight corner setbacks equal two distances sketch profile", { $0.canBeginSketchChamfer ? nil : "Finish the current interaction and draw two connected profile lines" }) { $0.beginSketchChamfer() }
             case .dimensionedRectangle: Spec("Dimensioned Rectangle", "centered rectangle centre box anchor width height precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.dimensionedRectangle) }
+            case .resizeRectangle: Spec("Resize Rectangle", "refine change existing rectangle width height dimensions box sketch",
+                                        { $0.canBeginSketchRectangleResize ? nil : "Open a sketch with an editable rectangle" }) { $0.beginSketchRectangleResize() }
+            case .sketchLocalRequest(.resize(let width, let height)):
+                Spec("Preview Rectangle Resize", "", { $0.canBeginSketchRectangleResize ? nil : "Open a sketch with an editable rectangle" }) {
+                    $0.beginSketchRectangleResize()
+                    $0.updateSketchRectangleResize(width: width, height: height)
+                }
+            case .sketchLocalRequest(.align(let kind)):
+                Spec("Preview \(kind.title) Relation", "", {
+                    $0.sketchRelationChoices.contains(kind) ? nil : "Select editable lines that can accept this relation"
+                }) { $0.beginSketchRelation(kind) }
             case .dimensionedSlot: Spec("Dimensioned Slot", "slotted hole obround capsule angle anchor center distance sketch", needTool) { $0.sketchTools.openPrecisionInput(.dimensionedSlot) }
             case .regularPolygon: Spec("Regular Polygon", "hexagon triangle pentagon octagon precision sketch across flats diameter", needTool) { $0.sketchTools.openPrecisionInput(.regularPolygon) }
             case .roundedRectangle: Spec("Rounded Rectangle", "box enclosure panel housing round rectangle corner radius center anchor precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.roundedRectangle) }
@@ -232,10 +282,17 @@ struct CommandSearch: View {
         @MainActor static func search(_ query: String, in document: SceneDocument) -> SearchResults {
             let entries: [Self]
             if document.showsSketchCanvas {
+                if let request = SketchLocalRequest(query) {
+                    let command = Self.sketchLocalRequest(request)
+                    let prerequisite = command.prerequisite(in: document)
+                    return .init(rows: [.init(command: command, prerequisite: prerequisite)],
+                                 defaultCommand: prerequisite == nil ? command : nil)
+                }
                 entries = SketchTools.Tool.allCases.map(Self.sketchTool) + [
                     .sketchMove, .sketchRotate, .sketchScale, .sketchPattern, .sketchCircularPattern, .sketchFillet, .sketchChamfer,
                     .sketchMirror, .sketchOutline, .projectEdge, .projectFaceBoundary,
-                    .dimensionedRectangle, .dimensionedSlot, .regularPolygon, .roundedRectangle, .imageExport(.sketch), .dependencyInspector
+                    .dimensionedRectangle, .resizeRectangle, .dimensionedSlot, .regularPolygon, .roundedRectangle,
+                    .imageExport(.sketch), .dependencyInspector
                 ]
             } else if document.canStartFeature {
                 let historyAndInspection: [Self] = document.featureInsertion == nil

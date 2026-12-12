@@ -3283,6 +3283,14 @@ The focused checks also verified batch Horizontal in one undo step, line-to-circ
 
 All six focused tests passed. The full Xcode suite passed 1,110 tests with three opt-in skips and zero failures in 298.27 seconds of testing. Source hashes matched. All test instances exited, managed scratch was empty, and the recovery and MacCad `/tmp` inventories matched their baselines.
 
+## Resize an existing rectangle
+
+In the hosted MacCad window, **Resize Rectangle** showed the original 24 × 16 mm outline dashed and the proposed 60 × 40 mm outline in blue. The fixed corner stayed at (3, 5) mm. The 8 mm extrusion preview kept the body identity and rebuilt from 3,072 to 19,200 mm³. A zero width showed a diagnostic and retained the previous preview with Apply disabled. Cancel restored the original draft and camera.
+
+The local Command Search request opened the same resize preview, and a horizontal-line request opened the existing relation preview. Apply kept the original sketch and dimension IDs in one Sketch Undo step. Redo, Finish Sketch, and native reopen retained the geometry. The exported STL had positive signed volume of 19,200 mm³ and bounds (3, 5, 0) to (63, 45, 8) mm. Additional checks preserved a named width, rejected stale selection proof, and retained a centered construction anchor.
+
+All 27 focused Xcode checks passed. The December 12, 2026 full suite reported 1,215 passes, three opt-in skips, and zero failures in 316.75 seconds of testing. Source and recovery inventories matched. All test instances exited, managed scratch and the MacCad inventory in `/tmp` matched their baselines, and the temporary AppKit test state was removed.
+
 ## Analytic sketch snaps
 
 The hosted MacCad sketch showed the tangent marker and a line preview from an external anchor to the circle. The canvas drawing action placed its endpoint exactly on the tangent and left the sketch unconstrained. Bypassing snaps placed a separate guide at the raw pointer coordinates near the line and circle intersection. The hosted session did not deliver synthetic taps to SwiftUI. The placement check invoked the canvas drawing action, and a separate AppKit event check covered Option press and release.

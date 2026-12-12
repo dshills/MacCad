@@ -932,6 +932,9 @@ struct WorkspaceView: View {
                 else if let relation = document.sketchRelation {
                     SketchRelationInspector(document: document, tools: document.sketchTools, relation: relation, style: style)
                 }
+                else if let resize = document.sketchRectangleResize {
+                    SketchRectangleResizeInspector(document: document, tools: document.sketchTools, resize: resize, style: style).id(resize.id)
+                }
                 else if let mirror = document.sketchMirror { SketchMirrorInspector(document: document, mirror: mirror, session: session, style: style) }
                 else if let outline = document.sketchOutline { SketchOutlineInspector(document: document, outline: outline, session: session, style: style) }
                 else if let fillet = document.sketchFillet { SketchCornerInspector(document: document, corner: fillet, session: session, style: style) }

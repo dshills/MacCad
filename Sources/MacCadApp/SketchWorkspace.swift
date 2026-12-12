@@ -144,6 +144,53 @@ struct SketchRelationInspector: View {
     }
 }
 
+struct SketchRectangleResizeInspector: View {
+    @ObservedObject var document: SceneDocument
+    @ObservedObject var tools: SketchTools
+    let resize: SketchRectangleResizeDraft
+    let style: WorkspaceStyle
+    @FocusState private var focusedField: Field?
+
+    private enum Field { case width, height }
+
+    var body: some View {
+        let current = tools.selectionRevision == resize.scope.selection && document.sketchRectangleResizeIsCurrent
+        let unit = resize.unit.rawValue
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Resize Rectangle").font(.headline).accessibilityAddTraits(.isHeader)
+            VStack(spacing: 8) {
+                dimension("Width (\(unit))", field: .width, text: resize.width) { document.updateSketchRectangleResize(width: $0) }
+                dimension("Height (\(unit))", field: .height, text: resize.height) { document.updateSketchRectangleResize(height: $0) }
+            }.disabled(!current || !document.canChangeAutomaticSketchPreviewInputs)
+            if current {
+                AutomaticSketchPreviewStatus(document: document, workingTitle: "Checking Rectangle…",
+                                             preview: resize.preview, isCurrent: resize.previewIsCurrent, style: style)
+                if let bodies = resize.preview?.rebuiltBodies, bodies.count == 1, let body = bodies.first {
+                    let scale = pow(resize.unit.multiplier, 3)
+                    let volume = Dimensions.formatMeasurement(body.scene.properties.volume / scale, fractionDigits: 3)
+                    LabeledContent("Proposed volume", value: "\(volume) \(unit)³").font(.caption).monospacedDigit()
+                }
+            } else {
+                ErrorBanner(message: "The sketch or selection changed. Cancel and select the rectangle again.", tint: style.invalid)
+            }
+            AutomaticSketchPreviewFooter(applyTitle: "Apply Resize", canPreview: current && document.canPreviewSketchRectangleResize,
+                                         canApply: current && document.canApplySketchRectangleResize,
+                                         cancel: document.cancelSketchRectangleResize, preview: document.previewSketchRectangleResize,
+                                         apply: document.applySketchRectangleResize)
+        }
+        .padding(14)
+        .task { focusedField = .width }
+    }
+
+    private func dimension(_ label: String, field: Field, text: String, set: @escaping (String) -> Void) -> some View {
+        LabeledContent(label) {
+            TextField(label, text: Binding(get: { text }, set: set))
+                .labelsHidden().frame(maxWidth: 120).focused($focusedField, equals: field)
+                .onSubmit { document.previewSketchRectangleResize() }
+        }
+    }
+}
+
 struct SketchEdgeProjectionInspector: View {
     @ObservedObject var document: SceneDocument
     let projection: SketchEdgeProjectionDraft
@@ -1415,11 +1462,11 @@ struct SketchCanvas: View {
                 $0.draft == session.draft ? try? $0.preview.get() : nil
             }
             let rejection = document.rejectedSketchEdit
-            let relation = relationPreview
-            let relationChanges = movedRelationCurves(in: relation)
+            let refinement = refinementPreview
+            let refinementChanges = changedCurves(in: refinement)
             ZStack(alignment: .topLeading) {
                 drawing(plane, handles: currentHandles, marks: marks, trim: trim,
-                        extensionPreview: extensionPreview, rejection: rejection, relation: relation, relationChanges: relationChanges)
+                        extensionPreview: extensionPreview, rejection: rejection, refinement: refinement, refinementChanges: refinementChanges)
                 annotations(marks, rejection: rejection)
             }
             .background {
@@ -1476,7 +1523,7 @@ struct SketchCanvas: View {
                             Text("\(labelLayout.hiddenCount) labels hidden").foregroundStyle(style.secondary)
                         }
                     }.lineLimit(1).allowsHitTesting(false)
-                    if !relationChanges.isEmpty {
+                    if !refinementChanges.isEmpty {
                         Text("Proposed shape · original dashed").foregroundStyle(style.linear).allowsHitTesting(false)
                     } else if let pendingTrim = tools.pendingTrim {
                         let labels = pendingTrim.releasedConstraints.map(\.kind.title).joined(separator: ", ")
@@ -1894,11 +1941,12 @@ struct SketchCanvas: View {
         case .grid: return "Grid"
         }
     }
-    private var relationPreview: SketchGeometryPreview? {
-        document.sketchRelationIsCurrent ? document.sketchRelation?.preview : nil
+    private var refinementPreview: SketchGeometryPreview? {
+        guard document.sketchRelation != nil || document.sketchRectangleResize != nil else { return nil }
+        return document.sketchGeometryPreview
     }
 
-    private func movedRelationCurves(in preview: SketchGeometryPreview?) -> Set<CADID> {
+    private func changedCurves(in preview: SketchGeometryPreview?) -> Set<CADID> {
         guard let preview else { return [] }
         let prior = Dictionary(uniqueKeysWithValues: session.draft.entities.map { ($0.id, $0.curve) })
         return Set(preview.session.draft.entities.compactMap { entity in
@@ -2129,8 +2177,8 @@ struct SketchCanvas: View {
     }
 
     private func drawing(_ plane: Paper, handles: [(SketchRef, Point2)], marks: [SketchDimensionMark], trim: SketchTrim?,
-                         extensionPreview: SketchExtend?, rejection: RejectedSketchEdit?, relation: SketchGeometryPreview?,
-                         relationChanges: Set<CADID>) -> some View {
+                         extensionPreview: SketchExtend?, rejection: RejectedSketchEdit?, refinement: SketchGeometryPreview?,
+                         refinementChanges: Set<CADID>) -> some View {
         let style = style, marquee = tools.marquee, selection = marquee?.prospectiveSelection ?? tools.selection
         let marqueeHits = Set(marquee?.hits.compactMap(\.entityId) ?? []), marqueeInk = marquee.map(marqueeColor)
         let selectedEntities = Set(selection.compactMap(\.entityId))
@@ -2148,8 +2196,8 @@ struct SketchCanvas: View {
         let editingMirror = mirror?.editingLink == nil ? nil : mirror?.preview
         let editingOffset = outline?.editingLink == nil ? nil : outline?.preview
         let directEdit = interaction.directDrag?.edit ?? (document.isWorking ? releasedDirectPreview : nil)
-        let proposedChanges = directEdit?.entityIDs ?? relationChanges
-        let previewDraft: SketchDraft? = directEdit?.draft ?? relation?.session.draft ?? cornerReview?.preview.session.draft ?? editingMirror?.session.draft ?? editingOffset?.session.draft
+        let proposedChanges = directEdit?.entityIDs ?? refinementChanges
+        let previewDraft: SketchDraft? = directEdit?.draft ?? refinement?.session.draft ?? cornerReview?.preview.session.draft ?? editingMirror?.session.draft ?? editingOffset?.session.draft
             ?? pasted?.session.draft ?? movePreview?.session.draft ?? patternPreview?.session.draft
         let previewCurves = editingMirror?.created ?? editingOffset?.created ?? pasted?.created ?? movePreview?.source ?? patternPreview?.created ?? []
         let extendBoundary = extensionPreview?.boundaryCurve?.entityId ?? extensionPreview?.boundaryEndpoint?.entityId
@@ -2310,7 +2358,7 @@ struct SketchCanvas: View {
             guard tools.marquee == nil, !document.isReviewingSketchClosingEdge else { return }
             switch phase {
             case .active(let location):
-                if document.sketchRelation != nil { return }
+                if document.sketchRelation != nil || document.sketchRectangleResize != nil { return }
                 if document.sketchPattern != nil || document.sketchMove != nil {
                     if document.sketchPattern?.pickingCenter == true || document.sketchMove?.pickingPivot == true {
                         let next = drawingSnap(at: location, plane: plane)?.point ?? plane.world(location)
@@ -2575,7 +2623,7 @@ struct SketchCanvas: View {
     }
 
     private var movedCurveBounds: Paper.Bounds? {
-        if let preview = relationPreview { return Paper.Bounds(draft: preview.session.draft) }
+        if let preview = refinementPreview { return Paper.Bounds(draft: preview.session.draft) }
         guard let preview = document.sketchMove?.presentedPreview else { return nil }
         return Paper.Bounds(draft: preview.session.draft, selection: preview.source.map { SketchRef($0, .entity) })
     }
@@ -2739,7 +2787,7 @@ struct SketchCanvas: View {
     }
 
     private func click(_ location: CGPoint, plane: Paper, handles: [(SketchRef, Point2)]) {
-        if document.sketchRelation != nil || document.isReviewingSketchClosingEdge { return }
+        if document.sketchRelation != nil || document.sketchRectangleResize != nil || document.isReviewingSketchClosingEdge { return }
         if let pattern = document.sketchPattern {
             if pattern.pickingCenter { document.setSketchPatternCenter(drawingSnap(at: location, plane: plane)?.point ?? plane.world(location)) }
             return
@@ -3484,6 +3532,10 @@ struct SketchInspector: View {
                 }
                 Button("Add Dimensioned Rectangle", action: positionedRectangle).disabled(document.isSolvingSketchDraft)
             }.id(SketchTools.PrecisionInput.dimensionedRectangle).onSubmit(positionedRectangle)
+            if document.canBeginSketchRectangleResize {
+                Button("Resize Rectangle…", systemImage: "arrow.up.left.and.arrow.down.right", action: document.beginSketchRectangleResize)
+                    .help("Resize one closed rectangle and preview its rebuilt solids.")
+            }
             if tools.selection.filter({ session.draft.point($0) != nil }).count == 2 || session.draft.dimensionedRectangleDiagonal != nil {
                 HStack {
                     numericField("Diameter", value: $inputs.diameter, input: .centeredDiameter).accessibilityLabel("Centered circle diameter")

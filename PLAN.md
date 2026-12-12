@@ -73,6 +73,8 @@ For guided component alignment, pick source and destination geometry in Solid an
 
 For contextual sketch relations, preview the solved geometry and downstream solids before applying. Verify a skewed plate's changed exact volume, grouped constraints in one Sketch Undo, and rejection of conflicts, stale selections, and failed native rebuilds. [Sketch relation guide](docs/sketching.md#preview-a-sketch-relation)
 
+For exact rectangle resize, change a 24 × 16 mm rectangle that drives an 8 mm extrusion to 60 × 40 mm. Verify the live outline and 19,200 mm³ solid, retain the existing dimension identities and fixed anchor, then save, reopen, and verify the STL. Include Cancel, one Sketch Undo, an invalid dimension, and a named width that requires a parameter edit. [Rectangle resize guide](docs/sketching.md#resize-a-rectangle)
+
 For component insertion, copy a named, placed source with both modeled and unmodeled sketches into a project with conflicting names. Verify exact world geometry, independent parameter edits, Preview/Cancel, one Apply and Undo, and native reopening. Check preview and insertion of a sketch-only source, and surface cross-component dependencies that require the full model. [Insert Reusable Part guide](docs/solid-modeling.md#insert-a-reusable-part)
 
 For whole-component library copies, save a placed component with an unused sketch, transfer it in a mixed pack with a body-group entry, and stage its authored origin at a world XY drop point. Verify the saved rotation, exact body and sketch placement, Cancel, one Apply and Undo, and sketch-only storage. [Part Library guide](docs/solid-modeling.md#keep-a-reusable-part-library)

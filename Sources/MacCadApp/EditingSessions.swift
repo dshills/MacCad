@@ -200,6 +200,42 @@ struct SketchRelationDraft {
     var preview: SketchGeometryPreview?
 }
 
+struct SketchRectangleResizeDraft {
+    let id = UUID()
+    let rectangle: SketchRectangleResize
+    let scope: SketchRelationDraft.Scope
+    let unit: LengthUnit
+    var width: String, height: String
+    var inputRevision = UUID()
+    var preview: SketchGeometryPreview?
+    var previewIsCurrent = false
+
+    init(rectangle: SketchRectangleResize, scope: SketchRelationDraft.Scope, unit: LengthUnit) {
+        self.rectangle = rectangle
+        self.scope = scope
+        self.unit = unit
+        width = Dimensions.format(rectangle.size.x, unit: unit)
+        height = Dimensions.format(rectangle.size.y, unit: unit)
+    }
+
+    func requestedSize() throws -> Point2 {
+        let width = try readLength(width, axis: "width", original: rectangle.size.x)
+        let height = try readLength(height, axis: "height", original: rectangle.size.y)
+        return Point2(width, height)
+    }
+
+    private func readLength(_ text: String, axis: String, original: Double) throws -> Double {
+        if text == Dimensions.format(original, unit: unit) { return original }
+        let value: Double
+        do { value = try Dimensions.length(text, unit: unit) }
+        catch { throw SketchError.invalid("Enter a valid rectangle \(axis). \(error.localizedDescription)") }
+        guard SketchConstraint.linearDimensionRange.contains(value) else {
+            throw SketchError.invalid("Rectangle \(axis) must be from 0.001 to 200,000 mm.")
+        }
+        return value
+    }
+}
+
 struct FeatureMoveDraft {
     let featureID: CADID
     let bounds: FeatureMoveBounds
