@@ -3141,6 +3141,16 @@ The hosted AppKit document tests compared **Current** and **Proposed** through t
 
 The full Xcode suite passed 1,059 tests with three opt-in skips and zero failures in 281.84 seconds of testing. Source hashes matched before and after. Both Cyclone exploded drawing tests passed. All test processes exited, managed scratch was empty, and the recovery, macOS saved window state, and MacCad `/tmp` inventories matched their baselines after cleanup.
 
+## Recorded modeling workflows
+
+The hosted native document recorded a finished 30 × 20 mm sketch, a 4 mm Extrude, and an aluminum appearance change. Switching the camera to Top did not create a step. Replaying with a 7 mm thickness opened the shared preview with a new body ID and 4,200 mm³ of volume. Apply kept the aluminum finish. One Undo removed both features, and Redo restored the same replayed body.
+
+The live MacCad MCP harness recorded a five-step steel plate with a through-bore, defined a typed thickness input, exported the workflow JSON, and imported it under a new library ID. Replaying at 8 mm verified 4,573.805329 mm³ on the destination's new body. The bore and appearance references followed the new IDs. Cancel preserved the empty destination. Apply committed once, and one Undo removed the workflow. The harness saved both native documents and closed them.
+
+Storage checks reopened the saved library, preserved a damaged library while accepting a session-only workflow, and kept an existing file intact when a second writer held an older library snapshot.
+
+The full Xcode suite passed 1,063 tests with three opt-in skips and zero failures in 282.21 seconds of testing. The live MCP harness passed again on the final build. Source hashes matched. The test processes exited, managed scratch was empty, and the MacCad recovery, macOS saved window state, and MacCad `/tmp` inventories matched their baselines after cleanup.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

@@ -100,13 +100,32 @@ struct MacCadModelingPlan {
             return try reference(in: results[source], path: keys, remaining: &remaining)
         }
         if let object = value as? Object {
+            if let literal = object["$literal"] {
+                guard object.count == 1, let text = literal as? String else {
+                    throw MCPFailure("A literal plan string needs a single text value.")
+                }
+                return text
+            }
+            if let joined = object["$join"] {
+                guard object.count == 1, let pieces = joined as? [Any], (1...32).contains(pieces.count) else {
+                    throw MCPFailure("A joined plan string needs 1 to 32 text values.")
+                }
+                return try pieces.map { piece in
+                    guard let text = try resolve(piece, results: results, aliases: aliases,
+                                                 depth: depth + 1, remaining: &remaining) as? String else {
+                        throw MCPFailure("A joined plan string can only contain text.")
+                    }
+                    return text
+                }.joined()
+            }
             if let target = object["$result"] {
                 guard object.count == 1, let descriptor = target as? Object,
                       Set(descriptor.keys) == ["step", "path"], let index = integer(descriptor["step"]),
-                      results.indices.contains(index), let path = descriptor["path"] as? [Any] else {
+                      results.indices.contains(index), let path = descriptor["path"] as? [Any], path.count <= 16 else {
                     throw MCPFailure("A result reference needs an earlier zero-based step and a path.")
                 }
-                return try reference(in: results[index], path: path, remaining: &remaining)
+                let resolved = try path.map { try resolve($0, results: results, aliases: aliases, depth: depth + 1, remaining: &remaining) }
+                return try reference(in: results[index], path: resolved, remaining: &remaining)
             }
             return try object.mapValues { try resolve($0, results: results, aliases: aliases, depth: depth + 1, remaining: &remaining) }
         }

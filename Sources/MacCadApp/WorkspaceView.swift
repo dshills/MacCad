@@ -454,6 +454,7 @@ struct WorkspaceView: View {
     let openShopDrawing: () -> Void
     let openExplodedDrawing: () -> Void
     let openPartsList: () -> Void
+    let openModelingWorkflows: () -> Void
     let chooseImageExport: (SceneDocument.ImageExportSubject) -> Void
     let openReusablePart: () -> Void
     let openPartLibrary: (Bool) -> Void
@@ -557,6 +558,7 @@ struct WorkspaceView: View {
     private func openRequestedPartCommand() {
         if let capturing = document.takePartLibraryRequest() { openPartLibrary(capturing) }
         else if document.takePartsListRequest() { openPartsList() }
+        else if document.takeModelingWorkflowsRequest() { openModelingWorkflows() }
         else if document.takeSavedCameraViewsRequest() { document.showSavedCameraViews() }
         else if let subject = document.takeImageExportRequest() { chooseImageExport(subject) }
         else if document.takeNativeInsertionPickerRequest() { openReusablePart() }
@@ -566,7 +568,7 @@ struct WorkspaceView: View {
         let dedicatedInspector = document.sketch != nil || document.isChoosingSketchPlane || document.pathPlane != nil
             || document.midplane != nil || document.angledPlane != nil || document.vertexPlane != nil
             || (document.command != nil && !isInlineScrubbing) || document.faceRepair != nil
-            || document.confirmation != nil || document.isEditingParameters || document.featureMove != nil
+            || document.modelingPlan?.isActive == true || document.confirmation != nil || document.isEditingParameters || document.featureMove != nil
             || document.independentInstance != nil || document.nativeInsertion != nil || document.productConfigurationEditorID != nil
             || document.manufacturingChecksEditorID != nil
             || document.explodedEditorID != nil || document.assemblyMotionEditorID != nil || !document.importIssues.isEmpty
@@ -579,6 +581,18 @@ struct WorkspaceView: View {
                         .frame(minHeight: 105, idealHeight: 180, maxHeight: 250)
                     inspector.frame(minHeight: 190, maxHeight: .infinity, alignment: .topLeading)
                 }
+            }
+            if document.workflowRecording != nil || !document.workflowDraft.isEmpty {
+                let recording = document.workflowRecording
+                Button {
+                    openModelingWorkflows()
+                } label: {
+                    Label(recording.map { "Recording workflow · \($0.steps.count)" } ?? "Workflow draft",
+                          systemImage: recording == nil ? "list.bullet.rectangle" : "record.circle")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }.buttonStyle(.borderless).font(.caption)
+                    .foregroundStyle(recording == nil ? Color.accentColor : .red)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
             }
             if let status = currentLedgerStatus {
                 Label(status.title, systemImage: status.icon).font(.system(.caption, design: .monospaced))

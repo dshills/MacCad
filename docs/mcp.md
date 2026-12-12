@@ -53,6 +53,19 @@ Use **Current** and **Proposed** to compare the model in the native viewport. Cl
 
 Plans allow the sketch, extrusion, feature, parameter, body metadata, sketch visibility, and units tools. Put named result aliases in `as` and refer to earlier IDs with `$outline`, or specify a named field such as `$plate.bodyID`. Use `{"$result":{"step":1,"path":["bodies",0,"id"]}}` to reference a typed value by zero-based step number and field path. The preview owns the document, revision, and commit settings for every step. MacCad stops on the first invalid edit. A plan can use up to 256 KiB of JSON, 100 total steps, and 16 edits while active solids exist. Preview preparation has a 90-second deadline.
 
+### Record and reuse a workflow
+
+1. Choose **Model → Modeling Workflows…** or find **Modeling Workflows** with Command-K. Click **Record Workflow** and work in the model. The inspector shows the recording count and opens the workflow panel when clicked.
+2. Finish the sketch and apply the modeling features you want to repeat. The recorder captures supported accepted changes to sketches, features, named parameters, body properties, sketch visibility, and document units. Changes to selection, camera, or an uncommitted tool preview stay outside the recording.
+3. Click **Stop Recording**, name the workflow, and click **Save Recording**. Use **Workflow Actions → Make Input Adjustable…** to choose a step and a text, number, or on/off argument. For example, pick an Extrude step and search for `distance`, then name that input `thickness`. The recorded value becomes the default.
+4. Open the destination document, choose the workflow, and enter any new values. Click **Preview Workflow**, compare **Current** and **Proposed**, and then **Apply Plan** or **Cancel**. A failed step leaves the destination unchanged. One Undo reverses an applied workflow.
+
+References to objects created earlier in the recording follow the new feature and body IDs. References to existing objects carry their original IDs. To reuse one in another part, make its ID an adjustable input. MacCad reports missing references at the failing step. Undo or Redo ends the active recording and keeps the captured steps for review. Reloading or replacing a document clears that window's unsaved recording.
+
+Saved workflows live in the local MacCad application-support folder. Use **Export Workflow…** to share or back up a versioned JSON file. **Import…** adds it under a fresh library ID. The library holds up to 30 workflows, 32 adjustable inputs per workflow, and 256 KiB of stored JSON. The existing plan limits also apply to replay.
+
+MCP clients can use `maccad_start_workflow_recording`, `maccad_stop_workflow_recording`, and `maccad_save_workflow_recording` with a document handle. `maccad_list_workflows` returns the saved workflow objects. `maccad_configure_workflow_input` takes a `workflowId`, zero-based `step`, `path` of argument keys, and input `name`. Pass the chosen IDs, current revision, and typed `values` to `maccad_preview_workflow`, then use the existing plan status, Apply, and Cancel tools. Use `maccad_import_workflow` and `maccad_export_workflow` with absolute local JSON paths. Replacing a saved workflow or JSON export through MCP requires `overwrite: true`.
+
 ### Example native feature edit
 
 This tool call appends a 2 mm shell. Read the document revision and use the active body's ID, the feature version, and an opening face reference from `maccad_get_topology`. Rectangular extrusions mark their start and end caps in the face results.

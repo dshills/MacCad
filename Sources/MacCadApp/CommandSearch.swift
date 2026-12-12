@@ -13,7 +13,7 @@ struct CommandSearch: View {
         case vertexPlaneSketch, explodedView, assemblyMotion, screwDrive
         case makeInstanceIndependent, insertReusablePart, partLibrary, saveBodyToLibrary, partsList
         case savedViews, studio, imageExport(SceneDocument.ImageExportSubject)
-        case productConfigurations, manufacturingChecks
+        case productConfigurations, manufacturingChecks, modelingWorkflows
         case sketchPattern, sketchCircularPattern, dimensionedRectangle, dimensionedSlot, regularPolygon, roundedRectangle
 
         private struct Spec {
@@ -146,6 +146,7 @@ struct CommandSearch: View {
                 $0.canInsertReusablePart ? nil : "Finish the active operation before inserting a part"
             }) { $0.requestNativeInsertionPicker() }
             case .partLibrary: Spec("Part Library", "browse saved reusable components insert import export backup") { $0.requestPartLibrary(capturing: false) }
+            case .modelingWorkflows: Spec("Modeling Workflows", "automation record macro adjustable repeat replay command plan") { $0.requestModelingWorkflows() }
             case .saveBodyToLibrary: Spec("Save Body to Library", "capture reusable editable component copy", {
                 $0.canCaptureLibraryPart ? nil : "Create or import a solid body"
             }) { $0.requestPartLibrary(capturing: true) }
@@ -219,7 +220,7 @@ struct CommandSearch: View {
                        .measureAngle, .measureFaceDistance, .measureEdgeDistance,
                        .measureEdgeFaceDistance, .measureVertexFaceDistance, .measureVertexEdgeDistance,
                        .measureCenterDistance, .measurePitchCircle, .measureWallThickness, .massProperties, .clearance, .explodedView,
-                       .assemblyMotion, .screwDrive, .productConfigurations, .manufacturingChecks, .savedViews, .studio,
+                       .assemblyMotion, .screwDrive, .productConfigurations, .manufacturingChecks, .modelingWorkflows, .savedViews, .studio,
                        .imageExport(.viewport), .imageExport(.selectedPart), .imageExport(.sketch), .imageExport(.studio)] : []
                 entries = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch, .vertexPlaneSketch]
                     + ModelCommand.Kind.allCases.map(Self.modeling) + historyAndInspection

@@ -66,13 +66,15 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     private(set) var drawingPanel: NSPanel?
     private var explodedDrawingPanel: NSPanel?
     private var partsListPanel: NSPanel?
+    private var modelingWorkflowsPanel: NSPanel?
     var activeDocumentPanel: NSPanel? {
-        [drawingPanel, explodedDrawingPanel, partsListPanel].compactMap { $0 }.first { $0 === NSApp.keyWindow }
+        [drawingPanel, explodedDrawingPanel, partsListPanel, modelingWorkflowsPanel].compactMap { $0 }.first { $0 === NSApp.keyWindow }
     }
 
     init(document: SceneDocument, openSTEP: @escaping () -> Void,
          exportToFile: @escaping (SceneDocument.ExchangeSaveJob) -> Void,
          openPartLibrary: @escaping (Bool) -> Void = { _ in },
+         openModelingWorkflows: @escaping () -> Void = {},
          dropLibraryPart: @escaping (UUID, SIMD3<Double>) -> Bool = { _, _ in false },
          save: @escaping () -> Task<Bool, Never>?, startsTutorial: Bool = false) {
         self.sceneDocument = document
@@ -91,7 +93,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
             WorkspaceView(document: document, openSTEP: openSTEP, exportToFile: exportToFile,
                           openShopDrawing: { [weak self] in self?.showShopDrawing() },
                           openExplodedDrawing: { [weak self] in self?.showExplodedDrawing() },
-                          openPartsList: { [weak self] in self?.showPartsList() },
+                          openPartsList: { [weak self] in self?.showPartsList() }, openModelingWorkflows: openModelingWorkflows,
                           chooseImageExport: { [weak self] in self?.chooseImageExport($0) },
                           openReusablePart: { [weak self] in self?.chooseReusablePart() },
                           openPartLibrary: openPartLibrary, dropLibraryPart: dropLibraryPart,
@@ -200,10 +202,12 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
             if closing === drawingPanel { drawingPanel = nil; return }
             if closing === explodedDrawingPanel { explodedDrawingPanel = nil; return }
             if closing === partsListPanel { partsListPanel = nil; return }
+            if closing === modelingWorkflowsPanel { modelingWorkflowsPanel = nil; return }
         }
         drawingPanel?.close()
         explodedDrawingPanel?.close()
         partsListPanel?.close()
+        modelingWorkflowsPanel?.close()
         sceneDocument.cancelOperations()
         didClose?()
     }
@@ -248,6 +252,17 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         panel.makeKeyAndOrderFront(nil)
     }
 
+    func showModelingWorkflows(library: ModelingWorkflowLibrary, preview: @escaping (MacCadModelingPlan) throws -> Void) {
+        if let modelingWorkflowsPanel { modelingWorkflowsPanel.makeKeyAndOrderFront(nil); return }
+        let content = ModelingWorkflowsPanel(document: sceneDocument, library: library, focusModel: { [weak self] in
+            self?.window?.makeKeyAndOrderFront(nil)
+        }, preview: preview)
+        let panel = makeDrawingPanel(title: "Modeling Workflows", content: content,
+                                     preferredSize: NSSize(width: 700, height: 510), minimumSize: NSSize(width: 550, height: 365))
+        modelingWorkflowsPanel = panel
+        panel.makeKeyAndOrderFront(nil)
+    }
+
     private func makeDrawingPanel<Content: View>(title: String, content: Content,
                                                      preferredSize: NSSize = NSSize(width: 1050, height: 740),
                                                      minimumSize: NSSize = NSSize(width: 700, height: 510)) -> NSPanel {
@@ -278,7 +293,9 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        if sender === drawingPanel || sender === explodedDrawingPanel || sender === partsListPanel { return true }
+        if sender === drawingPanel || sender === explodedDrawingPanel || sender === partsListPanel || sender === modelingWorkflowsPanel {
+            return sender.attachedSheet == nil
+        }
         if closeApproved { return true }
         guard canRequestClose else { return false }
         if !needsCloseCheck && !sceneDocument.hasPendingSaveRecovery { return true }
@@ -327,6 +344,15 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var windows: [DocumentWindow] = []
     private var quitting = false
     private var opening: [URL: (location: NativeDocumentLocation, window: DocumentWindow)] = [:]
+    private(set) lazy var modelingWorkflows: ModelingWorkflowLibrary = {
+        #if DEBUG
+        if let scratch = ProcessInfo.processInfo.environment["MACCAD_TEST_SCRATCH"], !scratch.isEmpty {
+            return ModelingWorkflowLibrary(file: URL(fileURLWithPath: scratch).appendingPathComponent("Workflows-v1.json"))
+        }
+        #endif
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return ModelingWorkflowLibrary(file: support.appendingPathComponent("MacCad/Workflows-v1.json"))
+    }()
     private let componentLibrary: ComponentLibraryStore = {
         #if DEBUG
         if let scratch = ProcessInfo.processInfo.environment["MACCAD_TEST_SCRATCH"], !scratch.isEmpty {
@@ -464,6 +490,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if let document { self?.chooseExportDestination(document, job: job) }
         }, openPartLibrary: { [weak self, weak document] capturing in
             self?.partLibraryWindow.show(for: document, capturing: capturing)
+        }, openModelingWorkflows: { [weak self, weak document] in
+            if let self, let document, let target = self.windows.first(where: { $0.sceneDocument === document }) {
+                self.presentModelingWorkflows(for: target)
+            }
         }, dropLibraryPart: { [weak self, weak document] id, origin in
             guard let self, let document else { return false }
             return self.dropLibraryPart(id, into: document, at: origin)
@@ -897,6 +927,17 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc private func measure() { current?.sceneDocument.measure() }
     @objc private func editParameters() { current?.sceneDocument.beginParameterEditing() }
+    @objc private func showModelingWorkflows() {
+        if let current { presentModelingWorkflows(for: current) }
+    }
+
+    private func presentModelingWorkflows(for target: DocumentWindow) {
+        let document = target.sceneDocument
+        target.showModelingWorkflows(library: modelingWorkflows) { [weak self, weak document] plan in
+            guard let self, let document else { return }
+            try MacCadMCP(application: self).beginPlan(plan, in: document, revision: document.part.package.manifest.revision)
+        }
+    }
     @objc private func editProductConfigurations() { current?.sceneDocument.beginProductConfigurations() }
     @objc private func manufacturingChecks() { current?.sceneDocument.beginManufacturingChecks() }
     @objc private func fit() { current?.sceneDocument.fit() }
@@ -989,6 +1030,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return doc?.canToggleExplodedView == true
         case #selector(selectBodyFromNavigator): return doc.map { !$0.editing && !$0.part.bodies.isEmpty } ?? false
         case #selector(editParameters): return doc?.canEditParameters == true
+        case #selector(showModelingWorkflows): return current != nil
         case #selector(editProductConfigurations): return doc?.canEditProductConfigurations == true
         case #selector(manufacturingChecks): return doc?.canBeginManufacturingChecks == true
         case #selector(findCommand): return doc?.canFindCommand == true
@@ -1072,6 +1114,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         let modeling = menu("Model")
         addItems([("Find Command…", #selector(findCommand), "k"), ("Parameters…", #selector(editParameters), ""),
+                  ("Modeling Workflows…", #selector(showModelingWorkflows), ""),
                   ("Product Configurations…", #selector(editProductConfigurations), ""),
                   ("New Sketch", #selector(newSketch), ""), nil], to: modeling)
         for (index, kind) in ModelCommand.Kind.allCases.enumerated() {

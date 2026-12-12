@@ -143,7 +143,20 @@ def check(client, scratch):
     client.call("close_document", document=threaded)
     check_pocket(client, scratch)
     check_modeling_plan(client, scratch)
+    check_workflow(client, scratch)
     assert client.call("list_documents") == {"documents": []}
+
+
+def wait_for_plan(client, document, preview, expected):
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        receipt = client.call("plan_status", document=document)
+        assert receipt["planId"] == preview["planId"], receipt
+        if receipt["status"] != "preparing":
+            assert receipt["status"] == expected, receipt
+            return receipt
+        time.sleep(0.02)
+    raise TimeoutError("Modeling plan did not finish in the visible app")
 
 
 def check_modeling_plan(client, scratch):
@@ -161,33 +174,22 @@ def check_modeling_plan(client, scratch):
     def begin(use_steps):
         return client.call("preview_plan", document=document, revision=0, label="Build a plate", steps=use_steps)
 
-    def wait_for_receipt(preview, expected):
-        deadline = time.monotonic() + 15
-        while time.monotonic() < deadline:
-            receipt = client.call("plan_status", document=document)
-            assert receipt["planId"] == preview["planId"], receipt
-            if receipt["status"] != "preparing":
-                assert receipt["status"] == expected, receipt
-                return receipt
-            time.sleep(0.02)
-        raise TimeoutError("Modeling plan did not finish in the visible app")
-
     forbidden = [{"command": "maccad_export_model", "arguments": {}}]
     rejected = client.request("tools/call", name="maccad_preview_plan",
                               arguments={"document": document, "revision": 0, "steps": forbidden})
     assert rejected["error"]["code"] == -32602, rejected
     invalid_step = {"command": "maccad_extrude",
                     "arguments": {"sketch": "$outline.featureID", "distance": -1}}
-    failed = wait_for_receipt(begin([steps[0], invalid_step]), "failed")
+    failed = wait_for_plan(client, document, begin([steps[0], invalid_step]), "failed")
     assert failed["completedSteps"] == 1 and "Step 2" in failed["message"], failed
     assert client.call("get_model", document=document)["manifest"]["features"] == []
-    canceled = wait_for_receipt(begin(steps), "ready")
+    canceled = wait_for_plan(client, document, begin(steps), "ready")
     assert client.call("cancel_plan", document=document, planId=canceled["planId"])["status"] == "canceled"
     client.call("apply_plan", error=True, document=document, planId=canceled["planId"])
 
     preview = begin(steps)
     assert preview["status"] == "preparing"
-    ready = wait_for_receipt(preview, "ready")
+    ready = wait_for_plan(client, document, preview, "ready")
     (proof,) = ready["bodies"]
     assert proof["solidCount"] == 1 and math.isclose(proof["volumeMM3"], 2400, abs_tol=1e-7), ready
     assert proof["id"] == ready["results"][1]["bodyID"]
@@ -212,6 +214,59 @@ def check_modeling_plan(client, scratch):
     (record,) = model["manifest"]["bodies"]
     assert record["name"] == "MCP Planned Plate" and record["appearance"] == "aluminum"
     client.call("close_document", document=reopened["id"])
+
+
+def check_workflow(client, scratch):
+    document = client.call("new_document")["id"]
+    client.call("start_workflow_recording", document=document)
+    profile = client.call("create_sketch", document=document, revision=0, plane="XY",
+                          shape="rectangle", width=30, height=20)
+    stock = client.call("extrude", document=document, revision=1, sketch=profile["feature"]["id"], distance=4)
+    source = stock["bodies"][0]["id"]
+    bore = client.call("create_sketch", document=document, revision=2, plane="XY",
+                       shape="circle", radius=3, origin=[15, 10])
+    client.call("extrude", document=document, revision=3, sketch=bore["feature"]["id"],
+                target=source, distance=12, mode="cut")
+    client.call("set_view", document=document, orientation="Isometric")
+    client.call("set_body", document=document, revision=4, body=source, name="$Shop Plate", appearance="steel")
+    captured = client.call("stop_workflow_recording", document=document)
+    assert len(captured["steps"]) == 5 and captured["message"] is None, captured
+    saved = client.call("save_workflow_recording", document=document, name="Drilled Plate")
+    client.call("save_workflow", error=True, workflow=saved)
+    workflow = saved["id"]
+    adjusted = client.call("configure_workflow_input", workflowId=workflow, step=1,
+                           path=["feature", "parameters", "distance"], name="thickness")
+    assert adjusted["variables"] == [{"name": "thickness", "type": "number", "defaultValue": 4}], adjusted
+    output = scratch / "Drilled Plate Workflow.json"
+    client.call("export_workflow", workflowId=workflow, path=str(output))
+    assert json.loads(output.read_bytes()) == adjusted
+    client.call("export_workflow", error=True, workflowId=workflow, path=str(output))
+    imported = client.call("import_workflow", path=str(output))
+    assert imported["id"] != workflow and imported["steps"] == adjusted["steps"], imported
+    assert len(client.call("list_workflows")["workflows"]) == 2
+    client.call("delete_workflow", workflowId=workflow)
+
+    replay = client.call("new_document")["id"]
+    request = {"document": replay, "revision": 0, "workflowId": imported["id"]}
+    client.call("preview_workflow", error=True, values={"thickness": True}, **request)
+    ready = wait_for_plan(client, replay, client.call("preview_workflow", values={"thickness": 8}, **request), "ready")
+    (body,) = ready["bodies"]
+    assert body["id"] != source and body["solidCount"] == 1, body
+    assert math.isclose(body["volumeMM3"], 8 * (600 - 9 * math.pi), abs_tol=1e-6), body
+    assert client.call("get_model", document=replay)["manifest"]["features"] == []
+    client.call("cancel_plan", document=replay, planId=ready["planId"])
+    ready = wait_for_plan(client, replay, client.call("preview_workflow", values={"thickness": 8}, **request), "ready")
+    applied = client.call("apply_plan", document=replay, planId=ready["planId"])
+    assert applied["revision"] == 1
+    model = client.call("get_model", document=replay)
+    assert model["manifest"]["bodies"][0]["name"] == "$Shop Plate"
+    assert model["manifest"]["bodies"][0]["appearance"] == "steel"
+    undo = client.call("history", document=replay, revision=1, action="undo")
+    assert not undo["bodies"] and not undo["canUndo"]
+    client.call("history", document=replay, revision=undo["revision"], action="redo")
+    for handle, filename in [(document, "MCP Workflow Source.maccad"), (replay, "MCP Workflow Replay.maccad")]:
+        client.call("save_document", document=handle, path=str(scratch / filename))
+        client.call("close_document", document=handle)
 
 
 def check_thread(client, scratch):
@@ -326,4 +381,4 @@ if __name__ == "__main__":
             client.process.wait()
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
-    print("MacCad MCP verified: modeling plans, model, topology, history, viewport, threading, pocket dimensions, native save, STEP, PDF, SVG and DXF")
+    print("MacCad MCP verified: recording and replay, modeling plans, model, topology, history, viewport, threading, pocket dimensions, native save, STEP, PDF, SVG and DXF")

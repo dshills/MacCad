@@ -67,6 +67,23 @@ struct MacCadMCP {
         tool("plan_status", "Read the current modeling plan status, verified bodies and step results.", readOnly: true),
         tool("apply_plan", "Apply the matching ready modeling plan as one Undo action.", ["planId": string], requiring: ["planId"]),
         tool("cancel_plan", "Cancel the matching model plan and discard its preview.", ["planId": string], requiring: ["planId"]),
+        tool("start_workflow_recording", "Record supported committed modeling edits in the chosen document."),
+        tool("stop_workflow_recording", "Stop recording and return the editable workflow draft."),
+        tool("discard_workflow_recording", "Discard the current recording or its unsaved draft."),
+        tool("save_workflow_recording", "Save a finished recording as a new local workflow.", ["name": string], requiring: ["name"]),
+        tool("preview_workflow", "Prepare a saved workflow in the chosen document for native review and explicit Apply.",
+             ["workflowId": string, "revision": integer, "values": object], requiring: ["workflowId", "revision"]),
+        .init("maccad_list_workflows", "List saved MacCad modeling workflows and any local storage issue.", readOnly: true),
+        .init("maccad_save_workflow", "Save a versioned workflow JSON object to the local library.",
+              ["workflow": object, "overwrite": boolean], requiring: ["workflow"]),
+        .init("maccad_configure_workflow_input", "Bind a typed adjustable input to a primitive argument in a saved workflow.",
+              ["workflowId": string, "step": integer, "path": strings, "name": string], requiring: ["workflowId", "step", "path", "name"]),
+        .init("maccad_delete_workflow", "Delete an explicitly named workflow from the local library.",
+              ["workflowId": string], requiring: ["workflowId"]),
+        .init("maccad_import_workflow", "Import a workflow from a local JSON file and assign it a new library ID.",
+              ["path": string], requiring: ["path"]),
+        .init("maccad_export_workflow", "Export a saved workflow to an absolute local JSON path.",
+              ["workflowId": string, "path": string, "overwrite": boolean], requiring: ["workflowId", "path"]),
         tool("history", "Undo or redo one committed edit.", ["revision": integer, "action": choice(["undo", "redo"])],
              requiring: ["revision", "action"]),
         tool("import_step", "Import a STEP file as native editable body references. A partial import leaves the document unchanged.",
@@ -97,6 +114,30 @@ struct MacCadMCP {
         case "maccad_list_documents": return ["documents": application.mcpWindows.map(summary)]
         case "maccad_new_document": return summary(try application.mcpNewWindow())
         case "maccad_open_document": return summary(try await application.mcpOpen(args.path(extensions: ["maccad"])))
+        case "maccad_list_workflows": return ["workflows": application.modelingWorkflows.workflows.map(\.object),
+                                              "storageIssue": application.modelingWorkflows.storageIssue.map { $0 as Any } ?? NSNull()]
+        case "maccad_save_workflow":
+            let workflow = try ModelingWorkflow(object: args.object("workflow"))
+            try application.modelingWorkflows.save(workflow, overwrite: args.optional("overwrite") ?? false)
+            return workflow.object
+        case "maccad_configure_workflow_input":
+            var workflow = try application.modelingWorkflows.workflow(args.required("workflowId"))
+            try workflow.parameterize(step: args.required("step"), path: args.required("path"), name: args.required("name"))
+            try application.modelingWorkflows.save(workflow, overwrite: true)
+            return workflow.object
+        case "maccad_delete_workflow":
+            let id: UUID = try args.required("workflowId")
+            try application.modelingWorkflows.remove(id)
+            return ["deleted": id.uuidString.lowercased()]
+        case "maccad_import_workflow":
+            return try application.modelingWorkflows.importWorkflow(from: args.path(extensions: ["json"])).object
+        case "maccad_export_workflow":
+            let url = try args.path(extensions: ["json"])
+            let data = try application.modelingWorkflows.workflow(args.required("workflowId")).encoded()
+            try await STEPDestination.write(to: url, replacingExisting: args.optional("overwrite") ?? false) { staged in
+                try data.write(to: staged)
+            }
+            return ["path": url.path]
         default: break
         }
         let handle: String = try args.required("document")
@@ -135,15 +176,32 @@ struct MacCadMCP {
         case "maccad_preview_plan":
             let steps = try args.array("steps")
             let plan = try MacCadModelingPlan(label: args.optional("label") ?? "Modeling Plan", objects: steps)
-            try doc.beginModelingPlan(plan, revision: args.required("revision")) { history, progress in
-                try await execute(plan, in: history, progress: progress)
-            }
+            try beginPlan(plan, in: doc, revision: args.required("revision"))
             return planStatus(in: doc)
         case "maccad_plan_status": return planStatus(in: doc)
         case "maccad_apply_plan":
             try doc.applyModelingPlan(id: args.required("planId"))
         case "maccad_cancel_plan":
             try doc.cancelModelingPlan(id: args.required("planId"))
+            return planStatus(in: doc)
+        case "maccad_start_workflow_recording":
+            try doc.startWorkflowRecording()
+            return ["recording": true]
+        case "maccad_stop_workflow_recording":
+            return ["steps": try doc.stopWorkflowRecording(),
+                    "message": doc.workflowRecordingIssue.map { $0 as Any } ?? NSNull()]
+        case "maccad_discard_workflow_recording":
+            doc.discardWorkflowRecording()
+            return ["recording": false]
+        case "maccad_save_workflow_recording":
+            let workflow = try ModelingWorkflow(name: args.required("name"), steps: doc.workflowDraft)
+            try application.modelingWorkflows.save(workflow)
+            doc.discardWorkflowRecording()
+            return workflow.object
+        case "maccad_preview_workflow":
+            let workflow = try application.modelingWorkflows.workflow(args.required("workflowId"))
+            let plan = try workflow.plan(values: values["values"] == nil ? [:] : args.object("values"))
+            try beginPlan(plan, in: doc, revision: args.required("revision"))
             return planStatus(in: doc)
         case "maccad_history":
             try requireRevision(args, in: doc)
@@ -385,6 +443,12 @@ struct MacCadMCP {
         try await doc.evaluateMCPModel(at: args.required("revision"), prepare: edit.prepare)
     }
 
+    func beginPlan(_ plan: MacCadModelingPlan, in document: SceneDocument, revision: UInt64) throws {
+        try document.beginModelingPlan(plan, revision: revision) { history, progress in
+            try await execute(plan, in: history, progress: progress)
+        }
+    }
+
     private func execute(_ plan: MacCadModelingPlan, in history: PartHistory,
                          progress: (Int) -> Void) async throws -> [Object] {
         var results: [Object] = []
@@ -417,10 +481,14 @@ struct MacCadMCP {
                 try Task.checkCancellation()
                 try history.acceptModelingPlanStep(candidate)
                 let current = history.current
-                var ids = Set(current.package.manifest.features.first { $0.id == edit.featureID }?.outputs.map(\.bodyId) ?? [])
+                let declaredOutputs = current.package.manifest.features.first { $0.id == edit.featureID }?.outputs ?? []
+                var ids = Set(declaredOutputs.map(\.bodyId))
                 if let id = edit.bodyID { ids.insert(id) }
                 let outputs = current.assembledBodies.filter { ids.contains($0.id) }
                 var result: Object = ["command": step.command.rawValue, "bodies": outputs.map(bodySummary)]
+                if !declaredOutputs.isEmpty {
+                    result["outputIDs"] = Dictionary(uniqueKeysWithValues: declaredOutputs.map { ($0.provenanceKey, $0.bodyId.description) })
+                }
                 if let id = edit.featureID { result["featureID"] = id.description }
                 if let id = edit.bodyID ?? (outputs.count == 1 ? outputs.first?.id : nil) { result["bodyID"] = id.description }
                 if let id = edit.featureID ?? edit.bodyID { result["id"] = id.description }

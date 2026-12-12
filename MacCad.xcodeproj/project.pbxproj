@@ -76,6 +76,10 @@
 		6EFFD6E9E33F408B92316F12 /* MacCadMCP.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36248757049640418BBED962 /* MacCadMCP.swift */; };
 		51A74C1700000000000002C2 /* MacCadModelingPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C1700000000000002C1 /* MacCadModelingPlan.swift */; };
 		51A74C1700000000000002D2 /* ModelingPlanTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C1700000000000002D1 /* ModelingPlanTests.swift */; };
+		51A74C1700000000000002E2 /* ModelingWorkflow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C1700000000000002E1 /* ModelingWorkflow.swift */; };
+		51A74C1700000000000002F2 /* WorkflowRecording.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C1700000000000002F1 /* WorkflowRecording.swift */; };
+		51A74C170000000000000302 /* ModelingWorkflowsPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000301 /* ModelingWorkflowsPanel.swift */; };
+		51A74C170000000000000312 /* ModelingWorkflowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000311 /* ModelingWorkflowTests.swift */; };
 		6EFFD6E9E33F408B92316F13 /* GettingStartedTutorial.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36248757049640418BBED963 /* GettingStartedTutorial.swift */; };
 		6EFFD6E9E33F408B92316F14 /* TutorialTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36248757049640418BBED964 /* TutorialTests.swift */; };
 		B47E677002ED48838DB20502 /* AssemblyMotionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B47E677002ED48838DB20501 /* AssemblyMotionTests.swift */; };
@@ -326,6 +330,10 @@
 		36248757049640418BBED962 /* MacCadMCP.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacCadMCP.swift; sourceTree = "<group>"; };
 		51A74C1700000000000002C1 /* MacCadModelingPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacCadModelingPlan.swift; sourceTree = "<group>"; };
 		51A74C1700000000000002D1 /* ModelingPlanTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelingPlanTests.swift; sourceTree = "<group>"; };
+		51A74C1700000000000002E1 /* ModelingWorkflow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelingWorkflow.swift; sourceTree = "<group>"; };
+		51A74C1700000000000002F1 /* WorkflowRecording.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkflowRecording.swift; sourceTree = "<group>"; };
+		51A74C170000000000000301 /* ModelingWorkflowsPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelingWorkflowsPanel.swift; sourceTree = "<group>"; };
+		51A74C170000000000000311 /* ModelingWorkflowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelingWorkflowTests.swift; sourceTree = "<group>"; };
 		36248757049640418BBED963 /* GettingStartedTutorial.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GettingStartedTutorial.swift; sourceTree = "<group>"; };
 		36248757049640418BBED964 /* TutorialTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TutorialTests.swift; sourceTree = "<group>"; };
 		B47E677002ED48838DB20501 /* AssemblyMotionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyMotionTests.swift; sourceTree = "<group>"; };
@@ -460,6 +468,7 @@
 			children = (
 				B57A8C742542DE0B35FD6B6C /* CutWorkflowTests.swift */,
 				51A74C1700000000000002D1 /* ModelingPlanTests.swift */,
+				51A74C170000000000000311 /* ModelingWorkflowTests.swift */,
 				70BAB1783D4539E44CF7C154 /* PhaseOneTests.swift */,
 				36248757049640418BBED964 /* TutorialTests.swift */,
 				B47E677002ED48838DB20501 /* AssemblyMotionTests.swift */,
@@ -646,6 +655,9 @@
 				36248757049640418BBED961 /* MCPServer.swift */,
 				36248757049640418BBED962 /* MacCadMCP.swift */,
 				51A74C1700000000000002C1 /* MacCadModelingPlan.swift */,
+				51A74C1700000000000002E1 /* ModelingWorkflow.swift */,
+				51A74C1700000000000002F1 /* WorkflowRecording.swift */,
+				51A74C170000000000000301 /* ModelingWorkflowsPanel.swift */,
 				36248757049640418BBED963 /* GettingStartedTutorial.swift */,
 				A370E6C5405223A092B08F5E /* Measurement.swift */,
 				93FA5783924A479ACA34C1F4 /* MetalViewport.swift */,
@@ -1026,6 +1038,9 @@
 				6EFFD6E9E33F408B92316F11 /* MCPServer.swift in Sources */,
 				6EFFD6E9E33F408B92316F12 /* MacCadMCP.swift in Sources */,
 				51A74C1700000000000002C2 /* MacCadModelingPlan.swift in Sources */,
+				51A74C1700000000000002E2 /* ModelingWorkflow.swift in Sources */,
+				51A74C1700000000000002F2 /* WorkflowRecording.swift in Sources */,
+				51A74C170000000000000302 /* ModelingWorkflowsPanel.swift in Sources */,
 				6EFFD6E9E33F408B92316F13 /* GettingStartedTutorial.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -1068,6 +1083,7 @@
 			files = (
 				6AF787B588440C12D8FF3965 /* CutWorkflowTests.swift in Sources */,
 				51A74C1700000000000002D2 /* ModelingPlanTests.swift in Sources */,
+				51A74C170000000000000312 /* ModelingWorkflowTests.swift in Sources */,
 				2BB513DD50F81EAB4CD7E2B4 /* PhaseOneTests.swift in Sources */,
 				6EFFD6E9E33F408B92316F14 /* TutorialTests.swift in Sources */,
 				B47E677002ED48838DB20502 /* AssemblyMotionTests.swift in Sources */,

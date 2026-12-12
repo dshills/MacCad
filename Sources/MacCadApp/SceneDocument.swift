@@ -312,6 +312,9 @@ final class SceneDocument: ObservableObject {
     private var modelingPlanTask: Task<Void, Never>?
     private var modelingPlanDeadline: Task<Void, Never>?
     private var modelingPlanObservation: AnyCancellable?
+    @Published private(set) var workflowRecording: WorkflowRecording?
+    @Published private(set) var workflowDraft: [ModelingWorkflow.Object] = []
+    @Published private(set) var workflowRecordingIssue: String?
     private var reviewProfileFeature: CADID?
     @Published private(set) var featureInsertion: FeatureInsertionDraft?
     @Published private var editingMode = EditingMode.none {
@@ -600,6 +603,7 @@ final class SceneDocument: ObservableObject {
     private var pendingNativeInsertionPicker = false
     private var pendingPartLibrary: Bool?
     private var pendingPartsList = false
+    private var pendingModelingWorkflows = false
     private var pendingCameraViews = false
     private var pendingImageExport: ImageExportSubject?
     @Published var showsSavedCameraViews = false
@@ -1810,6 +1814,13 @@ final class SceneDocument: ObservableObject {
         return pendingPartsList && canShowPartsList
     }
 
+    func requestModelingWorkflows() { pendingModelingWorkflows = true }
+
+    func takeModelingWorkflowsRequest() -> Bool {
+        defer { pendingModelingWorkflows = false }
+        return pendingModelingWorkflows
+    }
+
     func requestSavedCameraViews() { pendingCameraViews = true }
 
     func takeSavedCameraViewsRequest() -> Bool {
@@ -2762,6 +2773,7 @@ final class SceneDocument: ObservableObject {
                     document.history.open(evaluated)
                 }
                 document.finishMeasurement(); document.closeEditor(); document.bodyIsolation = nil; document.resetStudio()
+                document.discardWorkflowRecording()
                 document.replacementToken = UUID(); document.fileGeneration = loaded.generation
                 document.savedRevision = document.history.current.package.manifest.revision
                 document.url = url; document.saveConflict = false; document.refresh()
@@ -2783,6 +2795,7 @@ final class SceneDocument: ObservableObject {
             try Task.checkCancellation()
             if document.productConfigurationEditorID != nil { document.closeEditor() }
             document.recoveryClaim = claim; document.history.open(evaluated)
+            document.discardWorkflowRecording()
             document.bodyIsolation = nil; document.resetStudio(); document.refresh(); document.fit()
         }
     }
@@ -2836,6 +2849,7 @@ final class SceneDocument: ObservableObject {
                     }
                     self.savedRevision = captured.manifest.revision; self.fileGeneration = written; self.url = url
                     if asCopy {
+                        self.discardWorkflowRecording()
                         self.refresh()
                         if restorePreview, let command = self.command, !self.isWorking { self.requestPreview(command) }
                     }
@@ -8164,12 +8178,14 @@ final class SceneDocument: ObservableObject {
     func undo() {
         guard canUndo else { return }
         if let session = sketch { restoreSketch(sketchHistory.undo(from: session)); return }
+        finishWorkflowRecordingForHistory()
         history.undo(); refresh()
     }
 
     func redo() {
         guard canRedo else { return }
         if let session = sketch { restoreSketch(sketchHistory.redo(from: session)); return }
+        finishWorkflowRecordingForHistory()
         history.redo(); refresh()
     }
 
@@ -9885,7 +9901,7 @@ final class SceneDocument: ObservableObject {
             clearProductConfigurationComparison(); refresh(retainingVisiblePicks: true); return
         }
         let resume = selection == sketch?.id ? profileRepair : nil
-        closeEditor(); refresh()
+        closeEditor(); refresh(workflowFeature: selection)
         if let resume { resumeProfileCommand(resume, repaired: true) } else if let selection { selectFeature(selection) }
     }
 
@@ -9917,6 +9933,7 @@ final class SceneDocument: ObservableObject {
               productConfigurationEditorID == nil, manufacturingChecksEditorID == nil else {
             throw MCPFailure("Read the current revision and finish any active operation before previewing a plan.")
         }
+        guard workflowRecording == nil else { throw MCPFailure("Stop recording before previewing a modeling plan.") }
         let status = ModelingPlanStatus(label: plan.label, revision: revision, commands: plan.steps.map(\.command))
         error = nil
         modelingPlan = status
@@ -10041,11 +10058,59 @@ final class SceneDocument: ObservableObject {
         viewportGeneration = UUID()
     }
 
-    private func refresh(retainingVisiblePicks: Bool = false) {
+    var canRecordWorkflow: Bool {
+        !editing && !saving && !openingNativeFile && !waitingForInitialContents && !commandSearch
+            && exportRequest == nil && !isExporting && workflowRecording == nil
+    }
+
+    func startWorkflowRecording() throws {
+        guard canRecordWorkflow else { throw MCPFailure("Finish the current operation before recording.") }
+        guard workflowDraft.isEmpty else { throw MCPFailure("Save or discard the previous recording first.") }
+        workflowRecordingIssue = nil
+        workflowRecording = WorkflowRecording()
+    }
+
+    @discardableResult func stopWorkflowRecording() throws -> [ModelingWorkflow.Object] {
+        guard let workflowRecording else { throw MCPFailure("There is no active workflow recording.") }
+        workflowDraft = workflowRecording.steps
+        self.workflowRecording = nil
+        return workflowDraft
+    }
+
+    func discardWorkflowRecording() {
+        workflowRecording = nil
+        workflowDraft = []
+        workflowRecordingIssue = nil
+    }
+
+    private func finishWorkflowRecordingForHistory() {
+        guard workflowRecording != nil else { return }
+        _ = try? stopWorkflowRecording()
+        workflowRecordingIssue = "Recording stopped before changing Undo history."
+    }
+
+    private func captureWorkflowEdit(from previous: PartEvaluation, authoredFeature: CADID?) {
+        guard var recording = workflowRecording else { return }
+        let before = previous.package.manifest, after = part.package.manifest
+        guard before.documentId == after.documentId else { discardWorkflowRecording(); return }
+        guard after.revision != before.revision else { return }
+        do {
+            if let skipped = try recording.capture(from: previous, to: part, authoredFeature: authoredFeature) {
+                workflowRecordingIssue = skipped
+            }
+            workflowRecording = recording
+        } catch {
+            _ = try? stopWorkflowRecording()
+            workflowRecordingIssue = error.localizedDescription
+        }
+    }
+
+    private func refresh(retainingVisiblePicks: Bool = false, workflowFeature: CADID? = nil) {
         clearEdgeInspection()
         let wasEmpty = part.visibleBodies.isEmpty && entry == nil, previous = part
         let priorMeasurementBody = measurementMode == nil ? nil : focusedBody?.version
         part = history.current
+        captureWorkflowEdit(from: previous, authoredFeature: workflowFeature)
         if let isolation = bodyIsolation, !part.visibleBodies.contains(where: { isolation.ids.contains($0.id) }) { exitBodyIsolation() }
         entry = part.bodies.first.map { body in
             Entry(name: part.package.manifest.bodies.first { $0.id == body.id }?.name ?? "Body", scene: body.scene)
