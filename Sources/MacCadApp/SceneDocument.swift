@@ -2002,15 +2002,7 @@ final class SceneDocument: ObservableObject {
         }
         guard canExportConfigurationSTLArchive, let comparison = activeComparison else { return nil }
         guard validateConfigurationArchiveDestination(url) else { return nil }
-        let request = ConfigurationArchiveRequest(), geometry = geometry
-        configurationArchiveRequest = request
-        return startFileExport(to: url, activity: "Preparing configuration STL archive…") { [weak self] in
-            try request.validate()
-            try await ConfigurationSTLArchive.write(comparison, to: url, using: geometry, replacingExisting: replacingExisting,
-                                                    beforeReplacement: { try request.validate() }) { [weak self] activity in
-                await self?.reportConfigurationArchiveProgress(activity, requestID: request.id)
-            }
-        }
+        return startConfigurationArchive(comparison, to: url, replacingExisting: replacingExisting)
     }
 
     private func reportConfigurationArchiveProgress(_ activity: String, requestID: UUID) {
@@ -2078,18 +2070,62 @@ final class SceneDocument: ObservableObject {
         }
         guard canStartConfigurationArchiveExport, let current, let comparison = productConfigurationComparison,
               validateConfigurationArchiveDestination(url) else { return nil }
-        let request = ConfigurationArchiveRequest(fabricationSelection: current), geometry = geometry
+        return startConfigurationArchive(comparison, to: url, replacingExisting: replacingExisting,
+            fabrication: (current.configurationID, current.drawingBodyID), request: .init(fabricationSelection: current))
+    }
+
+    func exportComparedConfigurations(_ comparison: ConfigurationComparison, to url: URL, replacingExisting: Bool,
+                                      drawingBodyID: CADID?, validate: @escaping @Sendable () throws -> Void) async throws {
+        guard canEditProductConfigurations, !isExporting, exportRequest == nil,
+              history.configurationComparisonIsCurrent(comparison) else {
+            throw SketchError.invalid("The comparison changed or another operation started. Compare again before exporting.")
+        }
+        if let issue = comparison.rows.compactMap(\.error).first { throw SketchError.invalid(issue) }
+        var fabrication: (CADID, CADID)?
+        if let drawingBodyID {
+            guard comparison.rows.count == 1, let row = comparison.rows.first,
+                  row.bodies.contains(where: { $0.id == drawingBodyID }) else {
+                throw SketchError.invalid("Choose a drawing body in the selected configuration.")
+            }
+            fabrication = (row.id, drawingBodyID)
+        }
+        try Task.checkCancellation()
+        try validate()
+        var failure: Error?
+        guard let operation = startConfigurationArchive(comparison, to: url, replacingExisting: replacingExisting,
+            fabrication: fabrication, validate: validate, onFailure: { failure = $0 }) else {
+            throw SketchError.invalid("Finish the current export before starting another.")
+        }
+        await withTaskCancellationHandler { await operation.value } onCancel: { operation.cancel() }
+        if let failure { throw failure }
+    }
+
+    private func startConfigurationArchive(_ comparison: ConfigurationComparison, to url: URL, replacingExisting: Bool,
+                                           fabrication: (configurationID: CADID, drawingBodyID: CADID)? = nil,
+                                           request: ConfigurationArchiveRequest = .init(),
+                                           validate: @escaping @Sendable () throws -> Void = {},
+                                           onFailure: ((Error) -> Void)? = nil) -> Task<Void, Never>? {
+        guard !isExporting else { return nil }
+        let geometry = geometry
         configurationArchiveRequest = request
-        return startFileExport(to: url, activity: "Preparing fabrication package…") { [weak self] in
-            try request.validate()
-            try await ConfigurationFabricationPackage.write(comparison, configurationID: current.configurationID,
-                drawingBodyID: current.drawingBodyID, to: url, using: geometry, replacingExisting: replacingExisting,
-                beforeReplacement: { try request.validate() }, progress: { [weak self] activity in
-                    await self?.reportConfigurationArchiveProgress(activity, requestID: request.id)
-                }, drawing: { body, replay in
-                    try request.validate()
-                    return try await ShopDrawingSheet.fabricationDrawing(for: body, in: replay, geometry: geometry)
-                })
+        let activity = fabrication == nil ? "Preparing configuration STL archive…" : "Preparing fabrication package…"
+        let check: @Sendable () throws -> Void = { try request.validate(); try validate() }
+        let progress: @Sendable (String) async -> Void = { [weak self] message in
+            await self?.reportConfigurationArchiveProgress(message, requestID: request.id)
+        }
+        return startFileExport(to: url, activity: activity, onFailure: onFailure) {
+            try check()
+            if let fabrication {
+                try await ConfigurationFabricationPackage.write(comparison, configurationID: fabrication.configurationID,
+                    drawingBodyID: fabrication.drawingBodyID, to: url, using: geometry, replacingExisting: replacingExisting,
+                    beforeReplacement: check, progress: progress, drawing: { body, replay in
+                        try check()
+                        return try await ShopDrawingSheet.fabricationDrawing(for: body, in: replay, geometry: geometry)
+                    })
+            } else {
+                try await ConfigurationSTLArchive.write(comparison, to: url, using: geometry, replacingExisting: replacingExisting,
+                                                        beforeReplacement: check, progress: progress)
+            }
         }
     }
 

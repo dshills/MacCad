@@ -359,6 +359,9 @@ struct MacCadMCP {
             try requireRevision(args, in: doc)
             let comparison = try await doc.inspectProductConfigurations(args.required("configurationIDs"))
             return comparisonSummary(comparison, revision: doc.part.package.manifest.revision)
+        case "maccad_export_configuration_stl_archive", "maccad_export_configuration_fabrication_package":
+            try requireRevision(args, in: doc)
+            return try await exportConfigurations(args, in: window, fabrication: name == "maccad_export_configuration_fabrication_package")
         case "maccad_capture_configuration": return try previewSingleStep(.captureConfiguration, args, in: doc)
         case "maccad_edit_configuration": return try previewSingleStep(.editConfiguration, args, in: doc)
         case "maccad_remove_configuration": return try previewSingleStep(.removeConfiguration, args, in: doc)

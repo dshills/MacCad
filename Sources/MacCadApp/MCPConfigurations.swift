@@ -13,6 +13,12 @@ extension MacCadMCP {
                  readOnly: true),
             tool("compare_configurations", "Rebuild one to eight distinct configurations in order without editing. Inspect each row for a diagnostic or assembled body dimensions and volumes.",
                  ["revision": integer, "configurationIDs": strings], requiring: ["revision", "configurationIDs"], readOnly: true),
+            tool("export_configuration_stl_archive", "Rebuild one to eight configurations in order. Write verified STLs for all active bodies and a manifest to an absolute .zip path without applying the variants.",
+                 ["revision": integer, "configurationIDs": strings, "path": string, "overwrite": boolean],
+                 requiring: ["revision", "configurationIDs", "path"]),
+            tool("export_configuration_fabrication_package", "Export one rebuilt variant as an editable project, STEP, STL, SVG drawing, CSV and manifest at an absolute .zip path. For multiple bodies select drawingBodyID from compare_configurations.",
+                 ["revision": integer, "configurationID": string, "drawingBodyID": string, "path": string, "overwrite": boolean],
+                 requiring: ["revision", "configurationID", "path"]),
             tool("capture_configuration", "Preview saving all unlocked parameter formulas. Supply configurationID to recapture in place. Apply or cancel the plan.",
                  ["revision": integer, "name": string, "configurationID": string], requiring: ["revision", "name"]),
             tool("edit_configuration", "Preview renaming or changing saved formulas by parameterID. Omitted overrides are preserved. Compare to check the resulting solids. Apply or cancel the plan.",
@@ -58,6 +64,35 @@ extension MacCadMCP {
             return result
         }
         return ["revision": revision, "rows": rows]
+    }
+
+    func exportConfigurations(_ args: Arguments, in window: DocumentWindow, fabrication: Bool) async throws -> Object {
+        let doc = window.sceneDocument
+        let revision: UInt64 = try args.required("revision")
+        let ids: [CADID] = try fabrication ? [args.required("configurationID")] : args.required("configurationIDs")
+        let drawing: CADID? = try args.optional("drawingBodyID")
+        let url = try args.path(extensions: ["zip"])
+        let overwrite: Bool = try args.optional("overwrite") ?? false
+        var result: Object = ["path": url.path, "revision": revision, "configurationIDs": ids.map(\.description)]
+        try await withModelExportTicket(in: window) { ticket in
+            let comparison = try await doc.inspectProductConfigurations(ids)
+            let body: CADID?
+            if fabrication {
+                guard let row = comparison.rows.first else { throw MCPFailure("Choose one configuration.") }
+                if let issue = row.error { throw MCPFailure(issue) }
+                guard let selected = drawing ?? (row.bodies.count == 1 ? row.bodies.first?.id : nil) else {
+                    throw MCPFailure("Use compare_configurations and specify drawingBodyID for a multi-body configuration.")
+                }
+                body = selected
+                result["drawingBodyID"] = selected.description
+            } else {
+                body = nil
+            }
+            try await doc.exportComparedConfigurations(comparison, to: url, replacingExisting: overwrite, drawingBodyID: body,
+                                                       validate: { try ticket.validate() })
+            result["stlCount"] = comparison.rows.reduce(0) { $0 + $1.bodies.count }
+        }
+        return result
     }
 
     private struct FormulaChange: Decodable {

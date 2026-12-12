@@ -139,6 +139,8 @@ The blue fin is the source of the circular pattern. Two parameters control the d
 2. Choose **Preview** on **Low profile**. The fin count drops from 32 to 16 and overall height falls from 46 to 22 mm. The 116 mm flange and all eight mounting holes stay in place.
 3. Choose **Apply** to switch to the shorter cooler. **Undo** restores the tower in one step.
 
+**Export without switching designs.** Compare both configurations again and choose **Export STL Archive…**. The ZIP contains 56 meshes, 36 for Tower and 20 for Low profile. Preview **Low profile**, set **Drawing Body** to **Mounting flange** and choose **Export Fabrication Package…**. Cancel the comparison. Open the extracted `project.maccad` to see the short cooler alongside the original tower. [Fabrication guide](../docs/solid-modeling.md#export-one-configuration-for-fabrication) · [Export through MCP](../docs/mcp.md#export-configuration-archives)
+
 ### 26 Vega Roller Carousel
 
 [Open the editable model](26%20Vega%20Roller%20Carousel.maccad) · [Keep a reusable Part Library](../docs/solid-modeling.md#keep-a-reusable-part-library) · [Reuse a roller through MCP](../docs/mcp.md#reuse-a-part-library-component)

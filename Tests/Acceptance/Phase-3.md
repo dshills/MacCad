@@ -3564,6 +3564,12 @@ Run the [MCP harness](../../docs/mcp.md#verify-a-build). Verify component creati
 
 On a copy of [Orion Index Table](../../Examples/README.md#21-orion-index-table), rotate the index arm to 90° about Z. Its five bodies retain the 19 mm placement height. The handle insert’s center moves to XY (0, 54) mm. The eight fixed bodies and all 40 feature records stay unchanged.
 
+## Local MCP configuration archives
+
+The stdio harness exports short and long variants in requested order, reads back the ZIP and checks native and STL volumes, triangle counts, STEP proof, SVG, parts CSV and editable project. Reopening the 720 mm³ part leaves the original at 240 mm³. Failed rebuilds, stale revisions and overwrite refusal preserve an existing ZIP. An unknown drawing body creates no file.
+
+On a disposable [Atlas](../../Examples/README.md#25-atlas-radial-cooler), the STL archive passed its ZIP integrity check with 36 Tower meshes and 20 Low profile meshes. The multi-body package required a drawing selection. With **Mounting flange** selected its SVG section was at Z = −2.5 mm with no warnings. The extracted project reopened with 20 solids and the original retained all 36.
+
 ## Local MCP parts list
 
 The stdio harness creates a 288 mm³ shim and a linked copy, hides the copy and verifies a single row with 576 mm³ total volume. It tests spreadsheet quoting and formula protection, preserved destination bytes on stale revision and overwrite refusal, and Undo after export. On a copy of [Pulsar](../../Examples/README.md#29-pulsar-socket-bank), hiding the sixth barrel retains all 26 parts in six rows and increments the barrel row's hidden count. Undo restores the original list.

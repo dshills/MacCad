@@ -454,6 +454,16 @@ The proposed cooler has 24 fins, each 24 mm tall. The indices above follow Atlas
 
 To replace a saved set with all current unlocked formulas, pass its `configurationID` and a `name` to `maccad_capture_configuration`. To delete a saved set while keeping the current geometry, use `maccad_remove_configuration` with its ID. Like edits, these calls require `document` and `revision` and return a plan for review. Saving formulas can succeed even when a solid cannot rebuild. Compare before switching to catch errors.
 
+### Export configuration archives
+
+Both exports rebuild saved configurations without applying them. Include `document`, the current `revision` and an absolute `.zip` destination in `path`. Existing files require `overwrite: true`. The native export shows progress and supports Cancel. A failed rebuild, canceled export or changed document stops publication.
+
+On a copy of [Atlas](../Examples/README.md#25-atlas-radial-cooler), start with Tower active and use the IDs from the comparison above.
+
+1. Call `maccad_export_configuration_stl_archive` with `configurationIDs` in Tower, Low profile order. The response gives `stlCount: 56`. The ZIP manifest lists 36 meshes for Tower and 20 for Low profile, including any hidden parts in their assembly positions.
+2. Call `maccad_export_configuration_fabrication_package` with the Low profile `configurationID`, the **Mounting flange** body ID from that row as `drawingBodyID` and a different path. For a single solid, omit `drawingBodyID` to draw it automatically.
+3. Extract the [fabrication package](solid-modeling.md#export-one-configuration-for-fabrication) and open `project.maccad`. The exported cooler has 16 fins and 20 solids. The original still has 32 fins and 36 solids. Check the flange section in `drawing.svg` and match the IDs in `manifest.json` with the STEP, STL and CSV entries.
+
 ### Check assembly travel
 
 Call `maccad_list_motions` with the document ID. Choose a saved slider, hinge or screw drive by name and keep its `motionID` and the returned `revision`. Each entry reports the current `position`, `unit` and connected body IDs. Check for a `diagnostic` before using the `minimum` and `maximum` limits. For a resolved screw drive, `leadMM` is the travel per turn and `nutPositionMM` is measured from the shaft origin. Fixed joints have no travel and are omitted.

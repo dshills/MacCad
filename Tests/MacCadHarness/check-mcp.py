@@ -14,6 +14,7 @@ import sys
 import time
 from uuid import uuid4
 from xml.etree import ElementTree
+from zipfile import ZipFile
 
 
 class Client:
@@ -82,6 +83,7 @@ def check(client, scratch):
             "maccad_list_joints", "maccad_create_joint", "maccad_edit_joint", "maccad_remove_joint",
             "maccad_lead_screw", "maccad_matching_nut", "maccad_list_screw_drives",
             "maccad_create_screw_drive", "maccad_edit_screw_drive", "maccad_remove_screw_drive",
+            "maccad_export_configuration_stl_archive", "maccad_export_configuration_fabrication_package",
             "maccad_list_configurations", "maccad_capture_configuration", "maccad_edit_configuration",
             "maccad_remove_configuration", "maccad_compare_configurations", "maccad_preview_configuration",
             "maccad_list_library_parts", "maccad_save_library_part", "maccad_insert_library_part",
@@ -654,6 +656,11 @@ def check_configurations(client, scratch):
     invalid, valid = call("compare_configurations", revision=rev, configurationIDs=[high, low])["rows"]
     assert invalid["diagnostic"] and "bodies" not in invalid
     assert math.isclose(valid["bodies"][0]["volumeMM3"], 240)
+    protected = scratch / "Do not replace.zip"
+    protected.write_bytes(b"older export")
+    call("export_configuration_stl_archive", configurationIDs=[low, high], revision=rev,
+         path=str(protected), overwrite=True, error=True)
+    assert protected.read_bytes() == b"older export"
     preview("preview_configuration", "failed", configurationID=high)
     assert call("get_model")["manifest"] == before
     change["formula"]["text"] = "12 mm"
@@ -662,6 +669,47 @@ def check_configurations(client, scratch):
     assert math.isclose(proof["bodies"][0]["volumeMM3"], 720)
     call("cancel_plan", planId=proof["planId"])
     assert math.isclose(call("get_model")["document"]["bodies"][0]["volumeMM3"], 240)
+    # Export the saved configurations while the short part remains active.
+    baseline = call("get_model")["manifest"]
+    rev = call("list_configurations")["revision"]
+    path = scratch / "Variants.zip"
+    path.write_bytes(b"existing archive")
+    archive = dict(path=str(path), configurationIDs=[high, low])
+    call("export_configuration_stl_archive", revision=rev, error=True, **archive)
+    call("export_configuration_stl_archive", revision=rev - 1, overwrite=True, error=True, **archive)
+    assert path.read_bytes() == b"existing archive"
+    saved = call("export_configuration_stl_archive", revision=rev, overwrite=True, **archive)
+    assert saved["stlCount"] == 2 and saved["configurationIDs"] == [high, low]
+    with ZipFile(path) as variants:
+        assert variants.testzip() is None
+        proof = json.loads(variants.read("manifest.json"))
+        assert [v["configurationId"] for v in proof["configurations"]] == [high, low]
+        for variant, volume in zip(proof["configurations"], [720, 240]):
+            part, = variant["parts"]
+            mesh = variants.read(part["filename"])
+            assert math.isclose(part["volumeMm3"], volume) and math.isclose(part["stlVolumeMm3"], volume)
+            assert len(mesh) == 84 + 50 * part["stlTriangleCount"]
+    package = scratch / "Fabrication.zip"
+    fabrication = dict(revision=rev, path=str(package), configurationID=high)
+    call("export_configuration_fabrication_package", drawingBodyID=str(uuid4()), error=True, **fabrication)
+    assert not package.exists()
+    saved = call("export_configuration_fabrication_package", **fabrication)
+    with ZipFile(package) as files:
+        assert files.testzip() is None
+        proof = json.loads(files.read("manifest.json"))
+        assert proof["configuration"]["id"] == high and proof["drawing"]["bodyId"] == saved["drawingBodyID"]
+        part, = proof["parts"]
+        assert part["bodyId"] == saved["drawingBodyID"] and math.isclose(part["step"]["importedVolumeMm3"], 720)
+        assert files.read("model.step").startswith(b"ISO-10303-21")
+        assert files.read(part["filename"]) and part["bodyId"] in files.read("parts-list.csv").decode()
+        assert ElementTree.fromstring(files.read("drawing.svg")).tag.endswith("svg")
+        restored = scratch / "project.maccad"
+        restored.mkdir()
+        (restored / "manifest.json").write_bytes(files.read("project.maccad/manifest.json"))
+    reopened = client.call("open_document", path=str(restored))
+    assert math.isclose(reopened["bodies"][0]["volumeMM3"], 720)
+    client.call("close_document", document=reopened["id"])
+    assert call("get_model")["manifest"] == baseline
     apply("preview_configuration", configurationID=high)
     path = str(scratch / "Two lengths.maccad")
     call("save_document", path=path)
@@ -2820,4 +2868,4 @@ if __name__ == "__main__":
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
     if not benchmark_only:
-        print("MacCad MCP verified: Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+        print("MacCad MCP verified: Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
