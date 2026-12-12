@@ -3267,6 +3267,14 @@ A reverse extrusion with a 2 mm start offset spanned Y = −2 to 10 mm at 12 mm 
 
 All five focused tests passed. The full Xcode suite passed 1,126 tests with three opt-in skips and zero failures in 297.75 seconds of testing. Source hashes matched. All test instances exited, managed scratch was empty, and the recovery and MacCad `/tmp` inventories matched their baselines.
 
+## Direct sketch drawing and temporary pan
+
+The hosted native Sketch workspace routed AppKit press, drag, and release events onto XZ. Dragging opposite corners created a 60 × 40 mm rectangle. Dragging from the center to the rim created a circle with a 5 mm radius. The exact **Diameter** field also accepted the named 10 mm `bore` input. The 8 mm extrusion matched 8(2,400 − 25π) mm³, or 18,571.681 mm³, in OCCT. Reopening preserved its body version and dimensions. STL retained the opening and the matching signed volume within tessellation tolerance.
+
+The same native canvas placed a dimensioned 12 mm × 1 in rectangle, a slot with an exact center distance and width, and a chain of joined lines. Each completed shape or segment took one Sketch Undo step. Escape retired an unfinished press without adding an edit. Middle-button and Space pans retained the click anchor and typed sizes. Releasing kept the pan, while Escape, focus loss, or stale input restored framing. Right-click and Shift-F10 still opened the sketch context menu.
+
+Eight focused sketch and inference tests passed. Five focused navigation and context-menu tests passed.
+
 ## Toolbar operation drops
 
 In the hosted MacCad window, clicking the native Extrude toolbar button opened the regular command. The drop workflow highlighted the smaller of two closed XZ regions and previewed only that region. Its exact bounds were X = 80–100 mm, Y = −8–0 mm, and Z = 0–10 mm, with a volume of 1,600 mm³. Cancel preserved the starting sketch and history. One Apply created the body, and Undo, Redo, and native reopening kept the expected region, body version, and dimensions.

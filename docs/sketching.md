@@ -24,9 +24,20 @@ Choose **Point** in the Sketch toolbar and click to place a diamond marker. Snap
 
 Finish a sketch containing just points to make a drill layout. Use it with **Hole from Sketch Plane** or **Hole → Placement → Sketch Centers**. The Hole feature controls the drilled diameter. Points can share a sketch with profile curves. The curves still define the solid outline and the DXF export.
 
+## Draw profiles on the canvas
+
+- **Line**. Click a start and an endpoint. Keep clicking to add joined segments from the last solved endpoint. Each segment takes one Sketch Undo step. Choose **New Line** or press Escape to start a separate run with Line still active.
+- **Rectangle**. Drag between opposite corners or click each corner. For exact size, click the first corner, point toward the desired quadrant, enter **Width** and **Height**, and choose **Place** or press Return.
+- **Circle**. Drag from the center to the rim or click both locations. For exact size, click the center and enter **Diameter** before placing the circle.
+- **Slot**. Drag between its two cap centers or click the centers in order. Then click or drag away from the centerline to set the width. For exact size, enter **Slot width** and optionally **Center distance** before choosing **Place**.
+
+The exact size fields accept the document’s units, explicit units such as `1 in`, or named length expressions. Those dimensions appear in the sketch ledger for later edits. Escape cancels a held placement without adding geometry. After a click, Escape or **New Start** clears the pending shape.
+
 ## Select, constrain, and edit geometry
 
-Select whole curves to reveal the applicable Offset Outline, Mirror, Pattern, and Delete actions. Right-click the sketch canvas or press **Shift-F10** after clicking in it to open the same actions for the current selection. Right-drag pans the sketch. Delete uses the normal linked-geometry checks, and Sketch Undo restores the selection’s geometry and constraints.
+Select whole curves to reveal the applicable Offset Outline, Mirror, Pattern, and Delete actions. Right-click the sketch canvas or press **Shift-F10** after clicking in it to open the same actions for the current selection. Delete uses the normal linked-geometry checks, and Sketch Undo restores the selection’s geometry and constraints.
+
+Hold **Space** and drag, middle-drag, or right-drag to pan. Release to keep the new framing, or press Escape during the drag to restore it. Panning keeps a click-started shape and cancels an unfinished press-drag.
 
 In Sketch **Select**, hover highlights the point or curve that a click will select. Grab a highlighted endpoint or center to move it. The point keeps its offset from the cursor throughout the drag. When independent points overlap, use **Entities** or click to cycle through the handles. Dragging at that location moves the selected handle.
 

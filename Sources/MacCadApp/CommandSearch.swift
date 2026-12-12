@@ -59,7 +59,7 @@ struct CommandSearch: View {
         private static let toolKeywords: [SketchTools.Tool: String] = [
             .select: "cursor point", .point: "draw drill center construction location coordinate",
             .line: "draw segment", .rectangle: "draw box corners",
-            .circle: "draw round center radius", .arc: "draw curve three points",
+            .circle: "draw round center radius diameter", .slot: "draw capsule oblong centers width", .arc: "draw curve three points",
             .spline: "draw cubic Bezier control points", .trim: "remove span",
             .extend: "lengthen line arc endpoint close gap boundary",
             .translate: "drag move connected group rigid",

@@ -51,6 +51,8 @@ For inline solid dimensions, select a feature in the viewport and change a share
 
 For direct Extrude depth, drag the handle of an XZ plate from 8 to 12 mm, use the viewport arrow keys, and compare the result with exact native bounds and volume. Verify reverse, symmetric, and two-sided placement, cancellation while proof is pending, linked depth protection, and one-step Apply. [Extrude handle guide](docs/solid-modeling.md#drag-the-extrude-depth)
 
+For direct sketch drawing, drag a rectangle and circle on XZ, then verify the 8 mm solid and STL against the expected outline and opening. Type exact sizes for a rectangle and slot, draw successive Line segments, and verify per-shape Undo. Check middle-button and Space panning, context clicks, and interruption with a click-started shape still open. [Sketch guide](docs/sketching.md#place-a-sketch-point)
+
 For toolbar operation drops, drag Extrude onto one of two XZ sketch regions and verify the exact preview, Apply, Undo, and reopen. Drop Fillet and Chamfer onto the same persistent solid edge and compare the two previews with known volumes. Reject stale, hidden, and occluded targets. [Operation drop guide](docs/solid-modeling.md#drag-a-modeling-tool-onto-geometry)
 
 For contextual sketch relations, preview the solved geometry and downstream solids before applying. Verify a skewed plate's changed exact volume, grouped constraints in one Sketch Undo, and rejection of conflicts, stale selections, and failed native rebuilds. [Sketch relation guide](docs/sketching.md#preview-a-sketch-relation)
