@@ -1448,6 +1448,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
                     throw SketchError.invalid("A projected circle, arc, or spline requires one source-controlled curve lock.")
                 }
                 unownedLocks.remove(anchor.id)
+            case .point:
+                throw SketchError.invalid("A sketch point cannot receive a projected edge.")
             }
         }
         guard unownedLocks.isEmpty else {

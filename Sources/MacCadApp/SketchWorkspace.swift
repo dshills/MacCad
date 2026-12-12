@@ -6,7 +6,7 @@ import simd
 
 extension SketchEntity {
     var pointHandles: [(reference: SketchRef, position: Point2)] {
-        [SketchRef.Role.start, .end, .center, .control1, .control2].compactMap { role in
+        [SketchRef.Role.point, .start, .end, .center, .control1, .control2].compactMap { role in
             curve.point(role).map { (SketchRef(id, role), $0) }
         }
     }
@@ -572,12 +572,12 @@ final class SketchTools: ObservableObject {
     }
 
     enum Tool: String, CaseIterable {
-        case select = "Select", line = "Line", rectangle = "Rectangle", circle = "Circle"
+        case select = "Select", point = "Point", line = "Line", rectangle = "Rectangle", circle = "Circle"
         case arc = "Arc", spline = "Spline", trim = "Trim", extend = "Extend"
 
         var icon: String {
             switch self {
-            case .select: "cursorarrow"; case .line: "line.diagonal"; case .rectangle: "rectangle"; case .circle: "circle"
+            case .select: "cursorarrow"; case .point: "diamond"; case .line: "line.diagonal"; case .rectangle: "rectangle"; case .circle: "circle"
             case .arc: "point.topleft.down.to.point.bottomright.curvepath"; case .spline: "scribble"
             case .trim: "scissors"; case .extend: "arrow.right.to.line"
             }
@@ -586,6 +586,7 @@ final class SketchTools: ObservableObject {
         var prompts: [String] {
             switch self {
             case .select: ["Select geometry or drag a point"]
+            case .point: ["Place a sketch point"]
             case .line: ["Place the start point", "Place the end point"]
             case .rectangle: ["Place the first corner", "Place the opposite corner"]
             case .circle: ["Place the center", "Set the radius"]
@@ -598,7 +599,7 @@ final class SketchTools: ObservableObject {
 
         var pointCount: Int {
             switch self {
-            case .line, .rectangle, .circle: 2; case .arc: 3; case .spline: 4; case .select, .trim, .extend: 0
+            case .point: 1; case .line, .rectangle, .circle: 2; case .arc: 3; case .spline: 4; case .select, .trim, .extend: 0
             }
         }
     }
@@ -818,6 +819,23 @@ final class SketchTools: ObservableObject {
         toolActivation = UUID()
     }
 
+    func placePoint(at position: Point2, snap: SketchSnap? = nil, in document: SceneDocument) {
+        guard tool == .point, document.canChooseSketchTool, let sketch = document.sketch else { return }
+        if let resolved = snap.map({ $0.position(in: sketch.draft) }) ?? position,
+           let existing = Self.reusablePoint(at: resolved, in: sketch.draft) {
+            select(existing, additive: false)
+            return
+        }
+        document.editSketch { try Self.draw(.point, guides: [position], snaps: [snap], in: &$0) }
+    }
+
+    private static func reusablePoint(at position: Point2, in draft: SketchDraft) -> SketchRef? {
+        draft.entities.first { entity in
+            if case .point(let point) = entity.curve { return simd_distance(position, point) <= SketchSolver.linearTolerance }
+            return false
+        }?.wholeReference
+    }
+
     static func draw(_ tool: Tool, guides: [Point2], snaps: [SketchSnap?], in draft: inout SketchDraft,
                      curveID: CADID = CADID(), tangentAtStart: Bool = false) throws {
         guard tool.pointCount > 0, guides.count == tool.pointCount, guides.count == snaps.count else { return }
@@ -826,9 +844,16 @@ final class SketchTools: ObservableObject {
             guard let position = snap.position(in: draft) else { throw SketchError.invalid("A drawing snap is no longer available.") }
             return position
         }
-        let first = points[0], second = points[1]
+        let first = points[0]
+        if tool == .point {
+            guard reusablePoint(at: first, in: draft) == nil else { return }
+            let id = try draft.addPoint(first, id: curveID)
+            if let snap = snaps[0] { draft.constraints.append(snap.constraint(for: SketchRef(id, .point))) }
+            return
+        }
+        let second = points[1]
         switch tool {
-        case .select, .trim, .extend: return
+        case .select, .point, .trim, .extend: return
         case .rectangle: try draft.rectangle(first, second, attachingFirst: snaps[0], attachingOpposite: snaps[1])
         case .line: add(.line(first, second), attachments: [(.start, snaps[0]), (.end, snaps[1])], to: &draft)
         case .circle: add(.circle(center: first, radius: simd_distance(first, second)), attachments: [(.center, snaps[0])], to: &draft)
@@ -1212,7 +1237,7 @@ struct SketchCanvas: View {
                     }
                     .buttonStyle(.plain).disabled(!document.canChooseSketchTool)
                     .help(tool == .select
-                          ? "Drag a point to move it. Drag empty space left to right to select enclosed curves, or right to left to include curves the box touches. Hold Command to toggle."
+                          ? "Drag a point to move it. Drag empty space left to right to select enclosed geometry, or right to left to include touched curves. Hold Command to toggle."
                           : tool.rawValue)
                     .accessibilityLabel(tool.rawValue).accessibilityAddTraits(selected ? [.isSelected] : [])
                 }
@@ -1337,15 +1362,25 @@ struct SketchCanvas: View {
                     || mirror?.previewIsCurrent == false || outline?.previewIsCurrent == false
                 let previewInk = previousPreview ? style.secondary : style.linear
                 for entity in preview.session.draft.entities where preview.created.contains(entity.id) {
-                    context.stroke(plane.path(for: entity.curve), with: .color(previewInk), style: StrokeStyle(lineWidth: 2.4, lineCap: .round, dash: [5, 4]))
+                    drawPreviewGeometry(entity.curve, color: previewInk, stroke: StrokeStyle(lineWidth: 2.4, lineCap: .round, dash: [5, 4]),
+                                        in: plane, context: context)
                 }
             }
             if let move, let preview = movePreview { drawMovePreview(preview, current: move.previewIsCurrent, in: plane, context: context) }
             if let paste, let anchor = paste.placement ?? interaction.pastePointer.map(plane.world) {
                 drawPastePlacement(paste, at: anchor, in: plane, context: context)
             }
-            func drawHandle(_ ref: SketchRef, _ point: Point2, emphasized: Bool) {
+            @MainActor func drawHandle(_ ref: SketchRef, _ point: Point2, emphasized: Bool) {
                 let loc = plane.screen(point)
+                if ref.role == .point, let id = ref.entityId {
+                    guard !previewCurves.contains(id) else { return }
+                    let invalid = document.profileIssues.contains(id.description) || rejection?.entities.contains(id) == true
+                    let ink = invalid ? style.invalid
+                        : emphasized ? (marqueeHits.contains(id) ? marqueeInk ?? style.linear : style.linear)
+                        : linked.contains(id) ? style.linear.opacity(0.75) : style.ink
+                    drawStandalonePoint(loc, color: ink, emphasized: emphasized || invalid, in: context)
+                    return
+                }
                 if drawingToolActive, hoveredHandle == ref {
                     context.stroke(Path(ellipseIn: CGRect(x: loc.x - 7, y: loc.y - 7, width: 14, height: 14)), with: .color(style.linear), lineWidth: 1.5)
                 }
@@ -1385,6 +1420,9 @@ struct SketchCanvas: View {
                 context.stroke(directionMark, with: .color(style.linear), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
             }
             let guidePoints = tools.drawingPreviewGuides(in: session.draft)
+            if tools.tool == .point, let point = interaction.guidePoint, hoveredHandle?.role != .point {
+                drawStandalonePoint(plane.screen(point), color: style.count, emphasized: false, in: context)
+            }
             if !guidePoints.isEmpty {
                 context.stroke(guidePath(guidePoints, in: plane), with: .color(style.count), style: StrokeStyle(lineWidth: 1, dash: [4]))
                 for point in guidePoints {
@@ -1441,7 +1479,7 @@ struct SketchCanvas: View {
                     let nextHover: SketchRef? = if case .point(let ref)? = hit?.anchor { ref } else { nil }
                     if interaction.snapHit?.anchor != hit?.anchor || interaction.snapHit?.point != hit?.point { interaction.snapHit = hit }
                     updateHover(nextHover)
-                    let nextGuide: Point2? = tools.guides.isEmpty ? nil : (projected ?? hit?.point ?? world)
+                    let nextGuide: Point2? = tools.tool == .point || !tools.guides.isEmpty ? (projected ?? hit?.point ?? world) : nil
                     if interaction.guidePoint != nextGuide { interaction.guidePoint = nextGuide }
                 }
             case .ended:
@@ -1476,14 +1514,35 @@ struct SketchCanvas: View {
         context.stroke(mark, with: .color(color), lineWidth: 1.5)
     }
 
+    private func drawStandalonePoint(_ center: CGPoint, color: Color, emphasized: Bool, in context: GraphicsContext) {
+        let radius: CGFloat = emphasized ? 6 : 4.5
+        let marker = Path { path in
+            path.move(to: CGPoint(x: center.x, y: center.y - radius))
+            path.addLine(to: CGPoint(x: center.x + radius, y: center.y))
+            path.addLine(to: CGPoint(x: center.x, y: center.y + radius))
+            path.addLine(to: CGPoint(x: center.x - radius, y: center.y))
+            path.closeSubpath()
+        }
+        context.fill(marker, with: .color(emphasized ? color : style.paper))
+        context.stroke(marker, with: .color(color), lineWidth: emphasized ? 1.6 : 1.3)
+    }
+
+    private func drawPreviewGeometry(_ curve: Curve, color: Color, stroke: StrokeStyle, in plane: Paper, context: GraphicsContext) {
+        if case .point(let position) = curve {
+            drawStandalonePoint(plane.screen(position), color: color, emphasized: false, in: context)
+        } else {
+            context.stroke(plane.path(for: curve), with: .color(color), style: stroke)
+        }
+    }
+
     private func drawMovePreview(_ preview: SketchGeometryPreview, current: Bool, in plane: Paper, context: GraphicsContext) {
         for entity in session.draft.entities where preview.source.contains(entity.id) {
-            context.stroke(plane.path(for: entity.curve), with: .color(style.secondary.opacity(0.65)),
-                           style: StrokeStyle(lineWidth: 1.6, dash: entity.construction ? [5, 4] : []))
+            drawPreviewGeometry(entity.curve, color: style.secondary.opacity(0.65),
+                                stroke: StrokeStyle(lineWidth: 1.6, dash: entity.construction ? [5, 4] : []), in: plane, context: context)
         }
         for entity in preview.session.draft.entities where preview.source.contains(entity.id) {
-            context.stroke(plane.path(for: entity.curve), with: .color(style.linear.opacity(current ? 1 : 0.65)),
-                           style: StrokeStyle(lineWidth: 2.4, lineCap: .round, dash: [5, 4]))
+            drawPreviewGeometry(entity.curve, color: style.linear.opacity(current ? 1 : 0.65),
+                                stroke: StrokeStyle(lineWidth: 2.4, lineCap: .round, dash: [5, 4]), in: plane, context: context)
         }
     }
 
@@ -1491,8 +1550,8 @@ struct SketchCanvas: View {
         if paste.preview == nil {
             let geometry = paste.payload.geometry, offset = anchor - geometry.anchor
             for entity in geometry.entities {
-                context.stroke(plane.path(for: entity.curve.translated(by: offset)), with: .color(style.linear.opacity(0.75)),
-                               style: StrokeStyle(lineWidth: 1.6, dash: [5, 4]))
+                drawPreviewGeometry(entity.curve.translated(by: offset), color: style.linear.opacity(0.75),
+                                    stroke: StrokeStyle(lineWidth: 1.6, dash: [5, 4]), in: plane, context: context)
             }
         }
         let s = plane.screen(anchor)
@@ -1513,6 +1572,7 @@ struct SketchCanvas: View {
             return Path { $0.addLines(points.map(plane.screen)) }
         }
         switch tools.tool {
+        case .point: return Path()
         case .select, .line, .trim, .extend: points = [anchor, guidePoint]
         case .rectangle: points = [anchor, Point2(guidePoint.x, anchor.y), guidePoint, Point2(anchor.x, guidePoint.y), anchor]
         case .circle: return plane.path(for: .circle(center: anchor, radius: simd_distance(anchor, guidePoint)))
@@ -1553,7 +1613,7 @@ struct SketchCanvas: View {
         let editable = authoredSketchEntities
         let editableHandles = SketchCanvasCache.handles(in: editable, draft: session.draft, tool: tools.tool, selection: tools.selection,
                                                         activeConstraint: activeConstraint, hover: interaction.hover, highlighted: tools.highlightedReference)
-        return plane.drawingSnap(at: location, handles: editableHandles, entities: editable)
+        return plane.drawingSnap(at: location, handles: editableHandles, entities: editable, preferExistingPoint: tools.tool == .point)
     }
 
     private var movedCurveBounds: Paper.Bounds? {
@@ -1659,6 +1719,10 @@ struct SketchCanvas: View {
         }
         if tools.tool == .select { select(at: location, plane: plane, handles: handles); return }
         let nearest = drawingSnap(at: location, plane: plane)
+        if tools.tool == .point {
+            tools.placePoint(at: nearest?.point ?? plane.world(location), snap: nearest?.anchor, in: document)
+            return
+        }
         if tools.tool == .spline {
             let world = plane.world(location)
             let snap = tools.constrainedSplineHandle(world, in: session.draft) == nil ? nearest : nil
@@ -1801,6 +1865,7 @@ struct Paper {
 
         private static func extrema(of curve: Curve) -> [Point2] {
             switch curve {
+            case .point(let position): return [position]
             case .line(let first, let second): return [first, second]
             case .circle(let center, let radius): return [center - Point2(repeating: radius), center + Point2(repeating: radius)]
             case .arc(let center, let radius, let start, let sweep):
@@ -1898,8 +1963,9 @@ struct Paper {
         return nearest.0
     }
 
-    func drawingSnap(at cursor: CGPoint, handles: [(SketchRef, Point2)], entities: [SketchEntity]) -> SnapHit? {
-        var best = pointHits(handles, at: cursor, preferOrigin: true).first.map { SnapHit(anchor: .point($0.0), point: $0.1) }
+    func drawingSnap(at cursor: CGPoint, handles: [(SketchRef, Point2)], entities: [SketchEntity],
+                     preferExistingPoint: Bool = false) -> SnapHit? {
+        var best = pointHits(handles, at: cursor, preferOrigin: !preferExistingPoint).first.map { SnapHit(anchor: .point($0.0), point: $0.1) }
         func distance(to p: CGPoint) -> CGFloat { hypot(p.x - cursor.x, p.y - cursor.y) }
         var bestDistance = best.map { distance(to: screen($0.point)) } ?? .infinity
         let visible = CGRect(origin: .zero, size: size)
@@ -1927,6 +1993,7 @@ struct Paper {
             ? nil : SketchSelectionBox(minimum: world(.zero), maximum: world(CGPoint(x: size.width, y: size.height)))
         let deviation = 0.25 / scale
         return entities.compactMap { entity in
+            guard entity.curve.isProfileEdge else { return nil }
             let point: Point2, distance: Double
             if let visible {
                 guard let clipped = visible.closestVisiblePoint(on: entity.curve, to: cursor, splineDeviation: deviation) else { return nil }
@@ -1968,6 +2035,7 @@ struct Paper {
 
     private static func pointPrecedes(_ first: SketchRef, _ second: SketchRef, preferOrigin: Bool) -> Bool {
         if (first == .origin) != (second == .origin) { return preferOrigin ? first == .origin : second == .origin }
+        if (first.role == .point) != (second.role == .point) { return first.role == .point }
         if first.entityId != second.entityId { return (first.entityId?.description ?? "") < (second.entityId?.description ?? "") }
         return first.role.rawValue < second.role.rawValue
     }
@@ -1996,6 +2064,7 @@ struct Paper {
     func curveSpans(for curve: Curve) -> [[CGPoint]] {
         let center: Point2, radius: Double, start: Double, sweep: Double
         switch curve {
+        case .point: return []
         case .line(let a, let b): return [[screen(a), screen(b)]]
         case .circle(let c, let r): (center, radius, start, sweep) = (c, r, 0, 2 * .pi)
         case .arc(let c, let r, let a, let s): (center, radius, start, sweep) = (c, r, a, s)
@@ -2058,6 +2127,12 @@ struct SketchInspector: View {
         var errorDescription: String? { message }
     }
 
+    private struct PointCoordinateRequest: Identifiable {
+        let reference: SketchRef
+        let position: Point2
+        var id: SketchRef { reference }
+    }
+
     private struct PrecisionInputs {
         var rectanglePlacement: SketchDraft.RectanglePlacement
         var rectangleX = "0", rectangleY = "0", width = "60", height = "40"
@@ -2092,6 +2167,8 @@ struct SketchInspector: View {
     @State private var dimensionDrafts: [CADID: SketchDimensionDraft] = [:]
     @State private var dimensionFailure: SketchDimensionDraft.Failure?
     @State private var expandedPoints: Set<CADID> = []
+    @State private var pointCoordinateRequest: PointCoordinateRequest?
+    @State private var pendingPointConstraint: CADID?
     @State private var constraintsExpanded = false
     @State private var planeOffsetDraft: String?
     @State private var planeOffsetIssue: String?
@@ -2132,6 +2209,12 @@ struct SketchInspector: View {
                         Task { @MainActor in await Task.yield(); scroll.scrollTo(id) }
                     } else { scroll.scrollTo(id, anchor: .top) }
                 }
+                .onChange(of: session.draft.constraints.map(\.id)) { _, constraints in
+                    if let id = pendingPointConstraint, constraints.contains(id) {
+                        pendingPointConstraint = nil
+                        tools.focus(id)
+                    }
+                }
                 .onChange(of: tools.precisionInputRequest) { _, request in
                     guard let request else { return }
                     let field: Input
@@ -2170,13 +2253,18 @@ struct SketchInspector: View {
 
     private func selectedCurveDeletion(_ deletion: SketchDeletion) -> some View {
         func count(_ n: Int, _ singular: String) -> String { "\(n.formatted()) \(singular)\(n == 1 ? "" : "s")" }
-        var impact = [count(deletion.entityIDs.count, "curve")]
+        let points = session.draft.entities.lazy.filter { $0.curve.kind == .point && deletion.entityIDs.contains($0.id) }.count
+        let curves = deletion.entityIDs.count - points
+        let title = points == 0 ? "Delete Selected Curves" : curves == 0 ? "Delete Selected Points" : "Delete Selected Geometry"
+        var impact: [String] = []
+        if points > 0 { impact.append(count(points, "point")) }
+        if curves > 0 { impact.append(count(curves, "curve")) }
         if !deletion.outlineIDs.isEmpty { impact.append(count(deletion.outlineIDs.count, "linked offset")) }
         if !deletion.patternIDs.isEmpty { impact.append(count(deletion.patternIDs.count, "sketch pattern")) }
         if !deletion.mirrorIDs.isEmpty { impact.append(count(deletion.mirrorIDs.count, "linked mirror")) }
         if !deletion.constraintIDs.isEmpty { impact.append(count(deletion.constraintIDs.count, "constraint")) }
         return VStack(alignment: .leading, spacing: 4) {
-            Button(role: .destructive, action: document.deleteSelectedSketchCurves) { Label("Delete Selected Curves", systemImage: "trash") }
+            Button(role: .destructive, action: document.deleteSelectedSketchCurves) { Label(title, systemImage: "trash") }
                 .buttonStyle(.borderless).disabled(!document.canDeleteSketchSelection)
             Text("Removes \(impact.formatted(.list(type: .and))).")
                 .font(.caption).foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
@@ -2525,50 +2613,110 @@ struct SketchInspector: View {
             HStack { referenceSelection("Origin", reference: .origin, highlighted: tools.selection.contains(.origin)) }
                 .onHover { highlight(.origin, hovering: $0) }
             ForEach(Array(session.draft.entities.enumerated()), id: \.element.id) { index, entity in
-                let title = "\(entity.curve.kind.rawValue.capitalized) \(index + 1)", reference = SketchRef(entity.id, .entity)
-                let expanded = Binding(get: { expandedPoints.contains(entity.id) }, set: {
-                    if $0 { expandedPoints.insert(entity.id) } else { expandedPoints.remove(entity.id) }
-                })
-                DisclosureGroup(isExpanded: expanded) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(entity.pointHandles, id: \.reference) { handle in
-                            let role = handle.reference.role.pointLabel
-                            HStack(spacing: 6) {
-                                referenceSelection(role, reference: handle.reference,
-                                                   highlighted: tools.selection.contains(handle.reference),
-                                                   name: "\(title) \(role)", detail: handle.position.formattedCoordinates(in: document.unit))
-                            }.onHover { highlight(handle.reference, hovering: $0) }
-                        }
-                    }.padding(.leading, 8)
-                } label: {
-                    HStack {
-                        referenceSelection(title, reference: reference, highlighted: tools.selection.contains { $0.entityId == entity.id })
-                        if projected.contains(entity.id) || linked.contains(entity.id) {
-                            Image(systemName: "link").foregroundStyle(style.linear)
-                                .help(linked.contains(entity.id) ? "Edit the linked operation to change this copy."
-                                      : entity.construction ? "Linked construction geometry" : "Linked profile geometry")
-                        }
-                        if !linked.contains(entity.id) {
-                            Button {
-                                document.editSketch { draft in
-                                    if let match = draft.entities.firstIndex(where: { $0.id == entity.id }) {
-                                        draft.entities[match].construction.toggle()
-                                    }
-                                }
-                            } label: { Image(systemName: entity.construction ? "line.diagonal" : "pencil.line") }
-                            .help("Toggle construction geometry").accessibilityLabel("Construction for \(entity.curve.kind.rawValue) \(index + 1)")
-                            Button(role: .destructive) { document.deleteSketchCurves([entity.id]) } label: { Image(systemName: "trash") }
-                                .disabled(!document.canDeleteSketchCurves)
-                                .help(linkedSources.contains(entity.id) ? "Delete this curve and the linked copies that depend on it."
-                                      : "Delete this curve and any attached constraints.")
-                                .accessibilityLabel("Delete \(entity.curve.kind.rawValue) \(index + 1)")
-                        }
-                    }.onHover { highlight(reference, hovering: $0) }
+                let title = "\(entity.curve.kind.rawValue.capitalized) \(index + 1)", reference = entity.wholeReference
+                if case .point(let position) = entity.curve {
+                    pointEntityRow(title, reference: reference, position: position, linked: linked.contains(entity.id),
+                                   hasLinkedCopies: linkedSources.contains(entity.id))
+                } else {
+                    curveEntityRow(title, entity: entity, index: index, projected: projected.contains(entity.id),
+                                   linked: linked.contains(entity.id), hasLinkedCopies: linkedSources.contains(entity.id))
                 }
             }
         }
         .onChange(of: tools.selection, initial: true) { _, selection in
-            expandedPoints.formUnion(selection.filter { $0.role != .entity }.compactMap(\.entityId))
+            expandedPoints.formUnion(selection.filter { $0.role != .entity && $0.role != .point }.compactMap(\.entityId))
+        }
+        .popover(item: $pointCoordinateRequest) { request in
+            SketchPointCoordinateEditor(position: request.position, unit: document.unit, parameters: document.parameterValues,
+                                        limit: session.draft.coordinateSpace.coordinateLimit) { x, y in
+                fixPointCoordinates(request, x: x, y: y)
+            } cancel: { pointCoordinateRequest = nil }
+        }
+    }
+
+    private func curveEntityRow(_ title: String, entity: SketchEntity, index: Int, projected: Bool,
+                                linked: Bool, hasLinkedCopies: Bool) -> some View {
+        let reference = entity.wholeReference
+        let expanded = Binding(get: { expandedPoints.contains(entity.id) }, set: {
+            if $0 { expandedPoints.insert(entity.id) } else { expandedPoints.remove(entity.id) }
+        })
+        return DisclosureGroup(isExpanded: expanded) {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(entity.pointHandles, id: \.reference) { handle in
+                    let role = handle.reference.role.pointLabel
+                    HStack(spacing: 6) {
+                        referenceSelection(role, reference: handle.reference,
+                                           highlighted: tools.selection.contains(handle.reference),
+                                           name: "\(title) \(role)", detail: handle.position.formattedCoordinates(in: document.unit))
+                    }.onHover { highlight(handle.reference, hovering: $0) }
+                }
+            }.padding(.leading, 8)
+        } label: {
+            HStack {
+                referenceSelection(title, reference: reference, highlighted: tools.selection.contains { $0.entityId == entity.id })
+                if projected || linked {
+                    Image(systemName: "link").foregroundStyle(style.linear)
+                        .help(linked ? "Edit the linked operation to change this copy."
+                              : entity.construction ? "Linked construction geometry" : "Linked profile geometry")
+                }
+                if !linked {
+                    Button {
+                        document.editSketch { draft in
+                            if let match = draft.entities.firstIndex(where: { $0.id == entity.id }) {
+                                draft.entities[match].construction.toggle()
+                            }
+                        }
+                    } label: { Image(systemName: entity.construction ? "line.diagonal" : "pencil.line") }
+                    .help("Toggle construction geometry").accessibilityLabel("Construction for \(entity.curve.kind.rawValue) \(index + 1)")
+                    Button(role: .destructive) { document.deleteSketchCurves([entity.id]) } label: { Image(systemName: "trash") }
+                        .disabled(!document.canDeleteSketchCurves)
+                        .help(hasLinkedCopies ? "Delete this curve and the linked copies that depend on it."
+                              : "Delete this curve and any attached constraints.")
+                        .accessibilityLabel("Delete \(entity.curve.kind.rawValue) \(index + 1)")
+                }
+            }.onHover { highlight(reference, hovering: $0) }
+        }
+    }
+
+    private func pointEntityRow(_ title: String, reference: SketchRef, position: Point2, linked: Bool,
+                                hasLinkedCopies: Bool) -> some View {
+        let fix = session.draft.constraints.first { $0.kind == .fixPoint && $0.refs == [reference] }
+        return HStack(spacing: 6) {
+            Image(systemName: "diamond").foregroundStyle(style.secondary).accessibilityHidden(true)
+            referenceSelection(title, reference: reference, highlighted: tools.selection.contains(reference),
+                               detail: position.formattedCoordinates(in: document.unit))
+            if linked {
+                Image(systemName: "link").foregroundStyle(style.linear).help("Edit the linked operation to change this copy.")
+            } else if let id = reference.entityId {
+                Button {
+                    tools.select(reference, additive: false)
+                    if let fix { tools.focus(fix.id) }
+                    else { pointCoordinateRequest = PointCoordinateRequest(reference: reference, position: position) }
+                } label: { Image(systemName: "scope") }
+                    .buttonStyle(.borderless).disabled(document.isWorking || document.isSolvingSketchDraft)
+                    .help(fix == nil ? "Fix point coordinates" : "Edit fixed point coordinates")
+                    .accessibilityLabel(fix == nil ? "Fix coordinates for \(title)" : "Edit coordinates for \(title)")
+                Button(role: .destructive) { document.deleteSketchCurves([id]) } label: { Image(systemName: "trash") }
+                    .buttonStyle(.borderless).disabled(!document.canDeleteSketchCurves)
+                    .help(hasLinkedCopies ? "Delete this point and its linked copies." : "Delete this point and any attached constraints.")
+                    .accessibilityLabel("Delete \(title)")
+            }
+        }.onHover { highlight(reference, hovering: $0) }
+    }
+
+    private func fixPointCoordinates(_ request: PointCoordinateRequest, x: SketchDimensionInput, y: SketchDimensionInput) {
+        pointCoordinateRequest = nil
+        let point = request.reference
+        let constraint = SketchConstraint(.fixPoint, [point], .point(Point2(x.value, y.value)))
+        pendingPointConstraint = constraint.id
+        document.editSketchWithFormulas { draft, formulas in
+            guard draft.point(point) == request.position,
+                  !draft.constraints.contains(where: { $0.kind == .fixPoint && $0.refs == [point] }) else {
+                throw SketchError.invalid("The point changed. Reopen its coordinates.")
+            }
+            draft.constraints.append(constraint)
+            formulas[.coordinate(constraint.id, 0)] = x.formula
+            formulas[.coordinate(constraint.id, 1)] = y.formula
         }
     }
 
@@ -2660,6 +2808,7 @@ struct SketchInspector: View {
            let index = session.draft.entities.firstIndex(where: { $0.id == id }) {
             switch session.draft.entities[index].curve.kind {
             case .line where constraint.kind == .fixPoint && ref.role == .entity: return "Midpoint"
+            case .point where constraint.kind == .fixPoint: return "Point \(index + 1) Coordinates"
             case .circle:
                 if constraint.kind == .fixPoint { return "Circle \(index + 1) center" }
                 if constraint.kind == .radius { return "Circle \(index + 1) radius" }
@@ -2832,6 +2981,64 @@ struct SketchInspector: View {
                              message: "Enter a \(label) from \(Dimensions.format(range.lowerBound, unit: .mm)) to \(Dimensions.format(range.upperBound, unit: .mm)) mm.")
         }
         return input
+    }
+}
+
+private struct SketchPointCoordinateEditor: View {
+    private enum Axis: Hashable { case x, y }
+
+    let position: Point2, unit: LengthUnit, parameters: [String: ParameterValue], limit: Double
+    let apply: (SketchDimensionInput, SketchDimensionInput) -> Void
+    let cancel: () -> Void
+    @State private var x: String
+    @State private var y: String
+    @State private var issue: (axis: Axis, message: String)?
+    @FocusState private var focus: Axis?
+    @Environment(\.colorScheme) private var colorScheme
+
+    init(position: Point2, unit: LengthUnit, parameters: [String: ParameterValue], limit: Double,
+         apply: @escaping (SketchDimensionInput, SketchDimensionInput) -> Void, cancel: @escaping () -> Void) {
+        self.position = position; self.unit = unit; self.parameters = parameters; self.limit = limit
+        self.apply = apply; self.cancel = cancel
+        _x = State(initialValue: Dimensions.format(position.x, unit: unit))
+        _y = State(initialValue: Dimensions.format(position.y, unit: unit))
+    }
+
+    var body: some View {
+        let tint = WorkspaceStyle(light: colorScheme == .light).invalid
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Fix Point Coordinates").font(.headline)
+            TextField("X (\(unit.rawValue))", text: $x).focused($focus, equals: .x)
+                .inputFeedback(issue?.axis == .x ? issue?.message : nil, tint: tint)
+                .onChange(of: x) { _, _ in if issue?.axis == .x { issue = nil } }
+            TextField("Y (\(unit.rawValue))", text: $y).focused($focus, equals: .y)
+                .inputFeedback(issue?.axis == .y ? issue?.message : nil, tint: tint)
+                .onChange(of: y) { _, _ in if issue?.axis == .y { issue = nil } }
+            InspectorFooter(cancel: cancel, primaryTitle: "Fix Coordinates", primaryShortcut: false, primary: submit)
+        }
+        .frame(width: 245).padding(13).defaultFocus($focus, .x).onSubmit(submit)
+    }
+
+    private func submit() {
+        var axis = Axis.x
+        do {
+            let horizontal = try coordinate(x, keeping: position.x)
+            axis = .y
+            let vertical = try coordinate(y, keeping: position.y)
+            apply(horizontal, vertical)
+        } catch {
+            issue = (axis, error.localizedDescription)
+            focus = axis
+        }
+    }
+
+    private func coordinate(_ text: String, keeping initial: Double) throws -> SketchDimensionInput {
+        if text == Dimensions.format(initial, unit: unit) { return SketchDimensionInput(value: initial) }
+        let result = try SketchDimensionInput(text, kind: .length, unit: unit, parameters: parameters)
+        guard (-limit...limit).contains(result.value) else {
+            throw SketchError.invalid("Enter a coordinate within ±\(Dimensions.format(limit, unit: unit)) \(unit.rawValue).")
+        }
+        return result
     }
 }
 

@@ -72,9 +72,9 @@ Select a body and use **Appearance** in its inspector to choose **Plastic**, **S
 
 During an edit, a temporary switch to **Rectangular** or **None** keeps the circular seed placement available. Changing **Placement Origin** during the switch keeps the orbit center in the same place. Returning to **Circular** restores **Pitch Circle** and its formulas when they still fit the seed. If you move the seed onto the orbit center, it stays in **Coordinates**.
 
-For an irregular hole layout, finish a sketch with circles or arcs whose centers locate the holes. The sketch plane can be offset from the entry face and must be parallel to it. Select that face, start **Hole**, and choose **Placement → Sketch Centers**. Choose the **Layout Sketch**, then check the centers you want. **Look at Layout** faces the entry plane and **Edit Layout** opens the linked sketch. The Hole's Diameter and Entrance fields size every opening. Changing the sketch later moves the holes with their selected centers.
+For an irregular hole layout, finish a sketch with points, circles, or arcs that locate the holes. The sketch plane can be offset from the entry face and must be parallel to it. Select that face, start **Hole**, and choose **Placement → Sketch Centers**. Choose the **Layout Sketch**, then check the centers you want. **Look at Layout** faces the entry plane and **Edit Layout** opens the linked sketch. The Hole's Diameter and Entrance fields size every opening. Changing the sketch later moves the holes with their selected centers.
 
-If a selected center is deleted, moves off the entry face, or coincides with another, open the Hole with **Edit Feature** or **Replace Reference**. The affected center is flagged in the layout checklist, including when you return from **Edit Layout** after keeping the sketch edit. Choose **Replace Center** on that row and pick an unused circle or arc from the same sketch. The replacement keeps that hole’s position in the selected center order. Preview and apply the repair to keep it.
+If a selected center is deleted, moves off the entry face, or coincides with another, open the Hole with **Edit Feature** or **Replace Reference**. The affected center is flagged in the layout checklist, including when you return from **Edit Layout** after keeping the sketch edit. Choose **Replace Center** on that row and pick an unused point, circle, or arc from the same sketch. The replacement keeps that hole’s position in the selected center order. Preview and apply the repair to keep it.
 
 Use **Change Support** to pick a new entry face. **Back to Hole** restores the previous draft and preview. If the new face makes the center invalid, the last valid cut remains visible and **Apply** stays disabled until the new inputs produce a valid preview.
 
@@ -101,12 +101,12 @@ When you edit the Hole, change the depth, dimensions, or stock selection in the 
 
 ### Drill from a sketch plane
 
-1. Finish a sketch with circles or circular arcs at the desired hole centers. Select it and choose **Model → Hole**, or open **Model → Hole from Sketch Plane** and choose the layout in the inspector. A sketch on a datum, a raised construction plane, or a supported face can be used.
+1. Finish a sketch with points, circles, or circular arcs at the desired hole centers. Select it and choose **Model → Hole**, or open **Model → Hole from Sketch Plane** and choose the layout in the inspector. A sketch on a datum, a raised construction plane, or a supported face can be used.
 2. Check the centers to drill. **Plane Normal** sends the drill along the plane’s positive normal. **Reverse** sends it the other way. The arrows start at the selected centers and point in the drill direction.
 3. Choose **Stock Bodies** in the viewport or use **Add Body** to include them by name. Each chosen center must remove material somewhere in the selected stock, and each selected body must be cut. Unselected bodies are ignored.
 4. Choose the diameter and **Blind** or **Through All**. The blind depth starts at the sketch plane, including any air gap. A blind hole can have a flat bottom or a drill point. Check the per-body volumes in **Preview**, then **Apply**. A failed depth, direction, or stock edit leaves the last valid preview available.
 
-Editing the source plane or its selected curves moves the holes on replay. To repair a missing plane, choose an earlier solved sketch and reselect the centers in **Edit Feature**. Use a face-based Hole for counterbores, countersinks, or To Face depth.
+Editing the source plane or moving its selected centers moves the holes on replay. To repair a missing plane, choose an earlier solved sketch and reselect the centers in **Edit Feature**. Use a face-based Hole for counterbores, countersinks, or To Face depth.
 
 ### Use a fastener hole size
 

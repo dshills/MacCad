@@ -1127,12 +1127,15 @@ final class SceneDocument: ObservableObject {
     func selectAllSketchCurves() {
         guard canSelectAllSketchCurves, let sketch else { return }
         sketchTools.cancelGesture()
-        sketchTools.replaceSelection(sketch.draft.entities.map { SketchRef($0.id, .entity) })
+        sketchTools.replaceSelection(sketch.draft.entities.map(\.wholeReference))
     }
 
     var canDeleteSketchCurves: Bool { canBeginSketchPreviewCommand && !commandSearch && sketchTools.marquee == nil }
     var canDeleteSketchSelection: Bool { canDeleteSketchCurves && sketchTools.tool == .select && sketchSelectionDeletion != nil }
-    private var selectedSketchCurveIDs: Set<CADID> { Set(sketchTools.selection.compactMap { $0.role == .entity ? $0.entityId : nil }) }
+    private var selectedSketchCurveIDs: Set<CADID> {
+        let selected = Set(sketchTools.selection)
+        return Set(sketch?.draft.entities.filter { selected.contains($0.wholeReference) }.map(\.id) ?? [])
+    }
     var sketchSelectionDeletion: SketchDeletion? { sketchDeletion(for: selectedSketchCurveIDs) }
 
     func sketchDeletion(for ids: Set<CADID>) -> SketchDeletion? {
@@ -1659,7 +1662,7 @@ final class SceneDocument: ObservableObject {
     }
     private func commandProfileCurves(from draft: SketchDraft, command: ModelCommand) -> [SketchEntity] {
         let chosen = command.usesThinWall ? nil : command.profileCurveIDs.map(Set.init)
-        return draft.entities.filter { !$0.construction && (chosen?.contains($0.id) ?? true) }
+        return draft.entities.filter { $0.contributesToProfile && (chosen?.contains($0.id) ?? true) }
     }
 
     var viewportBodyPatternGuide: BodyPatternGuide? {
@@ -3473,12 +3476,12 @@ final class SceneDocument: ObservableObject {
         guard !commandSearch, !isExporting, exportRequest == nil else { return nil }
         if let sketch, canChooseSketchTool, !isSolvingSketchDraft, sketchEditFeedback.summary == nil {
             let selected = selectedSketchCurveIDs
-            let editable = sketch.draft.entities.filter { !$0.construction && (selected.isEmpty || selected.contains($0.id)) }
+            let editable = sketch.draft.entities.filter { $0.contributesToProfile && (selected.isEmpty || selected.contains($0.id)) }
             return (sketch.name, SketchDraft(entities: editable))
         }
         guard !editing, let id = selectedFeature, let feature = part.package.manifest.features.first(where: { $0.id == id }),
               let solution = part.sketches[id]?.solution, solution.status.accepted else { return nil }
-        return (feature.name, SketchDraft(entities: solution.sketch.entities.filter { !$0.construction }))
+        return (feature.name, SketchDraft(entities: solution.sketch.entities.filter(\.contributesToProfile)))
     }
 
     var sketchDXFExportName: String? {
@@ -3790,7 +3793,9 @@ final class SceneDocument: ObservableObject {
 
     func editSketchMirror(_ id: CADID) {
         guard canEditSketchMirror, let sketch, let link = sketch.draft.mirrorLinks.first(where: { $0.id == id }) else { return }
-        sketchTools.choose(.select); sketchTools.replaceSelection(link.sourceIDs.map { SketchRef($0, .entity) })
+        let sources = Set(link.sourceIDs)
+        sketchTools.choose(.select)
+        sketchTools.replaceSelection(sketch.draft.entities.filter { sources.contains($0.id) }.map(\.wholeReference))
         sketchMirror = .init(selection: Set(link.sourceIDs), axis: link.axisID, linked: true, editingLink: id); error = nil
     }
 
@@ -4012,7 +4017,7 @@ final class SceneDocument: ObservableObject {
             current.hasPreviewed = true
             document.sketchPaste = current
             if shouldReveal,
-               let bounds = Paper.Bounds(draft: preview.session.draft, selection: preview.created.map { SketchRef($0, .entity) }) {
+               let bounds = Paper.Bounds(draft: preview.session.draft, selection: preview.session.draft.entities.filter { preview.created.contains($0.id) }.map(\.wholeReference)) {
                 document.sketchFitRequest = .reveal(bounds, UUID())
             }
         }
@@ -4025,7 +4030,7 @@ final class SceneDocument: ObservableObject {
     var sketchOutlineOptions: [SketchEntity] {
         guard let draft = sketch?.draft else { return [] }
         let copies = draft.linkedCopyEntities
-        return draft.entities.filter { !$0.construction && $0.curve.kind != .spline && !copies.contains($0.id) }
+        return draft.entities.filter { $0.contributesToProfile && $0.curve.kind != .spline && !copies.contains($0.id) }
     }
     var canBeginSketchOutline: Bool { canBeginSketchPreviewCommand && !sketchOutlineOptions.isEmpty }
 
@@ -4144,7 +4149,9 @@ final class SceneDocument: ObservableObject {
     }
 
     private func showSketchPattern(_ pattern: SketchPatternDraft) {
-        sketchTools.choose(.select); sketchTools.replaceSelection(pattern.sources.map { SketchRef($0, .entity) })
+        let sources = Set(pattern.sources)
+        sketchTools.choose(.select)
+        sketchTools.replaceSelection(sketch?.draft.entities.filter { sources.contains($0.id) }.map(\.wholeReference) ?? [])
         sketchPattern = pattern; error = nil
     }
 
@@ -4366,7 +4373,7 @@ final class SceneDocument: ObservableObject {
         self.sketch = preview.session; sketchEditFeedback = SketchEditFeedback(); profileIssues = []
         sketchTools.clearSelection()
         let selection = preview.selectionAfterApply ?? preview.created
-        sketchTools.selection = preview.session.draft.entities.filter { selection.contains($0.id) }.map { SketchRef($0.id, .entity) }
+        sketchTools.selection = preview.session.draft.entities.filter { selection.contains($0.id) }.map(\.wholeReference)
         cancelSketchPreviewSubEditor()
     }
 
@@ -4582,7 +4589,7 @@ final class SceneDocument: ObservableObject {
                 sketch = session
                 if edit.selectAddedProfile {
                     let previous = Set(old.entities.map(\.id))
-                    sketchTools.replaceSelection(solution.sketch.entities.filter { !$0.construction && !previous.contains($0.id) }.map { SketchRef($0.id, .entity) })
+                    sketchTools.replaceSelection(solution.sketch.entities.filter { !$0.construction && !previous.contains($0.id) }.map(\.wholeReference))
                 }
                 if old.entities.contains(where: { !remainingEntities.contains($0.id) }) {
                     let retained = sketchTools.selection.filter { $0.entityId.map(remainingEntities.contains) != false }
@@ -4736,15 +4743,20 @@ final class SceneDocument: ObservableObject {
         }
     }
 
+    func hasProfileGeometry(_ id: CADID) -> Bool {
+        authoringPart.sketches[id]?.solution.sketch.entities.contains(where: \.contributesToProfile) == true
+    }
+
     func canBegin(_ kind: ModelCommand.Kind) -> Bool {
         guard canStartFeature else { return false }
         switch kind {
         case .leadScrew, .fastenerBlank: return true
         case .matchingNut: return !matchingNutSources().isEmpty
-        case .extrude, .revolve: return !authoringPart.sketches.isEmpty
-        case .loft: return authoringPart.sketches.count >= Feature.loftSectionCount.lowerBound
-        case .sweep: return authoringPart.sketches.count >= 2
-        case .cut: return !authoringPart.sketches.isEmpty && !authoringPart.bodies.isEmpty
+        case .extrude, .revolve: return authoringPart.sketches.keys.contains(where: hasProfileGeometry)
+        case .loft:
+            return authoringPart.sketches.keys.filter(hasProfileGeometry).count >= Feature.loftSectionCount.lowerBound
+        case .sweep: return authoringPart.sketches.keys.filter(hasProfileGeometry).count >= 2
+        case .cut: return !authoringPart.bodies.isEmpty && authoringPart.sketches.keys.contains(where: hasProfileGeometry)
         case .hole: return planarSupport != nil || selectedFeature.map(canDrillSketchPlane) == true
         case .repeatFeature: return !eligibleRepeatSources(limit: 1).isEmpty
         case .thread: return authoringPart.bodies.contains { !threadWallChoices(on: $0.version).isEmpty }
@@ -5141,7 +5153,7 @@ final class SceneDocument: ObservableObject {
         case .extrude(let extrusion):
             guard case .profile(let sketchID)? = source.inputs.first, let sketch = authoringPart.sketches[sketchID] else { return nil }
             let selected = extrusion.thinWallThickness == nil ? extrusion.profileCurveIDs.map(Set.init) : nil
-            entities = sketch.solution.sketch.entities.filter { !$0.construction && (selected?.contains($0.id) ?? true) }
+            entities = sketch.solution.sketch.entities.filter { $0.contributesToProfile && (selected?.contains($0.id) ?? true) }
         default: return nil
         }
         guard !entities.isEmpty else { return nil }
@@ -5175,7 +5187,7 @@ final class SceneDocument: ObservableObject {
             }
             command = draft; error = nil; viewportGeneration = UUID(); return
         }
-        let profiles = authoringPart.package.manifest.features.filter { authoringPart.sketches[$0.id] != nil }
+        let profiles = authoringPart.package.manifest.features.filter { hasProfileGeometry($0.id) }
         if kind == .sweep {
             let focused = focusedBodies
             let target = focused.count > 1 ? nil : focused.first?.version ?? authoringPart.visibleBodies.first?.version
@@ -6236,7 +6248,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func setCommandProfile(_ profile: CADID?) {
-        guard let command, command.kind.usesProfile else { return }
+        guard let command, command.kind.usesProfile, profile.map(hasProfileGeometry) ?? true else { return }
         if command.kind == .loft { setLoftProfile(profile, at: command.loftSectionIndex); return }
         if command.kind == .sweep { setSweepSection(profile); return }
         guard command.profile != profile else { return }
@@ -6308,7 +6320,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func loftProfileAvailable(_ id: CADID, at index: Int, in command: ModelCommand) -> Bool {
-        authoringPart.sketches[id] != nil
+        hasProfileGeometry(id)
             && authoringPart.package.manifest.features.prefix { $0.id != command.id }.contains { $0.id == id }
             && !command.loftProfiles.enumerated().contains { $0.offset != index && $0.element == id }
     }
@@ -6329,7 +6341,7 @@ final class SceneDocument: ObservableObject {
         let index = index ?? command.loftSectionIndex
         guard command.loftProfiles.indices.contains(index), let id = command.loftProfiles[index],
               let sketch = authoringPart.sketches[id],
-              sketch.solution.sketch.entities.contains(where: { !$0.construction }) else { return nil }
+              hasProfileGeometry(id) else { return nil }
         return (id, sketch)
     }
 
@@ -6338,7 +6350,7 @@ final class SceneDocument: ObservableObject {
     func lookAtLoftSection(at index: Int? = nil, animated: Bool = true) {
         guard let (id, sketch) = loftSection(at: index) else { return }
         var bounds = ViewBounds()
-        for entity in sketch.solution.sketch.entities where !entity.construction {
+        for entity in sketch.solution.sketch.entities where entity.contributesToProfile {
             let outline = ViewportSketch(reference: .init(profile: id, entity: entity.id, isAxis: false),
                                          curve: entity.curve, frame: sketch.frame)
             for point in outline.extentPoints { bounds.include(point) }
@@ -9032,7 +9044,7 @@ final class SceneDocument: ObservableObject {
             return (authoringPart.sketchVisible(id) || command.editingProfile == id)
                 && sweepSketchAvailable(id, as: command.sweep.picking, in: command)
         }
-        guard authoringPart.sketches[id] != nil, authoringPart.sketchVisible(id) || command.profile == id else { return false }
+        guard hasProfileGeometry(id), authoringPart.sketchVisible(id) || command.profile == id else { return false }
         return authoringPart.package.manifest.features.prefix { $0.id != command.id }.contains { $0.id == id }
     }
 

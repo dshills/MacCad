@@ -3165,7 +3165,7 @@ private struct ModelingInspectorView: View {
     private func profileOptions(section: Int? = nil, sweepRole: SweepCommandDraft.Picking? = nil) -> some View {
         let part = document.authoringPart, earlier = part.package.manifest.features.prefix { $0.id != command.id }
         let profiles = earlier.enumerated().filter { item in
-            sweepRole.map { document.sweepSketchAvailable(item.element.id, as: $0, in: command) } ?? (part.sketches[item.element.id] != nil)
+            sweepRole.map { document.sweepSketchAvailable(item.element.id, as: $0, in: command) } ?? document.hasProfileGeometry(item.element.id)
         }
         let byName = Dictionary(grouping: profiles, by: { $0.element.name })
         let selection = section.map { command.loftProfiles[$0] } ?? (sweepRole == .path ? command.sweep.pathSketch : command.profile)
@@ -3527,7 +3527,7 @@ private struct ModelingInspectorView: View {
         let missing = hole.sketchCenters.enumerated().filter { !ids.contains($0.element) }
         let choices = curves.enumerated().compactMap { index, entity -> (id: CADID, label: String)? in
             guard let center = HoleParameters.sketchCenter(in: entity.curve) else { return nil }
-            let type = entity.curve.kind == .circle ? "Circle" : "Arc"
+            let type = entity.curve.kind.rawValue.capitalized
             let coords = "X \(Dimensions.format(center.x, unit: document.unit)) · Y \(document.unit.formatEditableLength(center.y))"
             return (entity.id, "\(type) \(index + 1) · \(coords)")
         }
@@ -3549,8 +3549,8 @@ private struct ModelingInspectorView: View {
                 }
             }.modelInput(.profile, issue: issue?.subshapeKey == nil ? issue : nil, tint: style.invalid)
             if layouts.isEmpty {
-                Text(command.isSketchPlaneHole ? "Finish a sketch with a circle or arc to place hole centers."
-                     : "Finish a parallel sketch with a circle or arc to place hole centers.")
+                Text(command.isSketchPlaneHole ? "Finish a sketch with a point, circle, or arc to place hole centers."
+                     : "Finish a parallel sketch with a point, circle, or arc to place hole centers.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if !curves.isEmpty || !missing.isEmpty {

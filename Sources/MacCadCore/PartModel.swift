@@ -10,6 +10,7 @@ public enum SketchPathEndpoint: String, CaseIterable, Codable, Sendable {
     public var usesPathDistance: Bool { self == .distanceFromStart || self == .distanceFromEnd }
 
     public static func supportedPositions(for curve: Curve) -> [Self] {
+        guard curve.isProfileEdge else { return [] }
         if case .circle = curve { return [.start, .quarterTurn, .halfTurn, .threeQuarterTurn, .customAngle] }
         return [.start, .end, .distanceFromStart, .distanceFromEnd]
     }
@@ -166,7 +167,7 @@ public struct SketchFrame: Codable, Equatable, Sendable {
                 guard let next = poles.first(where: { $0 != point }) else { throw invalid }
                 let direction = next - point
                 tangent = direction / max(abs(direction.x), abs(direction.y))
-            case .circle: throw invalid
+            case .circle, .point: throw invalid
             }
         }
         let origin = path.world(point), pathNormal = path.normal
@@ -188,6 +189,8 @@ public struct SketchFrame: Codable, Equatable, Sendable {
         case .circle(_, let radius): return 2 * .pi * radius
         case .spline(let start, let first, let second, let end):
             return try CubicPathStation(start: start, first: first, second: second, end: end).length(to: 1)
+        case .point:
+            throw GeometryFailure(.reference, "Choose a usable path segment.", fields: .pathDistance)
         }
     }
 
@@ -239,7 +242,7 @@ public struct SketchFrame: Codable, Equatable, Sendable {
             }
             // This generated spline has already passed the arc-length check. Its chord can be shorter.
             return (reverse ? segment.reversed : segment).curve
-        case .circle:
+        case .circle, .point:
             throw GeometryFailure(.reference, "Choose an open line, arc, or spline for a distance station.", fields: .pathDistance)
         }
         guard result.isValid(in: .planarFace) else {
@@ -444,7 +447,7 @@ public enum SketchProjection {
     }
 
     public static func add(_ curve: Curve, id: CADID, to draft: inout SketchDraft, construction: Bool = true) throws {
-        guard curve.isValid(in: draft.coordinateSpace) else { throw invalidCurve }
+        guard curve.isProfileEdge, curve.isValid(in: draft.coordinateSpace) else { throw invalidCurve }
         guard !draft.entities.contains(where: { $0.id == id }) else {
             throw SketchError.invalid("The sketch already contains this projected edge.")
         }
@@ -458,7 +461,7 @@ public enum SketchProjection {
     }
 
     public static func update(_ curve: Curve, entity: CADID, in draft: inout SketchDraft) throws {
-        guard curve.isValid(in: draft.coordinateSpace) else { throw invalidCurve }
+        guard curve.isProfileEdge, curve.isValid(in: draft.coordinateSpace) else { throw invalidCurve }
         guard let entityIndex = draft.entities.firstIndex(where: { $0.id == entity }) else {
             throw SketchError.invalid("The projected curve is unavailable.")
         }
@@ -469,6 +472,7 @@ public enum SketchProjection {
             case .circle: "Choose a complete circular edge to replace the projected circle."
             case .arc: "Choose a circular arc to replace the projected arc."
             case .spline: "Choose a spline edge to replace the projected spline."
+            case .point: "A sketch point cannot be a projected edge."
             }
             throw GeometryFailure(.reference, replacement, fields: .edges, sketchEntity: entity)
         }
@@ -1137,7 +1141,7 @@ public struct SweepParameters: Codable, Equatable, Sendable {
 
     /// Identifies the section in sketch coordinates. Sweep validates its relationship to the path separately.
     public static func sectionProfile(in draft: SketchDraft) -> SectionProfile? {
-        let profile = draft.entities.filter { !$0.construction }
+        let profile = draft.entities.filter(\.contributesToProfile)
         if profile.count == 1, case let .circle(center, radius) = profile[0].curve {
             return .circle(center: center, radius: radius)
         }
@@ -1214,7 +1218,7 @@ public struct SweepParameters: Codable, Equatable, Sendable {
         return .rectangle(center: midpoint, width: size.x, height: size.y)
     }
 
-    public static func isPathSegment(_ entity: SketchEntity) -> Bool { !entity.construction }
+    public static func isPathSegment(_ entity: SketchEntity) -> Bool { entity.contributesToProfile }
 
     private struct PathSegment {
         let id: CADID, start: Point2, end: Point2
@@ -1388,7 +1392,7 @@ public struct HoleParameters: Codable, Equatable, Sendable {
                 multipleTargets: Bool = false, sketchDirection: SketchDirection? = nil) throws {
         if sketchDirection != nil {
             guard sketchCenters != nil else {
-                throw ModelInputError("Choose circle or arc centers on the layout sketch.", fields: .profile)
+                throw ModelInputError("Choose points, circle centers, or arc centers from the layout sketch.", fields: .profile)
             }
             guard depth != .toFace else {
                 throw ModelInputError("Use Blind or Through All when drilling from a sketch plane.", fields: .endFace)
@@ -1402,7 +1406,7 @@ public struct HoleParameters: Codable, Equatable, Sendable {
         }
         if let sketchCenters {
             guard Self.sketchCenterCount.contains(sketchCenters.count), Set(sketchCenters).count == sketchCenters.count else {
-                throw ModelInputError("Choose 1 to 100 distinct circle or arc centers.", fields: .profile)
+                throw ModelInputError("Choose 1 to 100 distinct sketch centers.", fields: .profile)
             }
             guard center == .zero, placementOrigin == .authoredFrame, pattern == nil, pitchCircle == nil,
                   omittedPositions.isEmpty else {
@@ -1501,7 +1505,10 @@ public struct HoleParameters: Codable, Equatable, Sendable {
     }
 
     public static func sketchCenter(in curve: Curve) -> Point2? {
-        switch curve { case .circle(let center, _), .arc(let center, _, _, _): center; case .line, .spline: nil }
+        switch curve {
+        case .point(let center), .circle(let center, _), .arc(let center, _, _, _): center
+        case .line, .spline: nil
+        }
     }
 
     public static func canProjectSketchCenters(from sketch: SketchFrame, onto face: SketchFrame) -> Bool {

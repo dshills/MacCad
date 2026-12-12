@@ -577,6 +577,8 @@ public struct NativePartInsertion: Sendable {
     private static func sameCurve(_ first: Curve, _ second: Curve) -> Bool {
         let point: (Point2, Point2) -> Bool = { simd_distance($0, $1) <= SketchSolver.linearTolerance }
         switch (first, second) {
+        case (.point(let a), .point(let b)):
+            return point(a, b)
         case (.line(let a, let b), .line(let c, let d)):
             return point(a, c) && point(b, d)
         case (.circle(let a, let r), .circle(let b, let s)):

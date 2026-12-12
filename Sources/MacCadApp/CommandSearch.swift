@@ -57,7 +57,8 @@ struct CommandSearch: View {
         }
 
         private static let toolKeywords: [SketchTools.Tool: String] = [
-            .select: "cursor point", .line: "draw segment", .rectangle: "draw box corners",
+            .select: "cursor point", .point: "draw drill center construction location coordinate",
+            .line: "draw segment", .rectangle: "draw box corners",
             .circle: "draw round center radius", .arc: "draw curve three points",
             .spline: "draw cubic Bezier control points", .trim: "remove span",
             .extend: "lengthen line arc endpoint close gap boundary",
@@ -74,7 +75,7 @@ struct CommandSearch: View {
             case .sketchPlane: Spec("Pick Sketch Plane", "datum xy xz yz support") { $0.chooseSketchPlane() }
             case .faceSketch: Spec("Sketch on Face", "draw plane profile", { $0.canSketchOnFace ? nil : "Select one planar face" }) { $0.beginSketch(onFace: true) }
             case .sketchPlaneHole: Spec("Hole from Sketch Plane", "drill projected center layout normal reverse blind through stock",
-                { $0.canBeginSketchPlaneHole ? nil : "Create a solid and finish a sketch with a circle or arc" }) { $0.beginSketchPlaneHole() }
+                { $0.canBeginSketchPlaneHole ? nil : "Create a solid and finish a sketch with a point, circle, or arc" }) { $0.beginSketchPlaneHole() }
             case .pathSketch: Spec("Sketch Normal to Path", "plane perpendicular tangent endpoint sweep circle spline", { $0.canChoosePathPlane ? nil : "Finish a sketch with a line, arc, or spline" }) { $0.choosePathPlane() }
             case .midplaneSketch: Spec("Sketch on Midplane", "construction halfway center centre between parallel faces symmetric", { $0.canChooseMidplane ? nil : "Create two planar faces" }) { $0.chooseMidplane() }
             case .angledSketch: Spec("Sketch at Angle", "construction plane angled hinge straight edge tilt rotate", { $0.canChooseAngledPlane ? nil : "Create a planar face with a straight edge" }) { $0.chooseAngledPlane() }
@@ -181,7 +182,7 @@ struct CommandSearch: View {
             case .sketchFillet: "Fillet"
             case .sketchChamfer: "Chamfer"
             case .sketch: "Sketch"
-            case .modeling, .sketchTool(.line), .sketchTool(.rectangle), .sketchTool(.circle),
+            case .modeling, .sketchTool(.point), .sketchTool(.line), .sketchTool(.rectangle), .sketchTool(.circle),
                  .sketchTool(.arc), .sketchTool(.spline), .dimensionedRectangle, .dimensionedSlot,
                  .regularPolygon, .roundedRectangle, .sketchPattern, .sketchCircularPattern,
                  .sketchOutline, .thinExtrude: title

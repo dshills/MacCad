@@ -585,6 +585,14 @@ The angled split fixture used the same saved plane and offset as its source move
 
 All 10 focused tests passed in 0.67 seconds. The full Xcode suite passed 1,034 tests with three opt-in skips and zero failures in 283.76 seconds. Source checksums matched. No test hosts or managed scratch remained, the 96 recovery paths matched their baseline, and the test-generated macOS window state was removed.
 
+## Standalone sketch points
+
+The hosted native workflow placed two points with **Point**, selected both in Sketch, exported their markers to PNG, and picked the finished sketch by clicking a marker over the stock in the Solid viewport. **Hole** drilled two Ø4 mm Reverse Through All holes and removed 48π mm³ from the 6 mm plate. Saving and reopening retained both selected center IDs and the stock body ID.
+
+The parameter fixture moved a point's X coordinate from 12 mm to 18 mm. The original hole and its repeated copy both moved 6 mm, retained their exact opening diameters and spacing, and replayed on reopen. Deleting the point identified the missing center by ID. Reassigning the Hole to another point rebuilt the repeat. A mixed profile retained its exact extrusion and STEP volume, while DXF exported its closed outline.
+
+All 13 focused tests passed. The full Xcode suite passed 1,046 tests with three opt-in skips and zero failures in 288.43 seconds. Source checksums matched. The hosted app exited, managed scratch was empty, the 96 recovery paths matched their baseline, and the test-generated window state was removed.
+
 ## Face distance
 
 ### Native workflow

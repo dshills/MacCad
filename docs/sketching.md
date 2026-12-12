@@ -16,11 +16,17 @@ Use **Command-Z** and **Shift-Command-Z** or the Sketch toolbar to undo and redo
 
 Use **Pick Sketch Plane** beside New Sketch to choose the support directly from the Solid viewport. Click an origin datum or a planar face. If the datum is edge-on or outside the view, choose **XY**, **XZ**, or **YZ** in the Sketch Plane inspector. A new face-supported sketch fits the selected face and shows its outline as a drawing reference, including any openings.
 
+## Place a sketch point
+
+Choose **Point** in the Sketch toolbar and click to place a diamond marker. Snap to an endpoint or center for Coincident, or to a line midpoint for Midpoint. Press Escape to return to Select. In **Entities**, choose the point and use **Constrain → Fix Point** to give it editable X and Y coordinates. The coordinates accept named length parameters.
+
+Finish a sketch containing just points to make a drill layout. Use it with **Hole from Sketch Plane** or **Hole → Placement → Sketch Centers**. The Hole feature controls the drilled diameter. Points can share a sketch with profile curves. The curves still define the solid outline and the DXF export.
+
 ## Select, constrain, and edit geometry
 
 In Sketch **Select**, hover highlights the point or curve that a click will select. Grab a highlighted endpoint or center to move it. The point keeps its offset from the cursor throughout the drag. When independent points overlap, use **Entities** or click to cycle through the handles. Dragging at that location moves the selected handle.
 
-Drag from empty sketch space to select whole curves. A left-to-right box takes curves fully inside it. A right-to-left box also takes curves that touch or cross it. Command-drag toggles the matching curves in the existing selection. Escape cancels the box. **Command-A** selects every curve when the canvas has focus.
+Drag from empty sketch space to select whole curves. A left-to-right box takes curves fully inside it. A right-to-left box also takes curves that touch or cross it. Command-drag toggles the matching curves in the existing selection. Escape cancels the box. **Command-A** selects all sketch entities when the canvas has focus.
 
 The sketch ledger shows the remaining degrees of freedom. Drag across a driving length, radius, angle, or fixed X or Y coordinate. The scalar dimensions also provide adjacent arrows. Option makes fine steps and Shift makes coarse steps. Click a dimension on the canvas to edit its value in the ledger. Return applies the value, and Escape restores the previous value while keeping the sketch open. A ring marks a point snap and a triangle marks a line midpoint. Snapping a new endpoint, rectangle corner, or circle center to an existing point adds Coincidence. Snapping it to a midpoint adds a Midpoint constraint so the new geometry follows the line as it changes. Select sketch geometry with a click or Shift-click, then choose **Constrain** from the canvas toolbar or the **Constraints** ledger. Use **Entities** to select the fixed **Origin** or expand a curve to choose its exact start, end, or center, even where points coincide. The plus buttons add points to the constraint selection. Driving dimensions start with the measured value of the selection. Tangency uses the supporting line or circle.
 

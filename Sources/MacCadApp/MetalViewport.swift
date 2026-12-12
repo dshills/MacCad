@@ -484,7 +484,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             if sameViewport && camera == previous.camera { return }
             if !hasLayout {
                 if sameViewport, !sketchCurvesCulled, camera.perspectiveAmount == 0, previous.camera.perspectiveAmount == 0,
-                   camera.scale == previous.camera.scale, camera.radius == previous.camera.radius { return }
+                   camera.scale == previous.camera.scale, camera.radius == previous.camera.radius,
+                   !sketchPaths.contains(where: \.isPoint) { return }
                 if sketches.allSatisfy({ $0.curve.kind == .line }) { return }
             }
         }
@@ -725,7 +726,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             let profiles = Set(sketchPaths.map(\.reference.profile)).filter { document.profileAvailableInViewport($0, for: command) }
             selectableSketches = command.kind == .sweep && command.sweep.picking == .path
                 ? sweepSegments(in: profiles)
-                : sketchPaths.filter { profiles.contains($0.reference.profile) && $0.reference.entity != command.id }
+                : sketchPaths.filter { !$0.isPoint && profiles.contains($0.reference.profile) && $0.reference.entity != command.id }
         } else if document.editing || document.measurementMode != nil {
             selectableSketches = []
         } else if let diagnosticSketch = document.viewportProfileDiagnostic.sketch,

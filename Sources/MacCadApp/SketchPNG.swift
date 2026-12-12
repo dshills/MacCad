@@ -101,10 +101,21 @@ enum SketchPNG {
         let references = source.projectedEntities.union(draft.linkedGeneratedEntities)
         for entity in draft.entities {
             try Task.checkCancellation()
-            let path = drawing.plane.path(for: entity.curve)
-            guard !path.isEmpty else { throw Failure.invalidSketch }
             context.setStrokeColor(references.contains(entity.id) ? Palette.reference : entity.construction ? Palette.construction : Palette.ink)
             context.setLineWidth(entity.construction ? 1.45 : 2)
+            if case .point(let point) = entity.curve {
+                let center = drawing.plane.screen(point), radius: CGFloat = 4
+                context.setLineDash(phase: 0, lengths: [])
+                context.move(to: CGPoint(x: center.x - radius, y: center.y))
+                context.addLine(to: CGPoint(x: center.x, y: center.y - radius))
+                context.addLine(to: CGPoint(x: center.x + radius, y: center.y))
+                context.addLine(to: CGPoint(x: center.x, y: center.y + radius))
+                context.closePath()
+                context.strokePath()
+                continue
+            }
+            let path = drawing.plane.path(for: entity.curve)
+            guard !path.isEmpty else { throw Failure.invalidSketch }
             context.setLineDash(phase: 0, lengths: entity.construction ? [7, 5] : [])
             context.addPath(path.cgPath)
             context.strokePath()

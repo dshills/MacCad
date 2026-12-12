@@ -810,7 +810,7 @@ public final class GeometryService: Sendable {
         }
 
         return try await run {
-            let curves = draft.entities.filter { !$0.construction }.map(\.nativeCurve)
+            let curves = draft.entities.compactMap(\.nativeProfileCurve)
             let plane = MCGPlane(origin: MCGPoint(end.origin), normal: MCGPoint(end.normal))
             return try curves.withUnsafeBufferPointer { profile in
                 try self.makeSolid { output in
@@ -850,7 +850,7 @@ public final class GeometryService: Sendable {
             try Self.withCStrings(sections.map(\.id.description)) { names in
                 var curves: [MCGCurve] = []
                 let stations = zip(sections, names).map { section, name in
-                    let sectionCurves = section.draft.entities.filter { !$0.construction }.map(\.nativeCurve)
+                    let sectionCurves = section.draft.entities.compactMap(\.nativeProfileCurve)
                     curves.append(contentsOf: sectionCurves)
                     return MCGLoftSection(frame: section.frame.native, id: name, count: sectionCurves.count)
                 }
@@ -874,10 +874,14 @@ public final class GeometryService: Sendable {
 
     func sweep(_ section: SketchEntity, frame: SketchFrame, path: [SketchEntity], pathFrame: SketchFrame,
                parameters: SweepParameters, id: CADID) async throws -> Solid {
-        try await runWithCString(id.description) { seed in
-            try path.map(\.nativeCurve).withUnsafeBufferPointer { route in
+        guard let sectionCurve = section.nativeProfileCurve else {
+            throw GeometryFailure(.missingInput, "Choose a Sweep section with a profile edge.", fields: .profile)
+        }
+        let pathCurves = try Self.nativeSweepPath(path)
+        return try await runWithCString(id.description) { seed in
+            try pathCurves.withUnsafeBufferPointer { route in
                 try self.makeSolid {
-                    mcg_sweep(section.nativeCurve, frame.native, pathFrame.native, route.baseAddress,
+                    mcg_sweep(sectionCurve, frame.native, pathFrame.native, route.baseAddress,
                               route.count, parameters.wallThickness ?? 0, seed, $0)
                 }
             }
@@ -886,12 +890,18 @@ public final class GeometryService: Sendable {
 
     func sweep(_ section: [SketchEntity], frame: SketchFrame, path: [SketchEntity], pathFrame: SketchFrame,
                parameters: SweepParameters, id: CADID) async throws -> Solid {
-        if section.count == 1 {
-            return try await sweep(section[0], frame: frame, path: path, pathFrame: pathFrame, parameters: parameters, id: id)
+        let profile = section.filter(\.contributesToProfile)
+        guard !profile.isEmpty else {
+            throw GeometryFailure(.missingInput, "Choose a Sweep section with a profile edge.", fields: .profile)
         }
+        if profile.count == 1 {
+            return try await sweep(profile[0], frame: frame, path: path, pathFrame: pathFrame, parameters: parameters, id: id)
+        }
+        let sectionCurves = profile.compactMap(\.nativeProfileCurve)
+        let pathCurves = try Self.nativeSweepPath(path)
         return try await runWithCString(id.description) { seed in
-            try section.map(\.nativeCurve).withUnsafeBufferPointer { section in
-                try path.map(\.nativeCurve).withUnsafeBufferPointer { route in
+            try sectionCurves.withUnsafeBufferPointer { section in
+                try pathCurves.withUnsafeBufferPointer { route in
                     let wall = parameters.wallThickness ?? 0
                     return try self.makeSolid {
                         section.count == 8
@@ -905,11 +915,19 @@ public final class GeometryService: Sendable {
         }
     }
 
+    private static func nativeSweepPath(_ path: [SketchEntity]) throws -> [MCGCurve] {
+        let curves = path.compactMap(\.nativeProfileCurve)
+        guard curves.count == path.count else {
+            throw GeometryFailure(.invalidInput, "Choose sketch edges for the Sweep path.", fields: .path)
+        }
+        return curves
+    }
+
     private func profileSweep(_ draft: SketchDraft, outputs: [FeatureOutput],
                               make: @escaping @Sendable (UnsafePointer<MCGCurve>?, Int, UnsafeMutablePointer<OpaquePointer?>) -> MCGStatus)
         async throws -> [ExtrudedBody] {
         try await run {
-            let curves = draft.entities.filter { !$0.construction }.map(\.nativeCurve)
+            let curves = draft.entities.compactMap(\.nativeProfileCurve)
             var group: OpaquePointer?
             try curves.withUnsafeBufferPointer {
                 try Self.check(make($0.baseAddress, $0.count, &group))
@@ -2791,7 +2809,8 @@ private extension SketchFrame {
 }
 
 private extension SketchEntity {
-    var nativeCurve: MCGCurve {
+    var nativeProfileCurve: MCGCurve? {
+        guard contributesToProfile else { return nil }
         var result = MCGCurve()
         withUnsafeMutableBytes(of: &result.entity) { $0.copyBytes(from: id.description.utf8) }
         switch curve {
@@ -2805,6 +2824,8 @@ private extension SketchEntity {
         case .spline(let start, let control1, let control2, let end):
             result.kind = MCG_SPLINE; result.start = MCGPoint2(start)
             result.control1 = MCGPoint2(control1); result.control2 = MCGPoint2(control2); result.end = MCGPoint2(end)
+        case .point:
+            return nil
         }
         return result
     }

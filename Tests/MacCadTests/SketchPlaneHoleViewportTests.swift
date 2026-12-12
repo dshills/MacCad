@@ -7,6 +7,71 @@ import XCTest
 @testable import MacCad
 
 final class SketchPlaneHoleViewportTests: XCTestCase {
+    @MainActor func testNativePointToolPlacesHoleCentersWithoutCreatingProfileEdges() async throws {
+        let history = makeHistory(geometry: geometry)
+        let stock = try await plate("Point Drill Stock", x: 0, z: -8, thickness: 6, in: history)
+        let document = try await openDocument(copyOf: history.current.package, geometry: geometry)
+        defer { document.cancelOperations() }
+        document.beginSketch(plane: .xy)
+        XCTAssertEqual(CommandSearch.Command.search("Point", in: document).defaultCommand, .sketchTool(.point))
+        document.sketchTools.choose(.point)
+        for (index, point) in [Point2(5, 7), Point2(15, 12)].enumerated() {
+            document.sketchTools.placePoint(at: point, in: document)
+            try await waitUntil { document.sketch?.draft.entities.count == index + 1 && !document.isSolvingSketchDraft }
+        }
+
+        let sketch = try XCTUnwrap(document.sketch)
+        let ids = sketch.draft.entities.map(\.id)
+        XCTAssertEqual(sketch.degreesOfFreedom, 4)
+        document.sketchTools.choose(.select)
+        document.selectAllSketchCurves()
+        XCTAssertEqual(document.sketchTools.selection, ids.map { SketchRef($0, .point) })
+        XCTAssertTrue(document.canCopySketchCurves)
+        XCTAssertTrue(document.canDeleteSketchSelection)
+        XCTAssertNil(document.sketchDXFExportName)
+        let png = try await SketchPNG.render(.init(session: sketch, unit: document.unit))
+        XCTAssertEqual(png.entityCount, 2)
+        XCTAssertNotNil(NSImage(data: png.data))
+        await document.finishSketchAndWait()
+        XCTAssertNil(document.sketch)
+        XCTAssertFalse(document.canBegin(.extrude))
+
+        let frame = NSRect(x: 0, y: 0, width: 720, height: 420)
+        let viewport = try DrawableViewport(document: document)
+        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = viewport
+        viewport.frame = frame
+        viewport.drawableSize = frame.size
+        defer { window.close() }
+        document.selectBody(stock.bodyId)
+        document.orient(.top, animated: false)
+        try click(SIMD3(5, 7, 0), in: viewport, document: document, window: window)
+        XCTAssertEqual(document.selectedFeature, sketch.id)
+        document.beginCommand(.hole)
+        XCTAssertEqual(document.command?.hole?.sketchCenters, ids)
+        document.setSketchHoleStock(stock)
+        document.changeCommand {
+            $0.hole?.sketchDirection = .reverse
+            $0.hole?.depthKind = .throughAll
+            $0.hole?.diameter = "4"
+        }
+        await document.previewAndAssert()
+        try assertVolumes(document, stock: [stock], expected: [48 * .pi])
+        let hole = try XCTUnwrap(document.command?.id)
+        document.applyPreview()
+        XCTAssertEqual(document.part.active[stock.bodyId], BodyVersion(stock.bodyId, hole))
+
+        let url = try temporaryFolder().appendingPathComponent("Point Drill Layout.maccad")
+        await document.saveAndAssert(to: url, asCopy: true)
+        let reopened = try await openDocument(at: url, geometry: geometry)
+        defer { reopened.cancelOperations() }
+        reopened.editFeature(hole)
+        XCTAssertEqual(reopened.command?.hole?.sketchCenters, ids)
+        XCTAssertEqual(reopened.part.sketches[sketch.id]?.solution.sketch.entities.map(\.wholeReference),
+                       ids.map { SketchRef($0, .point) })
+    }
+
     @MainActor func testNativeSketchPlaneHoleScopeDirectionPreviewAndLocalDrawing() async throws {
         let service = geometry
         let history = makeHistory(geometry: service)

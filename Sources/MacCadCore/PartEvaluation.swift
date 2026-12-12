@@ -1245,7 +1245,7 @@ public struct PartEvaluator: Sendable {
                simd_distance(sectionSketch.frame.world(profile.center), sectionSketch.supportFrame.origin) > SketchSolver.linearTolerance {
                 throw GeometryFailure(.invalidInput, "Center the section on the distance station in the path sketch.", fields: .profile)
             }
-            let solid = try await geometry.sweep(section.entities.filter { !$0.construction },
+            let solid = try await geometry.sweep(section.entities.filter(\.contributesToProfile),
                                                  frame: sectionFrame, path: path, pathFrame: pathSketch.frame,
                                                  parameters: parameters, id: feature.id)
             if let target {
@@ -1626,13 +1626,18 @@ public struct PartEvaluator: Sendable {
     }
 
     private func selectedProfile(_ draft: SketchDraft, selecting curveIDs: [CADID]?, producer: CADID) throws -> SketchDraft {
-        guard let curveIDs else { return draft }
+        guard let curveIDs else {
+            guard draft.entities.contains(where: \.contributesToProfile) else {
+                throw GeometryFailure(.missingInput, "Choose a sketch with at least one profile edge.", fields: .profile)
+            }
+            return draft
+        }
         var unavailable = Set(curveIDs)
         let entities = draft.entities.filter { entity in
-            !entity.construction && unavailable.remove(entity.id) != nil
+            entity.contributesToProfile && unavailable.remove(entity.id) != nil
         }
         if let first = curveIDs.first(where: unavailable.contains) {
-            throw GeometryFailure(.reference, "A selected contour curve is missing or marked as construction. Repair the Selected Contours list.",
+            throw GeometryFailure(.reference, "A selected contour is missing or no longer a profile edge. Repair the Selected Contours list.",
                                   fields: .profile, sketchEntity: first,
                                   blockingReference: .init(featureID: producer, field: .profile, reason: .missingReference))
         }
@@ -1713,7 +1718,7 @@ public struct PartEvaluator: Sendable {
         var locations: [GeometryService.HoleSketchLocation] = []
         for (index, id) in selected.enumerated() {
             guard let center = centers[id] else {
-                throw GeometryFailure(.reference, "Hole center \(index + 1) is unavailable. Choose a circle or arc to replace it.",
+                throw GeometryFailure(.reference, "Hole center \(index + 1) is unavailable. Choose a sketch point, circle, or arc to replace it.",
                                       fields: .profile, sketchEntity: id, inputIndex: index,
                                       blockingReference: .init(featureID: sketchID, field: .profile, reason: .missingReference))
             }
