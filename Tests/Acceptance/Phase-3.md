@@ -3793,3 +3793,9 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 - Run `check_solid_operations` through stdio. Confirm the first extrusion has only an after image. Compare a staged union and verify the tool is consumed while the stock changes. Cancel without committing.
 - Verify a saved pattern has two distinct PNGs, matching text and structured output, and the same measured volume with images disabled. Reject image requests inside plans.
 - Compare the two [Lyra cuts](../../Examples/README.md#compare-the-radial-cut). Verify the before PNGs match exactly, the after images differ and the volume deltas agree with slot width × count × length × depth.
+
+## Local MCP parameter edits
+
+- Run `check_parameter_edits` through stdio. Drive a solid from an inch length and a locked dependent formula. Rename the source, validate degree conversion, reject cycles, collisions and edits to locked values, then cancel a valid change.
+- Combine unlock, deletion, rename and formula edits. Verify one Undo, Redo and preserved IDs after reopening. Simulate reuse of a retired name on a disposable copy and repair its link explicitly by ID.
+- On the [spindle cartridge](../../Examples/README.md#trace-the-bolt-circle-on-example-16), rename and edit the mounting pitch diameter. Verify the lock, parameter identity, four traced outputs and independent 15 mm thread length after reopening.

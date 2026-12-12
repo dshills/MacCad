@@ -68,6 +68,8 @@ On a fresh copy, insert **Draft Faces** just before **Open-Top Shell**. Choose t
 
 Trace **Affected Outputs** for `mounting_pcd`. The first stop is **Flange Mounting Bolt Circle**. The drawing depends on that feature through a hole dimension. The other branch reaches the aluminum housing through **Retainer Bolt Circle**. Switch to the drawing’s **Inputs** to follow the path back to the parameter. Neither trace edits the part.
 
+On a copy, [rename the parameter](../docs/mcp.md#edit-a-single-parameter) to `mount_circle`, set it to **90 mm** and lock it. Reopen the copy and trace its outputs. The same four items follow the new name. The thread length remains **15 mm**. [Dimensions and parameters](../docs/solid-modeling.md#dimensions-and-parameters)
+
 ### Try the Meridian Screw Lift
 
 Open a copy of [18 Meridian Screw Lift](18%20Meridian%20Screw%20Lift.maccad) and switch to **Front**. Watch the teal guard and the plate beneath it. One turn of the handwheel exposes more of the screw above the guard.

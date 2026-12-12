@@ -37,6 +37,32 @@ Set `includeImages: true` on a direct call to receive matching 192 × 192 PNGs a
 
 On [Lyra](../Examples/README.md#compare-the-radial-cut), compare **Radial slots**. Expect `volumeChangeMM3` of approximately −3,763.2. Increase the slot count and width as shown in the exercise and compare the same feature again. The blank stays the same and the cut removes 8,870.4 mm³.
 
+### Edit a single parameter
+
+Use `maccad_list_parameters` to read each definition’s name, stored ID, formula, kind and lock state. Evaluated values appear as `valueMM`, `valueDegrees` or `value` for a unitless number. A missing source appears in `missingLinks`. Parameters in older documents may have only a name.
+
+Call `maccad_edit_parameter` with the document, current revision and one action. Review the resulting plan before applying. You can also combine actions as steps in a single plan.
+
+| Action | Arguments |
+| --- | --- |
+| `create` | Unique `name`, `kind` of `length`, `angle` or `number`, and `formula` with `text` and `lengthUnit` |
+| `set` | Existing `name` or `parameterID` and a new `formula` |
+| `rename` | Existing selector and `newName`. Formulas follow the same parameter identity. |
+| `lock`, `unlock` | Existing selector. A locked formula can still depend on other dimensions. |
+| `delete` | Existing selector. Check dependencies first. The plan rejects edits that break enabled features. |
+| `repair` | Retired `missingID` and the replacement `parameterID`. A new parameter with the same name has a different identity. |
+
+On a fresh [Spindle Cartridge](../Examples/README.md#trace-the-bolt-circle-on-example-16) copy, pass these steps to `maccad_preview_plan`. The name changes once. The next steps refer to the returned ID.
+
+```json
+[
+  {"command":"maccad_edit_parameter","as":"renamed","arguments":{"action":"rename","name":"mounting_pcd","newName":"mount_circle"}},
+  {"command":"maccad_edit_parameter","arguments":{"action":"set","parameterID":"$renamed.parameterID","formula":{"text":"90 mm","lengthUnit":"mm"}}},
+  {"command":"maccad_edit_parameter","arguments":{"action":"lock","parameterID":"$renamed.parameterID"}},
+  {"command":"maccad_trace_dependencies","arguments":{"root":{"parameterID":"$renamed.parameterID"},"direction":"outputs"}}
+]
+```
+
 ### Trace dependencies
 
 Use `maccad_trace_dependencies` to follow inputs upstream or affected outputs downstream. It reads committed history directly, or the proposed model when included as a step in `maccad_preview_plan`. For the [spindle cartridge](../Examples/README.md#trace-the-bolt-circle-on-example-16), pass these arguments after opening a copy.
@@ -831,7 +857,7 @@ Copy the entire [Spindle Cartridge example](../Examples/16%20Spindle%20Cartridge
 
 1. Open the copy with `maccad_open_document`. Use `maccad_get_model` to get the document revision, the named parameters, and the IDs for **Aluminum Bearing Housing** and **Steel Threaded Spindle**.
 2. Call `maccad_measure` with `kind: "clearance"`, the housing ID as `body`, and the spindle ID as `otherBody`. Record `distanceMM` and `overlapMM3`.
-3. [Trace the affected outputs](#trace-dependencies) of `mounting_pcd`. In the parameter list, change `mounting_pcd` from `88 mm` to `90 mm`. Send the full list and the current revision to `maccad_set_parameters`, keeping `thread_length` at `15 mm`. Read the model again to check that both bodies are present and all nine features are valid.
+3. [Trace the affected outputs](#trace-dependencies) of `mounting_pcd`. In the parameter list, change `mounting_pcd` from `88 mm` to `90 mm`. Use [a single parameter edit](#edit-a-single-parameter) with action `set`, preview and apply it. Keep `thread_length` at `15 mm`. Read the model again to check that both bodies are present and all nine features are valid.
 4. Repeat the clearance measurement with the same body IDs. The verified run measured **1.00 mm minimum clearance** and **0 mm³ overlap** both before and after the change.
 5. Save the working copy with `maccad_save_document`. Call `maccad_shop_drawing` with `action: "export"`, the housing ID as `body`, and the PDF path. Omit `settings` to use the housing’s saved layout. The verified A3 sheet shows **PCD Ø90 mm** in the flange hole callout and **90 mm** between opposite mounting-hole centers. [View the updated shop drawing PDF](assets/spindle-cartridge-shop-drawing-90-mm.pdf).
 

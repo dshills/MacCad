@@ -242,7 +242,7 @@ struct MacCadMCP {
         tool("shop_drawing", "Show, save, or export a body-specific shop drawing. Set useCurrentSection to copy the assembled viewport section. Choose PDF, SVG, or DXF with the export path extension.",
              ["body": string, "action": choice(["show", "saveLayout", "export"]), "settings": object,
               "useCurrentSection": boolean, "revision": integer, "path": string, "overwrite": boolean], requiring: ["body", "action"])
-    ] + configurationTools + libraryTools + explodedTools + partsListTools
+    ] + parameterTools + configurationTools + libraryTools + explodedTools + partsListTools
 
     func call(_ name: String, _ values: Object) async throws -> MCPServer.ToolResult {
         var pngs: [Data] = []
@@ -407,6 +407,8 @@ struct MacCadMCP {
         case "maccad_export_configuration_stl_archive", "maccad_export_configuration_fabrication_package":
             try requireRevision(args, in: doc)
             return try await exportConfigurations(args, in: window, fabrication: name == "maccad_export_configuration_fabrication_package")
+        case "maccad_list_parameters": return try listParameters(in: doc.part.package.manifest)
+        case "maccad_edit_parameter": return try previewSingleStep(.editParameter, args, in: doc)
         case "maccad_capture_configuration": return try previewSingleStep(.captureConfiguration, args, in: doc)
         case "maccad_edit_configuration": return try previewSingleStep(.editConfiguration, args, in: doc)
         case "maccad_remove_configuration": return try previewSingleStep(.removeConfiguration, args, in: doc)
@@ -1311,6 +1313,8 @@ struct MacCadMCP {
                     result = comparisonSummary(comparison, revision: part.package.manifest.revision)
                 case .captureConfiguration, .editConfiguration, .removeConfiguration, .previewConfiguration:
                     result = try await configurationStep(step.command, args: args, history: history)
+                case .listParameters: result = try listParameters(in: part.package.manifest)
+                case .editParameter: result = try await editParameter(args, history: history)
                 case .setParameters, .setBody, .setSketchVisibility, .setUnits:
                     edit = try nativeMetadataEdit(step.command.rawValue, args: args, in: part)
                 }

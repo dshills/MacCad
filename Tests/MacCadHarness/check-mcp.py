@@ -98,6 +98,7 @@ def check(client, scratch):
             "maccad_sweep",
             "maccad_align_body",
             "maccad_trace_dependencies", "maccad_compare_feature",
+            "maccad_list_parameters", "maccad_edit_parameter",
             "maccad_capture_targets", "maccad_boolean", "maccad_split_body", "maccad_body_mirror", "maccad_body_pattern", "maccad_list_motions", "maccad_set_motion",
             "maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole",
             "maccad_create_sketch_geometry", "maccad_edit_sketch_geometry", "maccad_fillet", "maccad_chamfer"} <= {
@@ -195,6 +196,7 @@ def check(client, scratch):
     check_thin_extrude(client, scratch)
     check_body_alignment(client, scratch)
     check_dependencies(client, scratch)
+    check_parameter_edits(client, scratch)
     check_body_mirror(client, scratch)
     check_body_placement(client, scratch)
     check_hardware(client, scratch)
@@ -544,6 +546,88 @@ def check_dependencies(client, scratch):
     call("close_document")
     doc = client.call("open_document", path=path)["id"]
     assert inspect(root)["items"] == direct["items"]
+    call("close_document")
+
+
+def check_parameter_edits(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def edit(tool, **args):
+        return call(tool, revision=call("get_model")["document"]["revision"], **args)
+
+    def preview(tool, status="ready", **args):
+        return wait_for_plan(client, doc, edit(tool, **args), status)
+
+    def formula(text):
+        return dict(text=text, lengthUnit="mm")
+
+    def param(action, **kwargs):
+        return dict(command="maccad_edit_parameter", arguments=dict(action=action, **kwargs))
+
+    steps = [dict(param("create", name="base", kind="length", formula=formula("0.25 in")), **{"as": "base"}),
+             param("create", name="height", kind="length", formula=formula("base * 2")),
+             param("create", name="turn", kind="angle", formula=formula("45 deg")),
+             param("lock", name="height"),
+             param("rename", parameterID="$base.parameterID", newName="stock"),
+             dict(command="maccad_list_parameters", arguments={}),
+             {"command": "maccad_create_sketch", "as": "profile",
+              "arguments": dict(plane="XY", shape="rectangle", width=20, height=10)},
+             dict(command="maccad_extrude", arguments=dict(sketch="$profile", distance=1, distanceFormula="height"))]
+    plan = preview("preview_plan", steps=steps)
+    rows = plan["results"][5]["items"]
+    assert rows[0]["parameterID"] == plan["results"][0]["parameterID"]
+    assert rows[0]["name"] == "stock" and math.isclose(rows[0]["valueMM"], 6.35)
+    assert rows[1]["locked"] and "stock" in rows[1]["formula"]["text"] and math.isclose(rows[1]["valueMM"], 12.7)
+    assert math.isclose(rows[2]["valueDegrees"], 45)
+    assert call("list_parameters")["items"] == []
+    original = call("apply_plan", planId=plan["planId"])
+    assert call("list_parameters")["items"] == rows
+    assert math.isclose(original["bodies"][0]["volumeMM3"], 2540)
+    preview("edit_parameter", "failed", action="delete", name="height")
+    preview("edit_parameter", "failed", action="set", name="height", formula=formula("5 mm"))
+    preview("edit_parameter", "failed", action="rename", name="stock", newName="height")
+    preview("edit_parameter", "failed", action="set", name="stock", formula=formula("height / 2"))
+    preview("edit_parameter", "failed", action="repair", missingID=rows[0]["parameterID"], parameterID=rows[1]["parameterID"])
+    preview("edit_parameter", "failed", action="delete", name="stock")
+    change = preview("edit_parameter", action="set", parameterID=rows[0]["parameterID"], formula=formula("8 mm"))
+    assert math.isclose(change["bodies"][0]["volumeMM3"], 3200)
+    call("cancel_plan", planId=change["planId"])
+    assert call("list_parameters")["items"] == rows
+    steps = [param("unlock", name="height"), param("delete", name="turn"),
+             param("rename", name="height", newName="length_mm"), param("set", name="length_mm", formula=formula("stock + 1 mm"))]
+    plan = preview("preview_plan", steps=steps)
+    edited = call("apply_plan", planId=plan["planId"])
+    assert math.isclose(edited["bodies"][0]["volumeMM3"], 1470)
+    assert edit("history", action="undo")["bodies"] == original["bodies"]
+    assert call("list_parameters")["items"] == rows
+    edit("history", action="redo")
+    path = str(scratch / "Parameter edit.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    doc = client.call("open_document", path=path)["id"]
+    listing = call("list_parameters")
+    assert not listing["missingLinks"] and len(listing["items"]) == 2
+    _, value = listing["items"]
+    assert value["name"] == "length_mm" and value["parameterID"] == rows[1]["parameterID"] and not value["locked"]
+    call("close_document")
+
+    # Simulate a deleted source replaced by a new parameter with the same spelling.
+    damaged = shutil.copytree(path, scratch / "Reused parameter name.maccad")
+    file = damaged / "manifest.json"
+    manifest = json.loads(file.read_text())
+    replacement = str(uuid4())
+    manifest["parameterIdentities"]["stock"] = replacement
+    file.write_text(json.dumps(manifest))
+    doc = client.call("open_document", path=str(damaged))["id"]
+    missing = call("list_parameters")["missingLinks"]
+    assert missing == [dict(symbol="stock", missingID=rows[0]["parameterID"])]
+    repair = preview("edit_parameter", action="repair", missingID=missing[0]["missingID"], parameterID=replacement)
+    fixed = call("apply_plan", planId=repair["planId"])
+    assert math.isclose(fixed["bodies"][0]["volumeMM3"], 1470) and not call("list_parameters")["missingLinks"]
+    call("save_document")
     call("close_document")
 
 
@@ -4072,4 +4156,4 @@ if __name__ == "__main__":
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
     if not benchmark_only:
-        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, thread discovery and machining, catalog hardware, Draft Faces, Sweep, Thin Wall Extrude, body alignment, dependency tracing, native before/after images, Mirror Body, body placement and scale, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, thread discovery and machining, catalog hardware, Draft Faces, Sweep, Thin Wall Extrude, body alignment, dependency tracing, native before/after images, parameter edits, Mirror Body, body placement and scale, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
