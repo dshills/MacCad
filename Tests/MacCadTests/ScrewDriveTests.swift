@@ -7,6 +7,49 @@ import XCTest
 import MacCadPersistence
 
 final class ScrewDriveTests: XCTestCase {
+    @MainActor func testMCPDrivePlanBindsOriginalHardwareAfterPlacementAndTurnsOnThePlacedAxis() async throws {
+        let history = makeHistory(geometry: geometry)
+        let (shaft, nut) = try await makePair(in: history)
+        let origin = SIMD3<Double>(20, 10, 30)
+        let move = try await add(.transform(.init(rotation: SIMD3(0, .pi / 2, 0), translation: origin)),
+                                 inputs: [.target(shaft.version)], to: history)
+        let placed = try bodyFor(move.id, in: history)
+        let document = try await openDocument(copyOf: history.current.package, geometry: geometry)
+        defer { document.cancelOperations() }
+        let baseline = document.part.package.manifest
+        func stage(_ target: Double) async throws {
+            let steps: [MacCadMCP.Object] = [
+                ["command": "maccad_list_screw_drives", "as": "stock", "arguments": MacCadMCP.Object()],
+                ["command": "maccad_create_screw_drive", "as": "feed", "arguments": [
+                    "name": "Cross feed", "shaftBodyID": "$stock.availablePairs.0.shaftBodyID",
+                    "nutBodyID": "$stock.availablePairs.0.nutBodyID"]],
+                ["command": "maccad_set_motion", "arguments": ["motionID": "$feed", "target": target]],
+                ["command": "maccad_list_screw_drives", "arguments": MacCadMCP.Object()]
+            ]
+            let plan = try MacCadModelingPlan(label: "Cross feed", objects: steps)
+            try MacCadMCP(application: Application()).beginPlan(plan, in: document, revision: baseline.revision)
+            try await waitUntil(iterations: 1000) { document.modelingPlan?.phase != .preparing }
+        }
+        try await stage(3 * .pi)
+        XCTAssertEqual(document.modelingPlan?.phase, .failed)
+        XCTAssertTrue(document.modelingPlan?.issue?.contains("Step 3") == true, document.modelingPlan?.issue ?? "")
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        try await stage(.pi / 2)
+        let ready = try XCTUnwrap(document.modelingPlan)
+        guard ready.phase == .ready else { return XCTFail(ready.issue ?? "Drive did not preview") }
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertEqual((ready.results.last?["availablePairs"] as? [MacCadMCP.Object])?.count, 0)
+        try document.applyModelingPlan(id: ready.id)
+        XCTAssertEqual(document.assemblyMotionScrewDrives.first?.shaft.version, shaft.version)
+        try verifyTurn(in: document.part, shaft: placed.version, nut: nut.version,
+                       startingShaft: placed, startingNut: nut, origin: origin)
+        XCTAssertEqual(document.part.package.manifest.revision, baseline.revision + 1)
+        document.undo()
+        XCTAssertTrue(document.assemblyMotionScrewDrives.isEmpty)
+        XCTAssertEqual(document.part.package.manifest.features, baseline.features)
+        await document.discardRecovery()
+    }
+
     func testAsymmetricScrewTravelUsesPitchPhaseAndThreadHand() throws {
         let nut = try MatchingNutParameters(length: 10, radialClearance: 0.1)
         let cases: [(hand: LeadScrewHand, minimum: Double, maximum: Double,

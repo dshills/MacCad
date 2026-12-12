@@ -79,6 +79,8 @@ def check(client, scratch):
             "maccad_list_components", "maccad_create_component", "maccad_rename_component", "maccad_place_component",
             "maccad_align_component",
             "maccad_list_joints", "maccad_create_joint", "maccad_edit_joint", "maccad_remove_joint",
+            "maccad_lead_screw", "maccad_matching_nut", "maccad_list_screw_drives",
+            "maccad_create_screw_drive", "maccad_edit_screw_drive", "maccad_remove_screw_drive",
             "maccad_boolean", "maccad_split_body", "maccad_body_pattern", "maccad_list_motions", "maccad_set_motion",
             "maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole",
             "maccad_create_sketch_geometry", "maccad_edit_sketch_geometry", "maccad_fillet", "maccad_chamfer"} <= {
@@ -179,6 +181,7 @@ def check(client, scratch):
     check_component_placement(client, scratch)
     check_component_alignment(client, scratch)
     check_joint_definitions(client, scratch)
+    check_screw_drives(client, scratch)
     if os.environ.get("MACCAD_CHECK_MERIDIAN") == "1":
         check_assembly_travel(client, scratch)
         print("MacCad MCP verified Meridian adaptive travel, motion preview, Undo and reopen")
@@ -276,6 +279,72 @@ def check_component_placement(client, scratch):
     components = client.call("list_components", document=reopened["id"])["components"]
     assert components[1] == {**arm, "name": "Index arm", "rotationDegrees": [0, 0, 0]}
     client.call("close_document", document=reopened["id"])
+
+
+def check_screw_drives(client, scratch):
+    document = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=document, **args)
+
+    def preview(tool, expected="ready", **args):
+        receipt = call(tool, revision=call("list_screw_drives")["revision"], **args)
+        return wait_for_plan(client, document, receipt, expected)
+
+    def apply(proof):
+        return call("apply_plan", planId=proof["planId"])
+
+    shaft = preview("lead_screw", family="trapezoidal", nominalDiameter=6, pitch=1, starts=1,
+                    hand="right", length=7, name="Feed shaft")
+    apply(shaft)
+    shaft_id = shaft["results"][0]["bodyID"]
+    assert not call("list_screw_drives")["availablePairs"]
+    preview("matching_nut", "failed", shaftBodyID=shaft_id, featureID=str(uuid4()), length=5, radialClearance=0.05)
+    preview("matching_nut", "failed", shaftBodyID=shaft_id, length=5, radialClearance=0.15)
+    nut = preview("matching_nut", shaftBodyID=shaft_id, featureID=shaft["results"][0]["featureID"],
+                  length=5, radialClearance=0.05)
+    stock = apply(nut)
+    pair = dict(shaftBodyID=shaft_id, nutBodyID=nut["results"][0]["bodyID"])
+    available, = call("list_screw_drives")["availablePairs"]
+    assert all(available[key] == value for key, value in pair.items())
+    assert available["leadMM"] == 1 and available["neutralPositionMM"] == 1
+    preview("create_screw_drive", "failed", name="Wrong pair", shaftBodyID=shaft_id, nutBodyID=shaft_id)
+    new = preview("create_screw_drive", name="Feed", angle=math.pi / 2, **pair)
+    drive = new["results"][0]
+    assert drive["nutPositionMM"] == 0.75 and len(drive["bodies"]) == 2
+    assert not call("list_screw_drives")["drives"]
+    apply(new)
+    did = drive["id"]
+    assert not call("list_screw_drives")["availablePairs"]
+    assert call("list_screw_drives", driveID=did)["availablePairs"] == [available]
+    preview("create_screw_drive", "failed", name="Duplicate", **pair)
+    preview("edit_screw_drive", "failed", driveID=did, angle=math.tau + 0.1)
+    preview("edit_screw_drive", "failed", driveID=did, shaftBodyID=shaft_id)
+    turn = preview("edit_screw_drive", driveID=did, name="Feed axis", angle=-math.pi)
+    moved = apply(turn)
+    saved, = call("list_screw_drives")["drives"]
+    assert saved["id"] == did and saved["name"] == "Feed axis" and saved["nutPositionMM"] == 1.5
+    path = str(scratch / "Feed axis.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    document = client.call("open_document", path=path)["id"]
+    assert call("list_screw_drives")["drives"] == [saved]
+    restore = preview("remove_screw_drive", driveID=did, keepPose=False)
+    original = {b["id"]: b for b in stock["bodies"]}
+    for body in restore["bodies"]:
+        assert_body_bounds(body, original[body["id"]]["minimumMM"], original[body["id"]]["maximumMM"])
+    call("cancel_plan", planId=restore["planId"])
+    detach = preview("remove_screw_drive", driveID=did, keepPose=True)
+    frozen = apply(detach)
+    assert not call("list_screw_drives")["drives"]
+    assert {b["featureID"] for b in frozen["bodies"]} == {detach["results"][0][k] for k in ("shaftMoveID", "nutMoveID")}
+    posed = {b["id"]: b for b in moved["bodies"]}
+    for body in frozen["bodies"]:
+        assert_body_bounds(body, posed[body["id"]]["minimumMM"], posed[body["id"]]["maximumMM"])
+    call("history", revision=frozen["revision"], action="undo")
+    assert call("list_screw_drives")["drives"] == [saved]
+    call("save_document")
+    call("close_document")
 
 
 def check_joint_definitions(client, scratch):
@@ -2355,4 +2424,4 @@ if __name__ == "__main__":
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
     if not benchmark_only:
-        print("MacCad MCP verified: Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions and detachment, reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+        print("MacCad MCP verified: Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")

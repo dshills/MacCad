@@ -211,6 +211,12 @@ struct MacCadMCP {
         tool("rename_component", "Preview renaming a component while retaining its bodies and placement. Apply or cancel the returned plan.",
              ["revision": integer, "componentID": string, "name": string], requiring: ["revision", "componentID", "name"]),
         placeComponentTool, alignComponentTool,
+        leadScrewTool, matchingNutTool,
+        tool("list_screw_drives", "List saved screw drives, diagnostics and available shaft/nut pairs. Supply driveID to include its hardware when choosing a replacement pair.",
+             ["driveID": string], readOnly: true),
+        createScrewDriveTool, editScrewDriveTool,
+        tool("remove_screw_drive", "Preview removing a drive. Use keepPose true to detach both members with editable moves or false to restore their authored placements. Apply or cancel the plan.",
+             ["revision": integer, "driveID": string, "keepPose": boolean], requiring: ["revision", "driveID", "keepPose"]),
         tool("list_joints", "List saved fixed joints, hinges and sliders with their anchors, limits and diagnostics.", readOnly: true),
         createJointTool, editJointTool,
         tool("remove_joint", "Preview removing a joint. Set keepPose to true to detach with an editable Move, or false to restore the authored pose. Apply or cancel the plan.",
@@ -398,6 +404,12 @@ struct MacCadMCP {
         case "maccad_rename_component": return try previewSingleStep(.renameComponent, args, in: doc)
         case "maccad_place_component": return try previewSingleStep(.placeComponent, args, in: doc)
         case "maccad_align_component": return try previewSingleStep(.alignComponent, args, in: doc)
+        case "maccad_lead_screw": return try previewSingleStep(.leadScrew, args, in: doc)
+        case "maccad_matching_nut": return try previewSingleStep(.matchingNut, args, in: doc)
+        case "maccad_list_screw_drives": return try screwDriveList(args, in: doc.part)
+        case "maccad_create_screw_drive": return try previewSingleStep(.createScrewDrive, args, in: doc)
+        case "maccad_edit_screw_drive": return try previewSingleStep(.editScrewDrive, args, in: doc)
+        case "maccad_remove_screw_drive": return try previewSingleStep(.removeScrewDrive, args, in: doc)
         case "maccad_list_joints": return jointList(in: doc.part)
         case "maccad_create_joint": return try previewSingleStep(.createJoint, args, in: doc)
         case "maccad_edit_joint": return try previewSingleStep(.editJoint, args, in: doc)
@@ -1038,6 +1050,13 @@ struct MacCadMCP {
                 case .listComponents: result = componentList(in: part)
                 case .createComponent, .renameComponent, .placeComponent, .alignComponent:
                     result = try await componentStep(step.command, args: args, history: history)
+                case .leadScrew:
+                    let owner = try componentOwner(args, in: part, fallback: componentID)
+                    edit = nativeAppend(try leadScrew(args, componentID: owner), in: part)
+                case .matchingNut: edit = nativeAppend(try matchingNut(args, in: part), in: part)
+                case .listScrewDrives: result = try screwDriveList(args, in: part)
+                case .createScrewDrive, .editScrewDrive, .removeScrewDrive:
+                    result = try await screwDriveStep(step.command, args: args, history: history)
                 case .listJoints: result = jointList(in: part)
                 case .createJoint, .editJoint, .removeJoint:
                     result = try await jointStep(step.command, args: args, history: history, geometry: geometry)

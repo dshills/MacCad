@@ -3564,6 +3564,14 @@ Run the [MCP harness](../../docs/mcp.md#verify-a-build). Verify component creati
 
 On a copy of [Orion Index Table](../../Examples/README.md#21-orion-index-table), rotate the index arm to 90° about Z. Its five bodies retain the 19 mm placement height. The handle insert’s center moves to XY (0, 54) mm. The eight fixed bodies and all 40 feature records stay unchanged.
 
+## Local MCP screw drives
+
+Run `ScrewDriveTests`, `LeadScrewTests`, `AssemblyMotionTests` and `ModelingPlanTests`. On a shaft rotated onto the X axis, discovery should retain the original hardware identities. A quarter turn positions the nut 0.75 mm from the shaft origin. Travel outside the modeled range must roll back the entire plan.
+
+The [MCP harness](../../docs/mcp.md#verify-a-build) covers hardware construction, invalid clearances and stale versions, mismatched and duplicate pairs, angle limits, drive edits, save/reopen, both removal modes and Undo. Include the optional Meridian run to check travel and followers.
+
+On a copy of [Gemini Twin Screws](../../Examples/README.md#24-gemini-twin-screws), turn both drives to +540° in one plan. Verify that the actual lower nut faces move from 16 mm to 28 mm on the left and 4 mm on the right. Undo restores both positions. Redo, save and reopen the copy to verify the two drive definitions.
+
 ## Local MCP joint definitions
 
 Run `AssemblyMotionTests` and `ModelingPlanTests`. Create a slider with a fixed follower, extend its travel and move it 15 mm in one plan. The follower's bottom reaches Z = 19 mm. Both anchors on each joint retain their clocking edges. One Undo removes the new chain.

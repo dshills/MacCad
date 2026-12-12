@@ -66,7 +66,7 @@ Plans allow the sketch, extrusion, feature, parameter, body metadata, sketch vis
 
 ### Find geometry created earlier in a plan
 
-Run `maccad_get_sketch_regions`, `maccad_get_topology`, `maccad_get_planar_face`, `maccad_list_components`, `maccad_list_joints` and `maccad_list_motions` as read-only plan steps. They see the successful steps before them. A normal tool call reads the committed document. Discovery steps count toward the total step limit and take no edit or Undo slot. Use `expectedCount` on a region or topology query to fail the plan if the full match count differs, even when `limit` only returns the first page.
+Run `maccad_get_sketch_regions`, `maccad_get_topology`, `maccad_get_planar_face`, `maccad_list_components`, `maccad_list_joints`, `maccad_list_screw_drives` and `maccad_list_motions` as read-only plan steps. They see the successful steps before them. A normal tool call reads the committed document. Discovery steps count toward the total step limit and take no edit or Undo slot. Use `expectedCount` on a region or topology query to fail the plan if the full match count differs, even when `limit` only returns the first page.
 
 For topology, pass the current body ID and optionally pin its producing `featureID`. Filter edges by `curve`, or faces by `surface` and `extrusionCap`. To match by position, give `nearPointMM: [x, y, z]` and a positive `withinMM`. The distance is to the exact edge or face centroid or vertex position. Coordinates default to the assembled model. Set `space: "authored"` to use the body’s component frame. A topology result exposes the ordered page of `references` and a `selector` with `body`, `featureID`, and `reference` for each item.
 
@@ -341,7 +341,7 @@ Use `action: "list"` to read `views`. Pass an entry’s `id` as `viewID` to `act
 
 ### Define and edit assembly joints
 
-Use `maccad_list_joints` to read the revision and all saved fixed, hinge and slider joints. Each record has an `id`, name, kind and two face selectors. Moving joints also report position, limits and units. Check any `diagnostic` before reusing a saved anchor. Screw drives appear in `maccad_list_motions`.
+Use `maccad_list_joints` to read the revision and all saved fixed, hinge and slider joints. Each record has an `id`, name, kind and two face selectors. Moving joints also report position, limits and units. Check any `diagnostic` before reusing a saved anchor. For shaft and nut pairs, see [screw drives](#build-and-connect-a-screw-drive).
 
 **Create a joint.** For each body, call `maccad_get_topology` with `kind: "face"`, `space: "authored"` and a planar face filter. Use the returned `items[i].selector` objects as `parent` and `child`. Use the authored faces even when a joint has already moved one body. Pass both selectors, a `name`, a `kind`, the document and its revision to `maccad_create_joint`. At zero, the face centers coincide and their normals oppose. The parent normal defines the positive axis. MacCad saves an outer edge on each face to preserve its orientation.
 
@@ -368,6 +368,28 @@ The angle is −35°. The vacuum pad's center drops from 23.5 mm to 9.5 mm above
 **Remove or detach.** Call `maccad_remove_joint` with the document, revision, `jointID` and an explicit `keepPose`. Use `true` to preserve a verified pose as an editable Move / Rotate feature. Use `false` to restore the child's authored placement.
 
 Each joint edit opens a reviewable plan. Poll `maccad_plan_status` and inspect the affected bodies. Apply or cancel the matching plan. A valid joint can still intersect other parts, so check travel separately.
+
+### Build and connect a screw drive
+
+Start with an empty document and pass these steps to `maccad_preview_plan` with the document ID and current revision. The example builds a right-hand trapezoidal shaft, cuts the matching internal thread in a new nut and couples them at a quarter turn.
+
+```json
+[
+  {"command":"maccad_lead_screw","as":"shaft","arguments":{"family":"trapezoidal","nominalDiameter":6,"pitch":1,"starts":1,"hand":"right","length":7}},
+  {"command":"maccad_matching_nut","as":"nut","arguments":{"shaftBodyID":"$shaft.bodyID","featureID":"$shaft.featureID","length":5,"radialClearance":0.05}},
+  {"command":"maccad_create_screw_drive","as":"feed","arguments":{"name":"Feed","shaftBodyID":"$shaft.bodyID","nutBodyID":"$nut.bodyID","angle":1.5707963267948966}},
+  {"command":"maccad_list_screw_drives","arguments":{}}
+]
+```
+
+Poll `maccad_plan_status`. The nut starts at a neutral position of 1 mm. A quarter turn on this right-hand thread moves it toward the shaft origin, so the final `nutPositionMM` should be **0.75 mm**. Apply or cancel the plan after review. One Undo removes the entire applied plan.
+
+- **Model the hardware.** Dimensions are millimeters. Choose `trapezoidal` or `acme`, one to four starts and `left` or `right` hand. Use `componentID` to place the shaft in a named component. Create the nut from the original shaft output before adding Move / Rotate features. It inherits the shaft's component and thread profile.
+- **Discover pairs.** Call `maccad_list_screw_drives` with the document ID. Each entry in `availablePairs` gives two compatible body IDs, the thread hand, pitch, lead, neutral nut position, maximum travel and angle limits. Use those IDs together. A pair already controlled by another relationship is unavailable. The `drives` array includes saved definitions and any diagnostics.
+- **Connect or edit.** Use `maccad_create_screw_drive` with both body IDs and a name. The optional `angle` is absolute in radians and defaults to zero. To rename or turn a saved drive, pass its `id` as `driveID` to `maccad_edit_screw_drive`. To change hardware, list pairs with that `driveID` and pass both replacement IDs together. The drive keeps its ID. Use it as `motionID` for [travel checks](#check-assembly-travel).
+- **Remove or detach.** Use `maccad_remove_screw_drive` with `driveID` and an explicit `keepPose`. Choose `false` to restore the authored positions or `true` to preserve the verified poses as two editable Move / Rotate features. The latter returns `shaftMoveID` and `nutMoveID`.
+
+Each edit is also available individually with `document` and `revision` and opens a reviewable plan. To compare opposite thread hands, open a copy of [Gemini Twin Screws](../Examples/README.md#24-gemini-twin-screws). Set **Left feed** and **Right feed** to `angle: 9.42477796076938` (540°) in one plan. Check the proposed nut positions of 28 mm and 4 mm before applying.
 
 ### Check assembly travel
 

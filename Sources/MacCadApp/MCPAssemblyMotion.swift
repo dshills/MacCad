@@ -17,22 +17,10 @@ extension MacCadMCP {
             motions.append(item)
         }
         for drive in manifest.screwDrives {
-            var item: Object = [
-                "motionID": drive.id.description, "name": drive.name, "kind": "screwDrive",
-                "position": drive.angle, "unit": "rad",
-                "shaftBodyID": drive.shaft.bodyID.description, "nutBodyID": drive.nut.bodyID.description
-            ]
-            do {
-                let travel = try drive.travel(in: part)
-                item["minimum"] = max(travel.minimumAngle, ScrewDrive.angleRange.lowerBound)
-                item["maximum"] = min(travel.maximumAngle, ScrewDrive.angleRange.upperBound)
-                item["leadMM"] = travel.lead
-                item["hand"] = travel.hand.rawValue
-                item["nutPositionMM"] = try travel.nutPosition(for: drive.angle)
-            } catch {
-                item["diagnostic"] = error.localizedDescription
-            }
-            if let issue = part.assembly.screwDriveDiagnostics[drive.id] { item["diagnostic"] = issue }
+            var item = screwDriveSummary(drive, in: part)
+            item["motionID"] = item.removeValue(forKey: "id")
+            item["position"] = item.removeValue(forKey: "angle")
+            item["kind"] = "screwDrive"
             motions.append(item)
         }
         return ["revision": manifest.revision, "motions": motions]

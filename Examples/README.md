@@ -111,4 +111,18 @@ Two hinges swing the arm and a slider lowers the vacuum pad. Seven fixed joints 
 2. Select **Pickup stroke**. Change **Maximum** from **20 mm** to **18 mm**, then set **Distance** to **18 mm**. Choose **Preview**.
 3. The forearm reaches outward and the black pad drops **14 mm**. The shoulder stays at **15°**. Choose **Apply**, then **Undo** to restore both the original pose and the 20 mm travel limit.
 
+### 24 Gemini Twin Screws
+
+[Open the editable model](24%20Gemini%20Twin%20Screws.maccad) · [Drive a lead screw and nut](../docs/solid-modeling.md#drive-a-lead-screw-and-nut) · [Build a drive through MCP](../docs/mcp.md#build-and-connect-a-screw-drive)
+
+| Both drives at 0° | Both drives at +540° |
+| --- | --- |
+| [![Copper and brass nuts level on two steel screws beneath blue handwheels](screenshots/24-gemini-twin-screws.png)](screenshots/24-gemini-twin-screws.png) | [![Copper nut near the left handwheel and brass nut near the right bearing](screenshots/24-gemini-opposed.png)](screenshots/24-gemini-opposed.png) |
+
+Turn both handwheels in the same direction and watch the nuts travel in opposite directions. Each screw has two starts and a 4 mm pitch, so one turn moves its nut 8 mm. The copper nut rides a left-hand thread and the brass nut rides a right-hand thread.
+
+1. Open a copy and choose **Model → Assembly Motion…**. In the **Joint** menu, select **Left feed**. Set **Screw Angle** to **540°**.
+2. Select **Right feed**, enter the same **540°**, then choose **Preview**. Both nuts started at **16 mm**. The copper nut rises to **28 mm** and the brass nut drops to **4 mm**, measured from their shaft origins.
+3. Choose **Apply**, then **Undo** to return both nuts to the same height.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).
