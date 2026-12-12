@@ -9266,7 +9266,10 @@ final class SceneDocument: ObservableObject {
             if let reverse = p.reverseDistance { draft.reverseDistance = Dimensions.format(reverse, unit: unit); draft.storedReverseDistance = reverse }
             if let angle = p.draftAngle { draft.loadExtrudeDraftAngle(angle, unit: unit) }
             if let t = p.thinWallThickness { draft.usesThinWall = true; draft.thinWallThickness = Dimensions.format(t, unit: unit); draft.storedThinWallThickness = t }
-            if p.extent == .toFace { draft.endFace = feature.inputs.last }
+            if p.extent == .toFace {
+                draft.endFace = feature.inputs.last
+                draft.requiresEndFaceCoverage = p.requiresEndFaceCoverage
+            }
             draft.loadPattern(p.pattern, unit: unit); return ready(draft)
         case .hole(let p):
             if feature.isSketchPlaneHole, let target, case .profile(let layout)? = feature.inputs.last {

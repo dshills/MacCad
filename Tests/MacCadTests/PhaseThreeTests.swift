@@ -4235,6 +4235,141 @@ final class PhaseThreeTests: XCTestCase {
         try await check(reopened.firstBody(), floorZ: 3)
     }
 
+    @MainActor func testExtrudeToFiniteObliqueFaceFollowsItsSupportAndRejectsAnOpening() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        let angle = -atan(0.5), thickness = 1.0, intercept = 14.0
+        let tilt = RigidTransform(rotation: SIMD3(0, angle, 0), translation: SIMD3(0, 0, intercept - thickness / cos(angle)))
+        let normal = simd_normalize(SIMD3<Double>(-0.5, 0, 1))
+        var outline = try SketchDraft.rectangle(Point2(-2, -3), Point2(16, 12))
+        let hole = SketchEntity(.circle(center: Point2(13, 5), radius: 1))
+        outline.entities.append(hole)
+        let stopProfile = try await add(Feature.sketch(outline), to: history)
+        let stop = try await add(Feature.extrude(stopProfile.id, distance: thickness), to: history)
+        let stopStock = try bodyFor(stop.id, in: history)
+        let (support, move) = try await addBody(.transform(tilt), inputs: [.target(stopStock.version)], to: history)
+        let cap = try await support.planarFace(normal: normal, geometry: service)
+        let ribProfile = try await add(Feature.rectSketch(Point2(2, 3), Point2(8, 7)), to: history)
+        let endReference = FeatureInput.face(support.version, cap)
+        let sweep = try await add(.extrude(.init(distance: 8, extent: .toFace, endOffset: 1, requiresEndFaceCoverage: true)),
+                                  inputs: [.profile(ribProfile.id), endReference], to: history)
+        let first = try bodyFor(sweep.id, in: history)
+
+        func check(_ part: PartEvaluation, raise: Double) throws -> EvaluatedBody {
+            assertValid(part, move.id, sweep.id)
+            XCTAssertEqual(part.active[support.id], support.version)
+            XCTAssertEqual(part.active[first.id], first.version)
+            let body = try XCTUnwrap(part.versions[first.version])
+            XCTAssertEqual(body.scene.properties.volume, 24 * (intercept + raise + 2.5 - 1 / cos(angle)), accuracy: 1e-7)
+            let record = try XCTUnwrap(part.package.manifest.features.first { $0.id == sweep.id })
+            XCTAssertEqual(record.inputs, [.profile(ribProfile.id), endReference])
+            XCTAssertEqual(record.parameters, sweep.parameters)
+            return body
+        }
+
+        _ = try check(history.current, raise: 0)
+        try await editFeature(move.id, in: history, checkDownstream: true) {
+            $0.parameters = .transform(.init(rotation: tilt.rotation, translation: tilt.translation + SIMD3(0, 0, 2)))
+        }
+        let raised = try check(history.current, raise: 2)
+        try await captureFiniteEndFaceIfRequested(support: try bodyFor(move.id, in: history), rib: raised)
+
+        let localX = (5 - sin(angle) * thickness) / cos(angle)
+        let interrupted = try await prepareFeatureEdit(stopProfile.id, in: history) {
+            let index = try XCTUnwrap(outline.entities.firstIndex { $0.id == hole.id })
+            outline.entities[index] = SketchEntity(.circle(center: Point2(localX, 5), radius: 1), id: hole.id)
+            $0.parameters = .sketch(.init(frame: SketchFrame(.xy), draft: outline))
+        }
+        let interruptedSupport = try XCTUnwrap(interrupted.result.versions[support.version])
+        let retainedPlane = try await service.plane(ofFace: cap, on: interruptedSupport.scene.solid)
+        assertDistance(retainedPlane.normal, normal, accuracy: 1e-8)
+        XCTAssertTrue(interrupted.result.geometryFailures[sweep.id]?.fields.contains(.support) == true)
+        XCTAssertEqual(interrupted.downstreamProblems.map(\.id), [sweep.id])
+        XCTAssertNil(interrupted.result.active[first.id])
+        XCTAssertTrue(history.current.versions[first.version]?.scene.solid === raised.scene.solid)
+        try history.commit(interrupted)
+        XCTAssertNil(history.current.active[first.id])
+        history.undo()
+        XCTAssertTrue(try check(history.current, raise: 2).scene.solid === raised.scene.solid)
+        history.redo()
+        XCTAssertNil(history.current.active[first.id])
+        history.undo()
+        let reopened = try await roundTrip(history, named: "Covered End Face.maccad")
+        _ = try check(reopened, raise: 2)
+    }
+
+    @MainActor func testFiniteEndFaceCutPatternRetainsValidPreviewWhenACopyCrossesAnOpening() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        let (stock, _) = try await makeStock(in: history, size: Point2(20, 12), thickness: 12)
+        var outline = try SketchDraft.rectangle(.zero, Point2(16, 12))
+        outline.entities.append(SketchEntity(.circle(center: Point2(10, 5), radius: 0.65)))
+        let stopProfile = try await add(Feature.sketch(outline), to: history)
+        let stop = try await add(Feature.extrude(stopProfile.id, distance: 2), to: history)
+        let support = try bodyFor(stop.id, in: history)
+        let cap = try await support.planarFace(normal: SIMD3(0, 0, 1), geometry: service)
+        let profile = try await add(Feature.sketch(try SketchDraft.rectangle(Point2(3, 4), Point2(5, 6)), offset: 12), to: history)
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        defer { document.cancelOperations() }
+        let committed = document.part.package.manifest
+        document.selectFeature(profile.id)
+        document.beginCommand(.cut)
+        document.setSweepDirection(.reverse)
+        document.setCommandBody(stock.version, for: .target)
+        document.setSweepExtent(.toFace)
+        document.setSweepEndFace(support.version, key: cap)
+        await document.previewCommand {
+            $0.requiresEndFaceCoverage = true
+            $0.setPatternKind(.rectangular, unit: .mm)
+            $0.patternColumns = "2"
+            $0.patternRows = "1"
+            $0.columnSpacing = "4 mm"
+        }
+        XCTAssertTrue(document.canApplyPreview, document.error ?? "")
+        let valid = try document.firstPreviewBody()
+        XCTAssertEqual(valid.scene.properties.volume, 2800, accuracy: 1e-7)
+        await document.changeAndWait { $0.columnSpacing = "6 mm" }
+        XCTAssertFalse(document.canApplyPreview)
+        XCTAssertTrue(document.inputIssue?.fields.contains(.support) == true, document.error ?? "")
+        XCTAssertTrue(document.inputIssue?.message.contains("Row 1, Column 2") == true, document.error ?? "")
+        XCTAssertTrue(document.previewBodies.first?.scene.solid === valid.scene.solid)
+        XCTAssertEqual(document.part.package.manifest, committed)
+
+        await document.changeAndAssertPreview { $0.requiresEndFaceCoverage = false }
+        XCTAssertEqual(try document.firstPreviewBody().scene.properties.volume, 2800, accuracy: 1e-7)
+        await document.changeAndApply {
+            $0.requiresEndFaceCoverage = true
+            $0.columnSpacing = "4 mm"
+        }
+        let cut = try XCTUnwrap(document.selectedRecord)
+        guard case .extrude(let parameters) = cut.parameters else { return XCTFail("Expected a Cut.") }
+        XCTAssertTrue(parameters.requiresEndFaceCoverage)
+        XCTAssertEqual(cut.inputs, [.profile(profile.id), .target(stock.version), .face(support.version, cap)])
+        let cutVersion = BodyVersion(stock.id, cut.id)
+        XCTAssertEqual(document.part.active, [stock.id: cutVersion, support.id: support.version])
+        document.undo()
+        XCTAssertEqual(document.part.active[stock.id], stock.version)
+        document.redo()
+        let reopened = try await saveAndReopenDocument(document, named: "Covered Cut Copies.maccad", geometry: service).document
+        defer { reopened.cancelOperations() }
+        XCTAssertEqual(reopened.part.active[stock.id], cutVersion)
+        reopened.editFeature(cut.id)
+        XCTAssertTrue(reopened.command?.requiresEndFaceCoverage == true)
+    }
+
+    @MainActor private func captureFiniteEndFaceIfRequested(support: EvaluatedBody, rib: EvaluatedBody) async throws {
+        guard let path = ProcessInfo.processInfo.environment["MACCAD_FINITE_FACE_SCREENSHOT"] else { return }
+        let renderer = try ViewportRenderer()
+        try renderer.setMeshes([support.scene.mesh, rib.scene.mesh], colors: [SIMD3(0.34, 0.58, 0.75), SIMD3(0.86, 0.52, 0.24)])
+        var camera = Camera()
+        camera.angles = Camera.angles(facing: SIMD3(1, -2, 1.2))
+        camera.fit(minimum: simd_min(support.scene.properties.minimum, rib.scene.properties.minimum),
+                   maximum: simd_max(support.scene.properties.maximum, rib.scene.properties.maximum))
+        let background = StudioSettings.clearColor(nil, light: false, increasedContrast: false, forPNG: true)
+        let image = try await renderer.captureViewport(width: 1100, height: 680, camera: camera, framing: nil,
+                                                       blueprintSplit: nil, section: nil, clearColor: background, contourWidth: 1)
+        let data = try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
+        try data.write(to: URL(fileURLWithPath: path), options: .atomic)
+    }
+
     @MainActor func testCutToFaceRetainsSettledPreviewWhenReplacingItsEndFace() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         let (stock, _) = try await makeStock(in: history, size: Point2(30, 20), thickness: 10)
@@ -4334,6 +4469,16 @@ final class PhaseThreeTests: XCTestCase {
         ] {
             XCTAssertThrowsError(try decoder.decode(ExtrudeParameters.self, from: Data(wire.utf8)))
         }
+    }
+
+    func testExtrudeFaceCoverageWireKeepsTheLegacyDefaultAndRequiresFaceExtent() throws {
+        let decoder = JSONDecoder()
+        let legacy = Data(#"{"direction":"normal","distance":8,"extent":"toFace","mode":"newBody"}"#.utf8)
+        XCTAssertFalse(try decoder.decode(ExtrudeParameters.self, from: legacy).requiresEndFaceCoverage)
+        let covered = ExtrudeParameters(distance: 8, extent: .toFace, requiresEndFaceCoverage: true)
+        XCTAssertEqual(try decoder.decode(ExtrudeParameters.self, from: JSONEncoder().encode(covered)), covered)
+        let missingEndFace = Data(#"{"direction":"normal","distance":8,"mode":"newBody","requiresEndFaceCoverage":true}"#.utf8)
+        XCTAssertThrowsError(try decoder.decode(ExtrudeParameters.self, from: missingEndFace))
     }
 
     @MainActor func testExtrudeToFaceCommandRepairsAnUnavailableEndFace() async throws {

@@ -1775,7 +1775,10 @@ struct WorkspaceView: View {
                     [.init("Forward Depth", .length(e.distance), input: .amount), .init("Reverse Depth", .length(reverse), input: .reverseDistance)]
                 } else { [.init("Distance", .length(e.distance), input: .amount)] }
             case .throughAll: [.init("Depth", .text(e.extent.title))]
-            case .toFace: [.init("Extent", .text(e.extent.title)), .init("End Face", .text(document.sweepEndFaceLabel(feature.inputs.last, before: feature.id)))]
+            case .toFace:
+                [.init("Extent", .text(e.extent.title)),
+                 .init("End Face", .text(document.sweepEndFaceLabel(feature.inputs.last, before: feature.id))),
+                 .init("Face Coverage", .text(e.requiresEndFaceCoverage ? "Required" : "Support Plane"))]
             }
             let dir = e.direction.title(for: e.extent)
             let thin: [FeatureValue] = e.thinWallThickness.map { [.init("Cross Section", .text("Thin Wall")), .init("Wall Thickness", .length($0), input: .thinWallThickness)] } ?? []
@@ -4864,10 +4867,11 @@ private struct ModelingInspectorView: View {
 
     private var sweepEndFaceFields: some View {
         let bodies = document.sweepEndFaceBodies(for: command)
+        let requiresCoverage = command.acceptsSweepExtent && command.requiresEndFaceCoverage
         let hint: String? = if bodies.isEmpty { "Create an earlier body with a planar face." }
             else if !document.isPickingModelPlaneFace && !document.canPickSweepEndFaceInViewport && document.canPickModelPlaneFace {
                 "Use Choose End Face to pick a face on a hidden body."
-            } else if command.supportsPattern && command.patternKind != .none { "Choose a plane that every copy can reach." }
+            } else if command.supportsPattern && command.patternKind != .none && !requiresCoverage { "Choose a plane that every copy can reach." }
             else { nil }
         return VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 8) {
@@ -4884,6 +4888,17 @@ private struct ModelingInspectorView: View {
                 }
                 if let hint { Text(hint).font(.caption).foregroundStyle(.secondary) }
             }.modelInput(command.endFaceField, issue: document.inputIssue, tint: style.invalid)
+            if command.acceptsSweepExtent {
+                Toggle("Require Face Coverage", isOn: Binding(get: { command.requiresEndFaceCoverage }, set: { enabled in
+                    document.changeCommand { $0.requiresEndFaceCoverage = enabled }
+                }))
+                .help("Verify the full profile against the selected end face.")
+                .accessibilityIdentifier("require-end-face-coverage")
+                if requiresCoverage {
+                    Text("Each projected profile must fit inside the face and avoid its openings.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
             labeledDimension("End Offset (\(document.unit.rawValue))", label: "End offset", input: .endOffset, maxWidth: 130)
             Text("Positive stops short of the face. Negative goes past it.")
                 .font(.caption).foregroundStyle(.secondary)

@@ -848,6 +848,41 @@ public enum CutPattern: Codable, Equatable, Sendable {
     }
 }
 
+extension CutPattern {
+    public struct InstanceTransform: Equatable, Sendable {
+        let pivot: Point2, translation: Point2
+        let angle: Double
+
+        public func apply(to point: Point2) -> Point2 {
+            guard angle != 0 else { return point + translation }
+            let offset = point - pivot, c = cos(angle), s = sin(angle)
+            return pivot + Point2(offset.x * c - offset.y * s, offset.x * s + offset.y * c)
+        }
+
+        func apply(to frame: SketchFrame) -> SketchFrame {
+            guard angle != 0 else {
+                return SketchFrame(origin: frame.world(translation), xDirection: frame.xDirection, yDirection: frame.yDirection)
+            }
+            let c = cos(angle), s = sin(angle)
+            let x = c * frame.xDirection + s * frame.yDirection, y = c * frame.yDirection - s * frame.xDirection
+            return SketchFrame(origin: frame.world(pivot) - pivot.x * x - pivot.y * y, xDirection: x, yDirection: y)
+        }
+    }
+
+    public var instanceTransforms: [InstanceTransform] {
+        switch self {
+        case .rectangular(let grid):
+            (0..<grid.rows).flatMap { row in
+                (0..<grid.columns).map { col in
+                    InstanceTransform(pivot: .zero, translation: Point2(Double(col) * grid.columnSpacing, Double(row) * grid.rowSpacing), angle: 0)
+                }
+            }
+        case .circular(let circle):
+            (0..<circle.count).map { InstanceTransform(pivot: circle.center, translation: .zero, angle: circle.angle(at: $0)) }
+        }
+    }
+}
+
 public enum BodyCopyResult: String, CaseIterable, Codable, Sendable {
     case newBody, joinSource
     public var title: String { self == .newBody ? "New Body" : "Join Source" }
@@ -1775,6 +1810,8 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
     public var draftAngle: Double?
     /// Signed perpendicular distance from the To Face support. Positive values stop short of the face.
     public var endOffset: Double?
+    /// Require the referenced trimmed face to cover the projected profile.
+    public var requiresEndFaceCoverage: Bool
     /// An explicit ordered scope of profile targets. The first Join target owns the result.
     public var multipleTargets: Bool
 
@@ -1782,12 +1819,13 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
                 extent: Extent = .distance, pattern: CutPattern? = nil, thinWallThickness: Double? = nil,
                 startOffset: Double? = nil, reverseDistance: Double? = nil, profileCurveIDs: [CADID]? = nil,
                 draftAngle: Double? = nil, endOffset: Double? = nil, multipleTargets: Bool = false,
-                profileRegion: SketchRegionReference? = nil) {
+                profileRegion: SketchRegionReference? = nil, requiresEndFaceCoverage: Bool = false) {
         self.distance = distance; self.direction = direction; self.mode = mode; self.extent = extent
         self.pattern = pattern; self.thinWallThickness = thinWallThickness
         self.startOffset = startOffset; self.reverseDistance = reverseDistance; self.profileCurveIDs = profileCurveIDs
         self.draftAngle = draftAngle; self.endOffset = endOffset; self.multipleTargets = multipleTargets
         self.profileRegion = profileRegion
+        self.requiresEndFaceCoverage = requiresEndFaceCoverage
     }
 
     func validate() throws {
@@ -1814,6 +1852,9 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
         if let endOffset {
             guard extent == .toFace else { throw ModelInputError("End Offset requires To Face.", fields: .endOffset) }
             try Self.validateEndOffset(endOffset)
+        }
+        guard !requiresEndFaceCoverage || extent == .toFace else {
+            throw ModelInputError("Require Face Coverage applies to To Face only.", fields: .support)
         }
         if let draftAngle {
             guard extent == .distance, direction.supportsDraftAngle, thinWallThickness == nil else {
@@ -1869,14 +1910,15 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: ["distance", "direction", "mode", "extent", "pattern",
                                                            "thinWallThickness", "startOffset", "reverseDistance", "profileCurveIDs", "draftAngle",
-                                                           "endOffset", "multipleTargets", "profileRegion"])
+                                                           "endOffset", "multipleTargets", "profileRegion", "requiresEndFaceCoverage"])
         self.init(distance: try object.get("distance"), direction: try object.get("direction"),
                   mode: try object.get("mode"), extent: try object.getIfPresent("extent") ?? .distance,
                   pattern: try object.getIfPresent("pattern"), thinWallThickness: try object.getPresent("thinWallThickness"),
                   startOffset: try object.getPresent("startOffset"), reverseDistance: try object.getPresent("reverseDistance"),
                   profileCurveIDs: try object.getPresent("profileCurveIDs"), draftAngle: try object.getPresent("draftAngle"),
                   endOffset: try object.getPresent("endOffset"), multipleTargets: try object.getPresent("multipleTargets") ?? false,
-                  profileRegion: try object.getPresent("profileRegion"))
+                  profileRegion: try object.getPresent("profileRegion"),
+                  requiresEndFaceCoverage: try object.getPresent("requiresEndFaceCoverage") ?? false)
         try validate()
     }
 
@@ -1893,6 +1935,7 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
         try object.encodeIfPresent(profileRegion, forKey: "profileRegion")
         try object.encodeIfPresent(draftAngle, forKey: "draftAngle")
         try object.encodeIfPresent(endOffset, forKey: "endOffset")
+        if requiresEndFaceCoverage { try object.encode(true, forKey: "requiresEndFaceCoverage") }
         if multipleTargets { try object.encode(true, forKey: "multipleTargets") }
     }
 

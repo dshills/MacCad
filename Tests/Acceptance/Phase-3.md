@@ -3492,6 +3492,14 @@ On December 12, 2026, **Capture Intersecting Targets** found the two plates reac
 
 All 18 focused Xcode checks passed. The full Xcode suite passed 1,224 tests with three opt-in skips and zero failures in 292.7 seconds. Tested inputs and all 48 recovery entries matched the baseline. No MacCad app instance or managed scratch remained. No MacCad files appeared in `/private/tmp`, and the test-generated window-state files were removed.
 
+## Native trimmed-face extrusion termination
+
+On December 12, 2026, an extrusion with **Require Face Coverage** followed a sloped end face moved 2 mm upstream and preserved its feature and body IDs. Its independent 1 mm end offset stayed perpendicular to the face. Moving a hole beneath the projected profile blocked the feature while the saved planar reference remained resolvable. Undo restored the previous solid. Redo brought back the coverage failure, and save/reopen preserved the repaired state and coverage option.
+
+A reverse patterned Cut preview proved both copies. Moving the second copy over an opening identified **Row 1, Column 2**, kept the prior valid result, and disabled Apply. The local MCP harness also verified finite termination, save/reopen, and conversion to Fixed Depth. All seven focused Xcode tests passed.
+
+The integrated full runner used two Xcode workers and reported 1,227 passes, three opt-in skips, and zero failures in 154.1 seconds. Source hashes and all 48 recovery entries matched the baseline. Both test hosts exited, managed scratch was empty, and the test-generated macOS window state was removed.
+
 ## Native STEP cancellation acknowledgment
 
 The development run measured 117 ms for Cancel Import and 101 ms for Cancel Export. The intervals start at the native pointer press and end at the first AppKit redraw of the changed progress overlay. The STEP reader and writer were held before the kernel call at both the press and redraw. The progress controls stayed above the visible feature trail during export. Clicking Fillet in the trail selected it while the writer remained held. After Cancel Export, the row showed **Canceling export…** and Fillet stayed selected. The committed plate and existing STEP destination stayed intact. The window closed normally.

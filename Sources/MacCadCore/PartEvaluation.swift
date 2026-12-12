@@ -1283,7 +1283,8 @@ public struct PartEvaluator: Sendable {
             let solids: [GeometryService.ExtrudedBody]
             if parameters.extent == .toFace {
                 let direction = parameters.direction == .reverse ? -1.0 : 1.0
-                let end = try await extrusionEndFace(for: feature, parameters: parameters, travel: frame.normal * direction, in: result)
+                let end = try await extrusionEndFace(for: feature, parameters: parameters, profile: draft, frame: frame,
+                                                     direction: direction, in: result)
                 do {
                     if let target, let repetition = parameters.pattern {
                         let solid = try await geometry.extrude(draft, frame: frame, to: end, direction: direction,
@@ -1869,8 +1870,8 @@ public struct PartEvaluator: Sendable {
         }
     }
 
-    private func extrusionEndFace(for feature: Feature, parameters: ExtrudeParameters, travel: SIMD3<Double>,
-                                  in result: PartEvaluation) async throws
+    private func extrusionEndFace(for feature: Feature, parameters: ExtrudeParameters, profile: SketchDraft,
+                                  frame: SketchFrame, direction: Double, in result: PartEvaluation) async throws
         -> (origin: SIMD3<Double>, normal: SIMD3<Double>) {
         guard parameters.direction.supports(.toFace) else {
             throw GeometryFailure(.invalidInput, "To Face requires the Normal or Reverse direction.", fields: .support)
@@ -1883,7 +1884,11 @@ public struct PartEvaluator: Sendable {
         let plane = try await resolvingReference(from: version.featureId, role: .support) {
             try await geometry.plane(ofFace: key, on: body.scene.solid)
         }
-        return offsetEndPlane(plane, by: parameters.endOffset, travel: travel)
+        if parameters.requiresEndFaceCoverage {
+            try await geometry.requireExtrusionFaceCoverage(profile, frame: frame, direction: direction,
+                                                            on: body.scene.solid, face: key, pattern: parameters.pattern)
+        }
+        return offsetEndPlane(plane, by: parameters.endOffset, travel: frame.normal * direction)
     }
 
     private func offsetEndPlane(_ plane: (origin: SIMD3<Double>, normal: SIMD3<Double>),

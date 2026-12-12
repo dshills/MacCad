@@ -148,6 +148,10 @@ MCGStatus mcg_extrude_tapered(const MCGCurve *curves, size_t count, MCGFrame fra
                               double distance, double draftAngle, MCGSweepMode mode, MCGSolids **out);
 MCGStatus mcg_extrude_to_plane(const MCGCurve *curves, size_t count, MCGFrame frame, MCGPlane end,
                                double direction, MCGSweepMode mode, MCGSolids **out);
+// Proves the analytic profile's footprint lies within the original trimmed planar face.
+// The projection follows the sweep axis independently of the signed travel or end offset.
+MCGStatus mcg_verify_extrusion_face_coverage(const MCGCurve *curves, size_t count, MCGFrame frame,
+                                             const MCGShape *endShape, const char *faceKey, double direction);
 typedef struct { MCGFrame frame; const char *id; size_t count; } MCGLoftSection;
 MCGStatus mcg_loft(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
                    size_t sectionCount, const char *seed, MCGShape **out);

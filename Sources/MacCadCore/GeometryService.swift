@@ -807,6 +807,29 @@ public final class GeometryService: Sendable {
         }
     }
 
+    func requireExtrusionFaceCoverage(_ draft: SketchDraft, frame: SketchFrame, direction: Double,
+                                      on body: Solid, face: String, pattern: CutPattern?) async throws {
+        let frames = pattern?.instanceTransforms.map { $0.apply(to: frame) } ?? [frame]
+        let positions = pattern?.holePositions ?? []
+        try await runCancellable { cancellation in
+            let curves = draft.entities.compactMap(\.nativeProfileCurve)
+            try face.withCString { key in
+                try curves.withUnsafeBufferPointer { profile in
+                    for (index, pose) in frames.enumerated() {
+                        try cancellation()
+                        let report = mcg_verify_extrusion_face_coverage(profile.baseAddress, profile.count, pose.native,
+                                                                         body.pointer, key, direction)
+                        do { try Self.check(report) }
+                        catch let failure as GeometryFailure where failure.fields == [.support] && positions.indices.contains(index) {
+                            throw GeometryFailure(failure.kind, "\(positions[index].title). \(failure.message)",
+                                                  fields: .support, inputIndex: index)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     func extrude(_ draft: SketchDraft, frame: SketchFrame, to end: (origin: SIMD3<Double>, normal: SIMD3<Double>),
                  direction: Double, pattern: CutPattern, target: Solid, joining: Bool) async throws -> Solid {
         let mode: ExtrudeParameters.Mode = joining ? .join : .cut

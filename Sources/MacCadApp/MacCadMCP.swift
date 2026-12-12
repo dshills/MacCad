@@ -69,7 +69,8 @@ struct MacCadMCP {
               "mode": choice(["newBody", "join", "cut"]), "target": string, "targets": strings, "reverseDepth": number, "startOffset": number,
               "draftAngle": number, "distanceFormula": string, "name": string, "preview": boolean, "profileCurves": strings,
               "profileRegion": object,
-              "termination": ["type": "object", "properties": ["type": choice(["throughAll", "toFace"]), "face": faceSelector, "endOffset": number],
+              "termination": ["type": "object", "properties": ["type": choice(["throughAll", "toFace"]), "face": faceSelector,
+                                                              "endOffset": number, "requiresEndFaceCoverage": boolean],
                               "required": ["type"], "additionalProperties": false]], requiring: ["revision", "sketch"]),
         tool("pocket", "Cut inward from a finished face sketch and verify that the target remains one solid with less volume.",
              ["revision": integer, "sketch": string, "target": string, "distance": number, "throughAll": boolean,
@@ -600,10 +601,12 @@ struct MacCadMCP {
         let extent: ExtrudeParameters.Extent
         let distance: Double
         let endOffset: Double?
+        let requiresEndFaceCoverage: Bool
         if args.values["termination"] == nil {
             extent = .distance
             distance = try args.required("distance")
             endOffset = nil
+            requiresEndFaceCoverage = false
         } else {
             guard args.values["distance"] == nil, args.values["distanceFormula"] == nil else {
                 throw MCPFailure("Choose either a fixed depth or a termination.")
@@ -612,10 +615,11 @@ struct MacCadMCP {
             extent = try termination.required("type")
             distance = 1  // Native feature records retain a positive fallback depth for non-distance extents.
             endOffset = try termination.optional("endOffset")
+            requiresEndFaceCoverage = try termination.optional("requiresEndFaceCoverage") ?? false
             if extent == .toFace {
                 try inputs.append(planarFace(Arguments(values: termination.object("face")), in: part).input)
-            } else if termination.values["face"] != nil || endOffset != nil {
-                throw MCPFailure("An end face and end offset require To Face.")
+            } else if termination.values["face"] != nil || endOffset != nil || termination.values["requiresEndFaceCoverage"] != nil {
+                throw MCPFailure("An end face, end offset, and face coverage require To Face.")
             }
         }
         let angle: Double? = try args.optional("draftAngle")
@@ -623,7 +627,7 @@ struct MacCadMCP {
                                                mode: mode, extent: extent, startOffset: args.optional("startOffset"),
                                                reverseDistance: args.optional("reverseDepth"), profileCurveIDs: args.optional("profileCurves"),
                                                draftAngle: angle.map { $0 * .pi / 180 }, endOffset: endOffset, multipleTargets: targets.count > 1,
-                                               profileRegion: args.optional("profileRegion"))
+                                               profileRegion: args.optional("profileRegion"), requiresEndFaceCoverage: requiresEndFaceCoverage)
         return try Feature(.extrude(parameters), inputs: inputs, name: args.optional("name"),
                            expressions: distanceExpression(args, in: part))
     }
@@ -701,6 +705,7 @@ struct MacCadMCP {
         parameters.extent = .distance
         parameters.distance = try args.required("distance")
         parameters.endOffset = nil
+        parameters.requiresEndFaceCoverage = false
         feature.parameters = .extrude(parameters)
         feature.expressions.removeAll { $0.field == .amount || $0.field == .endOffset }
         try feature.expressions.append(contentsOf: distanceExpression(args, in: part))

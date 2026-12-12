@@ -658,7 +658,8 @@ def check_face_modeling(client, scratch):
          "arguments": {"plane": "XY", "shape": "rectangle", "origin": [12, 10], "width": 8, "height": 8}},
         {"command": "maccad_extrude", "as": "post",
          "arguments": {"sketch": "$post_profile", "termination": {"type": "toFace",
-                       "face": {"body": "$roof.bodyID", "cap": "end"}, "endOffset": 1}}},
+                       "face": {"body": "$roof.bodyID", "cap": "end"}, "endOffset": 1,
+                       "requiresEndFaceCoverage": True}}},
         {"command": "maccad_set_extrusion_depth", "arguments": {"featureID": "$roof.featureID", "distance": 4}},
     ]
     ready = wait_for_plan(client, document, client.call("preview_plan", document=document, revision=0, steps=steps), "ready")
@@ -666,7 +667,20 @@ def check_face_modeling(client, scratch):
     assert math.isclose(post["maximumMM"][2], 15, abs_tol=1e-7), post
     assert math.isclose(ready["results"][3]["bodies"][0]["maximumMM"][2], 13, abs_tol=1e-7)
     client.call("apply_plan", document=document, planId=ready["planId"])
-    client.call("save_document", document=document, path=str(scratch / "MCP Associative To Face.maccad"))
+    path = str(scratch / "MCP Associative To Face.maccad")
+    client.call("save_document", document=document, path=path)
+    client.call("close_document", document=document)
+    reopened = client.call("open_document", path=path)
+    document = reopened["id"]
+    post_id = post["featureID"]
+    model = client.call("get_model", document=document)
+    feature = next(item for item in model["manifest"]["features"] if item["id"] == post_id)
+    assert feature["parameters"]["requiresEndFaceCoverage"] is True
+    fixed = client.call("set_extrusion_depth", document=document, revision=model["manifest"]["revision"],
+                        featureID=post_id, distance=10)
+    fixed_post = next(body for body in fixed["bodies"] if body["id"] == post["id"])
+    assert fixed_post["featureID"] == post_id and math.isclose(fixed_post["maximumMM"][2], 10, abs_tol=1e-7)
+    client.call("save_document", document=document)
     client.call("close_document", document=document)
 
     document = client.call("new_document")["id"]

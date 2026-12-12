@@ -431,9 +431,10 @@ Capture fills the editable scope with eligible bodies. Choose **Preview** to ver
 ## Extrude or cut to a face
 
 1. Choose **To Face** in Extrude's **Extent** or Cut's **Depth**. Set the sweep direction to **Normal** or **Reverse**.
-2. Choose **Pick End Face** and click a planar face. Use **Fit End Face Bodies** to frame the bodies available for picking. The picker temporarily shows the target stock if it was hidden. Use **Choose End Face** to select a face by body, including other hidden bodies. The sweep ends on the full plane of that face, including beyond its trimmed edges.
-3. Set **End Offset** to stop short of the face with a positive value or extend past it with a negative value. The offset is measured perpendicular to the face and can use a named length parameter. For a pocket, choose the far face of the stock and enter the floor thickness as a positive offset.
-4. Preview and apply the feature. Moving the end face through an upstream edit moves the offset plane with it. Rectangular and circular copies share that plane. If a copy cannot reach the plane across its whole profile, MacCad identifies its column and row or circular instance and keeps the last valid preview.
+2. Choose **Pick End Face** and click a planar face. Use **Fit End Face Bodies** to frame the bodies available for picking. The picker temporarily shows the target stock if it was hidden. Use **Choose End Face** to select a face by body, including other hidden bodies.
+3. Turn on **Require Face Coverage** when the selected face must cover the entire projected profile. MacCad checks the face's edges and openings for the seed and every pattern copy. With the option off, the sweep can extend across the full support plane.
+4. Set **End Offset** to stop short of the face with a positive value or extend past it with a negative value. The offset is perpendicular to the face and can use a named length parameter. Face coverage is checked at the selected face. For a pocket, choose the far face of the stock and enter the floor thickness as a positive offset.
+5. Preview and apply the feature. Rectangular and circular copies follow the same end plane when the supporting face moves. If a copy cannot reach that plane or fails the coverage check, MacCad identifies its column and row or circular instance and keeps the last valid preview.
 
 When replacing an end face from the viewport, the picker shows the input bodies. Escape returns to the ready preview. If the replacement plane cannot terminate the sweep, the previous result stays visible with Apply disabled until the current inputs are valid.
 

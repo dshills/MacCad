@@ -547,6 +547,29 @@ void checkIntersections(const std::vector<ProfileCurve> &curves, const std::vect
     }
 }
 
+std::vector<Loop> classifiedProfileLoops(const std::vector<ProfileCurve> &analytic, const gp_Pln &plane) {
+    auto loops = connect(analytic, plane);
+    checkIntersections(analytic, loops);
+    for (size_t i = 0; i < loops.size(); ++i) {
+        for (size_t j = 0; j < loops.size(); ++j) {
+            if (i == j) { continue; }
+            BRepClass_FaceClassifier classifier(loops[j].region, loops[i].testPoint, tolerance);
+            if (classifier.State() == TopAbs_IN) { loops[i].containers.push_back(j); }
+            if (classifier.State() == TopAbs_ON) { throw ProfileError("Sketch profile loops touch."); }
+        }
+    }
+    return loops;
+}
+
+TopoDS_Face profileFace(const std::vector<Loop> &loops, size_t index, const gp_Pln &plane) {
+    const auto &outer = loops[index];
+    BRepBuilderAPI_MakeFace builder(plane, outer.wire, true);
+    for (const auto &loop : loops) {
+        if (isImmediateHole(loop, outer, index)) { builder.Add(TopoDS::Wire(loop.wire.Reversed())); }
+    }
+    return builder.Face();
+}
+
 std::array<ShapeMap, 3> maps(const TopoDS_Shape &shape) {
     std::array<ShapeMap, 3> result;
     for (size_t index = 0; index < selectable.size(); ++index) {
@@ -641,15 +664,13 @@ std::unique_ptr<MCGShape> sweepBody(const std::vector<Loop> &loops, size_t index
                                     Sweep makeSweep, bool caps, bool recoverRevolveFaces = false,
                                     TopoDS_Face *section = nullptr, const gp_Pln *termination = nullptr) {
     const auto &outer = loops[index];
-    BRepBuilderAPI_MakeFace builder(plane, outer.wire, true);
     std::vector<TaggedEdge> edges = outer.edges;
     for (const auto &loop : loops) {
         if (isImmediateHole(loop, outer, index)) {
-            builder.Add(TopoDS::Wire(loop.wire.Reversed()));
             edges.insert(edges.end(), loop.edges.begin(), loop.edges.end());
         }
     }
-    const auto profile = builder.Face();
+    const auto profile = profileFace(loops, index, plane);
     if (section) { *section = profile; }
     auto prism = makeSweep(profile);
     if (!prism.IsDone()) { throw std::runtime_error("OCCT could not sweep the profile."); }
@@ -1414,16 +1435,7 @@ MCGStatus sweepProfile(const MCGCurve *curves, size_t count, MCGFrame frame, dou
                 for (size_t i = 0; i < count; ++i) { ownedAnalytic.push_back(profileCurve(curves[i])); }
             }
             const auto &analytic = preparsed ? *preparsed : ownedAnalytic;
-            auto loops = connect(analytic, plane);
-            checkIntersections(analytic, loops);
-            for (size_t i = 0; i < loops.size(); ++i) {
-                for (size_t j = 0; j < loops.size(); ++j) {
-                    if (i == j) { continue; }
-                    BRepClass_FaceClassifier classifier(loops[j].region, loops[i].testPoint, tolerance);
-                    if (classifier.State() == TopAbs_IN) { loops[i].containers.push_back(j); }
-                    if (classifier.State() == TopAbs_ON) { throw ProfileError("Sketch profile loops touch."); }
-                }
-            }
+            const auto loops = classifiedProfileLoops(analytic, plane);
             auto result = std::make_unique<MCGSolids>();
             std::vector<RevolvedSection> completedSections;
             for (size_t i = 0; i < loops.size(); ++i) {
@@ -4407,6 +4419,86 @@ MCGStatus mcg_face_hinge(const MCGShape *shape, const char *faceKey, const char 
         if (!endpoints) { return status(MCG_REFERENCE_ERROR, "Choose a straight boundary edge on the support face.", MCG_INPUT_EDGES); }
         *start = toPoint((*endpoints)[0]); *end = toPoint((*endpoints)[1]); *normal = toPoint(plane.Axis().Direction());
         return status();
+    });
+}
+
+MCGStatus mcg_verify_extrusion_face_coverage(const MCGCurve *curves, size_t count, MCGFrame frame,
+                                             const MCGShape *endShape, const char *faceKey, double direction) {
+    if (!curves || !count) { return status(MCG_MISSING_INPUT, "Select a profile to extrude.", MCG_INPUT_PROFILE); }
+    if (direction != 1 && direction != -1) {
+        return status(MCG_INVALID_INPUT, "Choose a single extrusion direction.", MCG_INPUT_SUPPORT);
+    }
+    return guarded([&] {
+        TopoDS_Face face;
+        gp_Pln termination;
+        if (const auto resolved = resolvePlanarFace(endShape, faceKey, face, termination, true); resolved.code != MCG_OK) {
+            return resolved;
+        }
+        const auto unverified = status(MCG_KERNEL_ERROR, "OCCT could not verify the projected profile on the selected face.",
+                                       MCG_INPUT_SUPPORT);
+        const auto uncovered = status(MCG_INVALID_INPUT, "The selected face does not cover the entire projected profile.",
+                                      MCG_INPUT_SUPPORT);
+        Bnd_Box bounds;
+        BRepBndLib::AddOptimal(face, bounds, false, false);
+        if (bounds.IsVoid() || bounds.IsOpen() || BRepTools::OuterWire(face).IsNull()) { return unverified; }
+        const auto local = localCenterLocation(roundedCenter(toPoint(bounds.CornerMin()), toPoint(bounds.CornerMax())));
+        const auto support = BRepBuilderAPI_Copy(face.Moved(local).Oriented(TopAbs_FORWARD), false, false).Shape();
+        termination.Transform(local.Transformation());
+        auto sketch = frameAx3(frame);
+        sketch.Transform(local.Transformation());
+        const gp_Vec travel = gp_Vec(sketch.Direction()) * direction;
+        const gp_Vec normal(termination.Axis().Direction());
+        const double incidence = travel.Dot(normal);
+        if (std::abs(incidence) <= 1e-9) {
+            return status(MCG_INVALID_INPUT, "Choose a face that the extrusion direction reaches.", MCG_INPUT_SUPPORT);
+        }
+        try {
+            const gp_Pln sketchPlane(sketch);
+            std::vector<ProfileCurve> analytic;
+            analytic.reserve(count);
+            for (size_t index = 0; index < count; ++index) { analytic.push_back(profileCurve(curves[index])); }
+            const auto [nearest, farthest] = terminationTravel(curves, analytic, sketch, termination, incidence);
+            if (farthest - nearest > kEnvelopeLimit || std::min(std::abs(nearest), std::abs(farthest)) > 2'000'000) {
+                return uncovered;
+            }
+            const auto loops = classifiedProfileLoops(analytic, sketchPlane);
+            const bool parallel = travel.CrossMagnitude(normal) <= 1e-12;
+            for (size_t index = 0; index < loops.size(); ++index) {
+                if (loops[index].containers.size() % 2 != 0) { continue; }
+                const auto profile = profileFace(loops, index, sketchPlane);
+                const double expectedArea = surfaceArea(profile, 1e-10) / std::abs(incidence);
+                if (!(expectedArea > 0) || !std::isfinite(expectedArea)) { return unverified; }
+                TopoDS_Shape footprint;
+                if (parallel) {
+                    footprint = profile.Moved(translationLocation(travel * (nearest + (farthest - nearest) / 2)));
+                } else {
+                    // Straddle the original face even when it lies at or behind
+                    // the start plane. The separately offset sweep decides travel.
+                    constexpr double clearance = 0.01;
+                    const auto start = profile.Moved(translationLocation(travel * (nearest - clearance)));
+                    BRepPrimAPI_MakePrism prism(start, travel * (farthest - nearest + 2 * clearance));
+                    if (!prism.IsDone()) { return unverified; }
+                    BRepAlgoAPI_Splitter splitter;
+                    footprint = trimSweep(splitter, prism.Shape(), prism.FirstShape(), termination).second;
+                }
+                const double projectedArea = surfaceArea(footprint, 1e-10);
+                if (!std::isfinite(projectedArea) || std::abs(projectedArea - expectedArea) > expectedArea * 1e-9) {
+                    return unverified;
+                }
+                // Measure the uncovered material directly. Subtracting two
+                // full areas can hide a small opening on a large face.
+                BRepAlgoAPI_Cut difference;
+                difference.SetToFillHistory(false);
+                if (!runBoolean(difference, footprint.Oriented(TopAbs_FORWARD), support)
+                    || difference.HasWarnings() || difference.Shape().IsNull()) { return unverified; }
+                const double uncoveredArea = surfaceArea(difference.Shape(), 1e-10);
+                if (!(uncoveredArea >= 0) || !std::isfinite(uncoveredArea)) { return unverified; }
+                const double areaTolerance = std::min(projectedArea * 1e-5,
+                    std::max(tolerance * tolerance, scaledRoundoff(64, projectedArea)));
+                if (uncoveredArea > areaTolerance) { return uncovered; }
+            }
+            return status();
+        } catch (const ProfileError &error) { return error.diagnostic(); }
     });
 }
 

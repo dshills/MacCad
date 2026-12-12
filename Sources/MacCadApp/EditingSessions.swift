@@ -1068,6 +1068,7 @@ struct ModelCommand: Equatable {
     var variableFillet = false, filletStartVertex: String?, filletEndVertex: String?
     var chamferMethod = ChamferMethod.symmetric, chamferReferenceFace: String?
     var mode = ExtrudeParameters.Mode.newBody, extent = ExtrudeParameters.Extent.distance, endFace: FeatureInput?
+    var requiresEndFaceCoverage = false
     var patternKind = PatternKind.none, patternPlane: DatumPlane = .xy, patternFace: FeatureInput?
     var patternFaceFrame: SketchFrame?, authoredPatternFaceFrame: SketchFrame?, patternResult = BodyCopyResult.newBody
     fileprivate var fields: NumericFieldStore
@@ -1640,7 +1641,8 @@ struct ModelCommand: Equatable {
                                   pattern: try repetitionPattern(unit: unit), thinWallThickness: thickness,
                                   startOffset: try extrusionStartOffset(unit: unit), reverseDistance: reverse,
                                   profileCurveIDs: selectedCurves, draftAngle: try extrusionDraftAngle(unit: unit),
-                                  endOffset: try resolvedEndOffset(unit: unit), multipleTargets: multipleTargets, profileRegion: selectedRegion))
+                                  endOffset: try resolvedEndOffset(unit: unit), multipleTargets: multipleTargets, profileRegion: selectedRegion,
+                                  requiresEndFaceCoverage: sweepExtent == .toFace && requiresEndFaceCoverage))
         case .hole:
             guard let hole else { throw ModelInputError("Select a planar face to place the hole.", fields: .support) }
             if isSketchPlaneHole {
@@ -2665,41 +2667,6 @@ struct HoleCommandDraft: Equatable {
                                   omittedPositions: omittedPositions, drillPointAngle: pointAngle, endOffset: endOffset, preset: preset,
                                   multipleTargets: multipleTargets)
             .preservingLegacyPlacement(from: preservesLegacyPlacement && stored?.placementOrigin == placementOrigin ? stored : nil)
-    }
-}
-
-extension CutPattern {
-    struct InstanceTransform: Equatable {
-        let pivot: Point2, translation: Point2
-        let angle: Double
-
-        func apply(to point: Point2) -> Point2 {
-            guard angle != 0 else { return point + translation }
-            let offset = point - pivot, c = cos(angle), s = sin(angle)
-            return pivot + Point2(offset.x * c - offset.y * s, offset.x * s + offset.y * c)
-        }
-
-        func apply(to frame: SketchFrame) -> SketchFrame {
-            guard angle != 0 else {
-                return SketchFrame(origin: frame.world(translation), xDirection: frame.xDirection, yDirection: frame.yDirection)
-            }
-            let c = cos(angle), s = sin(angle)
-            let x = c * frame.xDirection + s * frame.yDirection, y = c * frame.yDirection - s * frame.xDirection
-            return SketchFrame(origin: frame.world(pivot) - pivot.x * x - pivot.y * y, xDirection: x, yDirection: y)
-        }
-    }
-
-    var instanceTransforms: [InstanceTransform] {
-        switch self {
-        case .rectangular(let grid):
-            (0..<grid.rows).flatMap { row in
-                (0..<grid.columns).map { col in
-                    InstanceTransform(pivot: .zero, translation: Point2(Double(col) * grid.columnSpacing, Double(row) * grid.rowSpacing), angle: 0)
-                }
-            }
-        case .circular(let circle):
-            (0..<circle.count).map { InstanceTransform(pivot: circle.center, translation: .zero, angle: circle.angle(at: $0)) }
-        }
     }
 }
 
