@@ -20,21 +20,107 @@ struct SurfaceStyle {
     float4 response;
 };
 
+struct StudioLighting {
+    float4 keyDirection;
+    float4 fillDirection;
+    float4 rimDirection;
+    float4 keyTint;
+    float4 fillTint;
+    float4 rimTint;
+    float exposure;
+    float ambient;
+    float enabled;
+    float reflections;
+};
+
+static float3 linearFromSRGB(float3 color) {
+    return select(color / 12.92, powr((color + 0.055) / 1.055, float3(2.4)), color > 0.04045);
+}
+
+static float3 srgbFromLinear(float3 color) {
+    return select(color * 12.92, powr(color, float3(1.0 / 2.4)) * 1.055 - 0.055, color > 0.0031308);
+}
+
+static float3 studioLight(float3 normal, float3 eye, float3 base, float3 reflectedColor, float2 surface,
+                          float4 direction, float3 tint) {
+    const float diffuse = saturate(dot(normal, direction.xyz));
+    float3 halfway = direction.xyz + eye;
+    halfway *= rsqrt(max(1e-6, dot(halfway, halfway)));
+    const float width = saturate(surface.y * 0.85 + direction.w * 0.6);
+    const float highlight = powr(saturate(dot(normal, halfway)), mix(95.0, 4.0, width)) * saturate(3.0 * diffuse);
+    return tint * (base * diffuse * (1.0 - 0.50 * surface.x) + reflectedColor * (0.9 - 0.45 * surface.y) * highlight);
+}
+
+static float studioSoftbox(float3 ray, float3 light, float2 extent, float feather) {
+    // Put a vertical reflection card at the light's azimuth. Its lower center
+    // lets a rising view reflect it on vertical walls and inside bores.
+    const float2 heading = normalize(light.xy);
+    const float3 center = float3(heading * 0.8944, -0.4472);
+    const float3 horizontal = float3(-heading.y, heading.x, 0.0);
+    const float3 vertical = cross(center, horizontal);
+    const float forward = dot(ray, center);
+    const float2 edge = abs(float2(dot(ray, horizontal), dot(ray, vertical))) - extent * forward;
+    const float2 coverage = 1.0 - smoothstep(-feather, feather, edge);
+    return smoothstep(0.0, 0.35, forward) * coverage.x * coverage.y;
+}
+
+static float3 shadedStudioColor(float3 color, float3 normal, float3 eye, float2 surface,
+                                constant StudioLighting &lighting) {
+    const float3 base = linearFromSRGB(saturate(color));
+    const float3 reflectedColor = mix(float3(0.04), base, surface.x);
+    float3 shaded = base * lighting.ambient;
+    shaded += studioLight(normal, eye, base, reflectedColor, surface, lighting.keyDirection, lighting.keyTint.rgb);
+    shaded += studioLight(normal, eye, base, reflectedColor, surface, lighting.fillDirection, lighting.fillTint.rgb);
+    shaded += studioLight(normal, eye, base, reflectedColor, surface, lighting.rimDirection, lighting.rimTint.rgb);
+    if (lighting.reflections > 0.0) {
+        const float3 ray = reflect(-eye, normal);
+        const float feather = mix(0.04, 0.39, surface.y);
+        const float key = studioSoftbox(ray, lighting.keyDirection.xyz, float2(0.29, 0.81), feather);
+        const float fill = studioSoftbox(ray, lighting.fillDirection.xyz, float2(0.23, 0.70), feather);
+        const float grazing = 1.0 - saturate(dot(normal, eye));
+        const float3 fresnel = mix(reflectedColor, float3(1.0), powr(grazing, 5.0));
+        const float3 cards = key * lighting.keyTint.rgb + 1.45 * fill * lighting.fillTint.rgb;
+        // Trade some of the broad metal fill for the reflected sources, leaving
+        // the powder and plastic color under the direct lighting.
+        const float metalFill = surface.x * mix(0.66, 0.12, smoothstep(-0.45, 0.45, ray.z));
+        shaded += lighting.reflections * (2.0 * (1.0 - 0.56 * surface.y) * fresnel * cards - shaded * metalFill);
+    }
+    shaded *= lighting.exposure;
+    // Compress highlights without independently clipping the color channels.
+    const float peak = max(shaded.r, max(shaded.g, shaded.b));
+    const float knee = 0.75;
+    if (peak > knee) {
+        const float excess = peak - knee;
+        const float compressed = knee + (1.0 - knee) * excess / (excess + 1.0 - knee);
+        shaded *= compressed / peak;
+    }
+    return srgbFromLinear(saturate(shaded));
+}
+
+static float3 rotatePreview(float3 vector, float4 rotation) {
+    if (all(rotation.xyz == 0.0)) { return vector; }
+    float3 tangent = 2.0 * cross(rotation.xyz, vector);
+    return vector + rotation.w * tangent + cross(rotation.xyz, tangent);
+}
+
 vertex Varying viewportVertex(const device Vertex *vertices [[buffer(0)]],
                               constant float4x4 &camera [[buffer(1)]],
                               const device float4 *origins [[buffer(2)]],
                               constant uint &originStart [[buffer(3)]],
                               constant float &lineDepthOffset [[buffer(4)]],
+                              constant float4 &rotation [[buffer(6)]],
                               uint index [[vertex_id]]) {
     Vertex v = vertices[index];
-    float3 relative = as_type<float3>(v.positionAndOrigin.xyz) + origins[originStart + v.positionAndOrigin.w].xyz;
+    float3 relative = rotatePreview(as_type<float3>(v.positionAndOrigin.xyz), rotation)
+        + origins[originStart + v.positionAndOrigin.w].xyz;
     float4 position = camera * float4(relative, 1.0);
     position.z -= lineDepthOffset * position.w;
-    return {position, 7.0, v.normal.xyz, v.color, relative};
+    return {position, 7.0, rotatePreview(v.normal.xyz, rotation), v.color, relative};
 }
 
 fragment float4 viewportFragment(Varying v [[stage_in]], constant SurfaceStyle &style [[buffer(0)]],
-                                 constant float4 &section [[buffer(1)]], constant float4 &eye [[buffer(2)]]) {
+                                 constant float4 &section [[buffer(1)]], constant float4 &eye [[buffer(2)]],
+                                 constant StudioLighting &lighting [[buffer(3)]]) {
     if (dot(section, float4(v.cameraRelative, 1.0)) < 0.0) { discard_fragment(); }
     float4 overrideColor = style.tint;
     if (overrideColor.a == 2.0) {
@@ -48,6 +134,10 @@ fragment float4 viewportFragment(Varying v [[stage_in]], constant SurfaceStyle &
     if (dot(v.normal, v.normal) == 0.0) { return float4(color, v.color.a); }
 
     float3 normal = normalize(v.normal);
+    if (lighting.enabled != 0.0 && style.response.y > 0.0) {
+        float3 towardEye = normalize(eye.xyz - v.cameraRelative * eye.w);
+        return float4(shadedStudioColor(color, normal, towardEye, style.response.xy, lighting), v.color.a);
+    }
     float3 lightDirection = normalize(float3(-0.35, -0.55, 1.0));
     float diffuse = saturate(dot(normal, lightDirection));
     float metallic = style.response.x, roughness = style.response.y;
@@ -69,6 +159,15 @@ fragment float4 viewportFragment(Varying v [[stage_in]], constant SurfaceStyle &
 vertex float4 blueprintContourVertex(uint index [[vertex_id]]) {
     const float2 triangle[] = {float2(-1, -1), float2(3, -1), float2(-1, 3)};
     return float4(triangle[index], 0, 1);
+}
+
+fragment float4 studioBackdropFragment(float4 position [[position]],
+                                      constant float4 &topAndInverseHeight [[buffer(0)]],
+                                      constant float4 &bottom [[buffer(1)]]) {
+    const float row = saturate(position.y * topAndInverseHeight.w);
+    // Stable sub-pixel dithering avoids bands on the 8-bit color target.
+    const float noise = fract(52.9829189 * fract(dot(position.xy, float2(0.06711056, 0.00583715))));
+    return float4(mix(topAndInverseHeight.rgb, bottom.rgb, row) + (noise - 0.5) / 255.0, 1);
 }
 
 fragment float4 blueprintContourFragment(float4 position [[position]],
@@ -196,4 +295,139 @@ fragment float4 blueprintAntialiasedContourFragment(float4 position [[position]]
 fragment float4 blueprintCompositeFragment(float4 position [[position]],
                                            texture2d<float, access::read> resolved [[texture(0)]]) {
     return resolved.read(uint2(position.xy));
+}
+
+struct StudioShadowCaster {
+    float4 position [[position]];
+    float3 original;
+};
+
+vertex StudioShadowCaster studioShadowCasterVertex(const device Vertex *vertices [[buffer(0)]],
+                                                    const device float4 *origins [[buffer(1)]],
+                                                    constant float4 &footprint [[buffer(2)]],
+                                                    constant uint &originStart [[buffer(3)]],
+                                                    uint index [[vertex_id]]) {
+    const Vertex v = vertices[index];
+    const float3 original = as_type<float3>(v.positionAndOrigin.xyz) + origins[originStart + v.positionAndOrigin.w].xyz;
+    const float2 projected = original.xy + footprint.zw * original.z;
+    return {float4(projected * footprint.xy, 0, 1), original};
+}
+
+fragment float4 studioShadowCasterFragment(StudioShadowCaster v [[stage_in]], constant float4 &section [[buffer(0)]]) {
+    if (dot(section, float4(v.original, 1)) < 0.0) { discard_fragment(); }
+    return float4(1, 0, 0, 1);
+}
+
+fragment float4 studioShadowBlurFragment(float4 position [[position]], texture2d<float> source [[texture(0)]],
+                                         constant float2 &direction [[buffer(0)]]) {
+    constexpr sampler linearClamp(min_filter::linear, mag_filter::linear, address::clamp_to_edge);
+    const float2 pixel = position.xy / float2(source.get_width(), source.get_height());
+    float mask = 0.0;
+    for (int i = -2; i <= 2; ++i) {
+        mask += source.sample(linearClamp, pixel + float(i) * direction).r * float(3 - abs(i));
+    }
+    return float4(mask / 9.0, 0, 0, 1);
+}
+
+struct StudioShadowReceiver {
+    float4 position [[position]];
+    float2 uv;
+};
+
+vertex StudioShadowReceiver studioShadowReceiverVertex(constant float4 &center [[buffer(0)]],
+                                                        constant float2 &size [[buffer(1)]],
+                                                        constant float4x4 &projection [[buffer(2)]], uint index [[vertex_id]]) {
+    const float2 quad[] = {float2(-0.5, -0.5), float2(0.5, -0.5), float2(-0.5, 0.5), float2(0.5, 0.5)};
+    const float2 xy = quad[index];
+    const float3 point = center.xyz + float3(xy * size, 0);
+    return {projection * float4(point, 1), float2(xy.x + 0.5, 0.5 - xy.y)};
+}
+
+fragment float4 studioShadowReceiverFragment(StudioShadowReceiver v [[stage_in]], texture2d<float> shadow [[texture(0)]]) {
+    constexpr sampler linearClamp(min_filter::linear, mag_filter::linear, address::clamp_to_edge);
+    return float4(0, 0, 0, shadow.sample(linearClamp, v.uv).r * 0.22);
+}
+
+fragment float4 studioAONormalsFragment(Varying v [[stage_in]], constant float4 &section [[buffer(0)]],
+                                        constant float4 &capNormal [[buffer(1)]]) {
+    if (dot(section, float4(v.cameraRelative, 1)) < 0.0) { discard_fragment(); }
+    const float3 normal = capNormal.w > 0.0 ? capNormal.xyz : v.normal;
+    if (dot(normal, normal) < 1e-8) { discard_fragment(); }
+    return float4(normalize(normal) * 0.5 + 0.5, 1.0);
+}
+
+static float3 studioAOPosition(float2 uv, float depth, constant float4x4 &inverse) {
+    const float4 point = inverse * float4(2.0 * uv.x - 1.0, 1.0 - 2.0 * uv.y, depth, 1.0);
+    return point.xyz / point.w;
+}
+
+fragment float4 studioAOSampleFragment(float4 position [[position]],
+                                       texture2d<float, access::read> normals [[texture(0)]],
+                                       depth2d<float, access::read> depths [[texture(1)]],
+                                       constant float4x4 &inverse [[buffer(0)]], constant float &radius [[buffer(1)]]) {
+    const int2 pixel = int2(position.xy);
+    const int2 size = int2(normals.get_width(), normals.get_height());
+    const float4 normalSample = normals.read(uint2(pixel));
+    if (normalSample.a < 0.5) { return float4(0); }
+    const float centerDepth = depths.read(uint2(pixel));
+    if (centerDepth >= 1.0) { return float4(0); }
+    const float2 texel = 1.0 / float2(size);
+    const float2 uv = (float2(pixel) + 0.5) * texel;
+    const float3 center = studioAOPosition(uv, centerDepth, inverse);
+    const float3 normal = normalize(normalSample.xyz * 2.0 - 1.0);
+    const float spacing = max(1e-6, length(studioAOPosition(uv + float2(texel.x, 0), centerDepth, inverse) - center));
+    const float reach = clamp(radius / spacing, 2.0, 22.0);
+    const float phase = float((pixel.x + 2 * pixel.y) & 3) * 0.18;
+    float occlusion = 0.0;
+    for (int i = 0; i < 12; ++i) {
+        const float angle = float(i) * 2.399963 + phase;
+        const float distanceInPixels = reach * sqrt((float(i) + 0.5) / 12.0);
+        const int2 neighbor = int2(floor(float2(pixel) + 0.5 + float2(cos(angle), sin(angle)) * distanceInPixels));
+        if (any(neighbor < 0) || any(neighbor >= size) || normals.read(uint2(neighbor)).a < 0.5) { continue; }
+        const float depth = depths.read(uint2(neighbor));
+        if (depth >= 1.0) { continue; }
+        const float3 offset = studioAOPosition((float2(neighbor) + 0.5) * texel, depth, inverse) - center;
+        const float distance = length(offset);
+        if (distance <= 1e-6 || distance >= radius) { continue; }
+        const float horizon = dot(normal, offset) / distance;
+        occlusion += max(0.0, horizon - 0.12) * (1.0 - smoothstep(radius * 0.12, radius, distance));
+    }
+    return float4(min(occlusion * 0.105, 0.30), 0, 0, 1);
+}
+
+fragment float4 studioAOCompositeFragment(float4 position [[position]],
+                                          texture2d<float, access::read> normals [[texture(0)]],
+                                          depth2d<float, access::read> depths [[texture(1)]],
+                                          texture2d<float, access::read> occlusion [[texture(2)]],
+                                          depth2d<float, access::read> solidDepth [[texture(3)]],
+                                          constant float4x4 &inverse [[buffer(0)]], constant float &radius [[buffer(1)]]) {
+    const float depth = solidDepth.read(uint2(position.xy));
+    // Neither the backdrop nor the ground shadow writes solid depth.
+    if (depth >= 1.0) { discard_fragment(); }
+    const float2 uv = position.xy / float2(solidDepth.get_width(), solidDepth.get_height());
+    const float3 center = studioAOPosition(uv, depth, inverse);
+    const int2 size = int2(normals.get_width(), normals.get_height());
+    const float2 low = uv * float2(size) - 0.5;
+    const int2 base = int2(floor(low));
+    const float2 part = fract(low);
+    float total = 0.0;
+    float coverage = 0.0;
+    for (int j = 0; j <= 1; ++j) {
+        for (int i = 0; i <= 1; ++i) {
+            const int2 point = base + int2(i, j);
+            if (any(point < 0) || any(point >= size)) { continue; }
+            const float4 normal = normals.read(uint2(point));
+            if (normal.a < 0.5) { continue; }
+            const float sampleDepth = depths.read(uint2(point));
+            if (sampleDepth >= 1.0) { continue; }
+            const float3 surface = studioAOPosition((float2(point) + 0.5) / float2(size), sampleDepth, inverse);
+            const float separation = abs(dot(normalize(normal.xyz * 2.0 - 1.0), center - surface));
+            const float proximity = 1.0 - smoothstep(0.0, max(1e-4, radius * 0.10), separation);
+            const float weight = (i == 0 ? 1.0 - part.x : part.x) * (j == 0 ? 1.0 - part.y : part.y) * proximity;
+            total += weight * occlusion.read(uint2(point)).r;
+            coverage += weight;
+        }
+    }
+    const float opacity = total / max(coverage, 0.5);
+    return float4(0, 0, 0, opacity);
 }

@@ -376,7 +376,8 @@ private struct SketchComponent {
         }
         func entityIndex(_ ref: SketchRef) throws -> Int? {
             if ref == .origin { return nil }
-            guard let id = ref.entityId, let index = indices[id] else {
+            guard let id = ref.entityId, let index = indices[id],
+                  (ref.role == .point) == (draft.entities[index].curve.kind == .point) else {
                 throw SketchError.invalid("Select geometry compatible with the constraint.")
             }
             return index
@@ -618,6 +619,9 @@ private struct Equations {
             positions[entity.id] = index
             offsets.append(data.count)
             switch entity.curve {
+            case .point(let location):
+                data += [location.x / scale, location.y / scale]
+                steps += [1e-7, 1e-7]
             case .line(let a, let b):
                 data += [a.x / scale, a.y / scale, b.x / scale, b.y / scale]
                 steps += Array(repeating: min(1e-7, simd_distance(a, b) / scale * 1e-4), count: 4)
@@ -657,7 +661,7 @@ private struct Equations {
         let limit = draft.coordinateSpace.coordinateLimit / scale, tolerance = SketchSolver.linearTolerance / scale
         for index in draft.entities.indices {
             let start = offsets[index]
-            let count = switch draft.entities[index].curve.kind { case .line: 4; case .circle, .arc: 2; case .spline: 8 }
+            let count = switch draft.entities[index].curve.kind { case .line: 4; case .point, .circle, .arc: 2; case .spline: 8 }
             for offset in start..<(start + count) {
                 let excess = abs(result[offset]) - limit
                 if excess > 0 && excess <= tolerance {
@@ -1067,6 +1071,10 @@ private struct Equations {
               let id = drag.reference.entityId, !topology.lockedCurves.contains(id), let entity = positions[id] else { return false }
         let start = offsets[entity]
         switch draft.entities[entity].curve {
+        case .point:
+            guard role == .point else { return false }
+            let destination = drag.position / scale
+            values[start] = destination.x; values[start + 1] = destination.y
         case .line:
             guard role == .start || role == .end else { return false }
             let index = start + (role == .start ? 0 : 2), destination = drag.position / scale
@@ -1092,6 +1100,7 @@ private struct Equations {
         func offset(for ref: SketchRef) -> Int? {
             guard let id = ref.entityId, !topology.lockedCurves.contains(id), let index = positions[id] else { return nil }
             switch draft.entities[index].curve {
+            case .point: return ref.role == .point ? offsets[index] : nil
             case .line: return offsets[index] + (ref.role == .end ? 2 : 0)
             case .arc, .circle: return offsets[index]
             case .spline: return splineOffset(of: ref.role).map { offsets[index] + $0 }
@@ -1197,6 +1206,7 @@ private struct Equations {
             }
             let p = point(at: index)
             switch result.entities[position].curve {
+            case .point: result.entities[position].curve = .point(p)
             case .line: result.entities[position].curve = .line(p, point(at: index + 2))
             case .circle: result.entities[position].curve = .circle(center: p, radius: radius(id, values[index + 2]))
             case .arc:
@@ -1378,7 +1388,7 @@ private struct Equations {
                     let trim = 2 * sqrt(max(0, distance * radius)) * sin(excess / 2)
                     linear(normal)
                     result.addBound(trim, normal: normal, scale: scale)
-                case .spline: throw invalid()
+                case .point, .spline: throw invalid()
                 }
             case .fixPoint:
                 guard case .point(let position) = constraint.value, draft.coordinateSpace.contains(position),
@@ -1388,7 +1398,7 @@ private struct Equations {
                 guard refs[0].role == .entity, let id = refs[0].entityId, let index = positions[id] else { throw invalid() }
                 let first = offsets[index]
                 switch draft.entities[index].curve.kind {
-                case .line: throw invalid()
+                case .point, .line: throw invalid()
                 case .spline:
                     for variable in variableRange(for: index) { linear((values[variable] - variables[variable]) * scale) }
                 case .circle, .arc:

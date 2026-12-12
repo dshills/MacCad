@@ -8,6 +8,12 @@ In Solid, drag with or without Space held, or swipe with two fingers to orbit. S
 
 In Solid, fitting a sketch spline uses the bounds of the curve itself. Section fits the surviving curve, including where it crosses the cutting plane.
 
+## Save a camera view
+
+Frame the solid, then choose **Saved Views → Save Current View…** above the viewport. You can also open **View → Saved Views…** or find **Saved Views** with Command-K. Name the view and save the MacCad document. Up to 20 views retain their orbit angle, pan, zoom, and orthographic or perspective projection.
+
+Click a saved name to recall its camera immediately. The row menu can rename it, update it from the current camera, or delete it. These changes are undoable. Recalling a view leaves body visibility, Blueprint, and Section controls as set.
+
 ## Find commands and control visibility
 
 - Press **Command-K** to find commands for the current workspace. Search by name, by terms such as “bevel” and “drill,” or with a quick-insert phrase such as `add fillet`. An unavailable exact match shows what it needs and keeps the palette open when you press Return. Use the arrow keys to select another available result. The feature trail in the viewport opens the contributing features in the inspector.
@@ -72,8 +78,37 @@ Open a copy of the Cyclone Reducer and choose **View → Show Exploded View**. I
 - Distance endpoints stay selected when unrelated bodies change. Hiding or replacing an endpoint’s geometry drops that endpoint so you can pick a new one.
 - Use **Fit Reading** to zoom to the measured span for Distance, Wall Thickness, or a positive clearance. In a single-pane Section, it frames the part of the span that the cut leaves visible. With Blueprint open, it frames the full span in the shaded pane. **Fit** returns to the model view.
 
+## Export a viewport image
+
+Choose **File → Export Viewport PNG…** to capture the solid viewport. The PNG follows the camera, visible or isolated bodies, material colors, and the current Blueprint, Section, or saved exploded view as applicable. It omits selection aids and editor controls. Select a solid and choose **Export Selected Part PNG…** for a fitted image of that part alone at the current viewing angle. Both commands offer the viewport pixel size, 1920 × 1080, and 3840 × 2160.
+
+To capture a sketch with measurements, select its feature or finish the current edit gesture and choose **File → Export Sketch PNG…**. [Sketch PNG workflow](sketching.md#export-a-sketch-image)
+
+## Photo Studio
+
+Choose **Studio** above the solid viewport or **View → Photo Studio**. Use **Softbox**, **Rim Highlights**, or **Warm Workshop** and adjust the light rotation and exposure. Set a backdrop and choose **Original**, **Metallic**, or **Powder Coat**. Solids with a saved appearance keep their finish under the Studio lights.
+
+Choose **Slate Gradient** for a cool, darker top and a lighter base. It appears in Studio and opaque Studio PNGs. Turn on **Transparent PNG** to export the model and its optional soft ground shadow without the backdrop.
+
+Adjust **Softbox Reflections** to control the broad highlights on metal finishes. **Light Rotation** moves the highlights around the part, which helps show curved shoulders and bores. Set reflections to 0% to turn them off. The control affects both the preview and Studio PNG export.
+
+Use **Hero**, **Top**, **Front**, or **Right** to compose the visible model, then orbit, pan, zoom, or Fit. A current Section stays visible in Studio. **Model** restores Blueprint and the modeling controls. Studio remembers its settings for the current document session.
+
+Turn on **Ground Shadow** to cast a soft shadow beneath the visible solids. It follows their current positions, including an exploded layout. The shadow is visible from above the ground plane.
+
+Turn on **Ambient Occlusion** to give recesses and nearby surfaces more definition. The shading returns when you stop moving the camera and is included in Studio PNGs, including transparent exports.
+
+Choose **Export Studio PNG…** for the current render at viewport pixels, 1920 × 1080, or 3840 × 2160. **Transparent PNG** removes the exported backdrop while keeping it in the Studio preview. The PNG uses the same lighting, finishes, camera, and section as the preview. When enabled, the ground shadow stays partially transparent in the PNG.
+
+## Save or Export
+
+Choose **File → Save or Export…** or find **Save or Export** with Command-K. Use **Save** to keep an editable `.maccad` document, **STEP** for other CAD applications, or **STL** to prepare bodies for printing. **Image Source** lets you choose the viewport, a selected part, a solved sketch, or Photo Studio for a PNG. **Open Library** takes you to the Part Library, where **Export Library Pack** backs up all saved library parts.
+
+Each choice opens its usual options or save panel. If MacCad reports that the document or selection changed, reopen **Save or Export** to use the current model.
+
 ## Open, export, and recover files
 
+- Drag one `.maccad` package from Finder into a MacCad document window. MacCad opens it in a separate window or focuses its existing window. Unsaved changes in the current document stay open.
 - **File → Open** (**Command-O**) accepts both `.maccad` packages and STEP files. **File → Open STEP** and Finder **Open With → MacCad** also open STEP in a new untitled document. **Import STEP** adds solids to the current document as one undoable feature. **Cancel Import** stops a pending import. Partial imports require confirmation and name the skipped items, including external references and unresolved solids within a product. For a repeated part, use the assembly path in the list to locate the affected placement.
 - If another application is making a coordinated change to a STEP file, MacCad waits for access. You can cancel while it waits. If the file changes during the read, MacCad keeps the current document intact. Reopen or import the current file after the other application finishes writing it.
 - In the export dialog, choose **All Visible**, choose **Isolated Bodies** when isolation is active, or use **Choose Bodies** to check individual bodies, including hidden ones. Filter the checklist by body name, assembly branch, or visibility. Use **Select Shown** or **Clear Shown** to change matching rows and **Selected only** to review the checklist. The summary shows the export count, hidden count, and B-rep volume. STEP preserves supported names and uniform colors. STL records coordinates in millimeters.
@@ -81,3 +116,19 @@ Open a copy of the Cyclone Reducer and choose **View → Show Exploded View**. I
 - If an export is waiting to replace a file another application has open for coordinated access, choose **Cancel Export** to stop the wait. The existing file stays available for a later retry.
 - If the saved file changes externally, MacCad offers **Save a Copy**, **Reload**, or **Cancel**. The **Recover Unsaved Documents** menu offers committed snapshots from interrupted sessions. If removal of a discarded snapshot was interrupted, the next recovery scan finishes removing that snapshot and preserves any newer saved recovery point.
 - If a folder cannot be written or space runs out during a save, choose **Save a Copy** to try another location or **Cancel** to keep working in the same window. This also applies to a first save and a failed copy. Your edits and Undo history stay open.
+
+### Verify a STEP export
+
+Choose **File → Export STEP…**, select the bodies, then choose **Verify STEP**. MacCad writes the AP242 data and reads it back to check that each selected body remains a valid solid at its world position. It checks millimeter units, bounds, volume, surface area, original names, and supported colors. Overlapping or coincident bodies stay separate.
+
+Choose **Save STEP…** after verification. Changing the selection discards the prepared file. If the model changes, reopen export and verify the new revision. **Stop Verification** keeps the options open so you can try a different selection. One verified export supports up to 256 bodies, 64 MiB of STEP data, and 60 seconds of native verification.
+
+### Export bodies for printing
+
+Choose **File → Export STL** and select the bodies to print. MacCad starts with your current body selection when you have one. For a single body, save a binary STL. For multiple bodies, choose **Output Files**.
+
+- **Per-body ZIP** writes one verified STL per body. Each file keeps its world position and includes an ordered, filesystem-safe name.
+- **Separate shells** puts all selected bodies in one STL. MacCad checks nearby pairs for overlap, containment, and contact or near contact. It names any warnings and asks you to acknowledge them before saving. Choose **Per-body ZIP** if the slicer should handle the parts independently.
+- **Native union** fuses connected material before meshing and retains disconnected solids. Choose up to 64 bodies. If the union cannot be verified, select fewer bodies or export separate files.
+
+All three modes verify the exported float32 surface and use millimeters. Each verified mesh is limited to 100,000 triangles. The ZIP and separate-shell file have a 64 MiB limit. Cancel an export from the progress row. MacCad checks the current revision before writing over an existing destination.

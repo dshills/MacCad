@@ -1,5 +1,6 @@
 #include "GeometryInternal.h"
 
+#include <BOPAlgo_Alerts.hxx>
 #include <BOPAlgo_CellsBuilder.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
@@ -34,6 +35,7 @@
 #include <BRepPrimAPI_MakePrism.hxx>
 #include <BRepPrimAPI_MakeRevol.hxx>
 #include <BRepTools.hxx>
+#include <BRepTools_WireExplorer.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <BndLib_Add2dCurve.hxx>
@@ -4906,11 +4908,7 @@ struct ThreadWall {
     double length = 0;
 };
 
-MCGStatus resolveThreadWall(const MCGShape *target, const char *wallKey, ThreadWall &wall) {
-    if (!target) { return status(MCG_MISSING_INPUT, "Select a body to thread.", MCG_INPUT_TARGET); }
-    const auto *source = resolve(target, TopAbs_FACE, wallKey);
-    if (!source) { return status(MCG_REFERENCE_ERROR, "Select a persistent cylindrical wall.", MCG_INPUT_FACES); }
-    const auto face = TopoDS::Face(*source);
+MCGStatus inspectThreadWall(const TopoDS_Face &face, ThreadWall &wall) {
     const BRepAdaptor_Surface surface(face);
     const auto unsupported = status(MCG_UNSUPPORTED_TOPOLOGY,
         "Thread requires an uninterrupted cylindrical wall bounded by two complete circles.", MCG_INPUT_FACES);
@@ -4940,6 +4938,75 @@ MCGStatus resolveThreadWall(const MCGShape *target, const char *wallKey, ThreadW
     if (count != wall.rims.size()) { return unsupported; }
     wall.length = std::abs(gp_Vec(wall.centers[0], wall.centers[1]).Dot(gp_Vec(axis.Direction())));
     return wall.length >= tolerance ? status() : unsupported;
+}
+
+MCGStatus resolveThreadWall(const MCGShape *target, const char *wallKey, ThreadWall &wall) {
+    if (!target) { return status(MCG_MISSING_INPUT, "Select a body to thread.", MCG_INPUT_TARGET); }
+    const auto *source = resolve(target, TopAbs_FACE, wallKey);
+    if (!source) { return status(MCG_REFERENCE_ERROR, "Select a persistent cylindrical wall.", MCG_INPUT_FACES); }
+    return inspectThreadWall(TopoDS::Face(*source), wall);
+}
+
+struct PresetShaft {
+    TopoDS_Face face;
+    TopoDS_Edge exitRim;
+    gp_Pnt exit;
+    double length;
+};
+
+bool shaftExitIsOpen(const PresetShaft &shaft, const EdgeFaces &adjacency) {
+    const auto *neighbors = adjacency.Seek(shaft.exitRim);
+    if (!neighbors || neighbors->Size() != 2) { return false; }
+    const auto &other = neighbors->First().IsSame(shaft.face) ? neighbors->Last() : neighbors->First();
+    gp_Pln plane;
+    const auto face = TopoDS::Face(other);
+    return supportPlane(face, plane) && BRepClass_FaceClassifier(face, shaft.exit, tolerance).State() == TopAbs_OUT;
+}
+
+std::optional<PresetShaft> presetShaft(const ShapeMap &faces, const EdgeFaces &adjacency, const gp_Pnt &mouth,
+                                      const gp_Dir &inward, double radius, double seatDepth,
+                                      double expectedLength, bool through) {
+    const gp_Vec direction(inward);
+    std::optional<PresetShaft> found;
+    for (const auto &shape : faces) {
+        const auto face = TopoDS::Face(shape);
+        if (!isOriented(face)) { continue; }
+        const BRepAdaptor_Surface surface(face);
+        if (surface.GetType() != GeomAbs_Cylinder) { continue; }
+        const auto cylinder = surface.Cylinder();
+        const auto axis = cylinder.Axis();
+        if (std::abs(cylinder.Radius() - radius) > tolerance || !inward.IsParallel(axis.Direction(), 1e-8)
+            || gp_Lin(axis).Distance(mouth) > tolerance) { continue; }
+        ThreadWall wall;
+        if (inspectThreadWall(face, wall).code != MCG_OK || !wall.internal) { continue; }
+        double start = gp_Vec(mouth, wall.centers[0]).Dot(direction), end = gp_Vec(mouth, wall.centers[1]).Dot(direction);
+        const size_t exit = start <= end ? 1 : 0;
+        if (!exit) { std::swap(start, end); }
+        const auto length = end - start;
+        if (std::abs(start - seatDepth) > tolerance
+            || (expectedLength > 0 && std::abs(length - expectedLength) > tolerance)) { continue; }
+        const double expectedArea = kTwoPi * radius * length;
+        if (std::abs(surfaceArea(face) - expectedArea) > std::max(1e-7, expectedArea * 1e-8)) { continue; }
+        const PresetShaft candidate{face, wall.rims[exit], wall.centers[exit], length};
+        if (through && !shaftExitIsOpen(candidate, adjacency)) { continue; }
+        if (found) { return std::nullopt; }
+        found = candidate;
+    }
+    return found;
+}
+
+std::optional<double> shaftMaterialVolume(const TopoDS_Shape &shape, const gp_Pnt &mouth,
+                                         const gp_Dir &inward, double radius, double seatDepth, double length) {
+    const auto local = translationLocation(-gp_Vec(mouth.XYZ()));
+    const gp_Ax2 placement(gp_Pnt().Translated(gp_Vec(inward) * seatDepth), inward);
+    const auto shaft = BRepPrimAPI_MakeCylinder(placement, radius, length).Shape();
+    BRepAlgoAPI_Common common;
+    if (!runBoolean(common, shape.Moved(local), shaft) || common.HasWarnings() || common.Shape().IsNull()) {
+        return std::nullopt;
+    }
+    GProp_GProps volume;
+    BRepGProp::VolumeProperties(common.Shape(), volume, 1e-10, true);
+    return std::isfinite(volume.Mass()) && volume.Mass() >= 0 ? std::optional(volume.Mass()) : std::nullopt;
 }
 
 MCGStatus resolveThreadSupport(const MCGShape *target, const char *wallKey, const char *startKey,
@@ -4979,6 +5046,46 @@ ThreadGroove metricGroove(bool internal, double nominalRadius, double pitch, dou
     return {nominalRadius, outer, inner,
             halfAtNominal + (outer - nominalRadius) * flankSlope,
             halfAtNominal - (nominalRadius - inner) * flankSlope, 0};
+}
+
+constexpr double metricThreadRunout = 0.55;
+constexpr double metricThreadLeadInBeyondStart = 0.19;
+
+double metricThreadFirstCenter(MCGThreadOptions options) { return options.startOffset + metricThreadRunout * options.pitch; }
+double metricThreadEntryRadius(const ThreadGroove &groove, double pitch, bool internal) {
+    return internal ? groove.outerRadius + 0.02 * pitch : groove.innerRadius - 0.02 * pitch;
+}
+
+MCGStatus validateAdvancedThreadOptions(MCGThreadOptions options) {
+    if (!(options.advanced == 1 && (options.leftHand == 0 || options.leftHand == 1))) {
+        return status(MCG_INVALID_INPUT, "Choose a right-hand or left-hand thread.");
+    }
+    if (!(options.nominalDiameter >= 1 && options.nominalDiameter <= 200)
+        || !(options.catalogPilotDiameter >= 0 && options.catalogPilotDiameter < options.nominalDiameter)) {
+        return status(MCG_INVALID_INPUT, "Enter a thread diameter from 1 to 200 mm and a matching catalog pilot.",
+                      MCG_INPUT_THREAD_DIAMETER);
+    }
+    if (!(options.pitch >= 0.2 && options.pitch <= 10)
+        || options.nominalDiameter / 2 - 0.613434661 * options.pitch <= tolerance) {
+        return status(MCG_INVALID_INPUT, "Enter a pitch from 0.2 to 10 mm that leaves a positive root radius.", MCG_INPUT_THREAD_PITCH);
+    }
+    const double minimumLength = std::nextafter(options.pitch, 0.0);
+    const double maximumLength = std::nextafter(12 * options.pitch, std::numeric_limits<double>::infinity());
+    if (!(options.length >= minimumLength && options.length <= maximumLength)) {
+        return status(MCG_INVALID_INPUT, "Thread length must cover one to 12 pitches.", MCG_INPUT_THREAD_LENGTH);
+    }
+    if (!(options.startOffset >= 0 && options.startOffset <= kEnvelopeLimit)) {
+        return status(MCG_INVALID_INPUT, "Enter a thread start offset from 0 to 100,000 mm.", MCG_INPUT_THREAD_START_OFFSET);
+    }
+    return status();
+}
+
+bool advancedThreadFitsWall(MCGThreadOptions options, const ThreadWall &wall) {
+    return options.length + options.startOffset + 2 * metricThreadRunout * options.pitch <= wall.length + tolerance;
+}
+
+bool threadInspectionFitsWall(MCGThreadOptions options, const ThreadWall &wall) {
+    return options.advanced ? advancedThreadFitsWall(options, wall) : options.length <= wall.length + tolerance;
 }
 
 std::unique_ptr<MCGShape> makeThreadCutter(const ThreadGroove &groove, double pitch, double length,
@@ -5131,19 +5238,151 @@ bool orientedThreadFaceMatches(const TopoDS_Face &a, const TopoDS_Face &b) {
     return true;
 }
 
-bool threadPlanarFacesUnchanged(const std::vector<TopoDS_Face> &before, const std::vector<TopoDS_Face> &after,
-                                const Bnd_Box &region) {
-    struct PlaneFaces { gp_Pln plane; std::array<NCollection_List<TopoDS_Shape>, 2> sides; };
-    std::vector<PlaneFaces> groups;
+std::pair<double, double> threadOrientedRange(const TopoDS_Edge &edge, const BRepAdaptor_Curve &curve) {
+    const double first = curve.FirstParameter(), last = curve.LastParameter();
+    return edge.Orientation() == TopAbs_REVERSED ? std::pair{last, first} : std::pair{first, last};
+}
+
+bool threadBoundaryEdgesMatch(const TopoDS_Edge &a, const TopoDS_Edge &b) {
+    if (a.IsEqual(b)) { return true; }
+    const BRepAdaptor_Curve first(a), second(b);
+    if (first.GetType() != second.GetType()) { return false; }
+    const auto [a0, a1] = threadOrientedRange(a, first);
+    const auto [b0, b1] = threadOrientedRange(b, second);
+    if (first.GetType() == GeomAbs_Circle) {
+        const auto ca = first.Circle(), cb = second.Circle();
+        const auto axisA = ca.Axis().Direction(), axisB = cb.Axis().Direction();
+        if (ca.Location().Distance(cb.Location()) > Precision::Confusion()
+            || std::abs(ca.Radius() - cb.Radius()) > Precision::Confusion()
+            || !axisA.IsParallel(axisB, Precision::Angular())
+            || std::abs(std::abs(a1 - a0) - std::abs(b1 - b0)) > Precision::Angular()) { return false; }
+        const auto orientedA = a0 <= a1 ? axisA : axisA.Reversed(), orientedB = b0 <= b1 ? axisB : axisB.Reversed();
+        if (!orientedA.IsEqual(orientedB, Precision::Angular())) { return false; }
+        if (std::abs(std::abs(a1 - a0) - kTwoPi) <= Precision::Angular()) {
+            // The seam of an analytic complete circle can move with trimming.
+            return BRep_Tool::IsClosed(a) && BRep_Tool::IsClosed(b);
+        }
+    }
+    if (first.GetType() == GeomAbs_Line || first.GetType() == GeomAbs_Circle) {
+        return first.Value(a0).Distance(second.Value(b0)) <= Precision::Confusion()
+            && first.Value(a1).Distance(second.Value(b1)) <= Precision::Confusion();
+    }
+    // For complex edges, require the identical native geometric curve in the
+    // same placement and with the same full directed trim, never just samples.
+    double low, high;
+    TopLoc_Location locA, locB;
+    const auto &curveA = BRep_Tool::Curve(a, locA, low, high), &curveB = BRep_Tool::Curve(b, locB, low, high);
+    return !curveA.IsNull() && curveA == curveB && locA == locB
+        && std::abs(a0 - b0) <= Precision::PConfusion() && std::abs(a1 - b1) <= Precision::PConfusion();
+}
+
+struct ThreadCylinderLoop { bool outer; std::vector<TopoDS_Edge> edges; };
+
+std::optional<std::vector<ThreadCylinderLoop>> threadCylinderLoops(const TopoDS_Shape &shape) {
+    std::vector<ThreadCylinderLoop> loops;
+    for (const auto &member : mapShapes(shape, TopAbs_FACE)) {
+        const auto face = TopoDS::Face(member);
+        const auto outer = BRepTools::OuterWire(face);
+        if (outer.IsNull()) { return std::nullopt; }
+        for (TopoDS_Iterator wires(face); wires.More(); wires.Next()) {
+            if (wires.Value().ShapeType() != TopAbs_WIRE) { return std::nullopt; }
+            const auto wire = TopoDS::Wire(wires.Value());
+            if (!BRep_Tool::IsClosed(wire)) { return std::nullopt; }
+            const auto boundary = [&](const TopoDS_Edge &edge) {
+                if (BRep_Tool::Degenerated(edge)) { return false; }
+                if (!BRep_Tool::IsClosed(edge, face)) { return true; }
+                // Clipping can leave two cached pcurves on an edge used only
+                // once. Only paired, oppositely oriented uses are a seam.
+                int forward = 0, reversed = 0;
+                for (TopoDS_Iterator uses(wire); uses.More(); uses.Next()) {
+                    const auto &use = uses.Value();
+                    if (!use.IsSame(edge)) { continue; }
+                    if (use.Orientation() == TopAbs_FORWARD) { ++forward; }
+                    else if (use.Orientation() == TopAbs_REVERSED) { ++reversed; }
+                    else { return true; }
+                }
+                return forward != 1 || reversed != 1;
+            };
+            size_t count = 0;
+            for (TopoDS_Iterator edges(wire); edges.More(); edges.Next()) {
+                if (edges.Value().ShapeType() != TopAbs_EDGE) { return std::nullopt; }
+                if (boundary(TopoDS::Edge(edges.Value()))) { ++count; }
+            }
+            auto &loop = loops.emplace_back(ThreadCylinderLoop{wire.IsSame(outer), {}});
+            for (BRepTools_WireExplorer edges(wire, face); edges.More(); edges.Next()) {
+                const auto edge = edges.Current();
+                if (!boundary(edge)) { continue; }
+                if (!isOriented(edge)) { return std::nullopt; }
+                loop.edges.push_back(edge);
+            }
+            if (count == 0 || loop.edges.size() != count) { return std::nullopt; }
+        }
+    }
+    return loops;
+}
+
+bool threadCylinderRegionsMatch(const TopoDS_Shape &a, const TopoDS_Shape &b) {
+    const auto first = threadCylinderLoops(a), second = threadCylinderLoops(b);
+    if (!first || !second || first->size() != second->size()) { return false; }
+    std::vector<bool> used(second->size());
+    for (const auto &loop : *first) {
+        bool matched = false;
+        for (size_t i = 0; i < second->size() && !matched; ++i) {
+            const auto &candidate = (*second)[i];
+            if (used[i] || loop.outer != candidate.outer || loop.edges.size() != candidate.edges.size()) { continue; }
+            for (size_t start = 0; start < loop.edges.size() && !matched; ++start) {
+                matched = true;
+                for (size_t edge = 0; edge < loop.edges.size(); ++edge) {
+                    if (!threadBoundaryEdgesMatch(loop.edges[edge], candidate.edges[(start + edge) % loop.edges.size()])) {
+                        matched = false;
+                        break;
+                    }
+                }
+            }
+            if (matched) { used[i] = true; }
+        }
+        if (!matched) { return false; }
+    }
+    return true;
+}
+
+bool threadAnalyticFacesUnchanged(const std::vector<TopoDS_Face> &before, const std::vector<TopoDS_Face> &after,
+                                  const Bnd_Box &region, bool allowCylinder) {
+    struct CylinderSide { gp_Cylinder cylinder; bool internal; };
+    using Support = std::variant<gp_Pln, CylinderSide>;
+    struct SupportFaces { Support support; std::array<NCollection_List<TopoDS_Shape>, 2> sides; };
+    std::vector<SupportFaces> groups;
+    const auto faceSupport = [&](const TopoDS_Face &face) -> std::optional<Support> {
+        if (!isOriented(face)) { return std::nullopt; }
+        gp_Pln plane;
+        if (supportPlane(face, plane)) { return plane; }
+        if (!allowCylinder) { return std::nullopt; }
+        const BRepAdaptor_Surface surface(face);
+        if (surface.GetType() != GeomAbs_Cylinder) { return std::nullopt; }
+        const auto cylinder = surface.Cylinder();
+        return CylinderSide{cylinder, cylinder.Direct() != (face.Orientation() == TopAbs_FORWARD)};
+    };
+    const auto sameSupport = [](const Support &a, const Support &b) {
+        if (a.index() != b.index()) { return false; }
+        if (const auto *first = std::get_if<gp_Pln>(&a)) {
+            const auto &second = std::get<gp_Pln>(b);
+            return first->Axis().Direction().IsEqual(second.Axis().Direction(), Precision::Angular())
+                && first->Distance(second.Location()) <= Precision::Confusion();
+        }
+        const auto &first = std::get<CylinderSide>(a), &second = std::get<CylinderSide>(b);
+        const auto axis = first.cylinder.Axis(), other = second.cylinder.Axis();
+        return first.internal == second.internal && axis.IsParallel(other, Precision::Angular())
+            && gp_Lin(axis).Distance(other.Location()) <= Precision::Confusion()
+            && std::abs(first.cylinder.Radius() - second.cylinder.Radius()) <= Precision::Confusion();
+    };
     const auto groupFaces = [&](const std::vector<TopoDS_Face> &faces, size_t side) {
         for (const auto &face : faces) {
-            gp_Pln plane;
-            if (!isOriented(face) || !supportPlane(face, plane)) { return false; }
+            const auto support = faceSupport(face);
+            if (!support) { return false; }
             auto match = std::find_if(groups.begin(), groups.end(), [&](const auto &group) {
-                return group.plane.Axis().Direction().IsEqual(plane.Axis().Direction(), Precision::Angular())
-                    && group.plane.Distance(plane.Location()) <= Precision::Confusion();
+                return sameSupport(group.support, *support);
             });
-            if (match == groups.end()) { groups.push_back({plane, {}}); match = groups.end() - 1; }
+            if (match == groups.end()) { groups.push_back({*support, {}}); match = groups.end() - 1; }
             match->sides[side].Append(face);
         }
         return true;
@@ -5171,6 +5410,12 @@ bool threadPlanarFacesUnchanged(const std::vector<TopoDS_Face> &before, const st
         const bool emptyA = negligibleArea(clipped[0]), emptyB = negligibleArea(clipped[1]);
         if (emptyA != emptyB) { return false; }
         if (emptyA) { continue; }
+        if (std::holds_alternative<CylinderSide>(group.support)) {
+            // The box clips have verified actual bounded faces; check their
+            // full oriented boundary loops on the matched cylindrical side.
+            if (!threadCylinderRegionsMatch(clipped[0], clipped[1])) { return false; }
+            continue;
+        }
         for (size_t side = 0; side < clipped.size(); ++side) {
             BRepAlgoAPI_Cut difference;
             if (!runBoolean(difference, clipped[side], clipped[1 - side]) || difference.HasWarnings()
@@ -5181,7 +5426,7 @@ bool threadPlanarFacesUnchanged(const std::vector<TopoDS_Face> &before, const st
 }
 
 bool threadRegionBoundaryUnchanged(const TopoDS_Shape &original, const TopoDS_Shape &final,
-                                   const Bnd_Box &region, const Bnd_Box &inside) {
+                                   const Bnd_Box &region, const Bnd_Box &inside, bool allowCylinder) {
     const auto regionalFaces = [&](const TopoDS_Shape &solid) {
         std::vector<TopoDS_Face> faces;
         for (TopExp_Explorer explorer(solid, TopAbs_FACE); explorer.More(); explorer.Next()) {
@@ -5219,30 +5464,44 @@ bool threadRegionBoundaryUnchanged(const TopoDS_Shape &original, const TopoDS_Sh
         if (!matched[index]) { unmatchedAfter.push_back(after[index]); }
     }
     // A remote cut or a joined tile can change the topological identity of a
-    // surrounding cap without changing its local coverage around the thread.
-    // Verify those planar faces separately from complex helical surfaces.
+    // surrounding stock without changing its local coverage around the thread.
+    // Verify those analytic trims separately from complex helical surfaces.
     return (unmatchedBefore.empty() && unmatchedAfter.empty())
-        || threadPlanarFacesUnchanged(unmatchedBefore, unmatchedAfter, region);
+        || threadAnalyticFacesUnchanged(unmatchedBefore, unmatchedAfter, region, allowCylinder);
 }
 
 bool validThreadInspection(const MCGShape *stock, const char *wallKey, const char *startKey,
-                           double nominalDiameter, double pitch, double length) {
-    return stock && wallKey && startKey && nominalDiameter > 0 && pitch > 0 && length > 0
-        && std::isfinite(nominalDiameter) && std::isfinite(pitch) && std::isfinite(length);
+                           MCGThreadOptions options) {
+    return stock && wallKey && startKey && options.nominalDiameter > 0 && options.pitch > 0 && options.length > 0
+        && std::isfinite(options.nominalDiameter) && std::isfinite(options.pitch) && std::isfinite(options.length)
+        && (!options.advanced || validateAdvancedThreadOptions(options).code == MCG_OK);
 }
 
 struct ThreadInspectionEnvelope { double inner, outer, depth, endMargin; };
 
-std::optional<ThreadInspectionEnvelope> threadInspectionEnvelope(const ThreadWall &wall, double nominalDiameter,
-                                                                  double pitch, double length, double scale) {
-    const double stockRadius = wall.cylinder.Radius(), depth = std::min(length, wall.length) * scale;
-    const auto groove = metricGroove(wall.internal, nominalDiameter / 2, pitch, stockRadius);
+std::optional<ThreadInspectionEnvelope> threadInspectionEnvelope(const ThreadWall &wall, MCGThreadOptions options, double scale) {
+    const double stockRadius = wall.cylinder.Radius();
+    const auto groove = metricGroove(wall.internal, options.nominalDiameter / 2, options.pitch, stockRadius);
+    double innerRadius = std::min(groove.innerRadius, stockRadius);
+    double outerRadius = std::max(groove.outerRadius, stockRadius);
+    double depth = std::min(options.length, wall.length);
+    if (options.advanced) {
+        if (!advancedThreadFitsWall(options, wall)) { return std::nullopt; }
+        const double first = metricThreadFirstCenter(options);
+        depth = std::max(first + options.length + std::max(groove.innerHalfWidth, groove.outerHalfWidth),
+                         first + metricThreadLeadInBeyondStart * options.pitch);
+        const double entryRadius = metricThreadEntryRadius(groove, options.pitch, wall.internal);
+        // Include the interior of a relieved bore so an added pin cannot pass
+        // continuity verification merely by avoiding the helical surface.
+        if (wall.internal) { innerRadius = 0; outerRadius = std::max(outerRadius, entryRadius); }
+        else { innerRadius = std::min(innerRadius, entryRadius); }
+    }
     // Keep the sleeve clear of the end faces at the current scale, including
     // when the thread was shrunk below the original modeling tolerance.
     const double endMargin = 2 * tolerance * std::max(1.0, scale);
-    const double radialMargin = std::max(endMargin, 0.01 * pitch * scale);
-    const double inner = std::min(groove.innerRadius, stockRadius) * scale - radialMargin;
-    const double outer = std::max(groove.outerRadius, stockRadius) * scale + radialMargin;
+    const double radialMargin = std::max(endMargin, 0.01 * options.pitch * scale);
+    const double inner = innerRadius * scale - radialMargin, outer = outerRadius * scale + radialMargin;
+    depth *= scale;
     if (!std::isfinite(depth) || !std::isfinite(inner) || !std::isfinite(outer) || outer <= tolerance) { return std::nullopt; }
     return ThreadInspectionEnvelope{inner, outer, depth, endMargin};
 }
@@ -5264,9 +5523,9 @@ bool threadJoinOperandsClear(const MCGShape *const *bodies, size_t count, const 
 }
 
 bool threadRegionUnchanged(const MCGShape &threaded, const MCGShape &current, const ThreadWall &wall,
-                           double nominalDiameter, double pitch, double length, double scale, const gp_Trsf &toLocal,
+                           MCGThreadOptions options, double scale, const gp_Trsf &toLocal,
                            const MCGShape *const *addedBodies = nullptr, size_t addedBodyCount = 0) {
-    const auto envelope = threadInspectionEnvelope(wall, nominalDiameter, pitch, length, scale);
+    const auto envelope = threadInspectionEnvelope(wall, options, scale);
     if (!envelope) { return false; }
     const auto [inner, outer, depth, endMargin] = *envelope;
     const TopLoc_Location localization(toLocal);
@@ -5285,7 +5544,7 @@ bool threadRegionUnchanged(const MCGShape &threaded, const MCGShape &current, co
     // member contributes material to the inspection cylinder. Cap merging
     // can change the topology even when that local material stays the same.
     if (threadJoinOperandsClear(addedBodies, addedBodyCount, localization, region, probeFrame, outer, probeDepth)) { return true; }
-    if (threadRegionBoundaryUnchanged(original, final, region, inside)) { return true; }
+    if (threadRegionBoundaryUnchanged(original, final, region, inside, options.advanced != 0)) { return true; }
 
     auto probe = BRepPrimAPI_MakeCylinder(probeFrame, outer, probeDepth).Shape();
     if (inner > tolerance) {
@@ -5308,6 +5567,51 @@ bool threadRegionUnchanged(const MCGShape &threaded, const MCGShape &current, co
     return threadRegionDifferenceIsNegligible(originalRegion.Shape(), finalRegion.Shape(), volumeLimit)
         && threadRegionDifferenceIsNegligible(finalRegion.Shape(), originalRegion.Shape(), volumeLimit);
 }
+}
+
+MCGStatus mcg_authored_hole_shafts_proven(const MCGShape *stock, const MCGShape *drilled, const MCGShape *current,
+                                         const MCGPoint *centers, MCGPoint outward, const MCGPoint *currentCenters,
+                                         MCGPoint currentOutward, size_t count, double diameter, double seatDepth,
+                                         double shaftLength, uint8_t *proven) {
+    if (!stock || !drilled || !current || !centers || !currentCenters || !proven || count == 0 || count > 100) {
+        return status(MCG_INVALID_INPUT, "The stock, drilled and current solids and matching Hole positions are required.");
+    }
+    std::fill_n(proven, count, uint8_t{});
+    gp_Pnt origin;
+    gp_Dir normal, currentNormal;
+    if (!dimension(diameter) || !std::isfinite(seatDepth) || seatDepth < 0 || !std::isfinite(shaftLength) || shaftLength < 0
+        || !parseOriginNormal({0, 0, 0}, outward, origin, normal)
+        || !parseOriginNormal({0, 0, 0}, currentOutward, origin, currentNormal)) {
+        return status(MCG_INVALID_INPUT, "The shaft dimensions or Hole axis are invalid.");
+    }
+    if (stock->solid.IsSame(drilled->solid)) { return status(); }
+    return guarded([&] {
+        const auto drilledFaces = mapShapes(drilled->solid, TopAbs_FACE), currentFaces = mapShapes(current->solid, TopAbs_FACE);
+        const auto drilledEdges = edgeFaceMap(drilled->solid), currentEdges = edgeFaceMap(current->solid);
+        const auto inward = normal.Reversed(), currentInward = currentNormal.Reversed();
+        const double radius = diameter / 2;
+        const bool through = shaftLength == 0;
+        for (size_t i = 0; i < count; ++i) {
+            if (!isFinite(centers[i]) || !isFinite(currentCenters[i])) { continue; }
+            const auto mouth = toPnt(centers[i]), currentMouth = toPnt(currentCenters[i]);
+            const auto bore = presetShaft(drilledFaces, drilledEdges, mouth, inward, radius, seatDepth, shaftLength, through);
+            if (!bore) { continue; }
+            const auto remainder = presetShaft(currentFaces, currentEdges, currentMouth, currentInward, radius, seatDepth,
+                                                bore->length, through);
+            if (!remainder) { continue; }
+            const double expected = kPi * radius * radius * bore->length, volumeTolerance = std::max(1e-10, expected * 1e-9);
+            const auto before = shaftMaterialVolume(stock->solid, mouth, inward, radius, seatDepth, bore->length);
+            if (!before || std::abs(*before - expected) > volumeTolerance) { continue; }
+            const auto after = shaftMaterialVolume(drilled->solid, mouth, inward, radius, seatDepth, bore->length);
+            if (!after || *after > volumeTolerance) { continue; }
+            const bool samePose = drilled->solid.IsSame(current->solid) && mouth.IsEqual(currentMouth, Precision::Confusion())
+                && inward.IsEqual(currentInward, Precision::Angular());
+            const auto live = samePose ? after
+                : shaftMaterialVolume(current->solid, currentMouth, currentInward, radius, seatDepth, remainder->length);
+            if (live && *live <= volumeTolerance) { proven[i] = 1; }
+        }
+        return status();
+    });
 }
 
 MCGStatus mcg_thread_rims(const MCGShape *target, const char *wallKey,
@@ -5341,13 +5645,12 @@ MCGStatus mcg_thread_support(const MCGShape *target, const char *wallKey, const 
     });
 }
 
-MCGStatus mcg_thread_region_unchanged(const MCGShape *stock, const MCGShape *threaded, const MCGShape *current,
-                                      const char *wallKey, const char *startKey, double nominalDiameter, double pitch,
-                                      double length, MCGQuaternion rotation, MCGPoint translation, int32_t *unchanged) {
+MCGStatus mcg_thread_region_unchanged_with_options(const MCGShape *stock, const MCGShape *threaded, const MCGShape *current,
+                                      const char *wallKey, const char *startKey, MCGThreadOptions options, MCGQuaternion rotation, MCGPoint translation, int32_t *unchanged) {
     if (!unchanged) { return status(MCG_INVALID_INPUT, "A thread inspection result is required."); }
     *unchanged = 0;
     const auto quaternionScale = std::max({std::abs(rotation.x), std::abs(rotation.y), std::abs(rotation.z), std::abs(rotation.w)});
-    if (!threaded || !current || !validThreadInspection(stock, wallKey, startKey, nominalDiameter, pitch, length)
+    if (!threaded || !current || !validThreadInspection(stock, wallKey, startKey, options)
         || !isFinite(translation) || quaternionScale == 0
         || !std::isfinite(rotation.x) || !std::isfinite(rotation.y) || !std::isfinite(rotation.z) || !std::isfinite(rotation.w)) {
         return status(MCG_INVALID_INPUT, "A valid thread and finite placement are required.");
@@ -5356,7 +5659,7 @@ MCGStatus mcg_thread_region_unchanged(const MCGShape *stock, const MCGShape *thr
         ThreadWall wall;
         size_t start = 0;
         if (auto result = resolveThreadSupport(stock, wallKey, startKey, wall, start); result.code != MCG_OK) { return result; }
-        if (length > wall.length + tolerance) { return status(); }
+        if (!threadInspectionFitsWall(options, wall)) { return status(); }
         gp_Trsf toLocal;
         toLocal.SetDisplacement(threadFrame(wall, start), gp_Ax3());
         gp_Quaternion unit(rotation.x / quaternionScale, rotation.y / quaternionScale,
@@ -5365,20 +5668,19 @@ MCGStatus mcg_thread_region_unchanged(const MCGShape *stock, const MCGShape *thr
         gp_Trsf move;
         move.SetRotation(unit);
         move.SetTranslationPart(toVec(translation));
-        *unchanged = threadRegionUnchanged(*threaded, *current, wall, nominalDiameter, pitch, length, 1, toLocal * move.Inverted());
+        *unchanged = threadRegionUnchanged(*threaded, *current, wall, options, 1, toLocal * move.Inverted());
         return status();
     });
 }
 
-MCGStatus mcg_thread_region_unchanged_at_pose(const MCGShape *stock, const MCGShape *threaded, const MCGShape *current,
-                                             const char *wallKey, const char *startKey, double nominalDiameter, double pitch,
-                                             double length, MCGPoint startCenter, MCGPoint inward, double lengthScale,
+MCGStatus mcg_thread_region_unchanged_at_pose_with_options(const MCGShape *stock, const MCGShape *threaded, const MCGShape *current,
+                                             const char *wallKey, const char *startKey, MCGThreadOptions options, MCGPoint startCenter, MCGPoint inward, double lengthScale,
                                              const MCGShape *const *addedBodies, size_t addedBodyCount, int32_t *unchanged) {
     if (!unchanged) { return status(MCG_INVALID_INPUT, "A thread inspection result is required."); }
     *unchanged = 0;
     gp_Pnt origin;
     gp_Dir axis;
-    if (!threaded || !current || !validThreadInspection(stock, wallKey, startKey, nominalDiameter, pitch, length)
+    if (!threaded || !current || !validThreadInspection(stock, wallKey, startKey, options)
         || !parseOriginNormal(startCenter, inward, origin, axis) || !(lengthScale > 0) || !std::isfinite(lengthScale)
         || (addedBodyCount && !addedBodies)) {
         return status(MCG_INVALID_INPUT, "A valid thread and finite placement are required.");
@@ -5390,27 +5692,26 @@ MCGStatus mcg_thread_region_unchanged_at_pose(const MCGShape *stock, const MCGSh
         ThreadWall wall;
         size_t start = 0;
         if (const auto result = resolveThreadSupport(stock, wallKey, startKey, wall, start); result.code != MCG_OK) { return result; }
-        if (length > wall.length + tolerance) { return status(); }
+        if (!threadInspectionFitsWall(options, wall)) { return status(); }
         // The sleeve is coaxial and independent of the roll angle. A proper
         // transform localizes both actual solids without reflecting them again.
         gp_Trsf toLocal;
         toLocal.SetDisplacement(gp_Ax3(origin, axis), gp_Ax3());
-        *unchanged = threadRegionUnchanged(*threaded, *current, wall, nominalDiameter, pitch, length, lengthScale, toLocal,
+        *unchanged = threadRegionUnchanged(*threaded, *current, wall, options, lengthScale, toLocal,
                                           addedBodies, addedBodyCount);
         return status();
     });
 }
 
-MCGStatus mcg_thread_intersection_relation(const MCGShape *stock, const MCGShape *current,
-                                          const char *wallKey, const char *startKey, double nominalDiameter, double pitch,
-                                          double length, MCGPoint startCenter, MCGPoint inward, double lengthScale,
+MCGStatus mcg_thread_intersection_relation_with_options(const MCGShape *stock, const MCGShape *current,
+                                          const char *wallKey, const char *startKey, MCGThreadOptions options, MCGPoint startCenter, MCGPoint inward, double lengthScale,
                                           const MCGShape *const *otherOperands, size_t otherOperandCount,
                                           MCGThreadIntersectionRelation *relation) {
     if (!relation) { return status(MCG_INVALID_INPUT, "A thread intersection relation output is required."); }
     *relation = MCG_THREAD_INTERSECTION_INTERSECTS;
     gp_Pnt origin;
     gp_Dir axis;
-    if (!current || current->solid.IsNull() || !validThreadInspection(stock, wallKey, startKey, nominalDiameter, pitch, length)
+    if (!current || current->solid.IsNull() || !validThreadInspection(stock, wallKey, startKey, options)
         || !parseOriginNormal(startCenter, inward, origin, axis) || !(lengthScale > 0) || !std::isfinite(lengthScale)) {
         return status(MCG_INVALID_INPUT, "A valid thread and finite placement are required.");
     }
@@ -5424,8 +5725,8 @@ MCGStatus mcg_thread_intersection_relation(const MCGShape *stock, const MCGShape
         ThreadWall wall;
         size_t start = 0;
         if (const auto result = resolveThreadSupport(stock, wallKey, startKey, wall, start); result.code != MCG_OK) { return result; }
-        if (length > wall.length + tolerance) { return status(); }
-        const auto envelope = threadInspectionEnvelope(wall, nominalDiameter, pitch, length, lengthScale);
+        if (!threadInspectionFitsWall(options, wall)) { return status(); }
+        const auto envelope = threadInspectionEnvelope(wall, options, lengthScale);
         if (!envelope) { return status(); }
         const double probeDepth = envelope->depth + 2 * envelope->endMargin;
         if (!std::isfinite(probeDepth) || probeDepth <= tolerance) { return status(); }
@@ -5464,15 +5765,15 @@ MCGStatus mcg_thread_intersection_relation(const MCGShape *stock, const MCGShape
     });
 }
 
-MCGStatus mcg_thread_split_relation(const MCGShape *stock, const char *wallKey, const char *startKey,
-                                    double nominalDiameter, double pitch, double length,
+MCGStatus mcg_thread_split_relation_with_options(const MCGShape *stock, const char *wallKey, const char *startKey,
+                                    MCGThreadOptions options,
                                     MCGPoint startCenter, MCGPoint inward, double lengthScale,
                                     MCGPoint planeOrigin, MCGPoint retainedNormal, MCGThreadSplitRelation *relation) {
     if (!relation) { return status(MCG_INVALID_INPUT, "A thread split relation output is required."); }
     *relation = MCG_THREAD_SPLIT_INTERSECTS;
     gp_Pnt origin, splitOrigin;
     gp_Dir axis, splitNormal;
-    if (!validThreadInspection(stock, wallKey, startKey, nominalDiameter, pitch, length)
+    if (!validThreadInspection(stock, wallKey, startKey, options)
         || !parseOriginNormal(startCenter, inward, origin, axis) || !(lengthScale > 0) || !std::isfinite(lengthScale)
         || !parseOriginNormal(planeOrigin, retainedNormal, splitOrigin, splitNormal)) {
         return status(MCG_INVALID_INPUT, "A valid thread placement and split plane are required.");
@@ -5481,8 +5782,8 @@ MCGStatus mcg_thread_split_relation(const MCGShape *stock, const char *wallKey, 
         ThreadWall wall;
         size_t start = 0;
         if (const auto result = resolveThreadSupport(stock, wallKey, startKey, wall, start); result.code != MCG_OK) { return result; }
-        if (length > wall.length + tolerance) { return status(); }
-        const auto envelope = threadInspectionEnvelope(wall, nominalDiameter, pitch, length, lengthScale);
+        if (!threadInspectionFitsWall(options, wall)) { return status(); }
+        const auto envelope = threadInspectionEnvelope(wall, options, lengthScale);
         if (!envelope) { return status(); }
 
         const gp_Vec normal(splitNormal), threadAxis(axis);
@@ -5499,6 +5800,38 @@ MCGStatus mcg_thread_split_relation(const MCGShape *stock, const char *wallKey, 
         else if (farthest < -tolerance) { *relation = MCG_THREAD_SPLIT_DISCARDED; }
         return status();
     });
+}
+
+MCGStatus mcg_thread_region_unchanged(const MCGShape *stock, const MCGShape *threaded, const MCGShape *current,
+                                      const char *wallKey, const char *startKey, double nominalDiameter, double pitch,
+                                      double length, MCGQuaternion rotation, MCGPoint translation, int32_t *unchanged) {
+    return mcg_thread_region_unchanged_with_options(stock, threaded, current, wallKey, startKey,
+                                                    {nominalDiameter, pitch, length, 0, 0, 0, 0}, rotation, translation, unchanged);
+}
+
+MCGStatus mcg_thread_region_unchanged_at_pose(const MCGShape *stock, const MCGShape *threaded, const MCGShape *current,
+                                              const char *wallKey, const char *startKey, double nominalDiameter, double pitch,
+                                              double length, MCGPoint startCenter, MCGPoint inward, double lengthScale,
+                                              const MCGShape *const *addedBodies, size_t addedBodyCount, int32_t *unchanged) {
+    return mcg_thread_region_unchanged_at_pose_with_options(stock, threaded, current, wallKey, startKey,
+        {nominalDiameter, pitch, length, 0, 0, 0, 0}, startCenter, inward, lengthScale, addedBodies, addedBodyCount, unchanged);
+}
+
+MCGStatus mcg_thread_intersection_relation(const MCGShape *stock, const MCGShape *current,
+                                           const char *wallKey, const char *startKey, double nominalDiameter, double pitch,
+                                           double length, MCGPoint startCenter, MCGPoint inward, double lengthScale,
+                                           const MCGShape *const *otherOperands, size_t otherOperandCount,
+                                           MCGThreadIntersectionRelation *relation) {
+    return mcg_thread_intersection_relation_with_options(stock, current, wallKey, startKey,
+        {nominalDiameter, pitch, length, 0, 0, 0, 0}, startCenter, inward, lengthScale, otherOperands, otherOperandCount, relation);
+}
+
+MCGStatus mcg_thread_split_relation(const MCGShape *stock, const char *wallKey, const char *startKey,
+                                     double nominalDiameter, double pitch, double length,
+                                     MCGPoint startCenter, MCGPoint inward, double lengthScale,
+                                     MCGPoint planeOrigin, MCGPoint retainedNormal, MCGThreadSplitRelation *relation) {
+    return mcg_thread_split_relation_with_options(stock, wallKey, startKey,
+        {nominalDiameter, pitch, length, 0, 0, 0, 0}, startCenter, inward, lengthScale, planeOrigin, retainedNormal, relation);
 }
 
 MCGStatus mcg_thread(const MCGShape *target, const char *wallKey, const char *startKey, double nominalDiameter,
@@ -5672,14 +6005,13 @@ void publishLeadStockRims(MCGShape &part, const char *group, const char *seed, d
     }
 }
 
-std::unique_ptr<MCGShape> makeLeadCutter(const ThreadGroove &groove, const LeadShapeDimensions &dimensions,
-                                       double length, int32_t start, const char *seed,
-                                       const occ::handle<LeadProgress> &progress) {
-    const double z = dimensions.firstCenter();
+std::unique_ptr<MCGShape> makeFiniteHelicalCutter(const ThreadGroove &groove, double z, double lead,
+                                                double length, int32_t hand, const char *kind, const Strings &sources,
+                                                const occ::handle<LeadProgress> &progress) {
     const gp_Dir axis(0, 0, 1), radial(std::cos(groove.phase), std::sin(groove.phase), 0);
-    const double rise = dimensions.lead() / kTwoPi;
+    const double rise = lead / kTwoPi;
     const auto cylinder = new Geom_CylindricalSurface(gp_Ax3(gp_Pnt(0, 0, z), axis, radial), groove.guideRadius);
-    const auto helix = new Geom2d_Line(gp_Pnt2d(0, 0), gp_Dir2d(dimensions.hand, rise));
+    const auto helix = new Geom2d_Line(gp_Pnt2d(0, 0), gp_Dir2d(hand, rise));
     auto path = BRepBuilderAPI_MakeEdge(helix, cylinder, 0, std::hypot(1.0, rise) * length / rise);
     if (!path.IsDone() || !BRepLib::BuildCurve3d(path.Edge(), 1e-8, GeomAbs_C1, 14, 0)) { return nullptr; }
     const auto point = [&](double radius, double offset) {
@@ -5707,7 +6039,6 @@ std::unique_ptr<MCGShape> makeLeadCutter(const ThreadGroove &groove, const LeadS
     auto result = makeResultShape(soleSolid(pipe.Shape()), {});
     const auto faces = mapShapes(result->solid, TopAbs_FACE);
     const auto edges = mapShapes(profile.Wire(), TopAbs_EDGE);
-    const std::string startID = std::to_string(start);
     constexpr std::array roles{"first-flank", "outer-root", "second-flank", "inner-root"};
     for (int edge = 1; edge <= edges.Extent() && edge <= static_cast<int>(roles.size()); ++edge) {
         int ordinal = 0;
@@ -5718,11 +6049,18 @@ std::unique_ptr<MCGShape> makeLeadCutter(const ThreadGroove &groove, const LeadS
             ordinal = current;
         }
         if (ordinal) {
-            result->tags.push_back({faces(ordinal), subshapeKey("lead-groove", roles[edge - 1], {seed, startID}),
+            result->tags.push_back({faces(ordinal), subshapeKey(kind, roles[edge - 1], sources),
                                     static_cast<uint32_t>(ordinal)});
         }
     }
     return result;
+}
+
+std::unique_ptr<MCGShape> makeLeadCutter(const ThreadGroove &groove, const LeadShapeDimensions &dimensions,
+                                       double length, int32_t start, const char *seed,
+                                       const occ::handle<LeadProgress> &progress) {
+    return makeFiniteHelicalCutter(groove, dimensions.firstCenter(), dimensions.lead(), length, dimensions.hand,
+                                  "lead-groove", {seed, std::to_string(start)}, progress);
 }
 
 void retainLeadFaceKeys(MCGShape &result, BRepAlgoAPI_Cut &cut, const MCGShape &stock, const MCGShape &tool) {
@@ -5936,6 +6274,300 @@ MCGStatus makeLeadPart(const LeadShapeDimensions &dimensions, const MCGShape *sc
     const auto retry = attempt(kPi / 8);
     return retry.code == MCG_OK || retry.code == MCG_CANCELLED ? retry : initial;
 }
+
+MCGStatus cancelledModeledThread() { return status(MCG_CANCELLED, "Modeled Thread generation was canceled."); }
+
+struct MetricThreadBand {
+    ThreadGroove groove;
+    double first, last, endOfEntry, entryRadius, radialReach, halfWidth;
+};
+
+MetricThreadBand metricThreadBand(bool internal, double stockRadius, MCGThreadOptions options) {
+    const auto groove = metricGroove(internal, options.nominalDiameter / 2, options.pitch, stockRadius);
+    const double first = metricThreadFirstCenter(options), entry = metricThreadEntryRadius(groove, options.pitch, internal);
+    return {groove, first, first + options.length, first + metricThreadLeadInBeyondStart * options.pitch, entry,
+            internal ? entry : groove.outerRadius + 0.08 * options.pitch, std::max(groove.innerHalfWidth, groove.outerHalfWidth)};
+}
+
+MCGStatus checkAdvancedMetricThreadFit(const ThreadWall &wall, MCGThreadOptions options) {
+    if (!advancedThreadFitsWall(options, wall)) {
+        const bool offsetNeedsRoom = options.length + 2 * metricThreadRunout * options.pitch <= wall.length + tolerance;
+        return status(MCG_INVALID_INPUT, "Thread length and start offset must leave 0.55 pitch of runout at each end.",
+                      offsetNeedsRoom ? MCG_INPUT_THREAD_START_OFFSET : MCG_INPUT_THREAD_LENGTH);
+    }
+    const double diameter = 2 * wall.cylinder.Radius();
+    if (options.catalogPilotDiameter > 0) {
+        const double expected = wall.internal ? options.catalogPilotDiameter : options.nominalDiameter;
+        if (std::abs(diameter - expected) > tolerance) {
+            return status(MCG_INVALID_INPUT, wall.internal
+                ? "Choose a complete pilot bore with the catalog tap-drill diameter."
+                : "Choose a complete shaft with the nominal catalog diameter.", MCG_INPUT_THREAD_DIAMETER);
+        }
+        return status();
+    }
+    const double inset = (options.nominalDiameter - diameter) / 2;
+    if (wall.internal && !(inset >= 0.2 * options.pitch - tolerance && inset <= 0.575 * options.pitch + tolerance)) {
+        return status(MCG_INVALID_INPUT, "Use a matching pilot bore. A diameter equal to the thread diameter minus the pitch is suitable.",
+                      MCG_INPUT_THREAD_DIAMETER);
+    }
+    if (!wall.internal && !(inset >= -tolerance && inset <= 0.125 * options.pitch + tolerance)) {
+        return status(MCG_INVALID_INPUT, "Use a shaft at or just below the nominal thread diameter.", MCG_INPUT_THREAD_DIAMETER);
+    }
+    return status();
+}
+
+TopoDS_Shape metricThreadCylinder(double radius, double first, double last) {
+    return BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, first), gp_Dir(0, 0, 1)), radius, last - first).Shape();
+}
+
+template <typename Operation>
+bool metricThreadBoolean(Operation &operation, const TopoDS_Shape &source, std::initializer_list<TopoDS_Shape> cutters,
+                         const occ::handle<LeadProgress> &progress, bool fillHistory = false) {
+    if (leadCancelled(progress)) { return false; }
+    NCollection_List<TopoDS_Shape> arguments, tools;
+    arguments.Append(source);
+    for (const auto &tool : cutters) { tools.Append(tool); }
+    operation.SetArguments(arguments);
+    operation.SetTools(tools);
+    operation.SetNonDestructive(true);
+    operation.SetRunParallel(false);
+    operation.SetToFillHistory(fillHistory);
+    operation.Build(Message_ProgressIndicator::Start(progress));
+    return !leadCancelled(progress) && operation.IsDone() && !operation.HasErrors()
+        && !operation.HasWarnings() && !operation.Shape().IsNull();
+}
+
+TopoDS_Shape metricThreadAnnulus(double inner, double outer, double first, double last,
+                                 const occ::handle<LeadProgress> &progress) {
+    BRepAlgoAPI_Cut ring;
+    if (!metricThreadBoolean(ring, metricThreadCylinder(outer, first, last), {metricThreadCylinder(inner, first, last)},
+                             progress)) { return {}; }
+    MCGProperties measured{};
+    return oneValidSolid(ring.Shape(), measured).code == MCG_OK ? soleSolid(ring.Shape()) : TopoDS_Shape{};
+}
+
+std::optional<double> metricThreadOverlapVolume(const TopoDS_Shape &part, const TopoDS_Shape &tool,
+                                                 const occ::handle<LeadProgress> &progress) {
+    BRepAlgoAPI_Common operation;
+    if (!metricThreadBoolean(operation, part, {tool}, progress)) { return std::nullopt; }
+    const auto solids = mapShapes(operation.Shape(), TopAbs_SOLID);
+    if (solids.IsEmpty()) { return 0.0; }
+    const auto region = solids.Extent() == 1 ? solids(1) : TopoDS_Shape(makeCompound(solids));
+    MCGProperties measured{};
+    return properties(region, measured, 2 * kEnvelopeLimit).code == MCG_OK ? std::optional(measured.volume) : std::nullopt;
+}
+
+std::unique_ptr<MCGShape> metricThreadEntryTool(bool internal, const MetricThreadBand &band, double pitch,
+                                               const char *seed, const occ::handle<LeadProgress> &progress) {
+    const double start = -0.1 * pitch;
+    auto shape = internal ? metricThreadCylinder(band.entryRadius, start, band.endOfEntry)
+                          : metricThreadAnnulus(band.entryRadius, band.radialReach, start, band.endOfEntry, progress);
+    if (shape.IsNull()) { return {}; }
+    auto result = makeResultShape(std::move(shape), {});
+    const auto faces = mapShapes(result->solid, TopAbs_FACE);
+    for (int ordinal = 1; ordinal <= faces.Extent(); ++ordinal) {
+        const BRepAdaptor_Surface surface(TopoDS::Face(faces(ordinal)));
+        const char *role = nullptr;
+        if (surface.GetType() == GeomAbs_Cylinder && std::abs(surface.Cylinder().Radius() - band.entryRadius) <= tolerance) {
+            role = "entry-wall";
+        } else if (surface.GetType() == GeomAbs_Plane && std::abs(surface.Plane().Location().Z() - band.endOfEntry) <= tolerance) {
+            role = "entry-shoulder";
+        }
+        if (role) {
+            result->tags.push_back({faces(ordinal), subshapeKey("thread", role, seed), static_cast<uint32_t>(ordinal)});
+        }
+    }
+    return result;
+}
+
+double metricThreadTotalRemoval(bool internal, double stockRadius, MCGThreadOptions options, const MetricThreadBand &band) {
+    const auto &groove = band.groove;
+    const double pitch = options.pitch, delta = band.endOfEntry - band.first;
+    const double lo = internal ? stockRadius : groove.innerRadius, hi = internal ? groove.outerRadius : stockRadius;
+    const double slope = (groove.outerHalfWidth - groove.innerHalfWidth) / (groove.outerRadius - groove.innerRadius);
+    const double transition = std::clamp(groove.innerRadius + (delta - groove.innerHalfWidth) / slope, lo, hi);
+    const auto integrand = [&](double radius) {
+        const double width = groove.innerHalfWidth + (radius - groove.innerRadius) * slope;
+        // Integrate the profile's axial width below the relief end over
+        // the unwrapped helical path. The relief ends within the first turn.
+        const double section = width <= delta ? 2 * width * delta : (delta + width) * (delta + width) / 2;
+        return radius * section;
+    };
+    const auto integrate = [&](double a, double b) {
+        const double middle = (a + b) / 2, half = (b - a) / 2, sampleOffset = half / std::sqrt(3.0);
+        // Two-point Gauss integration is exact for each cubic segment.
+        return half * (integrand(middle - sampleOffset) + integrand(middle + sampleOffset));
+    };
+    const double alreadyGrooved = kTwoPi / pitch * (integrate(lo, transition) + integrate(transition, hi));
+    return threadRemovalVolume(groove, internal, stockRadius, pitch, options.length)
+        + kPi * std::abs(band.entryRadius * band.entryRadius - stockRadius * stockRadius) * band.endOfEntry - alreadyGrooved;
+}
+
+int metricThreadMouthOrdinal(const ShapeMap &edges, const gp_Circ &nominal) {
+    int match = 0;
+    for (int ordinal = 1; ordinal <= edges.Extent(); ++ordinal) {
+        const auto circle = completeCircle(TopoDS::Edge(edges(ordinal)));
+        if (!circle || !sameCircle(*circle, nominal)) { continue; }
+        if (match) { return 0; }
+        match = ordinal;
+    }
+    return match;
+}
+
+bool tagMetricThreadMouth(MCGShape &shape, double radius, const char *seed) {
+    const auto edges = mapShapes(shape.solid, TopAbs_EDGE);
+    const auto ordinal = metricThreadMouthOrdinal(edges, gp_Circ(gp_Ax2(gp_Pnt(), gp_Dir(0, 0, 1)), radius));
+    if (!ordinal) { return false; }
+    const auto key = subshapeKey("thread", "entry-rim", seed);
+    const auto publish = [&](std::vector<ShapeTag> &tags) {
+        auto *previous = findTag(tags, [&](const ShapeTag &tag) { return tag.shape.IsSame(edges(ordinal)); });
+        if (!previous) { tags.push_back({edges(ordinal), key, static_cast<uint32_t>(ordinal)}); }
+        else if (previous->key != key) { shape.referenceAliases.push_back(*previous); previous->key = key; }
+    };
+    publish(shape.tags);
+    if (!shape.stableTags.empty()) { publish(shape.stableTags); }
+    shape.invalidateLookupCache();
+    return true;
+}
+
+bool verifyMetricThreadPhase(const TopoDS_Shape &source, const TopoDS_Shape &finished, bool internal, double stockRadius,
+                             const MetricThreadBand &band, MCGThreadOptions options) {
+    BRepClass3d_SolidClassifier stock(source), result(finished);
+    const double radius = internal ? (stockRadius + band.groove.outerRadius) / 2 : (band.groove.innerRadius + stockRadius) / 2;
+    for (const double turn : {0.25, options.length / options.pitch - 0.25}) {
+        const double z = band.first + turn * options.pitch;
+        const double angle = band.groove.phase + (options.leftHand ? -1 : 1) * kTwoPi * turn;
+        if (!leadSample(stock, radius, z, angle, TopAbs_IN) || !leadSample(result, radius, z, angle, TopAbs_OUT)
+            || !leadSample(result, radius, z, angle + kPi, TopAbs_IN)) { return false; }
+    }
+    const double after = band.last + band.halfWidth + 0.02 * options.pitch;
+    for (int sample = 0; sample < 8; ++sample) {
+        if (!leadSample(result, radius, after, sample * kTwoPi / 8, TopAbs_IN)) { return false; }
+    }
+    return true;
+}
+
+MCGStatus buildAdvancedMetricThread(const MCGShape &target, const ThreadWall &wall, size_t start,
+                                    MCGThreadOptions options, const char *seed,
+                                    const occ::handle<LeadProgress> &progress, MCGShape **out) {
+    if (leadCancelled(progress)) { return cancelledModeledThread(); }
+    const auto stockRadius = wall.cylinder.Radius();
+    const auto band = metricThreadBand(wall.internal, stockRadius, options);
+    const auto pitch = options.pitch;
+    const auto inner = band.entryRadius + (wall.internal ? 0.002 : -0.015) * pitch;
+    const auto outer = band.entryRadius + (wall.internal ? 0.01 : -0.01) * pitch;
+    if (inner <= tolerance || outer <= inner || (wall.internal ? band.entryRadius <= stockRadius : band.entryRadius >= stockRadius)) {
+        return status(MCG_INVALID_INPUT, "The pitch leaves insufficient material for a lead-in.", MCG_INPUT_THREAD_PITCH);
+    }
+    gp_Trsf fromLocal;
+    fromLocal.SetDisplacement(gp_Ax3(), threadFrame(wall, start));
+    const TopLoc_Location placement(fromLocal);
+    const auto stock = copyRelocated(target, placement.Inverted());
+    const auto approach = metricThreadOverlapVolume(stock.solid, metricThreadCylinder(band.radialReach, -0.1 * pitch, 0), progress);
+    if (leadCancelled(progress)) { return cancelledModeledThread(); }
+    if (!approach || *approach > 1e-9) {
+        return status(MCG_INVALID_INPUT, "The selected rim is obstructed. Choose an exposed shaft tip or bore mouth.",
+                      MCG_INPUT_EDGES);
+    }
+    const auto axialStart = translationLocation(gp_Vec(0, 0, band.first - band.halfWidth));
+    if (!threadStockContains(stock, wall.internal, stockRadius, band.groove, options.length + 2 * band.halfWidth, axialStart)) {
+        return status(MCG_INVALID_SHAPE, "The stock cannot retain a continuous wall around this thread.", MCG_INPUT_THREAD_PITCH);
+    }
+    const auto groove = makeFiniteHelicalCutter(band.groove, band.first, pitch, options.length, options.leftHand ? -1 : 1,
+                                                "thread-groove", {seed}, progress);
+    if (leadCancelled(progress)) { return cancelledModeledThread(); }
+    const auto entry = metricThreadEntryTool(wall.internal, band, pitch, seed, progress);
+    if (leadCancelled(progress)) { return cancelledModeledThread(); }
+    if (!groove || !entry) {
+        return status(MCG_INVALID_SHAPE, "OCCT could not construct the finite groove or lead-in.", MCG_INPUT_THREAD_LENGTH);
+    }
+    MCGProperties before{}, after{};
+    if (const auto check = oneValidSolid(stock.solid, before, 2 * kEnvelopeLimit); check.code != MCG_OK) { return check; }
+    BRepAlgoAPI_Cut cut;
+    const bool cutOK = metricThreadBoolean(cut, stock.solid, {groove->solid, entry->solid}, progress, true);
+    if (leadCancelled(progress)) { return cancelledModeledThread(); }
+    if (!cutOK || oneValidSolid(cut.Shape(), after, 2 * kEnvelopeLimit).code != MCG_OK) {
+        return status(MCG_INVALID_SHAPE, "OCCT could not cut the finite groove and lead-in without topology warnings.",
+                      MCG_INPUT_THREAD_LENGTH);
+    }
+    const double expected = metricThreadTotalRemoval(wall.internal, stockRadius, options, band);
+    if (!(expected > 0) || std::abs(before.volume - after.volume - expected) > std::max(1e-5, expected * 2e-4)) {
+        return status(MCG_INVALID_SHAPE, "The modeled thread did not remove the expected groove and lead-in volume.",
+                      MCG_INPUT_THREAD_LENGTH);
+    }
+    auto result = makeResultShape(soleSolid(cut.Shape()), target.bodyKey);
+    if (hasNonManifoldBoundaryEdge(result->solid) || boundaryShellsShareVertex(result->solid)) {
+        return status(MCG_INVALID_SHAPE, "The thread leaves a zero-thickness wall or edge.", MCG_INPUT_THREAD_PITCH);
+    }
+    const double guardMargin = 0.002 * pitch;
+    const auto guard = metricThreadAnnulus(inner, outer, guardMargin, band.endOfEntry - guardMargin, progress);
+    const auto retained = guard.IsNull() ? std::nullopt : metricThreadOverlapVolume(result->solid, guard, progress);
+    const double guardVolume = kPi * (outer * outer - inner * inner) * (band.endOfEntry - 2 * guardMargin);
+    if (leadCancelled(progress)) { return cancelledModeledThread(); }
+    if (!retained || std::abs(*retained - guardVolume) > std::max(1e-8, guardVolume * 0.001)) {
+        return status(MCG_INVALID_SHAPE, "The lead-in needs retained material around the entire opening.", MCG_INPUT_THREAD_PITCH);
+    }
+    const auto remaining = metricThreadOverlapVolume(result->solid, entry->solid, progress);
+    if (leadCancelled(progress)) { return cancelledModeledThread(); }
+    if (!remaining || *remaining > 1e-9 || !verifyMetricThreadPhase(stock.solid, result->solid, wall.internal, stockRadius, band, options)) {
+        return status(MCG_INVALID_SHAPE, "The native solid did not retain a clear lead-in and the requested pitch and hand.",
+                      MCG_INPUT_THREAD_LENGTH);
+    }
+    mapHistory(*result, cut, {&stock, groove.get(), entry.get()});
+    aliasBooleanSource(*result, cut, stock);
+    if (!tagMetricThreadMouth(*result, band.entryRadius, seed)) {
+        return status(MCG_INVALID_SHAPE, "The lead-in could not establish a unique circular entry rim.", MCG_INPUT_EDGES);
+    }
+    if (leadCancelled(progress)) { return cancelledModeledThread(); }
+    relocateBooleanGeometry(*result, placement);
+    *out = result.release();
+    return status();
+}
+}
+
+MCGStatus mcg_thread_with_options(const MCGShape *target, const char *wallKey, const char *startKey, MCGThreadOptions options,
+                                  const char *seed, MCGShouldCancel shouldCancel, const void *context, MCGShape **out) {
+    if (!out || !seed || !*seed) { return status(MCG_INVALID_INPUT, "A shape output and feature seed are required."); }
+    *out = nullptr;
+    if (!options.advanced) {
+        return mcg_thread(target, wallKey, startKey, options.nominalDiameter, options.pitch, options.length, seed, out);
+    }
+    if (const auto check = validateAdvancedThreadOptions(options); check.code != MCG_OK) { return check; }
+    return guarded([&] {
+        occ::handle<LeadProgress> progress;
+        if (shouldCancel) { progress = new LeadProgress(shouldCancel, context); }
+        if (leadCancelled(progress)) { return cancelledModeledThread(); }
+        ThreadWall wall;
+        size_t start = 0;
+        if (const auto check = resolveThreadSupport(target, wallKey, startKey, wall, start); check.code != MCG_OK) { return check; }
+        if (const auto check = checkAdvancedMetricThreadFit(wall, options); check.code != MCG_OK) { return check; }
+        const auto result = guarded([&] { return buildAdvancedMetricThread(*target, wall, start, options, seed, progress, out); });
+        return result.code != MCG_OK && leadCancelled(progress) ? cancelledModeledThread() : result;
+    });
+}
+
+MCGStatus mcg_thread_entry_radius(const MCGShape *threaded, MCGPoint startCenter, MCGPoint inward, int32_t isInternal,
+                                  double stockDiameter, MCGThreadOptions options, double *radius) {
+    if (!radius) { return status(MCG_INVALID_INPUT, "A thread entry radius output is required."); }
+    *radius = 0;
+    gp_Pnt origin;
+    gp_Dir axis;
+    if (!threaded || !parseOriginNormal(startCenter, inward, origin, axis) || !dimension(stockDiameter)
+        || (isInternal != 0 && isInternal != 1)) {
+        return status(MCG_INVALID_INPUT, "A valid thread and entry placement are required.");
+    }
+    if (!options.advanced) { *radius = stockDiameter / 2; return status(); }
+    if (const auto check = validateAdvancedThreadOptions(options); check.code != MCG_OK) { return check; }
+    return guarded([&] {
+        const auto band = metricThreadBand(isInternal != 0, stockDiameter / 2, options);
+        if (!(band.entryRadius > tolerance)) { return status(); }
+        const gp_Circ nominal(gp_Ax2(origin, axis), band.entryRadius);
+        const auto edges = mapShapes(threaded->solid, TopAbs_EDGE);
+        if (const auto ordinal = metricThreadMouthOrdinal(edges, nominal)) {
+            *radius = BRepAdaptor_Curve(TopoDS::Edge(edges(ordinal))).Circle().Radius();
+        }
+        return status();
+    });
 }
 
 MCGStatus mcg_make_lead_screw(double diameter, double pitch, double length, int32_t starts, int32_t leftHand,
@@ -5974,6 +6606,66 @@ MCGStatus mcg_make_matching_nut_cancellable(const MCGShape *screw, double diamet
     if (auto result = leadDimensions(diameter, pitch, screwLength, nutLength, radialClearance, starts, leftHand, acme, true,
                                      dimensions); result.code != MCG_OK) { return result; }
     return guarded([&] { return makeLeadPart(dimensions, screw, seed, shouldCancel, context, out); });
+}
+
+MCGStatus mcg_make_socket_head_fastener(double diameter, double length, double headDiameter, double headHeight,
+                                        double acrossFlats, double socketDepth, const char *seed, MCGShape **out) {
+    if (!out) { return status(MCG_INVALID_INPUT, "A fastener shape output is required."); }
+    *out = nullptr;
+    const double radius = diameter / 2, head = headDiameter / 2, corner = acrossFlats / std::sqrt(3.0);
+    if (!seed || !*seed || !dimension(diameter) || !dimension(headDiameter) || !dimension(headHeight)
+        || !dimension(acrossFlats) || !dimension(socketDepth) || !(length >= 0.1 && length <= 1000)
+        || !(head > radius && head > corner && headHeight > socketDepth)) {
+        return status(MCG_INVALID_INPUT, "The socket-head fastener dimensions are invalid.", MCG_INPUT_AMOUNT);
+    }
+    return guarded([&] {
+        const auto segment = [](gp_Pnt2d a, gp_Pnt2d b, std::string key) {
+            return ProfileCurve{GC_MakeSegment2d(a, b).Value(), a, b, std::move(key), std::nullopt};
+        };
+        const gp_Pln profilePlane(gp_Ax3(gp_Pnt(), gp_Dir(0, -1, 0), gp_Dir(1, 0, 0)));
+        const gp_Ax1 axis(gp_Pnt(), gp_Dir(0, 0, 1));
+        const std::array outline{gp_Pnt2d(0, -length), gp_Pnt2d(radius, -length), gp_Pnt2d(radius, 0),
+                                 gp_Pnt2d(head, 0), gp_Pnt2d(head, headHeight), gp_Pnt2d(0, headHeight)};
+        constexpr std::array roles{"tip", "shaft", "under-head", "head-wall", "head-top", "axis"};
+        std::vector<ProfileCurve> profile;
+        for (size_t i = 0; i < outline.size(); ++i) {
+            profile.push_back(segment(outline[i], outline[(i + 1) % outline.size()], subshapeKey("fastener", roles[i], seed)));
+        }
+        const auto blank = sweepBody(connect(profile, profilePlane), 0, profilePlane, [&](const TopoDS_Face &face) {
+            return BRepPrimAPI_MakeRevol(face, axis, kTwoPi, true);
+        }, false, true);
+
+        const gp_Pln socketPlane(gp_Pnt(0, 0, headHeight - socketDepth), gp_Dir(0, 0, 1));
+        std::array<gp_Pnt2d, 6> vertices;
+        for (size_t i = 0; i < vertices.size(); ++i) {
+            const auto angle = static_cast<double>(i) * kTwoPi / vertices.size();
+            vertices[i].SetCoord(corner * std::cos(angle), corner * std::sin(angle));
+        }
+        std::vector<ProfileCurve> socket;
+        for (size_t i = 0; i < vertices.size(); ++i) {
+            socket.push_back(segment(vertices[i], vertices[(i + 1) % vertices.size()],
+                                     subshapeKey("fastener", "socket-side", {seed, std::to_string(i)})));
+        }
+        const auto tool = sweepBody(connect(socket, socketPlane), 0, socketPlane, [&](const TopoDS_Face &face) {
+            // The cutter starts at the exact recess floor and clears the top.
+            return BRepPrimAPI_MakePrism(face, gp_Vec(0, 0, socketDepth + 0.1), true);
+        }, true);
+        const auto *cutter = tool.get();
+        MCGShape *raw = nullptr;
+        MCGProperties measured{};
+        const auto cut = booleanResult<BRepAlgoAPI_Cut, BooleanPolicy::targetedSweep>(blank.get(), &cutter, 1, &raw,
+                                                                                    nullptr, nullptr, &measured);
+        std::unique_ptr<MCGShape> finished(raw);
+        if (cut.code != MCG_OK) { return cut; }
+        const auto socketArea = std::sqrt(3.0) * acrossFlats * acrossFlats / 2;
+        const auto expected = kPi * (radius * radius * length + head * head * headHeight) - socketArea * socketDepth;
+        if (std::abs(measured.volume - expected) > std::max(1e-7, expected * 1e-8)
+            || std::abs(measured.minimum.z + length) > tolerance || std::abs(measured.maximum.z - headHeight) > tolerance) {
+            return status(MCG_INVALID_SHAPE, "OCCT could not preserve the nominal fastener dimensions and socket volume.");
+        }
+        *out = finished.release();
+        return status();
+    });
 }
 
 MCGStatus mcg_apply_sweep(const MCGShape *target, const MCGShape *tool, MCGSweepMode mode, MCGShape **out) {
@@ -7756,9 +8448,7 @@ MCGStatus joinPattern(const MCGShape *target, const MCGShape *const *tools, size
 }
 
 template <typename Apply>
-MCGStatus gridPositions(MCGCutGrid grid, MCGShape **out, Apply apply) {
-    if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
-    *out = nullptr;
+MCGStatus gridPositions(MCGCutGrid grid, Apply apply) {
     if (grid.columns == 0 || grid.rows == 0 || grid.columns > maximumPatternPositions || grid.rows > maximumPatternPositions) {
         return status(MCG_INVALID_INPUT, "Enter valid row and column counts.");
     }
@@ -7779,9 +8469,14 @@ MCGStatus gridPositions(MCGCutGrid grid, MCGShape **out, Apply apply) {
 }
 
 template <typename Apply>
-MCGStatus circularPositions(MCGCutCircle circle, MCGShape **out, Apply apply) {
+MCGStatus gridPositions(MCGCutGrid grid, MCGShape **out, Apply apply) {
     if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
     *out = nullptr;
+    return gridPositions(grid, apply);
+}
+
+template <typename Apply>
+MCGStatus circularPositions(MCGCutCircle circle, Apply apply) {
     if (circle.positions < 2 || circle.positions > maximumPatternPositions) {
         return status(MCG_INVALID_INPUT, "Enter between 2 and 100 circular pattern positions.");
     }
@@ -7807,7 +8502,15 @@ MCGStatus circularPositions(MCGCutCircle circle, MCGShape **out, Apply apply) {
 }
 
 template <typename Apply>
-MCGStatus holeLayoutPositions(const MCGHolePlacement *positions, size_t count, MCGFrame frame, MCGShape **out, Apply apply) {
+MCGStatus circularPositions(MCGCutCircle circle, MCGShape **out, Apply apply) {
+    if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
+    *out = nullptr;
+    return circularPositions(circle, apply);
+}
+
+template <typename Apply>
+MCGStatus holeLayoutPositions(const MCGHolePlacement *positions, size_t count, MCGFrame frame, MCGShape **out, Apply apply,
+                              bool allowsCoincident = false) {
     if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
     *out = nullptr;
     if (!positions || count < 1 || count > maximumPatternPositions) {
@@ -7829,7 +8532,8 @@ MCGStatus holeLayoutPositions(const MCGHolePlacement *positions, size_t count, M
                 return status(MCG_INVALID_INPUT, "Place each sketch center in the hole entry plane.", MCG_INPUT_PROFILE, i + 1);
             }
             if (std::any_of(placements.cbegin(), placements.cend(), [&](const ProfilePlacement &other) {
-                return (shift - gp_Vec(other.location.Transformation().TranslationPart())).SquareMagnitude() <= tolerance * tolerance;
+                const auto distance = (shift - gp_Vec(other.location.Transformation().TranslationPart())).SquareMagnitude();
+                return distance <= tolerance * tolerance && (!allowsCoincident || distance != 0);
             })) { return status(MCG_INVALID_INPUT, "Select centers at different locations.", MCG_INPUT_PROFILE, i + 1); }
             placements.push_back({translationLocation(shift), "sketch-center:" + std::string(position.key)});
         }
@@ -8038,6 +8742,849 @@ std::string gridPositionLabel(uint32_t columns, uint32_t position) {
     return "Column " + std::to_string(position % columns + 1) + ", Row " + std::to_string(position / columns + 1);
 }
 std::string instancePositionLabel(uint32_t position) { return "Instance " + std::to_string(position + 1); }
+
+struct CutProofTool {
+    TopoDS_Shape solid;
+    Bnd_Box bounds;
+};
+
+template <typename Place>
+MCGStatus profileCutOverlapVolumes(const MCGShape *const *targets, size_t targetCount,
+                                   const MCGShape *const *tools, size_t toolCount,
+                                   uint32_t positions, Place place, const MCGCutCircle *circle,
+                                   const occ::handle<LeadProgress> &progress, double *volumes) {
+    constexpr auto canceled = "Capture Intersecting Targets was canceled.";
+    if (positions > 1 && (positions > maximumPatternPositions || toolCount > maximumPatternTools / positions)) {
+        return status(MCG_INVALID_INPUT, "Reduce the pattern to at most 100 positions and 256 cut profiles.");
+    }
+
+    const double toolEnvelope = sweepCoordinateLimit(MCG_SWEEP_THROUGH_CUT);
+    std::vector<bool> coincides(toolCount);
+    for (size_t seed = 0; seed < toolCount; ++seed) {
+        if (leadCancelled(progress)) { return status(MCG_CANCELLED, canceled); }
+        if (!tools[seed]) { return status(MCG_MISSING_INPUT, "A cutter profile is missing.", MCG_INPUT_PROFILE, seed + 1); }
+        MCGProperties measured{};
+        if (const auto check = oneValidSolid(tools[seed]->solid, measured, toolEnvelope); check.code != MCG_OK) {
+            return status(check.code, check.message, MCG_INPUT_PROFILE, seed + 1);
+        }
+        coincides[seed] = isCoincidentRoundCopy(*tools[seed], circle);
+    }
+
+    ShapeMap uniqueTools;
+    std::vector<CutProofTool> placed;
+    for (uint32_t position = 0; position < positions; ++position) {
+        const auto placement = position == 0 ? ProfilePlacement{} : place(position);
+        for (size_t seed = 0; seed < toolCount; ++seed) {
+            if (leadCancelled(progress)) { return status(MCG_CANCELLED, canceled); }
+            if (position && coincides[seed]) { continue; }
+            const auto solid = tools[seed]->solid.Moved(placement.location);
+            if (uniqueTools.Contains(solid)) { continue; }
+            uniqueTools.Add(solid);
+            Bnd_Box bounds;
+            BRepBndLib::AddOptimal(solid, bounds, false, false);
+            if (bounds.IsVoid() || bounds.IsOpen() || !inEnvelope(toPoint(bounds.CornerMin()), toolEnvelope)
+                || !inEnvelope(toPoint(bounds.CornerMax()), toolEnvelope)) {
+                return status(MCG_INVALID_SHAPE, "A placed cutter exceeds the transient geometry envelope.", MCG_INPUT_PROFILE, seed + 1);
+            }
+            placed.push_back({solid, bounds});
+        }
+    }
+
+    std::vector<double> proved(targetCount, 0);
+    for (size_t index = 0; index < targetCount; ++index) {
+        if (leadCancelled(progress)) { return status(MCG_CANCELLED, canceled); }
+        const auto *target = targets[index];
+        if (!target) { return status(MCG_MISSING_INPUT, "A candidate target body is missing.", MCG_INPUT_TARGET, index + 1); }
+        MCGProperties stock{};
+        if (const auto check = oneValidSolid(target->solid, stock); check.code != MCG_OK) {
+            return status(check.code, check.message, MCG_INPUT_TARGET, index + 1);
+        }
+        Bnd_Box stockBounds;
+        stockBounds.Update(stock.minimum.x, stock.minimum.y, stock.minimum.z, stock.maximum.x, stock.maximum.y, stock.maximum.z);
+        const auto local = localCenterLocation(roundedCenter(stock.minimum, stock.maximum));
+        NCollection_List<TopoDS_Shape> arguments, profiles;
+        for (const auto &tool : placed) {
+            if (leadCancelled(progress)) { return status(MCG_CANCELLED, canceled); }
+            if (!stockBounds.IsOut(tool.bounds)) { profiles.Append(BRepBuilderAPI_Copy(tool.solid.Moved(local), false, false).Shape()); }
+        }
+        if (profiles.IsEmpty()) { continue; }
+        arguments.Append(BRepBuilderAPI_Copy(target->solid.Moved(local), false, false).Shape());
+        // Common intersects the two operand groups. Tools in the same group
+        // contribute their union, so intersecting cutter copies count only once.
+        BRepAlgoAPI_Common common;
+        common.SetArguments(arguments); common.SetTools(profiles); common.SetNonDestructive(true);
+        common.SetRunParallel(false); common.SetToFillHistory(false);
+        common.Build(Message_ProgressIndicator::Start(progress));
+        if (leadCancelled(progress)) { return status(MCG_CANCELLED, canceled); }
+        if (!common.IsDone() || common.HasErrors() || common.HasWarnings() || common.Shape().IsNull()) {
+            return status(MCG_KERNEL_ERROR, "OCCT could not prove the cutter overlap.", MCG_INPUT_TARGET, index + 1);
+        }
+        const auto solids = mapShapes(common.Shape(), TopAbs_SOLID);
+        if (solids.IsEmpty()) { continue; }
+        const auto region = solids.Extent() > 1 ? TopoDS_Shape(makeCompound(solids)) : solids(1);
+        MCGProperties shared{};
+        if (const auto check = properties(region, shared, 2 * kEnvelopeLimit); check.code != MCG_OK) {
+            return status(check.code, check.message, MCG_INPUT_TARGET, index + 1);
+        }
+        const double minimum = std::max(1e-6, stock.volume * 1e-9);
+        if (shared.volume - stock.volume > std::max(minimum, stock.volume * 1e-7)) {
+            return status(MCG_INVALID_SHAPE, "The proved overlap exceeds the target volume.", MCG_INPUT_TARGET, index + 1);
+        }
+        if (shared.volume > minimum) { proved[index] = shared.volume; }
+    }
+    if (leadCancelled(progress)) { return status(MCG_CANCELLED, canceled); }
+    std::copy(proved.begin(), proved.end(), volumes);
+    return status();
+}
+
+void aliasGroupedJoinFaces(MCGShape &output, BRepAlgoAPI_Fuse &operation, const std::vector<const MCGShape *> &inputs) {
+    const auto result = maps(output.solid);
+    const auto &faces = result[MCG_FACE];
+    const auto current = uniqueKeyOrdinals(output, result);
+    std::vector<size_t> sourceCount(static_cast<size_t>(faces.Extent()) + 1);
+    std::map<std::string, int> destinations;
+    for (const auto *input : inputs) {
+        const auto original = maps(input->solid);
+        const auto &source = original[MCG_FACE];
+        const auto names = uniqueKeyOrdinals(*input, original);
+        std::vector<int> faceDestinations(static_cast<size_t>(source.Extent()) + 1);
+        for (int ordinal = 1; ordinal <= source.Extent(); ++ordinal) {
+            const auto &face = source(ordinal);
+            std::set<int> images;
+            if (const auto kept = faces.FindIndex(face)) { images.insert(kept); }
+            for (const auto &image : operation.Modified(face)) {
+                if (const auto changed = faces.FindIndex(image)) { images.insert(changed); }
+            }
+            if (images.size() == 1) { faceDestinations[ordinal] = *images.begin(); }
+            for (const auto &image : operation.Generated(face)) {
+                if (const auto generated = faces.FindIndex(image)) { images.insert(generated); }
+            }
+            for (const auto image : images) { ++sourceCount[image]; }
+        }
+        for (const auto &[key, ordinal] : names[MCG_FACE]) {
+            // Never pick an owner for a key present on more than one original solid.
+            const auto [entry, inserted] = destinations.try_emplace(key, faceDestinations[ordinal]);
+            if (!inserted) { entry->second = 0; }
+        }
+    }
+    AliasPublisher aliases(output, true, TopAbs_FACE);
+    for (const auto &[key, destination] : destinations) {
+        if (destination && sourceCount[destination] == 1 && !current[MCG_FACE].count(key)) {
+            aliases.publish(faces(destination), destination, key);
+        }
+    }
+    output.invalidateLookupCache();
+}
+
+constexpr auto profileJoinCanceled = "Join was canceled.";
+
+MCGStatus buildProfileFuse(BRepAlgoAPI_Fuse &operation, const NCollection_List<TopoDS_Shape> &arguments,
+                           const NCollection_List<TopoDS_Shape> &tools, bool history,
+                           const occ::handle<LeadProgress> &progress, const char *message) {
+    if (leadCancelled(progress)) { return status(MCG_CANCELLED, profileJoinCanceled); }
+    operation.SetArguments(arguments);
+    operation.SetTools(tools);
+    operation.SetNonDestructive(true);
+    operation.SetRunParallel(false);
+    operation.SetToFillHistory(history);
+    operation.Build(Message_ProgressIndicator::Start(progress));
+    if (leadCancelled(progress)) { return status(MCG_CANCELLED, profileJoinCanceled); }
+    if (!operation.IsDone() || operation.HasErrors() || operation.HasWarnings() || operation.Shape().IsNull()) {
+        return status(MCG_KERNEL_ERROR, message, MCG_INPUT_TARGET);
+    }
+    return status();
+}
+
+MCGStatus joinProfileStocks(const MCGShape *const *stocks, size_t stockCount,
+                            const std::vector<const MCGShape *> &profiles,
+                            const occ::handle<LeadProgress> &progress, MCGShape **out, double *addedVolume) {
+    Bnd_Box bounds;
+    double stockVolume = 0, largestStockVolume = 0, toolVolume = 0, largestToolVolume = 0;
+    std::vector<const MCGShape *> ordered(stocks, stocks + stockCount);
+    ordered.insert(ordered.end(), profiles.begin(), profiles.end());
+    for (size_t index = 0; index < ordered.size(); ++index) {
+        if (leadCancelled(progress)) { return status(MCG_CANCELLED, profileJoinCanceled); }
+        const auto *input = ordered[index];
+        const bool isStock = index < stockCount;
+        const auto role = isStock ? MCG_INPUT_TARGET : MCG_INPUT_PROFILE;
+        const auto number = isStock ? index + 1 : index - stockCount + 1;
+        if (!input) {
+            return status(MCG_MISSING_INPUT, isStock ? "Select the target stock." : "Select the swept profile.", role, number);
+        }
+        MCGProperties measured{};
+        if (const auto check = oneValidSolid(input->solid, measured); check.code != MCG_OK) {
+            return status(check.code, check.message, role, number);
+        }
+        bounds.Update(measured.minimum.x, measured.minimum.y, measured.minimum.z,
+                      measured.maximum.x, measured.maximum.y, measured.maximum.z);
+        if (isStock) {
+            stockVolume += measured.volume;
+            largestStockVolume = std::max(largestStockVolume, measured.volume);
+        } else {
+            toolVolume += measured.volume;
+            largestToolVolume = std::max(largestToolVolume, measured.volume);
+        }
+    }
+    if (!std::isfinite(stockVolume) || !std::isfinite(toolVolume)) {
+        return status(MCG_INVALID_SHAPE, "The Join inputs exceed the measurable volume range.");
+    }
+    const auto toLocal = localCenterLocation(roundedCenter(toPoint(bounds.CornerMin()), toPoint(bounds.CornerMax())));
+    std::vector<MCGShape> placed;
+    std::vector<const MCGShape *> localInputs;
+    placed.reserve(ordered.size());
+    localInputs.reserve(ordered.size());
+    NCollection_List<TopoDS_Shape> stockSolids, sweepSolids;
+    for (size_t index = 0; index < ordered.size(); ++index) {
+        if (leadCancelled(progress)) { return status(MCG_CANCELLED, profileJoinCanceled); }
+        placed.push_back(copyRelocated(*ordered[index], toLocal));
+        localInputs.push_back(&placed.back());
+        (index < stockCount ? stockSolids : sweepSolids).Append(placed.back().solid);
+    }
+    double baselineVolume = stockVolume;
+    if (stockCount > 1) {
+        // These stocks may overlap or be disconnected before the sweep bridges them.
+        NCollection_List<TopoDS_Shape> firstStock, otherStocks;
+        firstStock.Append(placed.front().solid);
+        for (size_t index = 1; index < stockCount; ++index) { otherStocks.Append(placed[index].solid); }
+        BRepAlgoAPI_Fuse operation;
+        if (const auto check = buildProfileFuse(operation, firstStock, otherStocks, false, progress,
+                                                "OCCT could not prove the union of the target stocks.");
+            check.code != MCG_OK) { return check; }
+        MCGProperties baseline{};
+        if (const auto check = properties(operation.Shape(), baseline, 2 * kEnvelopeLimit); check.code != MCG_OK) {
+            return status(check.code, check.message, MCG_INPUT_TARGET);
+        }
+        baselineVolume = baseline.volume;
+    }
+    const double minimum = std::max(1e-6, baselineVolume * 1e-9);
+    const double stockMargin = std::max(minimum, stockVolume * 1e-7);
+    if (baselineVolume < largestStockVolume - stockMargin || baselineVolume > stockVolume + stockMargin) {
+        return status(MCG_INVALID_SHAPE, "The target union has inconsistent volume.", MCG_INPUT_TARGET);
+    }
+    // Run the final Fuse on the original stocks so OCCT can report ancestry
+    // for each stock and sweep directly instead of through the baseline union.
+    BRepAlgoAPI_Fuse operation;
+    if (const auto check = buildProfileFuse(operation, stockSolids, sweepSolids, true, progress,
+                                            "OCCT could not prove the joined solid.");
+        check.code != MCG_OK) { return check; }
+    const auto toWorld = toLocal.Inverted();
+    MCGProperties joined{};
+    const auto check = oneValidSolid(operation.Shape(), joined, 2 * kEnvelopeLimit);
+    if (check.code == MCG_MULTIPLE_RESULTS || check.code == MCG_EMPTY_RESULT) {
+        return status(MCG_MULTIPLE_RESULTS, "The selected stocks and swept profiles must form one connected solid.", MCG_INPUT_TARGET);
+    }
+    if (check.code != MCG_OK) { return status(check.code, check.message, MCG_INPUT_TARGET); }
+    const auto worldPoint = [&](MCGPoint point) { return toPoint(toPnt(point).Transformed(toWorld.Transformation())); };
+    if (!inEnvelope(worldPoint(joined.minimum)) || !inEnvelope(worldPoint(joined.maximum))) {
+        return status(MCG_INVALID_SHAPE, "The joined solid exceeds the modeling envelope.", MCG_INPUT_TARGET);
+    }
+    const double added = joined.volume - baselineVolume;
+    const double margin = std::max(minimum, std::max(baselineVolume, toolVolume) * 1e-7);
+    if (!std::isfinite(added) || added < -margin || added > toolVolume + margin
+        || joined.volume < largestToolVolume - margin) {
+        return status(MCG_INVALID_SHAPE, "The joined solid has inconsistent volume.", MCG_INPUT_TARGET);
+    }
+    if (added <= minimum) {
+        return status(MCG_NO_MATERIAL_EFFECT, "The swept profiles must add measurable material beyond the target union.", MCG_INPUT_TARGET);
+    }
+    auto result = makeResultShape(soleSolid(operation.Shape()), stocks[0]->bodyKey);
+    if (hasNonManifoldBoundaryEdge(result->solid) || boundaryShellsShareVertex(result->solid)) {
+        return status(MCG_INVALID_SHAPE, "The Join creates a zero-thickness edge or point.", MCG_INPUT_TARGET);
+    }
+    if (leadCancelled(progress)) { return status(MCG_CANCELLED, profileJoinCanceled); }
+    mapHistory(*result, operation, localInputs);
+    mapTaperWalls(*result, operation, localInputs, false);
+    aliasGroupedJoinFaces(*result, operation, localInputs);
+    if (!toWorld.IsIdentity()) { relocateBooleanGeometry(*result, toWorld); }
+    if (leadCancelled(progress)) { return status(MCG_CANCELLED, profileJoinCanceled); }
+    *addedVolume = added;
+    *out = result.release();
+    return status();
+}
+
+constexpr auto groupedHoleCanceled = "Hole was canceled.";
+constexpr auto featureRepeatCanceled = "Repeat Feature was canceled.";
+
+struct ScopedBooleanPolicy {
+    const char *canceled;
+    bool allowsOrientationWarnings;
+};
+constexpr ScopedBooleanPolicy groupedHoleBoolean{groupedHoleCanceled, true};
+constexpr ScopedBooleanPolicy featureRepeatBoolean{featureRepeatCanceled, false};
+
+template <typename Operation>
+MCGStatus buildScopedBoolean(Operation &operation, const NCollection_List<TopoDS_Shape> &stock,
+                             const NCollection_List<TopoDS_Shape> &tools, bool history,
+                             const occ::handle<LeadProgress> &progress, MCGInputRole role,
+                             size_t number, const char *message, ScopedBooleanPolicy policy = groupedHoleBoolean) {
+    if (leadCancelled(progress)) { return status(MCG_CANCELLED, policy.canceled); }
+    operation.SetArguments(stock);
+    operation.SetTools(tools);
+    operation.SetNonDestructive(true);
+    operation.SetRunParallel(false);
+    operation.SetToFillHistory(history);
+    operation.Build(Message_ProgressIndicator::Start(progress));
+    if (leadCancelled(progress)) { return status(MCG_CANCELLED, policy.canceled); }
+    const auto &warnings = operation.GetReport()->GetAlerts(Message_Warning);
+    const bool unexpectedWarning = std::any_of(warnings.cbegin(), warnings.cend(), [&](const auto &warning) {
+        return !policy.allowsOrientationWarnings || !warning->IsInstance(STANDARD_TYPE(BOPAlgo_AlertUnableToOrientTheShape));
+    });
+    // An exact side breakout may emit orientation alerts for discarded pieces.
+    // Callers cross-check any warned positive region against its complement.
+    if (!operation.IsDone() || operation.HasErrors() || unexpectedWarning || operation.Shape().IsNull()) {
+        return status(MCG_KERNEL_ERROR, message, role, number);
+    }
+    return status();
+}
+
+struct GroupedHoleTool {
+    MCGShape shape;
+    Bnd_Box bounds;
+    gp_XYZ offset;
+    size_t position;
+};
+
+struct GroupedHoleStock {
+    MCGProperties properties{};
+    TopLoc_Location toLocal;
+    std::vector<size_t> effectiveTools;
+    double overlapUpperBound = 0;
+};
+
+bool complementaryGroupedHoleVolumes(double before, double removed, double common) {
+    const double minimum = std::max(1e-6, before * 1e-9);
+    const double tolerance = std::max({1e-7, removed * 1e-8, before * 1e-12});
+    return removed > minimum && common > minimum && std::abs(removed - common) <= tolerance;
+}
+
+MCGStatus scopedCommonVolume(const TopoDS_Shape &shape, MCGInputRole role, size_t number, double &volume,
+                             double envelope = 2 * kEnvelopeLimit) {
+    const auto solids = mapShapes(shape, TopAbs_SOLID);
+    if (solids.IsEmpty()) { volume = 0; return status(); }
+    const auto region = solids.Extent() > 1 ? TopoDS_Shape(makeCompound(solids)) : solids(1);
+    MCGProperties measured{};
+    if (const auto check = properties(region, measured, envelope); check.code != MCG_OK) {
+        return status(check.code, check.message, role, number);
+    }
+    volume = measured.volume;
+    return status();
+}
+
+MCGStatus groupedHoleOverlap(const NCollection_List<TopoDS_Shape> &stock, const GroupedHoleStock &proof,
+                             const GroupedHoleTool &tool, double toolVolume, const occ::handle<LeadProgress> &progress,
+                             double &overlap) {
+    const auto location = tool.shape.solid.Moved(proof.toLocal);
+    NCollection_List<TopoDS_Shape> tools;
+    tools.Append(BRepBuilderAPI_Copy(location, false, false).Shape());
+    BRepAlgoAPI_Common operation;
+    if (const auto check = buildScopedBoolean(operation, stock, tools, false, progress, MCG_INPUT_PROFILE, tool.position + 1,
+                                                   "OCCT could not prove material overlap at this hole position.");
+        check.code != MCG_OK) { return check; }
+    double common = 0;
+    if (const auto check = scopedCommonVolume(operation.Shape(), MCG_INPUT_PROFILE, tool.position + 1, common);
+        check.code != MCG_OK) { return check; }
+    if (operation.HasWarnings()) {
+        constexpr auto message = "OCCT could not confirm the volume at this hole position.";
+        BRepAlgoAPI_Cut complement;
+        if (const auto check = buildScopedBoolean(complement, stock, tools, false, progress, MCG_INPUT_PROFILE,
+                                                       tool.position + 1, message);
+            check.code != MCG_OK) { return check; }
+        MCGProperties remaining{};
+        if (properties(complement.Shape(), remaining, 2 * kEnvelopeLimit).code != MCG_OK
+            || !complementaryGroupedHoleVolumes(proof.properties.volume, proof.properties.volume - remaining.volume, common)) {
+            return status(MCG_KERNEL_ERROR, message, MCG_INPUT_PROFILE, tool.position + 1);
+        }
+    }
+    const double upper = std::min(proof.properties.volume, toolVolume);
+    const double allowance = std::max(1e-6, upper * 1e-7);
+    if (common > upper + allowance) {
+        return status(MCG_INVALID_SHAPE, "The measured hole overlap exceeds the stock or cutter.", MCG_INPUT_PROFILE, tool.position + 1);
+    }
+    if (common > std::max(1e-6, proof.properties.volume * 1e-9)) { overlap = common; }
+    return status();
+}
+
+MCGStatus buildGroupedHoleStock(const MCGShape &stock, const GroupedHoleStock &proof, const std::vector<GroupedHoleTool> &tools,
+                                const occ::handle<LeadProgress> &progress, size_t number, std::unique_ptr<MCGShape> &out) {
+    auto localStock = copyRelocated(stock, proof.toLocal);
+    NCollection_List<TopoDS_Shape> arguments, cutterShapes;
+    arguments.Append(localStock.solid);
+    std::vector<MCGShape> placed;
+    placed.reserve(proof.effectiveTools.size());
+    std::vector<const MCGShape *> inputs{&localStock};
+    for (const auto index : proof.effectiveTools) {
+        if (leadCancelled(progress)) { return status(MCG_CANCELLED, groupedHoleCanceled); }
+        placed.push_back(copyRelocated(tools[index].shape, proof.toLocal));
+        inputs.push_back(&placed.back());
+        cutterShapes.Append(placed.back().solid);
+    }
+    BRepAlgoAPI_Cut operation;
+    if (const auto check = buildScopedBoolean(operation, arguments, cutterShapes, true, progress, MCG_INPUT_TARGET, number,
+                                                   "OCCT could not cut the hole layout into this body.");
+        check.code != MCG_OK) { return check; }
+    MCGProperties after{};
+    const auto toWorld = proof.toLocal.Inverted();
+    if (const auto check = oneValidSolid(operation.Shape(), after, 2 * kEnvelopeLimit); check.code != MCG_OK) {
+        return status(check.code, check.message, MCG_INPUT_TARGET, number);
+    }
+    const auto worldPoint = [&](MCGPoint point) { return toPoint(toPnt(point).Transformed(toWorld.Transformation())); };
+    if (!inEnvelope(worldPoint(after.minimum)) || !inEnvelope(worldPoint(after.maximum))) {
+        return status(MCG_INVALID_SHAPE, "The drilled solid exceeds the modeling envelope.", MCG_INPUT_TARGET, number);
+    }
+    const auto removed = proof.properties.volume - after.volume;
+    const auto minimum = std::max(1e-6, proof.properties.volume * 1e-9);
+    if (removed <= minimum) {
+        return status(MCG_NO_MATERIAL_EFFECT, "The hole must remove measurable material from this body.", MCG_INPUT_TARGET, number);
+    }
+    if (removed > proof.overlapUpperBound + std::max(minimum, removed * 1e-7)) {
+        return status(MCG_INVALID_SHAPE, "The removed volume exceeds the measured hole overlaps.", MCG_INPUT_TARGET, number);
+    }
+    auto result = makeResultShape(soleSolid(operation.Shape()), stock.bodyKey);
+    if (hasNonManifoldBoundaryEdge(result->solid) || boundaryShellsShareVertex(result->solid)) {
+        return status(MCG_INVALID_SHAPE, "The hole creates a zero-thickness edge or point.", MCG_INPUT_TARGET, number);
+    }
+    if (operation.HasWarnings()) {
+        constexpr auto message = "OCCT could not verify the removed volume on this body.";
+        BRepAlgoAPI_Common complement;
+        // Common intersects stock with the union represented by the tool group.
+        if (const auto check = buildScopedBoolean(complement, arguments, cutterShapes, false, progress,
+                                                       MCG_INPUT_TARGET, number, message);
+            check.code != MCG_OK) { return check; }
+        double common = 0;
+        if (const auto check = scopedCommonVolume(complement.Shape(), MCG_INPUT_TARGET, number, common);
+            check.code != MCG_OK) { return check; }
+        if (!complementaryGroupedHoleVolumes(proof.properties.volume, removed, common)) {
+            return status(MCG_KERNEL_ERROR, message, MCG_INPUT_TARGET, number);
+        }
+    }
+    if (leadCancelled(progress)) { return status(MCG_CANCELLED, groupedHoleCanceled); }
+    mapHistory(*result, operation, inputs);
+    aliasBooleanSource(*result, operation, localStock);
+    if (!toWorld.IsIdentity()) { relocateBooleanGeometry(*result, toWorld); }
+    out = std::move(result);
+    return status();
+}
+
+template <typename Place>
+MCGStatus cutGroupedHole(const MCGShape *const *targets, size_t targetCount, const MCGShape &seed, uint32_t placementCount,
+                         Place place, bool preserveSeedKey, const occ::handle<LeadProgress> &progress,
+                         MCGShape **outputs, uint8_t *hits) {
+    constexpr double toolEnvelope = 800000;
+    if (leadCancelled(progress)) { return status(MCG_CANCELLED, groupedHoleCanceled); }
+    MCGProperties toolProperties{};
+    if (const auto check = oneValidSolid(seed.solid, toolProperties, toolEnvelope); check.code != MCG_OK) {
+        return status(check.code, check.message, MCG_INPUT_PROFILE);
+    }
+    std::vector<GroupedHoleTool> tools;
+    tools.reserve(placementCount);
+    std::vector<size_t> toolByPosition;
+    toolByPosition.reserve(placementCount);
+    for (uint32_t position = 0; position < placementCount; ++position) {
+        if (leadCancelled(progress)) { return status(MCG_CANCELLED, groupedHoleCanceled); }
+        const auto placement = place(position);
+        const auto offset = placement.location.Transformation().TranslationPart();
+        const auto previous = std::find_if(tools.cbegin(), tools.cend(), [&](const GroupedHoleTool &other) {
+            return (other.offset - offset).SquareModulus() == 0;
+        });
+        if (previous != tools.cend()) {
+            toolByPosition.push_back(static_cast<size_t>(previous - tools.cbegin()));
+            continue;
+        }
+        toolByPosition.push_back(tools.size());
+        auto placed = position == 0 && preserveSeedKey ? seed : placePatternProfile(seed, placement.location, placement.key);
+        Bnd_Box bounds;
+        BRepBndLib::AddOptimal(placed.solid, bounds, false, false);
+        if (bounds.IsVoid() || bounds.IsOpen() || !inEnvelope(toPoint(bounds.CornerMin()), toolEnvelope)
+            || !inEnvelope(toPoint(bounds.CornerMax()), toolEnvelope)) {
+            return status(MCG_INVALID_SHAPE, "A placed hole exceeds the transient geometry envelope.", MCG_INPUT_PROFILE, position + 1);
+        }
+        tools.push_back({std::move(placed), bounds, offset, position});
+    }
+
+    std::vector<GroupedHoleStock> stocks(targetCount);
+    std::vector<bool> effectiveAnywhere(tools.size());
+    for (size_t target = 0; target < targetCount; ++target) {
+        if (leadCancelled(progress)) { return status(MCG_CANCELLED, groupedHoleCanceled); }
+        if (!targets[target]) { return status(MCG_MISSING_INPUT, "A target body is unavailable.", MCG_INPUT_TARGET, target + 1); }
+        auto &proof = stocks[target];
+        if (const auto check = oneValidSolid(targets[target]->solid, proof.properties); check.code != MCG_OK) {
+            return status(check.code, check.message, MCG_INPUT_TARGET, target + 1);
+        }
+        const auto &minimum = proof.properties.minimum, &maximum = proof.properties.maximum;
+        proof.toLocal = localCenterLocation(roundedCenter(minimum, maximum));
+        Bnd_Box bounds;
+        bounds.Update(minimum.x, minimum.y, minimum.z, maximum.x, maximum.y, maximum.z);
+        NCollection_List<TopoDS_Shape> stock;
+        stock.Append(BRepBuilderAPI_Copy(targets[target]->solid.Moved(proof.toLocal), false, false).Shape());
+        for (size_t index = 0; index < tools.size(); ++index) {
+            if (leadCancelled(progress)) { return status(MCG_CANCELLED, groupedHoleCanceled); }
+            const auto &tool = tools[index];
+            if (bounds.IsOut(tool.bounds)) { continue; }
+            double shared = 0;
+            if (const auto check = groupedHoleOverlap(stock, proof, tool, toolProperties.volume, progress, shared);
+                check.code != MCG_OK) { return check; }
+            if (shared > 0) {
+                proof.effectiveTools.push_back(index);
+                proof.overlapUpperBound += shared;
+                effectiveAnywhere[index] = true;
+            }
+        }
+        if (proof.effectiveTools.empty()) {
+            return status(MCG_NO_MATERIAL_EFFECT, "The hole layout does not cut this body.", MCG_INPUT_TARGET, target + 1);
+        }
+    }
+
+    for (size_t position = 0; position < placementCount; ++position) {
+        if (!effectiveAnywhere[toolByPosition[position]]) {
+            return status(MCG_NO_MATERIAL_EFFECT, "This hole position does not cut any selected body.", MCG_INPUT_PROFILE, position + 1);
+        }
+    }
+    std::vector<std::unique_ptr<MCGShape>> proposed(targetCount);
+    for (size_t target = 0; target < targetCount; ++target) {
+        if (const auto check = buildGroupedHoleStock(*targets[target], stocks[target], tools, progress, target + 1, proposed[target]);
+            check.code != MCG_OK) { return check; }
+    }
+    if (leadCancelled(progress)) { return status(MCG_CANCELLED, groupedHoleCanceled); }
+
+    for (size_t target = 0; target < targetCount; ++target) {
+        const auto &effective = stocks[target].effectiveTools;
+        for (size_t position = 0; position < placementCount; ++position) {
+            hits[target * placementCount + position] = std::binary_search(effective.cbegin(), effective.cend(), toolByPosition[position]);
+        }
+        outputs[target] = proposed[target].release();
+    }
+    return status();
+}
+
+struct FeatureRepeatTool {
+    MCGShape shape;
+    Bnd_Box bounds;
+};
+
+// A box with zero shared thickness cannot contain a positive common volume.
+bool repeatBoundsCanOverlap(const Bnd_Box &a, const Bnd_Box &b) {
+    const auto al = a.CornerMin(), ah = a.CornerMax(), bl = b.CornerMin(), bh = b.CornerMax();
+    for (int axis = 1; axis <= 3; ++axis) {
+        if (std::min(ah.Coord(axis), bh.Coord(axis)) <= std::max(al.Coord(axis), bl.Coord(axis))) { return false; }
+    }
+    return true;
+}
+
+MCGStatus featureRepeatCommon(const TopoDS_Shape &stock, const TopoDS_Shape &tool, const TopLoc_Location &local,
+                              double upper, double envelope, const occ::handle<LeadProgress> &progress,
+                              size_t position, double &volume) {
+    NCollection_List<TopoDS_Shape> stocks, tools;
+    stocks.Append(BRepBuilderAPI_Copy(stock.Moved(local), false, false).Shape());
+    tools.Append(BRepBuilderAPI_Copy(tool.Moved(local), false, false).Shape());
+    BRepAlgoAPI_Common common;
+    if (const auto check = buildScopedBoolean(common, stocks, tools, false, progress, MCG_INPUT_PROFILE, position,
+                                              "OCCT could not prove overlap at this Repeat position.", featureRepeatBoolean);
+        check.code != MCG_OK) { return check; }
+    if (const auto check = scopedCommonVolume(common.Shape(), MCG_INPUT_PROFILE, position, volume, envelope);
+        check.code != MCG_OK) { return check; }
+    if (volume > upper + std::max(1e-7, upper * 1e-7)) {
+        return status(MCG_INVALID_SHAPE, "The measured overlap exceeds its Repeat operands.", MCG_INPUT_PROFILE, position);
+    }
+    return status();
+}
+
+template <typename Operation>
+MCGStatus updateFeatureRepeatStock(const MCGShape &stock, const MCGProperties &before, const std::vector<const MCGShape *> &tools,
+                                   double expected, const occ::handle<LeadProgress> &progress, size_t number,
+                                   std::unique_ptr<MCGShape> &out, MCGProperties &after) {
+    constexpr bool joining = std::is_same_v<Operation, BRepAlgoAPI_Fuse>;
+    const auto role = joining ? MCG_INPUT_PROFILE : MCG_INPUT_TARGET;
+    if (leadCancelled(progress)) { return status(MCG_CANCELLED, featureRepeatCanceled); }
+    const auto toLocal = localCenterLocation(roundedCenter(before.minimum, before.maximum));
+    auto localStock = copyRelocated(stock, toLocal);
+    NCollection_List<TopoDS_Shape> arguments, profiles;
+    arguments.Append(localStock.solid);
+    std::vector<MCGShape> placed;
+    placed.reserve(tools.size());
+    std::vector<const MCGShape *> inputs{&localStock};
+    for (const auto *tool : tools) {
+        placed.push_back(copyRelocated(*tool, toLocal));
+        inputs.push_back(&placed.back());
+        profiles.Append(placed.back().solid);
+    }
+    Operation operation;
+    if (const auto check = buildScopedBoolean(operation, arguments, profiles, true, progress, role, number,
+                                              "OCCT could not apply this Repeat operation.", featureRepeatBoolean);
+        check.code != MCG_OK) { return check; }
+    const auto toWorld = toLocal.Inverted();
+    if (const auto check = oneValidSolid(operation.Shape(), after, 2 * kEnvelopeLimit); check.code != MCG_OK) {
+        if (joining && (check.code == MCG_MULTIPLE_RESULTS || check.code == MCG_EMPTY_RESULT)) {
+            return status(MCG_MULTIPLE_RESULTS, "This Repeat copy must connect to the current target as one solid.", role, number);
+        }
+        return status(check.code, check.message, role, number);
+    }
+    const auto worldPoint = [&](MCGPoint point) { return toPoint(toPnt(point).Transformed(toWorld.Transformation())); };
+    after.minimum = worldPoint(after.minimum);
+    after.maximum = worldPoint(after.maximum);
+    if (!inEnvelope(after.minimum) || !inEnvelope(after.maximum)) {
+        return status(MCG_INVALID_SHAPE, "The Repeat result exceeds the modeling envelope.", role, number);
+    }
+    const double change = (joining ? after.volume - before.volume : before.volume - after.volume);
+    const double minimum = std::max(1e-6, before.volume * 1e-9);
+    if (change <= minimum) {
+        return status(MCG_NO_MATERIAL_EFFECT, joining ? "This Repeat copy adds no measurable material."
+                                                    : "The Repeat copies remove no measurable material from this body.", role, number);
+    }
+    const double tolerance = std::max(minimum, expected * 1e-7);
+    if (change > expected + tolerance || (!joining && change < expected - tolerance)) {
+        return status(MCG_INVALID_SHAPE, "The changed volume is inconsistent with the Repeat tools.", role, number);
+    }
+    auto result = makeResultShape(soleSolid(operation.Shape()), stock.bodyKey);
+    if (hasNonManifoldBoundaryEdge(result->solid) || boundaryShellsShareVertex(result->solid)) {
+        return status(MCG_INVALID_SHAPE, "The Repeat copies create a zero-thickness edge or point.", role, number);
+    }
+    if (leadCancelled(progress)) { return status(MCG_CANCELLED, featureRepeatCanceled); }
+    mapHistory(*result, operation, inputs);
+    mapTaperWalls(*result, operation, inputs, true);
+    aliasBooleanSource(*result, operation, localStock);
+    if (!toWorld.IsIdentity()) { relocateBooleanGeometry(*result, toWorld); }
+    out = std::move(result);
+    return status();
+}
+
+MCGStatus applyFeatureRepeatCuts(const MCGShape *const *stocks, size_t stockCount, const std::vector<FeatureRepeatTool> &tools,
+                                 double toolVolume, const occ::handle<LeadProgress> &progress,
+                                 std::vector<std::unique_ptr<MCGShape>> &results, std::vector<uint8_t> &proved) {
+    std::vector<bool> hitsAnywhere(tools.size());
+    std::vector<MCGProperties> measures(stockCount);
+    std::vector<double> removed(stockCount);
+    std::vector<std::vector<const MCGShape *>> effective(stockCount);
+    for (size_t row = 0; row < stockCount; ++row) {
+        if (leadCancelled(progress)) { return status(MCG_CANCELLED, featureRepeatCanceled); }
+        auto &stock = measures[row];
+        if (const auto check = oneValidSolid(stocks[row]->solid, stock); check.code != MCG_OK) {
+            return status(check.code, check.message, MCG_INPUT_TARGET, row + 1);
+        }
+        Bnd_Box bounds;
+        bounds.Update(stock.minimum.x, stock.minimum.y, stock.minimum.z, stock.maximum.x, stock.maximum.y, stock.maximum.z);
+        const auto local = localCenterLocation(roundedCenter(stock.minimum, stock.maximum));
+        for (size_t position = 1; position < tools.size(); ++position) {
+            if (!repeatBoundsCanOverlap(bounds, tools[position].bounds)) { continue; }
+            double common = 0;
+            if (const auto check = featureRepeatCommon(stocks[row]->solid, tools[position].shape.solid, local,
+                                                       std::min(stock.volume, toolVolume), 2 * kEnvelopeLimit, progress,
+                                                       position + 1, common);
+                check.code != MCG_OK) { return check; }
+            if (common > std::max(1e-6, stock.volume * 1e-9)) {
+                effective[row].push_back(&tools[position].shape);
+                removed[row] += common;
+                proved[row * tools.size() + position] = 1;
+                hitsAnywhere[position] = true;
+            }
+        }
+        if (effective[row].empty()) {
+            return status(MCG_NO_MATERIAL_EFFECT, "No Repeat copy removes material from this target body.", MCG_INPUT_TARGET, row + 1);
+        }
+    }
+    for (size_t position = 1; position < tools.size(); ++position) {
+        if (!hitsAnywhere[position]) {
+            return status(MCG_NO_MATERIAL_EFFECT, "This Repeat copy does not remove material from any target.", MCG_INPUT_PROFILE, position + 1);
+        }
+    }
+    for (size_t row = 0; row < stockCount; ++row) {
+        MCGProperties after{};
+        if (const auto check = updateFeatureRepeatStock<BRepAlgoAPI_Cut>(*stocks[row], measures[row], effective[row], removed[row],
+                                                                       progress, row + 1, results[row], after);
+            check.code != MCG_OK) { return check; }
+    }
+    return status();
+}
+
+MCGStatus applyFeatureRepeatJoins(const MCGShape &stock, const std::vector<FeatureRepeatTool> &tools,
+                                  double toolVolume, const occ::handle<LeadProgress> &progress,
+                                  std::unique_ptr<MCGShape> &result, std::vector<uint8_t> &proved) {
+    MCGProperties before{};
+    if (const auto check = oneValidSolid(stock.solid, before); check.code != MCG_OK) {
+        return status(check.code, check.message, MCG_INPUT_TARGET, 1);
+    }
+    for (size_t position = 1; position < tools.size(); ++position) {
+        std::unique_ptr<MCGShape> joined;
+        MCGProperties after{};
+        const auto &current = result ? *result : stock;
+        if (const auto check = updateFeatureRepeatStock<BRepAlgoAPI_Fuse>(current, before, {&tools[position].shape},
+                                                                        toolVolume, progress, position + 1, joined, after);
+            check.code != MCG_OK) { return check; }
+        result = std::move(joined);
+        before = after;
+        proved[position] = 1;
+    }
+    return status();
+}
+
+MCGStatus placeFeatureRepeatTools(const MCGShape &seed, const MCGFeatureRepeatPlacement *placements, size_t count,
+                                  const char *featureKey, double envelope, double toolVolume,
+                                  const occ::handle<LeadProgress> &progress, std::vector<FeatureRepeatTool> &tools) {
+    tools.reserve(count);
+    for (size_t index = 0; index < count; ++index) {
+        if (leadCancelled(progress)) { return status(MCG_CANCELLED, featureRepeatCanceled); }
+        const auto &placement = placements[index];
+        const auto q = placement.rotation;
+        const double scale = std::max({std::abs(q.x), std::abs(q.y), std::abs(q.z), std::abs(q.w)});
+        if (scale == 0 || !std::isfinite(q.x) || !std::isfinite(q.y) || !std::isfinite(q.z)
+            || !std::isfinite(q.w) || !isFinite(placement.translation)) {
+            return status(MCG_INVALID_INPUT, "This Repeat position needs a finite rigid placement.", MCG_INPUT_PROFILE, index + 1);
+        }
+        if (index == 0 && (q.x != 0 || q.y != 0 || q.z != 0 || toVec(placement.translation).SquareMagnitude() != 0)) {
+            return status(MCG_INVALID_INPUT, "Position 1 must retain the original tool.", MCG_INPUT_PROFILE, 1);
+        }
+        gp_Quaternion rotation(q.x / scale, q.y / scale, q.z / scale, q.w / scale);
+        rotation.Normalize();
+        gp_Trsf transform;
+        transform.SetRotation(rotation);
+        transform.SetTranslationPart(toVec(placement.translation));
+        const auto key = "repeat/" + std::string(featureKey) + "/" + std::to_string(index + 1);
+        auto placed = index == 0 ? seed : placePatternProfile(seed, TopLoc_Location(transform), key);
+        Bnd_Box bounds;
+        BRepBndLib::AddOptimal(placed.solid, bounds, false, false);
+        if (bounds.IsVoid() || bounds.IsOpen() || !inEnvelope(toPoint(bounds.CornerMin()), envelope)
+            || !inEnvelope(toPoint(bounds.CornerMax()), envelope)) {
+            return status(MCG_INVALID_SHAPE, "This Repeat position exceeds the geometry envelope.", MCG_INPUT_PROFILE, index + 1);
+        }
+        const auto local = localCenterLocation(roundedCenter(toPoint(bounds.CornerMin()), toPoint(bounds.CornerMax())));
+        for (size_t earlier = 0; earlier < tools.size(); ++earlier) {
+            if (leadCancelled(progress)) { return status(MCG_CANCELLED, featureRepeatCanceled); }
+            if (!repeatBoundsCanOverlap(bounds, tools[earlier].bounds)) { continue; }
+            double common = 0;
+            if (const auto check = featureRepeatCommon(placed.solid, tools[earlier].shape.solid, local, toolVolume, 2 * envelope,
+                                                       progress, index + 1, common);
+                check.code != MCG_OK) { return check; }
+            if (common > std::max(1e-12, toolVolume * 1e-12)) {
+                const auto message = "Repeat position " + std::to_string(index + 1)
+                    + " overlaps position " + std::to_string(earlier + 1) + ".";
+                return status(MCG_NO_MATERIAL_EFFECT, message.c_str(), MCG_INPUT_PROFILE, index + 1);
+            }
+        }
+        tools.push_back({std::move(placed), bounds});
+    }
+    return status();
+}
+}
+
+MCGStatus mcg_profile_cut_overlap_volumes(const MCGShape *const *targets, size_t targetCount,
+                                         const MCGShape *const *tools, size_t toolCount,
+                                         const MCGCutGrid *grid, const MCGCutCircle *circle,
+                                         MCGShouldCancel shouldCancel, const void *context, double *volumes) {
+    if (!targets || !targetCount || !volumes) { return status(MCG_INVALID_INPUT, "Target bodies and a volume output are required."); }
+    std::fill_n(volumes, targetCount, 0);
+    if (!tools || !toolCount) { return status(MCG_MISSING_INPUT, "Select a cutter profile.", MCG_INPUT_PROFILE); }
+    if (grid && circle) { return status(MCG_INVALID_INPUT, "Choose one cutter pattern."); }
+    return guarded([&] {
+        const auto progress = shouldCancel ? occ::handle<LeadProgress>(new LeadProgress(shouldCancel, context)) : occ::handle<LeadProgress>{};
+        const auto measure = [&](uint32_t positions, auto place) {
+            return profileCutOverlapVolumes(targets, targetCount, tools, toolCount, positions, place, circle, progress, volumes);
+        };
+        if (grid) {
+            return gridPositions(*grid, [&](uint32_t positions, auto place) {
+                if (positions < 2) { return status(MCG_INVALID_INPUT, "Choose at least two cutter positions."); }
+                return measure(positions, place);
+            });
+        }
+        if (circle) { return circularPositions(*circle, measure); }
+        return measure(1, [](uint32_t) { return ProfilePlacement{}; });
+    });
+}
+
+MCGStatus mcg_join_profile_stocks(const MCGShape *const *stocks, size_t stockCount,
+                                 const MCGShape *const *tools, size_t toolCount,
+                                 const MCGCutGrid *grid, const MCGCutCircle *circle,
+                                 MCGShouldCancel shouldCancel, const void *context,
+                                 MCGShape **out, double *addedVolume) {
+    if (out) { *out = nullptr; }
+    if (addedVolume) { *addedVolume = 0; }
+    if (!out || !addedVolume) { return status(MCG_INVALID_INPUT, "A shape and volume output are required."); }
+    if (!stocks || stockCount == 0 || stockCount > 64) {
+        return status(MCG_INVALID_INPUT, "Choose between 1 and 64 target bodies.", MCG_INPUT_TARGET);
+    }
+    if (!tools || !toolCount) { return status(MCG_MISSING_INPUT, "Select a swept profile.", MCG_INPUT_PROFILE); }
+    if (grid && circle) { return status(MCG_INVALID_INPUT, "Choose one Join pattern.", MCG_INPUT_PROFILE); }
+    return guarded([&] {
+        const auto progress = shouldCancel ? occ::handle<LeadProgress>(new LeadProgress(shouldCancel, context)) : occ::handle<LeadProgress>{};
+        const auto join = [&](uint32_t positions, auto place) {
+            if (toolCount > maximumPatternTools / positions) {
+                return status(MCG_INVALID_INPUT, "Reduce the Join to at most 256 swept profiles across its positions.", MCG_INPUT_PROFILE);
+            }
+            std::vector<bool> coincides(toolCount);
+            for (size_t seed = 0; seed < toolCount; ++seed) {
+                if (leadCancelled(progress)) { return status(MCG_CANCELLED, profileJoinCanceled); }
+                if (!tools[seed]) { return status(MCG_MISSING_INPUT, "Select the swept profile.", MCG_INPUT_PROFILE, seed + 1); }
+                coincides[seed] = isCoincidentRoundCopy(*tools[seed], circle);
+            }
+            std::vector<MCGShape> instances;
+            std::vector<const MCGShape *> profiles;
+            instances.reserve((positions - 1) * toolCount);
+            profiles.reserve(positions * toolCount);
+            profiles.insert(profiles.end(), tools, tools + toolCount);
+            for (uint32_t position = 1; position < positions; ++position) {
+                const auto placement = place(position);
+                for (size_t seed = 0; seed < toolCount; ++seed) {
+                    if (leadCancelled(progress)) { return status(MCG_CANCELLED, profileJoinCanceled); }
+                    if (coincides[seed]) { continue; }
+                    instances.push_back(placePatternProfile(*tools[seed], placement.location, placement.key));
+                    profiles.push_back(&instances.back());
+                }
+            }
+            return joinProfileStocks(stocks, stockCount, profiles, progress, out, addedVolume);
+        };
+        if (grid) {
+            return gridPositions(*grid, [&](uint32_t positions, auto place) {
+                if (positions < 2) { return status(MCG_INVALID_INPUT, "Choose at least two Join positions.", MCG_INPUT_PROFILE); }
+                return join(positions, place);
+            });
+        }
+        if (circle) { return circularPositions(*circle, join); }
+        return join(1, [](uint32_t) { return ProfilePlacement{}; });
+    });
+}
+
+MCGStatus mcg_repeat_feature(const MCGShape *const *stocks, size_t stockCount, const MCGShape *seed,
+                             const MCGFeatureRepeatPlacement *placements, size_t placementCount, MCGSweepMode mode,
+                             const char *featureKey, MCGShouldCancel shouldCancel, const void *context,
+                             MCGShape **outputs, uint8_t *hits) {
+    if (stockCount < 1 || stockCount > 64 || placementCount < 2 || placementCount > 32 || !outputs || !hits) {
+        return status(MCG_INVALID_INPUT, "Repeat Feature needs 1 to 64 targets and 2 to 32 positions.");
+    }
+    std::fill_n(outputs, stockCount, nullptr);
+    std::fill_n(hits, stockCount * placementCount, 0);
+    if (mode != MCG_SWEEP_CUT && mode != MCG_SWEEP_JOIN) {
+        return status(MCG_INVALID_INPUT, "Repeat Feature requires a Cut or Join source.");
+    }
+    if (!stocks || (mode == MCG_SWEEP_JOIN && stockCount != 1)) {
+        return status(MCG_INVALID_INPUT, "Repeat Join requires one target body.", MCG_INPUT_TARGET);
+    }
+    for (size_t row = 0; row < stockCount; ++row) {
+        if (!stocks[row]) { return status(MCG_MISSING_INPUT, "A Repeat target body is missing.", MCG_INPUT_TARGET, row + 1); }
+    }
+    if (!seed || !placements || !featureKey || !*featureKey) {
+        return status(MCG_INVALID_INPUT, "Repeat Feature requires its source tool, placements, and feature identity.", MCG_INPUT_PROFILE);
+    }
+    return guarded([&] {
+        const auto progress = shouldCancel ? occ::handle<LeadProgress>(new LeadProgress(shouldCancel, context)) : occ::handle<LeadProgress>{};
+        if (leadCancelled(progress)) { return status(MCG_CANCELLED, featureRepeatCanceled); }
+        const double envelope = sweepCoordinateLimit(mode);
+        MCGProperties tool{};
+        if (const auto check = oneValidSolid(seed->solid, tool, envelope); check.code != MCG_OK) {
+            return status(check.code, check.message, MCG_INPUT_PROFILE, 1);
+        }
+        std::vector<FeatureRepeatTool> tools;
+        if (const auto check = placeFeatureRepeatTools(*seed, placements, placementCount, featureKey, envelope, tool.volume,
+                                                      progress, tools);
+            check.code != MCG_OK) { return check; }
+        std::vector<uint8_t> proved(stockCount * placementCount);
+        std::vector<std::unique_ptr<MCGShape>> results(stockCount);
+        const auto check = mode == MCG_SWEEP_JOIN
+            ? applyFeatureRepeatJoins(*stocks[0], tools, tool.volume, progress, results[0], proved)
+            : applyFeatureRepeatCuts(stocks, stockCount, tools, tool.volume, progress, results, proved);
+        if (check.code != MCG_OK) { return check; }
+        if (leadCancelled(progress)) { return status(MCG_CANCELLED, featureRepeatCanceled); }
+        std::copy(proved.cbegin(), proved.cend(), hits);
+        for (size_t row = 0; row < stockCount; ++row) { outputs[row] = results[row].release(); }
+        return status();
+    });
 }
 
 MCGStatus mcg_cut_grid(const MCGShape *target, const MCGShape *const *tools, size_t count, MCGCutGrid grid, MCGShape **out) {
@@ -8106,6 +9653,27 @@ MCGStatus mcg_cut_hole_layout(const MCGShape *target, const MCGShape *tool,
         return cutPattern<true>(target, &tool, 1, positions, place, out);
     });
 }
+
+MCGStatus mcg_cut_grouped_hole(const MCGShape *const *targets, size_t targetCount, const MCGShape *tool,
+                              const MCGHolePlacement *placements, size_t placementCount,
+                              int32_t preserveSeedKey, MCGShouldCancel shouldCancel, const void *context,
+                              MCGShape **outputs, uint8_t *hits) {
+    if (targetCount < 1 || targetCount > 64 || placementCount < 1 || placementCount > maximumPatternPositions
+        || !outputs || !hits) {
+        return status(MCG_INVALID_INPUT, "Choose 1 to 64 target bodies and 1 to 100 hole positions.");
+    }
+    std::fill_n(outputs, targetCount, nullptr);
+    std::fill_n(hits, targetCount * placementCount, 0);
+    if (!targets) { return status(MCG_MISSING_INPUT, "Choose target bodies for the hole.", MCG_INPUT_TARGET); }
+    if (!tool || !tool->holeAxisFrame) {
+        return status(MCG_INVALID_INPUT, "Build a valid hole cutter for the layout.", MCG_INPUT_PROFILE);
+    }
+    return holeLayoutPositions(placements, placementCount, *tool->holeAxisFrame, outputs, [&](uint32_t positions, auto place) {
+        const auto progress = shouldCancel ? occ::handle<LeadProgress>(new LeadProgress(shouldCancel, context)) : occ::handle<LeadProgress>{};
+        return cutGroupedHole(targets, targetCount, *tool, positions, place, preserveSeedKey != 0, progress, outputs, hits);
+    }, true);
+}
+
 MCGStatus mcg_cut_hole_layout_to_plane(const MCGShape *target, MCGFrame frame, MCGHoleTool hole, MCGPlane end,
                                       const char *seed, const MCGHolePlacement *placements, size_t count, MCGShape **out) {
     return holeLayoutPositions(placements, count, frame, out, [&](uint32_t positions, auto place) {
@@ -9039,6 +10607,125 @@ MCGStatus mcg_overlap_volume(const MCGShape *first, const MCGShape *second, doub
 }
 
 namespace {
+constexpr ScopedBooleanPolicy stlBoolean{"STL preparation was canceled.", false};
+
+occ::handle<LeadProgress> stlProgress(MCGShouldCancel cancel, const void *context) {
+    return cancel ? occ::handle<LeadProgress>(new LeadProgress(cancel, context)) : occ::handle<LeadProgress>{};
+}
+}
+
+MCGStatus mcg_stl_shell_relation(const MCGShape *first, const MCGShape *second, MCGShouldCancel shouldCancel,
+                                 const void *context, double *distance, double *volume) {
+    if (!first || !second || !distance || !volume) {
+        return status(MCG_INVALID_INPUT, "An STL shell check requires two bodies and measurement outputs.");
+    }
+    *distance = *volume = 0;
+    return guarded([&] {
+        const auto progress = stlProgress(shouldCancel, context);
+        if (leadCancelled(progress)) { return status(MCG_CANCELLED, stlBoolean.canceled); }
+        MCGProperties a{}, b{};
+        if (const auto check = properties(first->solid, a); check.code != MCG_OK) { return check; }
+        if (const auto check = properties(second->solid, b); check.code != MCG_OK) { return check; }
+        const MCGPoint lo{std::min(a.minimum.x, b.minimum.x), std::min(a.minimum.y, b.minimum.y), std::min(a.minimum.z, b.minimum.z)};
+        const MCGPoint hi{std::max(a.maximum.x, b.maximum.x), std::max(a.maximum.y, b.maximum.y), std::max(a.maximum.z, b.maximum.z)};
+        const auto toLocal = localCenterLocation(roundedCenter(lo, hi));
+        const auto lhs = BRepBuilderAPI_Copy(first->solid.Moved(toLocal), false, false).Shape();
+        const auto rhs = BRepBuilderAPI_Copy(second->solid.Moved(toLocal), false, false).Shape();
+        if (a.maximum.x > b.minimum.x && b.maximum.x > a.minimum.x
+            && a.maximum.y > b.minimum.y && b.maximum.y > a.minimum.y
+            && a.maximum.z > b.minimum.z && b.maximum.z > a.minimum.z) {
+            BRepAlgoAPI_Common common;
+            if (const auto check = buildScopedBoolean(common, {lhs}, {rhs}, false, progress, MCG_INPUT_NONE, 0,
+                                                      "OCCT could not prove the shells' shared volume.", stlBoolean);
+                check.code != MCG_OK) { return check; }
+            if (const auto check = scopedCommonVolume(common.Shape(), MCG_INPUT_NONE, 0, *volume);
+                check.code != MCG_OK) { return check; }
+            if (*volume > 0) { return status(); }
+        }
+        BRepExtrema_DistShapeShape extrema;
+        extrema.LoadS1(lhs);
+        extrema.LoadS2(rhs);
+        extrema.SetDeflection(Precision::Confusion());
+        const auto done = extrema.Perform(Message_ProgressIndicator::Start(progress));
+        if (leadCancelled(progress)) { return status(MCG_CANCELLED, stlBoolean.canceled); }
+        if (!done || extrema.InnerSolution() || extrema.NbSolution() < 1 || !std::isfinite(extrema.Value())) {
+            return status(MCG_KERNEL_ERROR, "OCCT could not prove the clearance between the STL shells.");
+        }
+        *distance = extrema.Value();
+        return status();
+    });
+}
+
+MCGStatus mcg_union_for_stl(const MCGShape *const *bodies, size_t count, MCGShouldCancel shouldCancel,
+                            const void *context, MCGShape **out) {
+    if (out) { *out = nullptr; }
+    if (!out || !bodies || count < 2 || count > 64) {
+        return status(MCG_INVALID_INPUT, "Select 2 to 64 bodies for a native STL union.");
+    }
+    return guarded([&] {
+        const auto progress = stlProgress(shouldCancel, context);
+        std::vector<MCGProperties> sourceProperties(count);
+        Bnd_Box bounds;
+        double sum = 0;
+        for (size_t i = 0; i < count; ++i) {
+            if (leadCancelled(progress)) { return status(MCG_CANCELLED, stlBoolean.canceled); }
+            if (!bodies[i]) { return status(MCG_MISSING_INPUT, "An STL union body is unavailable."); }
+            auto &source = sourceProperties[i];
+            if (const auto check = oneValidSolid(bodies[i]->solid, source); check.code != MCG_OK) { return check; }
+            sum += source.volume;
+            bounds.Add(toPnt(source.minimum));
+            bounds.Add(toPnt(source.maximum));
+        }
+        const auto toLocal = localCenterLocation(roundedCenter(toPoint(bounds.CornerMin()), toPoint(bounds.CornerMax())));
+        NCollection_List<TopoDS_Shape> primary, tools;
+        std::vector<TopoDS_Shape> inputs;
+        inputs.reserve(count);
+        for (size_t i = 0; i < count; ++i) {
+            if (leadCancelled(progress)) { return status(MCG_CANCELLED, stlBoolean.canceled); }
+            inputs.push_back(BRepBuilderAPI_Copy(bodies[i]->solid.Moved(toLocal), false, false).Shape());
+            (i == 0 ? primary : tools).Append(inputs.back());
+        }
+        BRepAlgoAPI_Fuse fuse;
+        if (const auto check = buildScopedBoolean(fuse, primary, tools, false, progress, MCG_INPUT_NONE, 0,
+                                                  "OCCT could not produce a native STL union. Try exporting the bodies separately.",
+                                                  stlBoolean);
+            check.code != MCG_OK) { return check; }
+        const auto parts = mapShapes(fuse.Shape(), TopAbs_SOLID);
+        if (parts.IsEmpty()) { return status(MCG_EMPTY_RESULT, "The native STL union contains no solids."); }
+        const auto merged = parts.Extent() == 1 ? parts(1) : TopoDS_Shape(makeCompound(parts));
+        for (int index = 1; index <= parts.Extent(); ++index) {
+            if (leadCancelled(progress)) { return status(MCG_CANCELLED, stlBoolean.canceled); }
+            MCGProperties part{};
+            if (const auto check = oneValidSolid(parts(index), part, 2 * kEnvelopeLimit); check.code != MCG_OK) { return check; }
+        }
+        const auto world = merged.Moved(toLocal.Inverted());
+        MCGProperties result{};
+        if (const auto check = properties(world, result); check.code != MCG_OK) { return check; }
+        const double boundsTolerance = std::max(2e-6, 1e-10 * bounds.CornerMax().Distance(bounds.CornerMin()));
+        if (result.volume > sum + std::max(1e-7, sum * 1e-8)
+            || toPnt(result.minimum).Distance(bounds.CornerMin()) > boundsTolerance
+            || toPnt(result.maximum).Distance(bounds.CornerMax()) > boundsTolerance) {
+            return status(MCG_INVALID_SHAPE, "The native STL union changed the source bounds or added unexpected volume.");
+        }
+        for (size_t i = 0; i < count; ++i) {
+            BRepAlgoAPI_Common covered;
+            if (const auto check = buildScopedBoolean(covered, {inputs[i]}, {merged}, false, progress, MCG_INPUT_NONE, 0,
+                                                      "OCCT could not prove that the STL union contains every selected body.", stlBoolean);
+                check.code != MCG_OK) { return check; }
+            double shared = 0;
+            if (const auto check = scopedCommonVolume(covered.Shape(), MCG_INPUT_NONE, 0, shared); check.code != MCG_OK) { return check; }
+            const auto expected = sourceProperties[i].volume;
+            if (std::abs(shared - expected) > std::max(1e-7, expected * 1e-8)) {
+                return status(MCG_INVALID_SHAPE, "The native STL union did not retain all source material.");
+            }
+        }
+        if (leadCancelled(progress)) { return status(MCG_CANCELLED, stlBoolean.canceled); }
+        *out = makeResultShape(world, "stl-union").release();
+        return status();
+    });
+}
+
+namespace {
 std::optional<gp_Circ> analyticEdgeCircle(const TopoDS_Edge &edge) {
     if (!isGeometricEdge(edge)) { return std::nullopt; }
     const BRepAdaptor_Curve curve(edge);
@@ -9196,6 +10883,110 @@ MCGStatus mcg_planar_face_centroid(const MCGShape *shape, const char *key, MCGPl
         *out = {toPoint(anchor), toPoint(normal)};
         return status();
     });
+}
+
+MCGStatus mcg_laser_cap_evidence(const MCGShape *solid, const char *firstCap, const char *secondCap, MCGPoint axis,
+                                 MCGShouldCancel shouldCancel, const void *context, MCGLaserCapProof *proof) {
+    if (!proof) { return status(MCG_INVALID_INPUT, "A laser cap evidence output is required."); }
+    *proof = {};
+    gp_Pnt unused;
+    gp_Dir stockAxis;
+    if (!solid || !firstCap || !secondCap || !*firstCap || !*secondCap || !parseOriginNormal({}, axis, unused, stockAxis)) {
+        return status(MCG_INVALID_INPUT, "Laser cap evidence requires a solid, two cap references and an extrusion axis.");
+    }
+    const auto cancelled = status(MCG_CANCELLED, "Laser cap verification was canceled.");
+    if (shouldCancel && shouldCancel(context)) { return cancelled; }
+    const auto check = guarded([&] {
+        occ::handle<LeadProgress> progress;
+        if (shouldCancel) { progress = new LeadProgress(shouldCancel, context); }
+        const auto reject = [&](MCGLaserCapOutcome outcome) {
+            proof->outcome = outcome;
+            return status();
+        };
+        // Limit the exact face Boolean and whole-body measurement to tractable
+        // extrusion geometry. An exhausted proof is an unsupported check.
+        if (mapShapes(solid->solid, TopAbs_FACE).Extent() > 256 || mapShapes(solid->solid, TopAbs_EDGE).Extent() > 1024) {
+            return reject(MCG_LASER_CAP_UNAVAILABLE);
+        }
+        MCGProperties measured{};
+        if (oneValidSolid(solid->solid, measured).code != MCG_OK) { return reject(MCG_LASER_CAP_UNAVAILABLE); }
+        if (leadCancelled(progress)) { return cancelled; }
+
+        TopoDS_Face first, second;
+        gp_Pln firstPlane, secondPlane;
+        if (resolvePlanarFace(solid, firstCap, first, firstPlane, true).code != MCG_OK
+            || resolvePlanarFace(solid, secondCap, second, secondPlane, true).code != MCG_OK
+            || !isOriented(first) || !isOriented(second) || first.IsSame(second)) {
+            return reject(MCG_LASER_CAP_REFERENCE);
+        }
+        const auto closedTrim = [](const TopoDS_Face &face) {
+            if (BRepTools::OuterWire(face).IsNull()) { return false; }
+            for (TopoDS_Iterator it(face); it.More(); it.Next()) {
+                const auto &wire = it.Value();
+                if (wire.ShapeType() != TopAbs_WIRE || !isOriented(wire) || !BRep_Tool::IsClosed(wire)) { return false; }
+            }
+            return true;
+        };
+        if (!closedTrim(first) || !closedTrim(second)) { return reject(MCG_LASER_CAP_REFERENCE); }
+        constexpr double angularTolerance = 1e-9;
+        const auto normal = firstPlane.Axis().Direction();
+        const auto inward = normal.Reversed(), opposite = secondPlane.Axis().Direction();
+        if (!normal.IsParallel(stockAxis, angularTolerance) || !normal.IsOpposite(opposite, angularTolerance)) {
+            return reject(MCG_LASER_CAP_AXIS);
+        }
+        const double thickness = gp_Vec(firstPlane.Location(), secondPlane.Location()).Dot(gp_Vec(inward));
+        if (!(thickness > Precision::Confusion()) || !std::isfinite(thickness)) { return reject(MCG_LASER_CAP_AXIS); }
+
+        gp_Trsf transform;
+        transform.SetDisplacement(gp_Ax3(firstPlane.Location(), inward), gp_Ax3());
+        const TopLoc_Location local(transform);
+        Bnd_Box bounds;
+        BRepBndLib::AddOptimal(solid->solid.Moved(local), bounds, false, false);
+        const double boundsTolerance = std::max(Precision::Confusion(), thickness * 1e-9);
+        if (bounds.IsVoid() || bounds.IsOpen() || std::abs(bounds.CornerMin().Z()) > boundsTolerance
+            || std::abs(bounds.CornerMax().Z() - thickness) > boundsTolerance) {
+            return reject(MCG_LASER_CAP_STOCK_BOUNDS);
+        }
+        if (leadCancelled(progress)) { return cancelled; }
+
+        // Preserve complete planar trims, including every opening. Move only
+        // along the thickness axis, so a shifted opening cannot be registered away.
+        const auto shift = translationLocation(gp_Vec(0, 0, -thickness));
+        const auto bottom = BRepBuilderAPI_Copy(first.Moved(local).Oriented(TopAbs_FORWARD), false, false).Shape();
+        const auto top = BRepBuilderAPI_Copy(second.Moved(shift * local).Oriented(TopAbs_FORWARD), false, false).Shape();
+        BRepAlgoAPI_Common common;
+        NCollection_List<TopoDS_Shape> faces, tools;
+        faces.Append(bottom);
+        tools.Append(top);
+        common.SetArguments(faces);
+        common.SetTools(tools);
+        common.SetNonDestructive(true);
+        common.SetRunParallel(false);
+        common.SetToFillHistory(false);
+        common.Build(Message_ProgressIndicator::Start(progress));
+        if (leadCancelled(progress)) { return cancelled; }
+        if (!common.IsDone() || common.HasErrors() || common.HasWarnings() || common.Shape().IsNull()) {
+            return reject(MCG_LASER_CAP_UNAVAILABLE);
+        }
+        const double firstArea = surfaceArea(bottom, 1e-10), secondArea = surfaceArea(top, 1e-10);
+        const double occupied = surfaceArea(common.Shape(), 1e-10);
+        const double areaTolerance = std::max(1e-8, std::max(firstArea, secondArea) * 1e-9);
+        if (!(std::isfinite(firstArea) && std::isfinite(secondArea) && std::isfinite(occupied)
+            && firstArea > 0 && secondArea > 0 && occupied > 0 && std::abs(firstArea - occupied) <= areaTolerance
+            && std::abs(secondArea - occupied) <= areaTolerance)) {
+            return reject(MCG_LASER_CAP_REGION);
+        }
+        const double sheetVolume = occupied * thickness;
+        if (!(std::isfinite(sheetVolume)
+            && std::abs(measured.volume - sheetVolume) <= std::max(1e-7, sheetVolume * 1e-8))) {
+            return reject(MCG_LASER_CAP_VOLUME);
+        }
+        if (leadCancelled(progress)) { return cancelled; }
+        *proof = {MCG_LASER_CAP_VERIFIED, thickness, occupied};
+        return status();
+    });
+    if (shouldCancel && shouldCancel(context)) { *proof = {}; return cancelled; }
+    return check;
 }
 
 namespace {

@@ -11,11 +11,24 @@ private extension ModelInputError {
 }
 
 private func evaluateSketchFormula(_ text: String, kind: ParameterKind, unit: LengthUnit,
-                                   parameters: [String: ParameterValue]) throws -> (value: Double, usesParameters: Bool) {
+                                   parameters: [String: ParameterValue],
+                                   missingByName: [String: MissingParameterBinding] = [:]) throws -> (value: Double, usesParameters: Bool) {
     try Dimensions.evaluateFormula(text, kind: kind, unit: unit) { name in
+        if let missing = missingByName[name] { throw missing }
         guard let value = parameters[name] else { throw SketchError.invalid("Unknown parameter “\(name)”.") }
         return value
     }
+}
+
+private func evaluateRetainedFormula(_ formula: ParameterFormula, as kind: ParameterKind,
+                                     parameters: [String: ParameterValue], namesByID: [CADID: String]?,
+                                     missingByName: [String: MissingParameterBinding]) throws -> Double {
+    try Dimensions.evaluateFormula(formula.text, kind: kind, unit: formula.lengthUnit, locale: Locale(identifier: "en_US_POSIX")) { symbol in
+        let name = try namesByID.map { try formula.resolvingParameterName(symbol, namesByID: $0) } ?? symbol
+        if let missing = missingByName[name] { throw missing }
+        guard let value = parameters[name] else { throw SketchError.invalid("Unknown parameter “\(name)”.") }
+        return value
+    }.value
 }
 
 private extension ModelInputError.Field {
@@ -32,7 +45,7 @@ private extension ModelInputError.Field {
         case .amount, .filletEndRadius, .thinWallThickness, .startOffset, .endOffset, .reverseDistance, .extrudeDraftAngle, .otherChamferDistance,
              .chamferAngle, .floorThickness, .rotation, .translation, .pivot, .alignmentGap, .alignmentTwist,
              .columnSpacing, .rowSpacing, .patternCenterX, .patternCenterY, .sweep,
-             .threadDiameter, .threadPitch, .threadLength, .fitClearance, .nutClearance: true
+             .threadDiameter, .threadPitch, .threadLength, .threadStartOffset, .fitClearance, .nutClearance: true
         default: false
         }
     }
@@ -44,6 +57,8 @@ struct NumericFieldStore: Equatable {
     private var exactValues: [ModelInputError.Field: Double] = [:]
     var parameters: [String: ParameterValue] = [:]
     var formulas: [ModelInputError.Field: ParameterFormula] = [:]
+    var parameterNamesByID: [CADID: String]?
+    var missingParameters: [String: MissingParameterBinding] = [:]
 
     init(_ defaults: [ModelInputError.Field: String], originals: [ModelInputError.Field: Double] = [:]) {
         self.texts = defaults; self.originals = originals
@@ -54,8 +69,10 @@ struct NumericFieldStore: Equatable {
         set { texts[field] = newValue }
     }
 
-    mutating func setParameters(_ values: [String: ParameterValue], formulas: [ModelInputError.Field: ParameterFormula]) {
+    mutating func setParameters(_ values: [String: ParameterValue], formulas: [ModelInputError.Field: ParameterFormula],
+                                namesByID: [CADID: String]? = nil, missingByName: [String: MissingParameterBinding] = [:]) {
         self.parameters = values; self.formulas = formulas
+        parameterNamesByID = namesByID; missingParameters = missingByName
     }
 
     func formula(for text: String, field: ModelInputError.Field) -> ParameterFormula? {
@@ -63,12 +80,19 @@ struct NumericFieldStore: Equatable {
     }
 
     func evaluate(_ text: String, field: ModelInputError.Field, kind: ParameterKind, unit: LengthUnit) throws -> (value: Double, usesParameters: Bool) {
-        let unit = formula(for: text, field: field)?.lengthUnit ?? unit
-        return try ModelInputError.parsing(field, evaluateSketchFormula(text, kind: kind, unit: unit, parameters: parameters))
+        if let formula = formula(for: text, field: field) {
+            let value = try ModelInputError.parsing(field, evaluateRetainedFormula(formula, as: kind, parameters: parameters,
+                                                                                   namesByID: parameterNamesByID, missingByName: missingParameters))
+            return (value, try !formula.references().isEmpty)
+        }
+        return try ModelInputError.parsing(field, evaluateSketchFormula(text, kind: kind, unit: unit,
+                                                                       parameters: parameters, missingByName: missingParameters))
     }
 
     func count(_ text: String, field: ModelInputError.Field, unit: LengthUnit) throws -> Int {
-        if parameters.isEmpty { return try ModelInputError.parsing(field, Dimensions.count(text)) }
+        if parameters.isEmpty, missingParameters.isEmpty, formula(for: text, field: field) == nil {
+            return try ModelInputError.parsing(field, Dimensions.count(text))
+        }
         let value = try evaluate(text, field: field, kind: .number, unit: unit)
         if !value.usesParameters { return try ModelInputError.parsing(field, Dimensions.count(text)) }
         guard let integer = Int(exactly: value.value) else {
@@ -94,6 +118,10 @@ struct NumericFieldStore: Equatable {
     }
     mutating func setLoaded(_ value: Double, for field: ModelInputError.Field, ofAngle: Bool = false, unit: LengthUnit) {
         originals[field] = value; texts[field] = format(value, ofAngle: ofAngle, unit: unit)
+    }
+    mutating func copy(_ source: ModelInputError.Field, to destination: ModelInputError.Field) {
+        texts[destination] = texts[source]; formulas[destination] = formulas[source]
+        originals[destination] = originals[source]; exactValues[destination] = exactValues[source]
     }
     mutating func reset(_ fields: [ModelInputError.Field]) { for field in fields { exactValues[field] = nil; originals[field] = nil } }
     private func format(_ value: Double, ofAngle: Bool, unit: LengthUnit) -> String {
@@ -148,8 +176,27 @@ extension SketchConstraint {
 struct SketchGeometryPreview {
     let session: SketchSession
     let source: Set<CADID>, created: Set<CADID>
+    let documentID: CADID
     let documentRevision: UInt64
+    let rebuiltBodies: [EvaluatedBody]?
+    var rebuiltBodyCount: Int? { rebuiltBodies?.count }
     var selectionAfterApply: Set<CADID>? = nil
+}
+
+struct SketchRelationDraft {
+    struct Scope: Equatable {
+        let documentID: CADID
+        let documentRevision: UInt64
+        let evaluation: UUID
+        let canvas: UUID
+        let selection: UUID
+    }
+
+    let id = UUID()
+    let kind: SketchConstraint.Kind
+    let constraints: [SketchConstraint]
+    let scope: Scope
+    var preview: SketchGeometryPreview?
 }
 
 struct FeatureMoveDraft {
@@ -171,6 +218,17 @@ struct SketchMirrorDraft {
     var axis: CADID?, linked = false, editingLink: CADID?
     var preview: SketchGeometryPreview?, previewIsCurrent = false
     var downstreamProblems: [PartHistory.DownstreamProblem] = []
+}
+
+struct SketchDirectGesture {
+    let kind: SketchDirectTransformKind
+    let anchor: SketchRef
+    let plan: SketchDirectTransformPlan
+    let canvas: UUID
+    let activation: UUID
+    let cancellation: UUID
+    let document: CADID
+    let revision: UInt64
 }
 
 struct SketchMoveDraft {
@@ -272,22 +330,26 @@ struct SketchClipboardPayload: Codable, Sendable {
     let omittedConstraints: Int, detachedOffsets: Int, detachedProjections: Int
     var detachedPatterns: Int? = nil, detachedMirrors: Int? = nil
 
-    func formulas(for paste: SketchPaste, parameters: [String: ParameterValue]) throws -> [SketchDimensionField: ParameterFormula] {
+    func formulas(for paste: SketchPaste, in manifest: PartManifest) throws -> [SketchDimensionField: ParameterFormula] {
         let constraints = Dictionary(uniqueKeysWithValues: geometry.constraints.map { ($0.id, $0) })
         var result: [SketchDimensionField: ParameterFormula] = [:]
         for (field, formula) in dimensionFormulas {
+            let formula = try formula.bindingParameters(to: manifest.parameterIDsByName)
+            let names = try formula.references().reduce(into: [String: String]()) { names, symbol in
+                names[symbol] = try formula.resolvingParameterName(symbol, namesByID: manifest.parameterNamesByID)
+            }
+            let relabeled = try formula.remappingReferences(names)
             switch field {
             case .scalar(let original):
-                if let id = paste.constraintIDs[original], constraints[original]?.kind.hasScalar == true { result[.scalar(id)] = formula }
+                if let id = paste.constraintIDs[original], constraints[original]?.kind.hasScalar == true { result[.scalar(id)] = relabeled }
             case .coordinate(let original, let axis):
                 if (0..<2).contains(axis), let id = paste.constraintIDs[original], case .point(let point)? = constraints[original]?.value {
                     let placedCoordinate = point[axis] + paste.translation[axis]
-                    let currentCoordinate = try evaluateSketchFormula(formula.localized(), kind: .length,
-                                                                      unit: formula.lengthUnit, parameters: parameters).value
-                    result[.coordinate(id, axis)] = try formula.adjusted(from: currentCoordinate, to: placedCoordinate, as: .length)
+                    let currentCoordinate = try manifest.evaluateParameterFormula(relabeled, as: .length)
+                    result[.coordinate(id, axis)] = try relabeled.adjusted(from: currentCoordinate, to: placedCoordinate, as: .length)
                 }
             case .outlineOffset(let original):
-                if let id = paste.outlineIDs[original] { result[.outlineOffset(id)] = formula }
+                if let id = paste.outlineIDs[original] { result[.outlineOffset(id)] = relabeled }
             case .pattern: break
             }
         }
@@ -523,14 +585,16 @@ struct SketchDimensionInput: Equatable {
         formula = result.usesParameters ? try ParameterFormula(text, unit: unit) : nil
     }
 
-    func scrubbed(to target: Double, kind: ParameterKind, parameters: [String: ParameterValue]) throws -> Self {
+    func scrubbed(to target: Double, kind: ParameterKind, parameters: [String: ParameterValue],
+                  namesByID: [CADID: String]? = nil, missingByName: [String: MissingParameterBinding] = [:]) throws -> Self {
         guard target.isFinite else { throw SketchError.invalid("Enter a finite dimension.") }
         guard let formula else { return Self(value: target) }
         let tolerance = 4 * max(1, abs(target), abs(value)).ulp
         let destination = abs(target - value) <= tolerance ? value : target
         let adjusted = try formula.adjusted(from: value, to: destination, as: kind)
-        let resolved = try evaluateSketchFormula(adjusted.localized(), kind: kind, unit: adjusted.lengthUnit, parameters: parameters)
-        return Self(value: resolved.value, formula: adjusted)
+        let resolved = try evaluateRetainedFormula(adjusted, as: kind, parameters: parameters, namesByID: namesByID,
+                                                   missingByName: missingByName)
+        return Self(value: resolved, formula: adjusted)
     }
 
     func asRadius() throws -> Self { try divided(by: 2) }
@@ -538,7 +602,8 @@ struct SketchDimensionInput: Equatable {
     func divided(by divisor: Double) throws -> Self {
         let scaledFormula = try formula.map {
             let scale = divisor == 2 ? "2" : String(divisor)
-            return try ParameterFormula("(\($0.text)) / \(scale)", unit: $0.lengthUnit, locale: Locale(identifier: "en_US_POSIX"))
+            let scaled = try ParameterFormula("(\($0.text)) / \(scale)", unit: $0.lengthUnit, locale: Locale(identifier: "en_US_POSIX"))
+            return try $0.parameterBindings.map { try scaled.bindingParameters(to: $0) } ?? scaled
         }
         return Self(value: value / divisor, formula: scaledFormula)
     }
@@ -695,7 +760,7 @@ struct SweepCommandDraft: Equatable {
     }
 }
 
-struct ProfileContour: Identifiable {
+struct ProfileContour: Identifiable, Sendable {
     let entities: [CADID]
     let kindLabel: String
     var id: CADID { entities[0] }
@@ -840,9 +905,11 @@ struct ModelCommand: Equatable {
         case extrude = "Extrude", cut = "Cut", hole = "Hole", thread = "Thread", revolve = "Revolve", boolean = "Boolean"
         case fillet = "Fillet", chamfer = "Chamfer", transform = "Move / Rotate"
         case bodyScale = "Scale Body", bodyPattern = "Body Pattern", bodyMirror = "Mirror Body", bodySplit = "Split Body"
+        case repeatFeature = "Repeat Feature"
         case bodyInstance = "Linked Instance", fittedPart = "Build Fitted Part"
         case shell = "Shell", draft = "Draft Faces", loft = "Loft", sweep = "Sweep"
         case leadScrew = "Lead Screw", matchingNut = "Matching Nut"
+        case fastenerBlank = "Socket Head Fastener Blank"
 
         var usesProfile: Bool { self == .extrude || self == .cut || self == .revolve || self == .loft || self == .sweep }
         var usesEdges: Bool { self == .fillet || self == .chamfer }
@@ -897,8 +964,20 @@ struct ModelCommand: Equatable {
     var id = CADID(), name: String?, enabled = true
     let kind: Kind
     var profile: CADID?, profileCurveIDs: [CADID]?, sweep = SweepCommandDraft()
+    var usesProfileRegion = false
+    var profileRegion: SketchRegionReference?
+    enum SketchHandoff: Equatable { case plane, face(BodyVersion) }
+    var sketchHandoff: SketchHandoff?
     var loftProfiles: [CADID?] = [nil, nil], loftSectionIndex = 0, loftHollow = false
     var target: BodyVersion?, direction = ExtrudeParameters.Direction.normal
+    var usesMultipleCutTargets = false, profileCutTargets: [BodyVersion] = []
+    var usesMultipleJoinTargets = false, profileJoinTargets: [BodyVersion] = []
+    var usesMultipleHoleTargets = false, additionalHoleTargets: [BodyVersion] = []
+    var sketchHoleTargets: [BodyVersion] = []
+    var repeatSource: CADID?, repeatTargets: [BodyVersion] = []
+    var repeatMode = FeatureRepeatParameters.Mode.cut
+    var repeatArrangement = FeatureRepeatParameters.Arrangement.linearX
+    var allowsRepeatLiteralPlacement = false
     private var displacedSweepDirection: ExtrudeParameters.Direction?
     var usesThinWall = false, usesStartOffset = false
     var edgeSlots: [EdgeSlot] = [], replacingEdgeIndex: Int?
@@ -929,7 +1008,13 @@ struct ModelCommand: Equatable {
     private var retainsInactiveHoleOrbit = false
     private var restoresPitchCircle = false
     var threadWall: String?, threadRim: String?
+    private(set) var threadSize: HolePreset.Size?
+    var threadHand = ThreadParameters.Hand.right
+    fileprivate var hasThreadStartOffset = false
+    var threadReliefRequired: Bool { threadSize != nil || threadHand == .left }
+    var usesThreadEntryRelief: Bool { threadReliefRequired || hasThreadStartOffset }
     var leadScrewFamily = LeadScrewFamily.trapezoidal, leadScrewHand = LeadScrewHand.right
+    var fastenerSize = HolePreset.Size.m3
     var draftNeutral: String?, draftWalls: [String] = [], draftWallChoices: [String] = []
     var solidPlane: FeatureInput = .datum(.yz), mirrorResult = BodyCopyResult.newBody
     var splitResult = BodySplitParameters.Result.both
@@ -951,8 +1036,9 @@ struct ModelCommand: Equatable {
             .rotation(0): "0", .rotation(1): "0", .rotation(2): "0",
             .translation(0): "0", .translation(1): "0", .translation(2): "0",
             .pivot(0): "0", .pivot(1): "0", .pivot(2): "0",
-            .alignmentGap: "0", .alignmentTwist: "0",
+            .alignmentGap: "0", .alignmentTwist: "0", .threadStartOffset: "0",
         ], originals: originals)
+        if kind == .repeatFeature { fields[.rows] = "2" }
     }
 
     var storedAmount: Double? { get { fields.originals[.amount] } set { fields.originals[.amount] = newValue } }
@@ -964,11 +1050,34 @@ struct ModelCommand: Equatable {
         fields.setLoaded(parameters?.thickness ?? 2, for: .amount, unit: unit)
     }
     mutating func loadThreadDimensions(_ values: ThreadParameters?, unit: LengthUnit) {
+        threadSize = values?.size; threadHand = values?.hand ?? .right
+        hasThreadStartOffset = values?.startOffset != nil
         let dimensions: [(ModelInputError.Field, Double)] = [(.threadDiameter, values?.nominalDiameter ?? 10),
                                                             (.threadPitch, values?.pitch ?? 1.5),
-                                                            (.threadLength, values?.length ?? 6)]
+                                                            (.threadLength, values?.length ?? 6),
+                                                            (.threadStartOffset, values?.startOffset ?? 0)]
         for (field, value) in dimensions {
             fields.setLoaded(value, for: field, unit: unit)
+        }
+    }
+
+    mutating func setThreadSize(_ size: HolePreset.Size?, unit: LengthUnit) {
+        guard threadSize != size else { return }
+        threadSize = size
+        guard let size else { return }
+        hasThreadStartOffset = true
+        for (field, value) in [(ModelInputError.Field.threadDiameter, size.nominalDiameter), (.threadPitch, size.pitch)] {
+            fields.formulas[field] = nil
+            fields.reset([field]); fields.setLoaded(value, for: field, unit: unit)
+        }
+    }
+
+    mutating func setThreadEntryRelief(_ enabled: Bool, unit: LengthUnit) {
+        guard enabled || !threadReliefRequired else { return }
+        hasThreadStartOffset = enabled
+        if !enabled {
+            fields.formulas[.threadStartOffset] = nil
+            fields.reset([.threadStartOffset]); fields.setLoaded(0, for: .threadStartOffset, unit: unit)
         }
     }
     mutating func loadLeadScrew(_ parameters: LeadScrewParameters?, unit: LengthUnit) {
@@ -978,6 +1087,24 @@ struct ModelCommand: Equatable {
         fields.setLoaded(parameters?.nominalDiameter ?? 8, for: .threadDiameter, unit: unit)
         fields.setLoaded(parameters?.pitch ?? 2, for: .threadPitch, unit: unit)
         fields.setLoaded(parameters?.length ?? 18, for: .threadLength, unit: unit)
+    }
+    mutating func loadFastenerBlank(_ parameters: SocketHeadFastenerParameters?, unit: LengthUnit) {
+        fastenerSize = parameters?.size ?? .m3
+        fields.setLoaded(parameters?.length ?? 12, for: .amount, unit: unit)
+    }
+
+    mutating func setHolePreset(_ preset: HolePreset?, unit: LengthUnit) {
+        guard let current = hole, current.preset != preset else { return }
+        if let preset {
+            fields.formulas[.diameter] = nil
+            hole?.applyPreset(preset, unit: unit)
+        } else { clearHolePreset() }
+    }
+
+    fileprivate mutating func clearHolePreset() {
+        guard hole?.preset != nil else { return }
+        fields.formulas[.diameter] = nil
+        hole?.clearPreset()
     }
     mutating func loadMatchingNut(_ parameters: MatchingNutParameters, unit: LengthUnit) {
         fields.setLoaded(parameters.length, for: .threadLength, unit: unit)
@@ -1074,6 +1201,10 @@ struct ModelCommand: Equatable {
     var joinsCopySource: Bool { joinsMirrorSource || joinsPatternSource }
     var alignsReferences: Bool { transformMode != .axes }
     var solidPlaneDatum: DatumPlane? { if case .datum(let plane) = solidPlane { plane } else { nil } }
+    var splitSketchPlane: CADID? {
+        guard kind == .bodySplit, case .profile(let sketch) = solidPlane else { return nil }
+        return sketch
+    }
 
     var modelFaceSupport: FeatureInput? {
         if kind.usesSolidPlane { return solidPlane }
@@ -1086,7 +1217,43 @@ struct ModelCommand: Equatable {
 
     var acceptsSweepExtent: Bool { kind == .extrude || kind == .cut }
     var acceptsSelectedContours: Bool { kind == .revolve || (acceptsSweepExtent && !usesThinWall) }
+    enum ProfileGeometryMode: String { case whole = "Whole Sketch", contours = "Selected Contours", region = "Selected Region" }
+    var sketchHandoffFaceTarget: BodyVersion? {
+        if case .face(let target) = sketchHandoff { return target }
+        return nil
+    }
+    var awaitsSketchHandoffChoice: Bool {
+        guard sketchHandoff != nil else { return false }
+        return (usesProfileRegion && profileRegion == nil) || profileCurveIDs?.isEmpty == true
+            || (sketchHandoffFaceTarget != nil && mode == .newBody)
+    }
+    var profileGeometryMode: ProfileGeometryMode {
+        if usesProfileRegion { return .region }
+        return profileCurveIDs != nil ? .contours : .whole
+    }
     var isExtrudedCut: Bool { kind == .cut || (kind == .extrude && mode == .cut) }
+    var isProfileCut: Bool { isExtrudedCut || (kind == .revolve && mode == .cut) }
+    var isScopedProfileCut: Bool { isProfileCut && usesMultipleCutTargets }
+    var isProfileJoin: Bool { (kind == .extrude || kind == .revolve) && mode == .join }
+    var isScopedProfileJoin: Bool { isProfileJoin && usesMultipleJoinTargets }
+    var isScopedProfileOperation: Bool { isScopedProfileCut || isScopedProfileJoin }
+    var profileOperationTargets: [BodyVersion] {
+        if isScopedProfileJoin { return profileJoinTargets }
+        return isScopedProfileCut ? profileCutTargets : []
+    }
+    var supportsMultipleProfileCutTargets: Bool { isProfileCut && (kind == .revolve || sweepExtent != .toFace) }
+    var supportsMultipleProfileJoinTargets: Bool { isProfileJoin && (kind == .revolve || sweepExtent == .distance) }
+    var canCaptureProfileCutTargets: Bool { supportsMultipleProfileCutTargets && hasProfileCaptureInputs }
+    var canCaptureProfileJoinTargets: Bool { supportsMultipleProfileJoinTargets && hasProfileCaptureInputs }
+    private var hasProfileCaptureInputs: Bool {
+        guard enabled, profile != nil,
+              !acceptsSelectedContours || (profileCurveIDs?.isEmpty != true && (!usesProfileRegion || profileRegion != nil)) else { return false }
+        if kind == .revolve {
+            if revolveAxisSource == .constructionLine { return axis != nil }
+            if revolveAxisSource == .referenceEdge { return revolveAxisEdge != nil }
+        }
+        return true
+    }
     var supportsProfilePattern: Bool { kind == .cut || ((kind == .extrude || kind == .revolve) && mode != .newBody) }
     var sweepExtent: ExtrudeParameters.Extent { extent == .throughAll && !isExtrudedCut ? .distance : extent }
     var usesTwoSidedDepth: Bool { acceptsSweepExtent && sweepExtent == .distance && direction == .twoSides }
@@ -1095,18 +1262,143 @@ struct ModelCommand: Equatable {
     }
     var hasInactiveExtrudeDraftAngle: Bool { acceptsSweepExtent && !acceptsExtrudeDraftAngle && fields[.extrudeDraftAngle] != "0" }
     var isThroughCut: Bool { sweepExtent == .throughAll }
-    var isToFace: Bool { (acceptsSweepExtent && sweepExtent == .toFace) || hole?.depthKind == .toFace }
+    var isToFace: Bool { (acceptsSweepExtent && sweepExtent == .toFace) || (!isSketchPlaneHole && hole?.depthKind == .toFace) }
     var endFaceField: ModelInputError.Field { kind == .hole ? .endFace : .support }
     var picksModelFace: Bool {
         kind.usesSolidPlane || kind == .bodyPattern || kind == .shell || kind == .draft || isToFace
             || (kind == .transform && alignsReferences) || usesChamferReferenceFace
     }
     var usesHoleSketchCenters: Bool { kind == .hole && hole?.usesSketchCenters == true }
+    var isSketchPlaneHole: Bool { kind == .hole && hole?.sketchDirection != nil }
+    var supportsMultipleHoleTargets: Bool { kind == .hole && !isSketchPlaneHole && hole.map { $0.depthKind != .toFace } == true }
+    var isScopedHole: Bool { supportsMultipleHoleTargets && usesMultipleHoleTargets }
+    var holeTargetVersions: [BodyVersion] {
+        if isSketchPlaneHole { return sketchHoleTargets }
+        guard kind == .hole, let target else { return [] }
+        return [target] + (isScopedHole ? additionalHoleTargets : [])
+    }
     var supportsPattern: Bool { supportsProfilePattern || (kind == .hole && !usesHoleSketchCenters) || kind == .bodyPattern }
     var usesPitchCircle: Bool { supportsPattern && patternKind == .circular && hole?.seedPlacement == .pitchCircle }
-    var needsTarget: Bool { kind != .leadScrew && (!kind.usesProfile || kind == .cut || mode != .newBody) }
+    var needsTarget: Bool {
+        kind != .leadScrew && kind != .fastenerBlank && (!kind.usesProfile || kind == .cut || mode != .newBody)
+    }
 
-    func accepts(_ role: BodyRole) -> Bool { role == .target ? needsTarget && kind != .hole : kind == .boolean }
+    func accepts(_ role: BodyRole) -> Bool {
+        role == .target ? needsTarget && kind != .hole && kind != .repeatFeature && !isScopedProfileOperation : kind == .boolean
+    }
+
+    mutating func loadProfileCutScope(_ feature: Feature) {
+        usesMultipleCutTargets = feature.isScopedProfileCut
+        profileCutTargets = usesMultipleCutTargets ? feature.profileCutTargets : []
+    }
+
+    mutating func loadProfileJoinScope(_ feature: Feature) {
+        usesMultipleJoinTargets = feature.isScopedProfileJoin
+        profileJoinTargets = usesMultipleJoinTargets ? feature.profileJoinTargets : []
+    }
+
+    mutating func loadHoleScope(_ feature: Feature) {
+        sketchHoleTargets = feature.isSketchPlaneHole ? feature.holeTargets : []
+        if feature.isSketchPlaneHole {
+            usesMultipleHoleTargets = false
+            additionalHoleTargets = []
+            return
+        }
+        usesMultipleHoleTargets = feature.isScopedHole
+        additionalHoleTargets = usesMultipleHoleTargets ? Array(feature.holeTargets.dropFirst()) : []
+    }
+
+    mutating func loadFeatureRepeat(_ feature: Feature, unit: LengthUnit) {
+        guard case .repeatFeature(let parameters) = feature.parameters else { return }
+        repeatSource = feature.repeatSourceID
+        repeatTargets = feature.repeatTargets
+        repeatMode = parameters.mode
+        repeatArrangement = parameters.arrangement
+        let count = String(parameters.count)
+        switch parameters.arrangement {
+        case .linearX:
+            patternColumns = count
+            fields.setLoaded(parameters.spacing, for: .columnSpacing, unit: unit)
+        case .linearY:
+            patternRows = count
+            fields.setLoaded(parameters.spacing, for: .rowSpacing, unit: unit)
+        case .circular:
+            circularCount = count
+            fields.setLoaded(parameters.center.x, for: .patternCenterX, unit: unit)
+            fields.setLoaded(parameters.center.y, for: .patternCenterY, unit: unit)
+            fields.setLoaded(parameters.sweep, for: .sweep, ofAngle: true, unit: unit)
+        }
+    }
+
+    var repeatCountField: ModelInputError.Field {
+        switch repeatArrangement { case .linearX: .columns; case .linearY: .rows; case .circular: .instances }
+    }
+
+    var repeatCenterHasExpressions: Bool { repeatHandleHasFormula(.center, unit: .mm) }
+
+    var repeatSpacingField: ModelInputError.Field { repeatArrangement == .linearY ? .rowSpacing : .columnSpacing }
+
+    func repeatHandleHasFormula(_ handle: RepeatArrangementHandle, unit: LengthUnit) -> Bool {
+        handle.fields(in: self).contains { field in
+            let text = fields[field]
+            return fields.formula(for: text, field: field) != nil
+                || !Dimensions.isDimensionLiteral(text, kind: isAngle(field) ? .angle : .length, unit: unit)
+        }
+    }
+
+    mutating func placeRepeatArrangement(_ edit: RepeatArrangementEdit, unit: LengthUnit) {
+        guard kind == .repeatFeature, edit.handle.isAvailable(in: repeatArrangement),
+              allowsRepeatLiteralPlacement || !repeatHandleHasFormula(edit.handle, unit: unit) else { return }
+        let dimensions = edit.handle.fields(in: self)
+        var changed = false
+        for (field, value) in zip(dimensions, edit.values) {
+            guard value.isFinite, let previous = try? dimensionValue(field, unit: unit),
+                  abs(previous - value) > 8 * max(1, abs(previous), abs(value)).ulp else { continue }
+            fields.type(field)
+            fields.formulas[field] = nil
+            fields[field] = isAngle(field) ? "\(Self.numberText(value / .pi * 180)) deg" : "\(Self.numberText(value)) mm"
+            changed = true
+        }
+        if changed { allowsRepeatLiteralPlacement = false }
+    }
+
+    mutating func placeRepeatCenter(_ center: Point2, unit: LengthUnit) {
+        guard kind == .repeatFeature, repeatArrangement == .circular,
+              !repeatCenterHasExpressions || allowsRepeatLiteralPlacement,
+              SketchCoordinateSpace.planarFace.contains(center) else { return }
+        let coordinates: [(ModelInputError.Field, Double)] = [(.patternCenterX, center.x), (.patternCenterY, center.y)]
+        for (field, value) in coordinates {
+            if let previous = try? dimensionValue(field, unit: unit),
+               abs(previous - value) <= 4 * max(1, abs(previous), abs(value)).ulp { continue }
+            fields.formulas[field] = nil
+            fields[field] = fields.setExact(value, for: field, ofAngle: false, unit: unit)
+        }
+        allowsRepeatLiteralPlacement = false
+    }
+
+    mutating func setRepeatArrangement(_ arrangement: FeatureRepeatParameters.Arrangement) {
+        guard arrangement != repeatArrangement else { return }
+        let previousCount = repeatCountField
+        if repeatArrangement == .linearX && arrangement == .linearY { fields.copy(.columnSpacing, to: .rowSpacing) }
+        if repeatArrangement == .linearY && arrangement == .linearX { fields.copy(.rowSpacing, to: .columnSpacing) }
+        repeatArrangement = arrangement
+        fields.copy(previousCount, to: repeatCountField)
+        allowsRepeatLiteralPlacement = false
+    }
+
+    func featureRepeatParameters(unit: LengthUnit) throws -> FeatureRepeatParameters {
+        let field = repeatCountField
+        let count = try patternCount(fields[field], field: field, unit: unit)
+        switch repeatArrangement {
+        case .linearX, .linearY:
+            let spacing = try dimensionValue(repeatArrangement == .linearX ? .columnSpacing : .rowSpacing, unit: unit)
+            return try .init(mode: repeatMode, arrangement: repeatArrangement, count: count, spacing: spacing)
+        case .circular:
+            return try .init(mode: repeatMode, arrangement: .circular, count: count,
+                             center: patternCenter(unit: unit), sweep: dimensionValue(.sweep, unit: unit))
+        }
+    }
+
     func body(in role: BodyRole) -> BodyVersion? { role == .target ? target : tool }
     func bodyRoleTitle(_ role: BodyRole) -> String {
         guard role == .target else { return role.rawValue }
@@ -1143,13 +1435,36 @@ struct ModelCommand: Equatable {
         case .bodyMirror, .bodySplit: "Plane offset"
         case .bodyScale: "Scale factor"
         case .shell, .sweep, .fittedPart: "Wall thickness"
+        case .fastenerBlank: "Length below head"
         case .loft: "Section wall thickness"
+        case .extrude where sketchHandoff != nil && !usesTwoSidedDepth: mode == .cut ? "Depth" : "Thickness"
         case .extrude, .cut: usesTwoSidedDepth ? "Forward depth" : "Distance"
         default: "Distance"
         }
     }
 
     func feature(unit: LengthUnit) throws -> Feature {
+        try feature(unit: unit, capturingProfileTargets: false)
+    }
+
+    /// A transient tool recipe. The native probe supplies upstream candidate stock separately.
+    func profileCutCaptureFeature(unit: LengthUnit) throws -> Feature {
+        guard enabled, isProfileCut else { throw ModelInputError("Choose an enabled profile cut.", fields: .target) }
+        guard supportsMultipleProfileCutTargets else {
+            throw ModelInputError("Choose Fixed Depth or Through All to capture intersecting bodies.", fields: .support)
+        }
+        return try feature(unit: unit, capturingProfileTargets: true)
+    }
+
+    func profileJoinCaptureFeature(unit: LengthUnit) throws -> Feature {
+        guard enabled, isProfileJoin else { throw ModelInputError("Choose an enabled profile Join.", fields: .target) }
+        guard supportsMultipleProfileJoinTargets else {
+            throw ModelInputError("Choose Fixed Depth to capture intersecting bodies for this Join.", fields: .support)
+        }
+        return try feature(unit: unit, capturingProfileTargets: true)
+    }
+
+    private func feature(unit: LengthUnit, capturingProfileTargets: Bool) throws -> Feature {
         var inputs: [FeatureInput] = []
         if kind == .loft {
             let sections = loftProfiles.compactMap { $0 }
@@ -1166,8 +1481,30 @@ struct ModelCommand: Equatable {
         }
         let selectedCurves = acceptsSelectedContours ? profileCurveIDs : nil
         if selectedCurves?.isEmpty == true { throw ModelInputError("Choose at least one closed contour.", fields: .profile) }
+        let selectedRegion = acceptsSelectedContours && usesProfileRegion ? profileRegion : nil
+        if acceptsSelectedContours, usesProfileRegion, selectedRegion == nil {
+            throw ModelInputError("Choose a closed sketch region.", fields: .profile)
+        }
+        let multipleTargets = isScopedProfileOperation && !capturingProfileTargets
         let targetInput: FeatureInput?
-        if needsTarget {
+        if capturingProfileTargets || kind == .repeatFeature || isSketchPlaneHole {
+            targetInput = nil
+        } else if multipleTargets {
+            let targets = profileOperationTargets
+            let count = Feature.profileCutTargetCount
+            guard count.contains(targets.count) else {
+                if isScopedProfileJoin {
+                    throw ModelInputError("Choose a primary body and 1 to \(count.upperBound - 1) bodies to absorb.", fields: .target)
+                }
+                throw ModelInputError("Choose \(count.lowerBound) to \(count.upperBound) target bodies.", fields: .target)
+            }
+            var bodyIDs: Set<CADID> = []
+            for target in targets where !bodyIDs.insert(target.bodyId).inserted {
+                throw ModelInputError("Each target body can appear once.", fields: [.target], subshapeKey: target.bodyId.description)
+            }
+            targetInput = nil
+            inputs += targets.map(FeatureInput.target)
+        } else if needsTarget {
             guard let target else { throw ModelInputError("Select a \(bodyRoleTitle(.target).lowercased()) body.", fields: .target) }
             targetInput = .target(target)
         } else { targetInput = nil }
@@ -1175,16 +1512,23 @@ struct ModelCommand: Equatable {
             if kind == .loft { inputs.insert(targetInput, at: 0) }
             else if kind != .sweep { inputs.append(targetInput) }
         }
-        let parameters = try buildParameters(inputs: &inputs, targetInput: targetInput, selectedCurves: selectedCurves, unit: unit)
+        let parameters = try buildParameters(inputs: &inputs, targetInput: targetInput, selectedCurves: selectedCurves,
+                                             selectedRegion: selectedRegion, multipleTargets: multipleTargets, unit: unit)
         let expressions = try buildExpressions(for: parameters, unit: unit)
         return Feature(parameters, inputs: inputs, name: name, id: id, enabled: enabled, expressions: expressions)
     }
 
     private func buildParameters(inputs: inout [FeatureInput], targetInput: FeatureInput?,
-                                 selectedCurves: [CADID]?, unit: LengthUnit) throws -> Feature.Parameters {
+                                 selectedCurves: [CADID]?, selectedRegion: SketchRegionReference?,
+                                 multipleTargets: Bool, unit: LengthUnit) throws -> Feature.Parameters {
         switch kind {
         case .extrude, .cut:
             let mode = kind == .cut ? .cut : self.mode
+            if multipleTargets, sweepExtent == .toFace {
+                let message = mode == .join ? "A Join across multiple bodies uses Fixed Depth."
+                    : "A cut across multiple bodies uses Fixed Depth or Through All."
+                throw ModelInputError(message, fields: .target)
+            }
             if isToFace {
                 guard case .face? = endFace, let endFace else { throw ModelInputError("Select a planar end face.", fields: .support) }
                 guard direction.supports(.toFace) else { throw ModelInputError("Choose Normal or Reverse for an extrusion to one face.", fields: .support) }
@@ -1200,10 +1544,40 @@ struct ModelCommand: Equatable {
                                   pattern: try repetitionPattern(unit: unit), thinWallThickness: thickness,
                                   startOffset: try extrusionStartOffset(unit: unit), reverseDistance: reverse,
                                   profileCurveIDs: selectedCurves, draftAngle: try extrusionDraftAngle(unit: unit),
-                                  endOffset: try resolvedEndOffset(unit: unit)))
+                                  endOffset: try resolvedEndOffset(unit: unit), multipleTargets: multipleTargets, profileRegion: selectedRegion))
         case .hole:
             guard let hole else { throw ModelInputError("Select a planar face to place the hole.", fields: .support) }
+            if isSketchPlaneHole {
+                guard hole.usesSketchCenters, let layout = hole.layoutSketch else {
+                    throw ModelInputError("Choose a finished sketch with circles or arcs.", fields: .profile)
+                }
+                let limit = HoleParameters.sketchTargetCount
+                guard limit.contains(sketchHoleTargets.count) else {
+                    throw ModelInputError("Choose 1 to \(limit.upperBound) stock bodies.", fields: .target)
+                }
+                var distinct: Set<CADID> = []
+                for stock in sketchHoleTargets where !distinct.insert(stock.bodyId).inserted {
+                    throw ModelInputError("Choose each stock body once.", fields: [.target], subshapeKey: stock.bodyId.description)
+                }
+                inputs = sketchHoleTargets.map(FeatureInput.target) + [.profile(layout)]
+                return .hole(try hole.parameters(unit: unit, pattern: nil, multipleTargets: sketchHoleTargets.count > 1))
+            }
             inputs.append(hole.support)
+            if isScopedHole {
+                guard let target, case .face(let owner, let key) = hole.support, owner == target, key.isProvenanceKey else {
+                    throw ModelInputError("Select a planar entry face on the entry body.", fields: .support)
+                }
+                let limit = HoleParameters.targetCount
+                guard limit.contains(holeTargetVersions.count) else {
+                    throw ModelInputError("Choose 1 to \(limit.upperBound - 1) additional stock bodies.", fields: .target)
+                }
+                var distinct = Set([target.bodyId])
+                for stock in additionalHoleTargets where !distinct.insert(stock.bodyId).inserted {
+                    throw ModelInputError("Choose each stock body once, apart from the entry body.", fields: [.target],
+                                          subshapeKey: stock.bodyId.description)
+                }
+                inputs += additionalHoleTargets.map(FeatureInput.target)
+            }
             if isToFace {
                 guard case .face? = endFace, let endFace else {
                     throw ModelInputError("Choose a planar end face for the hole.", fields: .endFace)
@@ -1217,7 +1591,7 @@ struct ModelCommand: Equatable {
                 inputs.append(.profile(layoutSketch))
             }
             return .hole(try hole.parameters(unit: unit, pattern: repetitionPattern(unit: unit),
-                                             endOffset: resolvedEndOffset(unit: unit)))
+                                             endOffset: resolvedEndOffset(unit: unit), multipleTargets: isScopedHole))
         case .revolve:
             let revolveAxis: RevolveParameters.Axis
             switch revolveAxisSource {
@@ -1235,7 +1609,7 @@ struct ModelCommand: Equatable {
             let angle = try dimensionValue(.amount, unit: unit)
             guard (1e-6...2 * Double.pi).contains(abs(angle)) else { throw ModelInputError("Enter a nonzero angle up to 360°.", fields: .amount) }
             return .revolve(.init(angle: angle, mode: mode, axis: revolveAxis, profileCurveIDs: selectedCurves,
-                                  pattern: try repetitionPattern(unit: unit)))
+                                  pattern: try repetitionPattern(unit: unit), multipleTargets: multipleTargets, profileRegion: selectedRegion))
         case .fillet, .chamfer:
             guard let target, !edgeSlots.isEmpty else { throw ModelInputError("Select at least one edge.", fields: .edges) }
             guard edgeSlots.allSatisfy({ $0.body == target }) else {
@@ -1302,6 +1676,19 @@ struct ModelCommand: Equatable {
                                          followsSource: fittedPartFollowsSource, fixedPlacement: fittedPartFixedPlacement))
         case .bodyScale:
             return .bodyScale(try .init(factor: scaleFactor(unit: unit), pivot: pivotValue(unit: unit)))
+        case .repeatFeature:
+            guard let repeatSource, repeatSource != id else {
+                throw ModelInputError("Choose an earlier feature to repeat.", fields: .profile)
+            }
+            guard !repeatTargets.isEmpty else {
+                throw ModelInputError("Choose a source with available target stock.", fields: .target)
+            }
+            var seen: Set<CADID> = []
+            for version in repeatTargets where !seen.insert(version.bodyId).inserted {
+                throw ModelInputError("Each target body can appear once.", fields: [.target], subshapeKey: version.bodyId.description)
+            }
+            inputs = [.featureSource(repeatSource)] + repeatTargets.map(FeatureInput.target)
+            return .repeatFeature(try featureRepeatParameters(unit: unit))
         case .bodyPattern:
             guard let pattern = try repetitionPattern(unit: unit) else { throw ModelInputError("Choose a rectangular or circular pattern.") }
             if let patternFace {
@@ -1329,9 +1716,11 @@ struct ModelCommand: Equatable {
             guard let target, let threadWall else { throw ModelInputError("Choose a cylindrical wall.", fields: .faces) }
             guard let threadRim else { throw ModelInputError("Choose a circular start rim on the wall.", fields: .edges) }
             inputs += [.face(target, threadWall), .edge(target, threadRim)]
-            return .thread(try .init(nominalDiameter: dimensionValue(.threadDiameter, unit: unit),
-                                     pitch: dimensionValue(.threadPitch, unit: unit),
-                                     length: dimensionValue(.threadLength, unit: unit)))
+            let offset = usesThreadEntryRelief ? try dimensionValue(.threadStartOffset, unit: unit) : nil
+            return .thread(try .init(nominalDiameter: threadSize?.nominalDiameter ?? dimensionValue(.threadDiameter, unit: unit),
+                                     pitch: threadSize?.pitch ?? dimensionValue(.threadPitch, unit: unit),
+                                     length: dimensionValue(.threadLength, unit: unit), size: threadSize, hand: threadHand,
+                                     startOffset: offset))
         case .leadScrew:
             let starts = try leadScrewStarts(unit: unit)
             return .leadScrew(try .init(family: leadScrewFamily, nominalDiameter: dimensionValue(.threadDiameter, unit: unit),
@@ -1340,6 +1729,8 @@ struct ModelCommand: Equatable {
         case .matchingNut:
             return .matchingNut(try .init(length: dimensionValue(.threadLength, unit: unit),
                                          radialClearance: dimensionValue(.nutClearance, unit: unit)))
+        case .fastenerBlank:
+            return .socketHeadFastener(try .init(size: fastenerSize, length: dimensionValue(.amount, unit: unit)))
         case .loft:
             let wall = loftHollow ? try length(unit) : nil
             if mode != .newBody { return .loftOnBody(try .init(mode: mode, wallThickness: wall)) }
@@ -1363,7 +1754,8 @@ struct ModelCommand: Equatable {
             guard let text = ModelNumericInput(field, for: self, sketchSpace: .datum)?.text(in: self) else { continue }
             if let previous = fields.formula(for: text, field: field) {
                 expressions.append(.init(field: field, formula: previous))
-            } else if fields.linksParameter(text, field: field, kind: type, unit: unit) {
+            } else if fields.linksParameter(text, field: field, kind: type, unit: unit)
+                        || kind == .repeatFeature && !Dimensions.isDimensionLiteral(text, kind: type, unit: unit) {
                 expressions.append(.init(field: field, formula: try ParameterFormula(text, unit: unit)))
             }
         }
@@ -1387,11 +1779,12 @@ struct ModelCommand: Equatable {
         return expressions
     }
 
-    func usingParameters(_ values: [String: ParameterValue], expressions: [FeatureExpression] = []) -> Self {
+    func usingParameters(_ values: [String: ParameterValue], expressions: [FeatureExpression] = [],
+                         namesByID: [CADID: String]? = nil, missingByName: [String: MissingParameterBinding] = [:]) -> Self {
         var command = self
         let formulas = Dictionary(uniqueKeysWithValues: expressions.map { ($0.field, $0.formula) })
-        command.fields.setParameters(values, formulas: formulas)
-        command.hole?.fields.setParameters(values, formulas: formulas)
+        command.fields.setParameters(values, formulas: formulas, namesByID: namesByID, missingByName: missingByName)
+        command.hole?.fields.setParameters(values, formulas: formulas, namesByID: namesByID, missingByName: missingByName)
         for expression in expressions {
             ModelNumericInput(expression.field, for: command, sketchSpace: .datum)?.setText(expression.formula.localized(), in: &command)
         }
@@ -1481,7 +1874,8 @@ struct ModelCommand: Equatable {
                 }
             }
         }
-        updated.hole?.fields.setParameters(updated.fields.parameters, formulas: updated.fields.formulas)
+        updated.hole?.fields.setParameters(updated.fields.parameters, formulas: updated.fields.formulas,
+                                           namesByID: updated.fields.parameterNamesByID, missingByName: updated.fields.missingParameters)
         self = updated
     }
 
@@ -1591,7 +1985,8 @@ struct ModelCommand: Equatable {
         if hole.usesSketchCenters {
             guard let sketchCenters, !sketchCenters.isEmpty else { return nil }
             return HolePlacementGuide(center: .zero, diameter: shaft, entranceDiameter: entrance, pattern: nil,
-                                      frame: hole.layoutFrame, placementOrigin: .authoredFrame, explicitCenters: sketchCenters)
+                                      frame: hole.layoutFrame, placementOrigin: .authoredFrame, explicitCenters: sketchCenters,
+                                      sketchDirection: hole.sketchDirection)
         }
         let center: Point2
         if usesPitchCircle {
@@ -1711,6 +2106,11 @@ struct ModelCommand: Equatable {
     mutating func exactDimensionText(_ value: Double, for field: ModelInputError.Field, unit: LengthUnit) -> String {
         fields.setExact(value, for: field, ofAngle: isAngle(field), unit: unit)
     }
+
+    func hasLiteralLength(_ field: ModelInputError.Field, unit: LengthUnit) -> Bool {
+        let text = fields[field]
+        return fields.formula(for: text, field: field) == nil && Dimensions.isDimensionLiteral(text, kind: .length, unit: unit)
+    }
     fileprivate mutating func editStore(for field: ModelInputError.Field, _ body: (inout NumericFieldStore) -> Void) {
         if field.isHoleDimension { if var hole { body(&hole.fields); self.hole = hole } } else { body(&fields) }
     }
@@ -1767,13 +2167,21 @@ struct ModelNumericInput {
         let length = 0.001...100_000.0, diameter = 0.002...100_000.0, sweep = 1e-6...(2 * Double.pi)
         let faceLimit = SketchCoordinateSpace.planarFace.coordinateLimit
         let patternLimit = switch command.kind {
-        case .hole: faceLimit; case .bodyPattern: command.bodyPatternCoordinateSpace.coordinateLimit; default: sketchSpace.coordinateLimit
+        case .hole, .repeatFeature: faceLimit
+        case .bodyPattern: command.bodyPatternCoordinateSpace.coordinateLimit
+        default: sketchSpace.coordinateLimit
         }
         let unrestricted = -Double.greatestFiniteMagnitude...Double.greatestFiniteMagnitude
         func count(_ pairedWith: String) -> ClosedRange<Double> {
             let other: ModelInputError.Field = field == .columns ? .rows : .columns
             let paired = min(CutPattern.maximumInstances, max(1, (try? command.patternCount(pairedWith, field: other)) ?? 1))
             return Double(paired == 1 ? 2 : 1)...Double(CutPattern.maximumInstances / paired)
+        }
+        if command.kind == .repeatFeature, [.columns, .rows, .instances].contains(field) {
+            guard field == command.repeatCountField else { return nil }
+            let limits = FeatureRepeatParameters.instanceCount
+            self.init(field, .count, Double(limits.lowerBound)...Double(limits.upperBound))
+            return
         }
         switch field {
         case .amount:
@@ -1787,6 +2195,7 @@ struct ModelNumericInput {
             case .bodyMirror: BodyMirrorParameters.offsetRange; case .bodySplit: BodySplitParameters.offsetRange
             case .shell: ShellParameters.thicknessRange; case .loft: Feature.loftWallThicknessRange
             case .sweep: SweepParameters.wallThicknessRange; case .fittedPart: FittedPartParameters.thicknessRange
+            case .fastenerBlank: SocketHeadFastenerParameters.lengthRange
             default: length
             }
             self.init(field, angle ? .angle : .length, range, keepSign: angle)
@@ -1811,10 +2220,12 @@ struct ModelNumericInput {
         case .threadDiameter, .threadPitch, .threadLength:
             let limits: ClosedRange<Double>
             switch (command.kind, field) {
-            case (.thread, .threadDiameter): limits = ThreadParameters.diameterRange
-            case (.thread, .threadPitch): limits = ThreadParameters.pitchRange
+            case (.thread, .threadDiameter) where command.threadSize == nil: limits = ThreadParameters.diameterRange
+            case (.thread, .threadPitch) where command.threadSize == nil: limits = ThreadParameters.pitchRange
             case (.thread, .threadLength):
-                limits = ThreadParameters.pitchRange.lowerBound...(ThreadParameters.maximumTurns * ThreadParameters.pitchRange.upperBound)
+                let turns = command.usesThreadEntryRelief ? ThreadParameters.advancedMaximumTurns : ThreadParameters.maximumTurns
+                let pitch = command.threadSize?.pitch
+                limits = (pitch ?? ThreadParameters.pitchRange.lowerBound)...(turns * (pitch ?? ThreadParameters.pitchRange.upperBound))
             case (.leadScrew, .threadDiameter): limits = LeadScrewParameters.diameterRange
             case (.leadScrew, .threadPitch): limits = LeadScrewParameters.pitchRange
             case (.leadScrew, .threadLength): limits = LeadScrewParameters.lengthRange
@@ -1822,6 +2233,9 @@ struct ModelNumericInput {
             default: return nil
             }
             self.init(field, .length, limits)
+        case .threadStartOffset:
+            guard command.kind == .thread, command.usesThreadEntryRelief else { return nil }
+            self.init(field, .length, ThreadParameters.startOffsetRange)
         case .leadStarts:
             guard command.kind == .leadScrew else { return nil }
             let starts = LeadScrewParameters.startsRange
@@ -1931,10 +2345,14 @@ struct ModelNumericInput {
 
     func setText(_ text: String, in command: inout ModelCommand) {
         guard text != self.text(in: command) else { return }
+        if field == .diameter { command.clearHolePreset() }
+        if field == .threadStartOffset { command.hasThreadStartOffset = true }
         command.editStore(for: field) { $0[field] = text; if kind != .count { $0.type(field) } }
     }
 
     func setExact(_ value: Double, unit: LengthUnit, in command: inout ModelCommand) {
+        if field == .diameter { command.clearHolePreset() }
+        if field == .threadStartOffset { command.hasThreadStartOffset = true }
         command.editStore(for: field) {
             switch kind {
             case .count: $0[field] = String(Int(value))
@@ -1953,10 +2371,12 @@ struct HoleCommandDraft: Equatable {
     private(set) var frame: SketchFrame, layoutFrame: SketchFrame
     private(set) var support: FeatureInput
     private(set) var placementOrigin = HoleParameters.PlacementOrigin.authoredFrame
+    private(set) var preset: HolePreset?
     private var stored: HoleParameters?
     private var preservesLegacyPlacement = false
     fileprivate var fields: NumericFieldStore
     var usesSketchCenters = false, layoutSketch: CADID?, sketchCenters: [CADID] = []
+    var sketchDirection: HoleParameters.SketchDirection?
     var seedPlacement = SeedPlacement.cartesian, depthKind = Depth.blind, usesDrillPoint = false
     var hasActiveDrillPoint: Bool { depthKind == .blind && usesDrillPoint }
     var entrance = Entrance.standard, omittedPositions: Set<HolePatternPosition> = []
@@ -1965,7 +2385,14 @@ struct HoleCommandDraft: Equatable {
     var centerY: String { get { fields[.centerY] } set { fields[.centerY] = newValue } }
     var pitchDiameter: String { get { fields[.pitchDiameter] } set { fields[.pitchDiameter] = newValue } }
     var seedAngle: String { get { fields[.seedAngle] } set { fields[.seedAngle] = newValue } }
-    var diameter: String { get { fields[.diameter] } set { fields[.diameter] = newValue } }
+    var diameter: String {
+        get { fields[.diameter] }
+        set {
+            guard fields[.diameter] != newValue else { return }
+            clearPreset()
+            fields[.diameter] = newValue
+        }
+    }
     var depth: String { get { fields[.blindDepth] } set { fields[.blindDepth] = newValue } }
     var drillPointAngle: String { get { fields[.drillPointAngle] } set { fields[.drillPointAngle] = newValue } }
     var entranceDiameter: String { get { fields[.entranceDiameter] } set { fields[.entranceDiameter] = newValue } }
@@ -1986,8 +2413,10 @@ struct HoleCommandDraft: Equatable {
          support: FeatureInput, unit: LengthUnit, layoutSketch: CADID? = nil) {
         self.init(frame: frame ?? parameters.frame, layoutFrame: layoutFrame, support: support, unit: unit)
         stored = parameters; preservesLegacyPlacement = frame == nil
+        preset = parameters.preset
         placementOrigin = parameters.placementOrigin; omittedPositions = parameters.omittedPositions
         usesSketchCenters = parameters.sketchCenters != nil
+        sketchDirection = parameters.sketchDirection
         self.layoutSketch = layoutSketch; sketchCenters = parameters.sketchCenters ?? []
         fields.setLoaded(parameters.center.x, for: .centerX, unit: unit)
         fields.setLoaded(parameters.center.y, for: .centerY, unit: unit)
@@ -2016,6 +2445,35 @@ struct HoleCommandDraft: Equatable {
             fields.setLoaded(diameter, for: .entranceDiameter, unit: unit)
             fields.setLoaded(angle, for: .entranceAngle, ofAngle: true, unit: unit)
         }
+    }
+
+    init(sketchLayout: CADID, frame: SketchFrame, direction: HoleParameters.SketchDirection = .normal, unit: LengthUnit) {
+        self.init(frame: frame, support: .profile(sketchLayout), unit: unit)
+        usesSketchCenters = true
+        layoutSketch = sketchLayout
+        sketchDirection = direction
+    }
+
+    mutating func setSketchPlaneLayout(_ id: CADID?, frame: SketchFrame?) {
+        guard sketchDirection != nil else { return }
+        if layoutSketch != id { sketchCenters = [] }
+        layoutSketch = id
+        if let id { support = .profile(id) }
+        if let frame {
+            self.frame = frame
+            layoutFrame = frame
+        }
+    }
+
+    fileprivate mutating func applyPreset(_ preset: HolePreset, unit: LengthUnit) {
+        self.preset = preset
+        fields.formulas[.diameter] = nil
+        fields.reset([.diameter]); fields.setLoaded(preset.diameter, for: .diameter, unit: unit)
+    }
+
+    fileprivate mutating func clearPreset() {
+        guard preset != nil else { return }
+        preset = nil; fields.formulas[.diameter] = nil
     }
 
     func placementCoordinates(at location: SIMD3<Double>) -> Point2 {
@@ -2071,7 +2529,13 @@ struct HoleCommandDraft: Equatable {
         return total.isFinite ? total : nil
     }
 
-    func parameters(unit: LengthUnit, pattern: CutPattern?, endOffset: Double? = nil) throws -> HoleParameters {
+    func parameters(unit: LengthUnit, pattern: CutPattern?, endOffset: Double? = nil,
+                    multipleTargets: Bool = false) throws -> HoleParameters {
+        if sketchDirection != nil {
+            guard usesSketchCenters else { throw ModelInputError("Select sketch centers for the hole.", fields: .profile) }
+            guard depthKind != .toFace else { throw ModelInputError("Choose Blind or Through All from a sketch plane.", fields: .endFace) }
+            guard entrance == .standard else { throw ModelInputError("Choose a standard hole from the sketch plane.", fields: .entranceDiameter) }
+        }
         let depth: HoleParameters.Depth = switch depthKind {
         case .blind: .blind(try dimensionValue(.blindDepth, unit: unit))
         case .throughAll: .throughAll; case .toFace: .toFace
@@ -2083,21 +2547,23 @@ struct HoleCommandDraft: Equatable {
         case .countersink: .countersink(diameter: try dimensionValue(.entranceDiameter, unit: unit),
                                         angle: try dimensionValue(.entranceAngle, unit: unit))
         }
-        let diameter = try dimensionValue(.diameter, unit: unit)
+        let diameter = try preset?.diameter ?? dimensionValue(.diameter, unit: unit)
         let pointAngle = hasActiveDrillPoint ? try dimensionValue(.drillPointAngle, unit: unit) : nil
         if usesSketchCenters {
             return try HoleParameters(frame: frame, center: .zero, diameter: diameter, depth: depth, entrance: entrance,
-                                      drillPointAngle: pointAngle, sketchCenters: sketchCenters, endOffset: endOffset)
+                                      drillPointAngle: pointAngle, sketchCenters: sketchCenters, endOffset: endOffset, preset: preset,
+                                      multipleTargets: multipleTargets, sketchDirection: sketchDirection)
         }
         if seedPlacement == .pitchCircle, case .circular(let circular)? = pattern {
             return try HoleParameters(frame: frame, pitchCircle: pitchCircle(unit: unit), diameter: diameter,
                                       depth: depth, entrance: entrance, circularPattern: circular,
                                       placementOrigin: placementOrigin, omittedPositions: omittedPositions,
-                                      drillPointAngle: pointAngle, endOffset: endOffset)
+                                      drillPointAngle: pointAngle, endOffset: endOffset, preset: preset, multipleTargets: multipleTargets)
         }
         return try HoleParameters(frame: frame, center: cartesianCenter(unit: unit), diameter: diameter,
                                   depth: depth, entrance: entrance, pattern: pattern, placementOrigin: placementOrigin,
-                                  omittedPositions: omittedPositions, drillPointAngle: pointAngle, endOffset: endOffset)
+                                  omittedPositions: omittedPositions, drillPointAngle: pointAngle, endOffset: endOffset, preset: preset,
+                                  multipleTargets: multipleTargets)
             .preservingLegacyPlacement(from: preservesLegacyPlacement && stored?.placementOrigin == placementOrigin ? stored : nil)
     }
 }
@@ -2146,6 +2612,7 @@ struct HolePlacementGuide: Equatable {
     private let orbit: Curve?
     private let positions: [HolePatternPosition]
     private let omittedPositions: Set<HolePatternPosition>
+    private let sketchDirection: HoleParameters.SketchDirection?
 
     init(parameters: HoleParameters, frame: SketchFrame, sketchCenters: [Point2]? = nil) {
         let entrance: Double? = switch parameters.entrance {
@@ -2155,12 +2622,12 @@ struct HolePlacementGuide: Equatable {
         self.init(center: parameters.center, diameter: parameters.diameter, entranceDiameter: entrance,
                   pattern: parameters.pattern, frame: frame, placementOrigin: parameters.placementOrigin,
                   omittedPositions: parameters.omittedPositions,
-                  explicitCenters: parameters.sketchCenters == nil ? nil : sketchCenters ?? [])
+                  explicitCenters: parameters.sketchCenters == nil ? nil : sketchCenters ?? [], sketchDirection: parameters.sketchDirection)
     }
 
     fileprivate init(center: Point2, diameter: Double, entranceDiameter: Double?, pattern: CutPattern?, frame: SketchFrame,
                      placementOrigin: HoleParameters.PlacementOrigin, omittedPositions: Set<HolePatternPosition> = [],
-                     explicitCenters: [Point2]? = nil) {
+                     explicitCenters: [Point2]? = nil, sketchDirection: HoleParameters.SketchDirection? = nil) {
         centers = pattern?.instanceTransforms.map { $0.apply(to: center) } ?? explicitCenters ?? [center]
         if case .circular(let circle)? = pattern {
             let offset = center - circle.center, radius = simd_length(offset)
@@ -2171,6 +2638,7 @@ struct HolePlacementGuide: Equatable {
         }
         radii = [diameter / 2] + (entranceDiameter.map { [$0 / 2] } ?? [])
         self.frame = frame; self.placementOrigin = placementOrigin
+        self.sketchDirection = sketchDirection
         positions = pattern?.holePositions ?? []; self.omittedPositions = omittedPositions
     }
 
@@ -2187,6 +2655,18 @@ struct HolePlacementGuide: Equatable {
     }
 
     var referenceOriginLines: [SIMD3<Double>] { placementOrigin == .faceCentroid ? crossLines(around: .zero, span: radii[0] * 0.65) : [] }
+
+    var directionLines: [SIMD3<Double>] {
+        guard let sketchDirection else { return [] }
+        let axis = sketchDirection == .normal ? frame.normal : -frame.normal
+        let length = min(24, max(2, radii[0] * 4))
+        let wingX = frame.xDirection * (length * 0.14), wingY = frame.yDirection * (length * 0.14)
+        return includedCenters.flatMap { center in
+            let origin = frame.world(center), tip = origin + axis * length
+            let head = tip - axis * (length * 0.28)
+            return [origin, tip, tip, head + wingX, tip, head - wingX, tip, head + wingY, tip, head - wingY]
+        }
+    }
 
     var orbitLines: [SIMD3<Double>] {
         guard let patternCenter else { return [] }

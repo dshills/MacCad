@@ -49,8 +49,9 @@ public enum SketchDXF {
 
     /// Writes the analytic boundary curves of a validated closed profile, including its openings.
     public static func encode(_ curves: [Curve], unit: Unit) throws -> Data {
-        guard !curves.isEmpty else { throw SketchError.invalid("Choose a closed profile to export.") }
-        guard curves.count <= maximumCurveCount else { throw curveLimit }
+        let profile = curves.filter(\.isProfileEdge)
+        guard !profile.isEmpty else { throw SketchError.invalid("Choose a closed profile to export.") }
+        guard profile.count <= maximumCurveCount else { throw curveLimit }
         var output = [
             "0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1015",
             "9", "$INSUNITS", "70", String(unit.code), "0", "ENDSEC", "0", "SECTION", "2", "ENTITIES"
@@ -63,10 +64,11 @@ public enum SketchDXF {
             ["0", kind.rawValue, "100", "AcDbEntity", "8", "0", "100", subclass] + position(point)
         }
         func degrees(_ radians: Double) -> String { String(Curve.positiveAngle(radians) * (180 / .pi)) }
-        for curve in curves {
+        for curve in profile {
             try Task.checkCancellation()
             try validate(curve)
             switch curve {
+            case .point: continue
             case .line(let start, let end):
                 output += entity(.line, subclass: "AcDbLine", at: start) + position(end, fromCode: 11)
             case .circle(let center, let radius):

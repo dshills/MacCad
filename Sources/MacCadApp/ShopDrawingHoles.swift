@@ -3,6 +3,36 @@ import MacCadCore
 import MacCadSketch
 import simd
 
+extension PartEvaluation {
+    func repeatHoleSeedCenter(_ hole: HoleParameters, source: Feature) -> Point2? {
+        guard let centers = hole.sketchCenters else { return hole.center }
+        guard case .profile(let sketchID)? = source.inputs.last, let layout = sketches[sketchID],
+              let entry = holeLayoutFrames[source.id] else { return nil }
+        return SceneDocument.projectedHoleCenters(centers, from: layout, onto: entry).first
+    }
+
+    func drawingHoleParameters(for feature: Feature) -> HoleParameters? {
+        if case .hole(let hole) = feature.parameters { return hole }
+        guard case .repeatFeature(let repeatParameters) = feature.parameters,
+              let id = feature.repeatSourceID, let source = package.manifest.features.first(where: { $0.id == id }),
+              case .hole(let hole) = source.parameters,
+              let frame = repeatSourceFrames[feature.id],
+              let center = repeatHoleSeedCenter(hole, source: source) else { return nil }
+        return try? HoleParameters(frame: frame, center: center, diameter: hole.diameter, depth: hole.depth,
+                                   entrance: hole.entrance, pattern: repeatParameters.cutPattern,
+                                   drillPointAngle: hole.drillPointAngle, preset: hole.preset,
+                                   multipleTargets: feature.repeatTargets.count > 1)
+    }
+
+    func drawingHoleDiagnostics(for feature: Feature, on stock: BodyVersion? = nil) -> CutPatternDiagnostics? {
+        if feature.repeatSourceID != nil { return repeatDrawingCutDiagnostics(for: feature.id, on: stock) }
+        if feature.isScopedHole || feature.isSketchPlaneHole, let stock {
+            return scopedCutRemovals[feature.id]?.first { $0.target == stock }?.patternDiagnostics
+        }
+        return patternCutDiagnostics[feature.id]
+    }
+}
+
 struct ShopDrawingCenter: Identifiable, Sendable {
     let id: ShopDrawingHoleCenter
     let label: String
@@ -47,6 +77,16 @@ struct ShopDrawingHole: Sendable {
         issue == nil && simd_dot(outward, view.towardViewer) > 0 &&
             simd_length(simd_cross(outward, view.towardViewer)) <= sin(SketchSolver.angularTolerance)
     }
+
+    func placed(by pose: AssemblyRigidPose) -> Self {
+        let centers = centers.map {
+            ShopDrawingCenter(id: $0.id, label: $0.label, world: pose.point($0.world), aliasIDs: $0.aliasIDs,
+                              sketchCenterOrdinal: $0.sketchCenterOrdinal)
+        }
+        let circle = boltCircle.map { BoltCircle(center: pose.point($0.center), radius: $0.radius) }
+        return Self(id: id, title: title, lines: lines, centers: centers, outward: pose.rotation.act(outward),
+                    entranceRadius: entranceRadius, boltCircle: circle, issue: issue)
+    }
 }
 
 struct ShopDrawingThread: Sendable {
@@ -56,11 +96,37 @@ struct ShopDrawingThread: Sendable {
         let radius: Double
     }
 
+    private struct StartNote: Sendable {
+        let point: SIMD3<Double>
+        let unit: LengthUnit
+
+        var text: String {
+            func length(_ value: Double) -> String { "\(Dimensions.format(value, unit: unit)) \(unit.rawValue)" }
+            return "Start X \(length(point.x)) · Y \(length(point.y)) · Z \(length(point.z))"
+        }
+    }
+
     let id: CADID
     let title: String
-    let lines: [String]
+    private let notes: [String]
+    private let start: StartNote?
     let entry: Entry?
     let issue: String?
+
+    var lines: [String] {
+        guard let start else { return notes }
+        return notes + [start.text]
+    }
+
+    private init(id: CADID, title: String, notes: [String], start: StartNote? = nil, entry: Entry?, issue: String?) {
+        self.id = id; self.title = title; self.notes = notes; self.start = start; self.entry = entry; self.issue = issue
+    }
+
+    func placed(by pose: AssemblyRigidPose) -> Self {
+        let entry = entry.map { Entry(center: pose.point($0.center), outward: pose.rotation.act($0.outward), radius: $0.radius) }
+        let start = start.map { StartNote(point: pose.point($0.point), unit: $0.unit) }
+        return Self(id: id, title: title, notes: notes, start: start, entry: entry, issue: issue)
+    }
 
     private struct Placement {
         var center: SIMD3<Double>
@@ -103,7 +169,7 @@ struct ShopDrawingThread: Sendable {
             guard target.bodyId == body.id || history.contains(source) else { continue }
             try Task.checkCancellation()
             func unavailable(_ issue: String, title: String? = nil) -> Self {
-                Self(id: feature.id, title: title ?? feature.name, lines: [], entry: nil, issue: issue)
+                Self(id: feature.id, title: title ?? feature.name, notes: [], entry: nil, issue: issue)
             }
             guard part.states[feature.id] == .valid, let threaded = part.versions[source] else {
                 threads.append(unavailable(part.states[feature.id]?.message ?? "The Thread result is unavailable."))
@@ -121,7 +187,15 @@ struct ShopDrawingThread: Sendable {
                 }
                 let input = try feature.validatedThreadInputs()
                 let support = try await geometry.threadSupport(stock.scene.solid, wall: input.wall, start: input.rim)
-                let original = Placement(center: support.startCenter, inward: support.inward)
+                let original = Placement(center: support.startCenter, inward: support.inward, isRightHanded: parameters.hand == .right)
+                let entryRadius: Double?
+                if parameters.usesAdvancedGeometry {
+                    do {
+                        entryRadius = try await geometry.threadEntryRadius(of: threaded.scene.solid, stockDiameter: support.stockDiameter,
+                            startCenter: support.startCenter, inward: support.inward, isInternal: support.isInternal, parameters: parameters)
+                    } catch is CancellationError { throw CancellationError() }
+                    catch { entryRadius = nil }
+                } else { entryRadius = support.stockDiameter / 2 }
                 var notesByPlacement: [[BodyFeatureHistory.PlacementStep]: Int] = [:]
                 func record(_ note: Self, for placement: [BodyFeatureHistory.PlacementStep]) {
                     if let index = notesByPlacement[placement] {
@@ -152,17 +226,24 @@ struct ShopDrawingThread: Sendable {
                             continue
                         case .retained(let retained): placement = retained
                         }
-                        let center = placement.center
-                        let entry = Entry(center: center, outward: -placement.inward, radius: support.stockDiameter * placement.scale / 2)
+                        let entry = entryRadius.map {
+                            Entry(center: placement.center, outward: -placement.inward, radius: $0 * placement.scale)
+                        }
+                        let start = placement.center + placement.inward * (parameters.firstHelicalCenterOffset * placement.scale)
                         let diameter = Dimensions.format(parameters.nominalDiameter * placement.scale, unit: .mm)
                         let pitch = Dimensions.format(parameters.pitch * placement.scale, unit: .mm)
+                        let designation: String = if let size = parameters.size {
+                            placement.scale == 1 ? size.label : "Ø\(diameter) mm × \(pitch) mm"
+                        } else { "M\(diameter) × \(pitch)" }
                         let form = support.isInternal ? "Internal" : "External"
                         let hand = placement.isRightHanded ? "Right-hand" : "Left-hand"
                         let depth = min(parameters.length, support.availableLength) * placement.scale
-                        let lines = ["M\(diameter) × \(pitch) · \(form) · \(hand)",
-                                     "Threaded length \(length(depth))",
-                                     "Start X \(length(center.x)) · Y \(length(center.y)) · Z \(length(center.z))"]
-                        record(Self(id: feature.id, title: title, lines: lines, entry: entry, issue: nil), for: placementKey)
+                        var notes = ["\(designation) · \(form) · \(hand)", "Threaded length \(length(depth))"]
+                        if parameters.usesAdvancedGeometry {
+                            notes.append("Start offset \(length((parameters.startOffset ?? 0) * placement.scale))")
+                        }
+                        record(Self(id: feature.id, title: title, notes: notes, start: StartNote(point: start, unit: unit),
+                                    entry: entry, issue: nil), for: placementKey)
                     } catch is CancellationError {
                         throw CancellationError()
                     } catch {
@@ -469,11 +550,26 @@ enum ShopDrawingHoles {
         var drawings: [ShopDrawingHole] = []
         let unit = part.package.manifest.displayLengthUnit
         let history = history ?? BodyFeatureGraph(of: body, in: part)
-        for feature in part.package.manifest.features {
-            guard feature.enabled, case .hole(let hole) = feature.parameters,
-                  case .target(let target)? = feature.inputs.first else { continue }
-            let drilled = BodyVersion(target.bodyId, feature.id)
-            guard target.bodyId == body.id || history.contains(drilled) else { continue }
+        let features = part.package.manifest.features
+        let records = Dictionary(uniqueKeysWithValues: features.map { ($0.id, $0) })
+        let sources = features.flatMap { feature -> [(Feature, BodyVersion)] in
+            guard feature.enabled else { return [] }
+            let targets: [BodyVersion]
+            if case .hole = feature.parameters {
+                targets = feature.holeTargets
+            } else if let seed = feature.repeatSourceID {
+                if let source = records[seed], case .hole = source.parameters {
+                    targets = feature.repeatTargets
+                } else if records[seed] == nil, part.states[feature.id] != .valid {
+                    targets = feature.repeatTargets
+                } else { return [] }
+            } else { return [] }
+            return targets.compactMap { target in
+                let version = BodyVersion(target.bodyId, feature.id)
+                return target.bodyId == body.id || history.contains(version) ? (feature, version) : nil
+            }
+        }
+        for (feature, drilled) in sources {
             try Task.checkCancellation()
 
             func unavailable(_ message: String, title: String? = nil) -> ShopDrawingHole {
@@ -483,7 +579,11 @@ enum ShopDrawingHoles {
 
             let state = part.states[feature.id]
             guard state == .valid else {
-                drawings.append(unavailable(state?.message ?? "The Hole result is unavailable."))
+                drawings.append(unavailable(state?.message ?? "\(feature.name) is unavailable."))
+                continue
+            }
+            guard let hole = part.drawingHoleParameters(for: feature) else {
+                drawings.append(unavailable("The hole source geometry could not be resolved."))
                 continue
             }
             let paths: [BlueprintHolePath]
@@ -496,7 +596,9 @@ enum ShopDrawingHoles {
                 continue
             }
 
-            let diagnostics = part.patternCutDiagnostics[feature.id]
+            let targets = feature.repeatSourceID == nil ? feature.holeTargets : feature.repeatTargets
+            let localStock = targets.first { $0.bodyId == drilled.bodyId }
+            let diagnostics = part.drawingHoleDiagnostics(for: feature, on: localStock)
             let positions = HoleCutPositions(hole: hole, diagnostics: diagnostics)
             let references: [ShopDrawingHoleCenter.Position]
             if let pattern = hole.pattern {
@@ -512,7 +614,7 @@ enum ShopDrawingHoles {
                 references = [.seed]
             }
             let excluded = positions.excluded
-            let included = Set(references.indices.filter { !excluded.contains($0 + 1) })
+            let included = part.holeCutPositionOffsets[drilled] ?? Set(references.indices.filter { !excluded.contains($0 + 1) })
             let pathsByPlacement = Dictionary(grouping: paths, by: \.placementKey)
             var visited: Set<[BodyFeatureHistory.PlacementStep]> = []
             for path in paths where visited.insert(path.placementKey).inserted {
@@ -569,36 +671,76 @@ enum ShopDrawingHoles {
                     let name = ShopDrawingCenter.positionLabel(for: position, sketchCenterOrdinal: index + 1)
                     return "\(title) · \(name)"
                 }
-                let centers = guide.centers.indices.compactMap { index -> ShopDrawingCenter? in
-                    guard retained.contains(index) else { return nil }
+                func center(at index: Int, world: SIMD3<Double>) -> ShopDrawingCenter {
                     let id = ShopDrawingHoleCenter(featureID: feature.id, position: references[index], copies: path.copies)
                     let aliases = Set(equivalentPaths.dropFirst().map {
                         ShopDrawingHoleCenter(featureID: feature.id, position: references[index], copies: $0.copies)
                     }).subtracting([id])
                     let ordinal: Int? = if case .sketchCenter = id.position { index + 1 } else { nil }
-                    return ShopDrawingCenter(id: id, label: label(at: index), world: frame.world(guide.centers[index] * scale),
+                    return ShopDrawingCenter(id: id, label: label(at: index), world: world,
                                              aliasIDs: aliases, sketchCenterOrdinal: ordinal)
                 }
                 var unavailablePositions = damaged.sorted().map { index in
                     unavailable("The Hole cavity changed on this body.", title: label(at: index))
                 }
-                if !unresolved.isEmpty || (!reportsClipping && centers.isEmpty) {
+                if !unresolved.isEmpty || (!reportsClipping && retained.isEmpty) {
                     unavailablePositions.append(unavailable(verificationIssue ?? "The Hole has no verified cut positions.", title: title))
                 }
-                guard !centers.isEmpty else {
+                guard !retained.isEmpty else {
                     drawings += unavailablePositions
                     continue
                 }
-                let labels = BlueprintHoleAnnotation(hole: hole, unit: unit, diagnostics: diagnostics,
-                                                     lengthScale: scale, angularSense: path.angularSense,
-                                                     retainedCount: reportsClipping ? centers.count : nil)
+                var verifiedPreset: HolePreset?
+                if let preset = hole.preset {
+                    var proven: Set<Int> = []
+                    for equivalent in equivalentPaths {
+                        proven.formUnion(try await equivalent.verifiedPresetPositions(retained.subtracting(proven), using: geometry))
+                        if proven.isSuperset(of: retained) { verifiedPreset = preset; break }
+                    }
+                }
+                func authoredLines(count: Int?) -> [String] {
+                    BlueprintHoleAnnotation(hole: hole, unit: unit, diagnostics: path.diagnostics,
+                                            lengthScale: scale, angularSense: path.angularSense,
+                                            retainedCount: count, verifiedPreset: verifiedPreset,
+                                            includesExistingSeed: feature.repeatSourceID != nil).lines
+                }
                 let boltCircle: ShopDrawingHole.BoltCircle? = if case .circular(let pattern)? = hole.pattern {
                     .init(center: frame.world(pattern.center * scale),
                           radius: (hole.pitchCircle.map { $0.diameter / 2 } ?? simd_distance(pattern.center, hole.center)) * scale)
                 } else { nil }
-                drawings.append(ShopDrawingHole(id: feature.id, title: title, lines: labels.lines,
-                                                centers: centers, outward: path.outward,
-                                                entranceRadius: entranceRadius * scale, boltCircle: boltCircle, issue: nil))
+                if path.stackedPositions != nil {
+                    let mouths = try await path.verifiedStackedMouths(at: retained, using: geometry)
+                    let unverified = retained.subtracting(mouths.map(\.position))
+                    unavailablePositions += unverified.sorted().map { index in
+                        unavailable("No local entry rim could be verified on this stock body.", title: label(at: index))
+                    }
+                    for group in BlueprintHolePath.StackedMouth.groups(mouths) {
+                        guard let first = group.first else { continue }
+                        let style = first.style
+                        let measuredLabel = if feature.repeatSourceID != nil { "Repeated Hole" }
+                            else if feature.isSketchPlaneHole { "Sketch Plane Hole" } else { "Stacked Hole" }
+                        let lines = style.usesAuthoredDimensions ? authoredLines(count: group.count)
+                            : style.measuredLines(count: group.count, unit: unit, label: measuredLabel)
+                        let centers = group.map { center(at: $0.position, world: $0.world) }
+                        let localCircle: ShopDrawingHole.BoltCircle? = boltCircle.flatMap { circle in
+                            let shift = simd_dot(first.world - circle.center, path.outward)
+                            guard group.allSatisfy({
+                                abs(simd_dot($0.world - first.world, path.outward)) <= SketchSolver.linearTolerance
+                            }) else { return nil }
+                            return .init(center: circle.center + shift * path.outward, radius: circle.radius)
+                        }
+                        drawings.append(ShopDrawingHole(id: feature.id, title: title, lines: lines,
+                                                        centers: centers, outward: path.outward,
+                                                        entranceRadius: style.radius, boltCircle: localCircle, issue: nil))
+                    }
+                } else {
+                    let centers = guide.centers.indices.filter(retained.contains).map {
+                        center(at: $0, world: frame.world(guide.centers[$0] * scale))
+                    }
+                    drawings.append(ShopDrawingHole(id: feature.id, title: title, lines: authoredLines(count: reportsClipping ? centers.count : nil),
+                                                    centers: centers, outward: path.outward,
+                                                    entranceRadius: entranceRadius * scale, boltCircle: boltCircle, issue: nil))
+                }
                 drawings += unavailablePositions
             }
         }

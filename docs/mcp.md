@@ -27,6 +27,77 @@ MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/spec
 4. Use `maccad_get_topology` to find persistent face, edge, and vertex references and their producing feature version. Pass those references to a feature input, measurement, or selection. Use `maccad_set_view` for orientation, projection, fit, Blueprint, and Section.
 5. Save the editable package with `maccad_save_document`. Use `maccad_import_step` and `maccad_export_model` for solids, or `maccad_shop_drawing` for PDF, SVG, DXF, and drawing layouts.
 
+For STEP, `maccad_export_model` reads the generated file back and verifies each selected occurrence before publishing it. It supports up to 256 bodies and a 64 MiB STEP stream.
+
+### Preview and apply a modeling plan
+
+Use `maccad_preview_plan` to evaluate a sequence of edits against the current document revision. MacCad checks each intermediate rebuild and opens **Review Modeling Plan** in the native inspector. The tool returns a `planId` while the preview is preparing. Poll `maccad_plan_status` for progress, the failing step if a rebuild fails, or the verified body IDs, bounds, solid counts, and volumes when the plan is ready.
+
+```json
+{
+  "document": "window-id",
+  "revision": 0,
+  "label": "Build a 30 × 20 × 4 mm plate",
+  "steps": [
+    {"command": "maccad_create_sketch", "as": "outline",
+     "arguments": {"plane": "XY", "shape": "rectangle", "width": 30, "height": 20}},
+    {"command": "maccad_extrude", "as": "plate",
+     "arguments": {"sketch": "$outline", "distance": 4}},
+    {"command": "maccad_set_body",
+     "arguments": {"body": "$plate.bodyID", "name": "Mounting Plate", "appearance": "aluminum"}}
+  ]
+}
+```
+
+Use **Current** and **Proposed** to compare the model in the native viewport. Click **Apply Plan** or call `maccad_apply_plan` with the matching `document` and `planId`. One Undo reverses the whole plan. Use **Cancel**, Escape, or `maccad_cancel_plan` to discard it. Changes to the accepted model or selection invalidate the preview. Saving during review saves the accepted model.
+
+Plans allow the sketch, extrusion, feature, parameter, body metadata, sketch visibility, and units tools. Put named result aliases in `as` and refer to earlier IDs with `$outline`, or specify a named field such as `$plate.bodyID`. Use `{"$result":{"step":1,"path":["bodies",0,"id"]}}` to reference a typed value by zero-based step number and field path. The preview owns the document, revision, and commit settings for every step. MacCad stops on the first invalid edit. A plan can use up to 256 KiB of JSON, 100 total steps, and 16 edits while active solids exist. Preview preparation has a 90-second deadline.
+
+### Sketch on a face and cut a pocket
+
+Use `maccad_get_topology` with `kind: "face"` to find persistent planar faces on an active body. Call `maccad_get_planar_face` with the body and `reference` to read the exact origin, outward normal, X and Y directions, and trimmed-face centroid in the body's authored coordinates. For a fixed-depth New Body extrusion, `cap: "start"` or `cap: "end"` selects its corresponding planar cap. Include `featureID` when you want to require the same active body version.
+
+Pass a face selector as `support` to `maccad_create_face_sketch`. It places a dimensioned rectangle or circle at the face centroid by default. Supply an `origin` in local sketch millimeters for a different location. The origin locates the rectangle's lower-left corner or the circle's center. The authored sketch keeps its face reference as stock dimensions change.
+
+On an existing stock body, use these steps with `maccad_preview_plan`. Substitute your current body ID and revision.
+
+```json
+{
+  "document": "window-id",
+  "revision": 2,
+  "label": "Pocket the top face",
+  "steps": [
+    {"command": "maccad_create_face_sketch", "as": "outline",
+     "arguments": {"support": {"body": "body-id", "cap": "end"}, "shape": "circle", "radius": 3}},
+    {"command": "maccad_pocket",
+     "arguments": {"sketch": "$outline", "target": "body-id", "distance": 6}}
+  ]
+}
+```
+
+The pocket cuts inward from the sketch support. It verifies that the target remains one solid and that its exact volume decreases. Use `throughAll: true` for a through cut or `distance` for a blind depth. On a sketch with more than one closed contour, `profileCurves` can select the authored contour entities. Use `maccad_set_extrusion_depth` to change a pocket or extrusion to a fixed depth, keeping the feature and body IDs. Add `distanceFormula` to drive a fixed depth from named parameters.
+
+### Scope an extrusion or terminate it at a face
+
+Use `target` for a single Join or Cut target. Use `targets` for an ordered list of 2–64 distinct bodies with Fixed Depth Join, Fixed Depth Cut, or Through All Cut. The first target owns the result of a Join. A Cut keeps each target's body ID. Set `termination: {"type": "throughAll"}` in place of a fixed `distance` to cut the full selected stock.
+
+For To Face, use a face selector in `termination`, for example `{"type":"toFace","face":{"body":"stop-body-id","cap":"start"},"endOffset":1}`. A positive end offset stops short of the face in millimeters. The end plane follows its supporting face after upstream edits. A plan can refer to an extrusion created earlier using a selector such as `{"body":"$stock.bodyID","cap":"end"}`.
+
+Call `maccad_get_sketch_regions` with a solved sketch ID to discover regions formed by lines, circles, and arcs, along with their exact sketch-plane areas and local bounds. Pass the chosen item's `reference` object as `profileRegion` to `maccad_extrude` or `maccad_pocket` to use that region. The reference follows its source curves and junctions when dimensions change. Read the regions again if a topology edit removes the selected boundary.
+
+### Record and reuse a workflow
+
+1. Choose **Model → Modeling Workflows…** or find **Modeling Workflows** with Command-K. Click **Record Workflow** and work in the model. The inspector shows the recording count and opens the workflow panel when clicked.
+2. Finish the sketch and apply the modeling features you want to repeat. The recorder captures supported accepted changes to sketches, features, named parameters, body properties, sketch visibility, and document units. Changes to selection, camera, or an uncommitted tool preview stay outside the recording.
+3. Click **Stop Recording**, name the workflow, and click **Save Recording**. Use **Workflow Actions → Make Input Adjustable…** to choose a step and a text, number, or on/off argument. For example, pick an Extrude step and search for `distance`, then name that input `thickness`. The recorded value becomes the default.
+4. Open the destination document, choose the workflow, and enter any new values. Click **Preview Workflow**, compare **Current** and **Proposed**, and then **Apply Plan** or **Cancel**. A failed step leaves the destination unchanged. One Undo reverses an applied workflow.
+
+References to objects created earlier in the recording follow the new feature and body IDs. References to existing objects carry their original IDs. To reuse one in another part, make its ID an adjustable input. MacCad reports missing references at the failing step. Undo or Redo ends the active recording and keeps the captured steps for review. Reloading or replacing a document clears that window's unsaved recording.
+
+Saved workflows live in the local MacCad application-support folder. Use **Export Workflow…** to share or back up a versioned JSON file. **Import…** adds it under a fresh library ID. The library holds up to 30 workflows, 32 adjustable inputs per workflow, and 256 KiB of stored JSON. The existing plan limits also apply to replay.
+
+MCP clients can use `maccad_start_workflow_recording`, `maccad_stop_workflow_recording`, and `maccad_save_workflow_recording` with a document handle. `maccad_list_workflows` returns the saved workflow objects. `maccad_configure_workflow_input` takes a `workflowId`, zero-based `step`, `path` of argument keys, and input `name`. Pass the chosen IDs, current revision, and typed `values` to `maccad_preview_workflow`, then use the existing plan status, Apply, and Cancel tools. Use `maccad_import_workflow` and `maccad_export_workflow` with absolute local JSON paths. Replacing a saved workflow or JSON export through MCP requires `overwrite: true`.
+
 ### Example native feature edit
 
 This tool call appends a 2 mm shell. Read the document revision and use the active body's ID, the feature version, and an opening face reference from `maccad_get_topology`. Rectangular extrusions mark their start and end caps in the face results.
@@ -53,7 +124,7 @@ For a replacement, start with a feature from `maccad_get_model`, keep its IDs an
 
 ### Insert editable history from another model
 
-Call `maccad_insert_reusable_part` with the destination `document`, its current `revision`, and the source package's absolute `.maccad` `path`. Pass a source `body` ID to insert just that self-contained body, or omit it to copy the full model and its assembly joints. Use `preview: true` to inspect the proposed `insertedBodies` without committing a change. Read the destination model after applying to get its final copied IDs and conflict-free parameter names.
+Call `maccad_insert_reusable_part` with the destination `document`, its current `revision`, and the source package's absolute `.maccad` `path`. Pass a `bodies` array of distinct active source IDs for a self-contained group. The `body` argument accepts a single source ID. Omit both to copy the full model and its assembly relationships. Use `preview: true` to inspect the proposed `insertedBodies` without committing a change. Read the destination model after applying to get its final copied IDs and conflict-free parameter names.
 
 ### Export a shop drawing
 
@@ -78,4 +149,4 @@ python3 Scripts/with-maccad-scratch.py python3 Tests/MacCadHarness/check-mcp.py 
   .build/DerivedData/Build/Products/Debug/MacCad.app/Contents/MacOS/MacCad
 ```
 
-The harness creates and reopens a disposable part, edits a named dimension, checks an exact measurement, and exercises solid and drawing exchange through MCP. It exports a sampled threaded drawing at the current model revision and a pocket drawing as PDF, SVG, and DXF. It also verifies that a suppressed pocket blocks all three exports and preserves the existing files even when overwrite is allowed.
+The harness previews, cancels, applies, undoes, and reopens a multi-step modeling plan. It also edits a named dimension, checks an exact measurement, and exercises solid and drawing exchange through MCP. It exports a sampled threaded drawing at the current model revision and a pocket drawing as PDF, SVG, and DXF. It verifies that a suppressed pocket blocks all three exports and preserves the existing files even when overwrite is allowed.

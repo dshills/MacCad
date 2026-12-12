@@ -1,4 +1,5 @@
 #include "GeometryInternal.h"
+#include "STLVerification.h"
 
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
@@ -128,6 +129,7 @@
 #include <gp_Vec.hxx>
 
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -843,7 +845,8 @@ public:
     }
 };
 
-MCGStatus appendSTLFace(MCGSTLMesh &mesh, STLBoundaries &boundaries, const TopoDS_Face &face) {
+MCGStatus appendSTLFace(MCGSTLMesh &mesh, STLBoundaries &boundaries, const TopoDS_Face &face,
+                        stl::Coordinates *precision = nullptr, stl::Cancellation cancel = {}) {
     TopLoc_Location location;
     const auto &triangles = BRep_Tool::Triangulation(face, location);
     if (triangles.IsNull() || triangles->NbTriangles() == 0) {
@@ -854,13 +857,16 @@ MCGStatus appendSTLFace(MCGSTLMesh &mesh, STLBoundaries &boundaries, const TopoD
     std::vector<STLNode> worldNodes;
     worldNodes.reserve(static_cast<size_t>(triangles->NbNodes()));
     for (int index = 1; index <= triangles->NbNodes(); ++index) {
+        if (precision && index % 256 == 0 && cancel.cancelled()) { return stl::cancelledProof(); }
         const auto world = toPoint(triangles->Node(index).Transformed(transform));
         if (!inEnvelope(world)) { return status(MCG_INVALID_SHAPE, "An STL vertex exceeds the modeling envelope."); }
-        worldNodes.push_back({world, {static_cast<float>(world.x), static_cast<float>(world.y), static_cast<float>(world.z)}});
+        const MCGSTLPoint rounded{static_cast<float>(world.x), static_cast<float>(world.y), static_cast<float>(world.z)};
+        worldNodes.push_back({world, precision ? precision->weld(rounded) : rounded});
     }
 
-    mesh.facets.reserve(mesh.facets.size() + static_cast<size_t>(triangles->NbTriangles()));
+    if (!precision) { mesh.facets.reserve(mesh.facets.size() + static_cast<size_t>(triangles->NbTriangles())); }
     for (int index = 1; index <= triangles->NbTriangles(); ++index) {
+        if (precision && index % 256 == 0 && cancel.cancelled()) { return stl::cancelledProof(); }
         const auto [i, j, k] = facetNodes(triangles->Triangle(index), reverseWinding);
         const auto a = triangles->Node(i), b = triangles->Node(j), c = triangles->Node(k);
         const gp_Vec ab(a, b), ac(a, c);
@@ -884,9 +890,41 @@ MCGStatus appendSTLFace(MCGSTLMesh &mesh, STLBoundaries &boundaries, const TopoD
         if (boundaries.merges(na, nb) || boundaries.merges(nb, nc) || boundaries.merges(nc, na)) {
             return status(MCG_INVALID_SHAPE, "STL precision would merge solid boundaries. Export as STEP to preserve the geometry.");
         }
+        if (precision) {
+            for (const auto *node : {&na, &nb, &nc}) { precision->measure(node->world, node->rounded); }
+        }
         const auto norm = roundedNormal.Magnitude();
         mesh.facets.push_back({{static_cast<float>(roundedNormal.X() / norm), static_cast<float>(roundedNormal.Y() / norm),
                                 static_cast<float>(roundedNormal.Z() / norm)}, qa, qb, qc});
+    }
+    return status();
+}
+
+IMeshTools_Parameters stlMeshingParameters() {
+    IMeshTools_Parameters parameters;
+    parameters.Deflection = parameters.DeflectionInterior = 0.1;
+    parameters.Angle = parameters.AngleInterior = 0.25;
+    return parameters;
+}
+
+MCGStatus stlNativeShellVolumes(const ShapeMap &shells, double expectedVolume, stl::Cancellation cancel,
+                              std::vector<double> &volumes) {
+    if (shells.Extent() == 1) { volumes.push_back(expectedVolume); return status(); }
+    for (const auto &shell : shells) {
+        if (cancel.cancelled()) { return stl::cancelledProof(); }
+        const auto bounds = solidGeometryBounds(shell);
+        if (bounds.IsVoid() || bounds.IsOpen() || BRepCheck_Shell(TopoDS::Shell(shell)).Closed(false) != BRepCheck_NoError) {
+            return status(MCG_INVALID_SHAPE, "A STL needs the native solid's closed shells.");
+        }
+        const auto low = bounds.CornerMin(), high = bounds.CornerMax();
+        const gp_Pln plane(low.Translated(gp_Vec(low, high) * 0.5), gp_Dir(0, 0, 1));
+        GProp_GProps measured;
+        const double error = BRepGProp::VolumePropertiesGK(shell, measured, plane, 1e-10, false, true);
+        if (!std::isfinite(error) || error < 0) { BRepGProp::VolumeProperties(shell, measured, 1e-10, false); }
+        if (!std::isfinite(measured.Mass()) || measured.Mass() == 0) {
+            return status(MCG_INVALID_SHAPE, "A STL needs a measurable signed volume for each native shell.");
+        }
+        volumes.push_back(measured.Mass());
     }
     return status();
 }
@@ -1345,14 +1383,63 @@ MCGStatus mcg_tessellate_stl(const MCGShape *shape, MCGSTLMesh **out) {
     return guarded([&] {
         auto mesh = std::make_unique<MCGSTLMesh>();
         STLBoundaries boundaries;
-        IMeshTools_Parameters parameters;
-        parameters.Deflection = parameters.DeflectionInterior = 0.1;
-        parameters.Angle = parameters.AngleInterior = 0.25;
-        if (const auto check = tessellateFaces(*shape, parameters, [&](const TopoDS_Shape &, const TopoDS_Face &face,
-                                                                      const BRepBuilderAPI_Copy &, uint32_t) {
+        if (const auto check = tessellateFaces(*shape, stlMeshingParameters(), [&](const TopoDS_Shape &, const TopoDS_Face &face,
+                                                                                const BRepBuilderAPI_Copy &, uint32_t) {
                 return appendSTLFace(*mesh, boundaries, face);
             }); check.code != MCG_OK) { return check; }
         if (mesh->facets.empty()) { return status(MCG_INVALID_SHAPE, "There are no valid triangles to export."); }
+        *out = mesh.release();
+        return status();
+    });
+}
+
+MCGStatus mcg_tessellate_stl_verified(const MCGShape *shape, double expectedVolume, MCGShouldCancel shouldCancel,
+                                     const void *context, MCGSTLMesh **out, MCGSTLProof *proof) {
+    if (out) { *out = nullptr; }
+    if (proof) { *proof = {}; }
+    if (!out || !proof || !(expectedVolume > 0) || !std::isfinite(expectedVolume)) {
+        return status(MCG_INVALID_INPUT, "STL verification requires mesh and proof outputs and a positive native volume.");
+    }
+    if (!shape) { return status(MCG_MISSING_INPUT, "A STL export requires a solid."); }
+    const stl::Cancellation cancel{shouldCancel, context};
+    return guarded([&] {
+        if (cancel.cancelled()) { return stl::cancelledProof(); }
+        const auto shells = mapShapes(shape->solid, TopAbs_SHELL);
+        if (shells.IsEmpty()) { return status(MCG_INVALID_SHAPE, "A STL requires at least one native shell."); }
+        NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> faceShells;
+        TopExp::MapShapesAndAncestors(shape->solid, TopAbs_FACE, TopAbs_SHELL, faceShells);
+        std::vector<double> nativeVolumes;
+        if (const auto check = stlNativeShellVolumes(shells, expectedVolume, cancel, nativeVolumes); check.code != MCG_OK) {
+            return check;
+        }
+
+        auto mesh = std::make_unique<MCGSTLMesh>();
+        STLBoundaries boundaries;
+        stl::Coordinates coordinates;
+        std::vector<uint32_t> facetShells;
+        DisplayMeshLimit limit{stl::maximumTriangles, {}};
+        if (shouldCancel) { limit.progress = new DisplayMeshProgress(shouldCancel, context); }
+        const auto meshed = tessellateFaces(*shape, stlMeshingParameters(), [&](const TopoDS_Shape &source, const TopoDS_Face &face,
+                                                                             const BRepBuilderAPI_Copy &, uint32_t) {
+            const auto &ancestors = faceShells.FindFromKey(source);
+            const auto shell = ancestors.Extent() == 1 ? shells.FindIndex(ancestors.First()) : 0;
+            if (!shell) { return status(MCG_INVALID_SHAPE, "A tessellated face has no unique native shell."); }
+            const auto check = appendSTLFace(*mesh, boundaries, face, &coordinates, cancel);
+            facetShells.resize(mesh->facets.size(), static_cast<uint32_t>(shell - 1));
+            return check;
+        }, limit);
+        if (meshed.code == MCG_CANCELLED) { return stl::cancelledProof(); }
+        if (meshed.code == MCG_MESH_BUDGET_EXCEEDED) {
+            return status(MCG_MESH_BUDGET_EXCEEDED, "The part exceeds the 100,000-triangle limit for STL verification.");
+        }
+        if (meshed.code != MCG_OK) { return meshed; }
+        if (mesh->facets.empty()) { return status(MCG_INVALID_SHAPE, "There are no valid triangles to export."); }
+        if (const auto check = coordinates.verify(); check.code != MCG_OK) { return check; }
+        double volume = 0;
+        if (const auto check = stl::verifySurface(mesh->facets, facetShells, nativeVolumes, expectedVolume, cancel, volume);
+            check.code != MCG_OK) { return check; }
+        if (cancel.cancelled()) { return stl::cancelledProof(); }
+        *proof = {coordinates.minimum(), coordinates.maximum(), volume};
         *out = mesh.release();
         return status();
     });
@@ -2629,7 +2716,33 @@ std::string stepNameLiteral(const char *name) {
     return quoted + "'";
 }
 
-struct STEPBodyName { std::string quoted; bool written = false; };
+struct STEPBodyName { std::string quoted; size_t occurrence; bool written = false; };
+using STEPBodyNames = std::map<std::string, STEPBodyName, std::less<>>;
+using STEPProductOccurrences = std::map<int, size_t>;
+
+class STEPVerificationProgress final : public Message_ProgressIndicator {
+    using Clock = std::chrono::steady_clock;
+    const Clock::time_point deadline;
+    const MCGShouldCancel cancel;
+    const void *const context;
+
+    void Show(const Message_ProgressScope &, bool) override {}
+
+public:
+    STEPVerificationProgress(MCGShouldCancel cancel, const void *context, int timeoutSeconds)
+        : deadline(Clock::now() + std::chrono::seconds(timeoutSeconds)), cancel(cancel), context(context) {}
+    bool cancelled() const { return cancel && cancel(context); }
+    bool expired() const { return Clock::now() >= deadline; }
+    bool UserBreak() override { return cancelled() || expired(); }
+    MCGStatus result() const {
+        if (cancelled()) { return status(MCG_CANCELLED, "STEP verification was canceled."); }
+        if (expired()) {
+            return status(MCG_MESH_BUDGET_EXCEEDED, "STEP verification exceeded its time limit. "
+                          "Select fewer bodies or simplify the part.");
+        }
+        return status();
+    }
+};
 
 bool requiresSTEPBoundaryPrecision(const TopoDS_Shape &shape) {
     Bnd_Box bounds;
@@ -2639,13 +2752,27 @@ bool requiresSTEPBoundaryPrecision(const TopoDS_Shape &shape) {
     return !inEnvelope(toPoint(bounds.CornerMin()), innerLimit) || !inEnvelope(toPoint(bounds.CornerMax()), innerLimit);
 }
 
-bool writeSTEPWithBodyNames(STEPCAFControl_Writer &writer, std::ostream &output,
-                           std::map<std::string, STEPBodyName, std::less<>> &names, bool boundaryPrecision) {
+bool writeSTEPWithBodyNames(STEPCAFControl_Writer &writer, std::ostream &output, STEPBodyNames &names,
+                            bool boundaryPrecision, STEPVerificationProgress *progress = nullptr,
+                            STEPProductOccurrences *products = nullptr) {
     const auto model = writer.ChangeWriter().Model();
     if (!model) { return false; }
     const auto protocol = occ::down_cast<StepData_Protocol>(model->Protocol());
     if (!protocol) { return false; }
     StepData_StepWriter step(model);
+    step.LabelMode() = 0; // STEP instance identifiers are the writer's entity numbers.
+    if (products) {
+        for (int index = 1; index <= model->NbEntities(); ++index) {
+            if (progress && index % 128 == 1 && progress->UserBreak()) { return false; }
+            const auto product = occ::down_cast<StepBasic_Product>(model->Value(index));
+            if (!product || !product->Name()) { continue; }
+            const auto key = "'" + std::string(product->Name()->ToCString()) + "'";
+            if (const auto body = names.find(key); body != names.end()) {
+                products->emplace(index, body->second.occurrence);
+            }
+        }
+        if (products->size() != names.size()) { return false; }
+    }
     // A legal body near the envelope can cross it when the default STEP
     // decimal format rounds its translated coordinates or rotated axes.
     if (boundaryPrecision) { step.FloatWriter().SetFormat("%.15E", true); }
@@ -2655,6 +2782,7 @@ bool writeSTEPWithBodyNames(STEPCAFControl_Writer &writer, std::ostream &output,
     // Keep complete string tokens intact. OCCT recognizes directives in raw
     // labels and can wrap a long label through a multibyte character or escape.
     for (int lineIndex = 1; lineIndex <= step.NbLines() && output; ++lineIndex) {
+        if (progress && lineIndex % 128 == 1 && progress->UserBreak()) { return false; }
         const auto source = step.Line(lineIndex);
         std::string_view line(source->ToCString(), source->Length());
         for (size_t start; (start = line.find(prefix)) != std::string_view::npos;) {
@@ -2673,6 +2801,46 @@ bool writeSTEPWithBodyNames(STEPCAFControl_Writer &writer, std::ostream &output,
     }
     return output.good() && remaining == 0;
 }
+
+MCGStatus transferSTEPBodies(const MCGExportItem *items, size_t count, STEPCAFControl_Writer &writer,
+                            STEPBodyNames &names, bool &boundaryPrecision, STEPVerificationProgress *progress = nullptr) {
+    const auto document = exchangeDocument();
+    const auto tool = XCAFDoc_DocumentTool::ShapeTool(document->Main());
+    const auto colors = XCAFDoc_DocumentTool::ColorTool(document->Main());
+    ShapeMap exportedShapes;
+    for (size_t index = 0; index < count; ++index) {
+        if (progress && progress->UserBreak()) { return progress->result(); }
+        const auto &item = items[index];
+        if (!item.shape || !item.name) { return status(MCG_INVALID_INPUT, "An export body is missing."); }
+        auto shape = item.shape->solid;
+        boundaryPrecision = boundaryPrecision || requiresSTEPBoundaryPrecision(shape);
+        if (exportedShapes.Contains(shape)) {
+            // XDE collapses equal shape keys into one product. Keep each
+            // selected body distinct with its own topology for export.
+            shape = BRepBuilderAPI_Copy(shape, false, false).Shape();
+            if (shape.IsNull()) { return status(MCG_FILE_ERROR, "A coincident body could not be prepared for STEP export."); }
+        }
+        exportedShapes.Add(shape);
+        const auto label = tool->NewShape();
+        tool->SetShape(label, shape);
+        const auto placeholder = std::string(stepBodyLabel) + std::to_string(index + 1);
+        names.emplace("'" + placeholder + "'", STEPBodyName{stepNameLiteral(item.name), index});
+        TDataStd_Name::Set(label, TCollection_ExtendedString(placeholder.c_str()));
+        if (item.hasColor) {
+            colors->SetColor(label, Quantity_ColorRGBA(static_cast<float>(item.r), static_cast<float>(item.g),
+                                                      static_cast<float>(item.b), static_cast<float>(item.a)),
+                             XCAFDoc_ColorSurf);
+        }
+    }
+    XCAFDoc_DocumentTool::SetLengthUnit(document, 0.001);
+    DESTEP_Parameters parameters;
+    parameters.WriteSchema = DESTEP_Parameters::WriteMode_StepSchema_AP242DIS;
+    const auto range = progress ? progress->Start() : Message_ProgressRange();
+    const bool transferred = writer.Transfer(document, parameters, STEPControl_AsIs, nullptr, range);
+    if (progress && progress->UserBreak()) { return progress->result(); }
+    return transferred ? status() : status(MCG_FILE_ERROR, "OCCT could not transfer the solids to STEP.");
+}
+
 MCGStatus readSTEPSource(const uint8_t *data, size_t count, STEPCAFControl_Reader &reader) {
     if (!data || !count || count > 250 * 1024 * 1024) {
         return status(MCG_INVALID_INPUT, "STEP input must be between 1 byte and 250 MiB.");
@@ -2692,40 +2860,12 @@ MCGStatus mcg_write_step(const MCGShape *shape, const char *path) {
 MCGStatus mcg_export_step(const MCGExportItem *items, size_t count, const char *path) {
     if (!items || !count || !path || !*path) { return status(MCG_INVALID_INPUT, "Select at least one solid and a STEP path."); }
     return guarded([&] {
-        const auto document = exchangeDocument();
-        const auto tool = XCAFDoc_DocumentTool::ShapeTool(document->Main());
-        const auto colors = XCAFDoc_DocumentTool::ColorTool(document->Main());
-        ShapeMap exportedShapes;
-        std::map<std::string, STEPBodyName, std::less<>> names;
+        STEPBodyNames names;
         bool boundaryPrecision = false;
-        for (size_t index = 0; index < count; ++index) {
-            const auto &item = items[index];
-            if (!item.shape || !item.name) { return status(MCG_INVALID_INPUT, "An export body is missing."); }
-            auto shape = item.shape->solid;
-            boundaryPrecision = boundaryPrecision || requiresSTEPBoundaryPrecision(shape);
-            if (exportedShapes.Contains(shape)) {
-                // XDE collapses equal shape keys into one product. Keep each
-                // selected body distinct with its own topology for export.
-                shape = BRepBuilderAPI_Copy(shape, false, false).Shape();
-                if (shape.IsNull()) { return status(MCG_FILE_ERROR, "A coincident body could not be prepared for STEP export."); }
-            }
-            exportedShapes.Add(shape);
-            const auto label = tool->NewShape();
-            tool->SetShape(label, shape);
-            const auto placeholder = std::string(stepBodyLabel) + std::to_string(index + 1);
-            names.emplace("'" + placeholder + "'", STEPBodyName{stepNameLiteral(item.name)});
-            TDataStd_Name::Set(label, TCollection_ExtendedString(placeholder.c_str()));
-            if (item.hasColor) {
-                colors->SetColor(label, Quantity_ColorRGBA(static_cast<float>(item.r), static_cast<float>(item.g),
-                                                          static_cast<float>(item.b), static_cast<float>(item.a)),
-                                 XCAFDoc_ColorSurf);
-            }
-        }
-        XCAFDoc_DocumentTool::SetLengthUnit(document, 0.001);
-        DESTEP_Parameters parameters;
-        parameters.WriteSchema = DESTEP_Parameters::WriteMode_StepSchema_AP242DIS;
         STEPCAFControl_Writer writer;
-        if (!writer.Transfer(document, parameters)) { return status(MCG_FILE_ERROR, "OCCT could not transfer the solids to STEP."); }
+        if (const auto check = transferSTEPBodies(items, count, writer, names, boundaryPrecision); check.code != MCG_OK) {
+            return check;
+        }
         std::ofstream output(path, std::ios::binary);
         if (!output || !writeSTEPWithBodyNames(writer, output, names, boundaryPrecision)) {
             return status(MCG_FILE_ERROR, "OCCT could not write the STEP file.");
@@ -2794,7 +2934,8 @@ std::string labelName(const TDF_Label &label) {
     return label.FindAttribute(TDataStd_Name::GetID(), attribute) ? utf8Name(attribute->Get()) : std::string{};
 }
 
-bool transferSTEPWithSourceNames(STEPCAFControl_Reader &reader, const occ::handle<TDocStd_Document> &document) {
+bool transferSTEPWithSourceNames(STEPCAFControl_Reader &reader, const occ::handle<TDocStd_Document> &document,
+                                 const Message_ProgressRange &progress = {}) {
     // The STEP reader fills product and occurrence names. Suppress the fallback
     // labels XDE generates before that happens, so source names need no filtering.
     struct ScopedAutoNaming {
@@ -2802,7 +2943,7 @@ bool transferSTEPWithSourceNames(STEPCAFControl_Reader &reader, const occ::handl
         ScopedAutoNaming() { XCAFDoc_ShapeTool::SetAutoNaming(false); }
         ~ScopedAutoNaming() { XCAFDoc_ShapeTool::SetAutoNaming(previous); }
     } autoNaming;
-    return reader.Transfer(document);
+    return reader.Transfer(document, progress);
 }
 
 using Color = std::optional<Quantity_ColorRGBA>;
@@ -3466,5 +3607,281 @@ MCGShape *mcg_import_take(MCGImport *result, size_t index) {
     return result && index < result->items.size() ? result->items[index].shape.release() : nullptr;
 }
 void mcg_release_import(MCGImport *result) { delete result; }
+
+namespace {
+constexpr size_t maximumFabricationSTEPBytes = 32 * 1024 * 1024;
+constexpr size_t maximumExchangeSTEPBytes = 64 * 1024 * 1024;
+constexpr size_t maximumVerifiedSTEPBodies = 256;
+
+class BoundedSTEPOutput final : public std::streambuf {
+    const size_t limit;
+    bool exceeded = false;
+    std::string storage;
+
+protected:
+    std::streamsize xsputn(const char *bytes, std::streamsize count) override {
+        if (count < 0 || static_cast<size_t>(count) > limit - storage.size()) {
+            exceeded = true;
+            return 0;
+        }
+        storage.append(bytes, static_cast<size_t>(count));
+        return count;
+    }
+    int_type overflow(int_type value) override {
+        if (traits_type::eq_int_type(value, traits_type::eof())) { return traits_type::not_eof(value); }
+        const char byte = traits_type::to_char_type(value);
+        return xsputn(&byte, 1) == 1 ? value : traits_type::eof();
+    }
+
+public:
+    explicit BoundedSTEPOutput(size_t maximum) : limit(maximum) {}
+    bool limitExceeded() const { return exceeded; }
+    std::string take() { return std::move(storage); }
+};
+
+class CancellableSTEPInput final : public std::streambuf {
+    std::string &bytes;
+    size_t offset = 0;
+    STEPVerificationProgress &progress;
+
+protected:
+    int_type underflow() override {
+        if (progress.UserBreak() || offset == bytes.size()) { return traits_type::eof(); }
+        const auto length = std::min<size_t>(16384, bytes.size() - offset);
+        auto *next = bytes.data() + offset;
+        setg(next, next, next + length);
+        offset += length;
+        return traits_type::to_int_type(*gptr());
+    }
+
+public:
+    CancellableSTEPInput(std::string &data, STEPVerificationProgress &progress) : bytes(data), progress(progress) {}
+};
+
+bool stepOccurrenceName(std::string_view name) {
+    return !name.empty() && name.size() <= 128 && std::all_of(name.begin(), name.end(), [](unsigned char ch) {
+        return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')
+            || ch == '-' || ch == '_' || ch == ' ';
+    });
+}
+
+bool stepUsesMillimeters(const STEPCAFControl_Reader &reader) {
+    const auto model = reader.Reader().StepModel();
+    if (!model) { return false; }
+    bool hasMillimeters = false;
+    for (int index = 1; index <= model->NbEntities(); ++index) {
+        const auto entity = model->Value(index);
+        if (const auto unit = occ::down_cast<StepBasic_SiUnitAndLengthUnit>(entity)) {
+            if (!(unit->Name() == StepBasic_sunMetre && unit->HasPrefix() && unit->Prefix() == StepBasic_spMilli)) {
+                return false;
+            }
+            hasMillimeters = true;
+        } else if (occ::down_cast<StepBasic_ConversionBasedUnitAndLengthUnit>(entity)) {
+            return false;
+        }
+    }
+    return hasMillimeters;
+}
+
+MCGStatus stepProofFailure(const char *name, const char *detail) {
+    const auto message = std::string("STEP occurrence ") + name + ": " + detail;
+    return status(MCG_INVALID_SHAPE, message.c_str());
+}
+
+bool stepMatchingPoint(MCGPoint a, MCGPoint b) {
+    const auto matches = [](double source, double imported) {
+        return std::isfinite(imported) && std::abs(source - imported) <= std::max(2e-6, std::abs(source) * 1e-10);
+    };
+    return matches(a.x, b.x) && matches(a.y, b.y) && matches(a.z, b.z);
+}
+
+MCGStatus proveSTEPOccurrence(const MCGExportItem &item, const TopoDS_Shape &shape,
+                             STEPVerificationProgress &progress, MCGSTEPProof &proof, bool checkCommon) {
+    const auto authored = singlePayloadSolid(item.shape->solid), restored = singlePayloadSolid(shape);
+    MCGProperties original{}, imported{};
+    if (authored.IsNull() || restored.IsNull() || properties(authored, original).code != MCG_OK
+        || properties(restored, imported).code != MCG_OK || original.solidCount != 1 || imported.solidCount != 1) {
+        return stepProofFailure(item.name, "round trip did not preserve one valid closed solid.");
+    }
+    if (progress.UserBreak()) { return progress.result(); }
+    if (!stepMatchingPoint(original.minimum, imported.minimum) || !stepMatchingPoint(original.maximum, imported.maximum)) {
+        return stepProofFailure(item.name, "round trip changed world bounds.");
+    }
+    const auto volumeTolerance = std::max(1e-7, original.volume * 1e-8);
+    if (std::abs(imported.volume - original.volume) > volumeTolerance) {
+        return stepProofFailure(item.name, "round trip changed native solid volume.");
+    }
+    const double originalArea = surfaceArea(authored, 1e-8), importedArea = surfaceArea(restored, 1e-8);
+    if (!(std::isfinite(originalArea) && originalArea > 0 && std::isfinite(importedArea) && importedArea > 0
+        && std::abs(importedArea - originalArea) <= std::max(1e-6, originalArea * 1e-7))) {
+        return stepProofFailure(item.name, "round trip changed native surface area.");
+    }
+    if (progress.UserBreak()) { return progress.result(); }
+    proof = {imported.minimum, imported.maximum, imported.solidCount, original.volume, imported.volume,
+             originalArea, importedArea};
+    if (!checkCommon) { return status(); }
+
+    // Equal bounds, area and volume can hide a misplaced cavity. Measure the
+    // actual intersection in a common nearby frame, and require both operands
+    // to occupy that entire volume. Native Boolean warnings cannot certify it.
+    const auto recenter = localCenterLocation(roundedCenter(original.minimum, original.maximum));
+    NCollection_List<TopoDS_Shape> arguments, tools;
+    arguments.Append(BRepBuilderAPI_Copy(authored.Moved(recenter), false, false).Shape());
+    tools.Append(BRepBuilderAPI_Copy(restored.Moved(recenter), false, false).Shape());
+    BRepAlgoAPI_Common common;
+    common.SetArguments(arguments);
+    common.SetTools(tools);
+    common.SetNonDestructive(true);
+    common.SetRunParallel(false);
+    common.Build(progress.Start());
+    if (progress.UserBreak()) { return progress.result(); }
+    MCGProperties shared{};
+    if (!common.IsDone() || common.HasErrors() || common.HasWarnings() || common.Shape().IsNull()
+        || properties(common.Shape(), shared, 2 * kEnvelopeLimit).code != MCG_OK || shared.solidCount != 1
+        || std::abs(original.volume - shared.volume) > volumeTolerance
+        || std::abs(imported.volume - shared.volume) > volumeTolerance) {
+        return stepProofFailure(item.name, "OCCT could not establish matching material after the round trip. "
+                                           "Simplify the part or export ordinary STEP separately.");
+    }
+    if (progress.UserBreak()) { return progress.result(); }
+    return status();
+}
+
+MCGStatus proveSTEPExchangeRoots(const MCGExportItem *items, size_t count, STEPProductOccurrences &products,
+                                STEPCAFControl_Reader &reader, const occ::handle<TDocStd_Document> &document,
+                                const NCollection_Sequence<TDF_Label> &roots, STEPVerificationProgress &progress,
+                                std::vector<MCGSTEPProof> &proofs) {
+    const auto model = reader.Reader().StepModel();
+    const auto process = reader.Reader().WS()->TransferReader()->TransientProcess();
+    const auto &labels = reader.GetShapeLabelMap();
+    const auto colors = XCAFDoc_DocumentTool::ColorTool(document->Main());
+    NCollection_Map<TDF_Label> unused;
+    for (const auto &root : roots) { unused.Add(root); }
+    for (int index = 1; index <= static_cast<int>(count); ++index) {
+        if (progress.UserBreak()) { return progress.result(); }
+        const auto definition = occ::down_cast<StepBasic_ProductDefinition>(reader.ChangeReader().RootForTransfer(index));
+        const auto formation = definition ? definition->Formation() : nullptr;
+        const auto product = formation ? formation->OfProduct() : nullptr;
+        const auto occurrence = product ? products.find(model->IdentLabel(product)) : products.end();
+        const auto shape = transferredShape(process, definition);
+        const auto label = shape.IsNull() ? nullptr : labels.Seek(shape);
+        if (occurrence == products.end() || !label || !unused.Remove(*label) || XCAFDoc_ShapeTool::IsAssembly(*label)) {
+            return status(MCG_INVALID_SHAPE, "STEP did not preserve each physical body as its own occurrence.");
+        }
+        const size_t position = occurrence->second;
+        products.erase(occurrence);
+        const auto &item = items[position];
+        if (labelName(*label) != item.name) { return stepProofFailure(item.name, "round trip changed its body name."); }
+        const auto color = labelColor(colors, *label);
+        if (item.hasColor) {
+            if (!color) { return stepProofFailure(item.name, "round trip lost its uniform color."); }
+            const auto &rgb = color->GetRGB();
+            constexpr double tolerance = 2e-6;
+            if (std::abs(rgb.Red() - item.r) > tolerance || std::abs(rgb.Green() - item.g) > tolerance
+                || std::abs(rgb.Blue() - item.b) > tolerance) {
+                return stepProofFailure(item.name, "round trip changed its uniform color.");
+            }
+        }
+        if (const auto check = proveSTEPOccurrence(item, shape, progress, proofs[position], false);
+            check.code != MCG_OK) { return check; }
+    }
+    return status();
+}
+
+MCGStatus verifiedSTEP(const MCGExportItem *items, size_t count, size_t maximumBytes, MCGShouldCancel shouldCancel,
+                        const void *context, MCGBytes **out, MCGSTEPProof *proofs, bool fabrication) {
+    if (out) { *out = nullptr; }
+    if (!items || !count || count > (fabrication ? 64 : maximumVerifiedSTEPBodies) || !maximumBytes || !out || !proofs) {
+        return status(MCG_INVALID_INPUT, fabrication ? "Fabrication STEP requires 1–64 named bodies and a byte limit."
+                                                    : "Verified STEP requires 1–256 bodies and a byte limit.");
+    }
+    std::fill_n(proofs, count, MCGSTEPProof{});
+    return guarded([&] {
+        const occ::handle<STEPVerificationProgress> progress = new STEPVerificationProgress(shouldCancel, context, fabrication ? 45 : 60);
+        if (progress->UserBreak()) { return progress->result(); }
+        std::map<std::string_view, size_t> indices;
+        for (size_t index = 0; fabrication && index < count; ++index) {
+            const auto &item = items[index];
+            if (!item.shape || !item.name || !stepOccurrenceName(item.name) || !indices.emplace(item.name, index).second) {
+                return status(MCG_INVALID_INPUT, "Verified STEP requires unique ASCII body occurrence names.");
+            }
+        }
+        STEPCAFControl_Writer writer;
+        STEPBodyNames names;
+        bool boundaryPrecision = false;
+        if (const auto check = transferSTEPBodies(items, count, writer, names, boundaryPrecision, progress.get()); check.code != MCG_OK) {
+            return check;
+        }
+        BoundedSTEPOutput buffer(std::min(maximumBytes, fabrication ? maximumFabricationSTEPBytes : maximumExchangeSTEPBytes));
+        std::ostream output(&buffer);
+        STEPProductOccurrences products;
+        const bool written = writeSTEPWithBodyNames(writer, output, names, boundaryPrecision, progress.get(),
+                                                   fabrication ? nullptr : &products);
+        if (progress->UserBreak()) { return progress->result(); }
+        if (buffer.limitExceeded()) { return status(MCG_FILE_ERROR, "Verified STEP exceeds the export byte limit."); }
+        if (!written) { return status(MCG_FILE_ERROR, "OCCT could not write the verified STEP stream."); }
+        auto bytes = buffer.take();
+        const std::string_view header = "ISO-10303-21;", footer = "END-ISO-10303-21;";
+        const auto last = bytes.find_last_not_of(" \t\r\n");
+        if (bytes.compare(0, header.size(), header) != 0 || last == std::string::npos || last + 1 < footer.size()
+            || bytes.compare(last + 1 - footer.size(), footer.size(), footer) != 0) {
+            return status(MCG_FILE_ERROR, "The verified STEP stream is incomplete.");
+        }
+        STEPCAFControl_Reader reader;
+        CancellableSTEPInput generated(bytes, *progress);
+        std::istream input(&generated);
+        const auto read = reader.ReadStream("verified.step", input);
+        if (progress->UserBreak()) { return progress->result(); }
+        if (read != IFSelect_RetDone || reader.NbRootsForTransfer() != static_cast<int>(count) || !stepUsesMillimeters(reader)) {
+            return status(MCG_FILE_ERROR, "Verified STEP could not read the expected millimeter occurrence roots.");
+        }
+        STEPConstruct_ExternRefs references(reader.Reader().WS());
+        references.LoadExternRefs();
+        if (references.NbExternRefs() != 0) { return status(MCG_FILE_ERROR, "Verified STEP must be self-contained."); }
+        const auto document = exchangeDocument(true);
+        const bool transferred = transferSTEPWithSourceNames(reader, document, progress->Start());
+        if (progress->UserBreak()) { return progress->result(); }
+        if (!transferred) { return status(MCG_FILE_ERROR, "OCCT could not restore the verified STEP geometry."); }
+        NCollection_Sequence<TDF_Label> roots;
+        XCAFDoc_DocumentTool::ShapeTool(document->Main())->GetFreeShapes(roots);
+        if (roots.Length() != static_cast<int>(count)) {
+            return status(MCG_INVALID_SHAPE, "Verified STEP lost or merged physical occurrences.");
+        }
+        std::vector<MCGSTEPProof> verified(count);
+        if (!fabrication) {
+            if (const auto check = proveSTEPExchangeRoots(items, count, products, reader, document, roots, *progress, verified);
+                check.code != MCG_OK) { return check; }
+        } else for (const auto &root : roots) {
+            if (progress->UserBreak()) { return progress->result(); }
+            const auto name = labelName(root);
+            const auto occurrence = indices.find(name);
+            if (occurrence == indices.end() || XCAFDoc_ShapeTool::IsAssembly(root)) {
+                return status(MCG_INVALID_SHAPE, "Fabrication STEP did not preserve the unique named solid occurrences.");
+            }
+            const size_t index = occurrence->second;
+            indices.erase(occurrence);
+            if (const auto check = proveSTEPOccurrence(items[index], XCAFDoc_ShapeTool::GetShape(root), *progress, verified[index], true);
+                check.code != MCG_OK) { return check; }
+        }
+        if (progress->UserBreak()) { return progress->result(); }
+        auto finished = std::make_unique<MCGBytes>(MCGBytes{std::move(bytes)});
+        std::copy(verified.begin(), verified.end(), proofs);
+        *out = finished.release();
+        return status();
+    });
+}
+}
+
+MCGStatus mcg_export_step_verified(const MCGExportItem *items, size_t count, size_t maximumBytes,
+                                   MCGShouldCancel shouldCancel, const void *context,
+                                   MCGBytes **out, MCGSTEPProof *proofs) {
+    return verifiedSTEP(items, count, maximumBytes, shouldCancel, context, out, proofs, true);
+}
+
+MCGStatus mcg_export_step_exchange_verified(const MCGExportItem *items, size_t count, size_t maximumBytes,
+                                            MCGShouldCancel shouldCancel, const void *context,
+                                            MCGBytes **out, MCGSTEPProof *proofs) {
+    return verifiedSTEP(items, count, maximumBytes, shouldCancel, context, out, proofs, false);
+}
 
 void mcg_release_shape(MCGShape *shape) { delete shape; }

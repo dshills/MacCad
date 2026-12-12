@@ -6,8 +6,8 @@ import simd
 public enum ModelDiagnostics {
     public enum Command: String {
         case sketch, extrude, revolve, loft, sweep, cut, hole, boolean, fillet, chamfer, shell, draft
-        case transform, bodyScale, bodyPattern, bodyMirror, bodySplit, bodyInstance, fittedPart, thread, leadScrew, matchingNut
-        case stepImport, open, save
+        case transform, bodyScale, bodyPattern, bodyMirror, bodySplit, bodyInstance, fittedPart, thread, leadScrew, matchingNut, socketHeadFastener
+        case repeatFeature, stepImport, open, save
     }
     public enum Phase: String { case solve, evaluate, read, write }
     public enum Code: String { case badInput, missingReference, kernel, file, solver }
@@ -50,6 +50,34 @@ public struct EvaluatedSketch: Sendable {
 
 public struct ResolvedAxisMove: Sendable {
     public let pivot: SIMD3<Double>, rotation: simd_quatd, translation: SIMD3<Double>
+}
+
+/// Native material removed from one explicitly selected body in a multi-body Cut or Hole.
+public struct ScopedCutRemoval: Sendable {
+    public let target: BodyVersion
+    public let removedVolume: Double
+    public let patternDiagnostics: CutPatternDiagnostics?
+    public var bodyID: CADID { target.bodyId }
+}
+
+/// A connected profile Join proved against the union of every selected stock body.
+public struct ScopedJoinResult: Sendable {
+    public let primary: BodyVersion
+    public let absorbed: [BodyVersion]
+    public let addedVolume: Double
+}
+
+public struct FeatureRepeatResult: Sendable {
+    public let target: BodyVersion
+    /// Zero-based pattern ordinals with new material change. Index zero is the existing source.
+    public let positions: Set<Int>
+    public let volumeChange: Double
+}
+
+private extension AssemblyRigidPose {
+    func repeatFrame(_ frame: SketchFrame) -> SketchFrame {
+        SketchFrame(origin: point(frame.origin), xDirection: rotation.act(frame.xDirection), yDirection: rotation.act(frame.yDirection))
+    }
 }
 
 public enum BodyCopyPlacement: Sendable {
@@ -114,11 +142,18 @@ public struct PartEvaluation: Sendable {
     public let evaluationID = UUID()
     public fileprivate(set) var package: PartPackage
     public fileprivate(set) var states: [CADID: FeatureState] = [:]
+    public fileprivate(set) var parameterBlockedFeatures: Set<CADID> = []
     public fileprivate(set) var sketches: [CADID: EvaluatedSketch] = [:]
     public fileprivate(set) var holeLayoutFrames: [CADID: SketchFrame] = [:]
     public fileprivate(set) var holeOutwardNormals: [CADID: SIMD3<Double>] = [:]
     public fileprivate(set) var holeEndPlanes: [CADID: (origin: SIMD3<Double>, normal: SIMD3<Double>)] = [:]
+    /// Zero-based authored positions with proved material removal on each grouped Hole output.
+    public fileprivate(set) var holeCutPositionOffsets: [BodyVersion: Set<Int>] = [:]
+    public fileprivate(set) var repeatSourceFrames: [CADID: SketchFrame] = [:]
+    public fileprivate(set) var repeatResults: [CADID: [FeatureRepeatResult]] = [:]
     public fileprivate(set) var patternCutDiagnostics: [CADID: CutPatternDiagnostics] = [:]
+    public fileprivate(set) var scopedCutRemovals: [CADID: [ScopedCutRemoval]] = [:]
+    public fileprivate(set) var scopedJoinResults: [CADID: ScopedJoinResult] = [:]
     public fileprivate(set) var bodyPatternFrames: [CADID: SketchFrame] = [:]
     fileprivate var bodyMirrorPlanes: [CADID: (origin: SIMD3<Double>, normal: SIMD3<Double>)] = [:]
     fileprivate var bodySplitPlanes: [CADID: (origin: SIMD3<Double>, normal: SIMD3<Double>)] = [:]
@@ -143,7 +178,9 @@ public struct PartEvaluation: Sendable {
     mutating func reidentify(_ id: CADID) { package.manifest.reidentify(id) }
     mutating func setRevision(_ revision: UInt64) { package.manifest.revision = revision }
     mutating func setParameterMetadata(_ manifest: PartManifest) { package.manifest = manifest }
+    mutating func setComponents(_ components: [PartComponent]) { package.manifest.components = components }
     mutating func setShopDrawing(_ settings: ShopDrawingSettings) throws { try package.manifest.setShopDrawing(settings) }
+    mutating func setSavedCameraViews(_ views: [SavedCameraView]) { package.manifest.setSavedCameraViews(views) }
     mutating func setExplodedView(_ layout: ExplodedViewLayout?) { package.manifest.explodedView = layout }
     mutating func setBodyVisibility(_ shown: Bool, for ids: Set<CADID>) -> Bool {
         var changed = false
@@ -203,6 +240,17 @@ public struct PartEvaluation: Sendable {
     public func fittedPartFollowsSource(_ bodyID: CADID) -> Bool {
         guard active[bodyID] != nil else { return false }
         return fitFollowLinks.contains { $0.child.bodyId == bodyID }
+    }
+
+    /// Placement endpoints require a joint, drive, or fitted-part edit to retain their relationship.
+    public var bodyGroupMoveRestrictedIDs: Set<CADID> {
+        var bodies = Set(assembly.placements.keys)
+        for joint in package.manifest.assemblyJoints { bodies.formUnion([joint.parent.bodyID, joint.child.bodyID]) }
+        for drive in package.manifest.screwDrives { bodies.formUnion([drive.shaft.bodyID, drive.nut.bodyID]) }
+        for link in fitFollowLinks where active[link.child.bodyId] != nil {
+            bodies.formUnion([link.source.bodyId, link.child.bodyId])
+        }
+        return bodies
     }
 
     /// Final assembly placement stays separate from the cached authored history.
@@ -320,14 +368,21 @@ public struct PartEvaluation: Sendable {
         guard states.values.contains(where: { $0.message != nil }) else { return [:] }
         var result: [BodyVersion: [Feature]] = [:]
         for (position, feature) in package.manifest.features.enumerated() where states[feature.id]?.message != nil {
-            guard let target = feature.inputs.compactMap({ input -> BodyVersion? in
-                if case .target(let target) = input { target } else { nil }
-            }).first, let retained = active[target.bodyId] else { continue }
-            if retained == target || (versions[target] == nil && (featureIndices[retained.featureId] ?? .max) < (featureIndices[target.featureId] ?? position)) {
-                result[retained, default: []].append(feature)
+            for case .target(let target) in feature.inputs {
+                guard let retained = active[target.bodyId] else { continue }
+                if retained == target || (versions[target] == nil && (featureIndices[retained.featureId] ?? .max) < (featureIndices[target.featureId] ?? position)) {
+                    result[retained, default: []].append(feature)
+                }
             }
         }
         return result
+    }
+
+    public var parameterBlockedBodyVersions: Set<BodyVersion> {
+        guard !parameterBlockedFeatures.isEmpty else { return [] }
+        return Set(upstreamFailures.compactMap { version, features in
+            features.contains { parameterBlockedFeatures.contains($0.id) } ? version : nil
+        })
     }
 
     /// The editable bodies available to a feature at its place in the history.
@@ -335,13 +390,103 @@ public struct PartEvaluation: Sendable {
         guard let boundary = featureIndices[featureID] else { return bodies }
         var available: [CADID: EvaluatedBody] = [:]
         for feature in package.manifest.features[..<boundary] where states[feature.id] == .valid {
-            if let updated = feature.updatedTarget { available[updated.bodyId] = nil }
-            for tool in feature.consumedTools { available[tool.bodyId] = nil }
+            for updated in feature.updatedTargets { available[updated.bodyId] = nil }
+            for consumed in feature.consumedOperands { available[consumed.bodyId] = nil }
             for output in feature.outputs {
                 if let body = versions[BodyVersion(output.bodyId, feature.id)] { available[output.bodyId] = body }
             }
         }
         return package.manifest.bodies.compactMap { available[$0.id] }
+    }
+
+    /// The live, explicitly descended stocks of a supported earlier operation, in source order.
+    public func repeatTargetVersions(source: CADID, mode: FeatureRepeatParameters.Mode,
+                                     before: CADID? = nil) throws -> [BodyVersion] {
+        guard let feature = feature(id: source), states[source] == .valid,
+              let index = featureIndices[source], before.flatMap({ featureIndices[$0] }).map({ index < $0 }) ?? true else {
+            throw GeometryFailure.unavailableInput("Choose an available earlier Hole or Extrude as the repeat source.",
+                                                   producer: source, field: .profile)
+        }
+        guard feature.repeatSourceMode == mode else {
+            throw GeometryFailure(.reference, "Choose a source operation with the original Cut or Join mode and a supported depth.",
+                                  fields: .profile, blockingReference: .init(featureID: source, field: .profile, reason: .missingReference))
+        }
+        let available = before.map { Dictionary(uniqueKeysWithValues: bodies(before: $0).map { ($0.id, $0.version) }) } ?? active
+        let targets = try feature.outputs.enumerated().map { offset, output in
+            let original = BodyVersion(output.bodyId, source)
+            guard output.disposition == .update, versions[original] != nil, let target = available[output.bodyId],
+                  followsRepeatSource(target, from: original) else {
+                throw GeometryFailure(.reference, "Repeat stock \(offset + 1) no longer follows the selected source. Move the repeat earlier or repair the source.",
+                                      fields: .target, inputIndex: offset,
+                                      blockingReference: .init(featureID: source, field: .target, reason: .missingReference))
+            }
+            return target
+        }
+        guard !targets.isEmpty else {
+            throw GeometryFailure.unavailableInput("The selected source has no published stock to repeat.", producer: source, field: .profile)
+        }
+        _ = try repeatPlacement(from: source, to: targets)
+        return targets
+    }
+
+    /// Source plane as carried by any intervening rigid moves of the stock.
+    public func repeatSourceFrame(source: CADID, before: CADID? = nil) -> SketchFrame? {
+        guard let seed = feature(id: source), let mode = seed.repeatSourceMode,
+              let targets = try? repeatTargetVersions(source: source, mode: mode, before: before),
+              let placement = try? repeatPlacement(from: source, to: targets) else { return nil }
+        let frame: SketchFrame?
+        if case .extrude(let parameters) = seed.parameters, case .profile(let id)? = seed.inputs.first,
+           let sketch = sketches[id] {
+            frame = try? ExtrudeParameters.startFrame(from: sketch.frame, offset: parameters.startOffset)
+        } else { frame = holeLayoutFrames[source] }
+        return frame.map { placement.repeatFrame($0) }
+    }
+
+    /// Drawing diagnostics for new Hole copies. The original is drawn under its source feature.
+    public func repeatDrawingCutDiagnostics(for feature: CADID, on stock: BodyVersion? = nil) -> CutPatternDiagnostics? {
+        guard let repeatFeature = self.feature(id: feature), case .repeatFeature(let parameters) = repeatFeature.parameters,
+              parameters.mode == .cut, let source = repeatFeature.repeatSourceID,
+              case .hole? = self.feature(id: source)?.parameters,
+              let results = repeatResults[feature], results.map(\.target) == repeatFeature.repeatTargets,
+              !results.isEmpty else { return nil }
+        let proved: Set<Int>
+        if let stock {
+            guard let result = results.first(where: { $0.target == stock || BodyVersion($0.target.bodyId, feature) == stock }) else { return nil }
+            proved = result.positions
+        } else { proved = Set(results.flatMap(\.positions)) }
+        guard !proved.isEmpty, proved.isSubset(of: 1..<parameters.count) else { return nil }
+        return CutPatternDiagnostics(positionsWithoutMaterial: (2...parameters.count).filter { !proved.contains($0 - 1) },
+                                     coincidentPositions: [], omittedPositions: [1])
+    }
+
+    private func followsRepeatSource(_ current: BodyVersion, from source: BodyVersion) -> Bool {
+        var version = current, visited: Set<BodyVersion> = []
+        while version != source {
+            guard visited.insert(version).inserted, let writer = feature(id: version.featureId),
+                  let prior = writer.updatedTargets.first(where: { $0.bodyId == version.bodyId }) else { return false }
+            if case .bodyScale = writer.parameters { return false }
+            version = prior
+        }
+        return true
+    }
+
+    fileprivate func repeatPlacement(from source: CADID, to targets: [BodyVersion]) throws -> AssemblyRigidPose {
+        var delta: AssemblyRigidPose?
+        for (index, target) in targets.enumerated() {
+            let original = BodyVersion(target.bodyId, source)
+            let current = authoredPlacement(for: target), initial = authoredPlacement(for: original)
+            let same = current.rotation.vector == initial.rotation.vector && current.translation == initial.translation
+            let composed: AssemblyRigidPose = same ? .identity : current.composed(with: initial.inverse)
+            if let first = delta {
+                let relative = first.rotation.inverse * composed.rotation
+                guard simd_length(relative.imag) <= 1e-10,
+                      simd_distance(first.translation, composed.translation) <= 1e-7 else {
+                    throw GeometryFailure(.invalidInput, "The source stocks moved separately. Repeat before those moves or place the stocks together.",
+                                          fields: .target, inputIndex: index)
+                }
+            } else { delta = composed }
+        }
+        return delta ?? .identity
     }
 
     /// A historical view for choosing geometry and profiles before inserting a feature.
@@ -372,7 +517,12 @@ public struct PartEvaluation: Sendable {
         result.holeLayoutFrames = holeLayoutFrames.filter { featureIDs.contains($0.key) }
         result.holeOutwardNormals = holeOutwardNormals.filter { featureIDs.contains($0.key) }
         result.holeEndPlanes = holeEndPlanes.filter { featureIDs.contains($0.key) }
+        result.holeCutPositionOffsets = holeCutPositionOffsets.filter { featureIDs.contains($0.key.featureId) }
+        result.repeatSourceFrames = repeatSourceFrames.filter { featureIDs.contains($0.key) }
+        result.repeatResults = repeatResults.filter { featureIDs.contains($0.key) }
         result.patternCutDiagnostics = patternCutDiagnostics.filter { featureIDs.contains($0.key) }
+        result.scopedCutRemovals = scopedCutRemovals.filter { featureIDs.contains($0.key) }
+        result.scopedJoinResults = scopedJoinResults.filter { featureIDs.contains($0.key) }
         result.bodyPatternFrames = bodyPatternFrames.filter { featureIDs.contains($0.key) }
         result.bodyMirrorPlanes = bodyMirrorPlanes.filter { featureIDs.contains($0.key) }
         result.bodySplitPlanes = bodySplitPlanes.filter { featureIDs.contains($0.key) }
@@ -392,7 +542,9 @@ public struct PartEvaluation: Sendable {
 
     public func sketchVisible(_ id: CADID) -> Bool {
         if let preference = package.manifest.sketchVisibility[id.description] { return preference }
-        return !package.manifest.features.contains { states[$0.id] == .valid && $0.inputs.contains(.profile(id)) }
+        return !package.manifest.features.contains {
+            states[$0.id] == .valid && $0.splitSketchPlane != id && $0.inputs.contains(.profile(id))
+        }
     }
 
     public func sweepPathStation(for section: CADID?, on path: CADID)
@@ -539,6 +691,8 @@ public struct PartEvaluation: Sendable {
             if let consumed = consumers[version], let feature = feature(id: consumed) {
                 let message = if case .bodySplit(let split) = feature.parameters, split.result == .keepPositive {
                     "\(feature.name) discarded \(subject) with Keep Positive."
+                } else if feature.isScopedProfileJoin, feature.profileJoinTargets.dropFirst().contains(version) {
+                    "\(feature.name) absorbed \(subject). Choose an available replacement."
                 } else { "\(feature.name) already consumed \(subject)." }
                 throw GeometryFailure(.reference, message,
                                       fields: role.field, inputIndex: inputIndex,
@@ -547,14 +701,24 @@ public struct PartEvaluation: Sendable {
             let fallback = label.map { "Replace \($0). Its body version is unavailable." }
                 ?? "The \(role.rawValue) body version is unavailable."
             let message = unavailableBodyMessage(version, fallback: fallback)
+            if hasAbsorbedFormerJoinOutput(version) {
+                throw GeometryFailure(.reference, message, fields: role.field, inputIndex: inputIndex,
+                                      blockingReference: .init(featureID: version.featureId, field: role.field, reason: .consumedBody))
+            }
             throw GeometryFailure.unavailableInput(message, producer: version.featureId, field: role.field, inputIndex: inputIndex)
         }
         return body
     }
 
     fileprivate func unavailableBodyMessage(_ version: BodyVersion, fallback: String) -> String {
-        guard states[version.featureId] == .valid, let producer = feature(id: version.featureId),
-              let output = producer.outputs.first(where: { $0.bodyId == version.bodyId }) else { return fallback }
+        guard states[version.featureId] == .valid, let producer = feature(id: version.featureId) else { return fallback }
+        if producer.isScopedProfileJoin, let join = scopedJoinResults[version.featureId], join.primary.bodyId != version.bodyId,
+           let name = package.manifest.bodies.first(where: { $0.id == version.bodyId })?.name {
+            return hasAbsorbedFormerJoinOutput(version)
+                ? "\(producer.name) absorbed \(name) after its primary target changed. Choose an available replacement."
+                : "\(producer.name) no longer publishes \(name). Choose an available replacement."
+        }
+        guard let output = producer.outputs.first(where: { $0.bodyId == version.bodyId }) else { return fallback }
         let mode: String? = switch producer.parameters {
         case .extrude(let p) where output.disposition == .create && p.mode != .newBody: p.mode.title
         case .revolve(let p) where output.disposition == .create && p.mode != .newBody: p.mode.title
@@ -570,9 +734,18 @@ public struct PartEvaluation: Sendable {
         return "\(name) is unavailable while \(producer.name) uses \(mode)."
     }
 
+    private func hasAbsorbedFormerJoinOutput(_ version: BodyVersion) -> Bool {
+        scopedJoinResults[version.featureId]?.absorbed.contains(where: { $0.bodyId == version.bodyId }) == true
+    }
+
     fileprivate mutating func publish(_ produced: [EvaluatedBody], replacing target: BodyVersion?,
                                       consuming tools: [BodyVersion] = [], by feature: CADID) {
-        for version in [target].compactMap({ $0 }) + tools { active[version.bodyId] = nil; consumers[version] = feature }
+        publish(produced, replacing: target.map { [$0] } ?? [], consuming: tools, by: feature)
+    }
+
+    fileprivate mutating func publish(_ produced: [EvaluatedBody], replacing targets: [BodyVersion],
+                                      consuming tools: [BodyVersion] = [], by feature: CADID) {
+        for version in targets + tools { active[version.bodyId] = nil; consumers[version] = feature }
         for body in produced { versions[body.version] = body; active[body.id] = body.version }
     }
 
@@ -608,14 +781,33 @@ public struct PartEvaluation: Sendable {
                !parts.allSatisfy({ package.geometry[$0.payloadPath] == previous.package.geometry[$0.payloadPath] }) { return false }
             let produced = feature.outputs.compactMap { previous.versions[BodyVersion($0.bodyId, feature.id)] }
             guard !produced.isEmpty else { return false }
-            publish(produced, replacing: feature.updatedTarget, consuming: feature.consumedTools, by: feature.id)
+            if feature.isScopedProfileCut, produced.count != feature.profileCutTargets.count { return false }
+            if case .repeatFeature = feature.parameters {
+                guard produced.count == feature.repeatTargets.count,
+                      previous.repeatResults[feature.id]?.count == produced.count else { return false }
+            }
+            if feature.isScopedHole || feature.isSketchPlaneHole {
+                guard produced.count == feature.holeTargets.count,
+                      produced.allSatisfy({ previous.holeCutPositionOffsets[$0.version] != nil }) else { return false }
+                for body in produced { holeCutPositionOffsets[body.version] = previous.holeCutPositionOffsets[body.version] }
+            }
+            if feature.isScopedProfileJoin {
+                guard let join = previous.scopedJoinResults[feature.id], produced.count == 1,
+                      produced.first?.id == join.primary.bodyId,
+                      feature.profileJoinTargets == [join.primary] + join.absorbed else { return false }
+            }
+            publish(produced, replacing: feature.updatedTargets, consuming: feature.consumedOperands, by: feature.id)
             for body in produced { authoredPlacements[body.version] = previous.authoredPlacements[body.version] }
             if case .fittedPart = feature.parameters { fittedPartFeatures.append(feature.id) }
         }
         holeLayoutFrames[feature.id] = previous.holeLayoutFrames[feature.id]
         holeOutwardNormals[feature.id] = previous.holeOutwardNormals[feature.id]
         holeEndPlanes[feature.id] = previous.holeEndPlanes[feature.id]
+        repeatSourceFrames[feature.id] = previous.repeatSourceFrames[feature.id]
+        repeatResults[feature.id] = previous.repeatResults[feature.id]
         patternCutDiagnostics[feature.id] = previous.patternCutDiagnostics[feature.id]
+        scopedCutRemovals[feature.id] = previous.scopedCutRemovals[feature.id]
+        scopedJoinResults[feature.id] = previous.scopedJoinResults[feature.id]
         bodyPatternFrames[feature.id] = previous.bodyPatternFrames[feature.id]
         bodyMirrorPlanes[feature.id] = previous.bodyMirrorPlanes[feature.id]
         bodySplitPlanes[feature.id] = previous.bodySplitPlanes[feature.id]
@@ -630,7 +822,8 @@ public struct PartEvaluation: Sendable {
     fileprivate mutating func recordAuthoredPlacements(for featureID: CADID) {
         guard let feature = feature(id: featureID) else { return }
         if case .fittedPart = feature.parameters { fittedPartFeatures.append(featureID) }
-        let input = feature.inputs.compactMap { if case .target(let version) = $0 { version } else { nil } }.first
+        let targets = feature.inputs.compactMap { if case .target(let version) = $0 { version } else { nil } }
+        let input = targets.first
         for output in feature.outputs {
             let version = BodyVersion(output.bodyId, featureID)
             guard versions[version] != nil else { continue }
@@ -651,7 +844,9 @@ public struct PartEvaluation: Sendable {
                       case .move(let rotation, let translation) = copy.placement {
                 authoredPlacements[version] = AssemblyRigidPose(rotation: rotation, translation: translation)
                     .composed(with: authoredPlacement(for: copy.source))
-            } else if let input, output.disposition == .update || splitSide(version) != nil {
+            } else if output.disposition == .update, let predecessor = targets.first(where: { $0.bodyId == output.bodyId }) {
+                authoredPlacements[version] = authoredPlacements[predecessor]
+            } else if let input, splitSide(version) != nil {
                 authoredPlacements[version] = authoredPlacements[input]
             } else if case .extrude(let p) = feature.parameters, p.mode == .newBody,
                       case .profile(let id)? = feature.inputs.first, let frame = sketches[id]?.frame {
@@ -674,7 +869,7 @@ public struct PartEvaluation: Sendable {
                                       fields: .support)
             }
         }
-        let geometryUpdates = [feature.materialChangeTarget].compactMap { $0 } + feature.consumedTools
+        let geometryUpdates = feature.materialChangeTargets + feature.consumedOperands
         guard !geometryUpdates.isEmpty else { return }
         let alteredIDs = Set(geometryUpdates.map(\.bodyId))
         for id in fittedPartFeatures {
@@ -692,6 +887,63 @@ public struct PartEvaluator: Sendable {
     public init(geometry: GeometryService) { self.geometry = geometry }
 
     public func evaluate(_ package: PartPackage) async throws -> PartEvaluation { try await evaluate(package, reusing: nil) }
+
+    /// Captures overlapping active authored bodies in document order without changing the evaluation.
+    /// The recipe contains one profile and the reference axis edge when applicable, with no saved targets.
+    public func captureIntersectedProfileTargets(_ feature: Feature, in prefix: PartEvaluation) async throws -> [BodyVersion] {
+        try Task.checkCancellation()
+        let savedOwner = prefix.package.manifest.componentOwner(ofFeature: feature.id)
+        let prefix = prefix.historyPrefix(before: feature.id) ?? prefix
+        var recipe = feature
+        recipe.componentID = recipe.componentID ?? savedOwner
+        let manifest = prefix.package.manifest
+        if !recipe.expressions.isEmpty {
+            recipe.parameters = try recipe.parameters.resolving(recipe.expressions, parameters: manifest.parameterResolution().values,
+                                                                  namesByID: manifest.parameterNamesByID)
+        }
+        _ = try recipe.validatedScopedProfileInputs(capturing: true)
+        let owner = manifest.normalizedComponentOwner(recipe.componentID)
+        let ownership = manifest.componentOwnership
+        try manifest.validateComponentScope(of: recipe, componentIDs: Set(manifest.components.map(\.id)),
+                                            knownFeatures: Set(manifest.features.map(\.id)), knownBodies: Set(prefix.active.keys),
+                                            ownership: ownership)
+        let targets = prefix.bodies.filter { ownership.bodies[$0.id] == owner }
+        let tools: [GeometryService.ExtrudedBody], pattern: CutPattern?, frame: SketchFrame
+        switch recipe.parameters {
+        case .extrude(let parameters) where parameters.mode != .newBody && parameters.extent != .toFace:
+            try parameters.validate()
+            let prepared = try extrudeProfile(for: recipe, parameters: parameters, in: prefix)
+            frame = prepared.frame
+            pattern = parameters.pattern
+            tools = try await extrudeProfileTools(prepared.draft, frame: frame, parameters: parameters,
+                                                targets: targets.map { $0.scene.properties }, outputs: [])
+        case .revolve(let parameters) where parameters.mode != .newBody:
+            try parameters.validate()
+            let prepared = try await revolveProfileTools(for: recipe, parameters: parameters, in: prefix)
+            frame = prepared.frame
+            pattern = parameters.pattern
+            tools = prepared.solids
+        default:
+            throw GeometryFailure(.invalidInput, "Capture requires Revolve Join or Cut, Fixed Depth Extrude Join, or a Fixed Depth or Through All Cut.",
+                                  fields: .target)
+        }
+        guard !targets.isEmpty else { return [] }
+        let indices = try await geometry.intersectedProfileCutTargetIndices(targets.map { $0.scene.solid },
+                                                                           tools: tools.map(\.solid), pattern: pattern, frame: frame)
+        try Task.checkCancellation()
+        guard indices.count <= Feature.profileCutTargetCount.upperBound else {
+            throw GeometryFailure(.invalidInput, "The profile intersects more than \(Feature.profileCutTargetCount.upperBound) bodies. Adjust the profile or pick targets explicitly.",
+                                  fields: .target)
+        }
+        guard indices.allSatisfy(targets.indices.contains), indices == Array(Set(indices)).sorted() else {
+            throw GeometryFailure(.kernel, "The native overlap results do not match the candidate bodies.", fields: .target)
+        }
+        return indices.map { targets[$0].version }
+    }
+
+    public func captureIntersectedProfileCutTargets(_ feature: Feature, in prefix: PartEvaluation) async throws -> [BodyVersion] {
+        try await captureIntersectedProfileTargets(feature, in: prefix)
+    }
 
     private func resolvingReference<T>(from producer: CADID, role: ModelInputError.Field,
                                        _ resolve: () async throws -> T) async throws -> T {
@@ -806,10 +1058,20 @@ public struct PartEvaluator: Sendable {
     }
 
     func evaluate(_ package: PartPackage, reusing previous: PartEvaluation?,
-                  validatingRequiredImports: Bool = false, parametersResolved: Bool = false,
+                  validatingRequiredImports: Bool = false, resolvedParameterBlocks: [CADID: GeometryFailure]? = nil,
                   includingAssembly: Bool = true) async throws -> PartEvaluation {
         var package = package
-        if !parametersResolved { try package.manifest.resolveParameters() }
+        let parameterBlocks = try resolvedParameterBlocks ?? package.manifest.resolveParameters()
+        if !package.manifest.components.isEmpty || package.manifest.features.contains(where: { $0.componentID != nil }) {
+            let componentIDs = Set(package.manifest.components.map(\.id))
+            let ownership = package.manifest.componentOwnership
+            let knownFeatures = Set(package.manifest.features.map(\.id))
+            let knownBodies = Set(package.manifest.features.flatMap { $0.outputs.filter { $0.disposition == .create }.map(\.bodyId) })
+            for feature in package.manifest.features {
+                try package.manifest.validateComponentScope(of: feature, componentIDs: componentIDs, knownFeatures: knownFeatures,
+                                                            knownBodies: knownBodies, ownership: ownership)
+            }
+        }
         let span = Self.performance.beginInterval("Part recompute", id: Self.performance.makeSignpostID())
         defer { Self.performance.endInterval("Part recompute", span) }
         // Suppressed imports still retain required payloads for future replay.
@@ -820,6 +1082,12 @@ public struct PartEvaluator: Sendable {
             try Task.checkCancellation()
             let feature = result.package.manifest.features[index]
             guard feature.enabled else { result.states[feature.id] = .suppressed; continue }
+            if let failure = parameterBlocks[feature.id] {
+                result.geometryFailures[feature.id] = failure
+                result.states[feature.id] = .blocked(failure.message)
+                result.parameterBlockedFeatures.insert(feature.id)
+                continue
+            }
             do {
                 try result.checkFittedPartDependencies(for: feature)
                 // Reuse requires the same active inputs in the new history.
@@ -838,6 +1106,9 @@ public struct PartEvaluator: Sendable {
             catch let failure as GeometryFailure {
                 result.geometryFailures[feature.id] = failure
                 if failure.kind == .reference {
+                    if feature.inputs.contains(where: { $0.producer.map(result.parameterBlockedFeatures.contains) == true }) {
+                        result.parameterBlockedFeatures.insert(feature.id)
+                    }
                     ModelDiagnostics.failure(feature.command, .evaluate, .missingReference)
                     result.states[feature.id] = .blocked(failure.message)
                 } else {
@@ -903,18 +1174,18 @@ public struct PartEvaluator: Sendable {
                 result.package.manifest.features[index].parameters = .sketch(accepted)
             }
         case .extrude(let parameters):
-            let target = try sweepTarget(feature, mode: parameters.mode, in: result)
-            let (producer, sketch) = try profile(feature, in: result)
-            let frame: SketchFrame
-            do {
-                frame = try ExtrudeParameters.startFrame(from: sketch.frame, offset: parameters.startOffset)
-            } catch let issue as ModelInputError {
-                throw GeometryFailure(.invalidInput, issue.message, fields: .startOffset)
-            }
-            let source = try selectedProfile(sketch.solution.sketch, selecting: parameters.profileCurveIDs, producer: producer)
-            let draft = try parameters.thinWallThickness.map { try thinWallProfile(of: source, thickness: $0) } ?? source
-            let outputs = parameters.mode == .newBody ? feature.outputs : []
+            let target = parameters.multipleTargets ? nil : try sweepTarget(feature, mode: parameters.mode, in: result)
+            if parameters.multipleTargets { try parameters.validate() }
+            let (draft, frame) = try extrudeProfile(for: feature, parameters: parameters, in: result)
             let pattern = parameters.pattern.map { ($0, frame) }
+            if parameters.multipleTargets {
+                let targets = try scopedProfileTargets(for: feature, in: result)
+                let solids = try await extrudeProfileTools(draft, frame: frame, parameters: parameters,
+                                                          targets: targets.map { $0.body.scene.properties }, outputs: [])
+                try await publishScopedProfile(solids, for: targets, pattern: pattern, feature: feature, index: index, result: &result)
+                return
+            }
+            let outputs = parameters.mode == .newBody ? feature.outputs : []
             let solids: [GeometryService.ExtrudedBody]
             if parameters.extent == .toFace {
                 let direction = parameters.direction == .reverse ? -1.0 : 1.0
@@ -938,30 +1209,26 @@ public struct PartEvaluator: Sendable {
                     throw GeometryFailure(failure.kind, failure.message, fields: .support, .endOffset, inputIndex: failure.inputIndex)
                 }
             } else {
-                let range = parameters.sweepRange(frame: frame, target: target?.scene.properties)
-                solids = try await geometry.extrude(draft, frame: frame,
-                                                    start: range.start, distance: range.distance,
-                                                    mode: parameters.mode, extent: parameters.extent, outputs: outputs,
-                                                    draftAngle: parameters.draftAngle ?? 0)
+                solids = try await extrudeProfileTools(draft, frame: frame, parameters: parameters,
+                                                      targets: target.map { [$0.scene.properties] } ?? [], outputs: outputs)
             }
+            let allowsSupportJoin = parameters.mode == .join
+                && target.map { joinsSketchSupport(feature, target: $0.id, in: result) } == true
             try await publishSweep(solids, mode: parameters.mode, target: target, feature: feature, index: index, result: &result,
-                                   pattern: pattern)
+                                   pattern: pattern, allowsSupportJoin: allowsSupportJoin)
         case .revolve(let parameters):
-            let target = try sweepTarget(feature, mode: parameters.mode, in: result)
-            let (producer, sketch) = try profile(feature, in: result)
-            do {
-                try parameters.validatePattern(in: sketch.solution.sketch.coordinateSpace)
-            } catch let issue as ModelInputError {
-                throw GeometryFailure(.invalidInput, issue.message, fields: issue.fields.first ?? .profile)
+            if parameters.multipleTargets {
+                try parameters.validate()
+                let targets = try scopedProfileTargets(for: feature, in: result)
+                let (solids, frame) = try await revolveProfileTools(for: feature, parameters: parameters, in: result)
+                try await publishScopedProfile(solids, for: targets, pattern: parameters.pattern.map { ($0, frame) },
+                                               feature: feature, index: index, result: &result)
+                return
             }
-            let draft = try selectedProfile(sketch.solution.sketch, selecting: parameters.profileCurveIDs, producer: producer)
-            let axis = try await revolveAxis(for: feature, parameters: parameters, sketch: sketch,
-                                              profileID: producer, in: result)
-            let solids = try await geometry.revolve(draft, frame: sketch.frame, axis: axis, angle: parameters.angle,
-                                                   mode: parameters.mode,
-                                                   outputs: parameters.mode == .newBody ? feature.outputs : [])
+            let target = try sweepTarget(feature, mode: parameters.mode, in: result)
+            let (solids, frame) = try await revolveProfileTools(for: feature, parameters: parameters, in: result)
             try await publishSweep(solids, mode: parameters.mode, target: target, feature: feature, index: index, result: &result,
-                                   pattern: parameters.pattern.map { ($0, sketch.frame) })
+                                   pattern: parameters.pattern.map { ($0, frame) })
         case .loft, .hollowLoft, .loftOnBody:
             let inputs = try feature.validatedLoftInputs()
             let target = try inputs.target.map { try result.targetBody($0) }
@@ -1028,7 +1295,7 @@ public struct PartEvaluator: Sendable {
                simd_distance(sectionSketch.frame.world(profile.center), sectionSketch.supportFrame.origin) > SketchSolver.linearTolerance {
                 throw GeometryFailure(.invalidInput, "Center the section on the distance station in the path sketch.", fields: .profile)
             }
-            let solid = try await geometry.sweep(section.entities.filter { !$0.construction },
+            let solid = try await geometry.sweep(section.entities.filter(\.contributesToProfile),
                                                  frame: sectionFrame, path: path, pathFrame: pathSketch.frame,
                                                  parameters: parameters, id: feature.id)
             if let target {
@@ -1039,14 +1306,32 @@ public struct PartEvaluator: Sendable {
                                   for: feature, at: index, result: &result)
             }
         case .hole(let parameters):
-            let inputs: (target: BodyVersion, entry: String, end: (version: BodyVersion, key: String)?, sketch: CADID?)
+            let inputs: Feature.HoleInputs
             do {
                 inputs = try feature.validatedHoleInputs(parameters)
             } catch let error as ModelInputError {
                 throw GeometryFailure(.reference, error.message, fields: error.fields.first ?? .support)
             }
-            let (version, key, endFace, layoutSketch) = inputs
-            let body = try result.targetBody(version)
+            if let direction = parameters.sketchDirection, let sketchID = inputs.sketch, let centers = parameters.sketchCenters {
+                let layout = try sketchHoleLayout(sketchID, in: result)
+                let start = sketchHoleCutter(on: layout, center: layout.origin, direction: direction)
+                result.holeLayoutFrames[feature.id] = layout
+                result.holeOutwardNormals[feature.id] = start.normal
+                let locations = try await holeSketchLocations(centers, sketchID: sketchID, on: layout, requiringEntry: nil, in: result)
+                let cutter = sketchHoleCutter(on: layout, center: locations[0].center, direction: direction)
+                let targets = try scopedTargets(for: inputs.targets, in: result)
+                try await publishGroupedHole(parameters, layout: layout, cutterFrame: cutter, sketchLocations: locations,
+                                             targets: targets, feature: feature, index: index, result: &result)
+                return
+            }
+            guard let (version, key) = inputs.entry else {
+                throw GeometryFailure(.reference, "Choose a planar face on the target body.", fields: .support)
+            }
+            let body = if parameters.multipleTargets {
+                try scopedTargets(for: [version], in: result)[0].body
+            } else {
+                try result.targetBody(version)
+            }
             let target = body.scene.solid
             let frames = try await resolvingReference(from: version.featureId, role: .support) {
                 try await geometry.holeFrames(of: key, on: target, preserving: parameters)
@@ -1055,9 +1340,9 @@ public struct PartEvaluator: Sendable {
             result.holeOutwardNormals[feature.id] = frames.cutter.normal
             let sketchLocations: [GeometryService.HoleSketchLocation]?
             let cutterFrame: SketchFrame
-            if let layoutSketch, let centers = parameters.sketchCenters {
+            if let layoutSketch = inputs.sketch, let centers = parameters.sketchCenters {
                 let locations = try await holeSketchLocations(centers, sketchID: layoutSketch, on: frames.layout,
-                                                               entry: key, of: target, in: result)
+                                                               requiringEntry: parameters.multipleTargets ? nil : (key, target), in: result)
                 sketchLocations = locations
                 cutterFrame = SketchFrame(origin: locations[0].center, xDirection: frames.cutter.xDirection,
                                           yDirection: frames.cutter.yDirection)
@@ -1073,11 +1358,18 @@ public struct PartEvaluator: Sendable {
                 }
                 throw GeometryFailure(.invalidInput, "Place the hole center on the selected face.", fields: .centerX, .centerY)
             }
+            if parameters.multipleTargets {
+                let targets = try scopedTargets(for: inputs.targets, in: result)
+                try await publishGroupedHole(parameters, layout: frames.layout, cutterFrame: cutterFrame,
+                                             sketchLocations: sketchLocations, targets: targets, feature: feature,
+                                             index: index, result: &result)
+                return
+            }
             let omittedPositions: [UInt32] = (parameters.pattern?.holePositions ?? []).enumerated().compactMap { index, position in
                 parameters.omittedPositions.contains(position) ? UInt32(index) : nil
             }
             let solid: Solid
-            if let endFace {
+            if let endFace = inputs.end {
                 let support = try result.targetBody(endFace.version, role: .holeEnd)
                 let plane: (origin: SIMD3<Double>, normal: SIMD3<Double>)
                 do {
@@ -1100,14 +1392,7 @@ public struct PartEvaluator: Sendable {
                 }
                 result.holeEndPlanes[feature.id] = end
             } else {
-                let length: Double
-                if case .blind(let depth) = parameters.depth {
-                    length = depth
-                } else {
-                    let through = ExtrudeParameters(distance: 1, direction: .reverse, mode: .cut, extent: .throughAll)
-                    let inward = -through.sweepRange(frame: cutterFrame, target: body.scene.properties).distance
-                    length = max(inward, (parameters.seat?.depth ?? 0) + 0.01)
-                }
+                let length = holeCutterLength(parameters, in: cutterFrame, targets: [body.scene.properties])
                 let cutter = try await geometry.holeTool(parameters, frame: cutterFrame, length: length, id: feature.id)
                 if let sketchLocations {
                     solid = try await geometry.cutHoleLayout(target, cutter: cutter, at: sketchLocations, origin: cutterFrame.origin)
@@ -1124,6 +1409,8 @@ public struct PartEvaluator: Sendable {
             if parameters.pattern != nil || sketchLocations != nil {
                 result.patternCutDiagnostics[feature.id] = geometry.cutPatternDiagnostics(of: solid, omittingPositions: omittedPositions)
             }
+        case .repeatFeature(let parameters):
+            try await publishFeatureRepeat(parameters, feature: feature, index: index, result: &result)
         case .shell(let parameters):
             let target = try requireTarget(feature, in: result, message: "Select a body to shell.")
             guard case .face(let owner, let opening)? = feature.inputs.dropFirst().first, owner == target.version else {
@@ -1147,8 +1434,7 @@ public struct PartEvaluator: Sendable {
             let input = try feature.validatedThreadInputs(), target = try result.target(input.target)
             let solid: Solid
             do {
-                solid = try await geometry.thread(target, wall: input.wall, start: input.rim, nominalDiameter: parameters.nominalDiameter,
-                                                  pitch: parameters.pitch, length: parameters.length, id: feature.id)
+                solid = try await geometry.thread(target, wall: input.wall, start: input.rim, parameters: parameters, id: feature.id)
             } catch let failure as GeometryFailure where failure.kind == .reference
                 || (failure.kind == .unsupportedTopology && failure.fields == [.faces])
                 || (failure.kind == .invalidInput && failure.fields == [.edges]) {
@@ -1170,6 +1456,10 @@ public struct PartEvaluator: Sendable {
             case .intersect: try await geometry.intersect(target, with: tools)
             }
             try await publishUpdate(solid, of: inputs.target, feature, index, &result)
+        case .socketHeadFastener(let parameters):
+            let solid = try await geometry.socketHeadFastener(parameters, id: feature.id)
+            try publishBodies([(Feature.socketHeadFastenerOutputKey(for: feature.id), try await geometry.scene(for: solid), nil)],
+                              initialName: "\(parameters.size.label) Socket Head Blank", for: feature, at: index, result: &result)
         case .leadScrew(let parameters):
             let solid = try await geometry.leadScrew(parameters, id: feature.id)
             try publishBodies([(Feature.leadScrewOutputKey(for: feature.id), try await geometry.scene(for: solid), nil)],
@@ -1263,8 +1553,17 @@ public struct PartEvaluator: Sendable {
             }
         case .bodySplit(let parameters):
             let source = try requireTarget(feature, in: result, role: .source, message: "Select a body to split.")
-            let plane = try await modelPlane(for: feature, in: result,
-                                             missing: "Select a datum or a persistent planar face to split along.")
+            let plane: (origin: SIMD3<Double>, normal: SIMD3<Double>)
+            if let sketch = feature.splitSketchPlane {
+                guard let frame = result.sketches[sketch]?.frame else {
+                    throw GeometryFailure.unavailableInput("Choose another earlier solved sketch for the split plane.",
+                                                           producer: sketch, field: .support)
+                }
+                plane = (frame.origin, frame.normal)
+            } else {
+                plane = try await modelPlane(for: feature, in: result,
+                    missing: "Choose a datum, planar face, or earlier solved sketch for the split plane.")
+            }
             let origin = plane.origin + parameters.offset * plane.normal
             let halves = try await geometry.split(source.scene.solid, origin: origin, normal: plane.normal, id: feature.id)
             let positiveKey = BodySplitParameters.positiveOutputKey(for: source.id)
@@ -1376,14 +1675,34 @@ public struct PartEvaluator: Sendable {
         }
     }
 
-    private func selectedProfile(_ draft: SketchDraft, selecting curveIDs: [CADID]?, producer: CADID) throws -> SketchDraft {
-        guard let curveIDs else { return draft }
+    private func selectedProfile(_ draft: SketchDraft, selecting curveIDs: [CADID]?,
+                                 region: SketchRegionReference?, producer: CADID) throws -> SketchDraft {
+        if let region {
+            let diagnostic = BlockingReference(featureID: producer, field: .profile, reason: .missingReference)
+            let regions: [SketchRegion]
+            do { regions = try SketchRegions.find(in: draft) }
+            catch is CancellationError { throw CancellationError() }
+            catch {
+                throw GeometryFailure(.reference, error.localizedDescription, fields: .profile, blockingReference: diagnostic)
+            }
+            guard let resolved = regions.first(where: { $0.reference == region }) else {
+                throw GeometryFailure(.reference, "The selected sketch region changed. Choose a replacement under Profile Geometry.",
+                                      fields: .profile, blockingReference: diagnostic)
+            }
+            return resolved.draft
+        }
+        guard let curveIDs else {
+            guard draft.entities.contains(where: \.contributesToProfile) else {
+                throw GeometryFailure(.missingInput, "Choose a sketch with at least one profile edge.", fields: .profile)
+            }
+            return draft
+        }
         var unavailable = Set(curveIDs)
         let entities = draft.entities.filter { entity in
-            !entity.construction && unavailable.remove(entity.id) != nil
+            entity.contributesToProfile && unavailable.remove(entity.id) != nil
         }
         if let first = curveIDs.first(where: unavailable.contains) {
-            throw GeometryFailure(.reference, "A selected contour curve is missing or marked as construction. Repair the Selected Contours list.",
+            throw GeometryFailure(.reference, "A selected contour is missing or no longer a profile edge. Repair the Selected Contours list.",
                                   fields: .profile, sketchEntity: first,
                                   blockingReference: .init(featureID: producer, field: .profile, reason: .missingReference))
         }
@@ -1448,8 +1767,8 @@ public struct PartEvaluator: Sendable {
         return (profile, sketch)
     }
 
-    private func holeSketchLocations(_ selected: [CADID], sketchID: CADID, on face: SketchFrame, entry: String,
-                                     of target: Solid, in result: PartEvaluation) async throws
+    private func holeSketchLocations(_ selected: [CADID], sketchID: CADID, on face: SketchFrame,
+                                     requiringEntry entry: (key: String, solid: Solid)?, in result: PartEvaluation) async throws
         -> [GeometryService.HoleSketchLocation] {
         guard let sketch = result.sketches[sketchID] else {
             throw GeometryFailure.unavailableInput("The hole layout sketch is unavailable. Choose another sketch.",
@@ -1464,7 +1783,7 @@ public struct PartEvaluator: Sendable {
         var locations: [GeometryService.HoleSketchLocation] = []
         for (index, id) in selected.enumerated() {
             guard let center = centers[id] else {
-                throw GeometryFailure(.reference, "Hole center \(index + 1) is unavailable. Choose a circle or arc to replace it.",
+                throw GeometryFailure(.reference, "Hole center \(index + 1) is unavailable. Choose a sketch point, circle, or arc to replace it.",
                                       fields: .profile, sketchEntity: id, inputIndex: index,
                                       blockingReference: .init(featureID: sketchID, field: .profile, reason: .missingReference))
             }
@@ -1473,13 +1792,271 @@ public struct PartEvaluator: Sendable {
                 throw GeometryFailure(.invalidInput, "Hole center \(index + 1) coincides with center \(other + 1).",
                                       fields: .profile, sketchEntity: id, inputIndex: index)
             }
-            guard try await geometry.contains(world, onPlanarFace: entry, of: target) else {
+            if let entry, try await geometry.contains(world, onPlanarFace: entry.key, of: entry.solid) == false {
                 throw GeometryFailure(.invalidInput, "Hole center \(index + 1) falls outside the selected entry face.",
                                       fields: .profile, sketchEntity: id, inputIndex: index)
             }
             locations.append((id, world))
         }
         return locations
+    }
+
+    private func sketchHoleLayout(_ sketch: CADID, in result: PartEvaluation) throws -> SketchFrame {
+        guard let frame = result.sketches[sketch]?.frame else {
+            throw GeometryFailure.unavailableInput("Choose an available layout sketch for the Hole.", producer: sketch, field: .profile)
+        }
+        return frame
+    }
+
+    private func sketchHoleCutter(on layout: SketchFrame, center: SIMD3<Double>, direction: HoleParameters.SketchDirection) -> SketchFrame {
+        // The native cutter advances along the negative normal of its input frame.
+        SketchFrame(origin: center, xDirection: layout.xDirection,
+                    yDirection: direction == .normal ? -layout.yDirection : layout.yDirection)
+    }
+
+    private func holeCutterLength(_ parameters: HoleParameters, in frame: SketchFrame, targets: [SolidProperties]) -> Double {
+        if case .blind(let depth) = parameters.depth { return depth }
+        let through = ExtrudeParameters(distance: 1, direction: .reverse, mode: .cut, extent: .throughAll)
+        let inward = -through.sweepRange(frame: frame, targets: targets).distance
+        return max(inward, (parameters.seat?.depth ?? 0) + 0.01)
+    }
+
+    private func repeatSeed(_ seed: Feature, for id: CADID, posedBy pose: AssemblyRigidPose,
+                            stocks: [SolidProperties], in result: PartEvaluation) async throws -> (Solid, SketchFrame) {
+        switch seed.parameters {
+        case .extrude(let parameters):
+            let prepared = try extrudeProfile(for: seed, parameters: parameters, in: result)
+            let tools = try await extrudeProfileTools(prepared.draft, frame: prepared.frame, parameters: parameters,
+                                                      targets: [], outputs: [])
+            guard tools.count == 1, let tool = tools.first else {
+                throw GeometryFailure(.unsupportedTopology, "Select an Extrude source that builds one swept tool. Its profile may include inner loops.",
+                                      fields: .profile)
+            }
+            let placed = if pose.rotation.imag != .zero || pose.translation != .zero {
+                try await geometry.transform(tool.solid, by: ResolvedFaceMove(rotation: pose.rotation, translation: pose.translation))
+            } else { tool.solid }
+            return (placed, pose.repeatFrame(prepared.frame))
+        case .hole(let parameters):
+            let inputs = try seed.validatedHoleInputs(parameters)
+            let layout: SketchFrame, cutter: SketchFrame
+            if let direction = parameters.sketchDirection, let sketchID = inputs.sketch, let centers = parameters.sketchCenters {
+                layout = try sketchHoleLayout(sketchID, in: result)
+                let locations = try await holeSketchLocations(centers, sketchID: sketchID, on: layout, requiringEntry: nil, in: result)
+                cutter = sketchHoleCutter(on: layout, center: locations[0].center, direction: direction)
+            } else {
+                guard let entry = inputs.entry, let stock = result.versions[entry.owner] else {
+                    throw GeometryFailure.unavailableInput("The original Hole entry stock is unavailable.", producer: seed.id, field: .profile)
+                }
+                let frames = try await geometry.holeFrames(of: entry.key, on: stock.scene.solid, preserving: parameters)
+                layout = frames.layout
+                if let sketchID = inputs.sketch, let centers = parameters.sketchCenters {
+                    let locations = try await holeSketchLocations(centers, sketchID: sketchID, on: layout, requiringEntry: nil, in: result)
+                    cutter = SketchFrame(origin: locations[0].center, xDirection: frames.cutter.xDirection, yDirection: frames.cutter.yDirection)
+                } else { cutter = frames.cutter }
+            }
+            // Every copy starts in the posed entry plane and keeps its inward axis.
+            // Bound the temporary drilling tool by the current stocks; the original Hole is never reapplied.
+            let placedCutter = pose.repeatFrame(cutter)
+            let length = holeCutterLength(parameters, in: placedCutter, targets: stocks)
+            return (try await geometry.holeTool(parameters, frame: placedCutter, length: length, id: id), pose.repeatFrame(layout))
+        default:
+            throw GeometryFailure(.invalidInput, "Choose an earlier single-position Hole or distance Extrude.", fields: .profile)
+        }
+    }
+
+    private func publishFeatureRepeat(_ parameters: FeatureRepeatParameters, feature: Feature, index: Int,
+                                      result: inout PartEvaluation) async throws {
+        let inputs = try feature.validatedRepeatInputs(mode: parameters.mode)
+        let currentTargets = try result.repeatTargetVersions(source: inputs.source, mode: parameters.mode)
+        guard let source = result.package.manifest.features.first(where: { $0.id == inputs.source }) else {
+            throw GeometryFailure.unavailableInput("The source operation is unavailable.", producer: inputs.source, field: .profile)
+        }
+        let savedTargets = try scopedTargets(for: inputs.targets, in: result)
+        guard currentTargets == inputs.targets else {
+            throw GeometryFailure(.reference, "The repeat stock no longer matches the source. Reselect its source to repair the scope.",
+                                  fields: .target,
+                                  blockingReference: .init(featureID: inputs.source, field: .target, reason: .missingReference))
+        }
+        let pose = try result.repeatPlacement(from: inputs.source, to: currentTargets)
+        let (seed, placedFrame) = try await repeatSeed(source, for: feature.id, posedBy: pose,
+                                                       stocks: savedTargets.map { $0.body.scene.properties }, in: result)
+        if case .circular(let circle) = parameters.cutPattern, case .extrude = source.parameters,
+           case .profile(let id)? = source.inputs.first, let sketch = result.sketches[id] {
+            try circle.validateCenter(in: sketch.solution.sketch.coordinateSpace)
+        }
+        let placements = repeatPlacements(parameters.cutPattern, in: placedFrame)
+        let mode: ExtrudeParameters.Mode = parameters.mode == .cut ? .cut : .join
+        let repeated: (solids: [Solid], positions: [Set<Int>])
+        do {
+            repeated = try await geometry.repeatFeature(stocks: savedTargets.map { $0.body.scene.solid }, seed: seed,
+                                                        placements: placements, mode: mode, id: feature.id)
+        } catch let failure as GeometryFailure {
+            if failure.fields == [.profile], let slot = failure.inputIndex {
+                throw GeometryFailure(failure.kind, "Position \(slot + 1). \(failure.message)", fields: parameters.countField, inputIndex: slot)
+            }
+            if failure.fields == [.target], let slot = failure.inputIndex, savedTargets.indices.contains(slot) {
+                throw GeometryFailure(failure.kind, "Could not repeat on \(savedTargets[slot].label). \(failure.message)", fields: .target, inputIndex: slot)
+            }
+            throw failure
+        }
+        let copies = Set(1..<parameters.count)
+        guard repeated.solids.count == savedTargets.count, repeated.positions.count == savedTargets.count,
+              repeated.positions.allSatisfy({ !$0.isEmpty && $0.isSubset(of: copies) }),
+              Set(repeated.positions.flatMap { $0 }) == copies else {
+            throw GeometryFailure(.kernel, "The repeat proof does not match its selected stocks and positions.")
+        }
+        var updates: [EvaluatedBody] = [], changes: [FeatureRepeatResult] = []
+        for (offset, selected) in savedTargets.enumerated() {
+            try Task.checkCancellation()
+            let target = selected.body
+            let scene = try await geometry.scene(for: repeated.solids[offset])
+            let volume = scene.properties.volume - target.scene.properties.volume
+            guard scene.properties.solidCount == 1, volume.isFinite, parameters.mode == .cut ? volume < 0 : volume > 0 else {
+                throw GeometryFailure(.invalidShape, "Repeat on \(selected.label) must change material and leave one solid.",
+                                      fields: .target, inputIndex: offset)
+            }
+            updates.append(EvaluatedBody(version: BodyVersion(target.id, feature.id), scene: scene, rgba: target.rgba))
+            changes.append(FeatureRepeatResult(target: target.version, positions: repeated.positions[offset], volumeChange: volume))
+        }
+        try Task.checkCancellation()
+        result.package.manifest.features[index].outputs = inputs.targets.map { .updating($0.bodyId) }
+        result.publish(updates, replacing: inputs.targets, by: feature.id)
+        result.repeatSourceFrames[feature.id] = placedFrame
+        result.repeatResults[feature.id] = changes
+    }
+
+    private func repeatPlacements(_ pattern: CutPattern, in frame: SketchFrame) -> [ResolvedFaceMove] {
+        let identity = AssemblyRigidPose.identity.rotation
+        switch pattern {
+        case .rectangular(let grid):
+            return (0..<grid.rows).flatMap { row in
+                (0..<grid.columns).map { column in
+                    ResolvedFaceMove(rotation: identity, translation: Double(row) * grid.rowSpacing * frame.yDirection
+                                     + Double(column) * grid.columnSpacing * frame.xDirection)
+                }
+            }
+        case .circular(let circle):
+            let center = frame.world(circle.center)
+            return (0..<circle.count).map { index in
+                let rotation = simd_quatd(angle: circle.angle(at: index), axis: frame.normal)
+                return ResolvedFaceMove(rotation: rotation, translation: center - rotation.act(center))
+            }
+        }
+    }
+
+    private typealias GroupedHolePosition = (offset: Int, location: GeometryService.HoleSketchLocation)
+
+    private func groupedHolePositions(_ parameters: HoleParameters, layout: SketchFrame, cutterFrame: SketchFrame,
+                                      sketchLocations: [GeometryService.HoleSketchLocation]?, id: CADID) -> [GroupedHolePosition] {
+        if let sketchLocations { return sketchLocations.enumerated().map { ($0.offset, $0.element) } }
+        let seed = (offset: 0, location: (id: id, center: cutterFrame.origin))
+        guard let pattern = parameters.pattern, parameters.coincidentCircularPattern == nil else { return [seed] }
+        return [seed] + pattern.holePositions.enumerated().dropFirst().compactMap { offset, address in
+            guard !parameters.omittedPositions.contains(address) else { return nil }
+            let point: Point2
+            let key: String
+            switch (pattern, address) {
+            case (.rectangular(let grid), .rectangular(let row, let column)):
+                point = parameters.center + Point2(Double(column - 1) * grid.columnSpacing, Double(row - 1) * grid.rowSpacing)
+                key = "grid/\(row)/\(column)"
+            case (.circular(let circle), .circular(let instance)):
+                let angle = circle.angle(at: instance - 1), c = cos(angle), s = sin(angle)
+                let delta = parameters.center - circle.center
+                point = circle.center + Point2(c * delta.x - s * delta.y, s * delta.x + c * delta.y)
+                key = "circle/\(instance)"
+            default: return nil
+            }
+            return (offset, (CADID.derived(from: "grouped-hole/\(id)/\(key)"), layout.world(point)))
+        }
+    }
+
+    private func publishGroupedHole(_ parameters: HoleParameters, layout: SketchFrame, cutterFrame: SketchFrame,
+                                    sketchLocations: [GeometryService.HoleSketchLocation]?, targets: [ScopedTarget],
+                                    feature: Feature, index: Int, result: inout PartEvaluation) async throws {
+        let positions = groupedHolePositions(parameters, layout: layout, cutterFrame: cutterFrame,
+                                             sketchLocations: sketchLocations, id: feature.id)
+        let length = holeCutterLength(parameters, in: cutterFrame, targets: targets.map { $0.body.scene.properties })
+        let cutter = try await geometry.holeTool(parameters, frame: cutterFrame, length: length, id: feature.id)
+        let cuts: (solids: [Solid], positions: [Set<Int>])
+        do {
+            cuts = try await geometry.cutGroupedHole(targets.map { $0.body.scene.solid }, cutter: cutter,
+                                                     at: positions.map(\.location), origin: cutterFrame.origin,
+                                                     preservingSeedIdentity: sketchLocations == nil)
+        } catch let failure as GeometryFailure {
+            throw groupedHoleFailure(failure, positions: positions, parameters: parameters, targets: targets)
+        }
+        guard cuts.solids.count == targets.count, cuts.positions.count == targets.count,
+              cuts.positions.allSatisfy({ !$0.isEmpty && $0.allSatisfy(positions.indices.contains) }),
+              Set(cuts.positions.flatMap { $0 }) == Set(positions.indices) else {
+            throw GeometryFailure(.kernel, "The native Hole results do not match the selected bodies and drill positions.")
+        }
+
+        let authoredCount = parameters.pattern?.holePositions.count ?? positions.count
+        let omitted = (parameters.pattern?.holePositions ?? []).enumerated().compactMap { index, position in
+            parameters.omittedPositions.contains(position) ? index + 1 : nil
+        }
+        let coincident = parameters.coincidentCircularPattern == nil ? [] : Array(2...authoredCount).filter { !omitted.contains($0) }
+        let omittedOrCoincident = Set(omitted + coincident)
+        let tracksPositions = parameters.pattern != nil || sketchLocations != nil
+        var updates: [EvaluatedBody] = [], removals: [ScopedCutRemoval] = [], positionOffsets: [BodyVersion: Set<Int>] = [:]
+        for offset in targets.indices {
+            try Task.checkCancellation()
+            let selected = targets[offset], target = selected.body
+            let scene: SolidScene
+            do {
+                scene = try await geometry.scene(for: cuts.solids[offset])
+            } catch let failure as GeometryFailure {
+                throw groupedHoleFailure(failure, positions: positions, parameters: parameters, targets: targets, targetIndex: offset)
+            }
+            let removed = target.scene.properties.volume - scene.properties.volume
+            guard scene.properties.solidCount == 1, removed.isFinite, removed > 0 else {
+                throw GeometryFailure(.noMaterialEffect, "Could not drill \(selected.label). The Hole must remove measurable material and leave one solid.",
+                                      fields: .target, inputIndex: offset)
+            }
+            let version = BodyVersion(target.id, feature.id)
+            let authoredOffsets = Set(cuts.positions[offset].map { positions[$0].offset })
+            let diagnostics: CutPatternDiagnostics? = if tracksPositions {
+                CutPatternDiagnostics(positionsWithoutMaterial: (1...authoredCount).filter { position in
+                    !omittedOrCoincident.contains(position) && !authoredOffsets.contains(position - 1)
+                }, coincidentPositions: coincident, omittedPositions: omitted)
+            } else { nil }
+            updates.append(EvaluatedBody(version: version, scene: scene, rgba: target.rgba))
+            removals.append(ScopedCutRemoval(target: target.version, removedVolume: removed, patternDiagnostics: diagnostics))
+            positionOffsets[version] = authoredOffsets
+        }
+        try Task.checkCancellation()
+        let versions = targets.map { $0.body.version }
+        result.package.manifest.features[index].outputs = versions.map { .updating($0.bodyId) }
+        result.publish(updates, replacing: versions, by: feature.id)
+        result.scopedCutRemovals[feature.id] = removals
+        if tracksPositions {
+            result.patternCutDiagnostics[feature.id] = CutPatternDiagnostics(positionsWithoutMaterial: [],
+                coincidentPositions: coincident, omittedPositions: omitted)
+        }
+        result.holeCutPositionOffsets.merge(positionOffsets) { _, replacement in replacement }
+    }
+
+    private func groupedHoleFailure(_ failure: GeometryFailure, positions: [GroupedHolePosition], parameters: HoleParameters,
+                                    targets: [ScopedTarget], targetIndex: Int? = nil) -> GeometryFailure {
+        if let index = targetIndex ?? (failure.fields.contains(.target) ? failure.inputIndex : nil), targets.indices.contains(index) {
+            return GeometryFailure(failure.kind, "Could not drill \(targets[index].label). \(failure.message)", fields: .target,
+                                   inputIndex: index, blockingReference: failure.blockingReference)
+        }
+        guard failure.fields.contains(.profile), let index = failure.inputIndex, positions.indices.contains(index) else { return failure }
+        let placement = positions[index], offset = placement.offset
+        if parameters.sketchCenters != nil {
+            return GeometryFailure(failure.kind, "Hole center \(offset + 1). \(failure.message)", fields: .profile,
+                                   sketchEntity: placement.location.id, inputIndex: offset)
+        }
+        let addresses = parameters.pattern?.holePositions ?? []
+        guard addresses.indices.contains(offset) else {
+            return GeometryFailure(failure.kind, failure.message, fields: .centerX, .centerY, inputIndex: offset)
+        }
+        let address = addresses[offset], message = "\(address.title). \(failure.message)"
+        switch address {
+        case .rectangular: return GeometryFailure(failure.kind, message, fields: .columns, .rows, inputIndex: offset)
+        case .circular: return GeometryFailure(failure.kind, message, fields: .instances, inputIndex: offset)
+        }
     }
 
     private func requireTarget(_ feature: Feature, in result: PartEvaluation, role: PartEvaluation.Operand = .target,
@@ -1495,18 +2072,158 @@ public struct PartEvaluator: Sendable {
         guard case .target(let version) = feature.inputs.dropFirst().first else {
             throw GeometryFailure(.reference, "Select a target body.", fields: .target)
         }
+        guard !feature.inputs.dropFirst(2).contains(where: { if case .target = $0 { true } else { false } }) else {
+            throw GeometryFailure(.invalidInput, "Enable multiple targets before selecting additional bodies.", fields: .target)
+        }
         return try result.targetBody(version)
+    }
+
+    private func extrudeProfile(for feature: Feature, parameters: ExtrudeParameters, in result: PartEvaluation) throws
+        -> (draft: SketchDraft, frame: SketchFrame) {
+        let (producer, sketch) = try profile(feature, in: result)
+        let frame: SketchFrame
+        do {
+            frame = try ExtrudeParameters.startFrame(from: sketch.frame, offset: parameters.startOffset)
+        } catch let issue as ModelInputError {
+            throw GeometryFailure(.invalidInput, issue.message, fields: .startOffset)
+        }
+        let source = try selectedProfile(sketch.solution.sketch, selecting: parameters.profileCurveIDs,
+                                         region: parameters.profileRegion, producer: producer)
+        let draft = try parameters.thinWallThickness.map { try thinWallProfile(of: source, thickness: $0) } ?? source
+        return (draft, frame)
+    }
+
+    private func extrudeProfileTools(_ draft: SketchDraft, frame: SketchFrame, parameters: ExtrudeParameters,
+                                     targets: [SolidProperties], outputs: [FeatureOutput]) async throws -> [GeometryService.ExtrudedBody] {
+        let range = parameters.sweepRange(frame: frame, targets: targets)
+        return try await geometry.extrude(draft, frame: frame, start: range.start, distance: range.distance,
+                                          mode: parameters.mode, extent: parameters.extent, outputs: outputs,
+                                          draftAngle: parameters.draftAngle ?? 0)
+    }
+
+    private func revolveProfileTools(for feature: Feature, parameters: RevolveParameters, in result: PartEvaluation) async throws
+        -> (solids: [GeometryService.ExtrudedBody], frame: SketchFrame) {
+        let (producer, sketch) = try profile(feature, in: result)
+        do {
+            try parameters.validatePattern(in: sketch.solution.sketch.coordinateSpace)
+        } catch let issue as ModelInputError {
+            throw GeometryFailure(.invalidInput, issue.message, fields: issue.fields.first ?? .profile)
+        }
+        let draft = try selectedProfile(sketch.solution.sketch, selecting: parameters.profileCurveIDs,
+                                        region: parameters.profileRegion, producer: producer)
+        let axis = try await revolveAxis(for: feature, parameters: parameters, sketch: sketch, profileID: producer, in: result)
+        let solids = try await geometry.revolve(draft, frame: sketch.frame, axis: axis, angle: parameters.angle,
+                                               mode: parameters.mode, outputs: parameters.mode == .newBody ? feature.outputs : [])
+        return (solids, sketch.frame)
+    }
+
+    private typealias ScopedTarget = (body: EvaluatedBody, label: String)
+
+    private func scopedProfileTargets(for feature: Feature, in result: PartEvaluation) throws -> [ScopedTarget] {
+        try scopedTargets(for: feature.validatedScopedProfileInputs(), in: result)
+    }
+
+    private func scopedTargets(for versions: [BodyVersion], in result: PartEvaluation) throws -> [ScopedTarget] {
+        let names = Dictionary(uniqueKeysWithValues: result.package.manifest.bodies.map { ($0.id, $0.name) })
+        return try versions.enumerated().map { offset, version in
+            let slot = "target \(offset + 1)"
+            let label = names[version.bodyId].map { "\(slot) (\($0))" } ?? slot
+            return (try result.targetBody(version, inputIndex: offset, label: label), label)
+        }
+    }
+
+    private func publishScopedProfile(_ solids: [GeometryService.ExtrudedBody], for targets: [ScopedTarget],
+                                      pattern: (CutPattern, SketchFrame)?, feature: Feature, index: Int,
+                                      result: inout PartEvaluation) async throws {
+        let tools = solids.map(\.solid)
+        if feature.isScopedProfileJoin {
+            try await publishScopedProfileJoin(tools, for: targets, pattern: pattern, feature: feature, index: index, result: &result)
+            return
+        }
+        var updates: [EvaluatedBody] = [], removals: [ScopedCutRemoval] = []
+        updates.reserveCapacity(targets.count)
+        removals.reserveCapacity(targets.count)
+        for (offset, selected) in targets.enumerated() {
+            try Task.checkCancellation()
+            let target = selected.body
+            do {
+                let cut = if let (pattern, frame) = pattern {
+                    try await geometry.cut(target.scene.solid, with: tools, pattern: pattern, frame: frame)
+                } else {
+                    try await geometry.cut(target.scene.solid, with: tools)
+                }
+                let scene = try await geometry.scene(for: cut)
+                let removed = target.scene.properties.volume - scene.properties.volume
+                // The native Cut has already checked measurable removal and exactly one valid solid.
+                guard scene.properties.solidCount == 1, removed.isFinite, removed > 0 else {
+                    throw GeometryFailure(.noMaterialEffect, "The Cut must remove measurable material and leave one solid.")
+                }
+                updates.append(EvaluatedBody(version: BodyVersion(target.id, feature.id), scene: scene, rgba: target.rgba))
+                removals.append(ScopedCutRemoval(target: target.version, removedVolume: removed,
+                                                patternDiagnostics: pattern == nil ? nil : geometry.cutPatternDiagnostics(of: cut)))
+            } catch let failure as GeometryFailure {
+                throw GeometryFailure(failure.kind, "Could not cut \(selected.label). \(failure.message)",
+                                      fields: .target, inputIndex: offset, blockingReference: failure.blockingReference)
+            }
+        }
+        try Task.checkCancellation()
+        // A late no-op, invalid solid, tessellation failure, or cancellation leaves every input active.
+        let versions = targets.map { $0.body.version }
+        result.package.manifest.features[index].outputs = versions.map { .updating($0.bodyId) }
+        result.publish(updates, replacing: versions, by: feature.id)
+        result.scopedCutRemovals[feature.id] = removals
+    }
+
+    private func publishScopedProfileJoin(_ tools: [Solid], for targets: [ScopedTarget], pattern: (CutPattern, SketchFrame)?,
+                                          feature: Feature, index: Int, result: inout PartEvaluation) async throws {
+        guard let primary = targets.first?.body else { throw GeometryFailure(.missingInput, "Choose a primary target body.", fields: .target) }
+        let joined: (solid: Solid, addedVolume: Double)
+        let scene: SolidScene
+        do {
+            joined = try await geometry.joinProfile(stocks: targets.map { $0.body.scene.solid }, tools: tools,
+                                                    pattern: pattern?.0, frame: pattern?.1)
+            scene = try await geometry.scene(for: joined.solid)
+        } catch let failure as GeometryFailure where failure.fields.contains(.target) {
+            guard let slot = failure.inputIndex, targets.indices.contains(slot) else { throw failure }
+            throw GeometryFailure(failure.kind, "Could not join \(targets[slot].label). \(failure.message)",
+                                  fields: .target, inputIndex: slot, blockingReference: failure.blockingReference)
+        }
+        guard scene.properties.solidCount == 1, joined.addedVolume.isFinite, joined.addedVolume > 0 else {
+            throw GeometryFailure(.invalidShape, "Join must add measurable material beyond the selected bodies and leave one solid.",
+                                  fields: .target)
+        }
+        try Task.checkCancellation()
+        let absorbed = targets.dropFirst().map { $0.body.version }
+        let updated = EvaluatedBody(version: BodyVersion(primary.id, feature.id), scene: scene, rgba: primary.rgba)
+        result.package.manifest.features[index].outputs = [.updating(primary.id)]
+        result.publish([updated], replacing: primary.version, consuming: absorbed, by: feature.id)
+        result.scopedJoinResults[feature.id] = .init(primary: primary.version, absorbed: absorbed, addedVolume: joined.addedVolume)
+    }
+
+    private func joinsSketchSupport(_ feature: Feature, target: CADID, in result: PartEvaluation) -> Bool {
+        guard case .profile(let id)? = feature.inputs.first,
+              let sketch = result.package.manifest.features.first(where: { $0.id == id }),
+              case .face(let support, _)? = sketch.inputs.first else { return false }
+        return support.bodyId == target
     }
 
     private func publishSweep(_ solids: [GeometryService.ExtrudedBody], mode: ExtrudeParameters.Mode, target: EvaluatedBody?,
                               feature: Feature, index: Int, result: inout PartEvaluation,
-                              pattern: (CutPattern, SketchFrame)? = nil) async throws {
+                              pattern: (CutPattern, SketchFrame)? = nil, allowsSupportJoin: Bool = false) async throws {
         if let target {
             let tools = solids.map(\.solid)
-            let solid = if let (pattern, frame) = pattern {
-                try await geometry.cut(target.scene.solid, with: tools, pattern: pattern, frame: frame, joining: mode == .join)
-            } else {
-                try await geometry.cut(target.scene.solid, with: tools, joining: mode == .join)
+            let solid: Solid
+            do {
+                solid = if let (pattern, frame) = pattern {
+                    try await geometry.cut(target.scene.solid, with: tools, pattern: pattern, frame: frame, joining: mode == .join)
+                } else {
+                    try await geometry.cut(target.scene.solid, with: tools, joining: mode == .join)
+                }
+            } catch let failure as GeometryFailure where allowsSupportJoin && failure.kind == .noMaterialEffect {
+                // A boss starting exactly on its supported face shares a face with stock.
+                // Prove a connected, manifold union with added volume before retaining it.
+                solid = try await geometry.joinProfile(stocks: [target.scene.solid], tools: tools, pattern: pattern?.0,
+                                                       frame: pattern?.1).solid
             }
             try await publishUpdate(solid, of: target.version, feature, index, &result)
             if mode == .cut && pattern != nil {
@@ -1525,9 +2242,9 @@ public struct PartEvaluator: Sendable {
         let scene = try await geometry.scene(for: solid)
         let updated = EvaluatedBody(version: BodyVersion(target.bodyId, feature.id), scene: scene, rgba: result.versions[target]?.rgba)
         var outputs = feature.outputs.filter { $0.disposition == .create }
-        outputs.append(FeatureOutput(target.bodyId, .update, "target/\(target.bodyId)"))
+        outputs.append(.updating(target.bodyId))
         result.package.manifest.features[index].outputs = outputs
-        result.publish([updated], replacing: target, consuming: feature.consumedTools, by: feature.id)
+        result.publish([updated], replacing: target, consuming: feature.consumedOperands, by: feature.id)
     }
 
     private func publishPattern(_ parameters: BodyPatternParameters, in frame: SketchFrame,
@@ -1571,7 +2288,7 @@ public struct PartEvaluator: Sendable {
         var outputs = feature.outputs.filter { $0.disposition == .create }
         var records: [BodyRecord] = [], produced: [EvaluatedBody] = []
         if let (source, replacement) = source {
-            outputs.insert(FeatureOutput(source.id, .update, "target/\(source.id)"), at: 0)
+            outputs.insert(.updating(source.id), at: 0)
             if let replacement {
                 produced.append(EvaluatedBody(version: BodyVersion(source.id, feature.id), scene: replacement, rgba: source.rgba))
             }
@@ -1608,40 +2325,44 @@ private extension GeometryFailure {
     }
 }
 
-private extension Feature {
-    var consumedTools: [BodyVersion] {
+extension Feature {
+    var consumedOperands: [BodyVersion] {
+        if isScopedProfileJoin { return Array(profileJoinTargets.dropFirst()) }
         guard case .boolean(_, keepTool: false) = parameters else { return [] }
         return booleanTools
     }
 
-    var updatedTarget: BodyVersion? {
-        for case .target(let target) in inputs where outputs.contains(where: { $0.disposition == .update && $0.bodyId == target.bodyId }) {
-            return target
+    fileprivate var updatedTargets: [BodyVersion] {
+        let bodyIDs = Set(outputs.filter { $0.disposition == .update }.map(\.bodyId))
+        return inputs.compactMap {
+            if case .target(let target) = $0, bodyIDs.contains(target.bodyId) { return target }
+            return nil
         }
-        return nil
     }
 
-    var materialChangeTarget: BodyVersion? {
+    fileprivate var materialChangeTargets: [BodyVersion] {
         switch parameters {
         case .extrude(let p) where p.mode != .newBody: break
         case .revolve(let p) where p.mode != .newBody: break
         case .sweep(let p) where p.mode != .newBody: break
         case .bodyPattern(let p) where p.result == .joinSource: break
         case .bodyMirror(let p) where p.result == .joinSource: break
-        case .loftOnBody, .bodySplit, .hole, .thread, .shell, .draft, .boolean, .bodyScale,
+        case .loftOnBody, .bodySplit, .hole, .repeatFeature, .thread, .shell, .draft, .boolean, .bodyScale,
              .fillet, .variableFillet, .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: break
-        default: return nil
+        default: return []
         }
-        return inputs.compactMap { if case .target(let version) = $0 { version } else { nil } }.first
+        return inputs.compactMap { if case .target(let version) = $0 { version } else { nil } }
     }
 
-    var command: ModelDiagnostics.Command {
+    fileprivate var command: ModelDiagnostics.Command {
         switch parameters {
         case .sketch: .sketch; case .extrude(let p): p.mode == .cut ? .cut : .extrude
         case .revolve: .revolve; case .loft, .hollowLoft, .loftOnBody: .loft; case .sweep: .sweep; case .hole: .hole
+        case .repeatFeature: .repeatFeature
         case .boolean: .boolean; case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: .chamfer
         case .shell: .shell; case .draft: .draft; case .transform: .transform
         case .thread: .thread
+        case .socketHeadFastener: .socketHeadFastener
         case .leadScrew: .leadScrew; case .matchingNut: .matchingNut
         case .bodyPattern: .bodyPattern; case .bodyMirror: .bodyMirror; case .bodySplit: .bodySplit; case .bodyScale: .bodyScale
         case .bodyInstance: .bodyInstance; case .fittedPart: .fittedPart

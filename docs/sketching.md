@@ -14,13 +14,34 @@ In Sketch, **Escape** stops an in-progress solve and keeps the last accepted dra
 
 Use **Command-Z** and **Shift-Command-Z** or the Sketch toolbar to undo and redo accepted draft edits. Each continuous dimension scrub or point drag is one step. **Finish Sketch** commits the resulting draft as one document edit.
 
+Choose **Finish & Model** to finish an unused sketch and open its Extrude task. A single closed profile opens a thickness preview. If the sketch has several regions, click one in the viewport or choose it by area in the **Region** list. For a face sketch, choose **Add Material** or **Remove Material** on the supporting body. Adjust the thickness and choose **Apply** to create the feature. **Cancel** keeps the finished sketch, and **Edit Sketch** returns to the same drawing.
+
 Use **Pick Sketch Plane** beside New Sketch to choose the support directly from the Solid viewport. Click an origin datum or a planar face. If the datum is edge-on or outside the view, choose **XY**, **XZ**, or **YZ** in the Sketch Plane inspector. A new face-supported sketch fits the selected face and shows its outline as a drawing reference, including any openings.
+
+## Place a sketch point
+
+Choose **Point** in the Sketch toolbar and click to place a diamond marker. Snap to an endpoint or center for Coincident, or to a line midpoint for Midpoint. Press Escape to return to Select. In **Entities**, choose the point and use **Constrain → Fix Point** to give it editable X and Y coordinates. The coordinates accept named length parameters.
+
+Finish a sketch containing just points to make a drill layout. Use it with **Hole from Sketch Plane** or **Hole → Placement → Sketch Centers**. The Hole feature controls the drilled diameter. Points can share a sketch with profile curves. The curves still define the solid outline and the DXF export.
+
+## Draw profiles on the canvas
+
+- **Line**. Click a start and an endpoint. Keep clicking to add joined segments from the last solved endpoint. Each segment takes one Sketch Undo step. Choose **New Line** or press Escape to start a separate run with Line still active.
+- **Rectangle**. Drag between opposite corners or click each corner. For exact size, click the first corner, point toward the desired quadrant, enter **Width** and **Height**, and choose **Place** or press Return.
+- **Circle**. Drag from the center to the rim or click both locations. For exact size, click the center and enter **Diameter** before placing the circle.
+- **Slot**. Drag between its two cap centers or click the centers in order. Then click or drag away from the centerline to set the width. For exact size, enter **Slot width** and optionally **Center distance** before choosing **Place**.
+
+The exact size fields accept the document’s units, explicit units such as `1 in`, or named length expressions. Those dimensions appear in the sketch ledger for later edits. Escape cancels a held placement without adding geometry. After a click, Escape or **New Start** clears the pending shape.
 
 ## Select, constrain, and edit geometry
 
+Select whole curves to reveal the applicable Offset Outline, Mirror, Pattern, and Delete actions. Right-click the sketch canvas or press **Shift-F10** after clicking in it to open the same actions for the current selection. Delete uses the normal linked-geometry checks, and Sketch Undo restores the selection’s geometry and constraints.
+
+Hold **Space** and drag, middle-drag, or right-drag to pan. Release to keep the new framing, or press Escape during the drag to restore it. Panning keeps a click-started shape and cancels an unfinished press-drag.
+
 In Sketch **Select**, hover highlights the point or curve that a click will select. Grab a highlighted endpoint or center to move it. The point keeps its offset from the cursor throughout the drag. When independent points overlap, use **Entities** or click to cycle through the handles. Dragging at that location moves the selected handle.
 
-Drag from empty sketch space to select whole curves. A left-to-right box takes curves fully inside it. A right-to-left box also takes curves that touch or cross it. Command-drag toggles the matching curves in the existing selection. Escape cancels the box. **Command-A** selects every curve when the canvas has focus.
+Drag from empty sketch space to select whole curves. A left-to-right box takes curves fully inside it. A right-to-left box also takes curves that touch or cross it. Command-drag toggles the matching curves in the existing selection. Escape cancels the box. **Command-A** selects all sketch entities when the canvas has focus.
 
 The sketch ledger shows the remaining degrees of freedom. Drag across a driving length, radius, angle, or fixed X or Y coordinate. The scalar dimensions also provide adjacent arrows. Option makes fine steps and Shift makes coarse steps. Click a dimension on the canvas to edit its value in the ledger. Return applies the value, and Escape restores the previous value while keeping the sketch open. A ring marks a point snap and a triangle marks a line midpoint. Snapping a new endpoint, rectangle corner, or circle center to an existing point adds Coincidence. Snapping it to a midpoint adds a Midpoint constraint so the new geometry follows the line as it changes. Select sketch geometry with a click or Shift-click, then choose **Constrain** from the canvas toolbar or the **Constraints** ledger. Use **Entities** to select the fixed **Origin** or expand a curve to choose its exact start, end, or center, even where points coincide. The plus buttons add points to the constraint selection. Driving dimensions start with the measured value of the selection. Tangency uses the supporting line or circle.
 
@@ -28,7 +49,17 @@ A staged snap follows its source if you change a driving dimension before finish
 
 Drag a linked dimension to add an adjustment to its existing expression. For example, increasing a radius linked to `corner_radius` by 2 mm leaves `corner_radius + 2 mm` in the field. Later changes to the named parameter still drive the radius. Dragging back to the start restores the original expression, and one Sketch Undo restores the dimension before the drag.
 
-At compact window widths, canvas dimensions can move aside to clear the floating sketch and zoom controls. Click the label at its new position to open the same driving field.
+In **Select**, drag a driving dimension, fixed-point lock, or constraint label to a clear part of the canvas. Its leader follows the label, and clicking still opens the same driving field or constraint. After a drag, use the arrow keys to move that label in small steps, hold **Shift** for larger steps, or press **Home** to restore its automatic position. Press **Escape** during a drag to restore its previous position. The **Labels** menu beside **Fit** resets dimension or constraint labels as a group.
+
+Automatic labels move around manually placed labels and the floating controls. When labels still overlap, the canvas reports **Crowded labels** and outlines the affected labels. The canvas shows up to 128 labels per group. The sketch ledger keeps the remaining dimensions and constraints available. Positions last for the open sketch session, including a temporary switch to Solid. Moving a label leaves the sketch geometry, document history, and exported sketch PNG unaltered.
+
+### Measure reference dimensions
+
+Select a line, circle, or arc to see its solved length or radius in the document’s units. Reference measurements appear in parentheses. Use **References** beside **Fit** to switch among selected geometry, all geometry, and hidden measurements. Construction curves and curves with a driving dimension of the same kind omit the corresponding reference label.
+
+The labels let pointer gestures pass through to the canvas. Turn on **References → Position Reference Labels** to drag one, then use the arrow keys, **Shift**, **Home**, and **Escape** as with other sketch labels. Use **Labels → Reset Reference Labels** to restore the group. The labels retain their placement when their display is toggled during the same sketch session.
+
+For a single selected editable curve, choose **Make Driving** beside its reference value. MacCad adds a length or radius constraint at the exact solved measurement. Use the normal driving field to change it or link it to a named parameter. **Sketch Undo** removes the new driving constraint and restores the reference label.
 
 To let a point slide along another curve, select the point and Shift-click the whole line, arc, or circle. Choose **Constrain → Point on Curve**. The point follows edits to the guide and can slide as far as either endpoint of a line or arc. Use **Entities** to select the exact point or curve when handles overlap.
 
@@ -37,6 +68,12 @@ Select two points and choose **Horizontal Distance** or **Vertical Distance** in
 Select two endpoints or centers and the whole line that serves as the axis, using Shift-click to add to the selection. Choose **Symmetric** in **Constrain**. The points stay reflected across the line as you drag or dimension them. The axis continues past the line’s endpoints, so a construction segment can guide a wider layout. Click the symmetry mark to highlight the points and their axis.
 
 In the Select tool, drag a point or center to move it within its existing constraints. If a feasible position is within one screen point of the pointer, the handle can move there. Otherwise it holds the last valid position.
+
+Choose **Translate** and drag an endpoint, center, or standalone point to move its entire connected group by the same amount. Connected construction geometry and straight-line T-junctions travel with the profile. Length, radius, and other relative dimensions keep their values and expressions. Fixed points, an attachment to the origin, and linked geometry can block the move. Use the driving coordinates to reposition a fixed group.
+
+Choose **Deform** and drag a point to resize a line sketch. Horizontal, vertical, and coincident relationships carry the drag to related points. Fixed coordinates and driving X/Y distances stay in force. For example, drag the top corner of a rectangle to change its height while its named width stays the same. Deform also keeps driving lengths on lines constrained horizontal or vertical. Use the dimension editor for arcs, circles, splines, angles, and other nonlinear relationships.
+
+The original geometry is dashed while either tool shows the proposed shape. Hold **Option** to bypass placement snaps, or enable **Snap to grid** for regular increments. Release to check and accept the edit, or press **Escape** to discard the preview. A move that would merge points, collapse a line, change an existing closed profile's topology, or break a dependent feature leaves the sketch at its previous position. One **Sketch Undo** restores the entire accepted move.
 
 Press **Delete** or choose **Delete Selected Curves** in the sketch ledger to remove the selection and its attached constraints. A deleted outline source or generated curve removes its linked offset group and any offsets based on it. The ledger shows the removal totals, and one Sketch Undo restores the edit. When a text field has focus, Delete edits the text and keeps the sketch selection.
 
@@ -49,6 +86,24 @@ Paste checks for duplicate curves after resolving linked dimensions. You can pas
 If the first coordinate preview lands entirely outside the canvas, MacCad brings it into view. Use **Fit** at any point during Paste to frame the preview together with the destination sketch.
 
 To reposition existing geometry, select whole curves and choose **Move**. Enter signed X and Y displacements and preview the move. The inspector reports any changes in solid volume before you choose **Apply Move**. The curves keep their identities and internal constraints. Select every curve in an attached group or linked offset boundary so it can move together. A projection must be made independent before it can move.
+
+### Preview a sketch relation
+
+1. Select two points for **Coincident**, one or more lines for **Horizontal** or **Vertical**, or two lines for **Parallel** or **Perpendicular**. Select a line and a circular curve, or two circular curves, for **Tangent**.
+2. Open **Constrain** and choose the matching relation. MacCad solves the proposal and shows changed curves over dashed originals. Check the remaining degrees of freedom. If the sketch drives a solid, use **Show Solid Preview** to inspect the rebuilt result.
+3. Choose **Apply Constraint** to accept one sketch edit, or **Cancel** to keep the original sketch. **Finish Sketch** commits the rebuild. If the relation conflicts with existing constraints, removes a closed profile, or breaks a dependent feature, read the diagnostic and choose a different relation or selection.
+
+### Snap while drawing
+
+Hover near a visible point, midpoint, center, or intersection. For a tangent, start a **Line** outside a circle or arc and hover near its tangent contact. The marker and label show what the next click will use. Intersections and tangents place exact coordinates. Choose **Constrain → Tangent** afterward if you want the contact to follow later edits.
+
+When the Line endpoint is nearly level with its start or directly above or below it, the canvas offers a **Horizontal** or **Vertical** guide. **Keep snap constraints** saves that relation and compatible point or midpoint attachments with the line in one Sketch Undo step. The option starts on for Line. Turn it off to place the same coordinates without saving those relations.
+
+Turn on **Snap to grid** to snap to the displayed grid. Hold **Option** while drawing to place at the raw pointer position. If the canvas reports too many nearby curves for intersection or tangent inference, zoom in to narrow the search.
+
+## Export a sketch image
+
+Select a solved sketch feature in the navigator or keep a settled sketch open in the editor. Choose **File → Export Sketch PNG…** or find it with Command-K. The 1800 × 1320 image fits the sketch and includes construction geometry and dimension labels on a light background. Selection, live tool guides, and solver controls stay in the editor.
 
 ## Draw a tangent arc
 
@@ -125,7 +180,7 @@ Opening a precision tool with **Command-K** focuses its first coordinate. Press 
 
 1. Select whole curves in Sketch and choose **Pattern** in the sketch toolbar. Choose **Rectangular** or **Circular**, or open either layout directly through Command-K. You can repeat profile and construction curves together.
 2. For **Rectangular**, set the columns, rows, and signed X and Y spacing. For **Circular**, set the instance count, center, and signed sweep. Enter center coordinates or use **Pick Center** on the sketch. A full turn spaces the copies evenly, and a partial turn places the last copy at the entered angle. Counts include the original. All fields accept named expressions.
-3. Choose **Preview**, then **Apply Pattern**. **Finish Sketch** rebuilds features that use the profile. Edit the original curves to update the copies, or choose the pattern under **Sketch Patterns** to change its placement. **Make Independent** releases the copies for direct editing. **Remove Pattern** removes the copies and keeps the original curves.
+3. Review the automatic preview, then choose **Apply Pattern**. **Finish Sketch** rebuilds features that use the profile. Edit the original curves to update the copies, or choose the pattern under **Sketch Patterns** to change its placement. **Make Independent** releases the copies for direct editing. **Remove Pattern** removes the copies and keeps the original curves.
 
 A circular pattern rejects a coincident copy, including a half-turn of a line centered on the pivot. The inspector identifies the instance and keeps the last valid preview visible while you correct the sweep or center.
 
@@ -143,7 +198,11 @@ In Rotate or Scale, **Pick Pivot** shows the original sketch so you can snap to 
 
 ## Project geometry from an earlier solid
 
-Choose **Project Edge** in the Sketch toolbar to link a straight edge, circle, arc, or supported single-span spline from an earlier solid. Circular edges must lie in a plane parallel to the sketch. Click the edge in Solid or select it by name, then use **Look at Projection** to inspect it face-on. Choose **Construction** for guides or **Profile** for geometry you plan to extrude or cut. **Add Linked Edge** preserves access to the projected endpoints, centers, control points, and line midpoints. Use **Projected Edges** to replace the source with the same curve kind or make the curve independent at its current coordinates.
+Choose **Project Edge** in the Sketch toolbar to link a straight edge, circle, arc, or supported single-span spline from an earlier solid. Circular edges must lie in a plane parallel to the sketch. Click the edge in Solid or select it by name, then use **Look at Projection** to inspect it face-on. Choose **Construction** for guides or **Profile** for geometry you plan to extrude or cut. **Add Linked Edge** preserves access to the projected endpoints, centers, control points, and line midpoints.
+
+Projected curves are dashed on the canvas and marked **Linked** in **Projected Edges**. Select the edge name to find its curve in the sketch. **Show Source** highlights the original solid edge at its position in the feature history. Choose **Back to Sketch** or press Escape to return to the same draft and selection.
+
+For an edge that MacCad can trace to an editable source sketch, open the edge’s menu and choose **Finish & Edit Source Sketch…**. Finish or cancel any drawing gesture first. MacCad applies pending dimension edits through the normal sketch checks before opening the source sketch. Finishing a change to that source rebuilds the linked curve and dependent features. Use **Replace Edge…** to repair the link with a compatible curve or **Make Independent** to keep the current curve and edit it directly.
 
 When you edit or replace the sketch's support plane, **Open Sketch** refreshes the linked curves and solves their constraints on the proposed plane. If a projection fails, MacCad identifies the link. With a usable original sketch, adjust the proposed plane or cancel and repair the link in the original sketch. When the original sketch is blocked, the editor opens for link repair on the replacement plane.
 
@@ -163,10 +222,14 @@ Choose **Sketch Chamfer** to bevel a profile corner. Pick two meeting lines, cho
 
 ## Mirror curves and offset outlines
 
-Select the curves for a symmetric layout, then choose **Mirror** in the sketch toolbar or search for **Mirror Sketch**. Pick a straight line as the axis, preview the copies, then choose **Apply Mirror**. Select all curves involved in the constraints you want to copy. The independent copies retain compatible constraints and share any named dimensions. If an oblique axis cannot preserve a horizontal or vertical constraint, MacCad identifies it before applying the mirror.
+Select the curves for a symmetric layout, then choose **Mirror** in the sketch toolbar or search for **Mirror Sketch**. Pick a straight line as the axis, review the preview, then choose **Apply Mirror**. Select all curves involved in the constraints you want to copy. The independent copies retain compatible constraints and share any named dimensions. If an oblique axis cannot preserve a horizontal or vertical constraint, MacCad identifies it before applying the mirror.
 
 Turn on **Link to Source** to keep the reflected curves tied to the originals and the mirror line. Edit the originals or move the line to update the copies. Under **Linked Mirrors**, choose a mirror to replace its axis. **Make Independent** keeps the reflected geometry and releases it for editing. **Remove Mirror** keeps the originals and removes the reflected curves.
 
-Choose **Offset Outline** to copy a closed boundary inward or outward. Click a curve on the boundary, enter a positive distance or named parameter, and preview the offset. With **Link to Source** enabled, the copy follows edits to the original circle, line, or arc outline. Choose **Apply Offset**, finish the sketch, and extrude between the outlines to make a wall or rim. Reopen the sketch and select the link under **Outline Offsets** to edit its distance or direction. Use **Make Independent** to edit the copied curves directly.
+Choose **Offset Outline** to copy a closed boundary inward or outward. Click a curve on the boundary and enter a positive distance or named parameter. With **Link to Source** enabled, the copy follows edits to the original circle, line, or arc outline. Choose **Apply Offset**, finish the sketch, and extrude between the outlines to make a wall or rim. Reopen the sketch and select the link under **Outline Offsets** to edit its distance or direction. Use **Make Independent** to edit the copied curves directly.
 
-If the distance or direction makes an offset collapse, **Previous preview** keeps the last valid outline visible while you correct the input. Preview the corrected offset before applying it. Picking a different boundary clears the previous outline.
+## Preview sketch changes
+
+Offset Outline, Mirror, and both Sketch Pattern layouts preview automatically when the required inputs are present. Keep editing while MacCad checks the model. Apply becomes available after the latest preview passes. **Preview** and Return in a numeric field run the check immediately.
+
+If an input fails, the inspector explains the problem and keeps the last valid preview visible. Choosing a different offset boundary or pattern layout clears that preview. When the operation rebuilds an existing solid, choose **Show Solid Preview** to inspect the proposed bodies while editing the settings. Choose **Back to Sketch** or press Escape to return to the sketch. Apply records one sketch edit, and **Finish Sketch** commits the rebuild to the document.

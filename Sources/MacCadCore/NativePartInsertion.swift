@@ -7,6 +7,7 @@ public struct NativePartInsertion: Sendable {
     public enum Selection: Hashable, Sendable {
         case all
         case body(CADID)
+        case bodies(Set<CADID>)
     }
 
     private let source: PartEvaluation
@@ -14,19 +15,51 @@ public struct NativePartInsertion: Sendable {
     private let features: [Feature]
     private let joints: [AssemblyJoint]
     private let drives: [ScrewDrive]
-    private let leadHardwareBodies: Set<CADID>
+    private let threadedBodies: Set<CADID>
     private let featureIDs: [CADID: CADID]
     private let bodyIDs: [CADID: CADID]
     private let relationshipIDs: [CADID: CADID]
+    private let destinationComponents: [PartComponent]
+    private let destinationOwner: CADID?
+    private let copiedComponentIDs: [CADID: CADID]
+    private let libraryPlacement: (bodies: [CADID], origin: SIMD3<Double>)?
+    private let usesSelectedParameters: Bool
 
-    init(source: PartEvaluation, selection: Selection, destination: PartEvaluation) throws {
+    init(source: PartEvaluation, selection: Selection, destination: PartEvaluation, libraryOrigin: SIMD3<Double>? = nil,
+         componentID: CADID? = nil) throws {
+        try Task.checkCancellation()
         self.source = source
         self.destination = destination
-        features = try Self.select(selection, from: source)
+        let active = Set(source.active.keys)
+        let selected: Set<CADID> = switch selection {
+        case .all: active
+        case .body(let body): [body]
+        case .bodies(let bodies): bodies
+        }
+        let scope: Selection
+        if let libraryOrigin {
+            guard (0..<3).allSatisfy({ ModelLimits.signedOffset.contains(libraryOrigin[$0]) }) else {
+                throw Self.invalid("Choose a library part origin within ±100,000 mm on each world axis.")
+            }
+            let ordered = source.package.manifest.bodies.map(\.id).filter(selected.contains)
+            guard !ordered.isEmpty, selected.isSubset(of: active), ordered.count == selected.count else {
+                throw Self.invalid("Choose active library solids to place.")
+            }
+            libraryPlacement = (ordered, libraryOrigin)
+            // Keep the existing single-body capture path, including its
+            // behavior with a source file that still has unrelated sketches.
+            scope = selection == .all && ordered.count == 1 ? .body(ordered[0]) : selection
+        } else {
+            libraryPlacement = nil
+            scope = selection
+        }
+        features = try Self.select(scope, from: source)
+        if case .bodies = scope { usesSelectedParameters = true } else { usesSelectedParameters = false }
         guard !features.isEmpty else { throw Self.invalid("The source document has no editable features to insert.") }
-        joints = selection == .all ? source.package.manifest.assemblyJoints : []
-        drives = selection == .all ? source.package.manifest.screwDrives : []
-        leadHardwareBodies = Set(features.filter(\.isLeadHardware).flatMap { $0.outputs.map(\.bodyId) })
+        let relations = try Self.selectAssembly(scope, bodies: selected, from: source.package.manifest)
+        joints = relations.joints
+        drives = relations.drives
+        threadedBodies = Set(features.filter(\.buildsThreadedGeometry).flatMap { $0.outputs.map(\.bodyId) })
         let existing = destination.package.manifest.assemblyConfiguration
         guard existing.joints.count + existing.drives.count + joints.count + drives.count <= AssemblyJoint.maximumCount else {
             throw Self.invalid("Inserting this model would exceed the assembly relationship limit.")
@@ -37,18 +70,27 @@ public struct NativePartInsertion: Sendable {
         let referencedFeatures = Set(features.flatMap { $0.inputs.compactMap(\.producer) })
         let referencedBodies = Set(features.flatMap { $0.inputs.compactMap { $0.bodyVersion?.bodyId } })
         let outputs = Set(features.flatMap { $0.outputs.map(\.bodyId) })
-        var occupied = Self.identities(in: source.package.manifest).union(Self.identities(in: destination.package.manifest))
+        let sourceManifest = source.package.manifest, destinationManifest = destination.package.manifest
+        var occupied = Self.identities(in: sourceManifest).union(Self.identities(in: destinationManifest))
+        let components = try Self.copyComponents(from: sourceManifest, to: destinationManifest, scope: scope,
+                                                 destination: componentID, occupied: &occupied)
+        destinationComponents = components.records
+        destinationOwner = destinationManifest.normalizedComponentOwner(componentID)
+        copiedComponentIDs = components.copies
         featureIDs = try Self.freshIDs(Set(features.map(\.id)).union(referencedFeatures), occupied: &occupied)
         bodyIDs = try Self.freshIDs(outputs.union(referencedBodies), occupied: &occupied)
         relationshipIDs = try Self.freshIDs(Set(joints.map(\.id) + drives.map(\.id)), occupied: &occupied)
     }
 
+    func copiedBodyID(_ sourceID: CADID) -> CADID? { bodyIDs[sourceID] }
+
     func replay(using evaluator: PartEvaluator) async throws -> PartEvaluation {
         let resources = try NativeInsertionResources(source: source.package, destination: destination.package,
-                                                     selectedFeatures: features)
+                                                     selectedFeatures: features, usesSelectedParameters: usesSelectedParameters)
         let sketches = try NativeInsertionSketches(features: features)
         var package = destination.package
-        package.manifest.setParameters(resources.definitions)
+        package.manifest = resources.parameters.manifest
+        package.manifest.components = destinationComponents
         package.manifest.payloads = resources.payloads
         package.geometry = resources.geometry
         package.manifest.bodies += copiedBodyRecords()
@@ -80,11 +122,74 @@ public struct NativePartInsertion: Sendable {
         try package.manifest.validateResolved()
         let candidate = try await evaluator.evaluate(package, reusing: previous)
         try await verifyFinal(candidate, copiedJoints: copiedJoints, copiedDrives: copiedDrives, using: evaluator.geometry)
+        if let libraryPlacement {
+            return try await place(libraryPlacement.bodies, at: libraryPlacement.origin, in: candidate, using: evaluator)
+        }
         return candidate
+    }
+
+    private func place(_ selected: [CADID], at origin: SIMD3<Double>, in candidate: PartEvaluation,
+                       using evaluator: PartEvaluator) async throws -> PartEvaluation {
+        try Task.checkCancellation()
+        let bodies = try selected.map { id in
+            guard let original = source.active[id], let copyID = bodyIDs[id],
+                  let copied = candidate.active[copyID], let before = candidate.assembledBody(copied) else {
+                throw Self.invalid("A library solid could not be found in its editable copy.")
+            }
+            let savedPose = source.resolvedPlacement(for: original)
+            guard savedPose.matches(candidate.resolvedPlacement(for: copied)) else {
+                throw Self.invalid("A copied library solid lost its saved reference frame.")
+            }
+            return (sourceID: id, before: before, pose: savedPose)
+        }
+        guard let anchor = bodies.first else { throw Self.invalid("Choose active library solids to place.") }
+        let delta = origin - anchor.pose.translation
+        guard delta != .zero else { return candidate }
+
+        // Move the roots. Joint, screw-drive, and fitted children receive the
+        // same world translation through their placement relationships.
+        let followers = Set(joints.map(\.child.bodyID) + drives.map(\.nut.bodyID) + source.fitFollowLinks.map(\.child.bodyId))
+        var package = candidate.package
+        var expected = candidate.active
+        var moves: [CADID] = []
+        for member in bodies where !followers.contains(member.sourceID) {
+            let move = Feature(.transform(.init(translation: delta)), inputs: [.target(member.before.version)], name: "Place Library Part",
+                               componentID: package.manifest.componentOwner(ofBody: member.before.id))
+            package.manifest.features.append(move)
+            expected[member.before.id] = BodyVersion(member.before.id, move.id)
+            moves.append(move.id)
+        }
+        let result = try await evaluator.evaluate(package, reusing: candidate)
+        try Task.checkCancellation()
+        if let issue = moves.lazy.compactMap({ result.states[$0]?.message }).first { throw Self.invalid(issue) }
+        guard !moves.isEmpty, moves.allSatisfy({ result.states[$0] == .valid }), result.active == expected,
+              candidate.states.allSatisfy({ result.states[$0.key] == $0.value }),
+              candidate.assembly.diagnostics == result.assembly.diagnostics,
+              candidate.assembly.fittedDiagnostics == result.assembly.fittedDiagnostics,
+              candidate.assembly.screwDriveDiagnostics == result.assembly.screwDriveDiagnostics else {
+            throw Self.invalid("Placing the library part changed its reference frame or the existing model.")
+        }
+        for member in bodies {
+            let before = member.before, pose = member.pose
+            guard let version = result.active[before.id], let after = result.assembledBody(version),
+                  result.resolvedPlacement(for: version).matches(.init(rotation: pose.rotation, translation: pose.translation + delta)) else {
+                throw Self.invalid("Placing the library part changed a solid’s saved assembly position.")
+            }
+            let sourceShape = before.scene.properties, placedShape = after.scene.properties
+            let tolerance = max(1e-10, sourceShape.volume * 1e-9)
+            guard placedShape.solidCount == sourceShape.solidCount, before.rgba == after.rgba,
+                  abs(sourceShape.volume - placedShape.volume) <= tolerance,
+                  IndependentReference.near(sourceShape.minimum + delta, placedShape.minimum),
+                  IndependentReference.near(sourceShape.maximum + delta, placedShape.maximum) else {
+                throw Self.invalid("The native library placement changed a solid’s shape.")
+            }
+        }
+        return result
     }
 
     private static func select(_ selection: Selection, from source: PartEvaluation) throws -> [Feature] {
         let manifest = source.package.manifest
+        if case .bodies(let bodies) = selection { return try selectBodies(bodies, from: source) }
         guard case .body(let body) = selection else { return manifest.features }
         guard let final = source.active[body], source.versions[final] != nil else {
             throw invalid("Choose an active solid from the source document.")
@@ -121,9 +226,85 @@ public struct NativePartInsertion: Sendable {
         }
     }
 
+    private static func selectBodies(_ bodies: Set<CADID>, from source: PartEvaluation) throws -> [Feature] {
+        let manifest = source.package.manifest, failures = source.upstreamFailures
+        let active = bodies.compactMap { source.active[$0] }
+        guard !bodies.isEmpty, active.count == bodies.count else {
+            throw invalid("Choose active solids from the source document.")
+        }
+        guard active.allSatisfy({ source.versions[$0] != nil && failures[$0] == nil }) else {
+            throw invalid("Repair the selected solids’ history before inserting them.")
+        }
+
+        let byID = Dictionary(uniqueKeysWithValues: manifest.features.map { ($0.id, $0) })
+        let names = Dictionary(uniqueKeysWithValues: manifest.bodies.map { ($0.id, $0.name) })
+        var closure: Set<CADID> = [], pending = active.map(\.featureId), requiredBodies = bodies
+        while let id = pending.popLast() {
+            try Task.checkCancellation()
+            guard closure.insert(id).inserted else { continue }
+            guard let feature = byID[id] else {
+                throw invalid("Repair a missing feature in the selected solids before inserting them.")
+            }
+            let inputBodies = feature.inputs.compactMap { $0.bodyVersion?.bodyId }
+            let related = feature.isNativeImport ? inputBodies : inputBodies + feature.outputs.map(\.bodyId)
+            if let outside = related.first(where: { source.active[$0] != nil && !bodies.contains($0) }) {
+                let name = names[outside] ?? "the other solid"
+                throw invalid("‘\(feature.name)’ requires ‘\(name)’. Include it in the solids to insert.")
+            }
+            requiredBodies.formUnion(inputBodies)
+            pending.append(contentsOf: feature.inputs.compactMap(\.producer))
+        }
+
+        var latest: [CADID: BodyVersion] = [:], selected: [Feature] = []
+        for original in manifest.features where closure.contains(original.id) {
+            var feature = original
+            if case .importSTEP(let name, let parts) = original.parameters {
+                // Independently embedded occurrences share a row but have separate history.
+                feature.parameters = .importSTEP(name, parts.filter { requiredBodies.contains($0.bodyId) })
+                feature.outputs = original.outputs.filter { requiredBodies.contains($0.bodyId) }
+            }
+            selected.append(feature)
+            for output in feature.outputs {
+                let version = BodyVersion(output.bodyId, feature.id)
+                if source.versions[version] != nil { latest[output.bodyId] = version }
+            }
+        }
+        for (body, version) in latest where !bodies.contains(body) {
+            guard let consumer = source.consumer(of: version), closure.contains(consumer) else {
+                let name = names[body] ?? "the other solid"
+                throw invalid("The selected history leaves ‘\(name)’ active. Include the feature that consumes it or insert the entire model.")
+            }
+        }
+        return selected
+    }
+
+    private static func selectAssembly(_ selection: Selection, bodies: Set<CADID>, from manifest: PartManifest) throws
+        -> (joints: [AssemblyJoint], drives: [ScrewDrive]) {
+        if selection == .all { return (manifest.assemblyJoints, manifest.screwDrives) }
+        guard case .bodies = selection else { return ([], []) }
+        func includes(_ first: CADID, _ second: CADID, kind: String, name: String) throws -> Bool {
+            let includesFirst = bodies.contains(first)
+            guard includesFirst == bodies.contains(second) else {
+                throw invalid("Include both bodies of \(kind) ‘\(name)’ to keep its relationship.")
+            }
+            return includesFirst
+        }
+        let joints = try manifest.assemblyJoints.filter {
+            try includes($0.parent.bodyID, $0.child.bodyID, kind: "joint", name: $0.name)
+        }
+        let drives = try manifest.screwDrives.filter {
+            try includes($0.shaft.bodyID, $0.nut.bodyID, kind: "screw drive", name: $0.name)
+        }
+        return (joints, drives)
+    }
+
     private static func identities(in manifest: PartManifest) -> Set<CADID> {
         var identities: Set<CADID> = [manifest.documentId]
         identities.formUnion(manifest.bodies.map(\.id))
+        identities.formUnion(manifest.components.map(\.id))
+        identities.formUnion(manifest.parameterIDsByName.values)
+        identities.formUnion(manifest.configurations.map(\.id))
+        identities.formUnion(manifest.savedCameraViews.map(\.id))
         identities.formUnion(manifest.shopDrawings.map(\.bodyID))
         identities.formUnion(manifest.explodedView?.groups.flatMap(\.bodyIDs) ?? [])
         for joint in manifest.assemblyJoints {
@@ -147,6 +328,37 @@ public struct NativePartInsertion: Sendable {
             }
         }
         return identities
+    }
+
+    private static func copyComponents(from source: PartManifest, to manifest: PartManifest, scope: Selection,
+                                       destination: CADID?, occupied: inout Set<CADID>) throws
+        -> (records: [PartComponent], copies: [CADID: CADID]) {
+        var records = manifest.components
+        if let destination, !records.contains(where: { $0.id == destination }) {
+            throw invalid("Choose an existing component to receive the part.")
+        }
+        let originals = source.components.dropFirst()
+        guard scope == .all, !originals.isEmpty else { return (records, [:]) }
+        let rootSlot = records.isEmpty ? 1 : 0
+        guard originals.count + records.count + rootSlot <= PartComponent.maximumCount else {
+            throw invalid("Inserting this model would exceed the \(PartComponent.maximumCount)-component limit, including Root.")
+        }
+        let copies = try freshIDs(Set(originals.map(\.id)), occupied: &occupied)
+        if records.isEmpty, let root = source.components.first {
+            let id = try freshIDs([root.id], occupied: &occupied)[root.id]!
+            records.append(PartComponent(id: id, name: PartComponent.rootName))
+        }
+        var names = Set(records.map { PartComponent.nameKey($0.name) })
+        for original in originals {
+            var name = original.name, number = 2
+            while !names.insert(PartComponent.nameKey(name)).inserted {
+                let suffix = " \(number)"
+                name = String(original.name.unicodeScalars.prefix(128 - suffix.unicodeScalars.count)) + suffix
+                number += 1
+            }
+            records.append(PartComponent(id: copies[original.id]!, name: name))
+        }
+        return (records, copies)
     }
 
     private static func freshIDs(_ ids: Set<CADID>, occupied: inout Set<CADID>) throws -> [CADID: CADID] {
@@ -199,8 +411,9 @@ public struct NativePartInsertion: Sendable {
             FeatureOutput(bodyIDs[output.bodyId]!, output.disposition, remappedOutputKey(output.provenanceKey),
                           sweepCaps: output.sweepCaps)
         }
+        let componentID = original.componentID.flatMap { copiedComponentIDs[$0] } ?? destinationOwner
         var result = Feature(parameters, inputs: inputs, name: original.name, id: id,
-                             enabled: original.enabled, outputs: outputs, expressions: expressions)
+                             enabled: original.enabled, outputs: outputs, expressions: expressions, componentID: componentID)
         result.copyTangentEdgeBehavior(from: original)
         return result
     }
@@ -210,6 +423,9 @@ public struct NativePartInsertion: Sendable {
         switch input {
         case .datum: return input
         case .profile(let id): return .profile(featureIDs[id]!)
+        case .featureSource(let id):
+            guard let source = featureIDs[id] else { throw cannotReplay(feature, "The source operation is missing.") }
+            return .featureSource(source)
         case .pathNormal(let id, let curve, let endpoint):
             return .pathNormal(featureIDs[id]!, try sketches.entity(curve, in: id), endpoint)
         default: break
@@ -292,7 +508,7 @@ public struct NativePartInsertion: Sendable {
         let identity = String(segments[1])
         let replacement: CADID?
         switch segments[0] {
-        case "loft", "sweep", "fit", "lead-screw", "matching-nut":
+        case "loft", "sweep", "fit", "socket-head-fastener", "lead-screw", "matching-nut":
             replacement = featureIDs.first { $0.key.description == identity }?.value
         case "target", "instance", "mirror", "split", "pattern": replacement = bodyIDs.first { $0.key.description == identity }?.value
         default: return key
@@ -433,7 +649,7 @@ public struct NativePartInsertion: Sendable {
         for output in original.outputs {
             let version = BodyVersion(output.bodyId, original.id)
             if let old = source.versions[version], let new = current.versions[mapped(version)],
-               try await !Self.sameSolid(old, new, compareBRep: leadHardwareBodies.contains(output.bodyId), using: geometry) {
+               try await !Self.sameSolid(old, new, compareBRep: threadedBodies.contains(output.bodyId), using: geometry) {
                 throw cannotReplay(original, "A copied solid changed its shape or placement.")
             }
         }
@@ -460,7 +676,7 @@ public struct NativePartInsertion: Sendable {
                   1 - abs(simd_dot(before.rotation.vector, after.rotation.vector)) < 1e-10,
                   let state = source.active[original.child.bodyID],
                   let old = source.assembledBody(state), let new = current.assembledBody(mapped(state)),
-                  try await Self.sameSolid(old, new, compareBRep: leadHardwareBodies.contains(original.child.bodyID), using: geometry) else {
+                  try await Self.sameSolid(old, new, compareBRep: threadedBodies.contains(original.child.bodyID), using: geometry) else {
                 throw Self.invalid("Could not preserve the saved pose of assembly joint ‘\(original.name)’.")
             }
         }
@@ -504,6 +720,8 @@ public struct NativePartInsertion: Sendable {
     private static func sameCurve(_ first: Curve, _ second: Curve) -> Bool {
         let point: (Point2, Point2) -> Bool = { simd_distance($0, $1) <= SketchSolver.linearTolerance }
         switch (first, second) {
+        case (.point(let a), .point(let b)):
+            return point(a, b)
         case (.line(let a, let b), .line(let c, let d)):
             return point(a, c) && point(b, d)
         case (.circle(let a, let r), .circle(let b, let s)):
@@ -541,8 +759,8 @@ public struct NativePartInsertion: Sendable {
 }
 
 private extension Feature {
-    var isLeadHardware: Bool {
-        switch parameters { case .leadScrew, .matchingNut: true; default: false }
+    var buildsThreadedGeometry: Bool {
+        switch parameters { case .thread, .leadScrew, .matchingNut: true; default: false }
     }
 
     var isNativeImport: Bool {

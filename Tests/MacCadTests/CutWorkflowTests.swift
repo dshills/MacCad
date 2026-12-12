@@ -347,7 +347,8 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(body.id, stock.id)
         XCTAssertEqual(body.scene.properties.volume, newVolume, accuracy: 0.001)
         XCTAssertEqual(reopened.sketches[slot.id]?.solution.status, .fullyConstrained)
-        XCTAssertEqual(reopened.package.manifest.features.first { $0.id == slot.id }?.expressions, slot.expressions)
+        XCTAssertEqual(reopened.package.manifest.features.first { $0.id == slot.id }?.expressions,
+                       try capturedTestExpressions(slot.expressions, in: reopened.package.manifest))
     }
 
     @MainActor func testPatternedReverseThroughAllStartsAtTheOffsetInsideStock() async throws {
@@ -2096,7 +2097,7 @@ final class CutWorkflowTests: XCTestCase {
             XCTAssertEqual(part.states[hole.id], .valid)
             XCTAssertEqual(part.patternCutDiagnostics[hole.id]?.positionsWithoutMaterial, [])
             let saved = try XCTUnwrap(part.package.manifest.features.first { $0.id == hole.id })
-            XCTAssertEqual(saved.expressions, expressions)
+            XCTAssertEqual(saved.expressions, try capturedTestExpressions(expressions, in: part.package.manifest))
             XCTAssertEqual(saved.inputs, hole.inputs)
             guard case .hole(let result) = saved.parameters,
                   case .circular(let pattern)? = result.pattern else { return XCTFail("Expected a circular Hole.") }
@@ -2183,7 +2184,7 @@ final class CutWorkflowTests: XCTestCase {
             XCTAssertEqual(part.patternCutDiagnostics[hole.id]?.positionsWithoutMaterial, [])
             let saved = try XCTUnwrap(part.package.manifest.features.first { $0.id == hole.id })
             XCTAssertEqual(saved.inputs, hole.inputs)
-            XCTAssertEqual(saved.expressions, [offsetExpression])
+            XCTAssertEqual(saved.expressions, try capturedTestExpressions([offsetExpression], in: part.package.manifest))
             guard case .hole(let value) = saved.parameters, case .circular(let pattern)? = value.pattern else {
                 return XCTFail("Expected a circular Hole pattern.")
             }
@@ -9056,6 +9057,8 @@ final class CutWorkflowTests: XCTestCase {
                                                                   formula: ParameterFormula("16 mm", unit: .mm))])
         try history.commit(try await history.prepare(package))
         XCTAssertTrue(try history.saveShopDrawing(initialLayout))
+        XCTAssertFalse(try history.saveShopDrawing(initialLayout))
+        let originalBound = try originalFormula.bindingParameters(to: history.current.package.manifest.parameterIDsByName)
 
         typealias Selection = ShopDrawingLayoutDraft.SavedSelection
         func selection() -> Selection {
@@ -9071,20 +9074,21 @@ final class CutWorkflowTests: XCTestCase {
         package = history.current.package
         try package.manifest.renameParameter("height", to: "stock_height")
         try history.commit(try await history.prepare(package))
+        let renamedBound = try renamedFormula.bindingParameters(to: history.current.package.manifest.parameterIDsByName)
         XCTAssertTrue(draft.reconcile(from: previous, to: selection(), displayUnit: .mm),
                       "Pending text still uses the same axis and authoring units.")
-        XCTAssertEqual(draft.section.position, .coordinateFormula(renamedFormula))
+        XCTAssertEqual(draft.section.position, .coordinateFormula(renamedBound))
         XCTAssertEqual(draft.paperSize, .letter)
         XCTAssertTrue(draft.hiddenEdges)
 
         previous = selection()
         history.undo()
         XCTAssertTrue(draft.reconcile(from: previous, to: selection(), displayUnit: .mm))
-        XCTAssertEqual(draft.section.position, .coordinateFormula(originalFormula))
+        XCTAssertEqual(draft.section.position, .coordinateFormula(originalBound))
         previous = selection()
         history.redo()
         XCTAssertTrue(draft.reconcile(from: previous, to: selection(), displayUnit: .mm))
-        XCTAssertEqual(draft.section.position, .coordinateFormula(renamedFormula))
+        XCTAssertEqual(draft.section.position, .coordinateFormula(renamedBound))
         XCTAssertEqual(draft.paperSize, .letter)
         XCTAssertTrue(draft.hiddenEdges)
 
@@ -9243,6 +9247,10 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(draft.section.position, .coordinateFormula(formula))
         XCTAssertEqual(draft.section.authoringUnit(displayUnit: .mm), .inch)
         XCTAssertTrue(try history.saveShopDrawing(draft.settings(for: stock.id)))
+        let capturedLayout = try XCTUnwrap(history.current.package.manifest.shopDrawings.first)
+        let capturedIDs = history.current.package.manifest.parameterIDsByName
+        let captured = try formula.bindingParameters(to: capturedIDs)
+        XCTAssertEqual(capturedLayout.sectionPosition, .coordinateFormula(captured))
 
         var moved = draft
         moved.selectSectionPositionMode(.percentage, bounds: bounds, unit: .mm) { values }
@@ -9281,7 +9289,7 @@ final class CutWorkflowTests: XCTestCase {
         package.manifest.setParameters([try parameter("plate_height", millimeters: 24),
                                         try parameter("section_bias", millimeters: 1)])
         try history.commit(try await history.prepare(package))
-        XCTAssertEqual(history.current.package.manifest.shopDrawings, [layout])
+        XCTAssertEqual(history.current.package.manifest.shopDrawings, [capturedLayout])
         try await verify(history.current, coordinate: 9.825, height: 24, unit: .cm)
         history.undo()
         try await verify(history.current, coordinate: 5.825, height: 16, unit: .mm)
@@ -9293,8 +9301,15 @@ final class CutWorkflowTests: XCTestCase {
         }
         package = history.current.package
         try package.manifest.renameParameter("plate_height", to: "stock_height")
+        package.manifest.setParameters((package.manifest.parameters ?? []) + [try parameter("plate_height", millimeters: 12)])
         try history.commit(try await history.prepare(package))
         let renamed = try ParameterFormula("stock_height / 2 - 0.125 + section_bias", unit: .inch, locale: authoringLocale)
+            .bindingParameters(to: history.current.package.manifest.parameterIDsByName)
+        XCTAssertEqual(renamed.parameterBindings?["stock_height"], capturedIDs["plate_height"])
+        let historicalLabel = try await ShopDrawingSheet.prepare(for: firstBody(in: history.current),
+                                                                 sectionPosition: capturedLayout.sectionPosition,
+                                                                 in: history.current, geometry: service)
+        XCTAssertEqual(try XCTUnwrap(historicalLabel.sectionCoordinate), 9.825, accuracy: 1e-9)
         let renamedLayout = try ShopDrawingSettings(bodyID: stock.id, sectionPosition: .coordinateFormula(renamed),
                                                     sectionReversed: true, titleBlock: titleBlock)
         let renamedSelection = Selection(documentID: documentID, bodyID: stock.id, layout: renamedLayout)
@@ -9337,8 +9352,8 @@ final class CutWorkflowTests: XCTestCase {
 
         history.open(missing)
         draft = ShopDrawingLayoutDraft(layout: renamedLayout)
-        draft.selectSectionPositionMode(.percentage, bounds: restoredBounds, unit: .cm) {
-            try history.current.package.manifest.parameterValues()
+        draft.selectSectionPositionMode(.percentage, bounds: restoredBounds, unit: .cm) { position in
+            try position.coordinate(in: history.current.package.manifest)
         }
         XCTAssertEqual(draft.section.position, .fraction(0.5))
         draft.selectSectionPositionMode(.coordinate, bounds: restoredBounds, unit: .cm) {
@@ -9354,6 +9369,23 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(savedWithMissingSection.paperSize, .letter)
         let editedSheet = try await prepare(edited)
         XCTAssertEqual(try ShopDrawingPDF.render(editedSheet, paperSize: .letter).issues, [missingIssue])
+
+        package = history.current.package
+        package.manifest.setParameters([try parameter("stock_height", millimeters: 24),
+                                        try parameter("section_bias", millimeters: 2)])
+        try history.commit(try await history.prepare(package))
+        XCTAssertNotEqual(history.current.package.manifest.parameterIdentity(named: "section_bias"), capturedIDs["section_bias"])
+        let replacement = try await prepare(history.current)
+        XCTAssertNil(replacement.sectionCoordinate)
+        XCTAssertEqual(replacement.sectionPositionIssue, missingIssue)
+
+        let repairedFormula = try ParameterFormula(renamed.text, unit: renamed.lengthUnit, locale: authoringLocale)
+            .bindingParameters(to: history.current.package.manifest.parameterIDsByName)
+        draft.section.position = .coordinateFormula(repairedFormula)
+        XCTAssertTrue(try history.saveShopDrawing(draft.settings(for: stock.id)))
+        let repaired = try await prepare(history.current)
+        XCTAssertEqual(try XCTUnwrap(repaired.sectionCoordinate), 10.825, accuracy: 1e-9)
+        XCTAssertTrue(try ShopDrawingPDF.render(repaired).issues.isEmpty)
     }
 
     private static func topFace(of body: EvaluatedBody, at height: Double, geometry: GeometryService) async throws

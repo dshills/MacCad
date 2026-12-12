@@ -38,6 +38,12 @@ Turn on **Hole Dimension Guides** to show dashed dimension spans and matching D 
 
 Hole callouts include a nonzero **End Offset** for To Face depth. The signed value is measured perpendicular to the selected end face.
 
+For a **Stacked Stock** Hole, the drawing uses the openings verified on the selected body. It gives the local rim diameter for rear stock and blind drilling across the stack. Shared through-hole dimensions and seat details appear only where the body retains the matching entry geometry. A counterbore on the first plate does not label the smaller opening on a plate behind it.
+
+For a **Repeat Feature** based on a Hole, the original opening and the repeated openings get separate callouts. The repeated callout counts the openings verified on the drawing’s body. Its planned pattern includes the existing source position.
+
+For a Hole drilled from a sketch plane, the leader points to the verified rim on the selected body. The opening is dimensioned at the actual stock surface, including when the drill started across a gap.
+
 After **Scale Body**, MacCad verifies the original holes on the resized solid. The drawing updates diameters, depths, linear pattern spacing, bolt circles, and saved center dimensions. Angles and pattern counts retain their values. If another operation changes or fills a cavity, the drawing identifies the affected Hole and disables drawing export until it can verify it again.
 
 Choose a **New Body** result from **Mirror Body** or **Body Pattern** to draw the copy. The sheet follows verified holes on the source at the copy feature’s position in the history. Hole locations and leaders follow the copied rims. Reflecting a bolt circle reverses the signed angular step and sweep. Use **Hole Dimensions** to place the copy’s own center dimensions and save them with its drawing layout.
@@ -99,6 +105,12 @@ Enter optional upper and lower tolerance magnitudes, then add the dimension. **S
 Width remains available while the full rectangular floor and chosen visible edge survive later operations. Depth requires the intact entry and floor, and follows compatible downstream Hole features. Use **Repair** to choose a new reference, or remove the dimension. An unavailable reference leaves the current preview available and blocks drawing export.
 
 ![MacCad shop drawing of a six-hole countersunk bolt circle with Top, Front, and Right views, a hatched section, and a hole callout](screenshots/bolt-circle-shop-drawing.jpg)
+
+## Parts list
+
+Choose **File → Parts List…**, search for **Parts List** with Command-K, or choose **Parts List…** from the drawing's **Export** menu. The list follows the committed model and includes hidden solids. Verified linked instances of the same design version share a quantity row. Independently edited copies or copies using different versions of a source design appear separately. Move and assembly placement preserve the linked quantity.
+
+Choose **Export CSV…** for a spreadsheet-ready list with quantities, hidden counts, exact native volume per unit in cubic millimeters, and source body and feature IDs. If the list reports a failed rebuild or unverified body, repair the model before exporting. The configuration fabrication archive continues to provide one row for each exported body so every entry identifies its STEP occurrence and STL file.
 
 ## Export an exploded assembly drawing
 

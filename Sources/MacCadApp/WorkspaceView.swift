@@ -15,6 +15,16 @@ private extension RigidTransform.FaceAlignment.NormalRelation {
     var label: String { self == .opposed ? "Opposed" : "Same Direction" }
 }
 
+private extension FeatureRepeatParameters.Mode {
+    var repeatTitle: String { self == .cut ? "Cut" : "Join" }
+}
+
+private extension FeatureRepeatParameters.Arrangement {
+    var repeatTitle: String {
+        switch self { case .linearX: "Linear X"; case .linearY: "Linear Y"; case .circular: "Circular" }
+    }
+}
+
 private extension SweepParameters.SectionProfile {
     func summary(unit: LengthUnit) -> String {
         switch self {
@@ -155,6 +165,8 @@ struct NavigatorFilter {
     }
 }
 
+private enum NavigatorScope: Hashable { case project, activeComponent }
+
 struct AssemblyNavigator {
     struct GroupID: Hashable { let importFeature: CADID; let path: [String] }
     enum Item: Hashable { case group(GroupID), body(CADID) }
@@ -241,12 +253,14 @@ struct FeatureReferences {
 
     private enum Role: String {
         case datum = "Sketch plane", profile = "Profile", target = "Target body", source = "Source body", tool = "Tool body"
+        case featureSource = "Source feature"
         case face = "Support face", edge = "Edge", pathNormal = "Path-normal plane", projectedEdge = "Projected edge"
         case vertex = "Sketch plane vertex", holeLayout = "Layout sketch"
         init(_ input: FeatureInput, for parameters: Feature.Parameters) {
             self = switch input {
             case .datum: .datum; case .pathNormal: .pathNormal
             case .profile: if case .hole = parameters { .holeLayout } else { .profile }
+            case .featureSource: .featureSource
             case .target:
                 switch parameters { case .fittedPart, .matchingNut: .source; default: .target }
             case .tool: .tool; case .face: .face; case .edge: .edge
@@ -276,6 +290,7 @@ struct FeatureReferences {
             case (.face, .bodyMirror): "Mirror face"
             case (.datum, .bodySplit): "Split plane"
             case (.face, .bodySplit): "Split face"
+            case (.profile, .bodySplit): "Split sketch plane"
             case (.face, .shell): "Opening face"
             case (.face, .draft): index == 1 ? "Neutral face" : "Drafted wall"
             case (.face, .thread): "Cylindrical wall"
@@ -290,6 +305,14 @@ struct FeatureReferences {
             case (.profile, .loftOnBody): "Section \(index)"
             case (.profile, .sweep): index == 0 ? "Section sketch" : "Path sketch"
             case (.face, .extrude(let p)) where p.extent == .toFace: "End face"
+            case (.target, _) where feature.isScopedProfileJoin:
+                index == 1 ? "Primary Body" : "Absorbed Body \(index - 1)"
+            case (.target, .extrude(let p)) where p.multipleTargets: "Target \(index)"
+            case (.target, .revolve(let p)) where p.multipleTargets: "Target \(index)"
+            case (.target, .hole) where feature.isSketchPlaneHole: "Stock \(index + 1)"
+            case (.target, .hole(let p)) where p.multipleTargets:
+                index == 0 ? "Entry Body" : "Additional Stock \(index - 1)"
+            case (.target, .repeatFeature) where feature.repeatTargets.count > 1: "Target \(index)"
             case (.face, .hole): index == 2 ? "End face" : "Entry face"
             case (.tool, .boolean) where feature.booleanTools.count > 1: "Tool \(index)"
             case (.edge, _) where edgeInputs.count > 1: "\(edgeInputs.count) edge references"
@@ -308,7 +331,7 @@ struct FeatureReferences {
                 }
                 return "Path segment unavailable"
             }()
-            case .profile: nil
+            case .profile, .featureSource: nil
             case .target(let version), .tool(let version), .face(let version, _), .edge(let version, _),
                  .vertex(let version, _), .projectedEdge(let version, _, _):
                 Self.bodyInputDetail(input, version: version, bodyIDs: bodyIDs, names: names, mesh: part.versions[version]?.scene.mesh,
@@ -429,16 +452,25 @@ struct WorkspaceView: View {
 
     @ObservedObject var document: SceneDocument
     let openSTEP: () -> Void
-    let exportToFile: (SceneDocument.ExchangeFormat, String, [GeometryService.ExchangeBody]) -> Void
+    let exportToFile: (SceneDocument.ExchangeSaveJob) -> Void
     let openShopDrawing: () -> Void
     let openExplodedDrawing: () -> Void
+    let openPartsList: () -> Void
+    let openModelingWorkflows: () -> Void
+    let chooseImageExport: (SceneDocument.ImageExportSubject) -> Void
+    let completeSaveOrExport: (SceneDocument.FileOutput, SceneDocument.SaveOrExportRequest) -> Void
     let openReusablePart: () -> Void
+    let openPartLibrary: (Bool) -> Void
+    let dropLibraryPart: (UUID, SIMD3<Double>) -> Bool
+    let chooseConfigurationSTLArchive: (UUID) -> Void
+    let chooseConfigurationFabricationPackage: (SceneDocument.ConfigurationFabricationSelection) -> Void
     var startsTutorial = false
     @State private var tutorialDismissed = false
     @State private var featureName = ""
     @State private var bodyRename = BodyRenameDraft()
     @FocusState private var renameFocus: RenameField?
     @State private var navigatorQuery = ""
+    @State private var navigatorScope = NavigatorScope.project
     @State private var navigatorFocusClear = UUID()
     @State private var subshape = SceneDocument.Pick.Kind.edge
     @State private var addSelection = false
@@ -447,7 +479,11 @@ struct WorkspaceView: View {
     @State private var showsIntermediateBlockers = false
     @State private var inlineScrub: CADID?
     @State private var modelFocus: ModelFocus?
-    @State private var pendingExport: (SceneDocument.ExchangeFormat, String, [GeometryService.ExchangeBody])?
+    @State private var pendingExport: SceneDocument.ExchangeSaveJob?
+    @State private var pendingFileOutput: (SceneDocument.FileOutput, SceneDocument.SaveOrExportRequest)?
+    @State private var bodyGroupMoveRequest: BodyGroupMovePanel.Request?
+    @State private var pendingBodyGroupMove: BodyGroupMovePanel.Submission?
+    @State private var componentNameRequest: ComponentNamePanel.Request?
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -468,11 +504,13 @@ struct WorkspaceView: View {
             }
             GeometryReader { geometry in
                 let isWideEditor = document.isEditingParameters || document.productConfigurationEditorID != nil
+                    || document.manufacturingChecksEditorID != nil
                 let ledgerWidth = isWideEditor
                     ? max(300, min(460, geometry.size.width - 365)) : max(300, geometry.size.width * 0.32)
                 let idealWidth = isWideEditor ? ledgerWidth : max(300, geometry.size.width * 0.31)
                 HSplitView {
                     ledger.frame(minWidth: 300, idealWidth: idealWidth, maxWidth: ledgerWidth)
+                        .disabled(document.inlineSolidDimensionDraft != nil)
                     viewport.frame(minWidth: 365, maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
@@ -482,21 +520,54 @@ struct WorkspaceView: View {
         .onChange(of: document.selectedFeature) { _, _ in
             featureName = document.selectedRecord?.name ?? ""; showsIntermediateBlockers = false
         }
+        .onChange(of: document.componentViewReset) { _, _ in navigatorScope = .project }
+        .onChange(of: document.componentRows.count > 1) { _, available in
+            if !available { navigatorScope = .project }
+        }
         .onChange(of: document.command?.id) { _, id in
             if inlineScrub != id { inlineScrub = nil }
             if modelFocus?.feature != id { modelFocus = nil }
         }
         .onChange(of: document.error) { _, error in if let error { AccessibilityNotification.Announcement("Error. " + error).post() } }
+        .onChange(of: document.componentCreationRequest) { _, _ in openAddComponent() }
         .onChange(of: document.canApplyPreview) { _, preview in
             if preview {
                 let action = document.featureInsertion == nil ? "Apply or cancel." : "Review the insertion or cancel."
                 AccessibilityNotification.Announcement("Preview ready. " + action).post()
             }
         }
-        .sheet(isPresented: $document.commandSearch, onDismiss: openRequestedReusablePart) { CommandSearch(document: document) }
+        .sheet(isPresented: $document.commandSearch, onDismiss: openRequestedPartCommand) { CommandSearch(document: document) }
+        .sheet(item: $bodyGroupMoveRequest, onDismiss: previewBodyGroupMove) { request in
+            BodyGroupMovePanel(request: request) { submission in
+                pendingBodyGroupMove = submission
+                bodyGroupMoveRequest = nil
+            }
+        }
+        .sheet(item: $componentNameRequest) { request in
+            ComponentNamePanel(request: request) { name in
+                componentNameRequest = nil
+                guard let name else { return }
+                switch request.operation {
+                case .create: document.createComponent(named: name)
+                case .rename(let id): document.renameComponent(id, to: name)
+                }
+            }
+        }
+        .sheet(item: $document.saveOrExportRequest, onDismiss: openFileOutput) { request in
+            SaveOrExportPanel(request: request) { choice in
+                guard document.saveOrExportRequest?.id == request.id else { return }
+                if let choice, document.matchesSaveOrExport(choice, from: request) {
+                    pendingFileOutput = (choice, request)
+                } else if choice != nil {
+                    document.report(SketchError.invalid("The document or selection changed. Open Save or Export again."))
+                }
+                document.saveOrExportRequest = nil
+            }
+        }
         .sheet(item: $document.exportRequest, onDismiss: openExportSavePanel) { request in
-            ExportOptionsView(request: request) { bodies in
-                pendingExport = (request.format, request.fileName, bodies); document.exportRequest = nil
+            ExportOptionsView(request: request, inspect: { try await document.inspectExportShells(request, bodyIDs: $0) },
+                              verifySTEP: { try await document.prepareSTEPExport(request, bodyIDs: $0) }) { job in
+                pendingExport = job; document.exportRequest = nil
             } cancel: { document.exportRequest = nil }
         }
     }
@@ -521,30 +592,86 @@ struct WorkspaceView: View {
     }
 
     private func openExportSavePanel() {
-        guard let (format, name, bodies) = pendingExport else { return }
-        pendingExport = nil; exportToFile(format, name, bodies)
+        guard let job = pendingExport else { return }
+        pendingExport = nil; exportToFile(job)
     }
 
-    private func openRequestedReusablePart() {
-        if document.takeNativeInsertionPickerRequest() { openReusablePart() }
+    private func openFileOutput() {
+        guard let (choice, request) = pendingFileOutput else { return }
+        pendingFileOutput = nil
+        Task { @MainActor in
+            await Task.yield()
+            completeSaveOrExport(choice, request)
+        }
+    }
+
+    private func openRequestedPartCommand() {
+        if document.takeSaveOrExportRequest() { document.showSaveOrExport() }
+        else if document.takeBodyGroupMoveRequest() { openBodyGroupMove() }
+        else if document.takeComponentCreationRequest() { openAddComponent() }
+        else if let capturing = document.takePartLibraryRequest() { openPartLibrary(capturing) }
+        else if document.takePartsListRequest() { openPartsList() }
+        else if document.takeModelingWorkflowsRequest() { openModelingWorkflows() }
+        else if document.takeSavedCameraViewsRequest() { document.showSavedCameraViews() }
+        else if let subject = document.takeImageExportRequest() { chooseImageExport(subject) }
+        else if document.takeNativeInsertionPickerRequest() { openReusablePart() }
+    }
+
+    private func openBodyGroupMove() {
+        guard document.canBeginBodyGroupMove else { return }
+        bodyGroupMoveRequest = BodyGroupMovePanel.Request(document: document)
+    }
+
+    private func previewBodyGroupMove() {
+        guard let submission = pendingBodyGroupMove else { return }
+        pendingBodyGroupMove = nil
+        document.previewBodyGroupMove(submission.targets, transform: submission.transform, revision: submission.revision)
+    }
+
+    private func openAddComponent() {
+        guard document.canManageComponents else { return }
+        componentNameRequest = .init(operation: .create, name: "")
+    }
+
+    private func openRenameComponent(_ id: CADID?, _ name: String) {
+        guard document.canManageComponents else { return }
+        componentNameRequest = .init(operation: .rename(id), name: name)
     }
 
     private var ledger: some View {
         let dedicatedInspector = document.sketch != nil || document.isChoosingSketchPlane || document.pathPlane != nil
             || document.midplane != nil || document.angledPlane != nil || document.vertexPlane != nil
             || (document.command != nil && !isInlineScrubbing) || document.faceRepair != nil
-            || document.confirmation != nil || document.isEditingParameters || document.featureMove != nil
+            || document.modelingPlan?.isActive == true || document.confirmation != nil || document.isEditingParameters || document.featureMove != nil
             || document.independentInstance != nil || document.nativeInsertion != nil || document.productConfigurationEditorID != nil
+            || document.isPreparingBodyGroupMove
+            || document.manufacturingChecksEditorID != nil
             || document.explodedEditorID != nil || document.assemblyMotionEditorID != nil || !document.importIssues.isEmpty
         return VStack(spacing: 0) {
             if dedicatedInspector {
                 inspector.frame(maxHeight: .infinity, alignment: .topLeading)
             } else {
                 VSplitView {
-                    NavigatorSidebarView(document: document, style: style, query: $navigatorQuery, clearFocusToken: navigatorFocusClear)
-                        .frame(minHeight: 105, idealHeight: 180, maxHeight: 250)
+                    let hasComponents = document.componentRows.count > 1
+                    NavigatorSidebarView(document: document, style: style, query: $navigatorQuery, scope: $navigatorScope,
+                                         clearFocusToken: navigatorFocusClear,
+                                         addComponent: openAddComponent, renameComponent: openRenameComponent)
+                        .frame(minHeight: hasComponents ? 150 : 105, idealHeight: hasComponents ? 245 : 180,
+                               maxHeight: hasComponents ? 340 : 250)
                     inspector.frame(minHeight: 190, maxHeight: .infinity, alignment: .topLeading)
                 }
+            }
+            if document.workflowRecording != nil || !document.workflowDraft.isEmpty {
+                let recording = document.workflowRecording
+                Button {
+                    openModelingWorkflows()
+                } label: {
+                    Label(recording.map { "Recording workflow · \($0.steps.count)" } ?? "Workflow draft",
+                          systemImage: recording == nil ? "list.bullet.rectangle" : "record.circle")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }.buttonStyle(.borderless).font(.caption)
+                    .foregroundStyle(recording == nil ? Color.accentColor : .red)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
             }
             if let status = currentLedgerStatus {
                 Label(status.title, systemImage: status.icon).font(.system(.caption, design: .monospaced))
@@ -557,6 +684,9 @@ struct WorkspaceView: View {
     }
 
     private var currentLedgerStatus: (title: String, icon: String, color: Color)? {
+        if document.showsManufacturingCorrection {
+            return ("Correction Preview · Uncommitted", "eye", style.count)
+        }
         if document.productConfigurationEditorID != nil {
             if document.isPreviewing { return ("Comparing Configurations", "arrow.clockwise", style.count) }
             if document.showsUncommittedGeometry { return ("Configuration Preview · Uncommitted", "eye", style.count) }
@@ -590,6 +720,7 @@ struct WorkspaceView: View {
         }
         if document.isPreviewing { return ("Preview · Updating", "arrow.clockwise", style.count) }
         if document.preview != nil {
+            if document.repeatArrangementDrag != nil { return ("Previous preview · Dragging pattern", "scope", style.count) }
             if !document.canApplyPreview {
                 let message = document.inputIssue?.fields.isEmpty == false ? "Fix marked inputs" : "Edit inputs to retry"
                 return ("Previous preview · \(message)", "exclamationmark.circle", style.invalid)
@@ -611,7 +742,8 @@ struct WorkspaceView: View {
         let trail = document.editing ? [] : document.featureTrail
         return ZStack {
             SolidViewportWorkspace(document: document, viewportCamera: document.viewportCamera,
-                                   split: $document.blueprintSplit, section: $document.viewportSection, style: style, trail: trail)
+                                   split: $document.blueprintSplit, section: $document.viewportSection, style: style, trail: trail,
+                                   dropLibraryPart: dropLibraryPart, exportStudio: { chooseImageExport(.studio) })
                 .accessibilityHidden(document.showsSketchCanvas).allowsHitTesting(!document.showsSketchCanvas)
             if let sketch = document.sketch {
                 SketchCanvas(document: document, tools: document.sketchTools, session: sketch, active: document.showsSketchCanvas)
@@ -627,7 +759,7 @@ struct WorkspaceView: View {
         return VStack(alignment: .trailing, spacing: 6) {
             if document.saving { progressRow("Saving document…") }
             if case .writing = document.exportProgress {
-                progressRow("Exporting geometry…", cancelLabel: "Cancel Export") { document.cancelExport() }
+                progressRow(document.exportActivity ?? "Exporting geometry…", cancelLabel: "Cancel Export") { document.cancelExport() }
             } else if case .canceling = document.exportProgress { progressRow("Canceling export…") }
             if document.importingSTEP { progressRow("Importing STEP…", cancelLabel: "Cancel Import", cancel: cancelPreparation) }
             else if document.isWorking && !document.isPreviewing { progressRow("Preparing geometry…", cancelLabel: "Cancel", cancel: cancelPreparation) }
@@ -643,8 +775,8 @@ struct WorkspaceView: View {
 
     private func progressRow(_ title: String, cancelLabel: String = "Cancel", cancel: (() -> Void)? = nil) -> some View {
         HStack(spacing: 8) {
-            ProgressView().controlSize(.small); Text(title)
-            if let cancel { Button(cancelLabel, action: cancel) }
+            ProgressView().controlSize(.small); Text(title).lineLimit(2)
+            if let cancel { Button(cancelLabel, action: cancel).fixedSize() }
         }.padding(10).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
     }
 
@@ -681,13 +813,18 @@ struct WorkspaceView: View {
                 Button("Sketch on Face") { document.beginSketch(onFace: true) }
                     .disabled(!document.canStartFeature || !document.canSketchOnFace).help("Select one planar face to sketch on it")
                 Divider().frame(height: 18)
-                Button("Extrude") { document.beginCommand(.extrude) }.disabled(!document.canBegin(.extrude))
+                SolidOperationToolButton(tool: .extrude, document: document)
                 Button("Hole") { document.beginCommand(.hole) }.disabled(!document.canBegin(.hole)).help("Select one planar face to place a hole")
+                SolidOperationToolButton(tool: .fillet, document: document)
+                SolidOperationToolButton(tool: .chamfer, document: document)
                 Menu("Model") {
                     Button("Find Command…", action: document.showCommandSearch).disabled(!document.canFindCommand)
                     Button("Parameters…", action: document.beginParameterEditing).disabled(!document.canEditParameters)
+                    Button("Add Component…", action: openAddComponent).disabled(!document.canManageComponents)
                     Button("Product Configurations…", action: document.beginProductConfigurations).disabled(!document.canEditProductConfigurations)
+                    Button("Move Bodies…", action: openBodyGroupMove).disabled(!document.canBeginBodyGroupMove)
                     Button("Assembly Motion…", action: document.beginAssemblyMotion).disabled(!document.canEditAssemblyMotion)
+                    Button("Manufacturing Checks…", action: document.beginManufacturingChecks).disabled(!document.canBeginManufacturingChecks)
                     Button("Exploded View…", action: document.beginExplodedView).disabled(!document.canEditExplodedView)
                     Button("Make Independent…", action: document.beginMakeInstanceIndependent)
                         .disabled(!document.canMakeInstanceIndependent)
@@ -723,10 +860,20 @@ struct WorkspaceView: View {
     }
 
     @ViewBuilder private var inspector: some View {
-        if let insertion = document.nativeInsertion {
+        if let plan = document.modelingPlan, plan.isActive {
+            modelingPlanInspector(plan)
+        } else if document.isPreparingBodyGroupMove {
+            VStack(alignment: .leading, spacing: 10) {
+                ProgressView("Preparing Move…").controlSize(.small)
+                Button("Cancel", action: document.cancelCommand).keyboardShortcut(.cancelAction)
+            }.padding(14)
+        } else if let insertion = document.nativeInsertion {
             NativeInsertionEditor(document: document, draft: insertion).id(insertion.id)
         } else if let configurationEditorID = document.productConfigurationEditorID {
-            ProductConfigurationsEditor(document: document).id(configurationEditorID)
+            ProductConfigurationsEditor(document: document, chooseSTLArchive: chooseConfigurationSTLArchive,
+                                        chooseFabricationPackage: chooseConfigurationFabricationPackage).id(configurationEditorID)
+        } else if let checksEditorID = document.manufacturingChecksEditorID {
+            ManufacturingChecksEditor(document: document).id(checksEditorID)
         } else if let motionEditorID = document.assemblyMotionEditorID {
             AssemblyMotionEditor(document: document).id(motionEditorID)
         } else if let explodedEditorID = document.explodedEditorID {
@@ -764,8 +911,11 @@ struct WorkspaceView: View {
             ZStack(alignment: .topLeading) {
                 SketchInspector(document: document, tools: document.sketchTools, session: session, planeOffsetFocus: offsetFocus).id(session.id)
                     .opacity(showsSketchInspector ? 1 : 0).allowsHitTesting(showsSketchInspector)
-                    .disabled(!showsSketchInspector).accessibilityHidden(!showsSketchInspector)
+                    .disabled(!showsSketchInspector || document.sketchProjectionVisit != nil).accessibilityHidden(!showsSketchInspector)
                 if let projection { SketchEdgeProjectionInspector(document: document, projection: projection, style: style) }
+                else if let relation = document.sketchRelation {
+                    SketchRelationInspector(document: document, tools: document.sketchTools, relation: relation, style: style)
+                }
                 else if let mirror = document.sketchMirror { SketchMirrorInspector(document: document, mirror: mirror, session: session, style: style) }
                 else if let outline = document.sketchOutline { SketchOutlineInspector(document: document, outline: outline, session: session, style: style) }
                 else if let fillet = document.sketchFillet { SketchCornerInspector(document: document, corner: fillet, session: session, style: style) }
@@ -1055,15 +1205,47 @@ struct WorkspaceView: View {
         }
     }
 
+    private func modelingPlanInspector(_ plan: SceneDocument.ModelingPlanStatus) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Review Modeling Plan", systemImage: "list.bullet.rectangle").font(.headline)
+            Text(plan.label).font(.subheadline.weight(.medium)).lineLimit(2)
+            if plan.phase == .preparing {
+                ProgressView(value: Double(plan.completedSteps), total: Double(plan.stepCount)) {
+                    Text(plan.completedSteps == plan.stepCount
+                         ? "Preparing review" : "Checking step \(plan.completedSteps + 1) of \(plan.stepCount)")
+                }.font(.caption)
+            } else {
+                ReviewGeometryPicker(title: "Review geometry", document: document)
+                LabeledContent("Visible bodies", value: document.visibleGeometry.count.formatted()).font(.caption)
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 6) {
+                        ForEach(Array(plan.commands.enumerated()), id: \.offset) { index, command in
+                            Label("\(index + 1). \(command.title)", systemImage: "checkmark").font(.caption)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(maxHeight: 160)
+            }
+            HStack {
+                Button("Cancel") { document.cancelEditing() }.keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("Apply Plan") { document.keepChange() }
+                    .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).disabled(plan.phase != .ready)
+            }
+        }.padding(14)
+    }
+
     private func downstreamReview(_ candidate: PartHistory.Candidate) -> some View {
         let issues = candidate.downstreamProblems, section = document.blueprintSplit == nil ? document.viewportSection : nil
         let proposedLinks = FeatureReferences.links(in: candidate.result), currentLinks = FeatureReferences.links(in: document.part)
         let move = document.featureMove, insertion = document.featureInsertion
         let instance = document.independentInstance
+        let bodyGroupCount = candidate.bodyGroupMoveCount
         let hasWarnings = move == nil ? !issues.isEmpty : issues.contains(where: \.isFailure)
         let position = move.flatMap { draft in draft.destination.map { featureMovePosition($0, in: featureMoveNeighbors(draft), links: currentLinks) } }
         let title: String, applyTitle: String, icon: String
-        if insertion != nil {
+        if bodyGroupCount > 0 {
+            title = "Review Body Move"; applyTitle = "Apply Move"; icon = "move.3d"
+        } else if insertion != nil {
             title = "Review Feature Insertion"; applyTitle = issues.isEmpty ? "Insert Feature" : "Keep Insertion"
             icon = "arrow.up.arrow.down"
         } else if move != nil {
@@ -1077,7 +1259,9 @@ struct WorkspaceView: View {
         let bodies = document.displayPart.visibleBodies, anyRetained = bodies.contains { section?.retainsAny(of: $0.scene.properties) ?? true }
         return VStack(alignment: .leading, spacing: 10) {
             Label(title, systemImage: hasWarnings ? "exclamationmark.triangle" : icon).font(.headline)
-            if let insertion, let anchor = currentLinks[insertion.anchor] {
+            if bodyGroupCount > 0 {
+                LabeledContent("Bodies moved", value: bodyGroupCount.formatted()).font(.caption)
+            } else if let insertion, let anchor = currentLinks[insertion.anchor] {
                 LabeledContent("Proposed position", value: "Before \(anchor.title)").font(.caption)
                 if let id = candidate.insertionContinuation, let nextFeature = proposedLinks[id] {
                     LabeledContent("Continues into", value: nextFeature.title).font(.caption)
@@ -1101,7 +1285,7 @@ struct WorkspaceView: View {
             if document.removedBodyCount > 0 {
                 LabeledContent("Bodies removed", value: document.removedBodyCount.formatted()).font(.caption).foregroundStyle(style.secondary)
             }
-            if !issues.isEmpty || (move == nil && insertion == nil && instance == nil) {
+            if !issues.isEmpty || (move == nil && insertion == nil && instance == nil && bodyGroupCount == 0) {
                 Text("\(issues.count) affected \(issues.count == 1 ? "feature" : "features")").font(.caption).foregroundStyle(style.secondary)
             }
             ScrollView {
@@ -1218,6 +1402,10 @@ struct WorkspaceView: View {
                 let blocked = part.states[feature.id]?.title == "Blocked"
                 Button(blocked ? "Replace Reference" : "Edit Feature", action: document.editSelected)
                     .buttonStyle(.borderedProminent).disabled(document.editing)
+                if document.canRepeatFeature(feature.id) {
+                    Button("Repeat Feature…", systemImage: "square.on.square") { document.beginFeatureRepeat(from: feature.id) }
+                        .accessibilityIdentifier("repeat-selected-feature")
+                }
                 if blocked { blockingTrail(for: feature.id) }
                 if !blocked && feature.isAngledSketch { Button("Edit Angled Plane", action: document.editAngledPlane).disabled(document.editing) }
                 else if !blocked && feature.isMidplaneSketch { Button("Replace Midplane Faces", action: document.replaceSketchMidplane).disabled(document.editing) }
@@ -1232,6 +1420,12 @@ struct WorkspaceView: View {
                 }
             }
             if document.canStartFeature, case .sketch = feature.parameters {
+                if document.canDrillSketchPlane(feature.id) {
+                    Button("Hole from Sketch Plane…", systemImage: "circle.dotted.circle") {
+                        document.beginSketchPlaneHole(from: feature.id)
+                    }
+                        .accessibilityIdentifier("hole-from-selected-sketch")
+                }
                 if !document.editing, case .pathNormal? = feature.inputs.first, part.states[feature.id]?.title != "Blocked" {
                     Button("Edit Path Position", action: document.replaceSketchPathPlane)
                 }
@@ -1343,6 +1537,9 @@ struct WorkspaceView: View {
                         }
                     }
                     if references.inputs.isEmpty && references.dependents.isEmpty { Text("No feature references").foregroundStyle(.secondary) }
+                    Button("Trace Dependencies…", systemImage: "point.3.connected.trianglepath.dotted") {
+                        document.requestDependencyInspector(.feature(feature.id))
+                    }.controlSize(.small)
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 10).padding(.top, 5)
             }
         }.font(.caption)
@@ -1477,17 +1674,44 @@ struct WorkspaceView: View {
             let start: [FeatureValue] = e.startOffset.map { [.init("Start Offset", .length($0), input: .startOffset)] } ?? []
             let draft: [FeatureValue] = e.draftAngle.map { [.init("Draft Angle", .angle($0), input: .extrudeDraftAngle)] } ?? []
             let end: [FeatureValue] = e.endOffset.map { [.init("End Offset", .length($0), input: .endOffset)] } ?? []
-            return thin + profileGeometryValues(e.profileCurveIDs) + start + depth + end + draft
-                + [.init("Direction", .text(dir)), .init("Result", .text(e.mode.title))] + patternValues(e.pattern)
+            return thin + profileGeometryValues(e.profileCurveIDs, region: e.profileRegion) + start + depth + end + draft
+                + [.init("Direction", .text(dir)), .init("Result", .text(e.mode.title))] + profileScopeValues(feature) + patternValues(e.pattern)
         case .revolve(let r):
             let axis = if r.axis == .referenceEdge, case .edge(let body, let key)? = feature.inputs.last {
                 document.revolveAxisEdgeLabel(.init(body: body, key: key))
             } else { ModelCommand.RevolveAxisSource(r.axis).rawValue }
-            return profileGeometryValues(r.profileCurveIDs)
+            return profileGeometryValues(r.profileCurveIDs, region: r.profileRegion)
                 + [.init("Axis", .text(axis)), .init("Angle", .angle(r.angle), input: .amount), .init("Result", .text(r.mode.title))]
-                + patternValues(r.pattern)
+                + profileScopeValues(feature) + patternValues(r.pattern)
+        case .repeatFeature(let repeatParameters):
+            let sourceName = feature.repeatSourceID.flatMap { id in
+                document.authoringPart.package.manifest.features.first(where: { $0.id == id })?.name
+            }
+            let countField: ModelInputError.Field = switch repeatParameters.arrangement {
+            case .linearX: .columns; case .linearY: .rows; case .circular: .instances
+            }
+            let values: [FeatureValue] = [
+                .init("Source Feature", .text(sourceName ?? "Source unavailable")),
+                .init("Operation", .text(repeatParameters.mode.repeatTitle)),
+                .init("Arrangement", .text(repeatParameters.arrangement.repeatTitle)),
+                .init("Count", .count(repeatParameters.count), input: countField)
+            ]
+            switch repeatParameters.arrangement {
+            case .linearX, .linearY:
+                let field: ModelInputError.Field = repeatParameters.arrangement == .linearX ? .columnSpacing : .rowSpacing
+                return values + [.init("Spacing", .length(repeatParameters.spacing), input: field)]
+            case .circular:
+                return values + [.init("Center X", .length(repeatParameters.center.x), input: .patternCenterX),
+                                 .init("Center Y", .length(repeatParameters.center.y), input: .patternCenterY),
+                                 .init("Sweep", .angle(repeatParameters.sweep), input: .sweep)]
+            }
         case .hole(let h):
             var values: [FeatureValue] = [.init("Diameter", .length(h.diameter), input: .diameter)]
+            if let preset = h.preset { values.insert(.init("Hole Size Preset", .text(preset.label)), at: 0) }
+            if let direction = h.sketchDirection {
+                values += [.init("Placement", .text("Sketch Plane")), .init("Direction", .text(direction == .normal ? "Plane Normal" : "Reverse")),
+                           .init("Stock Bodies", .count(feature.holeTargets.count))]
+            } else if h.multipleTargets { values.append(.init("Additional Stock", .count(feature.holeTargets.dropFirst().count))) }
             if let centers = h.sketchCenters {
                 let layoutName: String = if case .profile(let id)? = feature.inputs.last {
                     document.authoringPart.package.manifest.features.first { $0.id == id }?.name ?? "Missing sketch"
@@ -1586,11 +1810,24 @@ struct WorkspaceView: View {
             return [.init("Neutral face", .text(feature.inputs.dropFirst().first.map(document.modelPlaneLabel) ?? "Unavailable face")),
                     .init("Walls", .count(max(0, feature.inputs.count - 2))), .init("Draft angle", .angle(p.angle), input: .amount)]
         case .thread(let p):
-            return [.init("Nominal Diameter", .length(p.nominalDiameter), input: .threadDiameter),
-                    .init("Pitch", .length(p.pitch), input: .threadPitch),
-                    .init("Threaded Length", .length(p.length), input: .threadLength)]
+            var values: [FeatureValue] = [.init("Thread Size", .text(p.size?.label ?? "Custom")),
+                                          .init("Nominal Diameter", .length(p.nominalDiameter), input: p.size == nil ? .threadDiameter : nil),
+                                          .init("Pitch", .length(p.pitch), input: p.size == nil ? .threadPitch : nil),
+                                          .init("Hand", .text(p.hand == .right ? "Right Hand" : "Left Hand")),
+                                          .init("Entry Profile", .text(p.usesAdvancedGeometry ? "Relieved" : "Legacy")),
+                                          .init("Threaded Length", .length(p.length), input: .threadLength)]
+            if p.usesAdvancedGeometry { values.append(.init("Start Offset", .length(p.startOffset ?? 0), input: .threadStartOffset)) }
+            return values
         case .leadScrew(let p):
             return leadScrewValues(p, editable: true) + [.init("Shaft Length", .length(p.length), input: .threadLength)]
+        case .socketHeadFastener(let p):
+            return [.init("Fastener Size", .text(p.size.label)),
+                    .init("Length Below Head", .length(p.length), input: .amount),
+                    .init("Shaft Diameter", .length(p.size.nominalDiameter)),
+                    .init("Head Diameter", .length(p.size.socketHead.diameter)),
+                    .init("Head Height", .length(p.size.socketHead.height)),
+                    .init("Hex Across Flats", .length(p.size.socketHead.socketAcrossFlats)),
+                    .init("Socket Depth", .length(p.size.socketHead.socketDepth))]
         case .matchingNut(let p):
             var values: [FeatureValue] = [.init("Nut Length", .length(p.length), input: .threadLength),
                                           .init("Radial Clearance", .length(p.radialClearance), input: .nutClearance)]
@@ -1639,8 +1876,9 @@ struct WorkspaceView: View {
          .init("Reference Distance", .length(distance), input: .amount)]
     }
 
-    private func profileGeometryValues(_ ids: [CADID]?) -> [FeatureValue] {
-        ids.map { [.init("Profile Geometry", .text($0.count == 1 ? "1 selected curve" : "\($0.count) selected curves"))] } ?? []
+    private func profileGeometryValues(_ ids: [CADID]?, region: SketchRegionReference?) -> [FeatureValue] {
+        if region != nil { return [.init("Profile Geometry", .text("Selected region"))] }
+        return ids.map { [.init("Profile Geometry", .text($0.count == 1 ? "1 selected curve" : "\($0.count) selected curves"))] } ?? []
     }
 
     private func patternValues(_ pattern: CutPattern?, axes: (String, String) = ("X", "Y")) -> [FeatureValue] {
@@ -1658,6 +1896,14 @@ struct WorkspaceView: View {
                     .init("Sweep", .angle(c.sweep), input: .sweep)]
         case nil: return []
         }
+    }
+
+    private func profileScopeValues(_ feature: Feature) -> [FeatureValue] {
+        if feature.isScopedProfileJoin {
+            return [.init("Bodies Absorbed", .count(feature.profileJoinTargets.dropFirst().count))]
+        }
+        if feature.isScopedProfileCut { return [.init("Target Bodies", .count(feature.profileCutTargets.count))] }
+        return []
     }
 
     private func cutPattern(of parameters: Feature.Parameters) -> CutPattern? {
@@ -1706,6 +1952,9 @@ struct WorkspaceView: View {
             }
             Button("Shop Drawing…", systemImage: "doc.richtext", action: openShopDrawing)
                 .disabled(!document.canShowShopDrawing)
+            Button("Trace Dependencies…", systemImage: "point.3.connected.trianglepath.dotted") {
+                document.requestDependencyInspector(.body(body.id))
+            }
             if let instance = document.linkedInstanceFeatureID(for: body.id) { makeIndependentButton(for: instance) }
             Button("Create Linked Instance…", systemImage: "link") { document.beginCommand(.bodyInstance) }
                 .disabled(!document.canBegin(.bodyInstance))
@@ -1976,31 +2225,102 @@ struct WorkspaceView: View {
     }
 }
 
+private struct ComponentNamePanel: View {
+    struct Request: Identifiable {
+        enum Operation {
+            case create, rename(CADID?)
+
+            var title: String {
+                switch self {
+                case .create: "Add Component"
+                case .rename: "Rename Component"
+                }
+            }
+
+            var confirm: String {
+                switch self {
+                case .create: "Add"
+                case .rename: "Rename"
+                }
+            }
+        }
+
+        let id = UUID()
+        let operation: Operation
+        let name: String
+    }
+
+    let request: Request
+    let finish: (String?) -> Void
+    @State private var name: String
+    @FocusState private var nameFocused: Bool
+
+    init(request: Request, finish: @escaping (String?) -> Void) {
+        self.request = request
+        self.finish = finish
+        _name = State(initialValue: request.name)
+    }
+
+    var body: some View {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let valid = !trimmedName.isEmpty && trimmedName != request.name
+        VStack(alignment: .leading, spacing: 14) {
+            Text(request.operation.title).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            TextField("Component name", text: $name)
+                .focused($nameFocused).accessibilityIdentifier("component-name")
+            InspectorFooter(cancel: { finish(nil) }, primaryTitle: request.operation.confirm, primaryDisabled: !valid) {
+                guard valid else { return }
+                finish(trimmedName)
+            }
+        }
+        .padding(22).frame(width: 350)
+        .defaultFocus($nameFocused, true)
+        .accessibilityIdentifier("component-name-panel")
+    }
+}
+
 private struct NavigatorSidebarView: View {
     @ObservedObject var document: SceneDocument
     let style: WorkspaceStyle
     @Binding var query: String
+    @Binding var scope: NavigatorScope
     let clearFocusToken: UUID
+    let addComponent: () -> Void
+    let renameComponent: (CADID?, String) -> Void
+    @State private var showsComponents = true
     @State private var groupBodiesByAssembly = false
     @State private var collapsedAssemblies: Set<AssemblyNavigator.GroupID> = []
     @FocusState private var searchFocused: Bool
     @Environment(\.colorSchemeContrast) private var contrast
+    private var hasComponents: Bool { document.componentRows.count > 1 }
 
     var body: some View {
         VStack(spacing: 0) {
-            if document.hasNavigatorEntries { searchField }
+            if document.hasNavigatorEntries {
+                HStack(spacing: 8) {
+                    searchField
+                    if !hasComponents { addComponentButton }
+                }
+                .padding(.horizontal, 12).padding(.top, 8)
+            }
+            if hasComponents { componentToolbar }
             list
         }
         .onChange(of: document.navigatorSearchRequest) { _, _ in searchFocused = true }
         .onChange(of: clearFocusToken) { _, _ in searchFocused = false }
         .onChange(of: document.canFindInNavigator) { _, available in if !available { searchFocused = false } }
+        .onChange(of: hasComponents) { _, available in
+            if !available { showsComponents = true }
+        }
+        .onChange(of: document.componentViewReset) { _, _ in showsComponents = true }
     }
 
     private var searchField: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
-            TextField("Filter features and bodies", text: $query).textFieldStyle(.plain)
-                .focused($searchFocused).onSubmit { searchFocused = false }.accessibilityIdentifier("navigator-filter")
+            TextField(hasComponents ? "Filter features, bodies, or owners" : "Filter features and bodies", text: $query)
+                .textFieldStyle(.plain).focused($searchFocused).onSubmit { searchFocused = false }
+                .accessibilityIdentifier("navigator-filter")
             if !query.isEmpty {
                 Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
                     .buttonStyle(.plain).accessibilityLabel("Clear navigator filter")
@@ -2008,46 +2328,176 @@ private struct NavigatorSidebarView: View {
         }
         .font(.caption).padding(.horizontal, 8).padding(.vertical, 5)
         .background(style.window, in: RoundedRectangle(cornerRadius: 6))
-        .padding(.horizontal, 12).padding(.top, 8).disabled(!document.canFindInNavigator)
+        .disabled(!document.canFindInNavigator)
+    }
+
+    private var addComponentButton: some View {
+        Button(action: addComponent) {
+            if document.hasNavigatorEntries {
+                Label("Add Component", systemImage: "plus").labelStyle(.iconOnly)
+            } else {
+                Label("Add Component", systemImage: "plus")
+            }
+        }
+        .buttonStyle(.borderless).controlSize(.small)
+        .disabled(!document.canManageComponents)
+        .help("Add Component").accessibilityIdentifier("component-create")
+    }
+
+    private var componentToolbar: some View {
+        let active = document.componentRows.first { $0.id == document.activeComponentID }
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Button { showsComponents.toggle() } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: showsComponents ? "chevron.down" : "chevron.right")
+                        Text("Component").foregroundStyle(.secondary)
+                        Text(active?.name ?? "Root").fontWeight(.semibold).lineLimit(1)
+                    }
+                }
+                .buttonStyle(.borderless)
+                .help(showsComponents ? "Hide component list" : "Show component list")
+                .accessibilityLabel("Active component")
+                .accessibilityValue(active?.name ?? "Root")
+                .accessibilityHint(showsComponents ? "Hides the component list" : "Shows the component list")
+                .accessibilityIdentifier("navigator-active-component")
+                Spacer(minLength: 2)
+                if document.hasComponentVisibilityChange {
+                    Button("Show All Components", systemImage: "eye", action: document.showAllComponents)
+                        .labelStyle(.iconOnly).buttonStyle(.borderless).controlSize(.small)
+                        .disabled(!document.canManageComponents)
+                        .help("Show All Components")
+                        .accessibilityIdentifier("components-show-all")
+                }
+                addComponentButton
+            }
+            Picker("Timeline scope", selection: $scope) {
+                Text("Project").tag(NavigatorScope.project)
+                Text("Active Component").tag(NavigatorScope.activeComponent)
+            }
+            .pickerStyle(.segmented).labelsHidden().controlSize(.small)
+            .accessibilityIdentifier("component-scope")
+        }
+        .font(.caption).padding(.horizontal, 12).padding(.top, 8)
+    }
+
+    private var componentList: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            ForEach(document.componentRows, id: \.id) { row in
+                let active = row.id == document.activeComponentID
+                let identifier = row.id.map { String(describing: $0) } ?? "root"
+                let visible = document.componentIsVisible(row.id)
+                let visibilityAction = visible ? "Hide component \(row.name)" : "Show component \(row.name)"
+                HStack(spacing: 6) {
+                    Button { document.activateComponent(row.id) } label: {
+                        Label(row.name, systemImage: active ? "checkmark.circle.fill" : "square.stack.3d.up")
+                            .foregroundStyle(selectionColor(active)).lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .disabled(!document.canManageComponents).help(row.name)
+                    .accessibilityAddTraits(active ? .isSelected : [])
+                    .accessibilityIdentifier("component-row-\(identifier)")
+                    Button(visibilityAction, systemImage: visible ? "eye" : "eye.slash") {
+                        document.setComponentVisible(!visible, for: row.id)
+                    }
+                    .labelStyle(.iconOnly).disabled(!document.canManageComponents).help(visibilityAction)
+                    .accessibilityIdentifier("component-visibility-\(identifier)")
+                    Button("Isolate component \(row.name)", systemImage: "scope") { document.isolateComponent(row.id) }
+                        .labelStyle(.iconOnly).disabled(!document.canIsolateComponent(row.id))
+                        .help("Isolate component \(row.name)").accessibilityIdentifier("component-isolate-\(identifier)")
+                    Button { renameComponent(row.id, row.name) } label: {
+                        Label("Rename \(row.name)", systemImage: "pencil").labelStyle(.iconOnly)
+                    }
+                    .disabled(!document.canManageComponents).help("Rename \(row.name)")
+                    .accessibilityIdentifier("component-rename-\(identifier)")
+                }
+            }
+        }
+        .buttonStyle(.borderless).font(.callout)
+        .accessibilityIdentifier("navigator-component-list")
     }
 
     private var list: some View {
         let part = document.authoringPart, upstreamFailures = part.upstreamFailures, records = part.package.manifest.bodies
         let recordsByID = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0) })
         let names = BodyDisplayNames(records), filter = NavigatorFilter(query), history = part.package.manifest.features
-        let features = history.filter { filter.matches($0.name, $0.parameters.title, part.states[$0.id]?.title ?? "Pending") }
+        let components = document.componentRows, hasComponents = components.count > 1
+        let componentScoped = hasComponents && scope == .activeComponent
+        let componentNames = hasComponents ? Dictionary(uniqueKeysWithValues: components.map { ($0.id, $0.name) }) : [:]
+        let activeComponent = document.activeComponentID
+        let scopedHistory = componentScoped ? history.filter { document.componentOwner(ofFeature: $0.id) == activeComponent } : history
+        let scopedBodies = componentScoped ? part.bodies.filter { document.componentOwner(ofBody: $0.id) == activeComponent } : part.bodies
+        let features = filter.isActive ? scopedHistory.filter { feature in
+            var labels = [feature.name, feature.parameters.title, part.states[feature.id]?.title ?? "Pending"]
+            if hasComponents, let owner = componentNames[document.componentOwner(ofFeature: feature.id)] { labels.append(owner) }
+            return filter.matches(labels)
+        } : scopedHistory
         let hasAssemblies = history.contains {
             if case .importSTEP(_, let parts) = $0.parameters { return parts.contains { $0.instancePath.count > 1 && part.active[$0.bodyId] != nil } }
             return false
         }
         let assembly = groupBodiesByAssembly && hasAssemblies ? AssemblyNavigator(features: history, activeBodies: Set(part.active.keys)) : nil
-        let bodies = part.bodies.filter { body in
+        let bodies = scopedBodies.filter { body in
+            guard filter.isActive else { return true }
             let name = names.label(for: body.id), vis = recordsByID[body.id]?.visible == false ? "Hidden" : "Visible"
-            return assembly?.labelsByBody[body.id].map { filter.matchesAssembly($0 + [name], visibility: vis) } ?? filter.matches(name, vis)
+            let owner = hasComponents ? componentNames[document.componentOwner(ofBody: body.id)] : nil
+            let searchNames = [name] + (owner.map { [$0] } ?? [])
+            if let assemblyLabels = assembly?.labelsByBody[body.id] {
+                return filter.matchesAssembly(assemblyLabels + searchNames, visibility: vis)
+            }
+            return filter.matches(searchNames + [vis])
         }
         let bodiesByID = Dictionary(uniqueKeysWithValues: bodies.map { ($0.id, $0) })
         let matchingBodyIDs = Set(bodiesByID.keys)
+        let scopedBodyIDs = componentScoped && assembly != nil ? Set(scopedBodies.map(\.id)) : []
         let visibleBodyIDs = Set(part.bodies.lazy.filter { recordsByID[$0.id]?.visible != false }.map(\.id))
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 9) {
+                if hasComponents && showsComponents {
+                    componentList
+                    Divider()
+                } else if !hasComponents && !document.hasNavigatorEntries {
+                    addComponentButton
+                }
                 if filter.isActive && features.isEmpty && bodies.isEmpty {
                     Text("No matching features or bodies").foregroundStyle(.secondary).font(.caption)
                 }
                 if !filter.isActive || !features.isEmpty {
                     Text("Features").font(.headline).accessibilityAddTraits(.isHeader)
-                    if history.isEmpty { Text("Start a sketch on a datum plane.").foregroundStyle(.secondary).font(.caption) }
+                    if scopedHistory.isEmpty {
+                        Text(componentScoped ? "No features in this component" : "Start a sketch on a datum plane.")
+                            .foregroundStyle(.secondary).font(.caption)
+                    }
                 }
                 ForEach(features) { feature in
                     let selected = document.selectedFeature == feature.id
+                    let owner = hasComponents && !componentScoped ? componentNames[document.componentOwner(ofFeature: feature.id)] : nil
+                    let details = [feature.name, owner, part.states[feature.id]?.title ?? "Pending"].compactMap { $0 }.joined(separator: ", ")
                     HStack(spacing: 5) {
                         Button { document.selectFeature(feature.id) } label: {
                             Label(feature.name, systemImage: selected ? "checkmark.circle.fill" : feature.parameters.workspaceIcon)
                                 .foregroundStyle(selectionColor(selected)).lineLimit(1)
                         }
                         .buttonStyle(.borderless).disabled(!document.canStartFeature)
-                        .accessibilityLabel("\(feature.name), \(part.states[feature.id]?.title ?? "Pending")")
+                        .accessibilityLabel(details)
                         .accessibilityAddTraits(selected ? .isSelected : [])
+                        .onHover { document.timelineBuildStory.hover(feature, in: document, entered: $0) }
+                        .contextMenu {
+                            if document.canInspectTimelineChange, !feature.outputs.isEmpty {
+                                Button("Compare Before and After…", systemImage: "square.split.2x1") {
+                                    document.timelineBuildStory.pin(feature, in: document)
+                                }
+                            }
+                            if document.canRepeatFeature(feature.id) {
+                                Button("Repeat Feature…", systemImage: "square.on.square") { document.beginFeatureRepeat(from: feature.id) }
+                            }
+                        }
                         Spacer(minLength: 0)
+                        if let owner {
+                            Text(owner).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                .frame(maxWidth: 104, alignment: .trailing)
+                                .help(owner).accessibilityHidden(true)
+                        }
                         if case .sketch = feature.parameters {
                             let visible = part.sketchVisible(feature.id)
                             Button { document.toggleSketchVisibility(feature.id) } label: { Image(systemName: visible ? "eye" : "eye.slash") }
@@ -2066,10 +2516,14 @@ private struct NavigatorSidebarView: View {
                         Spacer()
                         if hasAssemblies { Toggle("By Assembly", isOn: $groupBodiesByAssembly).toggleStyle(.button).controlSize(.small) }
                         if !part.bodies.isEmpty {
-                            bodyVisibilityMenu(matching: matchingBodyIDs, filtered: filter.isActive && matchingBodyIDs.count < part.bodies.count)
+                            bodyVisibilityMenu(matching: matchingBodyIDs,
+                                               filtered: (filter.isActive || componentScoped) && matchingBodyIDs.count < part.bodies.count)
                         }
                     }
-                    if part.bodies.isEmpty { Text(document.entry?.name ?? "No bodies").foregroundStyle(.secondary) }
+                    if scopedBodies.isEmpty {
+                        Text(componentScoped ? "No bodies in this component" : document.entry?.name ?? "No bodies")
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 if let assembly {
                     ForEach(assembly.rows(matching: matchingBodyIDs, collapsed: filter.isActive ? [] : collapsedAssemblies)) { row in
@@ -2077,9 +2531,10 @@ private struct NavigatorSidebarView: View {
                             switch row.id {
                             case .group(let id):
                                 if let group = assembly.groups[id], let title = row.title {
-                                    let scope = filter.isActive ? group.bodies.intersection(matchingBodyIDs) : group.bodies
-                                    assemblyGroup(id, title: title, bodies: group.bodies, visibilityScope: scope,
-                                                  visible: scope.intersection(visibleBodyIDs).count, searching: filter.isActive)
+                                    let groupScope = group.bodies.intersection(matchingBodyIDs)
+                                    let scopedGroup = componentScoped ? group.bodies.intersection(scopedBodyIDs) : group.bodies
+                                    assemblyGroup(id, title: title, bodies: scopedGroup, visibilityScope: groupScope,
+                                                  visible: groupScope.intersection(visibleBodyIDs).count, searching: filter.isActive)
                                 }
                             case .body(let id):
                                 if let body = bodiesByID[id] {
@@ -2195,16 +2650,24 @@ private struct ModelingInspectorView: View {
                             .modelInput(.support, issue: document.inputIssue, tint: style.invalid)
                         if command.kind == .loft { loftFields }
                         else if command.kind == .sweep { sweepFields }
-                        else if command.kind.usesProfile { profileFields }
-                        if command.kind != .sweep && command.kind != .loft && command.accepts(.target) {
-                            bodyRoleField(.target).disabled(document.isPickingBooleanTools)
+                        else if command.kind.usesProfile {
+                            profileFields.disabled(document.isPickingProfileCutTargets || document.isPickingProfileJoinTargets)
+                        }
+                        if command.sketchHandoffFaceTarget == nil {
+                            if command.isProfileCut { profileCutScopeFields }
+                            if command.isProfileJoin { profileJoinScopeFields }
+                            if command.kind != .sweep && command.kind != .loft && command.accepts(.target) {
+                                bodyRoleField(.target).disabled(document.isPickingBooleanTools)
+                            }
                         }
                         if command.acceptsSweepExtent {
-                            let extents = ExtrudeParameters.Extent.allCases.filter { command.isExtrudedCut || $0 != .throughAll }
+                            let extents = ExtrudeParameters.Extent.allCases.filter {
+                                (command.isExtrudedCut || $0 != .throughAll) && (!command.isScopedProfileOperation || $0 != .toFace)
+                            }
                             Picker(command.isExtrudedCut ? "Depth" : "Extent",
                                    selection: Binding(get: { command.sweepExtent }, set: { document.setSweepExtent($0) })) {
                                 ForEach(extents, id: \.self) { Text($0.title).tag($0) }
-                            }
+                            }.disabled(document.isPickingProfileCutTargets || document.isPickingProfileJoinTargets)
                         }
                         if command.kind == .fillet {
                             Picker("Method", selection: Binding(get: { command.variableFillet }, set: document.setVariableFillet)) {
@@ -2218,10 +2681,12 @@ private struct ModelingInspectorView: View {
                         else if command.kind == .fittedPart { fittedPartFields }
                         else if command.kind == .bodyScale { bodyScaleFields }
                         else if command.kind == .bodyPattern { bodyPatternPlaneFields }
+                        else if command.kind == .repeatFeature { featureRepeatFields }
                         else if command.kind.usesSolidPlane { solidPlaneFields }
                         else if command.kind == .shell { shellFields }
                         else if command.kind == .draft { draftFields }
                         else if command.kind == .thread { threadFields }
+                        else if command.kind == .fastenerBlank { fastenerBlankFields }
                         else if command.kind == .leadScrew { leadScrewFields }
                         else if command.kind == .matchingNut { matchingNutFields }
                         else if command.kind == .chamfer { chamferFields }
@@ -2238,8 +2703,14 @@ private struct ModelingInspectorView: View {
                             Text("Draft Angle is inactive with these settings. Use Fixed Depth, Solid Profile, and Normal or Reverse.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
-                        if command.supportsPattern { patternFields }
+                        if command.supportsPattern { patternFields.disabled(document.isPickingHoleStock) }
                         if document.preview != nil { previewGeometry }
+                        if !document.previewFeatureRepeats.isEmpty {
+                            featureRepeatPreviewFeedback(document.previewFeatureRepeats)
+                        } else {
+                            if !document.previewScopedCutRemovals.isEmpty { scopedCutPreviewFeedback }
+                            if let join = document.previewScopedProfileJoin { scopedJoinPreviewFeedback(join) }
+                        }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .onChange(of: document.inputIssue, initial: true) { previous, issue in
@@ -2249,6 +2720,22 @@ private struct ModelingInspectorView: View {
                     } else if command.kind == .boolean, let key = issue?.subshapeKey,
                               let tool = command.booleanTools.first(where: { $0.bodyId.description == key }) {
                         scroll.scrollTo(tool, anchor: .center)
+                    } else if command.isScopedProfileOperation, let key = issue?.subshapeKey,
+                              let target = command.profileOperationTargets.first(where: { $0.bodyId.description == key }) {
+                        if command.isScopedProfileJoin, target == command.profileJoinTargets.first {
+                            scroll.scrollTo("profile-join-primary", anchor: .center)
+                        } else { scroll.scrollTo(target, anchor: .center) }
+                    } else if command.kind == .hole, let issue, issue.fields.contains(.target) {
+                        let stocks = command.isSketchPlaneHole ? command.sketchHoleTargets : command.additionalHoleTargets
+                        if let target = stocks.first(where: { $0.bodyId.description == issue.subshapeKey }) {
+                            scroll.scrollTo(target, anchor: .center)
+                        } else if command.isSketchPlaneHole || (command.isScopedHole && issue.subshapeKey == nil) {
+                            scroll.scrollTo("hole-stock", anchor: .center)
+                        } else { scroll.scrollTo("hole-entry", anchor: .center) }
+                    } else if command.kind == .repeatFeature, let issue, issue.fields.contains(.target) {
+                        if let target = command.repeatTargets.first(where: { $0.bodyId.description == issue.subshapeKey }) {
+                            scroll.scrollTo(target, anchor: .center)
+                        } else { scroll.scrollTo("feature-repeat-stock", anchor: .center) }
                     } else if let key = issue?.subshapeKey, command.hole?.sketchCenters.contains(where: { $0.description == key }) == true {
                         scroll.scrollTo("hole-layout-centers", anchor: .center)
                     } else if let field = issue?.fields.first, field != previous?.fields.first {
@@ -2274,7 +2761,7 @@ private struct ModelingInspectorView: View {
             }
             if let removed = document.previewRemovedVolume {
                 LabeledContent("Material removed", value: document.unit.formatVolume(removed)).font(.caption).monospacedDigit()
-            } else if let added = document.previewAddedVolume {
+            } else if let added = document.previewScopedProfileJoin?.addedVolume ?? document.previewAddedVolume {
                 LabeledContent("Material added", value: document.unit.formatVolume(added)).font(.caption).monospacedDigit()
             }
             if document.preview != nil, let fitPreviewTitle {
@@ -2284,7 +2771,8 @@ private struct ModelingInspectorView: View {
             HStack {
                 Button("Cancel", action: document.cancelEditing)
                 Spacer()
-                Button("Show Inputs", action: document.showCommandInputs).disabled(document.preview == nil && !document.isPreviewing)
+                Button("Show Inputs", action: document.showCommandInputs)
+                    .disabled(document.repeatArrangementDrag != nil || document.preview == nil && !document.isPreviewing)
                 if document.preview != nil || document.isPreviewing {
                     Button(document.featureInsertion == nil ? "Apply" : "Review Insertion", action: document.applyPreview)
                         .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(!document.canApplyPreview)
@@ -2297,8 +2785,11 @@ private struct ModelingInspectorView: View {
     }
 
     private var fitPreviewTitle: String? {
-        switch command.kind {
-        case .bodyPattern: "Fit Pattern"
+        if command.isScopedHole || command.isSketchPlaneHole { return "Fit Hole Stock" }
+        if command.isScopedProfileCut { return "Fit Cut Targets" }
+        if command.isScopedProfileJoin { return "Fit Join Bodies" }
+        return switch command.kind {
+        case .bodyPattern, .repeatFeature: "Fit Pattern"
         case .bodyMirror: "Fit Mirror"
         case .bodyInstance: "Fit Source and Instance"
         case .fittedPart: "Fit Source and Part"
@@ -2309,7 +2800,7 @@ private struct ModelingInspectorView: View {
     }
 
     @ViewBuilder private var profileFields: some View {
-        if command.acceptsSweepExtent {
+        if command.acceptsSweepExtent && command.sketchHandoff == nil {
             Picker("Cross Section", selection: Binding(get: { command.usesThinWall }, set: document.setUsesThinWall)) {
                 Text("Solid Profile").tag(false); Text("Thin Wall").tag(true)
             }
@@ -2319,27 +2810,45 @@ private struct ModelingInspectorView: View {
             }
         }
         VStack(alignment: .leading, spacing: 8) {
-            Picker(command.usesThinWall ? "Path" : "Profile", selection: Binding(get: { command.profile }, set: document.setCommandProfile)) {
-                Text("Select a sketch").tag(nil as CADID?); profileOptions()
+            if command.sketchHandoff != nil, let id = command.profile,
+               let name = document.authoringPart.package.manifest.features.first(where: { $0.id == id })?.name {
+                LabeledContent("Sketch", value: name)
+            } else {
+                Picker(command.usesThinWall ? "Path" : "Profile", selection: Binding(get: { command.profile }, set: document.setCommandProfile)) {
+                    Text("Select a sketch").tag(nil as CADID?); profileOptions()
+                }
             }
             if document.canEditCommandProfile {
-                Button(command.usesThinWall ? "Edit Path" : "Edit Profile", systemImage: "square.and.pencil", action: document.editCommandProfile)
+                let title = command.sketchHandoff != nil ? "Edit Sketch" : command.usesThinWall ? "Edit Path" : "Edit Profile"
+                Button(title, systemImage: "square.and.pencil", action: document.editCommandProfile)
                     .disabled(document.isWorking || document.fileFinalizing)
             }
             if command.acceptsSelectedContours && command.profile != nil {
-                Picker("Profile Geometry", selection: Binding(get: { command.profileCurveIDs != nil }, set: document.setUsesSelectedContours)) {
-                    Text("Whole Sketch").tag(false); Text("Selected Contours").tag(true)
+                if command.sketchHandoff == nil {
+                    Picker("Profile Geometry", selection: Binding(get: { command.profileGeometryMode }, set: document.setProfileGeometry)) {
+                        Text("Whole Sketch").tag(ModelCommand.ProfileGeometryMode.whole)
+                        Text("Selected Contours").tag(ModelCommand.ProfileGeometryMode.contours)
+                        Text("Selected Region").tag(ModelCommand.ProfileGeometryMode.region)
+                    }
                 }
                 if let selected = command.profileCurveIDs { profileContourFields(selected: Set(selected)) }
+                if command.usesProfileRegion { profileRegionFields }
             }
         }.modelInput(.profile, issue: document.inputIssue, tint: style.invalid)
-        if document.showsModelInputs && (command.usesThinWall || command.profileCurveIDs == nil) {
+        if command.sketchHandoff == nil && document.showsModelInputs && (command.usesThinWall || command.profileGeometryMode == .whole) {
             let prompt = command.usesThinWall ? "Pick one unbranched sketch path or one circle. Line corners are mitered, and arcs must join tangentially."
                 : command.kind != .revolve || command.revolveAxisSource != .constructionLine ? "Pick a visible sketch to change the profile."
                 : "Pick a profile or an amber construction axis."
             Text(prompt).font(.caption).foregroundStyle(.secondary)
         }
-        if command.kind != .cut {
+        if let stock = command.sketchHandoffFaceTarget {
+            LabeledContent("Supporting Body", value: document.bodyDisplayNames.label(for: stock.bodyId))
+            Picker("Result", selection: Binding(get: { command.mode }, set: document.setSketchHandoffFaceOperation)) {
+                if command.mode == .newBody { Text("Choose an operation").tag(ExtrudeParameters.Mode.newBody) }
+                Text("Add Material").tag(ExtrudeParameters.Mode.join)
+                Text("Remove Material").tag(ExtrudeParameters.Mode.cut)
+            }.accessibilityIdentifier("finish-sketch-face-operation")
+        } else if command.kind != .cut {
             Picker("Result", selection: field(\.mode)) { ForEach(ExtrudeParameters.Mode.allCases, id: \.self) { Text($0.title).tag($0) } }
         }
         if command.kind == .revolve {
@@ -2358,6 +2867,31 @@ private struct ModelingInspectorView: View {
                 ForEach(ExtrudeParameters.Direction.allCases.filter { $0.supports(command.sweepExtent) }, id: \.self) { dir in
                     Text(dir.title(for: command.sweepExtent)).tag(dir)
                 }
+            }
+        }
+    }
+
+    private var profileRegionFields: some View {
+        let options = document.profileRegionOptions, unit = document.unit
+        return VStack(alignment: .leading, spacing: 7) {
+            Picker("Region", selection: Binding(get: { command.profileRegion }, set: document.setSelectedProfileRegion)) {
+                Text("Select a region").tag(nil as SketchRegionReference?)
+                if let reference = command.profileRegion, !options.contains(where: { $0.reference == reference }) {
+                    Text("Missing region").tag(Optional(reference))
+                }
+                ForEach(Array(options.enumerated()), id: \.element.id) { index, region in
+                    let area = Dimensions.formatMeasurement(region.area / (unit.multiplier * unit.multiplier), fractionDigits: 3)
+                    Text("Region \(index + 1) · \(area) \(unit.rawValue)²").tag(Optional(region.reference))
+                }
+            }
+            PickToggleButton(active: document.isPickingProfileRegion, title: "Pick Region",
+                             activeTitle: "Done Picking", activeIcon: "checkmark", action: document.toggleProfileRegionPicking)
+                .disabled(options.isEmpty || document.fileFinalizing)
+                .accessibilityIdentifier("pick-profile-region")
+            if let issue = document.profileRegionIssue {
+                Text(issue).font(.caption).foregroundStyle(style.invalid)
+            } else if document.isPickingProfileRegion {
+                Text("Click inside a closed region in the viewport.").font(.caption).foregroundStyle(.secondary)
             }
         }
     }
@@ -2612,6 +3146,217 @@ private struct ModelingInspectorView: View {
         }
     }
 
+    private var profileCutScopeFields: some View {
+        let picking = document.isPickingProfileCutTargets
+        return VStack(alignment: .leading, spacing: 8) {
+            Picker("Cut Scope", selection: Binding(get: { command.isScopedProfileCut }, set: document.setProfileCutScope)) {
+                Text("Single Body").tag(false)
+                Text("Multiple Bodies").tag(true).disabled(!command.supportsMultipleProfileCutTargets)
+            }
+            .help(command.isExtrudedCut ? "Choose the bodies this profile cuts. Multiple Bodies uses Fixed Depth or Through All."
+                                       : "Choose the bodies this Revolve cuts.")
+            .disabled(picking)
+            profileCaptureControls
+            if command.isScopedProfileCut { profileCutTargetFields }
+        }
+    }
+
+    private var profileJoinScopeFields: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Picker("Join Scope", selection: Binding(get: { command.isScopedProfileJoin }, set: document.setProfileJoinScope)) {
+                Text("Single Body").tag(false)
+                Text("Connected Bodies").tag(true).disabled(!command.supportsMultipleProfileJoinTargets)
+            }
+            .help(command.kind == .extrude ? "Join several bodies into one solid using Fixed Depth." : "Join several bodies into one solid.")
+            .disabled(document.isPickingProfileJoinTargets)
+            profileCaptureControls
+            if command.isScopedProfileJoin { profileJoinTargetFields }
+        }
+    }
+
+    private var profileCaptureControls: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if document.isCapturingIntersectingProfileTargets {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Checking intersections…").font(.caption).foregroundStyle(style.secondary)
+                    Spacer()
+                    Button("Cancel Capture", action: document.cancelIntersectingProfileTargetCapture)
+                }
+            } else {
+                Button("Capture Intersecting Targets", systemImage: "scope") { _ = document.captureIntersectingProfileTargets() }
+                    .help(command.isProfileJoin ? "Find earlier bodies that overlap the profile tool. Pick bodies that only touch it by hand."
+                                               : "Find earlier bodies that overlap the cutting tool. Preview checks the resulting cuts.")
+                    .disabled(!document.canCaptureIntersectingProfileTargets)
+                    .accessibilityIdentifier(command.isProfileJoin ? "capture-intersecting-join-targets" : "capture-intersecting-cut-targets")
+            }
+            if let feedback = document.intersectingProfileTargetCaptureFeedback {
+                Text(feedback).font(.caption).foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var profileJoinTargetFields: some View {
+        let picking = document.isPickingProfileJoinTargets
+        let names = document.bodyDisplayNames
+        let options = document.profileJoinTargetChoices(in: command)
+        let limit = Feature.profileCutTargetCount
+        let visible = Set(document.authoringPart.package.manifest.bodies.filter(\.visible).map(\.id))
+        let held = Set(command.profileJoinTargets)
+        let canPick = document.commandBodies(for: command).contains { visible.contains($0.id) || held.contains($0.version) }
+        let issue = document.inputIssue?.subshapeKey == nil ? document.inputIssue : nil
+        return VStack(alignment: .leading, spacing: 8) {
+            profileJoinPrimaryField
+            Text("The primary body keeps its name and appearance.").font(.caption).foregroundStyle(style.secondary)
+            HStack {
+                Text("Bodies to Absorb").font(.callout.weight(.medium))
+                Text("\(command.profileJoinTargets.dropFirst().count)").monospacedDigit().foregroundStyle(style.secondary)
+                Spacer()
+                PickToggleButton(active: picking, title: "Pick Join Bodies", activeTitle: "Done Picking", activeIcon: "checkmark",
+                                 action: document.toggleProfileJoinTargetPicking).disabled(!picking && !canPick)
+            }
+            ForEach(command.profileJoinTargets.indices.dropFirst(), id: \.self) { index in
+                profileJoinSecondaryRow(index).id(command.profileJoinTargets[index])
+            }
+            Menu("Add Body to Absorb", systemImage: "plus") {
+                ForEach(options, id: \.version) { body in
+                    Button(names.label(for: body.id, includingVisibility: true)) { document.setProfileJoinTarget(body.version) }
+                }
+            }.disabled(command.profileJoinTargets.isEmpty || options.isEmpty || command.profileJoinTargets.count >= limit.upperBound)
+            if command.profileJoinTargets.count < limit.lowerBound {
+                Text("Choose a primary body and at least one body to absorb.").font(.caption).foregroundStyle(style.secondary)
+            }
+        }.modelInput(.target, issue: issue, tint: style.invalid)
+    }
+
+    private var profileJoinPrimaryField: some View {
+        let primary = command.profileJoinTargets.first
+        let index = primary == nil ? nil : 0
+        let names = document.bodyDisplayNames
+        let options = document.profileJoinTargetChoices(in: command, replacing: index)
+        let issue = primary.flatMap { document.inputIssue?.subshapeKey == $0.bodyId.description ? document.inputIssue : nil }
+        return BodyVersionPicker(title: "Primary Body", placeholder: "Select the body to keep",
+                                 selection: Binding(get: { primary }, set: { version in
+                                     if let version { document.setProfileJoinTarget(version, at: index) }
+                                 }), bodies: options, names: names) { missing in
+            "Unavailable · \(names.label(for: missing.bodyId))"
+        }
+        .inputFeedback(issue?.fields.contains(.target) == true ? issue?.message : nil, tint: style.invalid)
+        .id("profile-join-primary")
+    }
+
+    private func profileJoinSecondaryRow(_ index: Int) -> some View {
+        let version = command.profileJoinTargets[index]
+        let choices = document.profileJoinTargetChoices(in: command, replacing: index)
+        let names = document.bodyDisplayNames
+        let issue = document.inputIssue?.subshapeKey == version.bodyId.description ? document.inputIssue : nil
+        return HStack(spacing: 7) {
+            Picker("Body \(index)", selection: Binding(get: { version }, set: { document.setProfileJoinTarget($0, at: index) })) {
+                if !choices.contains(where: { $0.version == version }) {
+                    Text("Unavailable · \(names.label(for: version.bodyId))").tag(version).disabled(true)
+                }
+                ForEach(choices, id: \.version) { Text(names.label(for: $0.id, includingVisibility: true)).tag($0.version) }
+            }.accessibilityLabel("Body to Absorb \(index)")
+            Button("Make Primary") { document.makeProfileJoinPrimary(version) }
+                .controlSize(.small)
+                .help("Keep \(names.label(for: version.bodyId)) as the surviving body")
+                .disabled(!choices.contains(where: { $0.version == version }))
+            Button("Remove Body \(index)", systemImage: "minus.circle") { document.setProfileJoinTarget(nil, at: index) }
+                .labelStyle(.iconOnly).help("Remove this body from the Join")
+        }.inputFeedback(issue?.fields.contains(.target) == true ? issue?.message : nil, tint: style.invalid)
+    }
+
+    private func scopedJoinPreviewFeedback(_ join: ScopedJoinResult) -> some View {
+        let names = document.bodyDisplayNames
+        return VStack(alignment: .leading, spacing: 5) {
+            LabeledContent("Surviving Body", value: names.label(for: join.primary.bodyId))
+            Text("Bodies Absorbed").font(.callout.weight(.medium))
+            ForEach(join.absorbed, id: \.self) { stock in
+                Text(names.label(for: stock.bodyId)).font(.caption).foregroundStyle(style.secondary)
+            }
+        }
+    }
+
+    private var profileCutTargetFields: some View {
+        let picking = document.isPickingProfileCutTargets
+        let names = document.bodyDisplayNames
+        let options = document.profileCutTargetChoices(in: command)
+        let limit = Feature.profileCutTargetCount
+        let visible = Set(document.authoringPart.package.manifest.bodies.filter(\.visible).map(\.id))
+        let held = Set(command.profileCutTargets)
+        let canPick = document.commandBodies(for: command).contains { visible.contains($0.id) || held.contains($0.version) }
+        let issue = document.inputIssue?.subshapeKey == nil ? document.inputIssue : nil
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Target Bodies").font(.callout.weight(.medium))
+                Text("\(command.profileCutTargets.count)").monospacedDigit().foregroundStyle(style.secondary)
+                Spacer()
+                PickToggleButton(active: picking, title: "Pick Targets", activeTitle: "Done Picking", activeIcon: "checkmark",
+                                 action: document.toggleProfileCutTargetPicking).disabled(!picking && !canPick)
+            }
+            ForEach(command.profileCutTargets.indices, id: \.self) { index in
+                profileCutTargetRow(index).id(command.profileCutTargets[index])
+            }
+            Menu("Add Body", systemImage: "plus") {
+                ForEach(options, id: \.version) { body in
+                    Button(names.label(for: body.id, includingVisibility: true)) { document.setProfileCutTarget(body.version) }
+                }
+            }.disabled(options.isEmpty || command.profileCutTargets.count >= limit.upperBound)
+            if command.profileCutTargets.count < limit.lowerBound {
+                Text("Choose at least \(limit.lowerBound) bodies. Each target must lose material.")
+                    .font(.caption).foregroundStyle(style.secondary)
+            }
+        }.modelInput(.target, issue: issue, tint: style.invalid)
+    }
+
+    private func profileCutTargetRow(_ index: Int) -> some View {
+        let version = command.profileCutTargets[index]
+        let choices = document.profileCutTargetChoices(in: command, replacing: index)
+        let names = document.bodyDisplayNames
+        let issue = document.inputIssue?.subshapeKey == version.bodyId.description ? document.inputIssue : nil
+        return HStack(spacing: 7) {
+            Picker("Target \(index + 1)", selection: Binding(get: { version }, set: { document.setProfileCutTarget($0, at: index) })) {
+                if !choices.contains(where: { $0.version == version }) {
+                    Text("Unavailable · \(names.label(for: version.bodyId))").tag(version).disabled(true)
+                }
+                ForEach(choices, id: \.version) { Text(names.label(for: $0.id, includingVisibility: true)).tag($0.version) }
+            }
+            Button("Remove Target \(index + 1)", systemImage: "minus.circle") { document.setProfileCutTarget(nil, at: index) }
+                .labelStyle(.iconOnly).help("Remove this body from the cut")
+        }.inputFeedback(issue?.fields.contains(.target) == true ? issue?.message : nil, tint: style.invalid)
+    }
+
+    private var scopedCutPreviewFeedback: some View {
+        let pattern = try? command.repetitionPattern(unit: document.unit)
+        return VStack(alignment: .leading, spacing: 5) {
+            Text("Material Removed by Body").font(.callout.weight(.medium))
+            ForEach(document.previewScopedCutRemovals, id: \.target) { removal in
+                VStack(alignment: .leading, spacing: 4) {
+                    LabeledContent(document.bodyDisplayNames.label(for: removal.bodyID), value: document.unit.formatVolume(removal.removedVolume))
+                        .font(.caption).monospacedDigit()
+                    if let pattern, let feedback = removal.patternDiagnostics {
+                        PatternFeedbackView(feedback: feedback, pattern: pattern, tint: style.count)
+                    }
+                }
+            }
+        }
+    }
+
+    private func featureRepeatPreviewFeedback(_ results: [FeatureRepeatResult]) -> some View {
+        let names = document.bodyDisplayNames, unit = document.unit
+        return VStack(alignment: .leading, spacing: 5) {
+            Text(command.repeatMode == .cut ? "Repeated Cuts by Body" : "Repeated Joins by Body").font(.callout.weight(.medium))
+            ForEach(results, id: \.target) { result in
+                let count = result.positions.count
+                let copies = count == 1 ? "1 copy" : "\(count) copies"
+                let sign = result.volumeChange < 0 ? "−" : "+"
+                LabeledContent(names.label(for: result.target.bodyId),
+                               value: "\(copies) · \(sign)\(unit.formatVolume(abs(result.volumeChange)))")
+                    .font(.caption).monospacedDigit()
+            }
+        }.accessibilityIdentifier("feature-repeat-preview-results")
+    }
+
     private var loftFields: some View {
         let positions = document.loftPlanePositions(in: command), issue = document.inputIssue
         return VStack(alignment: .leading, spacing: 9) {
@@ -2817,7 +3562,7 @@ private struct ModelingInspectorView: View {
     private func profileOptions(section: Int? = nil, sweepRole: SweepCommandDraft.Picking? = nil) -> some View {
         let part = document.authoringPart, earlier = part.package.manifest.features.prefix { $0.id != command.id }
         let profiles = earlier.enumerated().filter { item in
-            sweepRole.map { document.sweepSketchAvailable(item.element.id, as: $0, in: command) } ?? (part.sketches[item.element.id] != nil)
+            sweepRole.map { document.sweepSketchAvailable(item.element.id, as: $0, in: command) } ?? document.hasComponentProfile(item.element.id)
         }
         let byName = Dictionary(grouping: profiles, by: { $0.element.name })
         let selection = section.map { command.loftProfiles[$0] } ?? (sweepRole == .path ? command.sweep.pathSketch : command.profile)
@@ -2857,29 +3602,249 @@ private struct ModelingInspectorView: View {
         LabeledContent(title) { commandDimension(label, input: input).frame(maxWidth: maxWidth) }
     }
 
-    private func holeFields(_ hole: HoleCommandDraft) -> some View {
-        let unit = document.unit
+    private var featureRepeatFields: some View {
+        let saved = document.part.package.manifest.features.contains { $0.id == command.id }
+        let unit = document.unit.rawValue
         return VStack(alignment: .leading, spacing: 8) {
-            if let target = command.target, let body = document.authoringPart.package.manifest.bodies.first(where: { $0.id == target.bodyId }) {
-                LabeledContent("Target", value: document.bodyDisplayNames.label(for: body.id, includingVisibility: true))
-                    .modelInput(.target, issue: document.inputIssue, tint: style.invalid)
-                    .modelInput(.support, issue: document.inputIssue, tint: style.invalid)
+            Picker("Operation", selection: Binding(get: { command.repeatMode }, set: document.setRepeatMode)) {
+                Text("Cut").tag(FeatureRepeatParameters.Mode.cut)
+                Text("Join").tag(FeatureRepeatParameters.Mode.join)
+            }.pickerStyle(.segmented).disabled(saved)
+            repeatSourceField
+            repeatStockFields
+            Picker("Arrangement", selection: Binding(get: { command.repeatArrangement }, set: { arrangement in
+                document.changeCommand { $0.setRepeatArrangement(arrangement) }
+            })) {
+                ForEach(FeatureRepeatParameters.Arrangement.allCases, id: \.self) { arrangement in
+                    Text(arrangement.repeatTitle).tag(arrangement)
+                }
+            }.accessibilityIdentifier("feature-repeat-arrangement")
+            labeledDimension("Count", label: "Repeat count", input: command.repeatCountField)
+                .help("The count includes the existing source feature.")
+            if command.repeatArrangement == .circular {
+                repeatCircularFields
+            } else {
+                let axis = command.repeatArrangement == .linearX ? "X" : "Y"
+                labeledDimension("Spacing (\(unit))", label: "Repeat spacing", input: command.repeatSpacingField)
+                    .help("A negative step reverses the source plane’s \(axis) axis.")
             }
+            Button("Look at Source Plane", systemImage: "viewfinder") { document.lookAtRepeatSource() }
+                .disabled(!document.canLookAtRepeatSource)
+            repeatArrangementPlan
+        }
+    }
+
+    @ViewBuilder private var repeatArrangementPlan: some View {
+        let handles = RepeatArrangementHandle.allCases.filter { $0.isAvailable(in: command.repeatArrangement) }
+        if handles.contains(where: { command.repeatHandleHasFormula($0, unit: document.unit) }) {
+            Toggle("Replace formulas when placing",
+                   isOn: Binding(get: { command.allowsRepeatLiteralPlacement }, set: { document.setRepeatPlacementConsent($0) }))
+                .toggleStyle(.checkbox)
+                .help("Dragging or picking replaces only the values you move.")
+        }
+        if let diagram = document.repeatArrangementDiagram(for: command) {
+            Text("Arrangement Plan").font(.caption.weight(.semibold))
+            RepeatArrangementView(document: document, diagram: diagram, style: style)
+                .frame(height: 170)
+                .accessibilityLabel("Repeat Feature arrangement plan")
+            Text(command.repeatArrangement == .circular
+                 ? "Drag the crosshair to move the center or the square to change the sweep."
+                 : "Drag the square on the first copy to set signed spacing.")
+                .font(.caption).foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
+        } else if command.repeatSource != nil {
+            Text("The arrangement plan needs a valid source and dimensions. Use the fields above to edit the pattern.")
+                .font(.caption).foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var repeatSourceField: some View {
+        let choices = document.repeatSourceChoices(in: command)
+        let links = FeatureReferences.links(in: document.authoringPart)
+        return VStack(alignment: .leading, spacing: 5) {
+            Picker("Source Feature", selection: Binding(get: { command.repeatSource }, set: document.setRepeatSource)) {
+                Text("Choose a feature").tag(CADID?.none)
+                if let selected = command.repeatSource, !choices.contains(where: { $0.id == selected }) {
+                    Text(links[selected].map { "Unavailable · \($0.title)" } ?? "Source unavailable")
+                        .tag(Optional(selected)).disabled(true)
+                }
+                ForEach(choices) { feature in
+                    Text(links[feature.id]?.title ?? feature.name).tag(Optional(feature.id))
+                }
+            }.accessibilityIdentifier("feature-repeat-source")
+            if document.canRefreshRepeatStock(for: command) {
+                Button("Refresh Source Stock", systemImage: "arrow.clockwise") { document.setRepeatSource(command.repeatSource) }
+            }
+            if command.repeatSource == nil, choices.isEmpty {
+                Text(command.repeatMode == .cut
+                     ? "Choose an earlier single-center Hole or fixed-depth Extrude Cut with available targets."
+                     : "Choose an earlier fixed-depth Extrude Join with one available target.")
+                    .font(.caption).foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }.modelInput(.profile, issue: document.inputIssue, tint: style.invalid)
+    }
+
+    @ViewBuilder private var repeatStockFields: some View {
+        let issue = document.inputIssue
+        if !command.repeatTargets.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(command.repeatTargets.enumerated()), id: \.element) { index, version in
+                    LabeledContent(command.repeatTargets.count == 1 ? "Target Body" : "Target \(index + 1)",
+                                   value: document.repeatTargetLabel(for: version, in: command))
+                        .inputFeedback(issue?.subshapeKey == version.bodyId.description ? issue?.message : nil, tint: style.invalid)
+                        .id(version)
+                }
+            }.modelInput(.target, issue: issue?.subshapeKey == nil ? issue : nil, tint: style.invalid)
+                .id("feature-repeat-stock")
+        }
+    }
+
+    private var repeatCircularFields: some View {
+        let unit = document.unit.rawValue
+        return VStack(alignment: .leading, spacing: 8) {
+            labeledDimension("Center X (\(unit))", label: "Repeat center X", input: .patternCenterX)
+            labeledDimension("Center Y (\(unit))", label: "Repeat center Y", input: .patternCenterY)
+            labeledDimension("Sweep (°)", label: "Repeat sweep", input: .sweep)
+                .help("A negative sweep reverses the rotation. A full turn never duplicates the original.")
+            PickToggleButton(active: document.isPickingPatternCenter, title: "Pick Center on Source Plane",
+                             activeTitle: "Cancel Center Pick", icon: "scope", action: document.togglePatternCenterPicking)
+                .disabled(!document.canPickPatternCenter)
+                .accessibilityIdentifier("feature-repeat-pick-center")
+        }
+    }
+
+    @ViewBuilder private func holeFields(_ hole: HoleCommandDraft) -> some View {
+        if command.isSketchPlaneHole {
+            sketchPlaneHoleFields(hole)
+        } else {
+            let picking = document.isPickingHoleStock
+            VStack(alignment: .leading, spacing: 8) {
+                holeEntryFields(hole).disabled(picking)
+                Picker("Hole Scope", selection: Binding(get: { command.isScopedHole }, set: document.setHoleScope)) {
+                    Text("Single Body").tag(false)
+                    Text("Stacked Stock").tag(true).disabled(!command.supportsMultipleHoleTargets)
+                }.help("Drill the entry body and additional bodies from the same face.").disabled(picking)
+                if command.isScopedHole {
+                    holeStockFields
+                } else if hole.depthKind == .toFace && command.usesMultipleHoleTargets {
+                    Text("To Face cuts the entry body. Switch to Blind or Through All to use the selected additional stock.")
+                        .font(.caption).foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                holeMachiningFields(hole).disabled(picking)
+            }
+        }
+    }
+
+    private func sketchPlaneHoleFields(_ hole: HoleCommandDraft) -> some View {
+        let picking = document.isPickingSketchHoleStock
+        return VStack(alignment: .leading, spacing: 8) {
+            holeLayoutFields(hole).disabled(picking)
+            Picker("Drill Direction", selection: Binding(get: { hole.sketchDirection ?? .normal }, set: { direction in
+                document.changeCommand { $0.hole?.sketchDirection = direction }
+            })) {
+                Text("Plane Normal").tag(HoleParameters.SketchDirection.normal)
+                Text("Reverse").tag(HoleParameters.SketchDirection.reverse)
+            }.pickerStyle(.segmented).disabled(picking).accessibilityIdentifier("sketch-hole-direction")
+            holeStockFields
+            holeMachiningFields(hole).disabled(picking)
+        }
+    }
+
+    private func holeEntryFields(_ hole: HoleCommandDraft) -> some View {
+        let issue = document.inputIssue
+        let key = issue?.subshapeKey
+        let entryIssue = key == command.target?.bodyId.description || (key == nil && !command.isScopedHole) ? issue : nil
+        return VStack(alignment: .leading, spacing: 6) {
+            LabeledContent("Entry Face", value: document.modelPlaneLabel(hole.support))
+                .modelInput(.target, issue: entryIssue, tint: style.invalid)
+                .modelInput(.support, issue: issue, tint: style.invalid)
             Button("Change Support…", systemImage: "link", action: document.changeHoleSupport).disabled(!document.canChangeHoleSupport)
-            Picker("Placement", selection: Binding(get: { hole.usesSketchCenters }, set: document.setUsesHoleSketchCenters)) {
-                Text("Face Coordinates").tag(false); Text("Sketch Centers").tag(true)
+        }.id("hole-entry")
+    }
+
+    private var holeStockFields: some View {
+        let fromSketch = command.isSketchPlaneHole
+        let picking = fromSketch ? document.isPickingSketchHoleStock : document.isPickingHoleStock
+        let names = document.bodyDisplayNames
+        let options = fromSketch ? document.sketchHoleStockChoices(in: command) : document.holeStockChoices(in: command)
+        let targets = fromSketch ? command.sketchHoleTargets : command.additionalHoleTargets
+        let limit = fromSketch ? HoleParameters.sketchTargetCount.upperBound : HoleParameters.targetCount.upperBound - 1
+        let visible = Set(document.authoringPart.package.manifest.bodies.filter(\.visible).map(\.id))
+        let canPick = !targets.isEmpty || options.contains { visible.contains($0.id) }
+        let issue = document.inputIssue?.subshapeKey == nil ? document.inputIssue : nil
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(fromSketch ? "Stock Bodies" : "Additional Stock").font(.callout.weight(.medium))
+                Text("\(targets.count)").monospacedDigit().foregroundStyle(style.secondary)
+                Spacer()
+                PickToggleButton(active: picking, title: fromSketch ? "Pick Stock Bodies" : "Pick Additional Stock",
+                                 activeTitle: "Done Picking", activeIcon: "checkmark",
+                                 action: fromSketch ? document.toggleSketchHoleStockPicking : document.toggleHoleStockPicking)
+                    .disabled(!picking && !canPick)
             }
-            if hole.usesSketchCenters { holeLayoutFields(hole) } else { holeCoordinateFields(hole) }
+            ForEach(Array(targets.enumerated()), id: \.element) { index, target in
+                holeStockRow(target, at: index, fromSketch: fromSketch).id(target)
+            }
+            Menu("Add Body", systemImage: "plus") {
+                ForEach(options, id: \.version) { body in
+                    Button(names.label(for: body.id, includingVisibility: true)) { updateHoleStock(body.version, fromSketch: fromSketch) }
+                }
+            }.disabled(options.isEmpty || targets.count >= limit)
+            if targets.isEmpty {
+                Text(fromSketch ? "Choose stock along the drill direction." : "Choose a body behind the entry face.")
+                    .font(.caption).foregroundStyle(style.secondary)
+            }
+        }.modelInput(.target, issue: issue, tint: style.invalid).id("hole-stock")
+    }
+
+    private func updateHoleStock(_ version: BodyVersion?, at index: Int? = nil, fromSketch: Bool) {
+        if fromSketch { document.setSketchHoleStock(version, at: index) }
+        else { document.setHoleStock(version, at: index) }
+    }
+
+    private func holeStockRow(_ version: BodyVersion, at index: Int, fromSketch: Bool) -> some View {
+        let choices = fromSketch ? document.sketchHoleStockChoices(in: command, replacing: index)
+            : document.holeStockChoices(in: command, replacing: index)
+        let names = document.bodyDisplayNames
+        let issue = document.inputIssue?.subshapeKey == version.bodyId.description ? document.inputIssue : nil
+        return HStack(spacing: 7) {
+            Picker("Stock \(index + 1)", selection: Binding(get: { version }, set: { updateHoleStock($0, at: index, fromSketch: fromSketch) })) {
+                if !choices.contains(where: { $0.version == version }) {
+                    Text("Unavailable · \(names.label(for: version.bodyId))").tag(version).disabled(true)
+                }
+                ForEach(choices, id: \.version) { Text(names.label(for: $0.id, includingVisibility: true)).tag($0.version) }
+            }
+            Button("Remove Stock \(index + 1)", systemImage: "minus.circle") { updateHoleStock(nil, at: index, fromSketch: fromSketch) }
+                .labelStyle(.iconOnly).help("Remove this body from the hole scope")
+        }.inputFeedback(issue?.fields.contains(.target) == true ? issue?.message : nil, tint: style.invalid)
+    }
+
+    private func holeMachiningFields(_ hole: HoleCommandDraft) -> some View {
+        let unit = document.unit
+        let fromSketch = command.isSketchPlaneHole
+        return VStack(alignment: .leading, spacing: 8) {
+            if !fromSketch {
+                Picker("Placement", selection: Binding(get: { hole.usesSketchCenters }, set: document.setUsesHoleSketchCenters)) {
+                    Text("Face Coordinates").tag(false); Text("Sketch Centers").tag(true)
+                }
+                if hole.usesSketchCenters { holeLayoutFields(hole) } else { holeCoordinateFields(hole) }
+            }
+            holePresetFields(hole)
             labeledDimension("Diameter (\(unit.rawValue))", label: "Hole diameter", input: .diameter)
-            enumPicker("Depth", selection: holeField(hole, \.depthKind))
+                .help("A custom diameter clears the preset")
+            Picker("Depth", selection: holeField(hole, \.depthKind)) {
+                ForEach(HoleCommandDraft.Depth.allCases.filter { !fromSketch || $0 != .toFace }, id: \.self) { depth in
+                    Text(depth.rawValue).tag(depth)
+                }
+            }.modelInput(.endFace, issue: fromSketch ? document.inputIssue : nil, tint: style.invalid)
             if hole.depthKind == .blind {
                 Picker("Bottom", selection: holeField(hole, \.usesDrillPoint)) {
                     Text("Flat").tag(false); Text("Drill Point").tag(true)
                 }.pickerStyle(.segmented)
                 let depthLabel = hole.hasActiveDrillPoint ? "Cylindrical depth" : "Blind depth"
+                let origin = fromSketch ? "sketch plane" : "support face"
                 labeledDimension("\(depthLabel) (\(unit.rawValue))", label: depthLabel, input: .blindDepth)
-                    .help(hole.hasActiveDrillPoint ? "Distance from the support face to the start of the point."
-                          : "Distance from the support face to the flat bottom.")
+                    .help(hole.hasActiveDrillPoint ? "Distance from the \(origin) to the start of the point."
+                          : "Distance from the \(origin) to the flat bottom.")
                 if hole.hasActiveDrillPoint {
                     labeledDimension("Drill point angle (°)", label: "Drill point angle", input: .drillPointAngle)
                         .help("Included angle at the tip of the drill.")
@@ -2887,14 +3852,47 @@ private struct ModelingInspectorView: View {
                         LabeledContent("Total depth to tip", value: unit.formatEditableLength(total)).font(.caption).monospacedDigit()
                     }
                 }
-            } else if hole.depthKind == .toFace { sweepEndFaceFields }
-            enumPicker("Entrance", selection: holeField(hole, \.entrance))
-            if hole.entrance != .standard {
-                labeledDimension("Entrance diameter (\(unit.rawValue))", label: "Entrance diameter", input: .entranceDiameter)
-                if hole.entrance == .counterbore {
-                    labeledDimension("Counterbore depth (\(unit.rawValue))", label: "Counterbore depth", input: .entranceDepth)
-                } else {
-                    labeledDimension("Included angle (°)", label: "Countersink included angle", input: .entranceAngle)
+            } else if !fromSketch && hole.depthKind == .toFace { sweepEndFaceFields }
+            if !fromSketch {
+                enumPicker("Entrance", selection: holeField(hole, \.entrance))
+                if hole.entrance != .standard {
+                    labeledDimension("Entrance diameter (\(unit.rawValue))", label: "Entrance diameter", input: .entranceDiameter)
+                    if hole.entrance == .counterbore {
+                        labeledDimension("Counterbore depth (\(unit.rawValue))", label: "Counterbore depth", input: .entranceDepth)
+                    } else {
+                        labeledDimension("Included angle (°)", label: "Countersink included angle", input: .entranceAngle)
+                    }
+                }
+            }
+        }
+    }
+
+    private func holePresetFields(_ hole: HoleCommandDraft) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Picker("Hole Size", selection: Binding(get: { hole.preset?.size }, set: { size in
+                document.setHolePreset(size.map { HolePreset(size: $0, kind: hole.preset?.kind ?? .clearance) })
+            })) {
+                Text("Custom Diameter").tag(nil as HolePreset.Size?)
+                hardwareSizeOptions
+            }.pickerStyle(.menu)
+            if let preset = hole.preset {
+                Picker("Preset Type", selection: Binding(get: { preset.kind }, set: { kind in
+                    document.setHolePreset(HolePreset(size: preset.size, kind: kind))
+                })) {
+                    ForEach(HolePreset.Kind.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                if preset.kind == .tapDrill {
+                    Text("Smooth pilot bore for tapping.").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private var hardwareSizeOptions: some View {
+        ForEach(HolePreset.Size.Series.allCases, id: \.self) { series in
+            Section(series.label) {
+                ForEach(HolePreset.Size.allCases.filter { $0.series == series }, id: \.self) { size in
+                    Text(size.label).tag(Optional(size))
                 }
             }
         }
@@ -2942,14 +3940,15 @@ private struct ModelingInspectorView: View {
         let missing = hole.sketchCenters.enumerated().filter { !ids.contains($0.element) }
         let choices = curves.enumerated().compactMap { index, entity -> (id: CADID, label: String)? in
             guard let center = HoleParameters.sketchCenter(in: entity.curve) else { return nil }
-            let type = entity.curve.kind == .circle ? "Circle" : "Arc"
+            let type = entity.curve.kind.rawValue.capitalized
             let coords = "X \(Dimensions.format(center.x, unit: document.unit)) · Y \(document.unit.formatEditableLength(center.y))"
             return (entity.id, "\(type) \(index + 1) · \(coords)")
         }
         let replacements = choices.filter { !selected.contains($0.id) }
         let limit = HoleParameters.sketchCenterCount.upperBound, issue = document.inputIssue
         return VStack(alignment: .leading, spacing: 8) {
-            Picker("Layout Sketch", selection: Binding(get: { hole.layoutSketch }, set: document.setHoleLayoutSketch)) {
+            Picker(command.isSketchPlaneHole ? "Sketch Plane" : "Layout Sketch",
+                   selection: Binding(get: { hole.layoutSketch }, set: document.setHoleLayoutSketch)) {
                 Text("Select a sketch").tag(nil as CADID?)
                 if let current = hole.layoutSketch, !layouts.contains(where: { $0.id == current }) {
                     let name = document.authoringPart.package.manifest.features.first { $0.id == current }?.name
@@ -2962,7 +3961,11 @@ private struct ModelingInspectorView: View {
                     } else { Text(layout.name).tag(Optional(layout.id)) }
                 }
             }.modelInput(.profile, issue: issue?.subshapeKey == nil ? issue : nil, tint: style.invalid)
-            if layouts.isEmpty { Text("Finish a parallel sketch with a circle or arc to place hole centers.").font(.caption).foregroundStyle(.secondary) }
+            if layouts.isEmpty {
+                Text(command.isSketchPlaneHole ? "Finish a sketch with a point, circle, or arc to place hole centers."
+                     : "Finish a parallel sketch with a point, circle, or arc to place hole centers.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             if !curves.isEmpty || !missing.isEmpty {
                 HStack {
                     Text("\(selected.count.formatted()) selected").font(.caption).foregroundStyle(.secondary).monospacedDigit()
@@ -3203,7 +4206,7 @@ private struct ModelingInspectorView: View {
     private func bodyRoleField(_ role: ModelCommand.BodyRole) -> some View {
         let version = command.body(in: role), active = document.bodyPickRole == role
         let title = command.bodyRoleTitle(role), label = title.lowercased()
-        let bodies = document.commandBodies(for: command).filter { $0.id != (role == .tool ? command.target?.bodyId : nil) }
+        let bodies = document.commandBodies(for: command, role: role).filter { $0.id != (role == .tool ? command.target?.bodyId : nil) }
         let names = document.bodyDisplayNames
         return HStack(spacing: 7) {
             BodyVersionPicker(title: title, placeholder: "Select a \(label) body",
@@ -3277,6 +4280,8 @@ private struct ModelingInspectorView: View {
                         }
                     }
                 }
+                Text("Drag viewport arrows to move or rings to rotate.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -3356,6 +4361,46 @@ private struct ModelingInspectorView: View {
         }
     }
 
+    private enum SplitPlaneChoice: Hashable {
+        case datum(DatumPlane), sketch(CADID), face
+    }
+
+    private var splitPlanePicker: some View {
+        let sketches = document.splitSketchPlaneChoices(before: command.id)
+        let selection: SplitPlaneChoice = if let datum = command.solidPlaneDatum {
+            .datum(datum)
+        } else if let sketch = command.splitSketchPlane {
+            .sketch(sketch)
+        } else {
+            .face
+        }
+        return Picker(command.kind.solidPlaneTitle, selection: Binding(get: { selection }, set: { choice in
+            switch choice {
+            case .datum(let datum): document.setModelPlaneDatum(datum)
+            case .sketch(let sketch): document.setSplitSketchPlane(sketch)
+            case .face: break
+            }
+        })) {
+            if selection == .face {
+                Text(document.modelPlaneLabel(command.solidPlane)).tag(SplitPlaneChoice.face)
+            } else if let sketch = command.splitSketchPlane, !sketches.contains(where: { $0.id == sketch }) {
+                Text(document.modelPlaneLabel(command.solidPlane)).tag(SplitPlaneChoice.sketch(sketch)).disabled(true)
+            }
+            Section("Origin Planes") {
+                ForEach(DatumPlane.allCases, id: \.self) { plane in
+                    Text(plane.rawValue + " datum").tag(SplitPlaneChoice.datum(plane))
+                }
+            }
+            if !sketches.isEmpty {
+                Section("Sketch Planes") {
+                    ForEach(sketches, id: \.id) { sketch in Text(sketch.label).tag(SplitPlaneChoice.sketch(sketch.id)) }
+                }
+            }
+        }
+        .help("Choose a solved sketch earlier in the timeline to use its plane, including hidden sketches.")
+        .accessibilityIdentifier("split-plane-selector")
+    }
+
     private func copyResultPicker(_ selection: Binding<BodyCopyResult>, newBodyLabel: String) -> some View {
         Picker("Result", selection: selection) {
             Text(newBodyLabel).tag(BodyCopyResult.newBody); Text(BodyCopyResult.joinSource.title).tag(BodyCopyResult.joinSource)
@@ -3376,8 +4421,12 @@ private struct ModelingInspectorView: View {
                     }
                 }
             }
-            datumPlanePicker(selection: command.solidPlaneDatum,
-                             fallback: command.solidPlaneDatum == nil ? document.modelPlaneLabel(command.solidPlane) : nil)
+            if command.kind == .bodySplit {
+                splitPlanePicker.modelInput(.support, issue: document.inputIssue, tint: style.invalid)
+            } else {
+                datumPlanePicker(selection: command.solidPlaneDatum,
+                                 fallback: command.solidPlaneDatum == nil ? document.modelPlaneLabel(command.solidPlane) : nil)
+            }
             HStack(spacing: 8) {
                 PickToggleButton(active: document.isPickingModelPlaneFace, title: "Pick Planar Face",
                                  activeTitle: "Cancel Face Pick", action: document.toggleModelPlaneFacePicking)
@@ -3387,7 +4436,8 @@ private struct ModelingInspectorView: View {
                 }
             }.modelInput(.support, issue: document.inputIssue, tint: style.invalid)
             labeledDimension("Plane offset (\(document.unit.rawValue))", label: "Plane offset", input: .amount, maxWidth: 130)
-            let normal = command.solidPlaneDatum?.normalAxisLabel ?? "the selected face’s outward normal"
+            let normal = command.solidPlaneDatum?.normalAxisLabel
+                ?? (command.splitSketchPlane == nil ? "the selected face’s outward normal" : "the sketch plane’s normal (local +Z)")
             if command.kind == .bodySplit {
                 if command.solidPlaneDatum != nil {
                     Button("Center on Target", systemImage: "scope", action: document.centerSplitPlane)
@@ -3574,6 +4624,7 @@ private struct ModelingInspectorView: View {
         let wall = walls.first { $0.key == document.threadWallRequest?.wall }
         let mesh = command.target.flatMap { document.authoringPart.versions[$0]?.scene.mesh }
         let rim = command.threadRim.flatMap { key in rims.first { $0.key == mesh?.preferredEdgeReference(key) } }
+        let stock = rim ?? rims.first
         let unit = document.unit
         return VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 6) {
@@ -3603,20 +4654,57 @@ private struct ModelingInspectorView: View {
                 }
                 if let issue = document.threadRimIssue { Text(issue).font(.caption).foregroundStyle(style.invalid) }
             }.modelInput(.edges, issue: document.inputIssue, tint: style.invalid)
-            if let stock = rim ?? rims.first {
-                LabeledContent("Thread", value: stock.isInternal ? "Internal · Right-hand" : "External · Right-hand")
+            if let stock {
+                LabeledContent("Form", value: stock.isInternal ? "Internal" : "External")
                 LabeledContent(stock.isInternal ? "Pilot Bore" : "Shaft Diameter",
                                value: "\(Dimensions.format(stock.stockDiameter, unit: unit)) \(unit.rawValue)")
                 LabeledContent("Available Length", value: "\(Dimensions.format(stock.availableLength, unit: unit)) \(unit.rawValue)")
             }
-            labeledDimension("Nominal Diameter (\(unit.rawValue))", label: "Nominal thread diameter", input: .threadDiameter)
-            labeledDimension("Pitch (\(unit.rawValue))", label: "Thread pitch", input: .threadPitch)
-            labeledDimension("Threaded Length (\(unit.rawValue))", label: "Threaded length", input: .threadLength)
-            Text("The thread starts at the chosen rim and runs into the cylindrical wall.")
-                .font(.caption).foregroundStyle(.secondary)
+            threadProfileFields(unit: unit, isInternal: stock?.isInternal == true)
         }
         .task(id: document.threadWallRequest) {
             if let request = document.threadWallRequest { await document.loadThreadRims(request) }
+        }
+    }
+
+    private func threadProfileFields(unit: LengthUnit, isInternal: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Picker("Thread Size", selection: Binding(get: { command.threadSize }, set: document.setThreadSize)) {
+                Text("Custom Diameter & Pitch").tag(nil as HolePreset.Size?)
+                hardwareSizeOptions
+            }.pickerStyle(.menu)
+            if let size = command.threadSize {
+                LabeledContent("Nominal Diameter", value: size.unit.formatEditableLength(size.nominalDiameter))
+                    .modelInput(.threadDiameter, issue: document.inputIssue, tint: style.invalid)
+                LabeledContent("Pitch", value: size.unit.formatEditableLength(size.pitch))
+                    .modelInput(.threadPitch, issue: document.inputIssue, tint: style.invalid)
+                if isInternal {
+                    let pilot = HolePreset(size: size, kind: .tapDrill)
+                    LabeledContent("Catalog Pilot Diameter", value: size.unit.formatEditableLength(pilot.diameter))
+                        .font(.caption)
+                }
+            } else {
+                labeledDimension("Nominal Diameter (\(unit.rawValue))", label: "Nominal thread diameter", input: .threadDiameter)
+                labeledDimension("Pitch (\(unit.rawValue))", label: "Thread pitch", input: .threadPitch)
+            }
+            Picker("Hand", selection: Binding(get: { command.threadHand }, set: document.setThreadHand)) {
+                Text("Right Hand").tag(ThreadParameters.Hand.right)
+                Text("Left Hand").tag(ThreadParameters.Hand.left)
+            }
+            Toggle("Entry Relief", isOn: Binding(get: { command.usesThreadEntryRelief }, set: document.setThreadEntryRelief))
+                .disabled(command.threadReliefRequired)
+                .help(command.threadReliefRequired ? "Catalog sizes and left-hand threads use an entry relief"
+                      : "Enable a relieved entry and start offset for this custom thread")
+            labeledDimension("Threaded Length (\(unit.rawValue))", label: "Threaded length", input: .threadLength)
+            if command.usesThreadEntryRelief {
+                labeledDimension("Start Offset (\(unit.rawValue))", label: "Thread start offset", input: .threadStartOffset)
+                    .help("Additional setback from the chosen rim along the cylindrical wall")
+                Text("Use 1–12 pitches of thread and leave room for entry and runout.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("The thread starts at the chosen rim. Use 1–32 pitches.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -3655,6 +4743,23 @@ private struct ModelingInspectorView: View {
             }
             Text("Use 1–4 starts, \(pitchLower)–\(pitchUpper) \(unit.rawValue) pitch, and a shaft 5–\(shaftLimit) pitches long.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var fastenerBlankFields: some View {
+        let size = command.fastenerSize
+        let dims = size.socketHead
+        let unit = size.unit
+        return VStack(alignment: .leading, spacing: 8) {
+            Picker("Fastener Size", selection: Binding(get: { Optional(command.fastenerSize) }, set: { size in
+                if let size { document.changeCommand { $0.fastenerSize = size } }
+            })) { hardwareSizeOptions }.pickerStyle(.menu)
+            labeledDimension("Length Below Head (\(document.unit.rawValue))", label: "Length below head", input: .amount, maxWidth: 130)
+            LabeledContent("Shaft Diameter", value: unit.formatEditableLength(size.nominalDiameter))
+            LabeledContent("Head", value: "Ø\(unit.formatEditableLength(dims.diameter)) × \(unit.formatEditableLength(dims.height))")
+            LabeledContent("Hex Across Flats", value: unit.formatEditableLength(dims.socketAcrossFlats))
+            LabeledContent("Socket Depth", value: unit.formatEditableLength(dims.socketDepth))
+            Text("Smooth shaft with a blind hex socket.").font(.caption).foregroundStyle(.secondary)
         }
     }
 

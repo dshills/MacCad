@@ -38,7 +38,7 @@ typedef enum {
     MCG_INPUT_TOOL, MCG_INPUT_EDGES, MCG_INPUT_SUPPORT, MCG_INPUT_AMOUNT, MCG_INPUT_PATH, MCG_INPUT_FACES,
     MCG_INPUT_FLOOR_THICKNESS, MCG_INPUT_CHAMFER_ANGLE, MCG_INPUT_FILLET_END_RADIUS, MCG_INPUT_DRILL_POINT_ANGLE,
     MCG_INPUT_HOLE_END_FACE, MCG_INPUT_THREAD_DIAMETER, MCG_INPUT_THREAD_PITCH, MCG_INPUT_THREAD_LENGTH,
-    MCG_INPUT_EXTRUDE_DRAFT_ANGLE
+    MCG_INPUT_EXTRUDE_DRAFT_ANGLE, MCG_INPUT_THREAD_START_OFFSET
 } MCGInputRole;
 
 typedef struct {
@@ -173,15 +173,28 @@ MCGStatus mcg_make_hole_tool(MCGFrame frame, MCGHoleTool hole, const char *seed,
 /* Point depth extends past the full-diameter cylinder length. */
 MCGStatus mcg_make_pointed_hole_tool(MCGFrame frame, MCGHoleTool hole, double pointDepth,
                                     const char *seed, MCGShape **out);
+/* Z=0 is the underside of the head. Length is measured to the shaft tip along -Z. */
+MCGStatus mcg_make_socket_head_fastener(double diameter, double length, double headDiameter, double headHeight,
+                                        double acrossFlats, double socketDepth, const char *seed, MCGShape **out);
 typedef struct {
     int32_t isInternal;
     double stockDiameter, availableLength;
     MCGPoint startCenter, inward;
 } MCGThreadSupport;
+/* Advanced threads use the finite groove and lead-in. A zero pilot diameter selects custom stock fitting. */
+typedef struct {
+    double nominalDiameter, pitch, length, startOffset, catalogPilotDiameter;
+    int32_t leftHand, advanced;
+} MCGThreadOptions;
 MCGStatus mcg_thread_rims(const MCGShape *target, const char *wall, uint32_t *ordinals, size_t capacity, size_t *count);
 MCGStatus mcg_thread_support(const MCGShape *target, const char *wall, const char *start, MCGThreadSupport *out);
 MCGStatus mcg_thread(const MCGShape *target, const char *wall, const char *start, double nominalDiameter, double pitch,
                      double length, const char *seed, MCGShape **out);
+MCGStatus mcg_thread_with_options(const MCGShape *target, const char *wall, const char *start, MCGThreadOptions options,
+                                  const char *seed, MCGShouldCancel shouldCancel, const void *context, MCGShape **out);
+/* Returns zero if no unique complete native rim matches the expected advanced entry. */
+MCGStatus mcg_thread_entry_radius(const MCGShape *threaded, MCGPoint startCenter, MCGPoint inward, int32_t isInternal,
+                                  double stockDiameter, MCGThreadOptions options, double *radius);
 /* Construct hardware on +Z with its near end at Z=0. Matching nuts expect the canonical screw shape. */
 MCGStatus mcg_make_lead_screw(double diameter, double pitch, double length, int32_t starts, int32_t leftHand,
                              int32_t acme, const char *seed, MCGShape **out);
@@ -199,11 +212,18 @@ MCGStatus mcg_make_matching_nut_cancellable(const MCGShape *screw, double diamet
 MCGStatus mcg_thread_region_unchanged(const MCGShape *stock, const MCGShape *threaded, const MCGShape *current,
                                       const char *wall, const char *start, double nominalDiameter, double pitch, double length,
                                       MCGQuaternion rotation, MCGPoint translation, int32_t *unchanged);
+MCGStatus mcg_thread_region_unchanged_with_options(const MCGShape *stock, const MCGShape *threaded, const MCGShape *current,
+                                                   const char *wall, const char *start, MCGThreadOptions options,
+                                                   MCGQuaternion rotation, MCGPoint translation, int32_t *unchanged);
 /* Compare actual solids in the same pose around the transformed start and axis of the authored thread. */
 MCGStatus mcg_thread_region_unchanged_at_pose(const MCGShape *stock, const MCGShape *threaded, const MCGShape *current,
                                              const char *wall, const char *start, double nominalDiameter, double pitch,
                                              double length, MCGPoint startCenter, MCGPoint inward, double lengthScale,
                                              const MCGShape *const *addedBodies, size_t addedBodyCount, int32_t *unchanged);
+MCGStatus mcg_thread_region_unchanged_at_pose_with_options(const MCGShape *stock, const MCGShape *threaded, const MCGShape *current,
+                                                           const char *wall, const char *start, MCGThreadOptions options,
+                                                           MCGPoint startCenter, MCGPoint inward, double lengthScale,
+                                                           const MCGShape *const *addedBodies, size_t addedBodyCount, int32_t *unchanged);
 typedef enum {
     MCG_THREAD_INTERSECTION_INTERSECTS, MCG_THREAD_INTERSECTION_RETAINED, MCG_THREAD_INTERSECTION_DISCARDED
 } MCGThreadIntersectionRelation;
@@ -213,12 +233,21 @@ MCGStatus mcg_thread_intersection_relation(const MCGShape *stock, const MCGShape
                                           double length, MCGPoint startCenter, MCGPoint inward, double lengthScale,
                                           const MCGShape *const *otherOperands, size_t otherOperandCount,
                                           MCGThreadIntersectionRelation *relation);
+MCGStatus mcg_thread_intersection_relation_with_options(const MCGShape *stock, const MCGShape *current,
+                                                        const char *wall, const char *start, MCGThreadOptions options,
+                                                        MCGPoint startCenter, MCGPoint inward, double lengthScale,
+                                                        const MCGShape *const *otherOperands, size_t otherOperandCount,
+                                                        MCGThreadIntersectionRelation *relation);
 typedef enum { MCG_THREAD_SPLIT_INTERSECTS, MCG_THREAD_SPLIT_RETAINED, MCG_THREAD_SPLIT_DISCARDED } MCGThreadSplitRelation;
 /* Classify the full verification envelope against the half-space pointed to by retainedNormal. */
 MCGStatus mcg_thread_split_relation(const MCGShape *stock, const char *wall, const char *start,
                                     double nominalDiameter, double pitch, double length,
                                     MCGPoint startCenter, MCGPoint inward, double lengthScale,
                                     MCGPoint planeOrigin, MCGPoint retainedNormal, MCGThreadSplitRelation *relation);
+MCGStatus mcg_thread_split_relation_with_options(const MCGShape *stock, const char *wall, const char *start,
+                                                 MCGThreadOptions options, MCGPoint startCenter, MCGPoint inward,
+                                                 double lengthScale, MCGPoint planeOrigin, MCGPoint retainedNormal,
+                                                 MCGThreadSplitRelation *relation);
 typedef struct { const char *start, *end; } MCGSweepCapKeys;
 size_t mcg_solid_count(const MCGSolids *solids);
 const char *mcg_profile_key(const MCGSolids *solids, size_t index);
@@ -259,6 +288,11 @@ MCGStatus mcg_hole_selected_faces_unchanged(const MCGShape *stock, const MCGShap
                                             const MCGPoint *centers, size_t centerCount, MCGPoint outward,
                                             MCGHoleTool tool, double pointDepth, const MCGPlane *endPlane,
                                             const MCGHoleFaceStep *steps, size_t count, int32_t *unchanged);
+/* One flag per center. Zero shaftLength requires a complete through shaft. */
+MCGStatus mcg_authored_hole_shafts_proven(const MCGShape *stock, const MCGShape *drilled, const MCGShape *current,
+                                         const MCGPoint *centers, MCGPoint outward, const MCGPoint *currentCenters,
+                                         MCGPoint currentOutward, size_t count, double diameter, double seatDepth,
+                                         double shaftLength, uint8_t *proven);
 /* Writes centerCount flags for positions proved wholly outside a split or intersection result. */
 MCGStatus mcg_hole_positions_discarded_by_clipping(const MCGShape *stock, const MCGPoint *centers, size_t centerCount,
                                                   MCGPoint outward, MCGHoleTool tool, double pointDepth,
@@ -276,6 +310,14 @@ typedef struct { const char *key; uint32_t ordinal; } MCGFaceAlias;
 size_t mcg_rigid_face_alias_capacity(const MCGShape *shape);
 MCGStatus mcg_rigid_face_aliases(const MCGShape *shape, MCGFaceAlias *aliases, size_t capacity, size_t *count);
 MCGStatus mcg_face_plane(const MCGShape *shape, const char *key, uint32_t meshOrdinal, MCGPlane *out);
+typedef enum {
+    MCG_LASER_CAP_UNAVAILABLE, MCG_LASER_CAP_VERIFIED, MCG_LASER_CAP_REFERENCE,
+    MCG_LASER_CAP_AXIS, MCG_LASER_CAP_STOCK_BOUNDS, MCG_LASER_CAP_REGION, MCG_LASER_CAP_VOLUME
+} MCGLaserCapOutcome;
+typedef struct { MCGLaserCapOutcome outcome; double thickness, occupiedArea; } MCGLaserCapProof;
+/* Prove the current solid's opposing trim regions and nominal sheet volume along the given axis. */
+MCGStatus mcg_laser_cap_evidence(const MCGShape *solid, const char *firstCap, const char *secondCap, MCGPoint axis,
+                                 MCGShouldCancel shouldCancel, const void *context, MCGLaserCapProof *proof);
 // Lists persistent straight boundary edges by their one-based mesh ordinals.
 // Pass NULL and zero capacity to query the count before allocating the buffer.
 MCGStatus mcg_face_hinge_edges(const MCGShape *shape, const char *faceKey,
@@ -334,6 +376,30 @@ typedef struct {
     MCGPoint2 sketchCenter;
     MCGFrame sketchFrame;
 } MCGCutCircle;
+// Measures each stock against the union of the cutters, in stock order.
+// A contact or volume below Cut's material-removal tolerance returns zero.
+// Pass at most one pattern. A failed or canceled proof publishes no volumes.
+MCGStatus mcg_profile_cut_overlap_volumes(const MCGShape *const *targets, size_t targetCount,
+                                         const MCGShape *const *tools, size_t toolCount,
+                                         const MCGCutGrid *grid, const MCGCutCircle *circle,
+                                         MCGShouldCancel shouldCancel, const void *context, double *volumes);
+// Joins 1 to 64 ordered stocks and the swept profiles into one valid solid.
+// The first stock supplies the body key. Inputs are borrowed. The measured
+// addition is relative to the exact stock union and both outputs are atomic.
+MCGStatus mcg_join_profile_stocks(const MCGShape *const *stocks, size_t stockCount,
+                                 const MCGShape *const *tools, size_t toolCount,
+                                 const MCGCutGrid *grid, const MCGCutCircle *circle,
+                                 MCGShouldCancel shouldCancel, const void *context,
+                                 MCGShape **out, double *addedVolume);
+typedef struct { MCGQuaternion rotation; MCGPoint translation; } MCGFeatureRepeatPlacement;
+// Repeats one resolved sweep or Hole tool on ordered stock. Position zero is
+// the identity and participates only in overlap checks. On success outputs
+// contains one owned solid per stock and hits contains stockCount ×
+// placementCount row-major flags. Failure or cancellation publishes neither.
+MCGStatus mcg_repeat_feature(const MCGShape *const *stocks, size_t stockCount, const MCGShape *seed,
+                             const MCGFeatureRepeatPlacement *placements, size_t placementCount, MCGSweepMode mode,
+                             const char *featureKey, MCGShouldCancel shouldCancel, const void *context,
+                             MCGShape **outputs, uint8_t *hits);
 MCGStatus mcg_cut_circle(const MCGShape *target, const MCGShape *const *tools,
                          size_t count, MCGCutCircle circle, MCGShape **out);
 // Omitted positions are zero-based positions in sweep order. The seed remains active.
@@ -362,6 +428,14 @@ typedef struct {
 // first offset is zero. Each position has a distinct, persistent sketch-curve key.
 MCGStatus mcg_cut_hole_layout(const MCGShape *target, const MCGShape *tool,
                              const MCGHolePlacement *placements, size_t count, MCGShape **out);
+// Cuts 2 to 64 ordered stocks with a common Hole layout. Each distinct center
+// must overlap some original stock; each stock must lose measurable material.
+// On success, outputs has one owned solid per stock and hits is a row-major
+// targetCount × placementCount array of 0/1 flags. Failure publishes neither.
+MCGStatus mcg_cut_grouped_hole(const MCGShape *const *targets, size_t targetCount, const MCGShape *tool,
+                              const MCGHolePlacement *placements, size_t placementCount,
+                              int32_t preserveSeedKey, MCGShouldCancel shouldCancel, const void *context,
+                              MCGShape **outputs, uint8_t *hits);
 MCGStatus mcg_cut_hole_layout_to_plane(const MCGShape *target, MCGFrame frame, MCGHoleTool hole, MCGPlane end,
                                       const char *seed, const MCGHolePlacement *placements, size_t count, MCGShape **out);
 // The caller has established that the Hole's rotation axis is exactly its shaft axis.
@@ -440,6 +514,12 @@ MCGStatus mcg_clearance(const MCGShape *first, const MCGShape *second,
                         MCGClearance *out, MCGShape **overlap);
 // Returns shared solid volume in cubic millimeters. A warning or failed proof is an error.
 MCGStatus mcg_overlap_volume(const MCGShape *first, const MCGShape *second, double *volume);
+// Printing checks use exact native shared volume and clearance without creating display geometry.
+MCGStatus mcg_stl_shell_relation(const MCGShape *first, const MCGShape *second, MCGShouldCancel shouldCancel,
+                                 const void *context, double *distance, double *volume);
+// Export-only union. Disconnected output solids remain separate within the result.
+MCGStatus mcg_union_for_stl(const MCGShape *const *bodies, size_t count, MCGShouldCancel shouldCancel,
+                            const void *context, MCGShape **out);
 // A mesh ordinal addresses the subshape in the mesh of this exact shape handle.
 // Persistent feature references use provenance keys.
 MCGStatus mcg_measure(const MCGShape *shape, MCGSubshape kind, const char *key, uint32_t meshOrdinal,
@@ -559,7 +639,11 @@ void mcg_release_drawing(MCGDrawing *drawing);
 typedef struct { float x, y, z; } MCGSTLPoint;
 typedef struct { MCGSTLPoint normal, a, b, c; } MCGSTLFacet;
 typedef struct { const MCGSTLFacet *facets; size_t count; } MCGSTLView;
+typedef struct { MCGPoint minimum, maximum; double volume; } MCGSTLProof;
 MCGStatus mcg_tessellate_stl(const MCGShape *shape, MCGSTLMesh **out);
+/* Verify the exact Float32 surface returned for fabrication. */
+MCGStatus mcg_tessellate_stl_verified(const MCGShape *shape, double expectedVolume, MCGShouldCancel shouldCancel,
+                                     const void *context, MCGSTLMesh **out, MCGSTLProof *proof);
 MCGSTLView mcg_stl_view(const MCGSTLMesh *mesh);
 void mcg_release_stl_mesh(MCGSTLMesh *mesh);
 MCGStatus mcg_encode_brep(const MCGShape *shape, MCGBytes **out);
@@ -581,6 +665,11 @@ typedef struct {
     double r, g, b, a;
     int hasColor;
 } MCGExportItem;
+typedef struct {
+    MCGPoint minimum, maximum;
+    size_t solidCount;
+    double sourceVolume, importedVolume, sourceArea, importedArea;
+} MCGSTEPProof;
 MCGStatus mcg_import_step(const uint8_t *data, size_t count, MCGImport **out);
 size_t mcg_import_count(const MCGImport *result);
 size_t mcg_import_skip_count(const MCGImport *result);
@@ -591,6 +680,13 @@ MCGImportInfo mcg_import_info(const MCGImport *result, size_t index);
 MCGShape *mcg_import_take(MCGImport *result, size_t index);
 void mcg_release_import(MCGImport *result);
 MCGStatus mcg_export_step(const MCGExportItem *items, size_t count, const char *path);
+/* Items require distinct ASCII occurrence names. proofs has count entries in input order. */
+MCGStatus mcg_export_step_verified(const MCGExportItem *items, size_t count, size_t maximumBytes,
+                                   MCGShouldCancel shouldCancel, const void *context,
+                                   MCGBytes **out, MCGSTEPProof *proofs);
+MCGStatus mcg_export_step_exchange_verified(const MCGExportItem *items, size_t count, size_t maximumBytes,
+                                   MCGShouldCancel shouldCancel, const void *context,
+                                   MCGBytes **out, MCGSTEPProof *proofs);
 void mcg_release_shape(MCGShape *shape);
 
 #ifdef __cplusplus

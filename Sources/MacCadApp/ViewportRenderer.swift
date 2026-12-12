@@ -8,7 +8,7 @@ import simd
 @MainActor
 final class ViewportRenderer {
     enum Failure: LocalizedError {
-        case unavailable, shaders, allocation, presentation
+        case unavailable, shaders, allocation, presentation, viewportImage
 
         var errorDescription: String? {
             switch self {
@@ -16,6 +16,7 @@ final class ViewportRenderer {
             case .shaders: "The MacCad viewport shaders could not be loaded."
             case .allocation: "Metal could not allocate the viewport buffers."
             case .presentation: "Metal could not render the assembly presentation."
+            case .viewportImage: "Metal could not render the viewport image."
             }
         }
     }
@@ -66,6 +67,7 @@ final class ViewportRenderer {
         let edges: Overlay?, tangentEdges: Overlay?
         let origins: [SIMD3<Double>]
         let faces: [UInt32: [Range<Int>]]
+        var shadowBounds: StudioGroundShadow.Bounds? = nil
     }
 
     private struct ActiveBody {
@@ -73,8 +75,16 @@ final class ViewportRenderer {
         var originOffset = 0
     }
 
+    struct BodyRotation: Hashable {
+        let pivot: SIMD3<Double>
+        let axis: SIMD3<Double>
+        let angle: Double
+
+        var quaternion: simd_quatd { simd_quatd(angle: angle, axis: axis) }
+    }
+
     private struct BodyOriginKey: Hashable {
-        let meshID: UUID, translation: SIMD3<Double>
+        let meshID: UUID, translation: SIMD3<Double>, rotation: BodyRotation?
     }
 
     private struct GeometryPipelines {
@@ -117,6 +127,17 @@ final class ViewportRenderer {
                 color = SIMD3(0.80, 0.79, 0.75); metallic = 0.75; roughness = 0.43
             }
             response = SIMD4(metallic, roughness, 0, 0)
+        }
+
+        init(_ finish: StudioSettings.Finish, base: SIMD3<Float>) {
+            switch finish {
+            case .original:
+                color = base; response = SIMD4(0.22, 0.32, 0, 0)
+            case .metallic:
+                color = SIMD3<Float>(187, 196, 204) / 255; response = SIMD4(0.65, 0.48, 0, 0)
+            case .powder:
+                color = base; response = SIMD4(0, 0.85, 0, 0)
+            }
         }
     }
 
@@ -183,6 +204,23 @@ final class ViewportRenderer {
         let visibleAnchors: [SIMD2<Double>?]
     }
 
+    struct CaptureFraming: Sendable {
+        let sourceAspect: Float
+        let clipScale: SIMD2<Float>
+
+        init(sourceAspect: Float, outputAspect: Float) {
+            self.sourceAspect = sourceAspect
+            clipScale = SIMD2(min(1, sourceAspect / outputAspect), min(1, outputAspect / sourceAspect))
+        }
+
+        func transform(_ projection: simd_float4x4) -> simd_float4x4 {
+            // W and Z stay fixed, so the perspective eye and depth range do not move.
+            let scale = SIMD4(clipScale.x, clipScale.y, 1, 1)
+            return simd_float4x4(columns: (projection.columns.0 * scale, projection.columns.1 * scale,
+                                          projection.columns.2 * scale, projection.columns.3 * scale))
+        }
+    }
+
     private struct PresentationSurface {
         let mesh: CachedMesh
         let originStart: UInt32
@@ -191,11 +229,16 @@ final class ViewportRenderer {
 
     let device: MTLDevice
     let queue: MTLCommandQueue
-    static let background = MTLClearColorMake(0.071, 0.082, 0.106, 1)
+    static let background = StudioSettings.clearColor(nil, light: false, increasedContrast: false)
     private let geometryPipelines: GeometryPipelines
     private let blueprintContourPipeline: MTLRenderPipelineState
+    private let studioBackdropPipeline: MTLRenderPipelineState
     private let blueprintPipelines: BlueprintPipelines?
     private var blueprintTargets: BlueprintTargets?
+    private lazy var studioGroundShadow = StudioGroundShadow(device: device)
+    private(set) var studioGroundShadowMaskPassCount = 0
+    private lazy var studioAmbientOcclusion = StudioAmbientOcclusion(device: device)
+    private(set) var studioAmbientOcclusionPassCount = 0
     private static let blueprintSamples = 4
     private let faceDepth: MTLDepthStencilState
     private let edgeDepth: MTLDepthStencilState
@@ -204,6 +247,7 @@ final class ViewportRenderer {
     private var meshCache: [UUID: CachedMesh] = [:]
     private var activeBodies: [ActiveBody] = []
     private var bodyOffsets: [SIMD3<Double>] = []
+    private var bodyRotations: [Int: BodyRotation] = [:]
     private var usesVertexColor = false
     private var origins: [[SIMD3<Double>]] = OriginBatch.allCases.map { $0 == .world ? [.zero] : [] }
     private var originOffsetsScratch: [SIMD4<Float>] = []
@@ -218,6 +262,7 @@ final class ViewportRenderer {
     private var interference: Overlay?
     private var profileDiagnostic: Overlay?
     private var sectionFill: Overlay?
+    private var sectionGeometryID: UUID?
     private var sectionOutline: Overlay?
     private var sectionRanges: [BodyVersion: (fill: Range<Int>, outline: Range<Int>)] = [:]
     var focusedSectionBody: BodyVersion?
@@ -231,7 +276,8 @@ final class ViewportRenderer {
               let vertex = library.makeFunction(name: "viewportVertex"),
               let fragment = library.makeFunction(name: "viewportFragment"),
               let contourVertex = library.makeFunction(name: "blueprintContourVertex"),
-              let contourFragment = library.makeFunction(name: "blueprintContourFragment") else { throw Failure.shaders }
+              let contourFragment = library.makeFunction(name: "blueprintContourFragment"),
+              let backdropFragment = library.makeFunction(name: "studioBackdropFragment") else { throw Failure.shaders }
         func makePipeline(vertex: MTLFunction, fragment: MTLFunction, samples: Int = 1,
                           depth: Bool = false, blending: Bool = false) throws -> MTLRenderPipelineState {
             let descriptor = MTLRenderPipelineDescriptor()
@@ -253,6 +299,7 @@ final class ViewportRenderer {
         }
         geometryPipelines = try geometry(samples: 1)
         blueprintContourPipeline = try makePipeline(vertex: contourVertex, fragment: contourFragment)
+        studioBackdropPipeline = try makePipeline(vertex: contourVertex, fragment: backdropFragment, depth: true)
         if device.supportsTextureSampleCount(Self.blueprintSamples),
            let strokeVertex = library.makeFunction(name: "blueprintStrokeVertex"),
            let strokeFragment = library.makeFunction(name: "blueprintStrokeFragment"),
@@ -300,7 +347,7 @@ final class ViewportRenderer {
         let surfaces = try bodies.map { body in
             try Task.checkCancellation()
             let mesh = try cachedMesh(for: body.mesh)
-            let key = BodyOriginKey(meshID: body.mesh.id, translation: body.offset)
+            let key = BodyOriginKey(meshID: body.mesh.id, translation: body.offset, rotation: nil)
             let start = originStarts[key] ?? {
                 let start = UInt32(originValues.count)
                 originValues += mesh.origins.map { SIMD4(SIMD3<Float>($0 + body.offset - view.origin), 0) }
@@ -346,12 +393,7 @@ final class ViewportRenderer {
         try Task.checkCancellation()
         guard command.status == .completed else { throw command.error ?? Failure.presentation }
 
-        let bytes = Self.textureBytes(color)
-        let bitmap = CGBitmapInfo.byteOrder32Little.union(CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue))
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB), let provider = CGDataProvider(data: bytes as CFData),
-              let image = CGImage(width: view.width, height: view.height, bitsPerComponent: 8, bitsPerPixel: 32,
-                                  bytesPerRow: view.width * 4, space: space, bitmapInfo: bitmap, provider: provider,
-                                  decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { throw Failure.presentation }
+        let image = try Self.rasterImage(from: color)
         let anchors: [SIMD2<Double>?]
         if let ownership {
             let pixels = Self.textureBytes(ownership), count = bodies.count
@@ -364,6 +406,41 @@ final class ViewportRenderer {
         }
         try Task.checkCancellation()
         return PresentationImage(image: image, bounds: bounds, visibleAnchors: anchors)
+    }
+
+    func captureViewport(width: Int, height: Int, camera: Camera, framing: CaptureFraming?,
+                         blueprintSplit: Double?, section: ViewportSection?, clearColor: MTLClearColor,
+                         contourWidth: Int, studio: StudioSettings? = nil) async throws -> CGImage {
+        try Task.checkCancellation()
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width,
+                                                                   height: height, mipmapped: false)
+        descriptor.storageMode = .shared; descriptor.usage = .renderTarget
+        guard let color = device.makeTexture(descriptor: descriptor) else { throw Failure.allocation }
+        descriptor.pixelFormat = .depth32Float
+        descriptor.storageMode = .private; descriptor.usage = [.renderTarget, .shaderRead]
+        guard let depth = device.makeTexture(descriptor: descriptor), let command = queue.makeCommandBuffer() else {
+            throw Failure.allocation
+        }
+        let pass = Self.presentationPass(color: color, depth: depth)
+        pass.colorAttachments[0].clearColor = clearColor
+        // Large PNGs use the production single-sample fallback to bound GPU attachment memory.
+        guard encode(on: command, pass: pass, camera: camera, aspect: Float(width) / Float(height),
+                     blueprintSplit: blueprintSplit, section: section, light: bodyAppearance.light,
+                     contourWidth: contourWidth, framing: framing,
+                     allowsBlueprintMultisampling: width * height <= 5_000_000, studio: studio) else {
+            throw Failure.viewportImage
+        }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            command.addCompletedHandler { _ in continuation.resume() }
+            command.commit()
+        }
+        try Task.checkCancellation()
+        guard command.status == .completed else { throw command.error ?? Failure.viewportImage }
+        let readback = Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
+            return try Self.rasterImage(from: color, failure: .viewportImage)
+        }
+        return try await withTaskCancellationHandler { try await readback.value } onCancel: { readback.cancel() }
     }
 
     private static func isFinite(_ point: SIMD3<Double>) -> Bool {
@@ -400,11 +477,14 @@ final class ViewportRenderer {
         guard let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { throw Failure.presentation }
         defer { encoder.endEncoding() }
         var matrix = matrix, eye = SIMD4(eye, 0), section = SIMD4<Float>.zero, depthBias: Float = 0
+        var lighting = StudioSettings.Lighting()
         encoder.setVertexBytes(&matrix, length: MemoryLayout<simd_float4x4>.stride, index: 1)
         encoder.setVertexBuffer(origins, offset: 0, index: 2)
         encoder.setVertexBytes(&depthBias, length: MemoryLayout<Float>.stride, index: 4)
+        Self.setVertexRotation(.zero, on: encoder)
         encoder.setFragmentBytes(&section, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
         encoder.setFragmentBytes(&eye, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
+        encoder.setFragmentBytes(&lighting, length: MemoryLayout<StudioSettings.Lighting>.stride, index: 3)
         encoder.setRenderPipelineState(pipeline)
         encoder.setDepthStencilState(faceDepth)
         for (index, surface) in surfaces.enumerated() {
@@ -420,7 +500,17 @@ final class ViewportRenderer {
         }
     }
 
-    private static func textureBytes(_ texture: MTLTexture) -> Data {
+    private nonisolated static func rasterImage(from texture: MTLTexture, failure: Failure = .presentation) throws -> CGImage {
+        let bytes = Self.textureBytes(texture)
+        let bitmap = CGBitmapInfo.byteOrder32Little.union(CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue))
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB), let provider = CGDataProvider(data: bytes as CFData),
+              let image = CGImage(width: texture.width, height: texture.height, bitsPerComponent: 8, bitsPerPixel: 32,
+                                  bytesPerRow: texture.width * 4, space: space, bitmapInfo: bitmap, provider: provider,
+                                  decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { throw failure }
+        return image
+    }
+
+    private nonisolated static func textureBytes(_ texture: MTLTexture) -> Data {
         let rowBytes = texture.width * 4
         var data = Data(count: rowBytes * texture.height)
         data.withUnsafeMutableBytes { destination in
@@ -462,6 +552,7 @@ final class ViewportRenderer {
 
     func setMeshes(_ meshes: [DisplayMesh], colors: [SIMD3<Float>?] = [], light: Bool = false) throws {
         usesVertexColor = false; selectedFaces = [:]
+        bodyRotations = [:]
         guard !meshes.isEmpty else {
             activeBodies = []; meshCache = [:]; writeBodyOrigins(using: [])
             return
@@ -483,6 +574,13 @@ final class ViewportRenderer {
         writeBodyOrigins(using: offsets)
     }
 
+    func setBodyRotation(_ rotation: BodyRotation?, for index: Int?) {
+        let rotations: [Int: BodyRotation] = if let index, let rotation, rotation.angle != 0 { [index: rotation] } else { [:] }
+        guard rotations != bodyRotations else { return }
+        bodyRotations = rotations
+        writeBodyOrigins(using: bodyOffsets)
+    }
+
     private func writeBodyOrigins(using offsets: [SIMD3<Double>]) {
         bodyOffsets = offsets
         var bodyOrigins: [SIMD3<Double>] = []; bodyOrigins.reserveCapacity(activeBodies.count)
@@ -490,12 +588,18 @@ final class ViewportRenderer {
         for index in activeBodies.indices {
             let body = activeBodies[index]
             let translation = offsets.indices.contains(index) ? offsets[index] : .zero
-            let key = BodyOriginKey(meshID: body.id, translation: translation)
+            let rotation = bodyRotations[index]
+            let key = BodyOriginKey(meshID: body.id, translation: translation, rotation: rotation)
             let offset = originOffsets[key] ?? {
                 let start = bodyOrigins.count
                 originOffsets[key] = start
                 // Mesh vertices and edge endpoints keep their local grid cells.
-                if translation == .zero { bodyOrigins.append(contentsOf: body.mesh.origins) }
+                if let rotation {
+                    let q = rotation.quaternion
+                    bodyOrigins.append(contentsOf: body.mesh.origins.lazy.map {
+                        rotation.pivot + q.act($0 - rotation.pivot) + translation
+                    })
+                } else if translation == .zero { bodyOrigins.append(contentsOf: body.mesh.origins) }
                 else { bodyOrigins.append(contentsOf: body.mesh.origins.lazy.map { $0 + translation }) }
                 return start
             }()
@@ -509,8 +613,10 @@ final class ViewportRenderer {
         var grid = GridOrigins(), surface: [Vertex] = [], wire: [Vertex] = [], tangentWire: [Vertex] = []
         surface.reserveCapacity(mesh.vertices.count)
         wire.reserveCapacity(mesh.edgePoints.count * 2)
+        var minimum = SIMD3<Double>(repeating: .infinity), maximum = SIMD3<Double>(repeating: -.infinity)
         for vertex in mesh.vertices {
             surface.append(grid.vertex(vertex.position, relativeTo: mesh.origin, normal: vertex.normal, color: .zero))
+            minimum = simd_min(minimum, vertex.position); maximum = simd_max(maximum, vertex.position)
         }
         for edge in mesh.edges where edge.role != .seam {
             mesh.forEachDisplaySegment(of: edge) { a, b in
@@ -526,7 +632,8 @@ final class ViewportRenderer {
             vertices: vertexBuffer, indices: indexBuffer, indexCount: mesh.indices.count,
             edges: try makeOverlay(wire, primitive: .line),
             tangentEdges: try makeOverlay(tangentWire, primitive: .line),
-            origins: grid.origins, faces: Self.faceRanges(mesh.faceKeys)
+            origins: grid.origins, faces: Self.faceRanges(mesh.faceKeys),
+            shadowBounds: .init(minimum: minimum + mesh.origin, maximum: maximum + mesh.origin)
         )
         meshCache[mesh.id] = cached
         return cached
@@ -551,6 +658,7 @@ final class ViewportRenderer {
                                 edges: nil, tangentEdges: nil, origins: [.zero], faces: [:])
         activeBodies = [ActiveBody(id: UUID(), mesh: cached, color: nil)]
         meshCache = [:]; usesVertexColor = true; selectedFaces = [:]
+        bodyRotations = [:]
         writeBodyOrigins(using: [])
     }
 
@@ -649,7 +757,7 @@ final class ViewportRenderer {
     }
 
     func setSection(_ section: ViewportSectionGeometry?) throws {
-        sectionFill = nil; sectionOutline = nil; sectionRanges = [:]; origins[OriginBatch.section.rawValue] = []
+        sectionFill = nil; sectionOutline = nil; sectionGeometryID = nil; sectionRanges = [:]; origins[OriginBatch.section.rawValue] = []
         guard let section else { return }
         var triangles: [Vertex] = [], outlines: [Vertex] = [], grid = GridOrigins()
         triangles.reserveCapacity(section.surfaces.reduce(0) { $0 + $1.mesh.indices.count })
@@ -665,6 +773,7 @@ final class ViewportRenderer {
         sectionFill = try makeOverlay(triangles, primitive: .triangle)
         sectionOutline = try makeOverlay(outlines, primitive: .line)
         origins[OriginBatch.section.rawValue] = grid.origins
+        sectionGeometryID = section.id
     }
 
     func setHolePlacementGuide(_ placement: HolePlacementGuide?, light: Bool) {
@@ -674,12 +783,13 @@ final class ViewportRenderer {
         let omittedColor: SIMD3<Float> = light ? SIMD3(0.31, 0.36, 0.42) : SIMD3(0.62, 0.68, 0.74)
         let outlines = placement?.lines ?? [], orbit = placement?.orbitLines ?? []
         let reference = placement?.referenceOriginLines ?? [], omitted = placement?.omittedLines ?? []
-        guard let origin = outlines.first ?? orbit.first else {
+        let direction = placement?.directionLines ?? []
+        guard let origin = outlines.first ?? orbit.first ?? direction.first else {
             holePlacement = nil; origins[OriginBatch.holeGuide.rawValue] = []; return
         }
         var grid = GridOrigins(), vertices: [Vertex] = []
-        vertices.reserveCapacity(orbit.count + outlines.count + reference.count + omitted.count)
-        for (points, tint) in [(orbit, orbitColor), (outlines, color), (reference, referenceColor), (omitted, omittedColor)] {
+        vertices.reserveCapacity(orbit.count + outlines.count + reference.count + omitted.count + direction.count)
+        for (points, tint) in [(orbit, orbitColor), (outlines, color), (reference, referenceColor), (omitted, omittedColor), (direction, referenceColor)] {
             for point in points { vertices.append(grid.vertex(point - origin, relativeTo: origin, color: tint)) }
         }
         holePlacement = try? makeOverlay(vertices, primitive: .line)
@@ -748,44 +858,135 @@ final class ViewportRenderer {
         [(fills, MTLPrimitiveType.triangle), (outlines, .line)].compactMap { try? makeOverlay($0, primitive: $1) }
     }
 
+    private func prepareStudioGroundShadow(section: ViewportSection?, camera: Camera, projection: simd_float4x4,
+                                           on command: MTLCommandBuffer) -> StudioGroundShadow.Receiver? {
+        guard !activeBodies.isEmpty, bodyRotations.isEmpty, !usesVertexColor, let studioGroundShadow else { return nil }
+        var casters = activeBodies.enumerated().compactMap { index, body -> StudioGroundShadow.Caster? in
+            guard body.mesh.indexCount > 0, let bounds = body.mesh.shadowBounds else { return nil }
+            let offset = bodyOffsets.indices.contains(index) ? bodyOffsets[index] : .zero
+            return .init(id: body.id, vertices: body.mesh.vertices, indices: body.mesh.indices, count: body.mesh.indexCount,
+                         origins: body.mesh.origins, offset: offset, bounds: bounds.translated(by: offset))
+        }
+        if section != nil, let sectionFill, let sectionGeometryID {
+            casters.append(.init(id: sectionGeometryID, vertices: sectionFill.buffer, indices: nil, count: sectionFill.count,
+                                 origins: origins[OriginBatch.section.rawValue], offset: .zero, bounds: nil))
+        }
+        let receiver = studioGroundShadow.prepare(casters, section: section, camera: camera, projection: projection, on: command)
+        studioGroundShadowMaskPassCount = studioGroundShadow.maskPassCount
+        return receiver
+    }
+
+    private func prepareStudioAmbientOcclusion(section: ViewportSection?, camera: Camera, projection: simd_float4x4,
+                                               width: Int, height: Int, originStarts: [UInt32], on command: MTLCommandBuffer,
+                                               bindOrigins: (MTLRenderCommandEncoder) -> Void) -> StudioAmbientOcclusion.Frame? {
+        guard !activeBodies.isEmpty, bodyRotations.isEmpty, !usesVertexColor, let studioAmbientOcclusion else { return nil }
+        var minimum = SIMD3<Double>(repeating: .infinity), maximum = SIMD3<Double>(repeating: -.infinity)
+        let bodies = activeBodies.enumerated().map { index, body -> StudioAmbientOcclusion.GeometryKey.Body in
+            let offset = bodyOffsets.indices.contains(index) ? bodyOffsets[index] : .zero
+            if let bounds = body.mesh.shadowBounds?.translated(by: offset), bounds.canCast(in: section) {
+                minimum = simd_min(minimum, bounds.minimum); maximum = simd_max(maximum, bounds.maximum)
+            }
+            return .init(meshID: body.id, offset: offset)
+        }
+        let geometry = StudioAmbientOcclusion.GeometryKey(bodies: bodies, section: section, capID: section == nil ? nil : sectionGeometryID)
+        let frame = studioAmbientOcclusion.prepare(geometry: geometry, camera: camera, projection: projection,
+                                                   bounds: .init(minimum: minimum, maximum: maximum), width: width,
+                                                   height: height, on: command) { encoder in
+            var matrix = projection, depthBias: Float = 0
+            encoder.setVertexBytes(&matrix, length: MemoryLayout<simd_float4x4>.stride, index: 1)
+            encoder.setVertexBytes(&depthBias, length: MemoryLayout<Float>.stride, index: 4)
+            Self.setVertexRotation(.zero, on: encoder)
+            bindOrigins(encoder)
+            var sectionEquation = section.map { SIMD4<Float>($0.equation(relativeTo: camera.center)) } ?? .zero
+            var capNormal = SIMD4<Float>.zero
+            encoder.setFragmentBytes(&sectionEquation, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+            encoder.setFragmentBytes(&capNormal, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
+            let originStart = originStarts[OriginBatch.bodies.rawValue]
+            for body in activeBodies where body.mesh.indexCount > 0 {
+                var offset = originStart + UInt32(body.originOffset)
+                encoder.setVertexBytes(&offset, length: MemoryLayout<UInt32>.stride, index: 3)
+                encoder.setVertexBuffer(body.mesh.vertices, offset: 0, index: 0)
+                encoder.drawIndexedPrimitives(type: .triangle, indexCount: body.mesh.indexCount, indexType: .uint32,
+                                              indexBuffer: body.mesh.indices, indexBufferOffset: 0)
+            }
+            if let section, let sectionFill {
+                sectionEquation = .zero; capNormal = SIMD4(SIMD3<Float>(section.cutSide), 1)
+                encoder.setFragmentBytes(&sectionEquation, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+                encoder.setFragmentBytes(&capNormal, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
+                var offset = originStarts[OriginBatch.section.rawValue]
+                encoder.setVertexBytes(&offset, length: MemoryLayout<UInt32>.stride, index: 3)
+                encoder.setDepthBias(-0.00001, slopeScale: 0, clamp: 0)
+                encoder.setVertexBuffer(sectionFill.buffer, offset: 0, index: 0)
+                encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: sectionFill.count)
+            }
+        }
+        studioAmbientOcclusionPassCount = studioAmbientOcclusion.samplePassCount
+        return frame
+    }
+
     func encode(on command: MTLCommandBuffer, pass: MTLRenderPassDescriptor, camera: Camera, aspect: Float,
                 blueprintSplit: Double? = nil, section: ViewportSection? = nil, light: Bool = false,
-                contourWidth: Int = 1) -> Bool {
+                contourWidth: Int = 1, framing: CaptureFraming? = nil, allowsBlueprintMultisampling: Bool = true,
+                studio: StudioSettings? = nil, allowsStudioAmbientOcclusion: Bool = true) -> Bool {
         let colorTexture = pass.colorAttachments[0].texture
         let divider = colorTexture.flatMap { ViewportDivider(blueprintSplit, drawableWidth: $0.width)?.column }
         let hasSurfaces = activeBodies.contains { $0.mesh.indexCount > 0 }
         if divider == nil || !hasSurfaces { blueprintTargets = nil }
-        let targets: BlueprintTargets? = if let colorTexture, divider != nil, hasSurfaces, blueprintPipelines != nil {
+        let targets: BlueprintTargets? = if let colorTexture, divider != nil, hasSurfaces,
+                                           blueprintPipelines != nil, allowsBlueprintMultisampling {
             reusableBlueprintTargets(width: colorTexture.width, height: colorTexture.height)
         } else { nil }
         let contourDepth: MTLTexture? = if targets == nil, divider != nil, section == nil, hasSurfaces,
                                            let depth = pass.depthAttachment.texture, depth.usage.contains(.shaderRead) { depth } else { nil }
         guard let frame = prepareFrameOrigins(center: camera.center) else { return false }
         let sectionEquation = section.map { SIMD4<Float>($0.equation(relativeTo: camera.center)) }
-        func setProjection(on encoder: MTLRenderCommandEncoder, projection: Camera.Projection? = nil) {
-            var transform = camera.matrix(aspect: aspect, projection: projection, relativeTo: camera.center)
+        func projectionMatrix(_ projection: Camera.Projection? = nil) -> simd_float4x4 {
+            let matrix = camera.matrix(aspect: framing?.sourceAspect ?? aspect, projection: projection, relativeTo: camera.center)
+            return framing?.transform(matrix) ?? matrix
+        }
+        let shadedProjection = projectionMatrix()
+        func setProjection(on encoder: MTLRenderCommandEncoder, projection: Camera.Projection? = nil,
+                           usesStudioLighting: Bool = false) {
+            var transform = projection == nil ? shadedProjection : projectionMatrix(projection)
             encoder.setVertexBytes(&transform, length: MemoryLayout<simd_float4x4>.stride, index: 1)
             // The perspective matrix's w row encodes the inverse distance to the eye.
             let eyeDirection = camera.eyeDirection
             let perspectiveRow = SIMD3(transform.columns.0.w, transform.columns.1.w, transform.columns.2.w)
             var eye = SIMD4(eyeDirection, -simd_dot(perspectiveRow, eyeDirection))
             encoder.setFragmentBytes(&eye, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
+            var lighting = usesStudioLighting ? studio?.lighting ?? .init() : .init()
+            encoder.setFragmentBytes(&lighting, length: MemoryLayout<StudioSettings.Lighting>.stride, index: 3)
         }
         func setOrigins(on encoder: MTLRenderCommandEncoder) {
             if let buffer = frame.buffer { encoder.setVertexBuffer(buffer, offset: 0, index: 2) }
             else { originOffsetsScratch.withUnsafeBytes { encoder.setVertexBytes($0.baseAddress!, length: $0.count, index: 2) } }
         }
 
+        let shadow = if divider == nil, studio?.showsGroundShadow == true {
+            prepareStudioGroundShadow(section: section, camera: camera, projection: shadedProjection, on: command)
+        } else { nil as StudioGroundShadow.Receiver? }
+
+        let solidDepth = pass.depthAttachment.texture
+        let occlusion: StudioAmbientOcclusion.Frame?
+        if divider == nil, allowsStudioAmbientOcclusion, studio?.showsAmbientOcclusion == true,
+           let colorTexture, colorTexture.pixelFormat == .bgra8Unorm, colorTexture.sampleCount == 1,
+           let solidDepth, solidDepth.pixelFormat == .depth32Float, solidDepth.sampleCount == 1,
+           solidDepth.storageMode != .memoryless, solidDepth.usage.contains(.shaderRead) {
+            occlusion = prepareStudioAmbientOcclusion(section: section, camera: camera, projection: shadedProjection,
+                                                      width: colorTexture.width, height: colorTexture.height,
+                                                      originStarts: frame.starts, on: command, bindOrigins: setOrigins)
+        } else { occlusion = nil }
+
         let originalDepthStore = pass.depthAttachment.storeAction
-        if contourDepth != nil { pass.depthAttachment.storeAction = .store }
+        if contourDepth != nil || occlusion != nil { pass.depthAttachment.storeAction = .store }
         let renderEncoder = command.makeRenderCommandEncoder(descriptor: pass)
-        if contourDepth != nil { pass.depthAttachment.storeAction = originalDepthStore }
+        if contourDepth != nil || occlusion != nil { pass.depthAttachment.storeAction = originalDepthStore }
         guard let encoder = renderEncoder else { return false }
         setOrigins(on: encoder)
-        setProjection(on: encoder)
+        setProjection(on: encoder, usesStudioLighting: studio != nil)
         if let texture = colorTexture, let divider {
             encoder.setScissorRect(MTLScissorRect(x: 0, y: 0, width: divider, height: texture.height))
-            draw(with: encoder, originStarts: frame.starts, pipelines: geometryPipelines)
+            draw(with: encoder, originStarts: frame.starts, pipelines: geometryPipelines, studio: studio)
             let scissor = MTLScissorRect(x: divider, y: 0, width: texture.width - divider, height: texture.height)
             let paper: SIMD4<Float> = light ? SIMD4(0.88, 0.92, 0.97, 1) : SIMD4(0.08, 0.14, 0.20, 1)
             let ink: SIMD4<Float> = light ? SIMD4(0.13, 0.31, 0.53, 1) : SIMD4(0.48, 0.75, 0.90, 1)
@@ -798,8 +999,9 @@ final class ViewportRenderer {
                 setOrigins(on: blueprintEncoder)
                 setProjection(on: blueprintEncoder, projection: .orthographic)
                 let pixels = SIMD2(Float(texture.width), Float(texture.height))
-                let wire = BlueprintWireStyle(camera: camera, drawableSize: CGSize(width: texture.width, height: texture.height),
-                                              aspect: aspect, backingScale: CGFloat(contourWidth))
+                let framed = pixels * (framing?.clipScale ?? SIMD2(repeating: 1))
+                let wire = BlueprintWireStyle(camera: camera, drawableSize: CGSize(width: CGFloat(framed.x), height: CGFloat(framed.y)),
+                                              aspect: framing?.sourceAspect ?? aspect, backingScale: CGFloat(contourWidth))
                 let stroke = BlueprintStroke(pipeline: blueprintPipelines.stroke, pixels: pixels, style: wire)
                 var featureInk = simd_mix(paper, ink, SIMD4(repeating: 0.85)); featureInk.w = 1
                 draw(with: blueprintEncoder, originStarts: frame.starts, pipelines: blueprintPipelines.geometry,
@@ -820,10 +1022,29 @@ final class ViewportRenderer {
                                        width: min(4, max(1, contourWidth)), ink: ink)
             }
         } else {
-            draw(with: encoder, originStarts: frame.starts, pipelines: geometryPipelines, section: sectionEquation)
+            // The transparent PNG shares this pass with the opaque live Studio view.
+            if studio?.backdrop == .slateGradient, pass.colorAttachments[0].clearColor.alpha == 1, let colorTexture {
+                drawSlateBackdrop(height: colorTexture.height, in: encoder)
+            }
+            draw(with: encoder, originStarts: frame.starts, pipelines: geometryPipelines, section: sectionEquation, studio: studio)
+            if let shadow { studioGroundShadow?.draw(shadow, camera: camera, projection: shadedProjection, in: encoder) }
             encoder.endEncoding()
+            if let occlusion, let colorTexture, let solidDepth, let studioAmbientOcclusion {
+                return studioAmbientOcclusion.composite(occlusion, into: colorTexture, solidDepth: solidDepth, on: command)
+            }
         }
         return true
+    }
+
+    private func drawSlateBackdrop(height: Int, in encoder: MTLRenderCommandEncoder) {
+        let (top, bottom) = StudioSettings.slateGradient
+        var from = SIMD4(Float(top.red), Float(top.green), Float(top.blue), 1 / Float(height))
+        var to = SIMD4(Float(bottom.red), Float(bottom.green), Float(bottom.blue), 1)
+        encoder.setRenderPipelineState(studioBackdropPipeline)
+        encoder.setDepthStencilState(diagnosticDepth)
+        encoder.setFragmentBytes(&from, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+        encoder.setFragmentBytes(&to, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
     }
 
     private func prepareFrameOrigins(center: SIMD3<Double>) -> (starts: [UInt32], buffer: MTLBuffer?)? {
@@ -924,15 +1145,29 @@ final class ViewportRenderer {
         encoder.endEncoding()
     }
 
+    private static func setVertexRotation(_ value: SIMD4<Float>, on encoder: MTLRenderCommandEncoder) {
+        var value = value
+        encoder.setVertexBytes(&value, length: MemoryLayout<SIMD4<Float>>.stride, index: 6)
+    }
+
     private func draw(with encoder: MTLRenderCommandEncoder, originStarts: [UInt32], pipelines: GeometryPipelines,
                       faceColor: SIMD4<Float> = .zero, edgeColor: SIMD4<Float> = .zero,
-                      section: SIMD4<Float>? = nil, stroke: BlueprintStroke? = nil) {
+                      section: SIMD4<Float>? = nil, stroke: BlueprintStroke? = nil, studio: StudioSettings? = nil) {
         let style = bodyAppearance, neutral = Self.neutralBodyColor(light: style.light)
         let targetTint: SIMD3<Float> = style.light ? SIMD3(0.15, 0.39, 0.92) : SIMD3(0.22, 0.74, 0.97)
         let toolTint: SIMD3<Float> = style.light ? SIMD3(0.67, 0.32, 0.02) : SIMD3(0.96, 0.62, 0.10)
         let reviewColor: SIMD4<Float> = faceColor.w == 0 ? SIMD4(0.89, 0.67, 0.36, -1)
             : (style.light ? SIMD4(0.98, 0.86, 0.65, 1) : SIMD4(0.37, 0.26, 0.14, 1))
         let bodiesOriginBase = originStarts[OriginBatch.bodies.rawValue]
+        let vertexRotations = bodyRotations.mapValues { SIMD4<Float>($0.quaternion.vector) }
+        var currentRotation = SIMD4<Float>.zero
+        Self.setVertexRotation(currentRotation, on: encoder)
+        func setRotation(for index: Int? = nil) {
+            let rotation = index.flatMap { vertexRotations[$0] } ?? .zero
+            guard rotation != currentRotation else { return }
+            Self.setVertexRotation(rotation, on: encoder)
+            currentRotation = rotation
+        }
         func color(_ tint: SIMD4<Float>, finish: SurfaceFinish? = nil) {
             var surface = SurfaceStyle(tint: tint, response: finish?.response ?? .zero)
             encoder.setFragmentBytes(&surface, length: MemoryLayout<SurfaceStyle>.stride, index: 0)
@@ -941,6 +1176,7 @@ final class ViewportRenderer {
         func setOriginStart(_ s: UInt32) { var s = s; encoder.setVertexBytes(&s, length: MemoryLayout<UInt32>.stride, index: 3) }
         func lineDepthOffset(_ a: Float) { var a = a; encoder.setVertexBytes(&a, length: MemoryLayout<Float>.stride, index: 4) }
         func drawOverlay(_ overlay: Overlay, batch: OriginBatch, depth: MTLDepthStencilState, bias: Float = 0) {
+            setRotation()
             setOriginStart(originStarts[batch.rawValue])
             encoder.setDepthStencilState(depth); encoder.setDepthBias(bias, slopeScale: 0, clamp: 0)
             encoder.setVertexBuffer(overlay.buffer, offset: 0, index: 0)
@@ -965,6 +1201,7 @@ final class ViewportRenderer {
             var lastColor: SIMD4<Float>?
             for (index, body) in activeBodies.enumerated() {
                 guard let overlay = body.mesh[keyPath: keyPath], let c = tint(index) else { continue }
+                setRotation(for: index)
                 setOriginStart(bodiesOriginBase + UInt32(body.originOffset))
                 if c != lastColor { color(c); lastColor = c }
                 encoder.setVertexBuffer(overlay.buffer, offset: 0, index: 0)
@@ -980,16 +1217,21 @@ final class ViewportRenderer {
         encoder.setDepthBias(0, slopeScale: 0, clamp: 0); encoder.setDepthStencilState(faceDepth)
         if !activeBodies.isEmpty {
             for (index, body) in activeBodies.enumerated() {
-                let mesh = body.mesh, isChanged = style.changedBodies.contains(index)
-                let finish = usesVertexColor || isChanged || faceColor.w > 0 || style.checkingInterference
-                    ? nil : style.presets[index].flatMap(SurfaceFinish.init)
+                setRotation(for: index)
+                let mesh = body.mesh, isChanged = studio == nil && style.changedBodies.contains(index)
+                let checkingInterference = studio == nil && style.checkingInterference
+                let finish: SurfaceFinish? = if usesVertexColor || isChanged || faceColor.w > 0 || checkingInterference {
+                    nil
+                } else {
+                    style.presets[index].flatMap(SurfaceFinish.init) ?? studio.map { SurfaceFinish($0.finish, base: body.color ?? neutral) }
+                }
                 let base = finish?.color ?? body.color ?? neutral
                 let tint: SIMD4<Float> = if usesVertexColor { faceColor }
                     else if isChanged { reviewColor }
                     else if faceColor.w > 0 { faceColor }
-                    else if style.checkingInterference { SIMD4(neutral, -1) }
-                    else if style.showingRoles, style.tools.contains(index) { SIMD4(simd_mix(base, toolTint, SIMD3(repeating: 0.35)), -1) }
-                    else if style.showingRoles, style.selectedBodies.contains(index) { SIMD4(simd_mix(base, targetTint, SIMD3(repeating: 0.35)), -1) }
+                    else if checkingInterference { SIMD4(neutral, -1) }
+                    else if studio == nil, style.showingRoles, style.tools.contains(index) { SIMD4(simd_mix(base, toolTint, SIMD3(repeating: 0.35)), -1) }
+                    else if studio == nil, style.showingRoles, style.selectedBodies.contains(index) { SIMD4(simd_mix(base, targetTint, SIMD3(repeating: 0.35)), -1) }
                     else { SIMD4(base, -1) }
                 setOriginStart(bodiesOriginBase + UInt32(body.originOffset))
                 encoder.setVertexBuffer(mesh.vertices, offset: 0, index: 0)
@@ -1000,30 +1242,33 @@ final class ViewportRenderer {
                                                   indexBuffer: mesh.indices, indexBufferOffset: range.lowerBound * MemoryLayout<UInt32>.stride)
                 }
                 var start = 0
-                for selected in selectedFaces[index] ?? [] {
+                for selected in studio == nil ? selectedFaces[index] ?? [] : [] {
                     triangles(start..<selected.lowerBound, color: tint, finish: finish)
                     triangles(selected, color: SIMD4(selectionTint, -1))
                     start = selected.upperBound
                 }
                 triangles(start..<mesh.indexCount, color: tint, finish: finish)
             }
-            if style.showsTangentEdges {
-                let tangentColor: SIMD4<Float> = edgeColor.w > 0
-                    ? (style.light ? SIMD4(0.38, 0.52, 0.66, 1) : SIMD4(0.29, 0.46, 0.57, 1))
-                    : (style.light ? SIMD4(0.44, 0.52, 0.58, 1) : SIMD4(0.24, 0.33, 0.39, 1))
-                drawBodyLines(\.tangentEdges, depthOffset: 0.0005, halfWidth: BlueprintWireStyle.tangentHalfWidth) { _ in tangentColor }
+            if studio?.showsModelEdges ?? true {
+                if style.showsTangentEdges {
+                    let tangentColor: SIMD4<Float> = edgeColor.w > 0
+                        ? (style.light ? SIMD4(0.38, 0.52, 0.66, 1) : SIMD4(0.29, 0.46, 0.57, 1))
+                        : (style.light ? SIMD4(0.44, 0.52, 0.58, 1) : SIMD4(0.24, 0.33, 0.39, 1))
+                    drawBodyLines(\.tangentEdges, depthOffset: 0.0005, halfWidth: BlueprintWireStyle.tangentHalfWidth) { _ in tangentColor }
+                }
+                let outline = edgeColor.w > 0 ? edgeColor
+                    : (style.increasedContrast ? SIMD4(0.015, 0.015, 0.015, 1) : SIMD4(0.07, 0.17, 0.22, 1))
+                drawBodyLines(\.edges, bias: -0.00008) { _ in outline }
             }
-            let outline = edgeColor.w > 0 ? edgeColor
-                : (style.increasedContrast ? SIMD4(0.015, 0.015, 0.015, 1) : SIMD4(0.07, 0.17, 0.22, 1))
-            drawBodyLines(\.edges, bias: -0.00008) { _ in outline }
-        } else {
+        } else if studio == nil {
             setOriginStart(originStarts[OriginBatch.world.rawValue]); color(.zero)
             encoder.setVertexBuffer(axes, offset: 0, index: 0)
             encoder.drawPrimitives(type: .line, vertexStart: 0, vertexCount: Self.datumAxes.count)
         }
         if section != nil, let sectionFill {
+            setRotation()
             setOriginStart(originStarts[OriginBatch.section.rawValue]); sectionPlane(.zero)
-            let focus = focusedSectionBody.flatMap { sectionRanges[$0] }
+            let focus = studio == nil ? focusedSectionBody.flatMap { sectionRanges[$0] } : nil
             func drawCap(_ overlay: Overlay, range: Range<Int>?, base: SIMD4<Float>, highlight: SIMD4<Float>,
                          depth: MTLDepthStencilState, bias: Float) {
                 encoder.setDepthStencilState(depth); encoder.setDepthBias(bias, slopeScale: 0, clamp: 0)
@@ -1044,6 +1289,7 @@ final class ViewportRenderer {
             }
             sectionPlane(section ?? .zero)
         }
+        if studio != nil { return }
         if !datums.isEmpty || !interiorPlane.isEmpty {
             encoder.setRenderPipelineState(pipelines.datum); sectionPlane(.zero); color(.zero)
             for overlay in datums { drawOverlay(overlay, batch: .planes, depth: edgeDepth) }

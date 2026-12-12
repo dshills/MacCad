@@ -8,11 +8,15 @@ struct ViewportSketchPath {
     let reference: Reference
     let spans: [[SIMD3<Double>]]
     let hasCulledSpans: Bool
+    let pointCenter: SIMD3<Double>?
+    var isPoint: Bool { pointCenter != nil }
     init(reference: Reference, points: [SIMD3<Double>]) { self.init(reference: reference, spans: [points]) }
-    init(reference: Reference, spans: [[SIMD3<Double>]], hasCulledSpans: Bool = false) {
+    init(reference: Reference, spans: [[SIMD3<Double>]], hasCulledSpans: Bool = false,
+         pointCenter: SIMD3<Double>? = nil) {
         self.reference = reference
         self.spans = spans
         self.hasCulledSpans = hasCulledSpans
+        self.pointCenter = pointCenter
     }
 }
 
@@ -23,6 +27,7 @@ struct BodyPatternGuide {
 struct SketchPatternLayout: Equatable {
     let profile: CADID; let frame: SketchFrame; let entities: [SketchEntity]; let pattern: CutPattern
     var snapPoints: [Point2] = []
+    var maximumVertices: Int? = nil
 
     func outlines(in projection: ViewportSketchProjection) -> [ViewportSketchPath] {
         let frames: [SketchFrame] = switch pattern {
@@ -42,10 +47,17 @@ struct SketchPatternLayout: Equatable {
                 return SketchFrame(origin: pivot - pattern.center.x * x - pattern.center.y * y, xDirection: x, yDirection: y)
             }
         }
-        var paths = frames.flatMap { placement in
-            entities.map { entity in
-                ViewportSketch(reference: .init(profile: profile, entity: entity.id, isAxis: entity.construction),
-                               curve: entity.curve, frame: placement).tessellated(in: projection)
+        var paths: [ViewportSketchPath] = []
+        var vertexCount = 0
+        for placement in frames {
+            for entity in entities {
+                let path = ViewportSketch(reference: .init(profile: profile, entity: entity.id, isAxis: entity.construction),
+                                          curve: entity.curve, frame: placement).tessellated(in: projection)
+                if let limit = maximumVertices {
+                    vertexCount += path.spans.reduce(0) { $0 + $1.count }
+                    if vertexCount > limit { return [] }
+                }
+                paths.append(path)
             }
         }
         if case .circular(let pattern) = pattern, let seed = entities.first {
@@ -77,7 +89,7 @@ struct ViewportSketch: Equatable {
 
     private var arc: (center: Point2, radius: Double, start: Double, sweep: Double)? {
         switch curve {
-        case .line, .spline: nil
+        case .point, .line, .spline: nil
         case .circle(let center, let radius): (center, radius, 0, 2 * .pi)
         case .arc(let center, let radius, let start, let sweep): (center, radius, start, sweep)
         }
@@ -125,6 +137,11 @@ struct ViewportSketch: Equatable {
     }
 
     func tessellated(in projection: ViewportSketchProjection) -> ViewportSketchPath {
+        if case .point(let point) = curve {
+            let center = frame.world(point)
+            let marker = projection.pointMarker(at: center)
+            return .init(reference: reference, spans: marker.map { [$0] } ?? [], pointCenter: center)
+        }
         var builder = SpanBuilder()
         if case .spline(let start, let control1, let control2, let end) = curve {
             func subdivide(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ c: SIMD3<Double>, _ d: SIMD3<Double>, depth: Int) {
@@ -169,6 +186,7 @@ struct ViewportSketch: Equatable {
 struct ViewportSketchProjection {
     let camera: Camera; let size: CGSize; let aspect: Float; let comparesBlueprint: Bool
     private let lenses: [simd_double4x4]
+    private let markerTransform: simd_double4x4
     private let halfSize: SIMD2<Double>
     private let orthographicScale: Double?
 
@@ -181,7 +199,24 @@ struct ViewportSketchProjection {
         if comparesBlueprint && camera.perspectiveAmount != 0 {
             matrices.append(camera.matrix(aspect: aspect, projection: .orthographic, relativeTo: camera.center))
         }
-        lenses = matrices.map(ViewportClip.preciseTransform)
+        let lenses = matrices.map(ViewportClip.preciseTransform)
+        self.lenses = lenses
+        markerTransform = lenses[0].inverse
+    }
+
+    func pointMarker(at point: SIMD3<Double>) -> [SIMD3<Double>]? {
+        let clip = lenses[0] * SIMD4(point - camera.center, 1)
+        guard halfSize.x > 0, halfSize.y > 0, clip.w > 0, clip.z >= 0, clip.z <= clip.w else { return nil }
+        let center = SIMD3(clip.x, clip.y, clip.z) / clip.w
+        let radius = 4.0
+        let corners = [SIMD2(-radius, 0), SIMD2(0, radius), SIMD2(radius, 0), SIMD2(0, -radius)]
+        var marker = corners.map { displacement in
+            let delta = displacement / halfSize
+            let world = markerTransform * SIMD4(center.x + delta.x, center.y + delta.y, center.z, 1)
+            return camera.center + SIMD3(world.x, world.y, world.z) / world.w
+        }
+        marker.append(marker[0])
+        return marker
     }
 
     /// Returns nil when no lens can display the control polygon.
@@ -481,7 +516,8 @@ enum ViewportPick {
                               allowedFaceKeys: Set<String>? = nil, allowedEdgeKeys: Set<String>? = nil,
                               allowedEdges: Set<ModelCommand.EdgeSlot>? = nil,
                               excludingBody: BodyVersion? = nil,
-                              showsTangentEdges: Bool = false, drawableSize: CGSize? = nil, radius requestedRadius: Double = 8) -> Selection? {
+                              showsTangentEdges: Bool = false, drawableSize: CGSize? = nil, radius requestedRadius: Double = 8,
+                              featureEdgesOnly: Bool = false) -> Selection? {
         // Thickness is measured at the clicked point, even beside an edge at a different depth.
         let radius = analyticFilter == .wallThicknessFace ? 0 : requestedRadius
         let projectionSize = drawableSize ?? size
@@ -671,6 +707,7 @@ enum ViewportPick {
             mesh.pickIndex.edges.forEach(overlapping: boundsPlanes) { index in
                 let edge = mesh.edges[index], key = mesh.edgeReferences[edge.key] ?? ""
                 guard !persistentEdgesOnly || !key.isEmpty, !projectableEdgesOnly || edge.isProjectable,
+                      !featureEdgesOnly || edge.role == .feature,
                       !circularEdgesOnly || edge.isCircular,
                       analyticFilter?.accepts(edge) ?? true,
                       allowedEdgeKeys?.contains(key) ?? true, edge.role != .seam,
@@ -694,9 +731,20 @@ enum ViewportPick {
         }
         if kind == nil {
             for (order, path) in sketches.enumerated() {
+                let selection = Selection.sketch(path.reference)
+                if let center = path.pointCenter {
+                    let clip = centered * SIMD4(center - camera.center, 1)
+                    if modelPlanes.allSatisfy({ simd_dot($0, clip) >= 0 }), let projected = screen(clip) {
+                        let location = SIMD2(projected.x, projected.y)
+                        // A click inside the diamond must compete with the surface under its center.
+                        if simd_distance(point, location) <= 2.8 {
+                            record(Hit(selection: selection, ordinal: order, distance: 0, depth: projected.z, location: point))
+                        }
+                    }
+                }
                 for span in path.spans {
                     guard let origin = span.first else { continue }
-                    appendLineHits(span.lazy.map { $0 - origin }, selection: .sketch(path.reference), ordinal: order,
+                    appendLineHits(span.lazy.map { $0 - origin }, selection: selection, ordinal: order,
                                    transform: clipTransform(relativeTo: origin), planes: modelPlanes)
                 }
             }
@@ -739,8 +787,10 @@ enum ViewportPick {
         guard let nearest = visible.map(\.distance).min() else { return nil }
         let tied = visible.filter { $0.distance <= nearest + 1 }
         guard let frontmost = tied.map(\.depth).min() else { return nil }
+        let frontHits = tied.filter { $0.depth <= frontmost + surfaceTolerance }
+        if featureEdgesOnly, frontHits.count > 1 { return nil }
         let drawOrder = Dictionary(uniqueKeysWithValues: bodies.enumerated().map { ($0.element.version, $0.offset) })
-        guard let chosen = tied.filter({ $0.depth <= frontmost + surfaceTolerance }).min(by: { left, right in
+        guard let chosen = frontHits.min(by: { left, right in
             if left.priority != right.priority { return left.priority < right.priority }
             if case .solid(let a) = left.selection, case .solid(let b) = right.selection, a.version != b.version {
                 return (drawOrder[a.version] ?? -1) > (drawOrder[b.version] ?? -1)
@@ -749,7 +799,9 @@ enum ViewportPick {
         }) else { return nil }
         guard case .solid(var hit) = chosen.selection else { return chosen.selection }
         if hit.kind != .body { hit.meshOrdinal = UInt32(chosen.ordinal) }
-        if hit.kind == .face || hit.kind == .body { hit.location = unproject(chosen.location, depth: chosen.depth) }
+        if hit.kind == .face || hit.kind == .body || featureEdgesOnly {
+            hit.location = unproject(chosen.location, depth: chosen.depth)
+        }
         return .solid(hit)
     }
 

@@ -567,6 +567,32 @@ The bolt circle regression uses a rectangular plate with an off-center through o
 
 The full hosted suite passed 443 tests in 77.1 seconds with three opt-in skips and zero failures. Hosted scratch was empty, and recovery and MacCad system temporary file inventories matched their baselines.
 
+## Stacked Stock Hole
+
+The hosted native workflow uses two plates separated by an air gap, plus a third plate outside the drill path. It selects the entry face in the Metal viewport, adds the lower plate with **Pick Additional Stock**, and checks a 4 mm through bore with an 8 mm × 2 mm counterbore. It checks per-body removal, Escape from stock picking, rejection of the third plate, and both body identities through Apply, Undo, Redo, and a native save and reopen.
+
+The drawing fixture compares the verified 8 mm entrance on the first plate with the 4 mm entrance on the lower plate. The concentric fixture drills round stock and checks that the callout identifies the drilled rim and leaves out the shared blind depth. Geometry coverage also checks separate targets hit by different sketch centers, circular omissions, named depths, lost-stock repair, preserved planar references, and cancellation before any output is published.
+
+The stack removed approximately 125.66 mm³ from the entry plate and 50.27 mm³ from the lower plate. When the distant third plate was added, Preview identified the missed body, disabled Apply, and kept the settled two-plate geometry. The isolated OCCT check measured the pointed side breakout as a 10π/3 mm³ half notch. The same cutter removed 40π mm³ from the front plate. A second case drilled two side notches into one plate and matched the aggregate Common and Cut volumes.
+
+The generated lower-plate PDF contains the Ø4 mm entry callout. Its leader resolves to the visible entry in the Top view. The final full Xcode suite passed 1,010 tests, including 16 new Stacked Stock tests, with three opt-in skips and zero failures in 282.39 seconds. Source checksums matched. No test hosts or managed scratch remained, the 96 recovery paths matched their baseline, and the test-generated macOS window state was removed.
+
+## Sketch Plane Hole and Split Body
+
+In the native app, a two-center XY layout drove two holes in Reverse on selected stock below the plane. The viewport showed the drill direction and selected both bodies by click. Through All removed 24π and 20π mm³. An 11 mm blind cut removed 24π and 8π mm³ measured from the same sketch plane. Switching to Plane Normal identified the missed stock and kept the last valid preview. Apply, Undo, Redo, and save and reopen kept both body identities. The rear plate drawing showed the verified Ø4 mm opening on the stock surface at Z = −9 mm.
+
+The angled split fixture used the same saved plane and offset as its source moved from X + Z = 12 mm to X + Z = 16 mm. Native half volumes changed from 2,100 and 9,900 mm³ to 3,300 and 8,700 mm³. Both half identities and a dependent sketch attached to the cut face survived the edit. The native inspector selected a hidden sketch by name, excluded a later sketch from the choices, and repaired a suppressed source. **Keep Positive** retained the positive body through save and reopen.
+
+All 10 focused tests passed in 0.67 seconds. The full Xcode suite passed 1,034 tests with three opt-in skips and zero failures in 283.76 seconds. Source checksums matched. No test hosts or managed scratch remained, the 96 recovery paths matched their baseline, and the test-generated macOS window state was removed.
+
+## Standalone sketch points
+
+The hosted native workflow placed two points with **Point**, selected both in Sketch, exported their markers to PNG, and picked the finished sketch by clicking a marker over the stock in the Solid viewport. **Hole** drilled two Ø4 mm Reverse Through All holes and removed 48π mm³ from the 6 mm plate. Saving and reopening retained both selected center IDs and the stock body ID.
+
+The parameter fixture moved a point's X coordinate from 12 mm to 18 mm. The original hole and its repeated copy both moved 6 mm, retained their exact opening diameters and spacing, and replayed on reopen. Deleting the point identified the missing center by ID. Reassigning the Hole to another point rebuilt the repeat. A mixed profile retained its exact extrusion and STEP volume, while DXF exported its closed outline.
+
+All 13 focused tests passed. The full Xcode suite passed 1,046 tests with three opt-in skips and zero failures in 288.43 seconds. Source checksums matched. The hosted app exited, managed scratch was empty, the 96 recovery paths matched their baseline, and the test-generated window state was removed.
+
 ## Face distance
 
 ### Native workflow
@@ -668,6 +694,52 @@ The projected sketch extruded into an independent 60 × 40 × 3 mm plate at 6,96
 The hosted check rejects perpendicular faces and duplicate links without modifying the sketch. It changes the same linked curves from Construction to Profile, then grows the source width from 60 to 70 mm and the bore radius from 5 to 7 mm. The dependent body keeps its identity and follows both changes through Undo, Redo, and package replay. Standalone OCCT checks enumerated both cap orientations of a plate with two openings, the single rim of a disk, and rejection of a cylindrical face.
 
 The full hosted suite passed 455 tests in 77.6 seconds with three opt-in skips and zero failures. Hosted scratch was empty, and recovery and MacCad system temporary file inventories matched their baselines.
+
+## Multi-body profile Cut
+
+Selected a second plate with native AppKit pointer events during **Cut → Multiple Bodies → Pick Targets**. Through All removed 400 mm³ and 560 mm³ from the selected plates. A third intersected plate kept its original version. Adding a disjoint target identified its row, disabled Apply, and kept the previous preview. Escape during target picking restored the earlier scope. Apply, Undo, Redo, and save and reopen preserved the intended body versions and target order.
+
+OCCT replay verified reverse Fixed Depth and symmetric Through All. A named slot width edit increased removal on the stacked plates from 280 and 200 mm³ to 420 and 300 mm³. The scope kept each body's authored placement, retargeted both downstream features after historical insertion, and retained a verified drawing hole callout on the second target. A separate OCCT probe completed 64 selected cuts in 0.30 seconds. A disjoint final target in that fixture published none of the preceding 63 feasible cuts.
+
+## Multi-body Revolve Cut
+
+A 90° Revolve Cut used the direction of an exact off-origin B-rep edge. Two disks lost (4\pi) and (8\pi) mm³. Native overlap probes found the cut on the intended side of the axis and stock on the opposite side. Undo, Redo, and a cold reopen retained the ordered targets and the reference edge. Adding a disjoint final target identified its row and published none of the earlier cuts.
+
+Rectangular pattern copies cut separate selected disks. Each disk reported the copy position that missed it. A patterned Extrude Through All also cut at its shifted start plane and reported missed positions by target.
+
+## Capture intersecting targets
+
+The hosted document captured one plate at Fixed Depth and two at Through All, including a hidden plate. It excluded face-only contact and stock added later in the timeline. A captured Revolve scope excluded stock inside the tool's bore and axial face contact. Preview and Apply cut the two selected solids and saved the ordered scope. Canceling a check restored ready Preview, changing the draft discarded the pending result, and a reverse cut with no hits retained the earlier scope and preview.
+
+Native proofs measured 128 mm³ for overlapping and duplicate cutters, counted tangent contact as zero, and reset all outputs on cancellation. The transient Through All cutter spanned ±160,000 mm and verified 125.664 mm³ of overlap with stock 99,500 mm from the origin. The 65-target fixture diagnosed the limit without truncating the selection.
+
+The 19 focused tests passed in 1.40 seconds. The integrated December 11, 2026 Xcode run covered both milestones with 981 passes, three opt-in skips, and zero failures in 281.07 seconds of testing. Source checksums matched. The test host exited, managed scratch was empty, and the recovery inventory matched its baseline. Removed the test-generated macOS window state.
+
+## Connected multi-body profile Join
+
+Capture in the hosted app kept Right Block primary even though it was last in spatial order. The bridging extrusion added 960 mm³ beyond the 3,000 mm³ stock union. Preview produced one 3,960 mm³ solid in the primary's color. Adding Distant Block in the native viewport disabled Apply and kept the ready result visible. Apply absorbed the two selected secondary bodies and kept the primary ID and name. Undo restored the three source bodies. Redo and save and reopen kept the original order. Promoting Left Block in a reopened draft previewed that body as the survivor.
+
+OCCT accepted an explicitly selected face-only connection and a stock connected indirectly through another stock body. Two overlapping solids measured 96 mm³ before the tool and 100 mm³ after it. A contained tool produced a no-material-effect diagnostic. A patterned Revolve Join added (146\pi) mm³ beyond the stock union. The joined body retained a verified drawing hole on absorbed stock. Native face proofs preserved distinct source caps and rejected ambiguous aliases.
+
+Changing the primary on a feature with downstream references flagged a Move and an assembly joint tied to the former output. Explicit reference repair restored the Move. The 23 focused tests passed in 1.67 seconds. The full Xcode suite passed 994 tests with three opt-in skips and zero failures in 285.02 seconds. Source checksums matched, the host exited, managed scratch was empty, and all 97 recovery entries matched the baseline. The test-generated macOS window state was removed.
+
+## Associative Repeat Feature
+
+The hosted MacCad workflow selected an existing through Hole and used the timeline’s **Repeat Feature** action. A 15 mm Linear X pattern added two holes to the same plate and reported 64π mm³ of material removed. A 40 mm step missed stock at the last position and kept the previous preview. The pattern and its source survived Undo, Redo, and reopen. Editing the original diameter from 4 to 6 mm updated the whole pattern and preserved the body ID. The drawing retained the original callout and placed a separate two-hole callout on the verified repeated openings.
+
+The native viewport picked the center of a new circular arrangement in the source plane. A −180° sweep retained the original and produced two new cuts. Geometry tests also exercised a signed YZ pocket pattern, ordered connected joins, source repair, and a Through All Hole repeated after the stock grew from 8 to 18 mm and moved rigidly.
+
+All 14 focused tests passed in 0.75 seconds. The full Xcode suite passed 1,024 tests with three opt-in skips and zero failures in 282.88 seconds. Source checksums matched. No test hosts or managed scratch remained, the 96 recovery paths matched their baseline, and the test-generated macOS window state was removed.
+
+## Direct repeat arrangement
+
+The hosted AppKit canvas received pointer drags on a rotated and translated drill plate displayed in inches. A spacing formula locked the handle until consent. Escape kept the formula and the settled preview. Moving the first copy to a 1 mm step kept the preview and disabled Apply when OCCT rejected the overlap. Moving to −16 mm rebuilt two new Ø4 mm holes and removed 64π mm³. Undo and Redo restored the expected body versions, and changing the source canceled the active drag.
+
+For a circular repeat, a 3 mm horizontal center drag changed only X and retained the arithmetic Y formula. The sweep dragged continuously from −175° to −205° across the angle boundary. The exact world-space openings, named count, arithmetic formula, and body ID survived native save and reopen. A separate test exercised both angle directions and the one-turn limit.
+
+All 17 focused tests passed. The full Xcode suite passed 1,049 tests with three opt-in skips and zero failures in 289.10 seconds. Source checksums matched. The test host exited, managed scratch was empty, all 96 recovery paths matched their baseline, and the test-generated window state was removed.
+
+With a saved formula on the center, withdrawing replacement consent during a viewport pick now ends the pick immediately without editing the formula. The three hosted workflow tests passed. The full Xcode suite again passed 1,049 tests with three opt-in skips and zero failures in 287.91 seconds. Test processes and scratch were cleared, and the recovery inventory matched its baseline.
 
 ## Offset start planes for Extrude and Cut
 
@@ -2924,6 +2996,382 @@ One comparison shortened a shaft from 7 to 6 mm while a +60° screw drive was sa
 The MacCad executable reopened a native document with a quarter-inch variant and a second variant whose dependency was retired. It rejected a direct edit to a locked parameter, then rebuilt the unlocked depth from 4 to 6.35 mm while preserving the body ID. Save and reopen retained both variant records, their stable parameter IDs, the lock, and the original authoring unit.
 
 All 12 focused tests passed. The full Xcode suite reported 880 passes, three opt-in skips, and zero failures in 267.91 seconds. The source hashes matched before and after testing. All test instances exited, managed scratch was empty, and temporary and recovery inventories matched their starting values.
+
+## Verified STEP export
+
+The hosted export workflow required a current verification receipt before it would save. The verified selection included a hidden body rotated 90° and translated away from the original. Both bodies retained identical long Unicode names with literal STEP escape text, distinct colors, millimeter units, and 160 mm³ volumes. The rotated body's bounds were (92, 25, 3) to (100, 35, 5) mm. Changing the selected bodies or the document revision made the old receipt unusable.
+
+A separate file contained 100 bodies with the same product name, including two coincident occurrences with distinct styles. Readback retained all 100 roots and verified each placement independently. Canceling native verification and changing the model while verification was pending both prevented an old receipt from reaching Save.
+
+Nine focused tests passed. The full Xcode suite finished in 286.44 seconds with 1,055 passes, three opt-in skips, and zero failures. The live MCP harness also exported and reimported STEP. Source checksums matched, both test processes exited, and managed scratch was empty. All 96 recovery paths matched the baseline and the test-generated window state was removed.
+
+## Verified STL export for printing
+
+The hosted export workflow selected four bodies, including one hidden body with a 90° rotation and a translation. **Per-body ZIP** produced four separately readable STL entries with unique, safe names. The rotated 120 mm³ part retained world bounds from (28, 3, 0) to (32, 9, 5) mm.
+
+The separate-shell review identified an overlap and a containment. Changing the body list invalidated that review. Acknowledging the current warnings enabled a 48-facet STL with 2,128 mm³ of signed shell volume. **Native union** removed 508 mm³ of shared material, preserved the model bounds, and retained the disconnected part. The result measured 1,620 mm³.
+
+An edge-touching pair required acknowledgment in **Separate shells**. Its non-manifold union failed and left the existing file unchanged. Canceling a blocked native write and changing the document revision during another write both preserved the existing archive.
+
+The 10 focused tests and the full Xcode suite passed. The full run finished in 352.06 seconds with 1,052 passes, three opt-in skips, and zero failures. The desktop tool could not find a MacCad window for a separate save-panel walkthrough. The walkthrough instances and hosted test process exited, the managed scratch directory was empty, and all 96 recovery paths matched the baseline. The test-generated window state was removed.
+
+## Configuration STL archives
+
+Compared the counterbored mounting plate at 5.2 and 6.35 mm bore diameters with a hidden companion solid at (150, 75, 0) mm. The hosted Product Configurations export produced four positioned binary STLs and a JSON manifest. Independent `unzip` and binary parsing verified the ZIP and CRCs, distinct filenames, facet counts, body and configuration IDs, exact native measurements, and measured STL bounds. Archive export kept the current model, comparison, and history.
+
+A 1.0029296875 mm wide part at X = 99,900 mm produced a valid ordinary 12-facet STL whose span lost 0.0029296875 mm to Float32 rounding. Configuration export rejected that pose and kept the existing destination. The same part near the origin exported successfully. Canceling at the publication checkpoint also kept the destination and cleared staging. A stale comparison ID was refused after a new comparison.
+
+Native mesh probes covered cylinders, through bores, counterbores, an enclosed cavity, and cancellation. The cavity produced 24 facets and preserved its inward shell and 232 mm³ signed volume. Open edges, vertex-only shell contact, and intersecting triangles failed their respective checks. Exhausting the intersection candidate budget reported incomplete proof. ZIP probes checked the 64 MiB accounting rule with exact and one-byte-short test limits, nested UTF-8 names, and rejection of path traversal and normalized conflicts.
+
+On December 11, 2026, the focused hosted run passed all 11 checks in 3.72 seconds. The full Xcode suite reported 884 passed, three opt-in skips, and zero failures, with 281.53 seconds elapsed for testing. Source checksums matched before and after the full run. All test instances exited, managed scratch was empty, and the temporary and recovery inventories matched their baselines.
+
+## Configuration fabrication package
+
+Compared the 5.2 mm mounting plate and a Quarter Inch variant while the plate was rotated and raised by an assembly joint to Z = 20–30 mm. Exported the Quarter Inch fabrication package through the hosted native document workflow. An independent ZIP check verified the editable model and its required B-rep, STEP, two binary STLs, A3 SVG, CSV, and proof manifest. The second solid was an imported hidden body. Reopened the packaged MacCad model with the same body identities, assembly joint, and required payload, then edited the named bore and confirmed the solid rebuilt. Independently imported the STEP and checked both named occurrences against their native volume and world bounds. The live model stayed at 5.2 mm.
+
+Rendered and inspected the native SVG. It showed the rotated Top view, Front and Right views, the cut line, hatched Section A-A at world Z = 25 mm, and four Ø6.35 mm bores with Ø10 mm × 3 mm counterbores. The CSV included both solids and escaped the hidden body's formula-like display name. A changed drawing body or comparison invalidated the previous export selection. A malformed drawing and cancellation at publication preserved the prior destination and cleared staging.
+
+Verified STEP retained two coincident occurrences of a tilted through-bore plate and enforced its stream byte limit. Native probes accepted an enclosed cavity and rejected a shifted cavity with equal bounds, area, and volume after checking shared material. The tested modeled lead screw and nut exceeded the native volume tolerance after STEP exchange and were refused by this verified package workflow.
+
+The focused native Xcode run passed all 12 configuration and fabrication checks in 6.87 seconds. The December 11, 2026 full suite reported 887 passes, three opt-in skips, and zero failures in 269.85 seconds of testing. The tested source checksums matched before and after the run. All test instances exited, managed scratch was empty, and the recovery inventory matched its baseline. Removed the test host's Untitled window state.
+
+## Fastener blanks and hole presets
+
+Built all 16 metric coarse, UNC, and UNF socket-head blanks as single native solids and checked their nominal bounds and volume. In the hosted MacCad command, previewed a 1/4-20 UNC blank on an empty document using a named half-inch length. Its underside stayed at Z = 0 through an edit to three-quarter inch. The head face reference, body identity, Undo/Redo, and editable size survived native reopening. Measured sections through and below the hex socket, checked that the socket opens at the top, and reimported the STEP at the expected volume. An invalid 0.05 mm length kept the previously valid preview visible while disabling Apply.
+
+Cut a 1/4-20 UNC tap pilot with an exact 5.1054 mm shaft and independent 9 mm counterbore in a metric document. Verified the named callout, save and reopen, native insertion, and Make Independent. Selecting Custom retained the exact bore, and typing or scrubbing the diameter cleared the preset. Undo restored the saved preset. A sketch-center Hole kept two M3 clearance bores and their blind countersinks in the drawing. A rectangular counterbore pattern with an inherited shaft retained its ordinary machining dimensions without attributing the inherited shaft to the preset.
+
+Native probes also checked blind drill points, rigid rotation and reflection, wrong dimensions and seat, side breakout, and later material intruding into the bore. Legacy Hole payloads without a preset decoded unchanged. Invalid preset names, metadata, and mismatched saved diameters were refused.
+
+The final focused Xcode run passed eight checks in 8.11 seconds. It included the existing modeled Thread engagement test and the meter-unit scrubber test, which verified that a diameter edit keeps its exact value when the field displays rounded text.
+
+The December 11, 2026 full Xcode rerun passed 893 tests with three opt-in skips and zero failures in 269.03 seconds of testing. Source checksums matched before and after the run. All test instances exited, managed scratch was empty, and the recovery inventory matched its baseline.
+
+## Catalog threads with entry relief
+
+Built right- and left-hand M3 threads on native shafts and pilot bores. The section tests measured the entry diameters and confirmed that the groove rotates by the expected signed quarter turn across one-quarter pitch. The modeled volumes agreed with the groove and entry-relief calculations. Both matching pairs engaged by 0.5 mm with zero measured interference. The native cutter rejected the wrong tap-drill diameter, a thin bore wall, a shaft without the required runout, and a rim blocked by a shoulder. Exported a left-hand 1/4-28 UNF bore through STEP and reimported one solid with matching bounds and volume.
+
+In the hosted MacCad editor, previewed a left-hand M3 shaft with a named 0.75 mm offset. An excessive offset kept the last valid preview visible and disabled Apply. Applied the valid Thread and verified the drawing leader used the physical relieved rim at Z = 5 mm while the note placed the first groove center at Z = 3.975 mm. Checked both positions after an assembly translation. Editing the named offset rebuilt the same body through Undo, Redo, and native save and reopen. Reusable insertion verified the exact rebuilt B-rep and retained the size, hand, and named offset on a new body identity.
+
+The mirrored shaft's callout reported a right-hand thread. A side notch beyond the thread preserved the note. Moving the notch into the groove or splitting through the offset groove rejected the stale note. Saved three-field custom Thread records retained their original geometry mode and 32-pitch limit. The existing custom shaft workflow and modeled fit checks remained in the focused run.
+
+Rendered and visually inspected the final native A3 PDF. The orthographic views showed the groove and the relieved tip, and the Top leader ended at the physical opening rim. The note recorded the M3 × 0.5 designation, left hand, 2 mm engagement, 0.75 mm offset, and Z = 3.975 mm groove start. All seven focused Xcode checks passed in 23.16 seconds.
+
+The December 11, 2026 full Xcode run reported 898 passes, three opt-in skips, and zero failures in 281.26 seconds of testing. The source checksums matched the focused snapshot. All test instances exited, managed scratch was empty, and recovery matched its baseline.
+
+## Manufacturing Checks
+
+FDM measured 80 mm² of downward-facing facets on a moved T-shaped solid using its current build plane. Flat stock resting on its own build plane produced no overhang finding. A hidden solid that shared 32 mm³ with its neighbor appeared in the interference report. A face-touching solid produced no positive-volume finding. The bounded facet scan reported incomplete coverage when its triangle allowance was exhausted.
+
+CNC flagged a 2.5 mm bore against a 4 mm tool and its 4.8× blind depth. The correction changed the shaft dimension, cleared both findings, preserved its separate depth binding and shared parameter definition, and kept the native body identity through Undo, Redo, and reopening. A correction above the counterbore's diameter could not produce a candidate. A valid correction preserved the seat and cleared the old tap-drill preset. Fitted-part checks identified the authored wall and clearance, and the clearance preview measured the proposed 0.3 mm gap.
+
+Laser verified axial through-cuts on a 3 mm plate and verified an extrusion born sideways after it was moved upright. A tilted body, a counterbore, and two identical cap openings separated by an interior web required review. Native cap probes also rejected equal-area shifted openings and an enclosed missing volume while accepting round holes and a rounded through slot.
+
+In the development app, opened a disposable counterbored mounting plate through **Model → Manufacturing Checks**. The CNC check with a 6 mm tool highlighted the plate in orange and reported its 5.2 mm shaft diameter. **Fit Finding** framed it. Switched between **Show Current** and the uncommitted preview. **Apply Correction** displayed a 6 mm shaft and retained the 10 mm counterbore. Undo restored the 5.2 mm shaft and its `bore_diameter` link. Discarded the trial changes and quit the test app. The native hosted workflow also verified temporary reveal of hidden stock, stale-preview invalidation after rechecking, and one-step Undo.
+
+The final inspector walkthrough showed the finding, preview status, and Apply control alongside the highlighted plate. The seven focused Xcode checks passed in 2.33 seconds. The December 11, 2026 full Xcode run reported 905 passes, three opt-in skips, and zero failures in 280.86 seconds of testing. Source checksums matched the focused run and the final integrated build. Both walkthrough instances and the test host exited, managed scratch was empty, and the recovery inventory matched its baseline. Removed the test window’s temporary macOS state.
+
+## Part Library
+
+In the development app, saved a disposable Counterbored Mounting Plate as **Trial Mounting Plate**. The saved row showed the shaded part thumbnail. Exported a `.maccadlib` pack from the native library window. Opened a fresh model and reviewed the pack. The preview reported one incoming part and one duplicate name. Cancel left one saved row, and Apply added a second independent row.
+
+With the fresh model named in the library's destination control, Return opened a one-body preview at the world origin. Cancel returned the destination viewport to empty. Applying the next preview restored the outline, extrusion, and **Four Counterbored Holes** as editable history. The 80 × 55 × 10 mm solid measured 42,462.882 mm³. One Undo returned the model to empty, and Redo restored the solid and feature. The source manifest checksum was identical after the native walkthrough. Discarded the destination and quit the development app.
+
+In the final build, dragged the mounting plate thumbnail from the Part Library into a separate empty model's solid viewport. The inspector showed **XY Plane** and a one-body preview. Apply added a valid **Place Library Part** feature while keeping the authored geometry at 42,462.882 mm³. One Undo returned the receiving viewport to empty. Discarded the destination and quit the development app.
+
+Fourteen focused Xcode checks passed in 7.39 seconds of testing. They verified editable native transfer between separate stores, grounded placement and retained rotation, PNG and embedded B-rep checks, atomic pack validation, capacity rechecking, and concurrent writes. The December 11, 2026 full Xcode run reported 914 passes, three opt-in skips, and zero failures in 279.78 seconds of testing. Source checksums matched before and after the suite. All test instances exited and managed scratch was empty. Removed one empty test recovery lease and temporary window state, then confirmed the recovery inventory matched its baseline.
+
+## Parts List
+
+Three linked native copies grouped in one row after rigid Move, visibility, and assembly edits. A named thickness change updated the native unit volume and preserved the design identity. Make Independent split the quantity into two and one. Later machining and a historical source version produced separate rows, as did reflection, scaling, and equal names on unrelated bodies. The report flagged a failed rebuild and became complete after the failing feature was suppressed.
+
+The hosted MacCad app opened a native Parts List panel for a committed model and reused it on a second command without changing the model. The CSV test opened a document in inches and verified that the export kept its native cubic-millimeter volume, quoted a Unicode name containing a comma and quotation marks, and recorded the source identities. Canceling the export or failing its final validation preserved the existing destination bytes.
+
+## Part Library recovery
+
+The focused hosted tests loaded a library containing a verified editable copy and a damaged row. The healthy part could be exported individually during recovery. Targeted removal preserved the healthy row bytes, and the repaired library could write a complete portable backup. An off-page or malformed row claiming an existing ID made that ID unavailable until the collision was removed. A reviewed reset was rejected after a concurrent change, and reset of an unreadable generation preserved neighboring files. Pack import still rejected malformed entries.
+
+The integrated December 11, 2026 Xcode run covered both milestones with 924 passes, three opt-in skips, and zero failures in 279.86 seconds of testing. A separate three-test hosted run verified the AppKit panel after desktop automation could not attach to the test window. Source checksums matched the full-suite snapshot. All walkthrough and test instances exited, managed scratch was empty, and the recovery inventory matched its baseline. Removed the temporary macOS window state.
+
+## Saved camera views
+
+In the hosted MacCad app, orbited, panned, and zoomed a perspective view of an offset solid. Saved the view, wrote the native document, and reopened it. Recall interrupted an in-flight camera turn and restored the same perspective amount, world center, radius, zoom scale, angles, and viewport projection matrix. Blueprint, Section, feature history, and document revision were unchanged by recall. Additional tests checked both projection records, undoable metadata edits, strict limits, legacy documents, whole-document copies, and independent insertion.
+
+## Native PNG export
+
+Opened the Steel Bolt-Circle Flange and exported the isolated solid at 760 × 520 and the split Blueprint viewport at 1920 × 1080 through the hosted document commands. Inspected both PNGs and confirmed the six countersinks and central bore. Exported and inspected a solved 1800 × 1320 sketch with its 10 mm and 8 mm dimensions and constraint marks. Metal tests verified imported color and finish precedence, exploded offsets, exact section caps, UHD size, and camera depth after an aspect change. Canceled and stale exports preserved the previous destination bytes. The native desktop launcher ran but desktop automation could not attach to its window, so the named-view and image workflows were verified in the hosted app.
+
+Fourteen focused tests passed in 2.77 seconds of testing. The three hosted camera and image workflow checks with the rendered attachments passed in 2.53 seconds. The integrated December 11, 2026 Xcode run covered both milestones with 938 passes, three opt-in skips, and zero failures in 280.02 seconds. The final source checksums matched. All test instances exited, managed scratch was empty, and the recovery inventory matched its baseline. Removed the temporary macOS test window state.
+
+## Photo Studio
+
+The hosted MacCad app exported the Steel Bolt-Circle Flange at 1920 × 1080 using Warm Workshop on the Sand backdrop. Inspected the PNG and confirmed the shaded central bore and six countersinks. The Metal tests checked live and PNG pixels, the three light rigs, world-axis rotation, exposure, finish precedence, and alpha in the exported file. Returning to Model restored the technical view and its Blueprint split. Switching modes and adjusting lights uploaded no new meshes and did not change the manifest or Undo history. Opening a copy reset the Studio settings, and a stale export request preserved the existing PNG.
+
+## Slate Gradient and Aster finishes
+
+The hosted MacCad app rendered the same editable Aster housing in Steel and Plastic at 2000 × 1250 with Slate Gradient, Softbox Reflections, Ground Shadow, and Ambient Occlusion. Both renders used the same camera and lighting. Steel showed sharper bands across the shoulder and inner bore, with higher sampled shoulder contrast than Plastic.
+
+The Metal pixel check matched the live frame and opaque PNG byte for byte, verified that the transparent PNG cleared the backdrop while retaining opaque solid pixels, and matched Model frames before and after Studio. All 18 focused Studio and PNG tests passed.
+
+## Studio ground shadows
+
+Enabled **Ground Shadow** in the hosted MacCad document and inspected its 1920 × 1080 Warm Workshop PNG of the Steel Bolt-Circle Flange. The soft shadow sat beneath the flange with the bore and all six countersinks visible. A transparent test PNG kept the model opaque, rendered partial alpha in the shadow, and cleared the distant corners. Metal checks verified that orbit and exposure reused the mask. Changing placement regenerated it, Section removed the shadow of the clipped geometry, and hidden solids and underside views left no stray shadows.
+
+## Studio ambient occlusion
+
+Inspected the hosted app's 1920 × 1080 Warm Workshop PNG of the Steel Bolt-Circle Flange with ambient occlusion and ground shadow enabled. In a separate Metal fixture, ambient occlusion darkened a recess near an upright more than the open floor. The effect preserved all alpha bytes and all transparent background and ground-shadow pixels. Section clipping removed the upright's contribution. Camera pan, projection changes, and part movement invalidated the field. Adjusting exposure reused it. The UHD export path uses a 720 × 405 sampling target.
+
+The 15 focused tests passed in 0.79 seconds of testing. The integrated December 11, 2026 Xcode run covered multi-body profile Cut and Studio ambient occlusion with 970 passes, three opt-in skips, and zero failures in 280.54 seconds. The source checksums matched. The test host exited, managed scratch was empty, and the recovery inventory matched its baseline. Removed the test-generated macOS window state.
+
+## Direct world-axis placement
+
+Delivered AppKit mouse-down, drag, and mouse-up events to the hosted native viewport for a 20 × 12 × 4 mm solid. The X handle moved its display by +15 mm with the original mesh and document revision. Escape returned to the pre-drag position. Releasing the second drag ran native Preview and moved the bounding-box minimum to X = 15 mm. Apply kept the body identity and its 960 mm³ volume, and one Undo recovered its initial version.
+
+Separate checks verified signed X/Y/Z displacement, perspective math at a large world origin, end-on camera exclusion, and stale-draft invalidation. A translated and rotated plate kept its pivot and named parameter reference through drag, native rebuild, Apply, Undo/Redo, and an upstream dimension edit.
+
+The 15 focused tests passed in 2.45 seconds of testing. The final hosted pointer and exported-photo checks passed in 2.15 seconds. The integrated December 11, 2026 full Xcode run covered both milestones with 949 passes, three opt-in skips, and zero failures in 280.97 seconds of testing. Source checksums matched before and after the suite. All test instances exited, managed scratch was empty, and recovery matched its baseline. Removed the temporary macOS test window state.
+
+## Rotation rings
+
+Dragged the X rotation ring of a 20 × 12 × 4 mm solid in the hosted AppKit viewport. The solid had a 90° Z rotation and a translated custom pivot at (10, −1, 3) mm. The pointer raised X to 90° without rebuilding the model during the drag. Escape restored the draft. Releasing a second drag ran native Preview and moved the bounds to (9, −4, −1)–(13, 16, 11) mm. Apply kept the body ID and the 960 mm³ volume. A saved copy reopened at the same pose, and Undo restored the original body version.
+
+The Metal test compared the drag frames with a separately rebuilt OCCT solid at large world coordinates. It also checked the untouched instance of the shared mesh and the exact pre-drag frame after canceling. Math and document checks covered perspective, angle wrapping, edge-on rings, the exact center of mass, named angle formulas, and Undo/Redo.
+
+The 18 focused tests passed in 0.70 seconds of testing. The integrated December 11, 2026 Xcode run covered rotation rings and Studio ground shadows with 959 passes, three opt-in skips, and zero failures in 279.37 seconds of testing. Source checksums matched before and after the suite. The test host exited, managed scratch was empty, and the recovery inventory matched its baseline. Removed the test-generated macOS window state.
+
+## Transactional modeling plans
+
+The visible MacCad MCP process staged a 30 × 20 × 4 mm plate and named and colored it aluminum. An alias supplied the profile ID to Extrude, and a typed result path supplied the new body ID to the metadata edit. The preview reported one solid at 2,400 mm³ while the accepted document stayed empty at revision 0. An invalid second step left revision 0 intact. Cancel discarded the staged body, and Apply rejected the canceled token. Applying a new preview advanced the document to revision 1. One Undo returned to the empty model, and Redo and native save and reopen preserved the body ID and finish.
+
+The hosted AppKit document tests compared **Current** and **Proposed** through the same actions used by the inspector. They also verified a selection change invalidated a ready preview, and cancellation during preparation discarded a private step that had already rebuilt. A second live preview built a 62 × 42 × 10 mm plate with an 18 mm through-bore and reported 23,495.309951 mm³. The desktop session did not expose this window to the pointer tool, so Apply was verified through the hosted action and MCP.
+
+The full Xcode suite passed 1,059 tests with three opt-in skips and zero failures in 281.84 seconds of testing. Source hashes matched before and after. Both Cyclone exploded drawing tests passed. All test processes exited, managed scratch was empty, and the recovery, macOS saved window state, and MacCad `/tmp` inventories matched their baselines after cleanup.
+
+## Recorded modeling workflows
+
+The hosted native document recorded a finished 30 × 20 mm sketch, a 4 mm Extrude, and an aluminum appearance change. Switching the camera to Top did not create a step. Replaying with a 7 mm thickness opened the shared preview with a new body ID and 4,200 mm³ of volume. Apply kept the aluminum finish. One Undo removed both features, and Redo restored the same replayed body.
+
+The live MacCad MCP harness recorded a five-step steel plate with a through-bore, defined a typed thickness input, exported the workflow JSON, and imported it under a new library ID. Replaying at 8 mm verified 4,573.805329 mm³ on the destination's new body. The bore and appearance references followed the new IDs. Cancel preserved the empty destination. Apply committed once, and one Undo removed the workflow. The harness saved both native documents and closed them.
+
+Storage checks reopened the saved library, preserved a damaged library while accepting a session-only workflow, and kept an existing file intact when a second writer held an older library snapshot.
+
+The full Xcode suite passed 1,063 tests with three opt-in skips and zero failures in 282.21 seconds of testing. The live MCP harness passed again on the final build. Source hashes matched. The test processes exited, managed scratch was empty, and the MacCad recovery, macOS saved window state, and MacCad `/tmp` inventories matched their baselines after cleanup.
+
+## Typed face sketches and pockets
+
+On a 40 × 30 × 12 mm plate, the live MacCad process read the top cap's persistent reference, outward normal, and exact centroid at (20, 15, 12) mm. A transactional plan created a 3 mm-radius face sketch and a 6 mm inward pocket. Its exact volume matched an interactive native cut. A profile outside the stock failed at the pocket step and left the accepted model intact. Cancel discarded a valid preview. Apply added the two features in one Undo step.
+
+The typed depth editor changed the pocket from 6 to 8 mm and kept the feature and body IDs. Changing the stock from 12 to 14 mm moved the face sketch to Z 14 mm and rebuilt the 8 mm pocket. Native save and reopen preserved the result. A separate hosted test cut Through All from the opposite cap, then converted the same pocket to a 3 mm blind depth.
+
+An associative To Face extrusion finished at Z 13 mm with a 1 mm clearance. When an upstream roof extrusion moved its support face from Z 14 to Z 16 mm, the original extrusion followed it to Z 15 mm. A separate Through All plan removed the same 6 mm-diameter bore from 4 mm and 5 mm plates while preserving both body IDs.
+
+The full Xcode suite passed 1,065 tests with three opt-in skips and zero failures in 280.54 seconds of testing. Source hashes matched, and the live MCP harness passed on the same build. All test processes exited. Managed scratch was empty, and the MacCad recovery, macOS saved window state, and MacCad `/tmp` inventories matched their baselines after cleanup.
+
+## Selected sketch regions
+
+In the hosted native viewport, a 60 × 40 mm outline and a divider crossing both sides produced selectable 800 and 1,600 mm² regions. Clicking inside the 800 mm² region started a 6 mm Extrude preview. Apply produced one 4,800 mm³ solid and retained the five authored sketch curves. Undo removed the extrusion, Redo restored its body ID, and the saved document reopened with the same region selected in Edit Feature.
+
+Moving the divider from X 20 to X 30 mm rebuilt the selected region to 7,200 mm³ and kept its body ID. Native insertion reproduced the same volume in a new body with remapped sketch IDs. Removing the divider reported a lost profile reference. Focused tests also verified stable references through line reversal, exact volume from a nested opening, and exact Revolve volume from the selected region.
+
+The full Xcode suite passed 1,070 tests with three opt-in skips and zero failures in 286.24 seconds of testing. The live MCP process verified region selection, volume, a second Cut that kept the target body ID, and save and reopen. Source hashes matched. The shared-build test hosts exited, managed scratch was empty, and the recovery inventory matched its baseline. A separate release app remained open and its shared macOS window state was retained.
+
+## Curved sketch regions
+
+Clicked the shared lens of two dimensioned 10 mm-radius circles in the hosted AppKit viewport. The selected outline showed two circular edges. A 6 mm Extrude matched the analytic lens volume. Changing one radius to 12 mm rebuilt the same body and feature IDs. Undo and Redo restored the two volumes, and Edit Feature in the reopened native document selected the same lens.
+
+A divided circle drove a through-cut and a full Revolve. Both matched analytic volumes, and removing the divider reported the lost profile in both operations. Other focused checks covered circular openings, complementary arc spans, signed arc endpoint joins, picking near the exact boundary, tangent diagnostics, and remapping the circle IDs. The live MCP harness verified the three regions, bounds, exact extrusion volume, radius edit, and native reopening.
+
+All 10 focused checks passed. The full Xcode suite passed 1,076 tests with three opt-in skips and zero failures in 284.46 seconds of testing. Source hashes matched. The test host exited, managed scratch was empty, and the recovery and MacCad `/tmp` inventories matched their baselines.
+
+## Sketch-to-solid handoff
+
+**Finish & Model** opened an 8 mm native preview from a 24 × 15 mm XZ sketch offset by 3 mm. Cancel retained the sketch and its revision with no solid. Using the same sketch again, a 5 mm preview applied as a 1,800 mm³ solid and reopened with the same body identity. Finishing that sketch after it was consumed used the ordinary edit flow.
+
+The hosted AppKit viewport highlighted the two regions of a divided sketch and scoped picking to that sketch. Clicking the 800 mm² region showed a 6,400 mm³ extrusion preview. The open-outline check used **Edit Sketch** to return to the same source, close it, and generate a valid preview. Canceling before sketch acceptance opened no modeling task.
+
+The face test waited for an explicit material operation. **Add Material** joined an 8 mm-high boss with a 4 mm radius directly at the supporting face and matched its exact volume. A 1 mm gap failed the connected-solid check. The joined result saved and reopened, and **Remove Material** from the same sketch previewed the exact inward cut on the same stock body.
+
+All 15 focused checks and the live MCP regression passed. The full Xcode suite passed 1,081 tests with three opt-in skips and zero failures in 285.81 seconds of testing. Source hashes matched. Test instances exited, managed test scratch was empty, and recovery and MacCad `/tmp` matched their baselines.
+
+## Save or Export
+
+Opened **Save or Export** from native Command Search and canceled without changing the document. On a 24 × 16 × 5 mm plate, the editable save and copy retained the feature IDs. The copy opened with its own document identity. The STEP route retained the selected body, verified its exact geometry, and reimported at 1,920 mm³. The STL route retained the printing selection, and the selected-sketch PNG decoded successfully.
+
+Changed the selection, camera, and document state in separate checks. A stale handoff opened no destination workflow. A repairable model could still be saved and offered the valid solids for STEP, with a rebuild message for solid images. The hosted native pointer also clicked **Open Library** and verified the callback ran after its sheet closed.
+
+All five focused checks and the live MCP regression passed. The full Xcode suite passed 1,086 tests with three opt-in skips and zero failures in 284.65 seconds of testing. Source hashes matched. Test instances exited, managed test scratch was empty, and recovery and MacCad `/tmp` matched their baselines.
+
+## Projected sketch source navigation
+
+The hosted MacCad workspace rendered a dashed, linked guide and the source sketch name in the inspector. **Show Source** highlighted the exact edge on the 12 mm translated version of the stock, before a second 65 mm move. The Metal frame showed the cyan highlight. Returning via the Sketch workspace switch or Escape restored the destination sketch, its selection, and its camera without creating a document revision. Navigation while drawing a curve left the draft open.
+
+Opening the source from an unchanged destination created no revision. Changing the stock width from 60 to 80 mm moved the downstream pin center from 42 to 52 mm and kept its body ID. Undo, Redo, and native save and reopen preserved the association. A separate case finished a pending destination radius change from 2 to 3 mm before opening its source. One Undo restored the former pin volume.
+
+Four focused tests and the hosted Metal capture passed. The full Xcode suite passed 1,088 tests with three opt-in skips and zero failures in 287.16 seconds of testing. Source hashes matched. The Debug app and test hosts exited, managed scratch was empty, and recovery and MacCad `/tmp` matched their baselines.
+
+## Automatic sketch previews
+
+In the hosted AppKit workspace, choosing an Offset Outline boundary showed a 2 mm inset automatically. **Show Solid Preview** displayed its 1,472 mm³ wall. Entering 11 mm showed the collapsed-offset error, kept the earlier wall visible, and disabled Apply. The original 4,800 mm³ solid stayed committed.
+
+With the OCCT worker held on a 4 mm check, the inspector accepted 5 mm and then 3 mm. The older wall stayed visible until the latest proof succeeded. The preview then showed 2,112 mm³, and Escape returned to the same sketch, selection, and camera. Apply and Sketch Undo each changed the draft once. Saving and reopening the native document retained the 3 mm offset and the original body identity.
+
+A separate hosted test shortened the deadline to two seconds and kept the worker held. The editor reported the timeout, kept the last valid result, and accepted a manual Preview after the worker resumed. Mirror checked an existing extrusion automatically, and rectangular and circular patterns verified the latest layout before enabling Apply. Circular center picking suspended the check until the center was chosen.
+
+All six focused tests passed. The full Xcode suite passed 1,090 tests with three opt-in skips and zero failures in 292.78 seconds of testing. The tested source hashes matched. The test app exited, managed scratch was empty, and recovery and MacCad `/tmp` matched their baselines.
+
+## Canvas selection actions
+
+In the hosted Solid viewport, a right click opened the native menu for the frontmost of two overlapping parts, while Shift-F10 used the selected background part. A finished Blueprint section cap offered part actions and its Hide action targeted the cut body. The cap provided no persistent face sketch action. Right and middle drags, including AppKit events with positions but zero deltas, kept their viewport navigation behavior. A double click on the model opened the creating Extrude.
+
+An exact upper face on the stock translated 6 mm opened its sketch at Z = 14 mm. Editing the stock opened its base feature before the move. Unconfirmed deletion preserved the model. Confirmed deletion asked to review the downstream move, kept the source sketch, and reversed through Undo. Hide, Restore, and Isolate created no revision. A different selection, a replacement document, Measure, and a retained fallback body blocked obsolete actions.
+
+The hosted Sketch menu used the current whole-curve selection. Right-drag panned, Shift-F10 opened the menu after canvas focus, and a focused text field retained input. Mirror and Delete used the existing sketch commands, and Sketch Undo restored the geometry. Hosted AppKit and Metal captures showed the visible action strips in each workspace.
+
+All eight focused tests passed. The full Xcode suite passed 1,096 tests with three opt-in skips and zero failures in 291.60 seconds of testing. Source hashes matched. Test instances exited, managed scratch was empty, and recovery and MacCad `/tmp` matched their baselines.
+
+## Editable solid group reuse
+
+In the hosted MacCad window, **Insert Reusable Part → Selected Bodies** previewed the stock and fitted sleeve from a three-body source. Apply produced new body and feature IDs and kept the fitted link. Editing the copied extrusion from 5 to 8 mm rebuilt the sleeve to 2,016 mm³ and left the destination's existing stock and parameters unchanged. The group copied the two formula dependencies and omitted the unrelated solid and its parameter. An incomplete group reported the missing dependency, and clearing the selection retired the preview.
+
+A two-body slider saved to the Part Library retained its joint, thumbnail, and internal placement. Dropping the group at (34, 29, 0) mm moved both bodies by (24, 33, −6) mm from the saved anchor. One Undo removed the drop, and Redo and native reopen restored the same IDs and joint. The portable library pack also reopened a slider with earlier consumed stock in its history and rejected damaged joint references.
+
+All 20 focused hosted tests passed. The live MCP process verified the two-body preview, Apply, one-step Undo, and rejection of incomplete or conflicting selections, then saved and closed the disposable document.
+
+The full Xcode suite passed 1,099 tests with three opt-in skips and zero failures in 292.39 seconds of testing. Source hashes matched. All test instances exited, managed scratch was empty, and the recovery and MacCad `/tmp` inventories matched their baselines.
+
+## Inline solid dimensions
+
+In the hosted MacCad window, the viewport editor for a drilled 30 × 20 mm plate showed its 6 mm depth and `stock_thickness` formula. Editing the shared input to 8 mm listed the affected shim parameter, plate, hole, and shim. The native preview showed the drilled plate and the rebuilt shim. Current and Proposed displayed the two proven shapes with the same camera. Apply preserved the feature formula and the named parameter identity.
+
+Replacing the plate formula with `alternate_depth + 1 mm` grew the plate to 10 mm while the shim stayed at 320 mm³. Undo, Redo, and native reopening preserved the accepted formulas, configurations, and body IDs. In the focused checks, changing the draft while OCCT was held retired the old preview. A stale selection, an equivalent expression, and a thickness that broke the downstream fillet could not Apply. Focused cases also verified exact native results for blind and through holes, Revolve, Fillet, and Chamfer.
+
+All five focused tests passed. The full Xcode suite passed 1,104 tests with three opt-in skips and zero failures in 293.97 seconds of testing. Source hashes matched. All test instances exited, managed scratch was empty, and the recovery and MacCad `/tmp` inventories matched their baselines.
+
+## Staged sketch relations
+
+In the hosted MacCad window, **Parallel** previewed a horizontal top edge over the dashed original slope of the skewed plate. The sketch went from one degree of freedom to zero. **Show Solid Preview** displayed the 2,268 mm³ extrusion with the same body version as the committed 2,628 mm³ extrusion. Returning to the sketch restored its camera, and Cancel preserved the starting draft and revision.
+
+Apply retained the sketch entity IDs and the `upper_width` binding. One Sketch Undo restored the original profile, and Redo restored the proposal. Finish Sketch, document Undo and Redo, and native save and reopen preserved the expected volume, body version, and constraints.
+
+The focused checks also verified batch Horizontal in one undo step, line-to-circle tangency, and rejection of a locked tangent, an ambiguous pair of touching profiles, and a through-hole that lost its stock. Moving away from a captured selection and restoring it while OCCT was held retired the old proof.
+
+All six focused tests passed. The full Xcode suite passed 1,110 tests with three opt-in skips and zero failures in 298.27 seconds of testing. Source hashes matched. All test instances exited, managed scratch was empty, and the recovery and MacCad `/tmp` inventories matched their baselines.
+
+## Analytic sketch snaps
+
+The hosted MacCad sketch showed the tangent marker and a line preview from an external anchor to the circle. The canvas drawing action placed its endpoint exactly on the tangent and left the sketch unconstrained. Bypassing snaps placed a separate guide at the raw pointer coordinates near the line and circle intersection. The hosted session did not deliver synthetic taps to SwiftUI. The placement check invoked the canvas drawing action, and a separate AppKit event check covered Option press and release.
+
+The geometry and drawing tests covered finite and reversed arc spans, intersections at two zooms, outside and on-circle tangent anchors, stable target priority, dense-curve fallback, grid and axis priority, and coordinate-only placement. One Sketch Undo removed a line together with its snapped coincidence and Horizontal constraint. A 36 mm width edit rebuilt the 30 × 14 × 6 mm fixture from 2,520 to 3,024 mm³ and preserved its body version and the new horizontal edge. Native reopening retained the constraint and final volume.
+
+The full Xcode suite passed 1,121 tests with three opt-in skips and zero failures in 298.26 seconds of testing. Source hashes matched. All test instances exited, managed scratch was empty, and the recovery and MacCad `/tmp` inventories matched their baselines.
+
+## Extrude depth handle
+
+The hosted native Metal viewport routed mouse-down, drag, and mouse-up to the arrow on a 30 × 20 mm XZ profile. Dragging changed the proposed depth from 8 to 12 mm without moving the camera. The Inspector and arrow showed 12 mm, and OCCT measured Y bounds of −12 to 0 mm and a volume of 7,200 mm³. Arrow-key steps moved the same depth by 1 mm and by 10 mm with Shift. Apply recorded one feature edit. Undo, Redo, and native reopening retained the expected solid and body version. STL had the same signed volume.
+
+A reverse extrusion with a 2 mm start offset spanned Y = −2 to 10 mm at 12 mm depth. Symmetric at 12 mm reached 6 mm on each side, and adjusting only the reverse handle preserved the 8 mm forward depth in Two Sides. A perspective test verified the same total-span scale. Linked depth stayed bound, and Through All offered no depth handle. Escape retired queued geometry work and restored the original 8 mm proof. The pointer check also exercised window focus loss and viewport resize during an unfinished drag.
+
+All five focused tests passed. The full Xcode suite passed 1,126 tests with three opt-in skips and zero failures in 297.75 seconds of testing. Source hashes matched. All test instances exited, managed scratch was empty, and the recovery and MacCad `/tmp` inventories matched their baselines.
+
+## Native project package drops
+
+The hosted app decoded a Finder-style AppKit pasteboard item over a dirty document with an uncommitted Move / Rotate preview. **Bearing Plate** opened in a separate native window at 800 mm³. Dropping the package again reused the pending or open document. Editing the new part from 4 to 6 mm thickness produced 1,200 mm³ and retained its body ID through save and reopen. The original document retained its preview, committed revision, and working Undo history.
+
+Mixed and multiple items, nonlocal URLs, STEP, canceled drops, and stale drag sequences created no window. The ordinary package opener reported malformed content and a regular file with the `.maccad` extension. Both focused native window tests passed.
+
+The full Xcode suite for package drops and feature comparisons passed 1,180 tests with three opt-in skips and zero failures in 309.71 seconds of testing. Build input checksums and the recovery inventory matched their baselines. The test hosts exited, and both managed scratch and MacCad entries in `/tmp` were empty.
+
+## Move Bodies with a shared world pivot
+
+The hosted MacCad app read bare lengths in centimeters, explicit millimeter values, and a 90° Z rotation from the Move Bodies panel parser. Native review showed Current and Proposed at the same scale. Applying the rotation about (10, 20, 0) mm and translation (7, −3, 2) mm placed the first plate at bounds (7, 17, 2)–(17, 37, 6) mm and the second at (12, 47, 2)–(17, 57, 8) mm. OCCT retained their 800 and 300 mm³ volumes and exact 10 mm separation. A third solid stayed stationary.
+
+Cancel preserved the original package. Save a Copy wrote the original placements and kept the two-body review ready to apply in the copy. Apply added two editable Move / Rotate features in one revision and one Undo. Redo and a native save and reopen kept both body identities and placements. Editing the first plate's upstream thickness rebuilt its moved shape. A move beyond the modeling envelope, a stale body version, and a body controlled by a fixed joint were refused. All three focused tests passed.
+
+The final Xcode suite covered Move Bodies, Slate Gradient, and hosted window lifecycle with 1,185 passes, three opt-in skips, and zero failures in 307.80 seconds. The grouped-hole window case passed three focused repetitions and the integrated run. Source and recovery checksums matched. The hosted app exited after testing, and managed scratch, MacCad entries in `/tmp`, and the temporary test window state were cleared.
+
+## Named components
+
+The hosted app found **Add Component** in Command Search and authored Bracket and Cover independently. The Cut picker offered the Bracket stock. A 4 mm bore took the 2,000 mm³ Bracket to 1,874.336 mm³, leaving the Cover at 1,000 mm³. Selecting the Cover feature activated its component, and increasing its thickness to 12 mm produced 1,200 mm³ while preserving both body IDs. Reopening retained the component names, feature and body ownership, and dimensions. The selected Bracket exported with the correct bounds and signed mesh volume. The native window showed Bracket active alongside both solids.
+
+Focused tests verified Undo and Redo for component creation and renaming, implicit root ownership of older parts, rejection of foreign profile, stock and termination references, and an explicit linked copy across components. Inserting a complete reusable project remapped its named component and body IDs. Inserting one independent body put it in the destination component.
+
+All four focused tests passed. The full Xcode suite finished in 312.40 seconds of testing with 1,189 passes, three opt-in skips, and zero failures. Build input and recovery hashes matched. Managed scratch and MacCad entries in `/tmp` were empty, and the hosted app had exited.
+
+### Component visibility and isolation
+
+In the hosted Solid workspace, hiding Cover left the Bracket solid and sketch overlay. Fit centered at (5, 4, 2) mm. Isolating Cover showed its 20 × 8 × 6 mm solid, centered at (110, 4, 3) mm. The Project timeline labels identified the owner of each visible feature row. A sketch-only Layout component fit around (110, 40, 0) mm and restored the previous camera on exit.
+
+The visibility changes left the saved manifest identical. STL's All Visible scope still offered both visible parts. Reload cleared the component visibility and activation state, and the saved body and sketch settings still applied. Both new tests passed in the six-test focused component suite.
+
+The full Xcode suite finished in 312.88 seconds of testing with 1,191 passes, three opt-in skips, and zero failures. Build input and recovery hashes matched. Managed scratch and MacCad entries in `/tmp` were empty, and the hosted app had exited.
+
+## Compare a modeling feature
+
+The hosted Solid workspace opened **Four Counterbored Holes** on the Counterbored Mounting Plate while **10 mm Plate Blank** stayed selected. The comparison showed one solid in each frame. The updated cyan plate showed all four new counterbores. Stock volume decreased from 44,000 mm³ to 42,462.882 mm³. The exact difference matched −489.28π mm³. Both views used the same isometric framing.
+
+The two focused workspace tests verified that the panel preserves the camera, selection, document revision, and Undo history. Escape dismissed the pinned panel. Entering a new hover retired the pending target, and leaving the new target prevented a late result from reopening the panel.
+
+The four focused core tests verified depth-tested PNGs for the bore, shared framing through a rigid move, consumed-body counts after Union, and explicit diagnostics for suppressed or unavailable features. Five existing Part Library geometry and thumbnail checks passed alongside them.
+
+## Direct sketch drawing and temporary pan
+
+The hosted native Sketch workspace routed AppKit press, drag, and release events onto XZ. Dragging opposite corners created a 60 × 40 mm rectangle. Dragging from the center to the rim created a circle with a 5 mm radius. The exact **Diameter** field also accepted the named 10 mm `bore` input. The 8 mm extrusion matched 8(2,400 − 25π) mm³, or 18,571.681 mm³, in OCCT. Reopening preserved its body version and dimensions. STL retained the opening and the matching signed volume within tessellation tolerance.
+
+The same native canvas placed a dimensioned 12 mm × 1 in rectangle, a slot with an exact center distance and width, and a chain of joined lines. Each completed shape or segment took one Sketch Undo step. Escape retired an unfinished press without adding an edit. Middle-button and Space pans retained the click anchor and typed sizes. Releasing kept the pan, while Escape, focus loss, or stale input restored framing. Right-click and Shift-F10 still opened the sketch context menu.
+
+Eight focused sketch and inference tests passed. Five focused navigation and context-menu tests passed.
+
+## Toolbar operation drops
+
+In the hosted MacCad window, clicking the native Extrude toolbar button opened the regular command. The drop workflow highlighted the smaller of two closed XZ regions and previewed only that region. Its exact bounds were X = 80–100 mm, Y = −8–0 mm, and Z = 0–10 mm, with a volume of 1,600 mm³. Cancel preserved the starting sketch and history. One Apply created the body, and Undo, Redo, and native reopening kept the expected region, body version, and dimensions.
+
+Fillet and Chamfer targeted the same persistent sharp edge of an XZ plate. The 1 mm Fillet preview matched the analytic volume of 1,600 − 20 × (1 − π/4) mm³. The 1 mm Chamfer preview removed exactly 10 mm³, and Apply preserved the body identity. Empty space, an ambiguous corner, a hidden or occluded sketch, and stale or other-document drag sources left the model untouched.
+
+All three focused tests passed. The hosted checks sent AppKit events to the actual toolbar button and exercised the viewport drop destination directly.
+
+The integrated full Xcode suite also covered direct sketch drawing and temporary panning. It passed 1,172 tests with three opt-in skips and zero failures in 306.27 seconds of testing. Build input checksums and the recovery inventory matched their baselines. Only the existing user MacCad instance remained, and the managed scratch folder and MacCad entries in `/tmp` were empty.
+
+## Connected sketch Translate and Deform
+
+The hosted native canvas showed both tools in its floating toolbar. For the screenshot, the test drove the canvas gesture handlers to preview an XZ plate at 40 × 35 mm while its 25 mm original height remained dashed. The inspector showed the named `plate_width` still at 40 mm. The captured preview left the draft untouched.
+
+The released XZ gesture rebuilt the same 6 mm solid from 6,000 to 8,400 mm³. The tests also verified physical bounds, one Sketch Undo, Redo, native reopening, positive STL volume, and a post-reopen change to the named width. The XY translation carried a rounded profile and a construction T-junction 15 mm in X and −8 mm in Y, preserved its radius expression and exact solid volume, and left an unrelated fixed circle in place. A YZ case canceled downstream work while the geometry worker was held, then completed a fresh gesture. A separate existing Hole outside the translated stock blocked release. Invalid locked-axis and collapsing targets, Option bypass, and stale release left the original draft intact.
+
+All 22 focused sketch and relation tests passed. The integrated Xcode suite with both templates passed 1,139 tests with three opt-in skips and zero failures in 299.86 seconds. Build input checksums and the recovery catalog matched their baselines. All test instances exited, and managed test scratch and MacCad entries in `/tmp` were empty.
+
+## Editable part templates
+
+The hosted native File menu opened an untitled Mounting Plate. The 80 × 50 × 5 mm starting solid had four Ø3.2 mm through holes. Editing it to 100 × 50 × 6 mm with Ø4 mm holes and a 15 mm horizontal edge offset kept the same body ID and moved the holes to X = ±35 mm and Y = ±15 mm. Native shop drawing callouts followed the edits, which also survived Undo, Redo, and package reopening. The viewport was captured with the native Metal renderer.
+
+Two Parametric Box documents opened with independent IDs. Editing one from its 80 × 50 × 20 mm default left the other at its original dimensions. File → New still opened a blank document. Both focused template tests passed.
+
+## Dependency Inspector
+
+The hosted native panel traced a disposable Mounting Plate from `blank_width` through its derived `plate_width`, outline, extrusion, hole-center sketch, holes, and final body. The shortest paths and roles matched the authored links. Back and Forward returned to the same items, and tracing from the body reached the Hole as its current writer. Suppressing the Hole refreshed the open panel to the Extrude writer. Undo restored the Hole and its original exact volume.
+
+The test dispatched the registered Model menu action. In a host without a key or main document window it could open the same panel through the scene command. Inspecting a curve in an edited sketch kept the original draft and selection. Browsing left the committed revision, Undo/Redo, and exact OCCT shape intact. The graph tests also covered missing and suppressed inputs, a downstream producer, dormant Split output, cycle reporting, pagination, and the stable ID of a retired configuration binding. All seven focused tests passed.
+
+## Movable sketch labels
+
+In the hosted native sketch, AppKit drag events moved the R8 dimension and a Horizontal glyph away from a fixture plate. Their leaders remained attached. A click still opened the corresponding inspector item. Escape discarded a second drag, and switching to Solid and back preserved the placed labels for the open sketch. Shift-arrow moved the focused label by 20 screen points, and Home restored automatic placement. The exact extruded body, its history, and the draft were unchanged.
+
+The annotation layout kept manual labels clear of reserved controls and placed automatic labels around them. A dense fixture verified the 128-label limit per family, visible crowding feedback, and priority for placed and focused marks. Automatic annotation layout remained available for PNG export.
+
+All eight focused annotation tests passed. The integrated Xcode suite passed 1,150 tests with three opt-in skips and zero failures in 302.87 seconds. All test instances exited. Build input checksums and the recovery catalog matched their baselines, and managed scratch and MacCad entries in `/tmp` were empty.
+
+## Sketch reference dimensions
+
+The hosted native Sketch workspace showed measured line lengths and an undriven R5 bore with dashed reference leaders. The other R5 bore already had a driving dimension and did not receive a duplicate reference. The Sketch References menu changed selection scope, and positioning used the same AppKit canvas path as existing label placement.
+
+Make Driving adopted the current R5 geometry. A later edit to R6 reduced the exact 8 mm plate volume by 88π mm³ with the same body identity. All 11 focused checks passed, covering display units, construction geometry, positioning, the plot used by Sketch PNG, and preservation of the sketch on passive inspection.
+
+## Stable parameter links
+
+The native Parameters ledger showed the original `shop_drill` link as missing while a new `shop_drill` with a 5 mm value was already in the document. The hosted parameter workflow renamed the original drill parameter, reused its old name, then deleted the renamed identity and saved and reopened the part. The Hole stayed blocked until Rebind selected the replacement identity. The physical gauge kept its exact OCCT solid and stayed eligible for fabrication export. The plate's upstream shape was available for inspection and excluded from STEP and STL scope until repair.
+
+Repair restored the same body version and rebuilt all four holes from Ø3.2 mm to Ø5 mm, reducing the solid volume by 73.8π mm³. Undo restored the missing link and Redo restored the repaired geometry. The 57 focused tests also covered saved drawing sections, stable copy identities, same-document sketch paste through renames, and rejection of stale bound formulas that would otherwise use a namesake.
+
+The final Xcode suite, including the reference dimension and parameter repair tests, passed 1,163 tests with three opt-in skips and zero failures in 304.06 seconds. The build inputs matched their pre-test checksums. All test instances exited, the recovery inventory matched its baseline, and no MacCad test scratch or `/tmp` entries remained.
 
 ## Native input acknowledgment
 

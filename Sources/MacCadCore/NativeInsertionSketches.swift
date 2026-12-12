@@ -35,11 +35,19 @@ struct NativeInsertionSketches {
                 let owner = try profile(of: sourceFeature)
                 extrusion.profileCurveIDs = try curves.map { try entity($0, in: owner) }
             }
+            if let region = extrusion.profileRegion {
+                let owner = try profile(of: sourceFeature)
+                extrusion.profileRegion = try region.remappingCurves { try entity($0, in: owner) }
+            }
             return .extrude(extrusion)
         case .revolve(var revolve):
             if let curves = revolve.profileCurveIDs {
                 let owner = try profile(of: sourceFeature)
                 revolve.profileCurveIDs = try curves.map { try entity($0, in: owner) }
+            }
+            if let region = revolve.profileRegion {
+                let owner = try profile(of: sourceFeature)
+                revolve.profileRegion = try region.remappingCurves { try entity($0, in: owner) }
             }
             if case .constructionLine(let id) = revolve.axis {
                 revolve.axis = .constructionLine(try entity(id, in: profile(of: sourceFeature)))
@@ -57,12 +65,14 @@ struct NativeInsertionSketches {
             return .hole(try HoleParameters(frame: hole.frame, center: hole.center, diameter: hole.diameter,
                 depth: hole.depth, entrance: hole.entrance, pattern: hole.pattern, pitchCircle: hole.pitchCircle,
                 placementOrigin: hole.placementOrigin, omittedPositions: hole.omittedPositions, drillPointAngle: hole.drillPointAngle,
-                sketchCenters: newCenters, endOffset: hole.endOffset).preservingLegacyPlacement(from: hole))
+                sketchCenters: newCenters, endOffset: hole.endOffset, preset: hole.preset,
+                multipleTargets: hole.multipleTargets, sketchDirection: hole.sketchDirection).preservingLegacyPlacement(from: hole))
         // Loft's stations and projected/path-normal sketch links are represented by FeatureInput.
         // The importer remaps import occurrences and their immutable payload paths separately.
-        case .loft, .hollowLoft, .loftOnBody, .thread, .leadScrew, .matchingNut, .boolean, .fillet, .chamfer, .shell, .draft, .variableFillet,
+        case .loft, .hollowLoft, .loftOnBody, .thread, .socketHeadFastener, .leadScrew, .matchingNut,
+             .boolean, .fillet, .chamfer, .shell, .draft, .variableFillet,
              .twoDistanceChamfer, .distanceAngleChamfer, .transform, .bodyScale, .bodyPattern, .bodyMirror, .bodySplit,
-             .bodyInstance, .fittedPart, .importSTEP:
+             .bodyInstance, .fittedPart, .importSTEP, .repeatFeature:
             return sourceFeature.parameters
         }
     }

@@ -134,6 +134,14 @@ struct ShopDrawingLayoutDraft: Equatable, Sendable {
     @discardableResult
     mutating func selectSectionPositionMode(_ mode: PositionMode, bounds: SolidProperties, unit: LengthUnit,
                                             parameters: () throws -> [String: ParameterValue]) -> Double? {
+        selectSectionPositionMode(mode, bounds: bounds, unit: unit) { position in
+            try position.coordinateValue(using: parameters())
+        }
+    }
+
+    @discardableResult
+    mutating func selectSectionPositionMode(_ mode: PositionMode, bounds: SolidProperties, unit: LengthUnit,
+                                            coordinate: (ShopDrawingSettings.SectionPosition) throws -> Double?) -> Double? {
         guard section.mode != mode else { return nil }
         switch section.position {
         case .fraction:
@@ -149,8 +157,8 @@ struct ShopDrawingLayoutDraft: Equatable, Sendable {
             pausedWorldPosition = section.position
             let extent = section.axis.worldBounds(of: bounds)
             let width = extent.upperBound - extent.lowerBound
-            let coordinate = try? section.position.coordinateValue(using: parameters())
-            let fraction = width > 0 ? coordinate.map { ($0 - extent.lowerBound) / width } ?? 0.5 : 0.5
+            let worldCoordinate = try? coordinate(section.position)
+            let fraction = width > 0 ? worldCoordinate.map { ($0 - extent.lowerBound) / width } ?? 0.5 : 0.5
             let limits = ShopDrawingSettings.sectionRange
             let selected = min(limits.upperBound, max(limits.lowerBound, fraction))
             section.position = .fraction(selected)
@@ -352,6 +360,7 @@ struct ShopDrawingPanel: View {
 
     @ObservedObject var document: SceneDocument
     private let bodyRequests: AnyPublisher<CADID, Never>
+    private var openPartsList: (() -> Void)?
     @State private var selectedBody: CADID?
     @State private var draft: ShopDrawingLayoutDraft
     @State private var layoutBaseline: ShopDrawingLayoutDraft.SavedSelection
@@ -369,9 +378,10 @@ struct ShopDrawingPanel: View {
     @State private var coordinateError: String?
     @FocusState private var editingCoordinate: Bool
 
-    init(document: SceneDocument, bodyRequests: AnyPublisher<CADID, Never>) {
+    init(document: SceneDocument, bodyRequests: AnyPublisher<CADID, Never>, openPartsList: (() -> Void)? = nil) {
         self.document = document
         self.bodyRequests = bodyRequests
+        self.openPartsList = openPartsList
         let manifest = document.part.package.manifest
         let preferred = document.selectedBody.flatMap { document.part.active[$0] == nil ? nil : $0 }
         let body = preferred ?? manifest.shopDrawings.first?.bodyID
@@ -434,7 +444,7 @@ struct ShopDrawingPanel: View {
     }
     private var coordinatePending: Bool {
         guard draft.section.mode == .coordinate, let coordinateInput else { return false }
-        return coordinateInput.text != coordinateText
+        return coordinateInput.text != coordinateText || current?.sheet.sectionPositionIssue != nil
     }
     private var hasLayoutChanges: Bool {
         guard let layout = savedSelection.layout else { return true }
@@ -585,10 +595,15 @@ struct ShopDrawingPanel: View {
                     Menu("Export", systemImage: "square.and.arrow.up") {
                         ForEach(ShopDrawingExportFormat.allCases, id: \.rawValue) { format in
                             Button("\(format.title)…") { exportDrawing(format) }
+                                .disabled(!canExportDrawing)
+                        }
+                        if let openPartsList {
+                            Divider()
+                            Button("Parts List…", action: openPartsList).disabled(!document.canShowPartsList)
                         }
                     }
                     .menuStyle(.borderedButton)
-                    .disabled(document.editing || hasLayoutEditor || coordinatePending || current?.pdf.issues.isEmpty != true)
+                    .disabled(!canExportDrawing && (openPartsList == nil || !document.canShowPartsList))
                 }
             }
             VStack(alignment: .leading, spacing: 6) {
@@ -607,6 +622,10 @@ struct ShopDrawingPanel: View {
             .font(.callout)
             .disabled(export != nil || selectedBounds == nil)
         }.padding(12)
+    }
+
+    private var canExportDrawing: Bool {
+        !document.editing && !hasLayoutEditor && !coordinatePending && current?.pdf.issues.isEmpty == true
     }
 
     private var bodyPicker: some View {
@@ -818,8 +837,8 @@ struct ShopDrawingPanel: View {
     private func selectPositionMode(_ mode: PositionMode) {
         guard draft.section.mode != mode, let bounds = selectedBounds else { return }
         resetCoordinateInput()
-        let clamped = draft.selectSectionPositionMode(mode, bounds: bounds, unit: document.unit) {
-            try document.part.package.manifest.parameterValues()
+        let clamped = draft.selectSectionPositionMode(mode, bounds: bounds, unit: document.unit) { position in
+            try position.coordinate(in: document.part.package.manifest)
         }
         if let clamped {
             report("The Percentage preview is limited to \(clamped.formatted(.percent)). Return to World Coordinate to restore the exact position.")
@@ -830,16 +849,13 @@ struct ShopDrawingPanel: View {
         guard export == nil, coordinatePending, let coordinateInput, let bounds = selectedBounds else { return }
         guard coordinateInput.unit == coordinateInputUnit else { resetCoordinateInput(); return }
         do {
-            let unit = coordinateInput.unit
-            let values = try document.part.package.manifest.parameterValues()
-            let evaluated = try Dimensions.evaluateFormula(coordinateInput.text, kind: .length, unit: unit) { name in
-                guard let value = values[name] else { throw ShopDrawingError.message("Unknown parameter “\(name)”.") }
-                return value
-            }
-            let position = ShopDrawingSettings.SectionPosition.coordinate(evaluated.value)
+            let manifest = document.part.package.manifest
+            let formula = try ParameterFormula(coordinateInput.text, unit: coordinateInput.unit)
+                .bindingParameters(to: manifest.parameterIDsByName)
+            let evaluated = try manifest.evaluateParameterFormula(formula, as: .length)
+            let position = ShopDrawingSettings.SectionPosition.coordinate(evaluated)
             _ = try ShopDrawingSheet.resolveSectionCoordinate(position, axis: draft.section.axis, bounds: bounds, unit: document.unit)
-            draft.section.position = evaluated.usesParameters
-                ? .coordinateFormula(try ParameterFormula(coordinateInput.text, unit: unit)) : position
+            draft.section.position = try formula.references().isEmpty ? position : .coordinateFormula(formula)
             resetCoordinateInput()
         } catch {
             coordinateError = error.localizedDescription

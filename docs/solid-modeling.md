@@ -2,6 +2,20 @@
 
 [MacCad README](../README.md)
 
+## Model in named components
+
+Choose **Model → Add Component…** or **Add Component** in Command Search. Give the component a name, then start a sketch or modeling feature. The named component owns that feature and any bodies it creates. Existing projects start with their geometry in **Root**.
+
+Click a component in the navigator to activate it. Selecting one of its sketches, features, or bodies also activates it when you are browsing. Use **Active Component** to show only its rows or **Project** to see the complete timeline. Use the pencil beside a component to rename it.
+
+In **Project**, feature and sketch rows show their component names. Enter a component name in the navigator filter to find its features and bodies.
+
+Use the eye beside a component to hide or show its solids and sketch overlays. Use the scope icon to show and fit just that component. **Exit Isolation** restores the earlier camera, and **Show All Components** clears the temporary component view settings. The eye controls on individual body and sketch rows set saved visibility. STEP and STL use the saved body visibility for **All Visible**.
+
+Profile and stock pickers for ordinary modeling operations show choices from the active component. To cut a plate in another component, activate the plate's component and use a sketch in that component. Boolean tool selection can use solids from across the project. Use the usual Preview and Apply workflow for modeling edits.
+
+The native document saves component names and ownership. Renaming a component or updating one of its bodies preserves the body's identity. Undo and Redo include component creation and renaming. Reopening starts in **Root**.
+
 ## Preview and apply
 
 - Use **Model** to revolve a sketch around a construction line, combine active bodies, finish edges, or move and rotate a body. Choose the result mode and target in the inspector, then preview and apply. Drag across a numeric modeling value or its adjacent arrows to scrub it. Click the value to type. Option makes fine steps on dimensions and angles. Shift makes coarse steps on dimensions, angles, and counts. Once a preview is active, later edits update it automatically. Use **Show Inputs** in hole and edge commands to return to picking the original geometry.
@@ -15,6 +29,20 @@
 - An invalid number or selection is marked in the inspector. If a new input or solid fails, MacCad keeps the last successful preview visible and labels it **Previous preview**. **Apply** becomes available again after the current inputs produce a valid solid. A rejected sketch constraint highlights its dimension and affected geometry while keeping the last solved shape.
 - When a dragged value reaches its limit, drag back through the extra travel to lower or raise it again. Returning to the starting value during the drag restores its original expression and preview.
 
+## Drag a modeling tool onto geometry
+
+Drag **Extrude** from the toolbar into a closed region of a visible sketch. The viewport names the target at the pointer. If the sketch has several regions, MacCad uses the one you drop inside. Drop into the material around a hole to preserve the opening.
+
+Drag the **Fillet** or **Chamfer** icon next to **Hole** onto a visible sharp edge. The drop opens the normal preview with the picked edge and its body already selected. Edit the depth, radius, or distance in the inspector, then choose **Apply**. Press Escape to cancel. You can also click the toolbar controls or use **Model** and choose the inputs in the inspector.
+
+## Act on a part in the viewport
+
+Select a part to show its available actions. Right-click the part for the full menu, or press **Shift-F10** with viewport focus to use the current selection. Double-click a part created by an Extrude or Revolve to open that base feature, even after a later operation moves or cuts it. **Sketch on Face** opens a sketch on a selected persistent planar face. A section cap supports part actions through the body it cuts.
+
+**Hide Part** and **Isolate Part** change the view in this window. Use **Restore Hidden Parts** or **Exit Isolation** to bring geometry back. To save visibility with the document, use the visibility controls in the navigator. Drag with the right mouse button to pan.
+
+**Delete Base Feature…** lists how many bodies the feature creates before asking for confirmation. The source sketch remains in the timeline. If dependent features lose references, review the proposed change before keeping it. Undo restores the feature and its bodies.
+
 ## Dimensions and parameters
 
 - Select a committed feature to see its modeling parameters in the inspector. Drag a highlighted value to preview a change, or click the value to edit it directly. Apply records one feature edit, and Escape cancels the preview. To change the result mode of an Extrude, Revolve, or Sweep, choose **Edit Feature** and change **Result**. Join and Cut update the selected target. The downstream review identifies any later feature that uses a body made unavailable by the change. Switching back to **New Body** restores matching bodies and their references, including after reopening.
@@ -25,6 +53,28 @@
 - Use **Filter parameters** to find a parameter by name. For example, searching for `stock width` shows `stock_width`. Change or clear the filter as you edit different parameters. Preview and Apply evaluate all draft edits together. A parameter link in the **Uses** list scrolls to that parameter and clears the filter if needed. **Add Parameter** remains available above the list.
 - Click a parameter name to rename it. **Apply** updates its references throughout the document in one undo step. Click the link count beside a parameter to see dependent parameters, features with linked formulas, and later features that use their results.
 
+### Repair a missing parameter link
+
+Use **Model → Parameters…**, then remove the parameter and choose **Preview**. Review any affected features before applying the deletion. MacCad keeps the original link in each expression, including when another parameter later uses the same name. Affected features show a repair diagnostic. Independent solids can still rebuild and export, and the part remains saveable.
+
+Under **Missing Parameter Links**, choose **Rebind…** and select a current parameter. MacCad updates the affected parameter formulas, sketch dimensions, modeling inputs, and saved drawing section expressions together. Choose **Preview** to check the result and **Apply** to commit one Undo step. You can also replace an individual expression where it is edited.
+
+### Edit a dimension in the viewport
+
+1. In the shaded Solid viewport, select a visible part or a feature in the navigator. Click its dimension in the top-left of the viewport. Selecting the part shows the latest supported feature on that part. Select an earlier feature in the timeline to edit its dimensions.
+2. If the dimension uses a named parameter, choose **Feature formula** to change this feature or choose the parameter to change its shared value. Expand **Affects … model items** to see what follows that value. Open **Parameters** to unlock a parameter or edit the sources of a derived parameter.
+3. Enter an expression and choose **Preview**. Switch between **Current** and **Proposed** to compare the native solids. Choose **Apply** to commit one Undo step, or **Cancel** or Escape to close the editor. A failed rebuild keeps the previous preview available and disables Apply.
+
+The viewport editor supports distance Extrude, Revolve angle, custom Hole diameter and blind depth, Fillet radii, and Chamfer distances and angle. Use **Edit Feature Details** for end faces, catalog hole sizes, selection, and other operation settings.
+
+### Drag the Extrude depth
+
+1. Open an **Extrude** with **Fixed Depth** and choose **Preview**. Drag the blue arrow along the sketch normal to change the depth. If the arrow is hidden because you are looking along it, orbit the view.
+2. In **Two Sides**, drag either arrow to edit its side. In **Symmetric**, the shown value is the total depth across both sides. With the viewport focused, arrow keys step the selected depth by 1 mm. Hold Shift for 10 mm steps.
+3. Release the arrow to keep the proposed depth in the editor. Press Escape during the drag to restore the starting preview. **Apply** commits the checked solid in one Undo step.
+
+Use the inspector to edit a linked depth or to set the termination for **Through All** or **To Face**.
+
 ### Compare product configurations
 
 1. Define the part's dimensions in **Parameters**. Use the lock control on parameters that should keep their current definitions across variants.
@@ -33,6 +83,30 @@
 4. Choose **Apply** to switch to the previewed variant in one undoable edit, or **Cancel** to close comparison. Save the document to keep the configuration list.
 
 Parameter renames carry through to saved formulas. Newly added parameters keep their current values when a variant is recalled. After removing a captured parameter or locking it, recapture any affected configuration you want to reuse. A document can store up to 16 configurations.
+
+After each selected configuration compares successfully, choose **Export STL Archive…** to save a ZIP. Each variant includes a separate binary STL for every active solid, including hidden bodies, in its modeled position. The manifest records the variant formulas and native and STL measurements in millimeters. Export keeps the current design and comparison available. If a distant part loses too much coordinate precision in STL, move it closer to the origin and compare again, or use STEP for that geometry. Archives are limited to 64 MiB.
+
+### Export one configuration for fabrication
+
+1. Compare the configurations and choose **Preview** on the variant you want to send.
+2. Under **Fabrication Package**, choose the **Drawing Body**. MacCad selects it automatically when the variant contains one solid. The drawing uses that body's assembly position and a horizontal section halfway through its world Z extent.
+3. Choose **Export Fabrication Package…** and save the ZIP. MacCad rebuilds the variant and verifies the geometry during export. Use **Cancel** in the export progress to stop before publication.
+
+Unzip the archive and open `project.maccad` to continue editing the variant. Keep that package intact because it can contain embedded imported geometry. Use `model.step` for CAD exchange, `stl/` for one mesh per active solid, `drawing.svg` for the selected body's orthographic views, section and verified hole callouts, and `parts-list.csv` for all active solids. The proof in `manifest.json` ties the files to the exported variant and each stable body identity. STEP and STL include hidden solids and use the saved assembly positions.
+
+The fabrication package supports up to 64 solids and a 64 MiB ZIP. If the export reports an invalid body, insufficient mesh precision, or an unavailable drawing annotation, fix the indicated issue and compare again. Some modeled helical parts can exceed the STEP round-trip tolerance. For those parts, use the regular STEP export when you need a STEP file. Export keeps the live model and its history available, and a failed or canceled export preserves any existing ZIP.
+
+## Run manufacturing checks
+
+1. Choose **Model → Manufacturing Checks** or open it from Command Search. Pick **FDM**, **CNC**, or **Laser**, set the thresholds for your setup, and choose **Check**. The report includes active solids at their assembled positions, including hidden solids.
+2. Select a finding to highlight its bodies. **Fit Finding** frames those bodies. Use **Show Feature** to locate the authored operation when the finding has one. Closing the inspector restores the previous view and selection.
+3. For a supported dimension change, choose **Preview Correction**. Switch between **Show Current** and **Show Preview** to compare the model. Choose **Apply Correction** to keep the verified edit in one Undo step. A correction sets the selected feature field to the proposed value. Its shared parameter definitions and other bindings remain available.
+
+- **FDM** measures downward-facing display facets above each part's own lowest world Z. The overhang angle is measured from the horizontal build plane. Review support structures and bridging separately.
+- **CNC** compares authored Hole shaft diameters with the selected tool and marks blind holes deeper than four shaft diameters for reach review. Check through-holes, general pockets and access against the planned setup.
+- **Laser** checks retained axial extrusions and straight through-cuts. For verified sheet bodies, the trimmed end profiles coincide through the thickness and enclose the expected volume. Review stock, kerf and local web sizes before cutting.
+
+All three reports screen authored fitted walls, fit clearances, unmodified extrusion thicknesses, and positive-volume solid interference at the current pose. **Check Incomplete** lists any geometry or limits that prevented full screening. These checks cover the documented geometry and setup assumptions.
 
 ## Solid appearance
 
@@ -48,9 +122,9 @@ Select a body and use **Appearance** in its inspector to choose **Plastic**, **S
 
 During an edit, a temporary switch to **Rectangular** or **None** keeps the circular seed placement available. Changing **Placement Origin** during the switch keeps the orbit center in the same place. Returning to **Circular** restores **Pitch Circle** and its formulas when they still fit the seed. If you move the seed onto the orbit center, it stays in **Coordinates**.
 
-For an irregular hole layout, finish a sketch with circles or arcs whose centers locate the holes. The sketch plane can be offset from the entry face and must be parallel to it. Select that face, start **Hole**, and choose **Placement → Sketch Centers**. Choose the **Layout Sketch**, then check the centers you want. **Look at Layout** faces the entry plane and **Edit Layout** opens the linked sketch. The Hole's Diameter and Entrance fields size every opening. Changing the sketch later moves the holes with their selected centers.
+For an irregular hole layout, finish a sketch with points, circles, or arcs that locate the holes. The sketch plane can be offset from the entry face and must be parallel to it. Select that face, start **Hole**, and choose **Placement → Sketch Centers**. Choose the **Layout Sketch**, then check the centers you want. **Look at Layout** faces the entry plane and **Edit Layout** opens the linked sketch. The Hole's Diameter and Entrance fields size every opening. Changing the sketch later moves the holes with their selected centers.
 
-If a selected center is deleted, moves off the entry face, or coincides with another, open the Hole with **Edit Feature** or **Replace Reference**. The affected center is flagged in the layout checklist, including when you return from **Edit Layout** after keeping the sketch edit. Choose **Replace Center** on that row and pick an unused circle or arc from the same sketch. The replacement keeps that hole’s position in the selected center order. Preview and apply the repair to keep it.
+If a selected center is deleted, moves off the entry face, or coincides with another, open the Hole with **Edit Feature** or **Replace Reference**. The affected center is flagged in the layout checklist, including when you return from **Edit Layout** after keeping the sketch edit. Choose **Replace Center** on that row and pick an unused point, circle, or arc from the same sketch. The replacement keeps that hole’s position in the selected center order. Preview and apply the repair to keep it.
 
 Use **Change Support** to pick a new entry face. **Back to Hole** restores the previous draft and preview. If the new face makes the center invalid, the last valid cut remains visible and **Apply** stays disabled until the new inputs produce a valid preview.
 
@@ -66,12 +140,43 @@ After **Preview**, the **Cut positions** count shows how many copies remove mate
 
 ![MacCad showing a flange with six countersunk holes and its editable circular pattern parameters](screenshots/bolt-circle.jpg)
 
+### Drill through stacked stock
+
+1. Select the planar face where the drill enters. Choose **Model → Hole**, set **Depth** to **Blind** or **Through All**, then choose **Hole Scope → Stacked Stock**.
+2. Use **Pick Additional Stock** to toggle bodies in the viewport and **Done Picking** to keep the selection. Press Escape during picking to restore the previous list. **Add Body** includes hidden stock by name. A stack can contain the entry body and up to 63 additional bodies.
+3. Set the bore diameter, entrance, and any pattern or sketch-center layout. Depth and entrance geometry start at the one **Entry Face**, even across gaps between plates. With **Sketch Centers**, a center can land outside the entry face if the drill cuts another selected body at that position.
+4. **Preview** lists material removed from each body. Every selected body must be cut, and every active position must cut somewhere in the stack. If a body or position misses, fix it before **Apply**. The last valid preview remains available while you edit. Apply updates all selected bodies in one undoable feature.
+
+When you edit the Hole, change the depth, dimensions, or stock selection in the same inspector. **To Face** uses the single entry body. Switching back to **Blind** or **Through All** during the edit restores the selected additional stock.
+
+### Drill from a sketch plane
+
+1. Finish a sketch with points, circles, or circular arcs at the desired hole centers. Select it and choose **Model → Hole**, or open **Model → Hole from Sketch Plane** and choose the layout in the inspector. A sketch on a datum, a raised construction plane, or a supported face can be used.
+2. Check the centers to drill. **Plane Normal** sends the drill along the plane’s positive normal. **Reverse** sends it the other way. The arrows start at the selected centers and point in the drill direction.
+3. Choose **Stock Bodies** in the viewport or use **Add Body** to include them by name. Each chosen center must remove material somewhere in the selected stock, and each selected body must be cut. Unselected bodies are ignored.
+4. Choose the diameter and **Blind** or **Through All**. The blind depth starts at the sketch plane, including any air gap. A blind hole can have a flat bottom or a drill point. Check the per-body volumes in **Preview**, then **Apply**. A failed depth, direction, or stock edit leaves the last valid preview available.
+
+Editing the source plane or moving its selected centers moves the holes on replay. To repair a missing plane, choose an earlier solved sketch and reselect the centers in **Edit Feature**. Use a face-based Hole for counterbores, countersinks, or To Face depth.
+
+### Use a fastener hole size
+
+In **Hole Size**, choose a metric coarse, UNC, or UNF size. Use **Preset Type → Clearance** for a normal clearance bore or **Tap Drill** for a smooth pilot bore before tapping. For example, M3 clearance is 3.4 mm, while the 1/4-20 UNC tap drill is 0.201 in (5.1054 mm). The preset uses its catalog diameter in either document unit system. Depth, entrance, and placement remain editable, including sketch centers and rectangular and circular patterns.
+
+Choose **Custom Diameter** to keep the current size as a free dimension, or type or scrub the diameter to switch to Custom as you edit. A drawing adds the preset name when MacCad verifies that the Hole cut the matching bore and that the bore is still present. The ordinary dimension and entrance callouts remain available for geometry with uncertain preset attribution.
+
+## Insert a socket-head fastener blank
+
+1. Choose **Model → Socket Head Fastener Blank** or search for it with Command-K. Choose a **Fastener Size** from the same metric and Unified inch catalog as Hole.
+2. Enter **Length Below Head**. It accepts values from 0.1 to 1000 mm and named lengths. The underside of the head sits on the XY plane. The shank extends along −Z and the head extends along +Z.
+3. Choose **Preview**, then **Apply**. The blank is a separate solid with a nominal smooth shank, cylindrical head, and blind hex socket. Use **Edit Feature** to change the size or length. Use the blank for fit and clearance work and the **Thread** tool when the model calls for a helical cut.
+
 ## Model a thread
 
 1. Finish a shaft or a pilot bore with a continuous cylindrical wall. For an M10 × 1.5 example, start with a 10 mm shaft or an 8.5 mm pilot bore and allow 6 mm for the engagement. Open **Model → Thread** or use Command Search.
 2. Choose the target body and its **Cylindrical Wall**. Under **Start Rim**, choose either end of that wall. The rim menu shows each center's world coordinates. The inspector identifies the internal or external form and shows the stock diameter and available length.
-3. Enter **Nominal Diameter**, **Pitch**, and **Threaded Length** as dimensions or named expressions. Choose **Preview** and inspect the result, then **Apply**. Use **Edit Feature** to change a dimension or replace a reference. If a replacement wall or rim fails validation, the last valid preview stays visible. **Apply** becomes available once the current inputs produce a valid preview.
-4. Use **Export STEP** to exchange the modeled thread surfaces with the solid. Threads in this tool use a right-hand 60° metric profile with modeled clearance for the matching pair.
+3. Choose a metric coarse, UNC, or UNF size, or choose **Custom Diameter & Pitch**. Catalog internal threads match the **Tap Drill** pilot for that size. Catalog external threads match its nominal shaft. Set **Hand** and **Threaded Length**. For a custom size, diameter and pitch accept named lengths.
+4. Catalog sizes and left-hand threads use **Entry Relief**. The selected rim must open onto the part surface with enough material around it. Enter a **Start Offset** to move the groove inward. The first groove center lies at the offset plus 0.55 pitch from the rim. Relief threads accept lengths from one to 12 pitches and reserve 0.55 pitch for runout at both ends. A custom right-hand thread with relief off uses the rim-to-depth workflow and accepts up to 32 pitches.
+5. Choose **Preview**, then **Apply**. Named lengths can drive the offset and engagement. A rejected size, offset, or replacement reference keeps the last valid preview visible and disables **Apply** until a current preview succeeds. Use **Export STEP** to exchange the modeled 60° thread surfaces. The preset dimensions are nominal.
 
 For a blocked Thread, choose **Replace Reference**. MacCad opens the picker for the unavailable body, wall, or start rim. A rim repair keeps the selected wall and the thread dimensions. Pick a circular end rim in the viewport or use **Choose Rim**, then preview and apply the repair.
 
@@ -99,6 +204,14 @@ Use a 0.5–6 mm pitch and a diameter from three pitches to 50 mm. The shaft is 
 
 For a turned shaft, draw the blank and groove sections in one sketch with a straight construction axis. Use the blank contour in **Revolve → New Body**, then use the groove contour in **Revolve → Cut** with the same axis.
 
+## Model a region bounded by intersecting curves
+
+1. Draw two overlapping circles, or add a divider across an outline made from lines and arcs. Leave the boundaries as regular sketch geometry and finish the sketch.
+2. Open **Extrude**, **Cut**, or **Revolve** and set **Profile Geometry** to **Selected Region**. Choose a region from the area list or click **Pick Region** and click inside it in the viewport. For an enclosed opening, pick the material around the opening to keep it hollow.
+3. For overlapping circles, click inside their shared lens. Review the curved preview and choose **Apply**. Edit a source circle’s radius to see the result rebuild. Use the same sketch in another feature to model a different region. If an intersection disappears, use **Edit Feature** to choose a replacement region.
+
+Selected Region uses lines, circles, and arcs. It keeps circular edges exact, including circular openings. Separate overlapping edges and curves that just touch away from a shared endpoint. Use **Whole Sketch** or **Selected Contours** for closed spline contours. Construction geometry and standalone points stay outside region boundaries.
+
 ## Choose an axis for Revolve
 
 1. Finish a closed profile and open **Model → Revolve**. Choose **Sketch X** or **Sketch Y** to turn about a local axis through the sketch origin. Choose **Construction Line** to use a straight line in the sketch instead.
@@ -115,9 +228,19 @@ When you replace a reference edge after Preview, the picker shows the input geom
 
 ## Pattern an additive extrusion
 
-1. Finish a boss or rib sketch, open **Extrude**, and choose **Join** and its target body. Set a start and direction that overlap the stock and extend beyond it. For a sketch on the top face, a small negative **Start Offset** brings the profile inside the stock before an outward extrusion.
+1. Finish a boss or rib sketch, open **Extrude**, and choose **Join** and its target body. A sketch on the target’s face can start at the face when the sweep and stock form one connected solid. For other sketches, set a start and direction that overlap the stock and extend beyond it.
 2. Choose **Rectangular** or **Circular** in **Pattern**. Set the signed spacings or circular center and sweep. The viewport shows all positions before Preview. Use **To Face** on a sloped face to give each copy the height it needs to reach the same plane.
 3. Check **Material added**, then choose **Apply**. The same target body contains the complete array. Edit the extrusion to change the layout, pitch, or depth together.
+
+## Repeat an existing machining feature
+
+1. Select a single-center **Hole**, a fixed-depth **Extrude Cut**, or a fixed-depth **Extrude Join** in the timeline. Choose **Repeat Feature** from its menu or the **Model** menu. A Join source updates one body. Cut sources retain their original stock scope.
+2. Choose **Linear X**, **Linear Y**, or **Circular**. Count includes the original and ranges from 2 to 32. Linear spacing follows the source plane’s axes and can be negative. A full circular sweep spaces positions evenly. A partial sweep puts the last position at the signed angle.
+3. Enter dimensions or named parameters, or drag in **Arrangement Plan**. For a linear repeat, drag the square on the first copy along the chosen axis. For a circular repeat, drag the crosshair to place the center and the square to set the signed sweep. **Look at Source Plane** faces the source in Solid. **Pick Center on Source Plane** places a circular center by clicking in Solid.
+4. Enable **Replace formulas when placing** if you want a drag or viewport pick to replace a protected value. A drag replaces only dimensions it changes, using millimeters or degrees. Press Escape during a drag to restore the starting arrangement and keep editing.
+5. Choose **Preview** after typing, or release a drag to check the layout with OCCT. The previous solid stays visible while you drag and until the new arrangement succeeds. If a copy overlaps, misses the stock, or creates an invalid solid, adjust the arrangement. Choose **Apply** to save the verified pattern as one timeline feature.
+
+Changing the source sketch or source machining dimensions updates the copies. Suppress the Repeat Feature to inspect the source alone. If the source is suppressed, deleted, or changes to a different operation, restore it or open **Edit Feature** and select another compatible source. The layout follows shared rigid moves of the source stock.
 
 ## Pattern a solid
 
@@ -127,6 +250,18 @@ When you replace a reference edge after Preview, the picker shows the input geom
 4. Choose **Preview**, then **Fit Pattern** above the Apply row to frame the result. **Join Source** reports the material added and keeps the source body’s name. If the layout leaves a gap or adds no material, the last valid preview stays visible while you adjust the pattern. The result follows edits to the source or selected face.
 
 With **New Bodies**, changing the **Source** or switching between **Rectangular** and **Circular** creates separate copies. Restore the earlier source and layout to recover each matching copy’s saved name and visibility.
+
+## Move and rotate a body in the viewport
+
+Select one visible solid and start **Move / Rotate → By Axes**. Drag an **X**, **Y**, or **Z** arrow to move along a world axis. Drag a colored ring to adjust its matching Rotation field around the selected **Rotation Pivot**. Release to rebuild the native Preview, then choose **Apply** to commit the change in one Undo step. Dragging a linked field adds an adjustment to its expression.
+
+Press Escape during a drag to restore the previous draft. Orbit to expose an end-on arrow or an edge-on ring. Use the inspector fields while Blueprint or Section is open. After typing a move, choose **Preview** to place the handles on the current native result. For a **Body Centroid** pivot, Preview calculates the exact center of mass before the rings appear.
+
+## Move bodies together
+
+1. Choose **Model → Move Bodies…** or search for **Move Bodies** with Command-K. Check at least two visible solids. The checklist identifies bodies whose placement is controlled by an assembly relationship.
+2. Choose **World Origin** or enter a shared **World Point**. Enter rotations in degrees and signed translations in the document units. MacCad rotates every solid about that point in X, Y, Z order, then applies the same translation.
+3. Choose **Preview**, compare **Current** and **Proposed**, then choose **Apply Move**. MacCad creates one editable Move / Rotate feature for each body. One Undo reverses the entire placement.
 
 ## Place a linked instance
 
@@ -171,10 +306,21 @@ Save the native document to retain the drive. Use **Insert Reusable Part → All
 ## Insert a reusable part
 
 1. In the destination document, choose **File → Insert Reusable Part…** or search for **Insert Reusable Part** with Command-K. Choose a saved `.maccad` file.
-2. Choose **All Bodies** to bring in the entire model and any saved assembly joints, or choose one active body. A body that uses other bodies or participates in a joint needs **All Bodies**.
+2. Choose **All Bodies** to bring in the full model, or choose **Selected Bodies** and tick the solids you need. Include any active body required by the selected solids’ modeling history and both ends of any joint or screw drive they use. MacCad identifies a missing member during Preview so you can adjust the selection.
 3. Choose **Preview** to rebuild the source history with fresh identities. Use **Fit Preview** to frame the inserted geometry. The copy starts at the source coordinates, so existing bodies can overlap it. Choose **Apply** to append the copy, or **Cancel** to discard the preview.
 
 The copy has its own editable sketches, features, and named parameters. MacCad adds a numeric suffix when an incoming parameter name is already in use. The open document keeps its own units and camera. Use **Move / Rotate** or **Assembly Motion** to position the copy, and **Undo** to remove the entire insertion in one step.
+
+## Keep a reusable Part Library
+
+1. In the source document, choose **File → Save to Part Library…**, select the solids to keep, and enter a name for the copy. Include the active dependencies and both endpoints of internal assembly relationships. MacCad rebuilds the selection’s editable history and named parameters and shows a shaded thumbnail of the group when its meshes fit the thumbnail budget.
+2. In the destination document, open **File → Part Library…**. Check the target document name, then choose **Insert at Origin** or drag the thumbnail onto the world XY plane in the solid viewport. MacCad anchors the group at the first saved body’s origin in source order and preserves each solid’s orientation and relative position. Choose **Fit Preview** to frame the group, then **Apply** to add its independent history in one undoable edit.
+3. Search the library by name. Rename or remove a saved copy from its row. Copies you already inserted keep their own histories. Use **Export MacCad Part…** to save an individual editable `.maccad` package.
+4. Use **Export Library Pack…** to back up the library to a `.maccadlib` file. In another MacCad library, use **Import Library Pack…**, review the part names and duplicate names, then apply the import. Each imported part becomes a new saved copy. Cancel the preview to leave the library as it was.
+
+The local library holds up to 50 parts and 25 MiB of part and thumbnail data. Library changes are separate from document history. Store a backup where you keep your project files.
+
+If **Library Needs Recovery** or **Partial Library** appears, you can still insert, export, or remove the verified copies that the library can read. Review the diagnostics and use **Remove…** beside a damaged copy. Use **Refresh** after another MacCad window changes the library. Saving, renaming, and whole-library pack transfer become available once all rows can be read and the library fits its limits. **Reset Library…** clears all saved copies after explicit confirmation. Copies already inserted and documents already exported remain available.
 
 ## Mirror a solid
 
@@ -187,11 +333,11 @@ Changing the **Source** of a **New Body** mirror creates a separate copy. Return
 
 ## Split a solid
 
-1. Select a body and choose **Model → Split Body**. The YZ datum starts centered on the target bounds. Choose another datum or **Pick Planar Face**. Use **Center on Target** to center the chosen datum on the current target.
-2. Use **Plane offset** to place the split along the displayed normal. A picked face uses its outward normal, so a negative offset moves inward from that face.
+1. Select a body and choose **Model → Split Body**. The YZ datum starts centered on the target bounds. Choose another datum, an earlier solved sketch under **Sketch Planes**, or **Pick Planar Face**. A hidden sketch can serve as the plane. Use **Center on Target** to center a datum on the current target.
+2. Use **Plane offset** to place the split along the displayed normal. A picked face uses its outward normal. A sketch uses its own normal and follows edits to its plane. Its drawn outline does not limit the split.
 3. Choose **Keep Both**, **Keep Positive**, or **Keep Negative** under **Sides to keep**. The positive side follows the plane normal. Use **Preview** to check the retained volumes and **Fit Split** above the Apply row to frame the result. Choose **Apply** to keep the split. The negative side keeps the target's name and history. The positive side keeps its own body identity. If a later edit discards a side, restore it or replace the affected downstream references.
 
-**Pick Planar Face** shows the input solid. Press Escape to return to the ready preview. If the new plane misses the solid or lies on its boundary, the last valid split stays visible with Apply disabled.
+**Pick Planar Face** shows the input solid. Press Escape to return to the ready preview. If the new plane misses the solid or lies on its boundary, the last valid split stays visible with Apply disabled. If the sketch reference is lost, open **Edit Feature** and choose another plane.
 
 ## Combine or intersect solids
 
@@ -232,6 +378,30 @@ While replacing either face, the viewport shows the bodies in their input positi
 1. Choose **Model → Shell** on a rectangular, rounded rectangular, circular, or obround prism without internal openings. Shell also accepts tapered rectangular or rounded rectangular blanks and circular tapers with coaxial caps. For a tapered enclosure, set the **Draft Angle** when extruding the blank. You can also use **Draft Faces → Select All Walls** on an existing extrusion, or use a two-section **Loft** with corresponding rounded corners on the same axes. Moved and imported STEP bodies can supply these shapes.
 2. Choose an eligible face in **Opening** or use the adjacent cursor button to pick it in the viewport. An original extrusion lists **Start Cap** and **End Cap**. Other solids list eligible faces and their areas. **Wall Thickness** is measured perpendicular to the exterior wall, even on a taper. By default the floor uses the same value. Turn on **Independent Floor Thickness** to set a different **Floor Thickness**. Both fields accept named parameters.
 3. Choose **Preview**, then **Look at Opening** to face the cavity. Check **Stock Depth**, **Cavity Depth**, and the remaining material volume before **Apply**. The shell keeps the outside dimensions and target body identity. You can use the cavity floor as the support for a later feature such as Hole.
+
+## Join several bodies with one profile
+
+1. Select a finished sketch and choose **Extrude** or **Revolve**. Set the result to **Join** and **Join Scope** to **Connected Bodies**. Use **Fixed Depth** for Extrude. For Revolve, choose the axis and signed angle.
+2. Choose the **Primary Body** first. Add up to 63 other bodies by name or with **Pick Join Bodies**. The primary keeps its name and appearance. To keep a different body, choose **Make Primary** on its row.
+3. Choose **Preview** to see the surviving body, the absorbed bodies, and the volume added beyond the union of the original stock. Stock can connect through the sweep or through another selected body. Add bodies that only meet at a face manually.
+4. Choose **Apply** to merge the stock in one Undo step. A disconnected result or a sweep that adds no material keeps the previous preview available. When an edit changes which body survives, review any downstream references MacCad flags for repair.
+
+**Capture Intersecting Targets** proposes the stock that overlaps the sweep. It keeps your primary at the head of the list when that body overlaps.
+
+## Cut several bodies with one sketch
+
+1. Select a finished sketch and choose **Model → Cut**, or choose **Cut** as the result of **Extrude** or **Revolve**. Set **Cut Scope** to **Multiple Bodies**.
+2. Add two to 64 targets by name, or use the viewport picker and click the bodies to include or remove. The list includes available hidden bodies. Escape restores the selections you had when you opened the viewport picker.
+3. For Extrude, choose **Fixed Depth** or **Through All** and set the direction. For Revolve, choose the rotation axis and signed angle. Both support rectangular and circular patterns. Preview lists the removed volume and any pattern positions that missed each target. Every target must lose material and yield one valid solid. If a target fails, replace or remove its row and preview again.
+4. Choose **Apply** to update all selected bodies in one Undo step. **Edit Feature** reopens the saved list at that feature's position in the history.
+
+Use **Single Body** for **To Face**.
+
+### Capture intersecting targets
+
+Set the sketch, extent or angle, and pattern for the cut. Choose **Capture Intersecting Targets** in the inspector or the **Model** menu. MacCad checks native common volume against the bodies available before the cut, including hidden ones. A touching face or edge contributes zero volume.
+
+Capture fills the editable scope with eligible bodies. Choose **Preview** to verify the actual cuts, then **Apply**. If no bodies qualify, the check fails, or you cancel it, you can continue with the previous selections.
 
 ## Extrude or cut to a face
 
@@ -330,6 +500,20 @@ Drag the station distance, custom angle, or its arrows to move the section guide
 - If Fillet or Chamfer needs more edges from a tangent contour, Preview marks the missing edges in the list. Choose **Add Tangent Edges** to add the exact continuation to your selection, then review the preview before applying.
 - For a constant-radius Fillet or any Chamfer, choose **Add Face Edges → Outer Perimeter** to select a planar face’s outer edges in one step. **All Boundary Loops** also includes hole rims and other openings. Click the face in the viewport or choose it by name. MacCad adds the edges to your current selection so you can review or remove individual edges before Preview.
 - After Preview, **Add Face Edges** shows the input solid while you pick. Escape restores the preview. If the added edges and current dimensions cannot produce a finish, the last valid result stays visible and **Apply** stays disabled until you adjust the selection or dimensions.
+
+## Trace dependencies
+
+Select a feature, a solid, or a curve in an open saved sketch and choose **Model → Dependency Inspector…**. You can also search for **Dependency Inspector** in Command Search, or choose **Trace Dependencies…** in the feature’s **References**, the body inspector, or a committed parameter’s **Uses**.
+
+Choose **Inputs** to trace the sketches, parameters, or earlier features that feed the selection. Choose **Affected Outputs** to see the features, bodies, drawings, or assembly links that use it. Rows show the relationship and shortest path through the feature history. Click an item to trace from it, then use the back and forward buttons to return to earlier selections. **Show in Workspace** opens an available feature, body, or parameter in its regular inspector.
+
+The panel follows committed history. A body’s inputs start at its latest authored writer. Missing, suppressed, and consumed items remain visible so broken references can be investigated. Browsing leaves the model and its Undo history intact.
+
+## Compare a feature’s before and after
+
+Pause over a modeling feature in the navigator or viewport history trail. The comparison shows the solids just before and after that step at the same scale and reports the exact volume change. For a closer look, right-click the feature and choose **Compare Before and After…**. Press Escape to close the comparison.
+
+The views use the current parameters and the feature's position in history. Later steps and the current assembly pose are omitted. If the step failed or is suppressed, the comparison explains its status.
 
 ## Edit feature history and repair references
 

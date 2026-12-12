@@ -8,11 +8,12 @@ struct CommandSearch: View {
         case sketch, sketchPlane, faceSketch, pathSketch, midplaneSketch, angledSketch, edit, measure, measureAngle, measureFaceDistance, measureEdgeDistance, clearance, fit, fitSelection
         case measureEdgeFaceDistance, measureVertexFaceDistance, measureVertexEdgeDistance
         case tangentEdges, projectEdge, sketchMirror, sketchMove, sketchRotate, sketchScale, sketchOutline, sketchFillet, sketchChamfer, featureMove, featureInsert
-        case alignFaces, alignCircularEdges
-        case thinExtrude, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
+        case alignFaces, alignCircularEdges, moveBodies, addComponent
+        case thinExtrude, sketchPlaneHole, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
         case vertexPlaneSketch, explodedView, assemblyMotion, screwDrive
-        case makeInstanceIndependent, insertReusablePart
-        case productConfigurations
+        case makeInstanceIndependent, insertReusablePart, partLibrary, saveBodyToLibrary, partsList
+        case savedViews, studio, saveOrExport, imageExport(SceneDocument.ImageExportSubject)
+        case productConfigurations, manufacturingChecks, modelingWorkflows, dependencyInspector
         case sketchPattern, sketchCircularPattern, dimensionedRectangle, dimensionedSlot, regularPolygon, roundedRectangle
 
         private struct Spec {
@@ -28,17 +29,19 @@ struct CommandSearch: View {
         private static func modelingSpec(_ kind: ModelCommand.Kind) -> Spec {
             let solid = "Create or import a solid"
             let (keywords, missing): (String, String) = switch kind {
-            case .hole: ("drill blind through countersink counterbore bolt circle layout sketch centers", "Select one planar face")
-            case .thread: ("tap tapped metric screw bolt shaft bore helix threaded pitch internal external", "Create or import a cylindrical bore or shaft")
+            case .hole: ("drill blind through countersink counterbore bolt circle layout sketch centers stacked stock", "Select one planar face")
+            case .thread: ("tap tapped metric unc unf unified screw bolt shaft bore helix pitch internal external left hand relief", "Create or import a cylindrical bore or shaft")
             case .leadScrew: ("leadscrew acme trapezoidal threaded shaft power screw motion left hand starts", "Finish the current edit")
             case .matchingNut: ("nut acme trapezoidal lead screw threaded radial clearance", "Create a Lead Screw")
-            case .cut: ("pocket rectangular circular pattern array through face taper tapered draft angle", "Finish a closed sketch and create a body")
+            case .fastenerBlank: ("insert bolt screw smooth socket head hex allen metric unc unf hardware", "Finish the current edit")
+            case .cut: ("pocket rectangular circular pattern array through face taper tapered draft angle multiple bodies multi body target scope capture intersecting", "Finish a closed sketch and create a body")
             case .fillet: ("round roundover radius edge variable radius taper blend", solid)
             case .chamfer: ("bevel edge two distances unequal asymmetric setback distance and angle slope", solid)
             case .boolean: ("join union cut subtract intersect intersection overlap common keep tool bodies", "Create or import two bodies")
             case .transform: ("translate move rotate body rotation pivot centroid center centre world point", solid)
             case .bodyScale: ("resize shrink enlarge solid imported STEP uniform factor pivot", solid)
             case .bodyPattern: ("rectangular circular polar array duplicate repeat solid join connected tile", solid)
+            case .repeatFeature: ("pattern machining operation array linear circular repeat hole pocket boss extrude copies", "Create a supported Hole, Extrude Cut, or Extrude Join")
             case .bodyMirror: ("reflect opposite handed duplicate solid plane symmetric join half merge", solid)
             case .bodyInstance: ("linked component instance source copy associative repeat placement", solid)
             case .fittedPart: ("enclosure bracket sleeve fit clearance wall thickness linked source", solid)
@@ -47,17 +50,20 @@ struct CommandSearch: View {
             case .draft: ("taper mold mould casting neutral face pull", solid)
             case .loft: ("transition reducer eccentric offset circle rectangle rounded corner adapter taper profiles sections hollow duct join boss cut tapered pocket", "Finish two sections on separate parallel planes")
             case .sweep: ("tube pipe routing tangent path hollow elbow torus circle rectangle rounded corners duct spline closed loop gasket channel groove rib", "Finish a section sketch and a path sketch")
-            case .extrude: ("raise protrusion thickness face taper tapered draft angle", "Finish a closed sketch")
-            case .revolve: ("turn spin lathe axis reference edge groove radial port rectangular circular pattern", "Finish a profile sketch")
+            case .extrude: ("raise protrusion thickness face taper tapered draft angle join connected bodies bridge primary absorb capture intersecting", "Finish a closed sketch")
+            case .revolve: ("turn spin lathe axis reference edge groove radial port rectangular circular pattern cut join multiple bodies connected bridge primary target scope capture intersecting", "Finish a profile sketch")
             }
             return Spec(kind.rawValue, keywords, { $0.canBegin(kind) ? nil : missing }) { $0.beginCommand(kind) }
         }
 
         private static let toolKeywords: [SketchTools.Tool: String] = [
-            .select: "cursor point", .line: "draw segment", .rectangle: "draw box corners",
-            .circle: "draw round center radius", .arc: "draw curve three points",
+            .select: "cursor point", .point: "draw drill center construction location coordinate",
+            .line: "draw segment", .rectangle: "draw box corners",
+            .circle: "draw round center radius diameter", .slot: "draw capsule oblong centers width", .arc: "draw curve three points",
             .spline: "draw cubic Bezier control points", .trim: "remove span",
             .extend: "lengthen line arc endpoint close gap boundary",
+            .translate: "drag move connected group rigid",
+            .deform: "drag reshape orthogonal sketch corner stretch",
         ]
 
         private var spec: Spec {
@@ -70,6 +76,8 @@ struct CommandSearch: View {
             case .sketch: Spec("New Sketch", "draw plane profile") { $0.beginSketch(plane: $0.sketchDatum) }
             case .sketchPlane: Spec("Pick Sketch Plane", "datum xy xz yz support") { $0.chooseSketchPlane() }
             case .faceSketch: Spec("Sketch on Face", "draw plane profile", { $0.canSketchOnFace ? nil : "Select one planar face" }) { $0.beginSketch(onFace: true) }
+            case .sketchPlaneHole: Spec("Hole from Sketch Plane", "drill projected center layout normal reverse blind through stock",
+                { $0.canBeginSketchPlaneHole ? nil : "Create a solid and finish a sketch with a point, circle, or arc" }) { $0.beginSketchPlaneHole() }
             case .pathSketch: Spec("Sketch Normal to Path", "plane perpendicular tangent endpoint sweep circle spline", { $0.canChoosePathPlane ? nil : "Finish a sketch with a line, arc, or spline" }) { $0.choosePathPlane() }
             case .midplaneSketch: Spec("Sketch on Midplane", "construction halfway center centre between parallel faces symmetric", { $0.canChooseMidplane ? nil : "Create two planar faces" }) { $0.chooseMidplane() }
             case .angledSketch: Spec("Sketch at Angle", "construction plane angled hinge straight edge tilt rotate", { $0.canChooseAngledPlane ? nil : "Create a planar face with a straight edge" }) { $0.chooseAngledPlane() }
@@ -105,6 +113,9 @@ struct CommandSearch: View {
             case .productConfigurations: Spec("Product Configurations", "parameter overrides save current capture recapture compare variant alternatives family table", {
                 $0.documentParameters.isEmpty && $0.productConfigurations.isEmpty ? "Add document parameters" : nil
             }) { $0.beginProductConfigurations() }
+            case .manufacturingChecks: Spec("Manufacturing Checks", "fabrication fdm 3d printing cnc machining laser sheet cutting overhang tool fit clearance minimum wall", {
+                $0.part.active.isEmpty ? "Create or import a solid" : nil
+            }) { $0.beginManufacturingChecks() }
             case .fitSelection: Spec("Fit Selection", "zoom selected detail focus", { $0.canFitSelection ? nil : "Select a visible sketch, body, or subshape" }) { $0.fitSelection() }
             case .tangentEdges: Spec("Toggle Tangent Edges", "show hide smooth joins viewport") { $0.toggleTangentEdges() }
             case .projectEdge: Spec("Project Edge", "linked profile construction reference solid spline", { $0.canProjectSketchEdge ? nil : "Finish the current interaction and choose an earlier solid with a projectable edge" }) { $0.beginSketchProjection() }
@@ -136,8 +147,46 @@ struct CommandSearch: View {
             case .insertReusablePart: Spec("Insert Reusable Part", "import native maccad file editable body package copy component", {
                 $0.canInsertReusablePart ? nil : "Finish the active operation before inserting a part"
             }) { $0.requestNativeInsertionPicker() }
+            case .partLibrary: Spec("Part Library", "browse saved reusable components insert import export backup") { $0.requestPartLibrary(capturing: false) }
+            case .modelingWorkflows: Spec("Modeling Workflows", "automation record macro adjustable repeat replay command plan") { $0.requestModelingWorkflows() }
+            case .dependencyInspector: Spec("Dependency Inspector", "trace references upstream downstream inputs affected outputs",
+                                            { $0.dependencySelection == nil ? "Finish a sketch or create a feature or parameter" : nil }) {
+                $0.requestDependencyInspector()
+            }
+            case .saveBodyToLibrary: Spec("Save to Part Library", "save body to library capture reusable editable solid group component copy", {
+                $0.canCaptureLibraryPart ? nil : "Create or import a solid body"
+            }) { $0.requestPartLibrary(capturing: true) }
+            case .partsList: Spec("Parts List", "bill of materials BOM quantity linked occurrences hidden bodies CSV", {
+                $0.canShowPartsList ? nil : "Create or import a solid body"
+            }) { $0.requestPartsList() }
+            case .savedViews: Spec("Saved Views", "camera bookmark named position orbit zoom restore recall", {
+                $0.canManageSavedCameraViews ? nil : "Finish the active command"
+            }) { $0.requestSavedCameraViews() }
+            case .studio: Spec("Photo Studio", "render lighting background finish exposure move to model", {
+                $0.canSwitchStudio || $0.showsStudio ? nil : "Show a solid in the viewport"
+            }) { $0.toggleStudio() }
+            case .saveOrExport: Spec("Save or Export", "editable file copy step stl png printing image library backup", {
+                $0.canRequestSaveOrExport ? nil : "Finish the current operation"
+            }) { $0.requestSaveOrExport() }
+            case .imageExport(let subject): Spec(subject.menuTitle, "image picture screenshot presentation render", {
+                guard !$0.canExportImage(subject) else { return nil }
+                switch subject {
+                case .viewport: return "Show a solid in the viewport"
+                case .selectedPart: return "Select one solid"
+                case .sketch: return "Choose a solved sketch"
+                case .studio: return "Open Photo Studio"
+                }
+            }) { $0.requestImageExport(subject) }
             case .alignFaces: Spec("Align Faces", "position move rotate mating planar faces contact gap centroids", { $0.canBeginAlignment(.faces) ? nil : "Create two active bodies with planar faces" }) { $0.beginAlignment(.faces) }
             case .alignCircularEdges: Spec("Align Circular Edges", "position move rotate coaxial axis shaft bore hole rim concentric center offset twist", { $0.canBeginAlignment(.circularEdges) ? nil : "Create two active bodies with circular edges" }) { $0.beginAlignment(.circularEdges) }
+            case .moveBodies: Spec("Move Bodies", "translate rotate rigid group solids shared pivot placement",
+                                   { $0.canBeginBodyGroupMove ? nil : "Finish the active edit and show at least two independently movable bodies" }) {
+                $0.requestBodyGroupMove()
+            }
+            case .addComponent: Spec("Add Component", "create new part component assembly group",
+                                     { $0.canManageComponents ? nil : "Finish the active edit" }) {
+                $0.requestComponentCreation()
+            }
             case .thinExtrude: Spec("Thin Extrude", "thin wall rib open path sketch profile thickness extrusion", { $0.canBegin(.extrude) ? nil : "Finish a sketch to use as the wall path" }) { $0.beginThinExtrude() }
             }
         }
@@ -151,7 +200,7 @@ struct CommandSearch: View {
             case .sketchFillet: "Fillet"
             case .sketchChamfer: "Chamfer"
             case .sketch: "Sketch"
-            case .modeling, .sketchTool(.line), .sketchTool(.rectangle), .sketchTool(.circle),
+            case .modeling, .sketchTool(.point), .sketchTool(.line), .sketchTool(.rectangle), .sketchTool(.circle),
                  .sketchTool(.arc), .sketchTool(.spline), .dimensionedRectangle, .dimensionedSlot,
                  .regularPolygon, .roundedRectangle, .sketchPattern, .sketchCircularPattern,
                  .sketchOutline, .thinExtrude: title
@@ -180,18 +229,19 @@ struct CommandSearch: View {
                 entries = SketchTools.Tool.allCases.map(Self.sketchTool) + [
                     .sketchMove, .sketchRotate, .sketchScale, .sketchPattern, .sketchCircularPattern, .sketchFillet, .sketchChamfer,
                     .sketchMirror, .sketchOutline, .projectEdge, .projectFaceBoundary,
-                    .dimensionedRectangle, .dimensionedSlot, .regularPolygon, .roundedRectangle
+                    .dimensionedRectangle, .dimensionedSlot, .regularPolygon, .roundedRectangle, .imageExport(.sketch), .dependencyInspector
                 ]
             } else if document.canStartFeature {
                 let historyAndInspection: [Self] = document.featureInsertion == nil
-                    ? [.edit, .featureMove, .featureInsert, .makeInstanceIndependent, .insertReusablePart, .measure,
+                    ? [.edit, .featureMove, .featureInsert, .moveBodies, .addComponent, .makeInstanceIndependent, .insertReusablePart, .partLibrary, .saveBodyToLibrary, .partsList, .measure,
                        .measureAngle, .measureFaceDistance, .measureEdgeDistance,
                        .measureEdgeFaceDistance, .measureVertexFaceDistance, .measureVertexEdgeDistance,
                        .measureCenterDistance, .measurePitchCircle, .measureWallThickness, .massProperties, .clearance, .explodedView,
-                       .assemblyMotion, .screwDrive, .productConfigurations] : []
+                       .assemblyMotion, .screwDrive, .productConfigurations, .manufacturingChecks, .modelingWorkflows, .dependencyInspector, .savedViews, .studio,
+                       .saveOrExport, .imageExport(.viewport), .imageExport(.selectedPart), .imageExport(.sketch), .imageExport(.studio)] : []
                 entries = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch, .vertexPlaneSketch]
                     + ModelCommand.Kind.allCases.map(Self.modeling) + historyAndInspection
-                    + [.thinExtrude, .alignFaces, .alignCircularEdges, .fit, .fitSelection, .tangentEdges]
+                    + [.thinExtrude, .sketchPlaneHole, .alignFaces, .alignCircularEdges, .fit, .fitSelection, .tangentEdges]
             } else { return .init(rows: [], defaultCommand: nil) }
             let words = query.split(whereSeparator: \.isWhitespace)
             let titleQuery = words.joined(separator: " ")
@@ -219,6 +269,11 @@ struct CommandSearch: View {
         @MainActor func run(in document: SceneDocument) {
             let spec = self.spec
             guard spec.prerequisite(document) == nil else { return }
+            if self == .saveOrExport || self == .addComponent {
+                spec.run(document)
+                document.commandSearch = false
+                return
+            }
             document.commandSearch = false
             spec.run(document)
         }

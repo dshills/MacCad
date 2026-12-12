@@ -33,4 +33,14 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 1. Open **Model → Assembly Motion…** and select the saved screw drive. The model opens at **−360°**. Set **Screw Angle** to **0°** and choose **Preview**. The right-hand screw turns one revolution and lowers the nut, carriage, and adaptive guard by **10 mm**. Choose **Cancel** to keep the saved pose.
 2. Press **Command-K** and open **Product Configurations**. Select **Production · 0.6 mm guard gap** and **Service · 1.4 mm guard gap**, then choose **Compare**. Select each result and choose **Preview** to see the guard resize. Production uses a **3 mm** wall and Service uses a **4 mm** wall. Choose **Apply** to keep the previewed configuration or **Cancel** to leave the current one in place.
 
+### 19 Aster Indexer Housing
+
+<a href="screenshots/19-aster-indexer-housing.png"><img src="screenshots/19-aster-indexer-housing.png" width="540" alt="Rendered aluminum indexer housing with a stepped center bore, counterbored fasteners, scalloped shoulder, and two rectangular sensor recesses"></a>
+
+A 160 × 112 × 45 mm housing built as one solid with 22 editable features. It combines face-attached sketches, To Face termination, repeated counterbores, and eight machined shoulder scallops. The preview was rendered from MacCad's verified STL export. [Open the editable model](19%20Aster%20Indexer%20Housing.maccad) · [Two-sheet A3 shop plans](drawings/aster-indexer-housing-shop-plans.pdf)
+
+1. Open **Model → Parameters…** and increase `sensor_depth` from 6 to 8 mm. Both 16 × 38 mm recesses deepen together.
+2. Change `crown_height` from 20 to 22 mm. The crown face rises from Z45 to Z47 while **To Face** holds the upper bearing seat floor at Z32.
+3. Open **File → Shop Drawing…** to see the saved XZ section at Y = 0, hole callouts, and pocket dimensions. Export the refreshed drawing from that window. Page two of the supplied PDF records the original model's bearing seat dimensions, locating coordinates, and machining sequence.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

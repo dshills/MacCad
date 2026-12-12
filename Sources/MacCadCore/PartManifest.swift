@@ -717,6 +717,34 @@ public struct ExplodedViewLayout: Codable, Equatable, Sendable {
     }
 }
 
+public struct PartComponent: Identifiable, Codable, Equatable, Sendable {
+    public static let maximumCount = 100
+    public static let rootName = "Root"
+    public let id: CADID
+    public var name: String
+
+    public init(id: CADID = CADID(), name: String) {
+        self.id = id; self.name = name
+    }
+
+    public init(from decoder: Decoder) throws {
+        let object = try decoder.wireContainer(requiring: ["id", "name"])
+        id = try object.get("id"); name = try object.get("name")
+    }
+
+    static func nameKey(_ name: String) -> String {
+        name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+    }
+
+    static func validatedName(_ name: String) throws -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (1...128).contains(trimmed.unicodeScalars.count), trimmed.rangeOfCharacter(from: .controlCharacters) == nil else {
+            throw SketchError.invalid("Enter a component name with 1 to 128 characters.")
+        }
+        return trimmed
+    }
+}
+
 public struct PartManifest: Codable, Equatable, Sendable {
     public static let maximumManifestBytes = 32 * 1024 * 1024
     public private(set) var schemaVersion = 1
@@ -724,6 +752,11 @@ public struct PartManifest: Codable, Equatable, Sendable {
     public var revision: UInt64
     public var displayLengthUnit: LengthUnit
     public var features: [Feature]
+    private var savedComponents: [PartComponent]?
+    public var components: [PartComponent] {
+        get { savedComponents ?? [] }
+        set { savedComponents = newValue.isEmpty ? nil : newValue }
+    }
     public private(set) var parameters: [DocumentParameter]?
     private var savedParameterIdentities: [String: CADID]?
     private var savedLockedParameterIDs: [CADID]?
@@ -735,6 +768,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
     public var writtenWithOCCT: String
     private var drawingLayouts: [ShopDrawingSettings]?
     public var shopDrawings: [ShopDrawingSettings] { drawingLayouts ?? [] }
+    private var cameraViews: [SavedCameraView]?
+    public var savedCameraViews: [SavedCameraView] { cameraViews ?? [] }
     private var explodedLayout: ExplodedViewLayout?
     private var savedAssemblyJoints: [AssemblyJoint]?
     public var assemblyJoints: [AssemblyJoint] { savedAssemblyJoints ?? [] }
@@ -750,22 +785,86 @@ public struct PartManifest: Codable, Equatable, Sendable {
         case schemaVersion, documentId, revision, displayLengthUnit, features, parameters
         case bodies, sketchVisibility, payloads, writtenWithOCCT
         case drawingLayouts = "shopDrawings"
+        case cameraViews = "savedCameraViews"
         case explodedLayout = "explodedView"
         case savedAssemblyJoints = "assemblyJoints"
         case savedScrewDrives = "screwDrives"
         case savedParameterIdentities = "parameterIdentities"
         case savedLockedParameterIDs = "lockedParameterIds"
         case savedConfigurations = "configurations"
+        case savedComponents = "components"
     }
 
     public init(occt: String, documentId: CADID = CADID()) {
         self.documentId = documentId; revision = 0; displayLengthUnit = .mm
         features = []; parameters = nil; bodies = []; sketchVisibility = [:]; payloads = []; writtenWithOCCT = occt
+        savedComponents = nil
         savedParameterIdentities = nil; savedLockedParameterIDs = nil; savedConfigurations = nil
-        drawingLayouts = nil; explodedLayout = nil; savedAssemblyJoints = nil; savedScrewDrives = nil
+        drawingLayouts = nil; cameraViews = nil; explodedLayout = nil; savedAssemblyJoints = nil; savedScrewDrives = nil
     }
 
     public mutating func reidentify(_ id: CADID) { documentId = id }
+
+    public func componentOwner(ofFeature id: CADID) -> CADID? {
+        normalizedComponentOwner(features.first(where: { $0.id == id })?.componentID)
+    }
+
+    public func componentOwner(ofBody id: CADID) -> CADID? {
+        normalizedComponentOwner(features.first(where: { feature in
+            feature.outputs.contains { $0.bodyId == id && $0.disposition == .create }
+        })?.componentID)
+    }
+
+    public func componentOwner(of input: FeatureInput) -> CADID? {
+        if let version = input.bodyVersion { return componentOwner(ofBody: version.bodyId) }
+        return input.producer.flatMap { componentOwner(ofFeature: $0) }
+    }
+
+    /// Only named component owners are indexed. The root is canonicalized to nil.
+    public var componentOwnership: (features: [CADID: CADID], bodies: [CADID: CADID]) {
+        var features: [CADID: CADID] = [:], bodies: [CADID: CADID] = [:]
+        guard !components.isEmpty else { return (features, bodies) }
+        for feature in self.features {
+            guard let owner = normalizedComponentOwner(feature.componentID) else { continue }
+            features[feature.id] = owner
+            for output in feature.outputs where output.disposition == .create { bodies[output.bodyId] = owner }
+        }
+        return (features, bodies)
+    }
+
+    func normalizedComponentOwner(_ id: CADID?) -> CADID? {
+        id == savedComponents?.first?.id ? nil : id
+    }
+
+    func validateComponentScope(of feature: Feature, componentIDs: Set<CADID>, knownFeatures: Set<CADID>, knownBodies: Set<CADID>,
+                                ownership: (features: [CADID: CADID], bodies: [CADID: CADID])) throws {
+        if let id = feature.componentID, !componentIDs.contains(id) {
+            throw SketchError.invalid("‘\(feature.name)’ references a component that does not exist.")
+        }
+        guard !componentIDs.isEmpty else { return }
+        let owner = normalizedComponentOwner(feature.componentID)
+        for (index, input) in feature.inputs.enumerated() {
+            let body = input.bodyVersion?.bodyId, producer = input.producer
+            guard body.map(componentIDs.contains) != true, producer.map(componentIDs.contains) != true else {
+                throw SketchError.invalid("‘\(feature.name)’ references a component ID in place of model geometry.")
+            }
+            guard !feature.permitsExternalComponentInput(input, at: index) else { continue }
+            if let body, knownBodies.contains(body), ownership.bodies[body] != owner {
+                throw SketchError.invalid("‘\(feature.name)’ requires a body in its own component.")
+            }
+            if let producer, knownFeatures.contains(producer), ownership.features[producer] != owner {
+                throw SketchError.invalid("‘\(feature.name)’ requires a reference in its own component.")
+            }
+        }
+        for output in feature.outputs where output.disposition == .update {
+            guard !componentIDs.contains(output.bodyId) else {
+                throw SketchError.invalid("‘\(feature.name)’ references a component ID in place of an output body.")
+            }
+            guard !knownBodies.contains(output.bodyId) || ownership.bodies[output.bodyId] == owner else {
+                throw SketchError.invalid("‘\(feature.name)’ cannot update a body in another component.")
+            }
+        }
+    }
 
     public func featureMoveBounds(for featureID: CADID) -> FeatureMoveBounds? {
         guard let current = features.firstIndex(where: { $0.id == featureID }) else { return nil }
@@ -802,7 +901,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
         let object = try decoder.wireContainer(requiring: ["schemaVersion", "documentId", "revision", "displayLengthUnit", "features",
                                                            "bodies", "sketchVisibility", "payloads", "writtenWithOCCT", "parameters",
                                                            "shopDrawings", "explodedView", "assemblyJoints", "screwDrives",
-                                                           "parameterIdentities", "lockedParameterIds", "configurations"])
+                                                           "parameterIdentities", "lockedParameterIds", "configurations", "savedCameraViews",
+                                                           "components"])
         guard try object.get("schemaVersion") as Int == 1 else { throw SketchError.invalid("This MacCad package version is unsupported.") }
         documentId = try object.get("documentId"); revision = try object.get("revision")
         displayLengthUnit = try object.get("displayLengthUnit"); features = try object.get("features")
@@ -813,10 +913,14 @@ public struct PartManifest: Codable, Equatable, Sendable {
         savedLockedParameterIDs = locked?.isEmpty == false ? locked?.sorted() : nil
         let variants: [ModelConfiguration]? = try object.getPresent("configurations")
         savedConfigurations = variants?.isEmpty == false ? variants : nil
+        let components: [PartComponent]? = try object.getPresent("components")
+        savedComponents = components?.isEmpty == false ? components : nil
         sketchVisibility = try object.get("sketchVisibility"); payloads = try object.get("payloads")
         writtenWithOCCT = try object.get("writtenWithOCCT")
         let drawings: [ShopDrawingSettings]? = try object.getPresent("shopDrawings")
         drawingLayouts = drawings?.isEmpty == false ? drawings : nil
+        let views: [SavedCameraView]? = try object.getPresent("savedCameraViews")
+        cameraViews = views?.isEmpty == false ? views : nil
         let layout: ExplodedViewLayout? = try object.getPresent("explodedView")
         explodedView = layout
         let joints: [AssemblyJoint]? = try object.getPresent("assemblyJoints")
@@ -831,26 +935,80 @@ public struct PartManifest: Codable, Equatable, Sendable {
         var resolved = self; try resolved.resolveParameters(); try resolved.validateResolved()
     }
 
+    mutating func setSavedCameraViews(_ views: [SavedCameraView]) { cameraViews = views.isEmpty ? nil : views }
+
     public mutating func setParameters(_ values: [DocumentParameter]) {
-        if savedParameterIdentities != nil || savedConfigurations != nil {
-            let names = Set(values.map(\.name))
-            let newNames = names.subtracting((parameters ?? []).map(\.name))
-            var identities = (savedParameterIdentities ?? [:]).filter { names.contains($0.key) }
-            if !newNames.isEmpty {
-                var occupied = configurationIdentityReservations()
-                for name in newNames.sorted() {
-                    identities[name] = Self.allocateConfigurationIdentity(reserving: &occupied)
-                }
+        let names = Set(values.map(\.name))
+        let priorNames = Set((parameters ?? []).map(\.name))
+        if !priorNames.isSubset(of: names) {
+            // Capture legacy links before a deleted symbol becomes eligible for reuse.
+            ensureParameterIdentities(for: priorNames)
+            let identities = parameterIDsByName
+            self = mappingParameterFormulas { formula in
+                // This setter also stages expressions that are still being typed.
+                (try? formula.bindingParameters(to: identities)) ?? formula
             }
-            savedParameterIdentities = identities.isEmpty ? nil : identities
-            let liveIDs = Set(identities.values)
-            let locks = (savedLockedParameterIDs ?? []).filter(liveIDs.contains)
-            savedLockedParameterIDs = locks.isEmpty ? nil : locks
         }
-        parameters = values.isEmpty ? nil : values
+        ensureParameterIdentities(for: names)
+        let identities = parameterIDsByName.filter { names.contains($0.key) }
+        savedParameterIdentities = identities.isEmpty ? nil : identities
+        let liveIDs = Set(identities.values)
+        let locks = (savedLockedParameterIDs ?? []).filter(liveIDs.contains)
+        savedLockedParameterIDs = locks.isEmpty ? nil : locks
+        let installed = Dictionary((parameters ?? []).map { ($0.name, $0.formula) }, uniquingKeysWith: { first, _ in first })
+        parameters = values.isEmpty ? nil : values.map { value in
+            guard value.formula.parameterBindings == nil, let prior = installed[value.name],
+                  prior.parameterBindings != nil, prior.withoutParameterBindings == value.formula else { return value }
+            return DocumentParameter(name: value.name, kind: value.kind, formula: prior)
+        }
     }
 
-    public func parameterValues() throws -> [String: ParameterValue] { try DocumentParameter.values(of: parameters ?? []) }
+    public var parameterIDsByName: [String: CADID] { savedParameterIdentities ?? [:] }
+
+    public var parameterNamesByID: [CADID: String] {
+        Dictionary(parameterIDsByName.map { ($0.value, $0.key) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    public mutating func bindParameterReferences() throws {
+        var staged = self
+        staged.ensureParameterIdentities(for: Set((staged.parameters ?? []).map(\.name)))
+        let identities = staged.parameterIDsByName
+        self = try staged.mappingParameterFormulas { try $0.bindingParameters(to: identities) }
+    }
+
+    public func missingParameterBindings() throws -> [MissingParameterBinding] {
+        let liveIDs = Set(parameterIDsByName.values)
+        var seen: Set<CADID> = []
+        var missing: [MissingParameterBinding] = []
+        for formula in authoredParameterFormulas {
+            guard let bindings = formula.parameterBindings else { continue }
+            for symbol in bindings.keys.sorted() {
+                if let id = bindings[symbol], !liveIDs.contains(id), seen.insert(id).inserted {
+                    missing.append(MissingParameterBinding(symbol: symbol, parameterID: id))
+                }
+            }
+        }
+        return missing.sorted { $0.symbol == $1.symbol ? $0.parameterID < $1.parameterID : $0.symbol < $1.symbol }
+    }
+
+    public mutating func rebindMissingParameter(_ source: CADID, to replacement: CADID) throws {
+        guard parameterName(for: source) == nil,
+              let replacementName = parameterName(for: replacement),
+              try missingParameterBindings().contains(where: { $0.parameterID == source }) else {
+            throw SketchError.invalid("Choose a lost parameter link and an existing replacement parameter.")
+        }
+        self = try mappingParameterFormulas { formula in
+            let names = formula.parameterBindings?.filter { $0.value == source }.mapValues { _ in replacementName } ?? [:]
+            guard !names.isEmpty else { return formula }
+            return try formula.remappingReferences(names, parameterIDs: [source: replacement])
+        }
+    }
+
+    public func parameterValues() throws -> [String: ParameterValue] {
+        let resolution = try parameterResolution()
+        for definition in parameters ?? [] { _ = try resolution.value(for: definition.name) }
+        return resolution.values
+    }
 
     public func parameterIdentity(named name: String) -> CADID? { savedParameterIdentities?[name] }
 
@@ -897,7 +1055,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         let definitions = parameters ?? []
         let editable = definitions.filter { !isParameterLocked($0.name) }
         guard !editable.isEmpty else { throw SketchError.invalid("Add an unlocked parameter before saving a configuration.") }
-        _ = try DocumentParameter.values(of: definitions)
+        _ = try parameterValues()
 
         var staged = self
         staged.ensureParameterIdentities(for: Set(definitions.map(\.name)))
@@ -960,8 +1118,11 @@ public struct PartManifest: Codable, Equatable, Sendable {
             guard let formula = overrides[definition.name] else { return definition }
             return DocumentParameter(name: definition.name, kind: definition.kind, formula: formula)
         }
-        _ = try DocumentParameter.values(of: updated)
-        setParameters(updated)
+        var staged = self
+        staged.setParameters(updated)
+        try staged.bindParameterReferences()
+        _ = try staged.parameterValues()
+        self = staged
     }
 
     private func configurationIndex(_ id: CADID) throws -> Int {
@@ -989,7 +1150,16 @@ public struct PartManifest: Codable, Equatable, Sendable {
         guard !missing.isEmpty else { return }
         var occupied = configurationIdentityReservations()
         for name in missing.sorted() {
-            identities[name] = Self.allocateConfigurationIdentity(reserving: &occupied)
+            // Repeated previews of the same revision must use identical IDs.
+            var attempt = 0
+            while true {
+                let id = CADID.derived(from: "mac-cad:parameter/\(documentId)/\(revision)/\(name)/\(attempt)")
+                if occupied.insert(id).inserted {
+                    identities[name] = id
+                    break
+                }
+                attempt += 1
+            }
         }
         savedParameterIdentities = identities
     }
@@ -1000,7 +1170,11 @@ public struct PartManifest: Codable, Equatable, Sendable {
         ids.formUnion(bodies.map(\.id))
         ids.formUnion(assemblyJoints.map(\.id))
         ids.formUnion(screwDrives.map(\.id))
+        ids.formUnion(savedCameraViews.map(\.id))
         if let identities = savedParameterIdentities { ids.formUnion(identities.values) }
+        for formula in authoredParameterFormulas {
+            if let bindings = formula.parameterBindings { ids.formUnion(bindings.values) }
+        }
         for configuration in configurations {
             ids.insert(configuration.id)
             for entry in configuration.overrides { ids.formUnion(entry.referencedParameterIDs) }
@@ -1034,43 +1208,57 @@ public struct PartManifest: Codable, Equatable, Sendable {
         guard !definitions.contains(where: { $0.name == newName }) else {
             throw SketchError.invalid("A parameter named “\(newName)” already exists.")
         }
-        let drawingFormulas = shopDrawings.compactMap { drawing -> ParameterFormula? in
-            if case .coordinateFormula(let formula) = drawing.sectionPosition { return formula }
+        var staged = self
+        try staged.bindParameterReferences()
+        guard let identity = staged.parameterIdentity(named: oldName) else {
+            throw SketchError.invalid("The parameter “\(oldName)” has no document identity.")
+        }
+        staged = try staged.mappingParameterFormulas {
+            try $0.remappingParameterNames([identity: newName], legacyNames: [oldName: newName])
+        }
+        staged.parameters = staged.parameters?.map {
+            DocumentParameter(name: $0.name == oldName ? newName : $0.name, kind: $0.kind, formula: $0.formula)
+        }
+        staged.savedParameterIdentities?[oldName] = nil
+        staged.savedParameterIdentities?[newName] = identity
+        self = staged
+    }
+
+    private var authoredParameterFormulas: [ParameterFormula] {
+        (parameters ?? []).map(\.formula) + features.flatMap { $0.expressions.map(\.formula) } + shopDrawings.compactMap {
+            if case .coordinateFormula(let formula) = $0.sectionPosition { return formula }
             return nil
         }
-        let formulas = definitions.map(\.formula) + features.flatMap { $0.expressions.map(\.formula) } + drawingFormulas
-        guard try !formulas.contains(where: { try ($0.text.contains(newName) && $0.references().contains(newName)) }) else {
-            throw SketchError.invalid("The name “\(newName)” is already used in a formula. Choose a different name.")
+    }
+
+    private func mappingParameterFormulas(_ transform: (ParameterFormula) throws -> ParameterFormula) rethrows -> Self {
+        var staged = self
+        staged.parameters = try parameters?.map {
+            try DocumentParameter(name: $0.name, kind: $0.kind, formula: transform($0.formula))
         }
-        let renamedDefinitions = try definitions.map {
-            try DocumentParameter(name: $0.name == oldName ? newName : $0.name, kind: $0.kind,
-                                  formula: $0.formula.renamingReference(oldName, to: newName))
-        }
-        let renamedFeatures = try features.map { record in
-            var feature = record
-            feature.expressions = try record.expressions.map {
-                try FeatureExpression(field: $0.field, formula: $0.formula.renamingReference(oldName, to: newName))
+        for index in features.indices where !features[index].expressions.isEmpty {
+            staged.features[index].expressions = try features[index].expressions.map {
+                try FeatureExpression(field: $0.field, formula: transform($0.formula))
             }
-            return feature
         }
-        let renamedDrawings = try drawingLayouts?.map { layout in
-            var layout = layout
-            if case .coordinateFormula(let formula) = layout.sectionPosition {
-                layout.sectionPosition = .coordinateFormula(try formula.renamingReference(oldName, to: newName))
+        staged.drawingLayouts = try drawingLayouts?.map { drawing in
+            var drawing = drawing
+            if case .coordinateFormula(let formula) = drawing.sectionPosition {
+                drawing.sectionPosition = try .coordinateFormula(transform(formula))
             }
-            return layout
+            return drawing
         }
-        if let identity = savedParameterIdentities?.removeValue(forKey: oldName) {
-            savedParameterIdentities?[newName] = identity
-        }
-        parameters = renamedDefinitions
-        features = renamedFeatures
-        drawingLayouts = renamedDrawings
+        return staged
     }
 
     public mutating func setShopDrawing(_ settings: ShopDrawingSettings) throws {
         guard bodies.contains(where: { $0.id == settings.bodyID }) else {
             throw SketchError.invalid("Choose a body in this document to save its shop drawing.")
+        }
+        var staged = self, settings = settings
+        if case .coordinateFormula(let formula) = settings.sectionPosition {
+            staged.ensureParameterIdentities(for: Set((parameters ?? []).map(\.name)))
+            settings.sectionPosition = try .coordinateFormula(formula.bindingParameters(to: staged.parameterIDsByName))
         }
         var drawings = shopDrawings
         if let index = drawings.firstIndex(where: { $0.bodyID == settings.bodyID }) {
@@ -1081,16 +1269,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
             }
             drawings.append(settings)
         }
-        drawingLayouts = drawings
-    }
-
-    mutating func resolveParameters() throws {
-        let values = try parameterValues()
-        for index in features.indices where !features[index].expressions.isEmpty {
-            let feature = features[index]
-            do { features[index].parameters = try feature.parameters.resolving(feature.expressions, parameters: values) }
-            catch { throw SketchError.invalid("\(feature.name): \(error.localizedDescription)") }
-        }
+        staged.drawingLayouts = drawings
+        self = staged
     }
 
     func validateResolved() throws {
@@ -1101,8 +1281,25 @@ public struct PartManifest: Codable, Equatable, Sendable {
         func define(_ id: CADID) throws {
             guard identities.insert(id).inserted else { throw SketchError.invalid("Duplicate document identity.") }
         }
+        guard components.count <= PartComponent.maximumCount else {
+            throw SketchError.invalid("A document can store up to \(PartComponent.maximumCount) components, including Root.")
+        }
+        var componentNames: Set<String> = []
+        for component in components {
+            try define(component.id)
+            guard try PartComponent.validatedName(component.name) == component.name,
+                  componentNames.insert(PartComponent.nameKey(component.name)).inserted else {
+                throw SketchError.invalid("Component names must be distinct and have no surrounding whitespace.")
+            }
+        }
+        let componentIDs = Set(components.map(\.id))
+        let componentOwners = componentOwnership
+        let componentBodies = components.isEmpty ? [] : Set(features.flatMap { feature in
+            feature.outputs.lazy.filter { $0.disposition == .create }.map(\.bodyId)
+        })
         var indexById: [CADID: Int] = [:]
         for (index, feature) in features.enumerated() { try define(feature.id); indexById[feature.id] = index }
+        let componentFeatures = components.isEmpty ? [] : Set(indexById.keys)
         func requireSketch(_ id: CADID, _ message: String, field: ModelInputError.Field) throws {
             guard let producer = indexById[id] else { return }
             guard case .sketch = features[producer].parameters else { throw GeometryFailure(.invalidInput, message, fields: field) }
@@ -1128,6 +1325,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
         let requiredPayloads = Set(payloads.filter { $0.purpose == .importedBRep }.map(\.path))
         var referencedPayloads: Set<String> = [], bodyIds: Set<CADID> = []
         for (index, feature) in features.enumerated() {
+            try validateComponentScope(of: feature, componentIDs: componentIDs, knownFeatures: componentFeatures,
+                                       knownBodies: componentBodies, ownership: componentOwners)
             guard (1...128).contains(feature.name.unicodeScalars.count),
                   feature.name == feature.name.trimmingCharacters(in: .whitespacesAndNewlines),
                   feature.inputs.allSatisfy({ $0.producer.flatMap { indexById[$0] }.map { $0 < index } ?? true }) else {
@@ -1193,11 +1392,19 @@ public struct PartManifest: Codable, Equatable, Sendable {
                 try validateSketchProjections(projections, sketch: sketch, expressions: feature.expressions)
             case .extrude(let parameters):
                 try parameters.validate()
-                try validateProfile(feature, mode: parameters.mode, support: parameters.extent == .toFace ? .endFace : nil)
+                if parameters.multipleTargets {
+                    try validateScopedProfile(feature)
+                } else {
+                    try validateProfile(feature, mode: parameters.mode, support: parameters.extent == .toFace ? .endFace : nil)
+                }
                 try validatePatternCenter(parameters.pattern, for: feature)
             case .revolve(let parameters):
                 try parameters.validate()
-                try validateProfile(feature, mode: parameters.mode, support: parameters.axis == .referenceEdge ? .axisEdge : nil)
+                if parameters.multipleTargets {
+                    try validateScopedProfile(feature)
+                } else {
+                    try validateProfile(feature, mode: parameters.mode, support: parameters.axis == .referenceEdge ? .axisEdge : nil)
+                }
                 try validatePatternCenter(parameters.pattern, for: feature)
             case .loft, .hollowLoft, .loftOnBody:
                 if let thickness = feature.parameters.loftWallThickness { try Feature.validateLoftWallThickness(thickness) }
@@ -1221,9 +1428,12 @@ public struct PartManifest: Codable, Equatable, Sendable {
                 guard inputs.target.map({ validUpdate(updated, $0) }) ?? updated.isEmpty else { throw invalidRoles() }
             case .hole(let parameters):
                 let inputs = try feature.validatedHoleInputs(parameters)
-                guard validUpdate(feature.outputs, inputs.target) else { throw invalidRoles() }
+                guard feature.outputs.isEmpty || feature.outputs == inputs.targets.map({ .updating($0.bodyId) }) else { throw invalidRoles() }
                 // A removed layout sketch remains a repairable reference.
                 if let id = inputs.sketch { try requireSketch(id, "Hole centers require an upstream sketch.", field: .profile) }
+            case .repeatFeature(let parameters):
+                let inputs = try feature.validatedRepeatInputs(mode: parameters.mode)
+                guard feature.outputs.isEmpty || feature.outputs == inputs.targets.map({ .updating($0.bodyId) }) else { throw invalidRoles() }
             case .shell:
                 guard feature.inputs.count == 2, case .target(let target) = feature.inputs[0],
                       case .face(let support, let key) = feature.inputs[1], support == target, key.isProvenanceKey,
@@ -1232,6 +1442,11 @@ public struct PartManifest: Codable, Equatable, Sendable {
                 guard validUpdate(feature.outputs, try feature.validatedDraftInputs().target) else { throw invalidRoles() }
             case .thread:
                 guard validUpdate(feature.outputs, try feature.validatedThreadInputs().target) else { throw invalidRoles() }
+            case .socketHeadFastener:
+                guard feature.inputs.isEmpty, feature.outputs.count <= 1, feature.outputs.allSatisfy({ output in
+                    output.disposition == .create && output.sweepCaps == nil
+                        && output.provenanceKey == Feature.socketHeadFastenerOutputKey(for: feature.id)
+                }) else { throw invalidRoles() }
             case .leadScrew:
                 guard feature.inputs.isEmpty, feature.outputs.count <= 1, feature.outputs.allSatisfy({ output in
                     output.disposition == .create && output.sweepCaps == nil
@@ -1298,11 +1513,14 @@ public struct PartManifest: Codable, Equatable, Sendable {
                       validCopyUpdates(feature.outputs, result: parameters.result, target: target) else { throw invalidRoles() }
             case .bodySplit:
                 guard feature.inputs.count == 2, case .target(let target) = feature.inputs[0],
-                      Self.validModelPlane(feature.inputs[1]),
+                      Self.validModelPlane(feature.inputs[1]) || feature.splitSketchPlane != nil,
                       validUpdate(feature.outputs.filter { $0.disposition == .update }, target),
                       feature.outputs.filter({ $0.disposition == .create }).allSatisfy({
                           Self.validDerivedOutput($0, prefix: "split/", suffix: "/positive")
                       }) else { throw invalidRoles() }
+                if let sketch = feature.splitSketchPlane, let sourceIndex = indexById[sketch] {
+                    guard case .sketch = features[sourceIndex].parameters else { throw invalidRoles() }
+                }
             case .fillet(let radius), .chamfer(let radius):
                 let edgeOp = try feature.validatedEdgeInputs()
                 guard ModelLimits.positiveLength.contains(radius), validUpdate(feature.outputs, edgeOp.target) else { throw invalidRoles() }
@@ -1326,6 +1544,13 @@ public struct PartManifest: Codable, Equatable, Sendable {
             try define(joint.id)
         }
         for drive in screwDrives { try define(drive.id) }
+        guard savedCameraViews.count <= SavedCameraView.maximumCount else {
+            throw SketchError.invalid("A project supports at most \(SavedCameraView.maximumCount) saved views.")
+        }
+        guard Set(savedCameraViews.map(\.nameKey)).count == savedCameraViews.count else {
+            throw SketchError.invalid("A saved view with this name already exists.")
+        }
+        for view in savedCameraViews { try define(view.id) }
         let parameterIdentities = savedParameterIdentities ?? [:]
         let parameterIDs = Set(parameterIdentities.values)
         let parameterNames = Set((parameters ?? []).map(\.name))
@@ -1344,6 +1569,10 @@ public struct PartManifest: Codable, Equatable, Sendable {
         let configuredIDs = Set(configurations.flatMap { $0.overrides.flatMap(\.referencedParameterIDs) })
         guard configuredIDs.intersection(identities).isSubset(of: parameterIDs) else {
             throw SketchError.invalid("A configuration references an identity that is not a parameter.")
+        }
+        let boundIDs = Set(authoredParameterFormulas.flatMap { $0.parameterBindings.map { Array($0.values) } ?? [] })
+        guard boundIDs.intersection(identities).isSubset(of: parameterIDs) else {
+            throw SketchError.invalid("A formula references an identity that is not a parameter.")
         }
         let jointBodyIDs = Set(assemblyJoints.flatMap { [$0.parent.bodyID, $0.child.bodyID] }
                                + screwDrives.flatMap { [$0.shaft.bodyID, $0.nut.bodyID] })
@@ -1414,6 +1643,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
                     throw SketchError.invalid("A projected circle, arc, or spline requires one source-controlled curve lock.")
                 }
                 unownedLocks.remove(anchor.id)
+            case .point:
+                throw SketchError.invalid("A sketch point cannot receive a projected edge.")
             }
         }
         guard unownedLocks.isEmpty else {
@@ -1422,6 +1653,14 @@ public struct PartManifest: Codable, Equatable, Sendable {
     }
 
     private enum ProfileSupport { case endFace, axisEdge }
+
+    private func validateScopedProfile(_ feature: Feature) throws {
+        let targets = try feature.validatedScopedProfileInputs()
+        let retained = feature.isScopedProfileJoin ? targets.prefix(1) : targets[...]
+        guard feature.outputs.isEmpty || feature.outputs == retained.map({ FeatureOutput.updating($0.bodyId) }) else {
+            throw invalidRoles()
+        }
+    }
 
     private func validateProfile(_ feature: Feature, mode: ExtrudeParameters.Mode, support: ProfileSupport?) throws {
         let sweepInputCount = mode == .newBody ? 1 : 2
@@ -1448,7 +1687,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
 
     private func invalidRoles() -> SketchError { .invalid("Feature inputs or outputs do not match its operation.") }
     private func validUpdate(_ outputs: [FeatureOutput], _ target: BodyVersion) -> Bool {
-        outputs.isEmpty || outputs == [FeatureOutput(target.bodyId, .update, "target/\(target.bodyId)")]
+        outputs.isEmpty || outputs == [.updating(target.bodyId)]
     }
 }
 

@@ -95,7 +95,7 @@ public struct SketchTrimPlan: Sendable {
                 case .start: return !fragments.contains(where: \.keepsStart)
                 case .end: return !fragments.contains(where: \.keepsEnd)
                 case .entity: return fragments.count > 1 || constraint.kind.dependsOnSpan
-                case .control1, .control2: return true
+                case .point, .control1, .control2: return true
                 case .center, .origin: return false
                 }
             }
@@ -122,7 +122,8 @@ private func boundaryReference(at point: Point2, on boundaries: [SketchEntity], 
     }
     if endpoints.count == 1 { return endpoints[0] }
     guard endpoints.isEmpty, eligible.count == 1, let boundary = eligible.first,
-          boundary.curve.kind != .spline, boundary.curve.distance(to: point) <= tolerance else { return nil }
+          boundary.curve.isProfileEdge, boundary.curve.kind != .spline,
+          boundary.curve.distance(to: point) <= tolerance else { return nil }
     return SketchRef(boundary.id, .entity)
 }
 
@@ -411,7 +412,7 @@ public extension SketchDraft {
         guard Self.thinWallThicknessRange.contains(thickness) else {
             throw ThinWallProfileError.thickness("Enter a wall thickness from 0.002 to 100,000 mm.")
         }
-        let source = entities.filter { !$0.construction }, half = thickness / 2
+        let source = entities.filter(\.contributesToProfile), half = thickness / 2
         let section: [SketchEntity]
         if source.count == 1, let circle = source.first, case .circle(let center, let radius) = circle.curve {
             guard circle.curve.isValid(in: coordinateSpace), circle.curve.offsetFits(in: coordinateSpace) else {
@@ -502,7 +503,7 @@ public extension SketchDraft {
             }
             for (sourceID, outputID) in zip(link.sourceIDs, link.outputIDs) {
                 guard let source = byID[sourceID], let output = byID[outputID],
-                      !source.construction, !output.construction, source.curve.kind == output.curve.kind,
+                      source.contributesToProfile, output.contributesToProfile, source.curve.kind == output.curve.kind,
                       source.curve.kind != .spline,
                       (source.curve.kind == .circle) == (link.sourceIDs.count == 1) else { throw invalid }
             }
@@ -548,7 +549,7 @@ extension SketchDraft {
 
     private func analyticOutlineOffset(from seed: CADID, distance: Double, outward: Bool) throws -> (sourceIDs: [CADID], curves: [Curve]) {
         try Self.validateOutlineDistance(distance)
-        let boundaries = entities.filter { !$0.construction }
+        let boundaries = entities.filter(\.contributesToProfile)
         guard let source = boundaries.first(where: { $0.id == seed }), source.curve.isValid(in: coordinateSpace) else {
             throw SketchError.invalid("Select a circle, line, or arc from the outline to offset.")
         }
@@ -656,7 +657,7 @@ private struct OffsetOutline {
                     throw ShiftFailure.collapsed
                 }
                 return .arc(center: center, radius: newRadius, startAngle: start, sweep: sweep)
-            case .circle, .spline: throw ShiftFailure.unsupported
+            case .point, .circle, .spline: throw ShiftFailure.unsupported
             }
         }
         let corners = try curves.indices.map { index -> Point2 in
@@ -725,7 +726,8 @@ private struct OffsetOutline {
     }
 
     private static func contacts(_ first: Curve, _ second: Curve, excluding joints: [Point2]) throws -> Bool {
-        guard boxesOverlap(first.trimBounds, second.trimBounds, margin: 2 * tolerance) else { return false }
+        guard let firstSupport = first.trimSupport, let secondSupport = second.trimSupport,
+              boxesOverlap(first.trimBounds, second.trimBounds, margin: 2 * tolerance) else { return false }
         func excluded(_ point: Point2) -> Bool { joints.contains { simd_distance($0, point) <= tolerance } }
         if overlaps(first, second) { return true }
         for (curve, other) in [(first, second), (second, first)] {
@@ -733,7 +735,7 @@ private struct OffsetOutline {
                 return true
             }
         }
-        for point in try first.trimSupport.intersections(with: second.trimSupport)
+        for point in try firstSupport.intersections(with: secondSupport)
             where !excluded(point) && first.trimParameter(at: point) != nil && second.trimParameter(at: point) != nil {
             return true
         }
@@ -816,7 +818,7 @@ private struct OffsetOutline {
                     if center.x + (cos(start + (a + b) * 0.5 * sweep) >= 0 ? width : -width) > 0 { hits += 1 }
                 }
             case .circle(let center, let radius): if simd_distance(point, center) < radius { hits += 1 }
-            case .spline: return false
+            case .point, .spline: return false
             }
         }
         return !hits.isMultiple(of: 2)
@@ -975,7 +977,7 @@ extension Curve {
         case .arc(_, _, let start, let sweep):
             let angle = role == .end ? start + sweep : start
             return (sweep > 0 ? 1 : -1) * Point2(-sin(angle), cos(angle))
-        case .circle, .spline: return nil
+        case .point, .circle, .spline: return nil
         }
     }
 
@@ -987,7 +989,7 @@ extension Curve {
         case .arc(_, _, let start, let sweep):
             let first = Self.positiveAngle(sweep > 0 ? start : start + sweep), end = first + abs(sweep)
             return end > turn ? [first...turn, 0...(end - turn)] : [first...end]
-        case .line, .spline: return []
+        case .point, .line, .spline: return []
         }
     }
 
@@ -1018,16 +1020,16 @@ extension Curve {
 public extension SketchDraft {
     func trimPlan(for entity: CADID) throws -> SketchTrimPlan {
         try requireUnlinkedForEdit([entity], action: "trimming")
-        guard let source = entities.first(where: { $0.id == entity }), source.curve.isValid(in: coordinateSpace) else {
+        guard let source = entities.first(where: { $0.id == entity }), source.curve.isValid(in: coordinateSpace),
+              let support = source.curve.trimSupport else {
             throw SketchError.invalid("Select a sketch curve to trim.")
         }
         let curve = source.curve, sourceBounds = curve.trimBounds, aabbMargin = 2 * SketchSolver.linearTolerance
-        let support = curve.trimSupport, parameterTolerance = SketchSolver.linearTolerance / curve.trimLength
+        let parameterTolerance = SketchSolver.linearTolerance / curve.trimLength
         let closed = curve.kind == .circle
         var intersections: [(parameter: Double, boundary: SketchEntity)] = []
         for other in entities where other.id != entity && other.curve.isValid(in: coordinateSpace) {
-            guard boxesOverlap(sourceBounds, other.curve.trimBounds, margin: aabbMargin) else { continue }
-            let boundary = other.curve.trimSupport
+            guard let boundary = other.curve.trimSupport, boxesOverlap(sourceBounds, other.curve.trimBounds, margin: aabbMargin) else { continue }
             if case .spline(let first) = support, case .spline(let second) = boundary {
                 // Retain each intersection's parameter on the actual segment.
                 intersections += try first.intersectionParameters(with: second).map { ($0.first, other) }
@@ -1112,7 +1114,8 @@ public extension SketchDraft {
         guard !linkedPatternEntities.contains(entity) else { throw SketchError.invalid("Extend the pattern source curve or make the pattern independent.") }
         guard !linkedMirrorEntities.contains(entity) else { throw SketchError.invalid("Extend the mirror source or make the mirrored copy independent.") }
         guard let source = entities.first(where: { $0.id == entity }), source.curve.isValid(in: coordinateSpace),
-              let ray = SketchExtensionRay(source.curve, from: endpoint), let origin = source.curve.point(endpoint) else {
+              let ray = SketchExtensionRay(source.curve, from: endpoint), let origin = source.curve.point(endpoint),
+              let support = source.curve.trimSupport else {
             throw SketchError.invalid("Choose the start or end of a line or arc to extend.")
         }
         let affected = constraints.filter { $0.refs.contains { $0.entityId == entity } }
@@ -1120,10 +1123,11 @@ public extension SketchDraft {
             throw SketchError.invalid("Make the projected edge independent before extending it.")
         }
 
-        let tolerance = SketchSolver.linearTolerance, ends: [SketchRef.Role] = [.start, .end], support = source.curve.trimSupport
+        let tolerance = SketchSolver.linearTolerance, ends: [SketchRef.Role] = [.start, .end]
         let meets = SketchError.invalid("The selected endpoint already meets another curve.")
         var hits: [(travel: Double, boundary: SketchEntity)] = [], overlap = Double.infinity, fullTurn = false, tangent = false
         for other in entities where other.id != entity && other.curve.isValid(in: coordinateSpace) {
+            guard let boundary = other.curve.trimSupport else { continue }
             if ends.contains(where: { other.curve.point($0).map { simd_distance($0, origin) <= tolerance } == true }) { throw meets }
             if let interval = ray.coincidentInterval(of: other.curve) {
                 if interval.contains(0) || abs(interval.upperBound) <= tolerance { throw meets }
@@ -1137,7 +1141,7 @@ public extension SketchDraft {
                 continue
             }
             let points: [Point2]
-            do { points = try support.intersections(with: other.curve.trimSupport) }
+            do { points = try support.intersections(with: boundary) }
             catch { throw SketchError.invalid("The continuation and another curve overlap within sketch precision.") }
             for point in points {
                 guard let parameter = other.curve.trimParameter(at: point) else { continue }
@@ -1204,7 +1208,7 @@ private enum SketchExtensionRay {
             let forward = sweep > 0 ? 1.0 : -1.0
             self = .arc(center: center, radius: radius, angle: endpoint == .start ? angle : angle + sweep,
                         direction: endpoint == .start ? -forward : forward, maximumTravel: radius * (2 * .pi - abs(sweep)))
-        case .circle, .spline: return nil
+        case .point, .circle, .spline: return nil
         }
     }
 
@@ -1229,7 +1233,7 @@ private enum SketchExtensionRay {
             switch curve {
             case .line(let a, let b): points = [a, b]
             case .spline(let a, let b, let c, let d): points = [a, b, c, d]
-            case .arc, .circle: return nil
+            case .point, .arc, .circle: return nil
             }
             let normal = perp(direction), relative = points.map { $0 - origin }
             guard relative.allSatisfy({ abs(simd_dot($0, normal)) <= 32 * Double.ulpOfOne * max(1, simd_length($0)) }) else { return nil }
@@ -1247,7 +1251,7 @@ private enum SketchExtensionRay {
                 let progress = Curve.positiveAngle(direction * (entry - angle)), turn = 2 * Double.pi
                 let first = progress + abs(sweep) >= turn ? progress - turn : progress
                 return (radius * first)...(radius * (first + abs(sweep)))
-            case .line, .spline: return nil
+            case .point, .line, .spline: return nil
             }
         }
     }
@@ -1268,6 +1272,7 @@ private enum SketchExtensionRay {
         let other: Point2
         var spline: TrimSpline?
         switch curve {
+        case .point: return false
         case .line(let start, let end): other = end - start
         case .circle(let center, _), .arc(let center, _, _, _): other = perp(point - center)
         case .spline(let a, let b, let c, let d):
@@ -1316,9 +1321,63 @@ private enum SketchExtensionRay {
     }
 }
 
-private extension Curve {
-    var trimLength: Double {
+extension Curve {
+    public var supportsAnalyticSnap: Bool { analyticSnapSupport != nil }
+
+    /// Finds isolated intersections on the actual segments or signed circular spans.
+    public func finiteSnapIntersections(with other: Curve) -> [Point2] {
+        guard let a = analyticSnapSupport, let b = other.analyticSnapSupport else { return [] }
+        // Evaluating the same supports in the same order gives identical results
+        // when the caller's curve order changes.
+        let (first, second) = a.key <= b.key ? (a.curve, b.curve) : (b.curve, a.curve)
+        let points = (try? first.intersections(with: second)) ?? []
+        return Self.orderedSnapPoints(points.filter { containsSnapPoint($0) && other.containsSnapPoint($0) })
+    }
+
+    /// Returns contact points for straight lines from an external anchor to this circle or arc.
+    public func externalTangentSnapPoints(from anchor: Point2) -> [Point2] {
+        guard case .circle(let center, let radius)? = analyticSnapSupport?.curve,
+              SketchCoordinateSpace.planarFace.contains(anchor) else { return [] }
+        let outward = anchor - center
+        let distance = hypot(outward.x, outward.y)
+        guard distance - radius > 4 * max(distance.ulp, radius.ulp) else { return [] }
+        let direction = outward / distance, ratio = radius / distance
+        let foot = center + (radius * ratio) * direction
+        let offset = (radius * sqrt((1 - ratio) * (1 + ratio))) * perp(direction)
+        return Self.orderedSnapPoints([foot - offset, foot + offset].filter(containsSnapPoint))
+    }
+
+    private var analyticSnapSupport: (curve: TrimSupport, key: (Int, Double, Double, Double, Double))? {
+        guard isValid(in: .planarFace) else { return nil }
         switch self {
+        case .line(let start, let end): return (.line(start, end - start), (0, start.x, start.y, end.x, end.y))
+        case .circle(let center, let radius), .arc(let center, let radius, _, _):
+            return (.circle(center, radius), (1, center.x, center.y, radius, 0))
+        case .point, .spline: return nil
+        }
+    }
+
+    private static func orderedSnapPoints(_ points: [Point2]) -> [Point2] {
+        let sorted = points.filter(SketchCoordinateSpace.planarFace.contains).sorted { ($0.x, $0.y) < ($1.x, $1.y) }
+        return sorted.reduce(into: []) { result, point in
+            if let prior = result.last, simd_distance(prior, point) <= SketchSolver.linearTolerance { return }
+            result.append(point)
+        }
+    }
+
+    private func containsSnapPoint(_ point: Point2) -> Bool {
+        if (0...1).contains(trimParameter(for: point)) { return true }
+        guard let start = self.point(.start), let end = self.point(.end) else { return false }
+        // The reconstructed root can round beyond an endpoint. Accept that
+        // roundoff without extending the finite curve by the sketch join tolerance.
+        let bounds = trimBounds
+        let scale = max(1, abs(bounds.low.x), abs(bounds.low.y), abs(bounds.high.x), abs(bounds.high.y))
+        return min(simd_distance(start, point), simd_distance(end, point)) <= 16 * scale.ulp
+    }
+
+    fileprivate var trimLength: Double {
+        switch self {
+        case .point: 0
         case .line(let a, let b): simd_distance(a, b)
         case .arc(_, let radius, _, let sweep): radius * abs(sweep)
         case .circle(_, let radius): 2 * .pi * radius
@@ -1326,8 +1385,9 @@ private extension Curve {
         }
     }
 
-    var trimBounds: (low: Point2, high: Point2) {
+    fileprivate var trimBounds: (low: Point2, high: Point2) {
         switch self {
+        case .point(let position): (position, position)
         case .line(let a, let b): (simd_min(a, b), simd_max(a, b))
         case .circle(let center, let radius), .arc(let center, let radius, _, _):
             (center - Point2(repeating: radius), center + Point2(repeating: radius))
@@ -1336,8 +1396,9 @@ private extension Curve {
         }
     }
 
-    var trimSupport: TrimSupport {
+    fileprivate var trimSupport: TrimSupport? {
         switch self {
+        case .point: nil
         case .line(let a, let b): .line(a, b - a)
         case .arc(let center, let radius, _, _), .circle(let center, let radius): .circle(center, radius)
         case .spline(let a, let b, let c, let d): .spline(TrimSpline(a, b, c, d))
@@ -1356,7 +1417,7 @@ private extension Curve {
         return (0...1).contains(parameter) ? parameter : nil
     }
 
-    func closestTrimParameter(to point: Point2) -> Double {
+    fileprivate func closestTrimParameter(to point: Point2) -> Double {
         let parameter = trimParameter(for: point)
         if (0...1).contains(parameter) { return parameter }
         if case .line = self { return min(1, max(0, parameter)) }
@@ -1364,8 +1425,9 @@ private extension Curve {
         return simd_distance(point, start) <= simd_distance(point, end) ? 0 : 1
     }
 
-    func trimParameter(for point: Point2) -> Double {
+    fileprivate func trimParameter(for point: Point2) -> Double {
         switch self {
+        case .point: return .infinity
         case .line(let a, let b):
             let tangent = b - a
             return simd_dot(point - a, tangent) / simd_length_squared(tangent)
@@ -1379,8 +1441,9 @@ private extension Curve {
         }
     }
 
-    func trimmed(from start: Double, to end: Double) -> Curve {
+    fileprivate func trimmed(from start: Double, to end: Double) -> Curve {
         switch self {
+        case .point: return self
         case .line(let a, let b): return .line(a + (b - a) * start, a + (b - a) * end)
         case .arc(let center, let radius, let angle, let sweep):
             return .arc(center: center, radius: radius, startAngle: Self.positiveAngle(angle + sweep * start), sweep: sweep * (end - start))
@@ -1391,6 +1454,11 @@ private extension Curve {
             let (_, fragment) = prefix.split(at: start / end)
             return .spline(start: fragment.a, control1: fragment.b, control2: fragment.c, end: fragment.d)
         }
+    }
+
+    func supportIntersections(with other: Curve) throws -> [Point2] {
+        guard let first = trimSupport, let second = other.trimSupport else { return [] }
+        return try first.intersections(with: second)
     }
 }
 
@@ -1831,14 +1899,15 @@ public struct SketchSelectionBox: Sendable {
         self.maximum = valid ? simd_max(minimum, maximum) : maximum
     }
 
-    /// Selects whole curves in sketch order. The rectangle includes its boundary.
+    /// Selects whole sketch entities in sketch order. The rectangle includes its boundary.
     public func hits(in entities: [SketchEntity], mode: Mode) -> [SketchRef] {
         guard Self.isFinite(minimum), Self.isFinite(maximum) else { return [] }
-        return entities.compactMap { contains($0.curve, mode: mode) ? SketchRef($0.id, .entity) : nil }
+        return entities.compactMap { contains($0.curve, mode: mode) ? $0.wholeReference : nil }
     }
 
     public func closestVisiblePoint(on curve: Curve, to cursor: Point2, splineDeviation: Double) -> Point2? {
         switch curve {
+        case .point(let position): return contains(position) ? position : nil
         case .line(let start, let end):
             return closestVisiblePoint(onLineFrom: start, to: end, near: cursor)
         case .circle(let center, let radius):
@@ -1875,6 +1944,7 @@ public struct SketchSelectionBox: Sendable {
 
     private func contains(_ curve: Curve, mode: Mode) -> Bool {
         switch curve {
+        case .point(let position): return contains(position)
         case .line(let start, let end):
             guard Self.isFinite(start), Self.isFinite(end) else { return false }
             return matches(Self(minimum: start, maximum: end), mode: mode) { lineInterval(from: start, to: end) != nil }

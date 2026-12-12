@@ -260,12 +260,15 @@ struct BlueprintHoleAnnotation {
     let hole: HoleParameters; let unit: LengthUnit; let diagnostics: CutPatternDiagnostics?
     let lengthScale: Double; let angularSense: Double
     let retainedCount: Int?
+    let verifiedPreset: HolePreset?
+    let includesExistingSeed: Bool
 
     init(hole: HoleParameters, unit: LengthUnit, diagnostics: CutPatternDiagnostics?, lengthScale: Double = 1, angularSense: Double = 1,
-         retainedCount: Int? = nil) {
+         retainedCount: Int? = nil, verifiedPreset: HolePreset? = nil, includesExistingSeed: Bool = false) {
         self.hole = hole; self.unit = unit; self.diagnostics = diagnostics
         self.lengthScale = lengthScale; self.angularSense = angularSense
-        self.retainedCount = retainedCount
+        self.retainedCount = retainedCount; self.verifiedPreset = verifiedPreset
+        self.includesExistingSeed = includesExistingSeed
     }
 
     var lines: [String] {
@@ -279,6 +282,7 @@ struct BlueprintHoleAnnotation {
         let cutCount = retainedCount ?? positions.cutCount
         let isSubset = cutCount < positions.cutCount
         var result = ["\(isMultiple ? "\(cutCount)× " : "")Ø\(length(hole.diameter)) · \(depth)"]
+        if let verifiedPreset { result.append(verifiedPreset.label) }
         if let offset = hole.endOffset, offset != 0 { result.append("End offset \(signedLength(offset))") }
         switch hole.entrance {
         case .standard: break
@@ -304,7 +308,8 @@ struct BlueprintHoleAnnotation {
         }
         if isSubset { result.append("\(cutCount) of \(positions.cutCount) cut positions verified on this body") }
         if isMultiple, positions.cutCount < positions.count {
-            let reasons = [(positions.omitted.count, "omitted"), (positions.missed.count, "off stock"),
+            let existing = includesExistingSeed ? 1 : 0
+            let reasons = [(existing, "existing source"), (positions.omitted.count - existing, "omitted"), (positions.missed.count, "off stock"),
                            (positions.coincident.count, "coincident")].compactMap { $0 > 0 ? "\($0) \($1)" : nil }
             result.append((["\(positions.count) planned"] + reasons).joined(separator: " · "))
         }

@@ -7,6 +7,7 @@ from pathlib import Path
 import selectors
 import subprocess
 import sys
+import time
 from uuid import uuid4
 from xml.etree import ElementTree
 
@@ -141,7 +142,319 @@ def check(client, scratch):
     threaded = check_thread(client, scratch)
     client.call("close_document", document=threaded)
     check_pocket(client, scratch)
+    check_modeling_plan(client, scratch)
+    check_workflow(client, scratch)
+    check_face_modeling(client, scratch)
+    check_sketch_region(client, scratch)
+    check_curved_sketch_region(client, scratch)
     assert client.call("list_documents") == {"documents": []}
+
+
+def wait_for_plan(client, document, preview, expected):
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        receipt = client.call("plan_status", document=document)
+        assert receipt["planId"] == preview["planId"], receipt
+        if receipt["status"] != "preparing":
+            assert receipt["status"] == expected, receipt
+            return receipt
+        time.sleep(0.02)
+    raise TimeoutError("Modeling plan did not finish in the visible app")
+
+
+def check_modeling_plan(client, scratch):
+    document = client.call("new_document")["id"]
+    assert client.call("plan_status", document=document) == {"status": "idle"}
+    steps = [
+        {"command": "maccad_create_sketch", "as": "outline",
+         "arguments": {"shape": "rectangle", "plane": "XY", "width": 30, "height": 20}},
+        {"command": "maccad_extrude", "as": "stock", "arguments": {"sketch": "$outline", "distance": 4}},
+        {"command": "maccad_set_body", "arguments": {
+            "body": {"$result": {"step": 1, "path": ["bodies", 0, "id"]}},
+            "name": "MCP Planned Plate", "appearance": "aluminum"}},
+    ]
+
+    def begin(use_steps):
+        return client.call("preview_plan", document=document, revision=0, label="Build a plate", steps=use_steps)
+
+    forbidden = [{"command": "maccad_export_model", "arguments": {}}]
+    rejected = client.request("tools/call", name="maccad_preview_plan",
+                              arguments={"document": document, "revision": 0, "steps": forbidden})
+    assert rejected["error"]["code"] == -32602, rejected
+    invalid_step = {"command": "maccad_extrude",
+                    "arguments": {"sketch": "$outline.featureID", "distance": -1}}
+    failed = wait_for_plan(client, document, begin([steps[0], invalid_step]), "failed")
+    assert failed["completedSteps"] == 1 and "Step 2" in failed["message"], failed
+    assert client.call("get_model", document=document)["manifest"]["features"] == []
+    canceled = wait_for_plan(client, document, begin(steps), "ready")
+    assert client.call("cancel_plan", document=document, planId=canceled["planId"])["status"] == "canceled"
+    client.call("apply_plan", error=True, document=document, planId=canceled["planId"])
+
+    preview = begin(steps)
+    assert preview["status"] == "preparing"
+    ready = wait_for_plan(client, document, preview, "ready")
+    (proof,) = ready["bodies"]
+    assert proof["solidCount"] == 1 and math.isclose(proof["volumeMM3"], 2400, abs_tol=1e-7), ready
+    assert proof["id"] == ready["results"][1]["bodyID"]
+    assert ready["results"][2]["bodyID"] == proof["id"]
+    model = client.call("get_model", document=document)
+    assert model["document"]["revision"] == 0 and not model["document"]["dirty"] and not model["document"]["canUndo"]
+    assert model["manifest"]["features"] == []
+    client.call("apply_plan", error=True, document=document, planId=canceled["planId"])
+    applied = client.call("apply_plan", document=document, planId=ready["planId"])
+    assert applied["revision"] == 1 and applied["canUndo"] and applied["bodies"] == [proof]
+    assert client.call("plan_status", document=document)["status"] == "applied"
+    undone = client.call("history", document=document, revision=1, action="undo")
+    assert not undone["bodies"] and not undone["canUndo"] and undone["canRedo"]
+    redone = client.call("history", document=document, revision=undone["revision"], action="redo")
+    assert redone["bodies"] == [proof]
+    path = str(scratch / "MCP Modeling Plan.maccad")
+    client.call("save_document", document=document, path=path)
+    client.call("close_document", document=document)
+    reopened = client.call("open_document", path=path)
+    assert reopened["bodies"] == [proof]
+    model = client.call("get_model", document=reopened["id"])
+    (record,) = model["manifest"]["bodies"]
+    assert record["name"] == "MCP Planned Plate" and record["appearance"] == "aluminum"
+    client.call("close_document", document=reopened["id"])
+
+
+def check_workflow(client, scratch):
+    document = client.call("new_document")["id"]
+    client.call("start_workflow_recording", document=document)
+    profile = client.call("create_sketch", document=document, revision=0, plane="XY",
+                          shape="rectangle", width=30, height=20)
+    stock = client.call("extrude", document=document, revision=1, sketch=profile["feature"]["id"], distance=4)
+    source = stock["bodies"][0]["id"]
+    bore = client.call("create_sketch", document=document, revision=2, plane="XY",
+                       shape="circle", radius=3, origin=[15, 10])
+    client.call("extrude", document=document, revision=3, sketch=bore["feature"]["id"],
+                target=source, distance=12, mode="cut")
+    client.call("set_view", document=document, orientation="Isometric")
+    client.call("set_body", document=document, revision=4, body=source, name="$Shop Plate", appearance="steel")
+    captured = client.call("stop_workflow_recording", document=document)
+    assert len(captured["steps"]) == 5 and captured["message"] is None, captured
+    saved = client.call("save_workflow_recording", document=document, name="Drilled Plate")
+    client.call("save_workflow", error=True, workflow=saved)
+    workflow = saved["id"]
+    adjusted = client.call("configure_workflow_input", workflowId=workflow, step=1,
+                           path=["feature", "parameters", "distance"], name="thickness")
+    assert adjusted["variables"] == [{"name": "thickness", "type": "number", "defaultValue": 4}], adjusted
+    output = scratch / "Drilled Plate Workflow.json"
+    client.call("export_workflow", workflowId=workflow, path=str(output))
+    assert json.loads(output.read_bytes()) == adjusted
+    client.call("export_workflow", error=True, workflowId=workflow, path=str(output))
+    imported = client.call("import_workflow", path=str(output))
+    assert imported["id"] != workflow and imported["steps"] == adjusted["steps"], imported
+    assert len(client.call("list_workflows")["workflows"]) == 2
+    client.call("delete_workflow", workflowId=workflow)
+
+    replay = client.call("new_document")["id"]
+    request = {"document": replay, "revision": 0, "workflowId": imported["id"]}
+    client.call("preview_workflow", error=True, values={"thickness": True}, **request)
+    ready = wait_for_plan(client, replay, client.call("preview_workflow", values={"thickness": 8}, **request), "ready")
+    (body,) = ready["bodies"]
+    assert body["id"] != source and body["solidCount"] == 1, body
+    assert math.isclose(body["volumeMM3"], 8 * (600 - 9 * math.pi), abs_tol=1e-6), body
+    assert client.call("get_model", document=replay)["manifest"]["features"] == []
+    client.call("cancel_plan", document=replay, planId=ready["planId"])
+    ready = wait_for_plan(client, replay, client.call("preview_workflow", values={"thickness": 8}, **request), "ready")
+    applied = client.call("apply_plan", document=replay, planId=ready["planId"])
+    assert applied["revision"] == 1
+    model = client.call("get_model", document=replay)
+    assert model["manifest"]["bodies"][0]["name"] == "$Shop Plate"
+    assert model["manifest"]["bodies"][0]["appearance"] == "steel"
+    undo = client.call("history", document=replay, revision=1, action="undo")
+    assert not undo["bodies"] and not undo["canUndo"]
+    client.call("history", document=replay, revision=undo["revision"], action="redo")
+    for handle, filename in [(document, "MCP Workflow Source.maccad"), (replay, "MCP Workflow Replay.maccad")]:
+        client.call("save_document", document=handle, path=str(scratch / filename))
+        client.call("close_document", document=handle)
+
+
+def check_sketch_region(client, scratch):
+    document = client.call("new_document")["id"]
+    created = client.call("create_sketch", document=document, revision=0, plane="XY",
+                          shape="rectangle", width=60, height=40)
+    feature = created["feature"]
+    sketch = feature["id"]
+    divider = {"id": str(uuid4()), "kind": "line", "start": [20, -5], "end": [20, 45], "construction": False}
+    feature["parameters"]["entities"].append(divider)
+    divided = client.call("edit_feature", document=document, revision=created["revision"],
+                          action="replace", featureID=sketch, feature=feature)
+    options = client.call("get_sketch_regions", document=document, sketch=sketch)
+    assert options["total"] == 2, options
+    left, right = options["items"]
+    assert [left["areaMM2"], right["areaMM2"]] == [800, 1600], options
+    steps = [{"command": "maccad_extrude",
+              "arguments": {"sketch": sketch, "distance": 6, "profileRegion": left["reference"]}}]
+    request = {"document": document, "revision": divided["revision"], "steps": steps}
+    ready = wait_for_plan(client, document, client.call("preview_plan", **request), "ready")
+    assert math.isclose(ready["bodies"][0]["volumeMM3"], 4800, abs_tol=1e-6), ready
+    client.call("cancel_plan", document=document, planId=ready["planId"])
+    assert client.call("get_model", document=document)["document"]["bodies"] == []
+    ready = wait_for_plan(client, document, client.call("preview_plan", **request), "ready")
+    applied = client.call("apply_plan", document=document, planId=ready["planId"])
+    origin = applied["bodies"][0]
+    divider["start"] = [30, 0]
+    divider["end"] = [30, 40]
+    resized = client.call("edit_feature", document=document, revision=applied["revision"],
+                          action="replace", featureID=sketch, feature=feature)
+    (body,) = resized["bodies"]
+    assert body["id"] == origin["id"] and body["featureID"] == origin["featureID"]
+    assert math.isclose(body["volumeMM3"], 7200, abs_tol=1e-6), body
+    assert client.call("get_sketch_regions", document=document, sketch=sketch)["items"][0]["reference"] == left["reference"]
+    removed = json.loads(json.dumps(feature))
+    removed["parameters"]["entities"].pop()
+    error = client.call("edit_feature", document=document, revision=resized["revision"], action="replace",
+                        featureID=sketch, feature=removed, error=True)
+    assert "selected sketch region changed" in error, error
+    cut = client.call("extrude", document=document, revision=resized["revision"], sketch=sketch,
+                      mode="cut", target=body["id"], profileRegion=left["reference"], distance=2)
+    (cut_body,) = cut["bodies"]
+    assert cut_body["id"] == body["id"] and math.isclose(cut_body["volumeMM3"], 4800, abs_tol=1e-6), cut_body
+    output = str(scratch / "MCP Selected Sketch Region.maccad")
+    client.call("save_document", document=document, path=output)
+    client.call("close_document", document=document)
+    reopened = client.call("open_document", path=output)
+    assert reopened["bodies"] == [cut_body]
+    client.call("close_document", document=reopened["id"])
+
+
+def check_curved_sketch_region(client, scratch):
+    document = client.call("new_document")["id"]
+    created = client.call("create_sketch", document=document, revision=0, plane="XY",
+                          shape="circle", radius=10, origin=[15, 20])
+    feature = created["feature"]
+    sketch = feature["id"]
+    second = {"id": str(uuid4()), "kind": "circle", "center": [25, 20], "radius": 10, "construction": False}
+    feature["parameters"]["entities"].append(second)
+    edited = client.call("edit_feature", document=document, revision=created["revision"],
+                         action="replace", featureID=sketch, feature=feature)
+    options = client.call("get_sketch_regions", document=document, sketch=sketch)
+    assert options["total"] == 3, options
+    lens = min(options["items"], key=lambda region: region["areaMM2"])
+    expected = 200 * math.pi / 3 - 50 * math.sqrt(3)
+    assert math.isclose(lens["areaMM2"], expected, abs_tol=1e-8), lens
+    assert all(math.isclose(actual, expected, abs_tol=1e-8)
+               for actual, expected in zip(lens["minimumLocalMM"], [15, 20 - math.sqrt(75)])), lens
+    extruded = client.call("extrude", document=document, revision=edited["revision"], sketch=sketch,
+                           distance=6, profileRegion=lens["reference"])
+    (first,) = extruded["bodies"]
+    assert math.isclose(first["volumeMM3"], 6 * expected, abs_tol=1e-7), first
+    second["radius"] = 12
+    resized = client.call("edit_feature", document=document, revision=extruded["revision"],
+                          action="replace", featureID=sketch, feature=feature)
+    (body,) = resized["bodies"]
+    assert body["id"] == first["id"] and body["featureID"] == first["featureID"], body
+    assert math.isclose(body["volumeMM3"], 6 * (100 * math.acos(0.28) + 144 * math.acos(0.6) - 96),
+                        abs_tol=1e-6), body
+    output = str(scratch / "MCP Curved Sketch Region.maccad")
+    client.call("save_document", document=document, path=output)
+    client.call("close_document", document=document)
+    reopened = client.call("open_document", path=output)
+    assert reopened["bodies"] == [body], reopened
+    result = client.call("get_sketch_regions", document=reopened["id"], sketch=sketch)
+    assert any(item["reference"] == lens["reference"] for item in result["items"]), result
+    client.call("close_document", document=reopened["id"])
+
+
+def check_face_modeling(client, scratch):
+    document = client.call("new_document")["id"]
+    profile = client.call("create_sketch", document=document, revision=0, plane="XY", shape="rectangle", width=40, height=30)
+    stock = client.call("extrude", document=document, revision=1, sketch=profile["feature"]["id"], distance=12)
+    (stock_body,) = stock["bodies"]
+    target = stock_body["id"]
+    support = client.call("get_planar_face", document=document, body=target, cap="end")
+    assert support["normal"] == [0, 0, 1], support
+    assert all(math.isclose(actual, expected, abs_tol=1e-7)
+               for actual, expected in zip(support["centroidMM"], [20, 15, 12])), support
+    assert support["featureID"] == stock["feature"]["id"]
+    client.call("get_planar_face", document=document, body=target, cap="end", featureID=profile["feature"]["id"], error=True)
+    locator = {"body": target, "reference": support["reference"], "featureID": support["featureID"]}
+    sketch_preview = client.call("create_face_sketch", document=document, revision=stock["revision"],
+                                 support=locator, shape="circle", radius=3, preview=True)
+    assert sketch_preview["revision"] == stock["revision"] and sketch_preview["preview"]
+    assert sketch_preview["feature"]["inputs"][0]["provenanceKey"] == support["reference"]
+    steps = [
+        {"command": "maccad_create_face_sketch", "as": "pocket_profile",
+         "arguments": {"support": locator, "shape": "circle", "radius": 3}},
+        {"command": "maccad_pocket", "arguments": {"sketch": "$pocket_profile", "target": target, "distance": 6}},
+    ]
+    request = {"document": document, "revision": stock["revision"], "label": "Pocket the top face"}
+    outside = [{"command": steps[0]["command"], "as": "pocket_profile",
+                "arguments": {**steps[0]["arguments"], "origin": [100, 100]}}, steps[1]]
+    failed = wait_for_plan(client, document, client.call("preview_plan", steps=outside, **request), "failed")
+    assert failed["completedSteps"] == 1 and client.call("get_model", document=document)["document"]["revision"] == stock["revision"]
+    ready = wait_for_plan(client, document, client.call("preview_plan", steps=steps, **request), "ready")
+    assert ready["bodies"][0]["id"] == target
+    assert math.isclose(ready["bodies"][0]["volumeMM3"], 14400 - 54 * math.pi, abs_tol=1e-6), ready
+    assert len(client.call("get_model", document=document)["manifest"]["features"]) == 2
+    client.call("cancel_plan", document=document, planId=ready["planId"])
+
+    ready = wait_for_plan(client, document, client.call("preview_plan", steps=steps, **request), "ready")
+    pocket_id = ready["results"][1]["featureID"]
+    applied = client.call("apply_plan", document=document, planId=ready["planId"])
+    undone = client.call("history", document=document, revision=applied["revision"], action="undo")
+    assert undone["bodies"] == [stock_body]
+    redone = client.call("history", document=document, revision=undone["revision"], action="redo")
+    assert redone["bodies"][0]["featureID"] == pocket_id
+    depth = {"document": document, "revision": redone["revision"], "featureID": pocket_id, "distance": 8}
+    preview = client.call("set_extrusion_depth", preview=True, **depth)
+    assert preview["revision"] == redone["revision"] and preview["bodies"][0]["id"] == target
+    assert math.isclose(preview["bodies"][0]["volumeMM3"], 14400 - 72 * math.pi, abs_tol=1e-6)
+    changed = client.call("set_extrusion_depth", **depth)
+    resized = client.call("set_extrusion_depth", document=document, revision=changed["revision"], featureID=stock["feature"]["id"], distance=14)
+    assert resized["bodies"][0]["featureID"] == pocket_id and resized["bodies"][0]["id"] == target
+    assert math.isclose(resized["bodies"][0]["volumeMM3"], 16800 - 72 * math.pi, abs_tol=1e-6)
+    filename = str(scratch / "MCP Face Pocket.maccad")
+    client.call("save_document", document=document, path=filename)
+    client.call("close_document", document=document)
+    reopened = client.call("open_document", path=filename)
+    assert reopened["bodies"] == resized["bodies"]
+    client.call("close_document", document=reopened["id"])
+
+    document = client.call("new_document")["id"]
+    steps = [
+        {"command": "maccad_create_sketch", "as": "roof_profile",
+         "arguments": {"plane": "XY", "shape": "rectangle", "width": 40, "height": 30, "offset": 20}},
+        {"command": "maccad_extrude", "as": "roof",
+         "arguments": {"sketch": "$roof_profile", "direction": "reverse", "distance": 6}},
+        {"command": "maccad_create_sketch", "as": "post_profile",
+         "arguments": {"plane": "XY", "shape": "rectangle", "origin": [12, 10], "width": 8, "height": 8}},
+        {"command": "maccad_extrude", "as": "post",
+         "arguments": {"sketch": "$post_profile", "termination": {"type": "toFace",
+                       "face": {"body": "$roof.bodyID", "cap": "end"}, "endOffset": 1}}},
+        {"command": "maccad_set_extrusion_depth", "arguments": {"featureID": "$roof.featureID", "distance": 4}},
+    ]
+    ready = wait_for_plan(client, document, client.call("preview_plan", document=document, revision=0, steps=steps), "ready")
+    post = next(body for body in ready["bodies"] if body["id"] == ready["results"][3]["bodyID"])
+    assert math.isclose(post["maximumMM"][2], 15, abs_tol=1e-7), post
+    assert math.isclose(ready["results"][3]["bodies"][0]["maximumMM"][2], 13, abs_tol=1e-7)
+    client.call("apply_plan", document=document, planId=ready["planId"])
+    client.call("save_document", document=document, path=str(scratch / "MCP Associative To Face.maccad"))
+    client.call("close_document", document=document)
+
+    document = client.call("new_document")["id"]
+    steps = [
+        {"command": "maccad_create_sketch", "as": "lower_profile",
+         "arguments": {"plane": "XY", "shape": "rectangle", "width": 30, "height": 20, "offset": 2}},
+        {"command": "maccad_extrude", "as": "lower", "arguments": {"sketch": "$lower_profile", "distance": 4}},
+        {"command": "maccad_create_sketch", "as": "upper_profile",
+         "arguments": {"plane": "XY", "shape": "rectangle", "width": 30, "height": 20, "offset": 12}},
+        {"command": "maccad_extrude", "as": "upper", "arguments": {"sketch": "$upper_profile", "distance": 5}},
+        {"command": "maccad_create_sketch", "as": "bore",
+         "arguments": {"plane": "XY", "shape": "circle", "radius": 3, "origin": [15, 10]}},
+        {"command": "maccad_extrude", "arguments": {"sketch": "$bore", "mode": "cut",
+          "targets": ["$lower.bodyID", "$upper.bodyID"], "termination": {"type": "throughAll"}}},
+    ]
+    ready = wait_for_plan(client, document, client.call("preview_plan", document=document, revision=0, steps=steps), "ready")
+    for step, thickness in [(1, 4), (3, 5)]:
+        body = next(body for body in ready["bodies"] if body["id"] == ready["results"][step]["bodyID"])
+        assert math.isclose(body["volumeMM3"], thickness * (600 - 9 * math.pi), abs_tol=1e-6), body
+    client.call("apply_plan", document=document, planId=ready["planId"])
+    client.call("save_document", document=document, path=str(scratch / "MCP Scoped Through Cut.maccad"))
+    client.call("close_document", document=document)
 
 
 def check_thread(client, scratch):
@@ -256,4 +569,4 @@ if __name__ == "__main__":
             client.process.wait()
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
-    print("MacCad MCP verified: model, topology, history, viewport, threading, pocket dimensions, native save, STEP, PDF, SVG and DXF")
+    print("MacCad MCP verified: straight and curved sketch regions, face sketch, pocket, scoped and associative modeling, workflow replay, native save, STEP, PDF, SVG and DXF")

@@ -70,15 +70,18 @@ extension KeyedDecodingContainer where Key == WireKey {
 public enum Curve: Equatable, Sendable {
     public static let supportedRadiusRange = 0.001...SketchCoordinateSpace.worldLimit
 
+    case point(Point2)
     case line(Point2, Point2)
     case circle(center: Point2, radius: Double)
     case arc(center: Point2, radius: Double, startAngle: Double, sweep: Double)
     case spline(start: Point2, control1: Point2, control2: Point2, end: Point2)
 
-    public enum Kind: String, Codable, Sendable { case line, circle, arc, spline }
+    public enum Kind: String, Codable, Sendable { case point, line, circle, arc, spline }
     public var kind: Kind {
-        switch self { case .line: .line; case .circle: .circle; case .arc: .arc; case .spline: .spline }
+        switch self { case .point: .point; case .line: .line; case .circle: .circle; case .arc: .arc; case .spline: .spline }
     }
+
+    public var isProfileEdge: Bool { kind != .point }
 
     public static func through(_ start: Point2, _ middle: Point2, _ end: Point2) throws -> Curve {
         let b = middle - start, c = end - start
@@ -141,6 +144,7 @@ public enum Curve: Equatable, Sendable {
 
     public func point(_ role: SketchRef.Role) -> Point2? {
         switch (self, role) {
+        case (.point(let position), .point): position
         case (.line(let a, _), .start), (.spline(let a, _, _, _), .start): a
         case (.line(_, let b), .end), (.spline(_, _, _, let b), .end): b
         case (.circle(let center, _), .center), (.arc(let center, _, _, _), .center): center
@@ -166,7 +170,7 @@ public enum Curve: Equatable, Sendable {
             tangent = (isStart == (sweep > 0) ? 1 : -1) * Point2(-radial.y, radial.x)
         case .spline(let start, let firstHandle, let secondHandle, let end):
             tangent = isStart ? firstHandle - start : secondHandle - end
-        case .circle:
+        case .point, .circle:
             return nil
         }
         let length = simd_length(tangent)
@@ -175,12 +179,13 @@ public enum Curve: Equatable, Sendable {
     }
 
     public var radius: Double? {
-        switch self { case .circle(_, let r), .arc(_, let r, _, _): r; case .line, .spline: nil }
+        switch self { case .circle(_, let r), .arc(_, let r, _, _): r; case .point, .line, .spline: nil }
     }
 
     func transformed(point: (Point2) -> Point2, arcAngle: (Double) -> Double = { $0 },
                      sweepSign: Double = 1, radiusScale: Double = 1) -> Curve {
         switch self {
+        case .point(let position): .point(point(position))
         case .line(let a, let b): .line(point(a), point(b))
         case .circle(let center, let radius): .circle(center: point(center), radius: radius * radiusScale)
         case .arc(let center, let radius, let start, let sweep):
@@ -201,6 +206,7 @@ public enum Curve: Equatable, Sendable {
 
     public func distance(to p: Point2, splineDeviation: Double = 0.001) -> Double {
         switch self {
+        case .point(let position): return simd_distance(position, p)
         case .line(let a, let b): return Self.distance(p, toSegmentFrom: a, to: b)
         case .circle(let center, let r): return abs(simd_distance(p, center) - r)
         case .arc(let center, let r, let start, let sweep):
@@ -228,6 +234,7 @@ public enum Curve: Equatable, Sendable {
 
     public var points: [Point2] {
         switch self {
+        case .point(let position): [position]
         case .line(let a, let b): [a, b]
         case .circle(let c, let r): Self.sample(c, r, 0, 2 * .pi)
         case .arc(let c, let r, let start, let sweep): Self.sample(c, r, start, sweep)
@@ -281,6 +288,7 @@ public enum Curve: Equatable, Sendable {
 
     public func isValid(in coordinates: SketchCoordinateSpace) -> Bool {
         switch self {
+        case .point(let position): return coordinates.contains(position)
         case .line(let a, let b):
             guard coordinates.contains(a), coordinates.contains(b) else { return false }
             let delta = b - a, length = simd_length(delta), minimum = SketchConstraint.linearDimensionRange.lowerBound
@@ -304,11 +312,14 @@ public struct SketchEntity: Identifiable, Equatable, Codable, Sendable {
     public let id: CADID
     public var curve: Curve
     public var construction: Bool
+    public var contributesToProfile: Bool { !construction && curve.isProfileEdge }
+    public var wholeReference: SketchRef { SketchRef(id, curve.isProfileEdge ? .entity : .point) }
 
     public init(_ curve: Curve, construction: Bool = false, id: CADID = CADID()) {
         self.id = id; self.curve = curve; self.construction = construction
     }
 
+    private static let pointKeys: Set<String> = ["id", "kind", "construction", "position"]
     private static let lineKeys: Set<String> = ["id", "kind", "construction", "start", "end"]
     private static let circleKeys: Set<String> = ["id", "kind", "construction", "center", "radius"]
     private static let arcKeys: Set<String> = ["id", "kind", "construction", "center", "radius", "startAngle", "sweep"]
@@ -319,6 +330,9 @@ public struct SketchEntity: Identifiable, Equatable, Codable, Sendable {
         id = try object.field("id")
         construction = try object.field("construction")
         switch try object.field("kind") as Curve.Kind {
+        case .point:
+            try object.requireKeys(Self.pointKeys)
+            curve = .point(try object.field("position"))
         case .line:
             try object.requireKeys(Self.lineKeys)
             curve = .line(try object.field("start"), try object.field("end"))
@@ -344,6 +358,8 @@ public struct SketchEntity: Identifiable, Equatable, Codable, Sendable {
         try object.encode(id, forKey: "id"); try object.encode(curve.kind, forKey: "kind")
         try object.encode(construction, forKey: "construction")
         switch curve {
+        case .point(let position):
+            try object.encode(position, forKey: "position")
         case .line(let a, let b):
             try object.encode(a, forKey: "start"); try object.encode(b, forKey: "end")
         case .circle(let c, let r):
@@ -360,7 +376,7 @@ public struct SketchEntity: Identifiable, Equatable, Codable, Sendable {
 
 public struct SketchRef: Hashable, Codable, Sendable {
     public enum Role: String, Codable, Sendable {
-        case entity, start, end, center, origin, control1, control2
+        case entity, start, end, center, origin, control1, control2, point
         var isEndpoint: Bool { self == .start || self == .end }
     }
     public let entityId: CADID?
@@ -464,7 +480,7 @@ public struct SketchConstraint: Identifiable, Equatable, Codable, Sendable {
     }
 
     static func supportsTangentJoin(_ first: Curve.Kind, _ second: Curve.Kind) -> Bool {
-        first != .circle && second != .circle
+        [.line, .arc, .spline].contains(first) && [.line, .arc, .spline].contains(second)
     }
 
     static func validSymmetricPointReferences(_ refs: [SketchRef]) -> Bool {
@@ -569,6 +585,15 @@ public struct SketchDraft: Equatable, Sendable {
         ref.role == .origin ? .zero : entities.first { $0.id == ref.entityId }?.curve.point(ref.role)
     }
 
+    @discardableResult public mutating func addPoint(_ position: Point2, id: CADID = CADID()) throws -> CADID {
+        guard coordinateSpace.contains(position) else {
+            throw SketchError.invalid("Choose a point within the sketch coordinate limits.")
+        }
+        guard !entities.contains(where: { $0.id == id }) else { throw SketchError.invalid("The sketch point ID is already used.") }
+        entities.append(SketchEntity(.point(position), id: id))
+        return id
+    }
+
     /// Returns the solved point governed by Fix Point, including a whole line's midpoint.
     public func fixPointLocation(_ ref: SketchRef) -> Point2? {
         ref.role == .origin ? .zero : entities.first { $0.id == ref.entityId }?.curve.fixPointLocation(ref.role)
@@ -640,7 +665,7 @@ public struct SketchDraft: Equatable, Sendable {
             case .pointOnCurve:
                 let curveIndex = refs[0].role == .entity ? 0 : 1
                 guard points[1 - curveIndex] != nil, refs[curveIndex].role == .entity,
-                      let curve = curves[curveIndex], curve.kind != .spline,
+                      let curve = curves[curveIndex], curve.isProfileEdge, curve.kind != .spline,
                       refs[0].entityId != refs[1].entityId else { return nil }
                 if curveIndex == 0 { refs.reverse() }
             case .symmetricPoints:
@@ -1399,7 +1424,8 @@ public extension SketchDraft {
     func clipboardGeometry(for selected: Set<CADID>, excludingConstraints: Set<CADID> = []) throws -> SketchClipboardGeometry {
         let copies = entities.filter { selected.contains($0.id) }
         guard let first = copies.first else { throw SketchError.invalid("Select sketch curves to copy.") }
-        guard Set(copies.map(\.id)) == selected, let anchor = first.curve.point(.start) ?? first.curve.point(.center) else {
+        guard Set(copies.map(\.id)) == selected,
+              let anchor = first.curve.point(.point) ?? first.curve.point(.start) ?? first.curve.point(.center) else {
             throw SketchError.invalid("One or more selected curves are unavailable.")
         }
         let copiedConstraints = constraints.filter { constraint in
@@ -1521,7 +1547,7 @@ private extension SketchConstraint {
             return refs[0] != refs[1] && refs.indices.allSatisfy(point)
         case .midpoint: return point(0) && line(1)
         case .pointOnCurve:
-            return point(0) && refs[1].role == .entity && referenced[1].kind != .spline
+            return point(0) && refs[1].role == .entity && referenced[1].isProfileEdge && referenced[1].kind != .spline
                 && refs[0].entityId != refs[1].entityId
         case .symmetricPoints: return Self.validSymmetricPointReferences(refs) && point(0) && point(1) && line(2)
         case .concentric: return refs.indices.allSatisfy { referenced[$0].radius != nil && (refs[$0].role == .entity || refs[$0].role == .center) }
@@ -1662,6 +1688,7 @@ public extension Curve {
         func same(_ a: Point2, _ b: Point2) -> Bool { same(a.x, b.x) && same(a.y, b.y) }
         func sameDirection(_ a: Double, _ b: Double) -> Bool { same(Point2(cos(a), sin(a)), Point2(cos(b), sin(b))) }
         switch (self, other) {
+        case (.point(let a), .point(let b)): return same(a, b)
         case (.line(let a, let b), .line(let c, let d)):
             return (same(a, c) && same(b, d)) || (same(a, d) && same(b, c))
         case (.circle(let a, let r), .circle(let b, let s)): return same(r, s) && same(a, b)

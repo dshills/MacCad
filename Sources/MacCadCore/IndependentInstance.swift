@@ -13,7 +13,7 @@ struct IndependentInstance {
     private let branch: [Feature]
     private let featureIDs: [CADID: CADID]
     private let sketchIDs: [CADID: [CADID: CADID]]
-    private let parameterCopies: Parameters
+    private let parameterCopies: CopiedParameterBindings
 
     init(_ id: CADID, in base: PartEvaluation) throws {
         self.base = base
@@ -52,7 +52,25 @@ struct IndependentInstance {
             sketchIDs[feature.id] = Dictionary(uniqueKeysWithValues: local.map { ($0, CADID()) })
         }
         self.sketchIDs = sketchIDs
-        parameterCopies = try Parameters(copying: branch + [features[index]], from: base.package.manifest.parameters ?? [])
+        let manifest = base.package.manifest
+        let expressions = (branch + [features[index]]).flatMap(\.expressions).map(\.formula)
+        let neededParameters = try CopiedParameterBindings.required(by: expressions, in: manifest)
+        let originals = manifest.parameters ?? []
+        guard originals.count + neededParameters.count <= 128 else {
+            throw SketchError.invalid("The independent body would exceed the 128 named parameter limit.")
+        }
+        var taken = Set(originals.map(\.name)), names: [String: String] = [:]
+        for name in neededParameters.map(\.name).sorted() {
+            var number = 1
+            while true {
+                let suffix = number == 1 ? "_copy" : "_copy_\(number)"
+                let copy = String(name.prefix(64 - suffix.count)) + suffix
+                if taken.insert(copy).inserted { names[name] = copy; break }
+                number += 1
+            }
+        }
+        parameterCopies = try CopiedParameterBindings(source: manifest, destination: manifest, incoming: neededParameters,
+                                                       names: names, expressions: expressions)
     }
 
     private static func validate(_ feature: Feature, sourceBody: CADID) throws {
@@ -66,8 +84,9 @@ struct IndependentInstance {
                 feature.inputs.allSatisfy { input in if case .datum = input { true } else if case .face = input { true } else { false } }
         case .extrude(let extrusion):
             supported = extrusion.mode == .newBody ? extrusion.extent == .distance : extrusion.mode == .cut
-        case .hole, .fillet, .chamfer, .variableFillet, .twoDistanceChamfer, .distanceAngleChamfer:
+        case .hole, .socketHeadFastener, .fillet, .chamfer, .variableFillet, .twoDistanceChamfer, .distanceAngleChamfer:
             supported = true
+        case .repeatFeature(let repeatParameters): supported = repeatParameters.mode == .cut
         case .transform(let move): supported = move.faceAlignment == nil
         case .importSTEP(_, let parts): supported = parts.count == 1
         default: supported = false
@@ -82,8 +101,8 @@ struct IndependentInstance {
             throw SketchError.invalid("The linked feature is unavailable in the current history.")
         }
         var package = base.package
+        package.manifest = parameterCopies.manifest
         package.manifest.features = Array(package.manifest.features[..<index])
-        package.manifest.setParameters(parameterCopies.definitions)
         let geometry = evaluator.geometry
         let label = package.manifest.bodies.first { $0.id == occurrence.bodyId }?.name ?? link.name
         for original in branch {
@@ -122,7 +141,7 @@ struct IndependentInstance {
         var placement = link
         placement.inputs = [.target(BodyVersion(occurrence.bodyId, id))]
         placement.parameters = .transform(transform)
-        placement.expressions = try parameterCopies.remap(link.expressions)
+        placement.expressions = try remap(link.expressions)
         placement.outputs = [FeatureOutput(occurrence.bodyId, .update, "target/\(occurrence.bodyId)")]
         package.manifest.features.append(placement)
         previous = try await evaluator.evaluate(package, reusing: previous, includingAssembly: false)
@@ -194,6 +213,10 @@ struct IndependentInstance {
                 let profile = try localProfile(of: original)
                 extrusion.profileCurveIDs = try curves.map { try sketchID($0, in: profile) }
             }
+            if let region = extrusion.profileRegion {
+                let profile = try localProfile(of: original)
+                extrusion.profileRegion = try region.remappingCurves { try sketchID($0, in: profile) }
+            }
             parameters = .extrude(extrusion)
         case .hole(let hole):
             guard let centers = hole.sketchCenters else { break }
@@ -201,7 +224,9 @@ struct IndependentInstance {
             parameters = .hole(try HoleParameters(frame: hole.frame, center: hole.center, diameter: hole.diameter,
                 depth: hole.depth, entrance: hole.entrance, pattern: hole.pattern, pitchCircle: hole.pitchCircle,
                 placementOrigin: hole.placementOrigin, omittedPositions: hole.omittedPositions, drillPointAngle: hole.drillPointAngle,
-                sketchCenters: centers.map { try sketchID($0, in: profile) }, endOffset: hole.endOffset).preservingLegacyPlacement(from: hole))
+                sketchCenters: centers.map { try sketchID($0, in: profile) }, endOffset: hole.endOffset,
+                preset: hole.preset, multipleTargets: hole.multipleTargets,
+                sketchDirection: hole.sketchDirection).preservingLegacyPlacement(from: hole))
         case .importSTEP(let label, let parts):
             parameters = .importSTEP(label, parts.map { $0.assigningBodyID(occurrence.bodyId) })
         default: break
@@ -217,6 +242,9 @@ struct IndependentInstance {
             } else if case .profile(let profile) = input {
                 guard let replacement = featureIDs[profile] else { throw cannotReplay(original, "A source sketch is missing.") }
                 inputs.append(.profile(replacement))
+            } else if case .featureSource(let source) = input {
+                guard let replacement = featureIDs[source] else { throw cannotReplay(original, "A source operation is missing.") }
+                inputs.append(.featureSource(replacement))
             } else { inputs.append(input) }
         }
         let fields = try original.expressions.map { expression in
@@ -225,6 +253,9 @@ struct IndependentInstance {
         let outputs = original.outputs.compactMap { output -> FeatureOutput? in
             if output.disposition == .update { return FeatureOutput(occurrence.bodyId, .update, "target/\(occurrence.bodyId)") }
             if case .importSTEP = parameters { return FeatureOutput(occurrence.bodyId, .create, output.provenanceKey) }
+            if case .socketHeadFastener = parameters {
+                return FeatureOutput(occurrence.bodyId, .create, Feature.socketHeadFastenerOutputKey(for: id))
+            }
             return nil
         }
         func label(_ value: String, limit: Int) -> String {
@@ -232,7 +263,7 @@ struct IndependentInstance {
         }
         let name = "\(label(body, limit: 56)) · \(label(original.name, limit: 69))"
         var copy = Feature(parameters, inputs: inputs, name: name, id: id, outputs: outputs,
-                           expressions: try parameterCopies.remap(fields))
+                           expressions: try remap(fields), componentID: link.componentID)
         copy.copyTangentEdgeBehavior(from: original)
         return copy
     }
@@ -315,46 +346,8 @@ struct IndependentInstance {
         .invalid("Cannot make this instance independent at ‘\(feature.name)’. \(detail)")
     }
 
-    private struct Parameters {
-        let definitions: [DocumentParameter]
-        let names: [String: String]
-
-        init(copying features: [Feature], from originals: [DocumentParameter]) throws {
-            let byName = Dictionary(uniqueKeysWithValues: originals.map { ($0.name, $0) })
-            var needed = try features.flatMap(\.expressions).reduce(into: Set<String>()) { $0.formUnion(try $1.formula.references()) }
-            var pending = Array(needed)
-            while let name = pending.popLast() {
-                guard let parameter = byName[name] else { throw SketchError.invalid("Repair the missing parameter ‘\(name)’ before copying this body.") }
-                for reference in try parameter.formula.references() where needed.insert(reference).inserted { pending.append(reference) }
-            }
-            guard originals.count + needed.count <= 128 else { throw SketchError.invalid("The independent body would exceed the 128 named parameter limit.") }
-            var taken = Set(byName.keys), names: [String: String] = [:]
-            for name in needed.sorted() {
-                var number = 1
-                while true {
-                    let suffix = number == 1 ? "_copy" : "_copy_\(number)"
-                    let copy = String(name.prefix(64 - suffix.count)) + suffix
-                    if taken.insert(copy).inserted { names[name] = copy; break }
-                    number += 1
-                }
-            }
-            self.names = names
-            definitions = try originals + originals.compactMap { definition in
-                guard let name = names[definition.name] else { return nil }
-                return DocumentParameter(name: name, kind: definition.kind, formula: try Self.remap(definition.formula, using: names))
-            }
-        }
-
-        func remap(_ expressions: [FeatureExpression]) throws -> [FeatureExpression] {
-            try expressions.map { FeatureExpression(field: $0.field, formula: try Self.remap($0.formula, using: names)) }
-        }
-
-        private static func remap(_ formula: ParameterFormula, using names: [String: String]) throws -> ParameterFormula {
-            try formula.references().sorted().reduce(formula) { written, name in
-                guard let replacement = names[name] else { return written }
-                return try written.renamingReference(name, to: replacement)
-            }
-        }
+    private func remap(_ expressions: [FeatureExpression]) throws -> [FeatureExpression] {
+        try expressions.map { FeatureExpression(field: $0.field, formula: try parameterCopies.formula($0.formula)) }
     }
 
     private func transfer(_ input: FeatureInput, from old: EvaluatedBody, to new: EvaluatedBody,

@@ -17,6 +17,7 @@ public final class PartHistory {
         public let downstreamProblems: [DownstreamProblem]
         /// The existing consumer redirected to the newly inserted body version.
         public let insertionContinuation: CADID?
+        public fileprivate(set) var bodyGroupMoveCount = 0
     }
 
     public let sessionId = CADID()
@@ -24,12 +25,63 @@ public final class PartHistory {
     private var past: [PartEvaluation] = []
     private var future: [PartEvaluation] = []
     private let evaluator: PartEvaluator
+    private let retainsUndoHistory: Bool
     private var generation = UUID()
     private var configurationComparisonRequest: UUID?
 
     public init(evaluator: PartEvaluator) {
         self.evaluator = evaluator
+        retainsUndoHistory = true
         current = PartEvaluation(package: PartPackage(manifest: PartManifest(occt: evaluator.geometry.version)))
+    }
+
+    private init(evaluator: PartEvaluator, planSource: PartEvaluation) {
+        self.evaluator = evaluator
+        current = planSource
+        retainsUndoHistory = false
+    }
+
+    /// Evaluates a sequence against an isolated history and returns one candidate for this history.
+    public func prepareModelingPlan<Result>(_ execute: (PartHistory) async throws -> Result) async throws -> (Candidate, Result) {
+        let base = current, evaluating = generation
+        guard base.package.manifest.revision < UInt64.max else {
+            throw SketchError.invalid("The document revision limit has been reached.")
+        }
+        let working = PartHistory(evaluator: evaluator, planSource: base)
+        let value = try await execute(working)
+        try Task.checkCancellation()
+        guard generation == evaluating else { throw SketchError.invalid("The model changed during the modeling plan.") }
+        let result = working.current
+        guard result.package.manifest != base.package.manifest || result.package.geometry != base.package.geometry else {
+            throw SketchError.invalid("The plan made no document changes.")
+        }
+        return (Candidate(generation: evaluating, result: result, downstreamProblems: [], insertionContinuation: nil), value)
+    }
+
+    /// Checks each intermediate result before a later plan step can overwrite it.
+    public func acceptModelingPlanStep(_ candidate: Candidate) throws {
+        guard !retainsUndoHistory else { throw SketchError.invalid("A plan step requires a private history.") }
+        let result = candidate.result
+        for feature in result.package.manifest.features where feature.enabled {
+            guard result.states[feature.id] == .valid else {
+                let reason = result.states[feature.id]?.message ?? "Its native rebuild did not finish."
+                throw SketchError.invalid("\(feature.name): \(reason)")
+            }
+        }
+        if let problem = candidate.downstreamProblems.first(where: \.isFailure) {
+            throw SketchError.invalid("\(problem.name): \(problem.message)")
+        }
+        for version in result.active.values {
+            guard let body = result.assembledBody(version) else {
+                throw SketchError.invalid("An active body is unavailable after rebuilding the plan.")
+            }
+            let properties = body.scene.properties
+            guard properties.solidCount == 1, properties.volume.isFinite, properties.volume > 0,
+                  (0..<3).allSatisfy({ properties.minimum[$0].isFinite && properties.maximum[$0].isFinite }) else {
+                throw SketchError.invalid("A modeled body did not rebuild as one solid with finite bounds and positive volume.")
+            }
+        }
+        try commit(candidate)
     }
 
     public var canUndo: Bool { !past.isEmpty && current.package.manifest.revision < UInt64.max }
@@ -40,9 +92,124 @@ public final class PartHistory {
         try await prepare(package, editing: editing, deletingOrSuppressing: deletingOrSuppressing, review: .edit)
     }
 
+    public func prepareCreateComponent(name: String) async throws -> (Candidate, CADID) {
+        var manifest = current.package.manifest
+        if manifest.components.isEmpty { manifest.components = [PartComponent(name: PartComponent.rootName)] }
+        guard manifest.components.count < PartComponent.maximumCount else {
+            throw SketchError.invalid("A document can store up to \(PartComponent.maximumCount) components, including Root.")
+        }
+        let component = PartComponent(name: try PartComponent.validatedName(name))
+        manifest.components.append(component)
+        return (try prepareComponentMetadata(manifest), component.id)
+    }
+
+    public func prepareRenameComponent(_ id: CADID?, name: String) async throws -> Candidate {
+        var manifest = current.package.manifest
+        if manifest.components.isEmpty, id == nil { manifest.components = [PartComponent(name: PartComponent.rootName)] }
+        guard let index = id.map({ value in manifest.components.firstIndex(where: { $0.id == value }) }) ?? manifest.components.indices.first else {
+            throw SketchError.invalid("Choose an existing component to rename.")
+        }
+        manifest.components[index].name = try PartComponent.validatedName(name)
+        return try prepareComponentMetadata(manifest)
+    }
+
+    private func prepareComponentMetadata(_ manifest: PartManifest) throws -> Candidate {
+        try manifest.validate()
+        try Self.checkSaveSize(manifest, overLimit: "The components would exceed the 32 MiB native manifest limit.")
+        var result = current
+        result.setComponents(manifest.components)
+        return Candidate(generation: generation, result: result, downstreamProblems: [], insertionContinuation: nil)
+    }
+
+    /// Authors separate editable Move features while verifying and committing their common pose atomically.
+    public func prepareBodyGroupMove(_ targets: [BodyVersion], transform: RigidTransform) async throws -> Candidate {
+        let before = current
+        let selected = Set(targets.map(\.bodyId))
+        guard targets.count >= 2, selected.count == targets.count else {
+            throw SketchError.invalid("Choose at least two distinct bodies to move.")
+        }
+        guard transform.faceAlignment == nil, transform.pivot != .bodyCentroid else {
+            throw SketchError.invalid("Use world axes and one shared pivot for all selected bodies.")
+        }
+        try transform.validatePivot()
+        guard (0..<3).allSatisfy({
+            (-2 * Double.pi...2 * Double.pi).contains(transform.rotation[$0])
+                && RigidTransform.pivotRange.contains(transform.translation[$0])
+        }) else {
+            throw SketchError.invalid("Enter rotations within ±360° and translations within ±100,000 mm.")
+        }
+        let radians = transform.rotation
+        let rotation = simd_quatd(angle: radians.z, axis: SIMD3(0, 0, 1))
+            * simd_quatd(angle: radians.y, axis: SIMD3(0, 1, 0))
+            * simd_quatd(angle: radians.x, axis: SIMD3(1, 0, 0))
+        let pivot: SIMD3<Double>
+        if case .custom(let point) = transform.pivot { pivot = point } else { pivot = .zero }
+        let pose = AssemblyRigidPose(rotation: rotation, translation: pivot - rotation.act(pivot) + transform.translation)
+        guard !pose.matches(.identity) else { throw SketchError.invalid("Enter a move that changes the bodies’ placement.") }
+
+        let restricted = before.bodyGroupMoveRestrictedIDs
+        var package = before.package
+        var expected = before.active
+        var steps: [(source: BodyVersion, result: BodyVersion)] = []
+        for target in targets {
+            guard before.active[target.bodyId] == target, before.versions[target] != nil else {
+                throw SketchError.invalid("A selected body changed. Choose its current version.")
+            }
+            guard !restricted.contains(target.bodyId) else {
+                throw SketchError.invalid("A selected body is driven by or supports an assembly placement. Edit its placement relationship.")
+            }
+            let move = Feature(.transform(transform), inputs: [.target(target)], name: "Move Body with Group")
+            let result = BodyVersion(target.bodyId, move.id)
+            package.manifest.features.append(move)
+            expected[target.bodyId] = result
+            steps.append((target, result))
+        }
+        var candidate = try await prepare(package)
+        try Task.checkCancellation()
+        guard candidate.generation == generation else {
+            throw SketchError.invalid("The document changed during the group move preview.")
+        }
+        let after = candidate.result
+        for step in steps {
+            if let failure = after.geometryFailures[step.result.featureId] { throw failure }
+            if let message = after.states[step.result.featureId]?.message { throw SketchError.invalid(message) }
+        }
+        guard after.active == expected, candidate.downstreamProblems.isEmpty,
+              before.states.allSatisfy({ after.states[$0.key] == $0.value }),
+              before.assembly.diagnostics == after.assembly.diagnostics,
+              before.assembly.screwDriveDiagnostics == after.assembly.screwDriveDiagnostics,
+              before.assembly.fittedDiagnostics == after.assembly.fittedDiagnostics else {
+            throw SketchError.invalid("The group move could not preserve all existing solids and placement relationships.")
+        }
+        for step in steps {
+            guard after.states[step.result.featureId] == .valid,
+                  let source = before.versions[step.source], let moved = after.versions[step.result],
+                  let native = after.resolvedAxisMoves[step.result.featureId],
+                  pose.matches(.init(rotation: native.rotation, translation: native.translation)),
+                  pose.composed(with: before.resolvedPlacement(for: step.source)).matches(after.resolvedPlacement(for: step.result)),
+                  moved.rgba == source.rgba else {
+                throw SketchError.invalid("A selected body could not keep the common rigid placement.")
+            }
+            let original = source.scene.properties, result = moved.scene.properties
+            guard result.solidCount == original.solidCount, result.volume.isFinite,
+                  abs(result.volume - original.volume) <= max(1e-8, original.volume * 1e-8) else {
+                throw SketchError.invalid("A selected body could not keep its native volume.")
+            }
+        }
+        for (body, version) in before.active where !selected.contains(body) {
+            guard before.resolvedPlacement(for: version).matches(after.resolvedPlacement(for: version)),
+                  before.versions[version]?.scene.solid === after.versions[version]?.scene.solid else {
+                throw SketchError.invalid("The group move would change an unselected body.")
+            }
+        }
+        candidate.bodyGroupMoveCount = steps.count
+        return candidate
+    }
+
     public func prepareParameterEdit(_ package: PartPackage) async throws -> Candidate {
         try validateLockedParameters(in: package.manifest)
-        if package.manifest.isOnlyConfigurationMetadataDifferent(from: current.package.manifest), package.geometry == current.package.geometry {
+        if package.manifest.isOnlyConfigurationMetadataDifferent(from: current.package.manifest),
+           package.manifest.parameterNamesByID == current.package.manifest.parameterNamesByID, package.geometry == current.package.geometry {
             try package.manifest.validateResolved()
             if package.manifest.configurations != current.package.manifest.configurations {
                 try Self.checkSaveSize(package.manifest, overLimit: "These configurations would exceed the 32 MiB native manifest limit.")
@@ -65,13 +232,17 @@ public final class PartHistory {
                   let name = manifest.parameterName(for: identity), name != parameter.name else { return nil }
             return (parameter.name, name)
         })
+        let renamedIDs = Dictionary(uniqueKeysWithValues: renamed.compactMap { oldName, newName in
+            currentManifest.parameterIdentity(named: oldName).map { ($0, newName) }
+        })
         for parameter in locked {
             guard let identity = currentManifest.parameterIdentity(named: parameter.name),
                   let name = manifest.parameterName(for: identity), let next = proposed.first(where: { $0.name == name }) else {
                 throw SketchError.invalid("Unlock “\(parameter.name)” before deleting it.")
             }
             guard manifest.isParameterLocked(name) else { continue }
-            guard parameter.kind == next.kind, try parameter.formula.remappingReferences(renamed) == next.formula else {
+            guard parameter.kind == next.kind,
+                  try parameter.formula.remappingParameterNames(renamedIDs, legacyNames: renamed) == next.formula else {
                 throw SketchError.invalid("Unlock “\(name)” before editing its formula or dimension.")
             }
         }
@@ -163,14 +334,80 @@ public final class PartHistory {
         return Candidate(generation: preparing, result: result, downstreamProblems: [], insertionContinuation: nil)
     }
 
-    public func prepareNativeInsertion(_ source: PartEvaluation, selection: NativePartInsertion.Selection) async throws -> Candidate {
+    /// Copy one committed, self-contained body into a fresh editable document.
+    public func captureLibraryPart(bodyID: CADID) async throws -> PartEvaluation {
+        try await captureLibraryPart(bodyIDs: [bodyID])
+    }
+
+    /// Copy a closed set of committed solids and its editable history into a new document.
+    public func captureLibraryPart(bodyIDs: Set<CADID>) async throws -> PartEvaluation {
+        let source = current, preparing = generation
+        let selected = source.assembledBodies.filter { bodyIDs.contains($0.id) }
+        guard !bodyIDs.isEmpty, selected.count == bodyIDs.count else {
+            throw SketchError.invalid("Choose active solids to save to the part library.")
+        }
+        var manifest = PartManifest(occt: evaluator.geometry.version)
+        manifest.displayLengthUnit = source.package.manifest.displayLengthUnit
+        let empty = PartEvaluation(package: PartPackage(manifest: manifest))
+        let selection: NativePartInsertion.Selection = selected.count == 1 ? .body(selected[0].id) : .bodies(bodyIDs)
+        let insertion = try NativePartInsertion(source: source, selection: selection, destination: empty)
+        var captured = try await insertion.replay(using: evaluator)
+        try Task.checkCancellation()
+        guard generation == preparing else { throw SketchError.invalid("The document changed while capturing the library part.") }
+        let copies = Set(bodyIDs.compactMap(insertion.copiedBodyID))
+        guard copies.count == bodyIDs.count, copies.isDisjoint(with: bodyIDs), copies == Set(captured.active.keys),
+              captured.package.manifest.features.allSatisfy({ captured.states[$0.id] == .valid }) else {
+            throw SketchError.invalid("The library capture did not preserve the selected editable solids.")
+        }
+        for original in selected {
+            guard let id = insertion.copiedBodyID(original.id), let version = captured.active[id],
+                  source.resolvedPlacement(for: original.version).matches(captured.resolvedPlacement(for: version)) else {
+                throw SketchError.invalid("The library capture did not preserve the saved placement of every selected solid.")
+            }
+        }
+        _ = captured.setBodyVisibility(true, for: copies)
+        try Self.checkSaveSize(captured.package.manifest, overLimit: "The library part would exceed the native manifest size limit.")
+        return captured
+    }
+
+    /// A library origin places the copied authored frame at a world point without changing its orientation.
+    /// Without an origin the source keeps its saved position.
+    public func prepareNativeInsertion(_ source: PartEvaluation, selection: NativePartInsertion.Selection,
+                                       libraryOrigin: SIMD3<Double>? = nil, componentID: CADID? = nil) async throws -> Candidate {
         let preparing = generation, destination = current
-        let insertion = try NativePartInsertion(source: source, selection: selection, destination: destination)
+        let insertion = try NativePartInsertion(source: source, selection: selection, destination: destination,
+                                                libraryOrigin: libraryOrigin, componentID: componentID)
         let result = try await insertion.replay(using: evaluator)
         try Task.checkCancellation()
         try Self.checkSaveSize(result.package.manifest, overLimit: "Inserting this model would exceed the 32 MiB native manifest limit.")
         guard generation == preparing else { throw SketchError.invalid("The document changed while preparing the reusable part.") }
         return Candidate(generation: preparing, result: result, downstreamProblems: [], insertionContinuation: nil)
+    }
+
+    public func prepareManufacturingCorrection(in report: ManufacturingChecks.Report,
+                                                findingID: String) async throws -> ManufacturingCorrectionPreview {
+        let base = current, preparing = generation
+        let manifest = base.package.manifest
+        guard report.documentID == manifest.documentId, report.revision == manifest.revision,
+              report.evaluationID == base.evaluationID,
+              let finding = report.findings.first(where: { $0.id == findingID }),
+              let correction = finding.correction else {
+            throw SketchError.invalid("Run Manufacturing Checks again before previewing this correction.")
+        }
+        let package = try ManufacturingCorrectionPreview.edit(correction, in: base)
+        let candidate = try await prepare(package, editing: correction.featureID)
+        try await ManufacturingCorrectionPreview.verify(candidate, against: base, bodies: finding.bodyIDs, using: evaluator.geometry)
+        let updated = try await ManufacturingChecks.evaluate(candidate.result, settings: report.settings, using: evaluator.geometry)
+        try Task.checkCancellation()
+        guard preparing == generation else {
+            throw SketchError.invalid("The model changed during preview. Run Manufacturing Checks again.")
+        }
+        guard !updated.findings.contains(where: { $0.id == findingID }) else {
+            throw SketchError.invalid("The native rebuild did not resolve the selected finding.")
+        }
+        return ManufacturingCorrectionPreview(candidate: candidate, updatedReport: updated, findingID: findingID,
+                                               reportID: report.id, sourceEvaluationID: base.evaluationID,
+                                               featureID: correction.featureID)
     }
 
     private static func checkSaveSize(_ snapshot: PartManifest, overLimit: String) throws {
@@ -205,7 +442,8 @@ public final class PartHistory {
               let target = before.active[joint.child.bodyID], let posed = before.assembledBody(target) else {
             throw SketchError.invalid("Repair the joint before detaching at its current pose, or remove it to restore the authored position.")
         }
-        let move = Feature(.transform(placement.editableTransform), inputs: [.target(target)], name: "Detached Assembly Placement")
+        let move = Feature(.transform(placement.editableTransform), inputs: [.target(target)], name: "Detached Assembly Placement",
+                           componentID: before.package.manifest.componentOwner(ofBody: target.bodyId))
         var package = before.package
         package.manifest.features.append(move)
         try package.manifest.setAssemblyJoints(joints.filter { $0.id != id })
@@ -235,7 +473,8 @@ public final class PartHistory {
                   let authored = before.versions[version], let posed = before.assembly.bodies[bodyID] else {
                 throw SketchError.invalid(message)
             }
-            let move = Feature(.transform(placement.editableTransform), inputs: [.target(version)], name: "Detached Screw Drive Placement")
+            let move = Feature(.transform(placement.editableTransform), inputs: [.target(version)], name: "Detached Screw Drive Placement",
+                               componentID: before.package.manifest.componentOwner(ofBody: bodyID))
             return (placement: placement, authored: authored, posed: posed, move: move)
         }
         var package = before.package
@@ -316,7 +555,8 @@ public final class PartHistory {
             throw SketchError.invalid("An inserted feature needs a new identity.")
         }
         var continuation: CADID?
-        if continuingBody, feature.enabled, let version = insertionTarget(of: feature) {
+        let continuingTargets = continuingBody && feature.enabled ? insertionTargets(of: feature) : []
+        for version in continuingTargets {
             let replacement = BodyVersion(version.bodyId, feature.id)
             // Nonconsuming readers follow the inserted version.
             for index in package.manifest.features.indices.dropFirst(boundary) {
@@ -341,7 +581,7 @@ public final class PartHistory {
                     default: input
                     }
                 }
-                continuation = consumer
+                if continuation == nil { continuation = consumer }
             }
         }
         package.manifest.features.insert(feature, at: boundary)
@@ -352,7 +592,11 @@ public final class PartHistory {
                                  review: .insert, insertionContinuation: continuation)
     }
 
-    private func insertionTarget(of feature: Feature) -> BodyVersion? {
+    private func insertionTargets(of feature: Feature) -> [BodyVersion] {
+        if feature.isScopedProfileCut { return feature.profileCutTargets }
+        if feature.isScopedProfileJoin { return Array(feature.profileJoinTargets.prefix(1)) }
+        if feature.isScopedHole { return feature.holeTargets }
+        if case .repeatFeature = feature.parameters { return feature.repeatTargets }
         switch feature.parameters {
         case .extrude(let p) where p.mode != .newBody: break
         case .revolve(let p) where p.mode != .newBody: break
@@ -363,9 +607,11 @@ public final class PartHistory {
         case .bodySplit(let p) where p.result != .keepPositive: break
         case .hole, .thread, .shell, .draft, .boolean, .transform, .bodyScale, .fillet, .variableFillet, .chamfer,
              .twoDistanceChamfer, .distanceAngleChamfer: break
-        default: return nil
+        default: return []
         }
-        return feature.inputs.compactMap { if case .target(let version) = $0 { version } else { nil } }.first
+        if let target = feature.inputs.first(where: { if case .target = $0 { true } else { false } }),
+           case .target(let version) = target { return [version] }
+        return []
     }
 
     private enum Review { case edit, move, insert }
@@ -375,11 +621,14 @@ public final class PartHistory {
                          validatingParameterSketches: Bool = false) async throws -> Candidate {
         let base = current, evaluating = generation
         var package = package
-        try package.manifest.resolveParameters()
+        let originals = Dictionary(uniqueKeysWithValues: base.package.manifest.features.map { ($0.id, $0) })
+        if !package.manifest.components.isEmpty || !base.package.manifest.components.isEmpty {
+            try preserveComponentScope(in: &package.manifest, basedOn: base.package.manifest, originals: originals)
+        }
+        let parameterBlocks = try package.manifest.resolveParameters()
         try package.manifest.validateResolved()
-        let originals = Dictionary(uniqueKeysWithValues: base.package.manifest.features.map { ($0.id, $0.parameters) })
         var changed = Set(package.manifest.features.compactMap { feature -> CADID? in
-            originals[feature.id].flatMap { $0 != feature.parameters ? feature.id : nil }
+            originals[feature.id].flatMap { $0.parameters != feature.parameters ? feature.id : nil }
         })
         if let editing, let index = package.manifest.features.firstIndex(where: { $0.id == editing }) {
             let previous = base.package.manifest.features.first { $0.id == editing }
@@ -390,7 +639,7 @@ public final class PartHistory {
         if insertionContinuation == nil, !changed.isEmpty {
             try await preserveReferences(in: &package, after: changed, basedOn: base)
         }
-        let result = try await evaluator.evaluate(package, reusing: base, parametersResolved: true)
+        let result = try await evaluator.evaluate(package, reusing: base, resolvedParameterBlocks: parameterBlocks)
         if let editing, case .fittedPart? = result.package.manifest.features.first(where: { $0.id == editing })?.parameters {
             let links = result.fitFollowLinks.filter { result.active[$0.child.bodyId] != nil }
             try AssemblyJoint.validate(result.package.manifest.assemblyJoints, drives: result.package.manifest.screwDrives,
@@ -444,8 +693,51 @@ public final class PartHistory {
                   base.assembly.screwDriveDiagnostics[drive.id] != diagnostic else { return nil }
             return DownstreamProblem(id: drive.id, name: drive.name, state: .blocked(diagnostic), reviewDetail: nil)
         }
-        return Candidate(generation: evaluating, result: result, downstreamProblems: problems + driveProblems,
+        let joinedBodyIDs = editing.map { id in
+            Set([base.scopedJoinResults[id], result.scopedJoinResults[id]].compactMap { $0 }
+                .flatMap { ([$0.primary] + $0.absorbed).map(\.bodyId) })
+        } ?? []
+        let jointProblems = result.package.manifest.assemblyJoints.compactMap { joint -> DownstreamProblem? in
+            guard joinedBodyIDs.contains(joint.parent.bodyID) || joinedBodyIDs.contains(joint.child.bodyID),
+                  let diagnostic = result.assembly.diagnostics[joint.id],
+                  base.assembly.diagnostics[joint.id] != diagnostic else { return nil }
+            return DownstreamProblem(id: joint.id, name: joint.name, state: .blocked(diagnostic), reviewDetail: nil)
+        }
+        return Candidate(generation: evaluating, result: result, downstreamProblems: problems + driveProblems + jointProblems,
                          insertionContinuation: insertionContinuation)
+    }
+
+    private func preserveComponentScope(in manifest: inout PartManifest, basedOn base: PartManifest,
+                                        originals: [CADID: Feature]) throws {
+        if let root = base.components.first, manifest.components.first?.id != root.id {
+            throw SketchError.invalid("The root component’s identity cannot change during a feature edit.")
+        }
+        var featureOwners: [CADID: CADID?] = [:], bodyOwners: [CADID: CADID?] = [:]
+        for index in manifest.features.indices {
+            var feature = manifest.features[index]
+            if let previous = originals[feature.id] {
+                if let requestedOwner = feature.componentID,
+                   manifest.normalizedComponentOwner(requestedOwner) != base.normalizedComponentOwner(previous.componentID) {
+                    throw SketchError.invalid("‘\(feature.name)’ cannot change components during a feature edit.")
+                }
+                feature.componentID = previous.componentID
+            } else if feature.componentID == nil {
+                // Older authoring flows omit an owner. Infer it only from a consistent local dependency.
+                var localOwners: Set<CADID?> = []
+                for (inputIndex, input) in feature.inputs.enumerated() where !feature.permitsExternalComponentInput(input, at: inputIndex) {
+                    if let body = input.bodyVersion?.bodyId, let owner = bodyOwners[body] { localOwners.insert(owner) }
+                    if let producer = input.producer, let owner = featureOwners[producer] { localOwners.insert(owner) }
+                }
+                if localOwners.count == 1, let owner = localOwners.first { feature.componentID = owner }
+            } else {
+                // An explicit Root suppresses inference during authoring and needs no saved ownership field.
+                feature.componentID = manifest.normalizedComponentOwner(feature.componentID)
+            }
+            manifest.features[index].componentID = feature.componentID
+            let owner = manifest.normalizedComponentOwner(feature.componentID)
+            featureOwners.updateValue(owner, forKey: feature.id)
+            for output in feature.outputs where output.disposition == .create { bodyOwners.updateValue(owner, forKey: output.bodyId) }
+        }
     }
 
     private struct LegacyCutReferences: OptionSet, Sendable {
@@ -530,7 +822,7 @@ public final class PartHistory {
         guard let candidate, candidate.generation == previousGeneration else { return nil }
         var result = candidate.result; result.reidentify(id)
         return Candidate(generation: generation, result: result, downstreamProblems: candidate.downstreamProblems,
-                         insertionContinuation: candidate.insertionContinuation)
+                         insertionContinuation: candidate.insertionContinuation, bodyGroupMoveCount: candidate.bodyGroupMoveCount)
     }
 
     public func commit(_ candidate: Candidate) throws {
@@ -542,8 +834,10 @@ public final class PartHistory {
             throw SketchError.invalid("The document revision limit has been reached.")
         }
         try candidate.result.package.manifest.validateResolved()
-        past.append(current)
-        if past.count > 100 { past.removeFirst() }
+        if retainsUndoHistory {
+            past.append(current)
+            if past.count > 100 { past.removeFirst() }
+        }
         future.removeAll()
         advance(to: candidate.result)
     }
@@ -555,6 +849,45 @@ public final class PartHistory {
         guard !current.package.manifest.shopDrawings.contains(settings) else { return false }
         var result = current
         try result.setShopDrawing(settings)
+        guard result.package.manifest != current.package.manifest else { return false }
+        try commit(Candidate(generation: generation, result: result, downstreamProblems: [], insertionContinuation: nil))
+        return true
+    }
+
+    @discardableResult
+    public func addSavedCameraView(name: String, pose: SavedCameraView.Pose) throws -> SavedCameraView {
+        let view = try SavedCameraView(name: name, pose: pose)
+        try commitSavedCameraViews(current.package.manifest.savedCameraViews + [view])
+        return view
+    }
+
+    @discardableResult
+    public func removeSavedCameraView(_ id: CADID) throws -> Bool {
+        try commitSavedCameraViews(current.package.manifest.savedCameraViews.filter { $0.id != id })
+    }
+
+    @discardableResult
+    public func renameSavedCameraView(_ id: CADID, name: String) throws -> Bool {
+        try editSavedCameraView(id) { try SavedCameraView(id: $0.id, name: name, pose: $0.pose) }
+    }
+
+    @discardableResult
+    public func updateSavedCameraView(_ id: CADID, pose: SavedCameraView.Pose) throws -> Bool {
+        try editSavedCameraView(id) { try SavedCameraView(id: $0.id, name: $0.name, pose: pose) }
+    }
+
+    private func editSavedCameraView(_ id: CADID, transform: (SavedCameraView) throws -> SavedCameraView) throws -> Bool {
+        var views = current.package.manifest.savedCameraViews
+        guard let index = views.firstIndex(where: { $0.id == id }) else { return false }
+        views[index] = try transform(views[index])
+        return try commitSavedCameraViews(views)
+    }
+
+    @discardableResult
+    private func commitSavedCameraViews(_ views: [SavedCameraView]) throws -> Bool {
+        guard current.package.manifest.savedCameraViews != views else { return false }
+        var result = current
+        result.setSavedCameraViews(views)
         try commit(Candidate(generation: generation, result: result, downstreamProblems: [], insertionContinuation: nil))
         return true
     }
@@ -594,7 +927,7 @@ public final class PartHistory {
     }
 
     private func advance(to result: PartEvaluation) {
-        let revision = current.package.manifest.revision + 1
+        let revision = current.package.manifest.revision + (retainsUndoHistory ? 1 : 0)
         current = result; current.setRevision(revision); generation = UUID()
         invalidateConfigurationComparison()
     }

@@ -1,6 +1,96 @@
 import MacCadCore
+import MacCadPersistence
 import MacCadSketch
 import SwiftUI
+
+struct SaveOrExportPanel: View {
+    let request: SceneDocument.SaveOrExportRequest
+    let choose: (SceneDocument.FileOutput?) -> Void
+    @State private var imageSource: SceneDocument.ImageExportSubject
+    @Environment(\.colorScheme) private var colorScheme
+
+    init(request: SceneDocument.SaveOrExportRequest, choose: @escaping (SceneDocument.FileOutput?) -> Void) {
+        self.request = request
+        self.choose = choose
+        _imageSource = State(initialValue: request.preferredImage)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Save or Export").font(.title2.weight(.semibold))
+                Text(request.documentName).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            }
+            Divider()
+            outputRow("Editable MacCad Document", icon: "doc.badge.gearshape",
+                      detail: "Keep sketches, dimensions, and feature history.") {
+                if request.hasSavedLocation {
+                    Button("Save a Copy…") { choose(.saveCopy) }
+                }
+                Button(request.hasSavedLocation ? "Save" : "Save…") { choose(.save) }
+                    .accessibilityIdentifier("file-output-save")
+            }
+            Divider()
+            outputRow("Other CAD", icon: "cube.transparent",
+                      detail: request.exchangeUnavailable ?? "Choose bodies and verify exact STEP geometry.") {
+                Button("STEP…") { choose(.step) }
+                    .disabled(!request.allows(.step)).accessibilityIdentifier("file-output-step")
+            }
+            Divider()
+            outputRow("3D Printing", icon: "printer",
+                      detail: request.exchangeUnavailable ?? "Choose separate STL files, shells, or a union.") {
+                Button("STL…") { choose(.stl) }
+                    .disabled(!request.allows(.stl)).accessibilityIdentifier("file-output-stl")
+            }
+            if request.includesRebuildIssues {
+                Label("STEP and STL options list the bodies available to export and any rebuild issues.",
+                      systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Divider()
+            outputRow("Image", icon: "photo.on.rectangle.angled",
+                      detail: request.imageOptions.first { $0.id == imageSource }?.detail ?? "") {
+                Picker("Image Source", selection: $imageSource) {
+                    ForEach(request.imageOptions) { option in Text(option.title).tag(option.id) }
+                }
+                .labelsHidden().fixedSize().accessibilityIdentifier("file-output-image-source")
+                Button("PNG…") { choose(.image(imageSource)) }
+                    .disabled(!request.allows(.image(imageSource))).accessibilityIdentifier("file-output-png")
+            }
+            Divider()
+            outputRow("Part Library Backup", icon: "books.vertical",
+                      detail: "Review and export all saved library parts as a .maccadlib pack.") {
+                Button("Open Library") { choose(.library) }.accessibilityIdentifier("file-output-library")
+            }
+            Divider()
+            HStack {
+                Spacer()
+                Button("Cancel") { choose(nil) }.keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(22)
+        .frame(width: 570)
+    }
+
+    private func outputRow<Actions: View>(_ name: String, icon: String, detail: String,
+                                           @ViewBuilder actions: () -> Actions) -> some View {
+        let style = WorkspaceStyle(light: colorScheme == .light)
+        return HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(style.linear)
+                .frame(width: 33, height: 33)
+                .background(style.linear.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name).font(.headline)
+                Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            actions()
+        }
+    }
+}
 
 struct ExportBodyChecklist {
     let scope: SceneDocument.ExportScope
@@ -40,18 +130,34 @@ struct ExportBodyChecklist {
 
 struct ExportOptionsView: View {
     private enum Mode: Hashable { case visible, isolated, chosen }
+    private struct ShellCheck: Hashable { let bodyIDs: [CADID]; let attempt: Int }
+    private struct STEPCheck: Hashable { let id = UUID(); let bodyIDs: [CADID] }
 
     let request: SceneDocument.ExportRequest
-    let chooseFile: ([GeometryService.ExchangeBody]) -> Void
+    let inspect: ([CADID]) async throws -> SceneDocument.STLShellReview
+    let verifySTEP: ([CADID]) async throws -> SceneDocument.STEPPreparation
+    let chooseFile: (SceneDocument.ExchangeSaveJob) -> Void
     let cancel: () -> Void
     @State private var mode: Mode
     @State private var checklist: ExportBodyChecklist
+    @State private var stlMode: PrintingSTLExport.Mode = .perBody
+    @State private var review: SceneDocument.STLShellReview?
+    @State private var reviewError: String?
+    @State private var acknowledged = false
+    @State private var attempt = 0
+    @State private var pendingSTEP: STEPCheck?
+    @State private var verifiedSTEP: SceneDocument.STEPPreparation?
+    @State private var stepError: String?
     @FocusState private var filtering: Bool
 
-    init(request: SceneDocument.ExportRequest, chooseFile: @escaping ([GeometryService.ExchangeBody]) -> Void,
+    init(request: SceneDocument.ExportRequest, inspect: @escaping ([CADID]) async throws -> SceneDocument.STLShellReview,
+         verifySTEP: @escaping ([CADID]) async throws -> SceneDocument.STEPPreparation,
+         chooseFile: @escaping (SceneDocument.ExchangeSaveJob) -> Void,
          cancel: @escaping () -> Void) {
-        self.request = request; self.chooseFile = chooseFile; self.cancel = cancel
-        _mode = State(initialValue: request.scope.visible.isEmpty ? .chosen : .visible)
+        self.request = request; self.inspect = inspect; self.verifySTEP = verifySTEP
+        self.chooseFile = chooseFile; self.cancel = cancel
+        let useChecklist = request.scope.visible.isEmpty || request.format == .stl && !request.scope.initialSelection.isEmpty
+        _mode = State(initialValue: useChecklist ? .chosen : .visible)
         _checklist = State(initialValue: ExportBodyChecklist(scope: request.scope))
     }
 
@@ -62,10 +168,19 @@ struct ExportOptionsView: View {
         case .isolated: isolated
         case .chosen: checklist.chosen
         }
+        let ids = items.map(\.id)
+        let job = SceneDocument.ExchangeSaveJob(request: request, bodyIDs: ids, stlMode: stlMode,
+                                                review: review, acknowledged: acknowledged, stepPreparation: verifiedSTEP)
+        let check = request.format == .stl && stlMode == .separateShells && items.count > 1
+            ? ShellCheck(bodyIDs: ids, attempt: attempt) : nil
+        let unionTooLarge = request.format == .stl && stlMode == .nativeUnion
+            && items.count > PrintingSTLExport.maximumUnionBodies
+        let stepTooLarge = request.format == .step && items.count > GeometryService.maximumVerifiedSTEPExchangeBodies
         return VStack(alignment: .leading, spacing: 12) {
             Text("Export \(request.format.rawValue)").font(.headline)
             if request.format == .stl {
                 Text("STL coordinates are written in millimeters.").font(.callout).foregroundStyle(.secondary)
+                if items.count > 1 { printingModes }
             }
             Picker("Export scope", selection: $mode) {
                 Text("All Visible (\(visible.count))").tag(Mode.visible)
@@ -73,34 +188,156 @@ struct ExportOptionsView: View {
                 Text("Choose Bodies (\(checklist.selected.count))").tag(Mode.chosen)
             }
             .pickerStyle(.segmented)
-            if mode == .chosen { bodyList }
-            if items.isEmpty {
-                Text(mode == .visible ? "No bodies are visible." : "Choose at least one body to export.")
-                    .font(.callout).foregroundStyle(.secondary)
-            } else {
-                scopeSummary(items)
-            }
-            if !scope.problems.isEmpty {
-                Label("Some features failed or are blocked.", systemImage: "exclamationmark.triangle")
-                    .font(.callout.weight(.semibold))
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 4) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if mode == .chosen { bodyList }
+                    if items.isEmpty {
+                        Text(mode == .visible ? "No bodies are visible." : "Choose at least one body to export.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    } else { scopeSummary(items) }
+                    if unionTooLarge {
+                        Text("Choose at most \(PrintingSTLExport.maximumUnionBodies) bodies for a native union.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                    if let check { shellReview(for: check) }
+                    if request.format == .step { stepReview(for: job, tooLarge: stepTooLarge) }
+                    if !scope.problems.isEmpty {
+                        Label("Some features failed or are blocked.", systemImage: "exclamationmark.triangle")
+                            .font(.callout.weight(.semibold))
                         ForEach(Array(scope.problems.enumerated()), id: \.offset) { _, problem in
                             Text(problem).font(.callout).foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
                 }
-                .frame(height: min(100, 22 * CGFloat(scope.problems.count)))
             }
+            .frame(maxHeight: 272)
+            .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
                 Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
-                Button(scope.problems.isEmpty ? "Choose File…" : "Export Valid Bodies…") { chooseFile(items.map(\.item)) }
-                    .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(items.isEmpty)
+                if request.format == .step, !job.hasPreparedSTEP {
+                    if pendingSTEP != nil {
+                        Button("Stop Verification") { pendingSTEP = nil }
+                    } else {
+                        Button("Verify STEP") {
+                            stepError = nil
+                            pendingSTEP = STEPCheck(bodyIDs: ids)
+                        }
+                        .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                        .disabled(items.isEmpty || stepTooLarge)
+                    }
+                } else {
+                    Button(saveTitle) { chooseFile(job) }
+                        .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                        .disabled(items.isEmpty || unionTooLarge || !job.hasCurrentShellReview)
+                }
             }
         }
         .padding(18).frame(width: 450)
+        .task(id: check) {
+            review = nil; reviewError = nil; acknowledged = false
+            guard let check else { return }
+            do {
+                let result = try await inspect(check.bodyIDs)
+                try Task.checkCancellation()
+                review = result
+            } catch is CancellationError {
+            } catch { if !Task.isCancelled { reviewError = error.localizedDescription } }
+        }
+        .onChange(of: ids) {
+            pendingSTEP = nil; verifiedSTEP = nil; stepError = nil
+        }
+        .task(id: pendingSTEP) {
+            guard let check = pendingSTEP else { return }
+            do {
+                let result = try await verifySTEP(check.bodyIDs)
+                try Task.checkCancellation()
+                guard pendingSTEP == check else { return }
+                verifiedSTEP = result
+                pendingSTEP = nil
+            } catch {
+                guard pendingSTEP == check, !Task.isCancelled else { return }
+                if !(error is CancellationError) { stepError = error.localizedDescription }
+                pendingSTEP = nil
+            }
+        }
+    }
+
+    private var saveTitle: String {
+        if !request.scope.problems.isEmpty { return "Export Valid Bodies…" }
+        return request.format == .step ? "Save STEP…" : "Choose File…"
+    }
+
+    @ViewBuilder private func stepReview(for job: SceneDocument.ExchangeSaveJob, tooLarge: Bool) -> some View {
+        if tooLarge {
+            Text("Choose up to \(GeometryService.maximumVerifiedSTEPExchangeBodies) bodies for one verified STEP file.")
+                .font(.callout).foregroundStyle(.secondary)
+        } else if pendingSTEP != nil {
+            ProgressView("Writing and reading back STEP…").controlSize(.small).font(.caption)
+        } else if let stepError {
+            Label(stepError, systemImage: "exclamationmark.circle").font(.callout)
+        } else if let receipt = verifiedSTEP, job.hasPreparedSTEP {
+            let size = ByteCountFormatter.string(fromByteCount: Int64(receipt.byteCount), countStyle: .file)
+            VStack(alignment: .leading, spacing: 4) {
+                Label("STEP verified · \(receipt.occurrenceCount) bodies · \(size)", systemImage: "checkmark.circle")
+                    .font(.callout.weight(.semibold))
+                Text("Read back as valid millimeter solids with matching bounds, volume, and supported names and colors.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var printingModes: some View {
+        let description = switch stlMode {
+        case .perBody: "One STL per body in a ZIP archive."
+        case .separateShells: "One STL containing all selected bodies as separate shells."
+        case .nativeUnion: "One STL after joining connected material. Disconnected solids stay separate."
+        }
+        return VStack(alignment: .leading, spacing: 5) {
+            Picker("Output Files", selection: $stlMode) {
+                Text("Per-body ZIP").tag(PrintingSTLExport.Mode.perBody)
+                Text("Separate shells").tag(PrintingSTLExport.Mode.separateShells)
+                Text("Native union").tag(PrintingSTLExport.Mode.nativeUnion)
+            }.pickerStyle(.segmented)
+            Text(description).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder private func shellReview(for check: ShellCheck) -> some View {
+        if let review, review.bodyIDs == check.bodyIDs, review.requestID == request.id {
+            if review.report.needsAcknowledgment {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("Review shell warnings", systemImage: "exclamationmark.triangle")
+                        .font(.callout.weight(.semibold))
+                    ForEach(Array(review.report.sample.enumerated()), id: \.offset) { _, pair in
+                        let relationship = switch pair.finding {
+                        case .contact: "Touch or nearly touch"
+                        case .overlap: "Overlap"
+                        case .containment: "Coincide or contain one another"
+                        case .unverified: "Clearance could not be verified"
+                        }
+                        Text("\(pair.first) / \(pair.second) · \(relationship)").font(.caption)
+                    }
+                    let remaining = review.report.findingCount - review.report.sample.count
+                    if remaining > 0 { Text("\(remaining) additional pairs with warnings").font(.caption) }
+                    if review.report.omittedChecks > 0 {
+                        Text("\(review.report.omittedChecks) nearby pairs exceed the check limit.").font(.caption)
+                    }
+                    Toggle("Export these shells together anyway", isOn: $acknowledged).toggleStyle(.checkbox)
+                }
+            } else {
+                Label("No contacting or overlapping shells found", systemImage: "checkmark.circle")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        } else if let reviewError {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(reviewError).font(.callout).foregroundStyle(.secondary)
+                Button("Retry Shell Check") { attempt += 1 }
+            }
+        } else {
+            ProgressView("Checking shell contact and overlap…").controlSize(.small).font(.caption)
+        }
     }
 
     private var bodyList: some View {

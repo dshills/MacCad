@@ -314,7 +314,7 @@ extension SketchDraft {
     private mutating func materializeLinkedSketchCopies() throws {
         let sources = Dictionary(uniqueKeysWithValues: entities.map { ($0.id, $0) })
         let outlineIDs = linkedOutlineEntities
-        let outlines = entities.filter { outlineIDs.contains($0.id) && !$0.construction }.map(\.curve)
+        let outlines = entities.filter { outlineIDs.contains($0.id) && $0.contributesToProfile }.map(\.curve)
         var nearby: [CurveCell: [Curve]] = [:]
         for entity in entities where entity.curve.isValid(in: coordinateSpace) {
             nearby[CurveCell(entity.curve), default: []].append(entity.curve)
@@ -330,7 +330,7 @@ extension SketchDraft {
             guard !cell.neighbors.contains(where: { nearby[$0]?.contains(where: curve.coincidesWithWholeCurve) == true }) else {
                 throw SketchError.invalid("\(copy) coincides with an existing curve.")
             }
-            if !source.construction && !outlines.isEmpty { try curve.requireClearOfLinkedOutlines(outlines, for: copy) }
+            if source.contributesToProfile && !outlines.isEmpty { try curve.requireClearOfLinkedOutlines(outlines, for: copy) }
             nearby[cell, default: []].append(curve)
             entities.append(SketchEntity(curve, construction: source.construction, id: id))
         }
@@ -376,6 +376,7 @@ private struct CurveCell: Hashable {
     init(_ curve: Curve) {
         let anchor: Point2
         switch curve {
+        case .point(let position): anchor = position
         case .line(let start, let end), .spline(let start, _, _, let end): anchor = (start + end) * 0.5
         case .circle(let center, _), .arc(let center, _, _, _): anchor = center
         }

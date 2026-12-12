@@ -36,6 +36,8 @@ struct DocumentParametersView: View {
         let values: [String: ParameterValue]?
         let uses: [String: ParameterUsage]?
         let error: String?
+        var missingBindings: [MissingParameterBinding] = []
+        var missingByName: [String: MissingParameterBinding] = [:]
         var validDraft: PartManifest? { values == nil ? nil : manifest }
 
         static func evaluate(staged: PartManifest, documentId: CADID, items: [Draft], unit: LengthUnit) -> Self {
@@ -44,12 +46,15 @@ struct DocumentParametersView: View {
             manifest.reidentify(documentId)
             do {
                 manifest.setParameters(try items.map { try $0.parameter(in: unit) })
+                try manifest.bindParameterReferences()
             } catch {
                 return Self(manifest: nil, values: nil, uses: nil, error: error.localizedDescription)
             }
             let uses = try? manifest.parameterUsage()
             do {
-                return Self(manifest: manifest, values: try manifest.parameterValues(), uses: uses, error: nil)
+                let resolution = try manifest.parameterResolution()
+                return Self(manifest: manifest, values: resolution.values, uses: uses, error: nil,
+                            missingBindings: try manifest.missingParameterBindings(), missingByName: resolution.missingByName)
             } catch {
                 return Self(manifest: manifest, values: nil, uses: uses, error: error.localizedDescription)
             }
@@ -64,6 +69,7 @@ struct DocumentParametersView: View {
     @State private var newName = ""
     @State private var renameError: String?
     @State private var scrubError: String?
+    @State private var linkError: String?
     @State private var scrubbedManifest: PartManifest?
     @State private var filterText = ""
     @State private var revealedParameter: UUID?
@@ -97,7 +103,7 @@ struct DocumentParametersView: View {
             if !items.isEmpty { filterField }
             parameterList(canOpenFeature: !hasChanges && !document.isWorking)
             if document.preview != nil, document.confirmation == nil { comparison }
-            if let error = evaluation.error ?? scrubError ?? document.error { ErrorBanner(message: error) }
+            if let error = evaluation.error ?? linkError ?? scrubError ?? document.error { ErrorBanner(message: error) }
             HStack {
                 Button("Cancel", action: document.cancelEditing).keyboardShortcut(.cancelAction)
                 Button("Configurations…") {
@@ -113,7 +119,13 @@ struct DocumentParametersView: View {
             }
         }
         .padding(14)
-        .onAppear(perform: refreshEvaluation)
+        .onAppear {
+            refreshEvaluation()
+            if let name = document.dependencyParameterReveal?.name { showDependentParameter(named: name) }
+        }
+        .onChange(of: document.dependencyParameterReveal) { _, reveal in
+            if let reveal { showDependentParameter(named: reveal.name) }
+        }
         .onChange(of: items) { refreshEvaluation() }
         .onChange(of: staged) { refreshEvaluation() }
         .onChange(of: document.unit) { refreshEvaluation() }
@@ -148,6 +160,7 @@ struct DocumentParametersView: View {
         return ScrollViewReader { scroll in
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
+                    if !evaluation.missingBindings.isEmpty { missingLinks }
                     if items.isEmpty {
                         Text("Use parameter names in sketch dimensions, modeling inputs, and shop drawing section coordinates.")
                             .font(.callout).foregroundStyle(.secondary)
@@ -159,6 +172,10 @@ struct DocumentParametersView: View {
                             let usage = evaluation.uses?[item.name] ?? ParameterUsage()
                             VStack(alignment: .leading, spacing: 10) {
                                 parameterRow($item, value: evaluation.values?[item.name], usage: evaluation.uses == nil ? nil : usage)
+                                if let issue = evaluation.missingByName[item.name] {
+                                    Label("Value unavailable · \(issue.symbol)", systemImage: "exclamationmark.link")
+                                        .font(.caption).foregroundStyle(.orange)
+                                }
                                 if inspectedUses == item.id, evaluation.uses != nil {
                                     usagePanel(item, usage: usage, canOpenFeature: canOpenFeature)
                                 }
@@ -177,6 +194,50 @@ struct DocumentParametersView: View {
     private func refreshEvaluation() {
         evaluation = DraftEvaluation.evaluate(staged: staged, documentId: document.part.package.manifest.documentId,
                                               items: items, unit: document.unit)
+    }
+
+    private var missingLinks: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Missing Parameter Links").font(.subheadline.weight(.semibold))
+            ForEach(evaluation.missingBindings, id: \.parameterID) { issue in
+                HStack {
+                    Label(issue.symbol, systemImage: "exclamationmark.link").foregroundStyle(.orange)
+                    Spacer(minLength: 8)
+                    Menu("Rebind…") {
+                        ForEach(evaluation.manifest?.parameters ?? []) { replacement in
+                            Button(replacement.name) { rebind(issue, to: replacement.name) }
+                        }
+                    }
+                    .fixedSize().controlSize(.small)
+                    .disabled(evaluation.manifest?.parameters?.isEmpty != false || document.isWorking)
+                    .help("Choose a current parameter for the saved link to \(issue.symbol)")
+                }
+            }
+            Divider()
+        }.font(.caption)
+    }
+
+    private func remove(_ item: Draft) {
+        do {
+            let remaining = items.filter { $0.id != item.id }
+            staged = try draftManifest(remaining)
+            clearScrubPreviewSource()
+            items = remaining
+            linkError = nil
+        } catch { linkError = error.localizedDescription }
+    }
+
+    private func rebind(_ issue: MissingParameterBinding, to name: String) {
+        do {
+            var manifest = try draftManifest()
+            try manifest.bindParameterReferences()
+            guard let destination = manifest.parameterIdentity(named: name) else { return }
+            try manifest.rebindMissingParameter(issue.parameterID, to: destination)
+            clearScrubPreviewSource()
+            for (index, parameter) in (manifest.parameters ?? []).enumerated() { items[index].adopt(parameter) }
+            staged = manifest
+            linkError = nil
+        } catch { linkError = error.localizedDescription }
     }
 
     private func parameterRow(_ item: Binding<Draft>, value: ParameterValue?, usage: ParameterUsage?) -> some View {
@@ -203,13 +264,10 @@ struct DocumentParametersView: View {
                 .help("Uses of \(draft.name)").accessibilityLabel("Uses of \(draft.name)")
                 .accessibilityValue(count.formatted())
                 .accessibilityAddTraits(inspectedUses == draft.id ? .isSelected : [])
-                Button {
-                    clearScrubPreviewSource(); items.removeAll { $0.id == draft.id }
-                } label: { Image(systemName: "minus.circle") }
-                    .buttonStyle(.borderless).disabled(locked || needsAppliedUnlock || usage == nil || count > 0)
+                Button { remove(draft) } label: { Image(systemName: "minus.circle") }
+                    .buttonStyle(.borderless).disabled(locked || needsAppliedUnlock || evaluation.validDraft == nil)
                     .help(locked || needsAppliedUnlock ? "Apply an unlock before deleting this parameter"
-                          : usage == nil ? "Finish editing the expressions to check for links"
-                          : count > 0 ? "Remove the links before deleting this parameter" : "Remove parameter")
+                          : count > 0 ? "Stage removal and review the affected links" : "Remove parameter")
                     .accessibilityLabel("Remove \(draft.name)")
             }
             HStack(spacing: 8) {
@@ -273,7 +331,7 @@ struct DocumentParametersView: View {
             updated.setFormula(adjusted)
             var drafts = items; drafts[index] = updated
             let manifest = try draftManifest(drafts)
-            let evaluated = (try? manifest.parameterValues())?[updated.name]?.value
+            let evaluated = (try? manifest.parameterResolution().values)?[updated.name]?.value
             drafts[index].scrub = ScrubBaseline(formula: baseline.formula, value: baseline.value,
                                                 lastValue: evaluated ?? destination, gesture: gesture)
             scrubError = nil; scrubbedManifest = manifest; items = drafts
@@ -386,6 +444,10 @@ struct DocumentParametersView: View {
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
+            Button("Trace Dependencies…", systemImage: "point.3.connected.trianglepath.dotted") {
+                document.requestParameterDependencies(named: item.name)
+            }.controlSize(.small)
+                .disabled(!canOpenFeature)
         }.font(.caption)
     }
 

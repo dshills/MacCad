@@ -1,0 +1,236 @@
+import MacCadCore
+import SwiftUI
+
+struct ManufacturingChecksEditor: View {
+    private struct Thresholds: Equatable {
+        var wall: String
+        var clearance: String
+        var tool: String
+        var overhang: String
+
+        init(_ settings: ManufacturingChecks.Settings, unit: LengthUnit) {
+            wall = Dimensions.format(settings.minimumWall, unit: unit)
+            clearance = Dimensions.format(settings.minimumClearance, unit: unit)
+            tool = Dimensions.format(settings.toolDiameter, unit: unit)
+            overhang = Dimensions.formatAngle(settings.overhangAngle * .pi / 180)
+        }
+
+        func parsed(for process: ManufacturingChecks.Process, unit: LengthUnit) throws -> ManufacturingChecks.Settings {
+            var settings = ManufacturingChecks.Settings.defaults(for: process)
+            let defaults = Self(settings, unit: unit)
+            // Preserve exact factory thresholds when a document unit requires rounding for display.
+            if wall != defaults.wall { settings.minimumWall = try Dimensions.length(wall, unit: unit) }
+            if clearance != defaults.clearance { settings.minimumClearance = try Dimensions.length(clearance, unit: unit) }
+            if process == .cnc, tool != defaults.tool { settings.toolDiameter = try Dimensions.length(tool, unit: unit) }
+            if process == .fdm, overhang != defaults.overhang { settings.overhangAngle = try Dimensions.angle(overhang) / .pi * 180 }
+            try settings.validate()
+            return settings
+        }
+    }
+
+    @ObservedObject var document: SceneDocument
+    @State private var process = ManufacturingChecks.Process.fdm
+    @State private var thresholds: Thresholds
+    @State private var inputError: String?
+
+    init(document: SceneDocument) {
+        self.document = document
+        _thresholds = State(initialValue: Thresholds(.defaults(for: .fdm), unit: document.unit))
+    }
+
+    private var report: ManufacturingChecks.Report? {
+        guard let report = document.manufacturingChecksReport,
+              (try? thresholds.parsed(for: process, unit: document.unit)) == report.settings else { return nil }
+        return report
+    }
+
+    private var isBusy: Bool { document.isWorking || document.saving || document.fileFinalizing }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Manufacturing Checks").font(.headline).accessibilityAddTraits(.isHeader)
+            controls
+            Divider()
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    if let report {
+                        reportSummary(report)
+                        ForEach(report.findings) { finding in
+                            findingRow(finding)
+                            if finding.id == document.selectedManufacturingFindingID { findingDetail(finding) }
+                        }
+                    } else if !isBusy {
+                        Text("Choose a process and check the current solids, including hidden bodies.")
+                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if document.isPreviewing {
+                ProgressView(report == nil ? "Checking native geometry…" : "Rebuilding correction…")
+                    .font(.caption).controlSize(.small)
+            }
+            if let error = inputError ?? document.error { ErrorBanner(message: error) }
+            HStack {
+                Button("Cancel", action: document.cancelManufacturingChecks).keyboardShortcut(.cancelAction)
+                Spacer()
+                if document.manufacturingCorrectionReport != nil {
+                    Button("Apply Correction", action: document.applyManufacturingCorrection)
+                        .buttonStyle(.borderedProminent).disabled(report == nil || !document.canApplyManufacturingCorrection)
+                }
+            }.controlSize(.small)
+        }
+        .padding(14)
+        .onChange(of: process) { _, process in
+            thresholds = Thresholds(.defaults(for: process), unit: document.unit)
+            resetResults()
+        }
+        .onChange(of: thresholds) { _, _ in resetResults() }
+        .onChange(of: document.unit) { _, unit in
+            let settings = document.manufacturingChecksReport?.settings ?? .defaults(for: process)
+            thresholds = Thresholds(settings, unit: unit)
+            resetResults()
+        }
+    }
+
+    private var controls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Picker("Process", selection: $process) {
+                ForEach(ManufacturingChecks.Process.allCases, id: \.self) { Text($0.title).tag($0) }
+            }.pickerStyle(.segmented)
+            Grid(horizontalSpacing: 8, verticalSpacing: 6) {
+                threshold("Minimum Wall", text: $thresholds.wall, unit: document.unit.rawValue)
+                threshold("Minimum Clearance", text: $thresholds.clearance, unit: document.unit.rawValue)
+                if process == .cnc { threshold("Tool Diameter", text: $thresholds.tool, unit: document.unit.rawValue) }
+                if process == .fdm { threshold("Overhang Angle", text: $thresholds.overhang, unit: "°") }
+            }
+            HStack {
+                Text(processScope).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                Button(report == nil ? "Check" : "Recheck", action: check).disabled(isBusy)
+            }
+        }.controlSize(.small).fixedSize(horizontal: false, vertical: true).disabled(isBusy)
+    }
+
+    private var processScope: String {
+        switch process {
+        case .fdm: "Overhang angles are measured from the horizontal build plane."
+        case .cnc: "Check authored bores against the tool diameter."
+        case .laser: "Check for constant thickness and straight through-cuts."
+        }
+    }
+
+    private func threshold(_ title: String, text: Binding<String>, unit: String) -> some View {
+        GridRow {
+            Text(title).gridColumnAlignment(.leading)
+            TextField(title, text: text).labelsHidden().frame(width: 76).onSubmit(check)
+            Text(unit).font(.caption).foregroundStyle(.secondary).gridColumnAlignment(.leading)
+        }
+    }
+
+    private func reportSummary(_ report: ManufacturingChecks.Report) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if report.isComplete {
+                Label(report.findings.isEmpty ? "No Findings" : "Findings · \(report.findings.count)",
+                      systemImage: report.findings.isEmpty ? "checkmark.circle" : "list.bullet.rectangle")
+                    .font(.subheadline.weight(.semibold))
+            } else {
+                Label("Check Incomplete · \(report.findings.count) Findings", systemImage: "exclamationmark.triangle")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(.orange)
+                ForEach(Array(report.incompleteReasons.enumerated()), id: \.offset) { _, reason in
+                    Text(reason).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if process == .fdm, report.trianglesChecked > 0 {
+                Text("\(report.trianglesChecked.formatted()) mesh triangles checked")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if process == .laser, !report.laserVerifiedBodyIDs.isEmpty {
+                Text("Sheet geometry verified · \(report.laserVerifiedBodyIDs.count) solids")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            DisclosureGroup("Checks Included") {
+                ForEach(report.scope, id: \.self) { scope in
+                    Text(scope).fixedSize(horizontal: false, vertical: true)
+                }
+            }.font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func findingRow(_ finding: ManufacturingChecks.Finding) -> some View {
+        let selected = document.selectedManufacturingFindingID == finding.id
+        return Button {
+            document.selectManufacturingFinding(selected ? nil : finding.id)
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(finding.title).font(.callout.weight(.semibold))
+                    Spacer(minLength: 4)
+                    Image(systemName: selected ? "eye.fill" : "eye").foregroundStyle(.secondary)
+                }
+                Text(finding.bodyIDs.map { document.bodyDisplayNames.label(for: $0, includingVisibility: true) }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            }
+            .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+            .background(selected ? Color.accentColor.opacity(0.17) : Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain).help(selected ? "Clear finding highlight" : "Show finding and highlight its solids")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func findingDetail(_ finding: ManufacturingChecks.Finding) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(finding.message).font(.callout).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("Fit Finding", systemImage: "viewfinder", action: document.fitManufacturingFinding)
+                    .disabled(finding.bodyIDs.isEmpty)
+                if finding.featureID != nil {
+                    Button("Show Feature", action: document.openManufacturingFindingFeature).disabled(isBusy)
+                }
+            }
+            if let correction = finding.correction {
+                let feature = document.part.package.manifest.features.first { $0.id == correction.featureID }
+                LabeledContent(correctionLabel(correction.kind), value: document.unit.formatEditableLength(correction.value))
+                if feature?.expressions.contains(where: { $0.field == correction.field }) == true {
+                    Text("Applying this correction replaces the feature’s parameter expression with the value above.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                if document.manufacturingCorrectionReport != nil {
+                    Label("Finding cleared in preview", systemImage: "checkmark.circle").font(.caption)
+                    if document.showsManufacturingCorrection {
+                        Button("Show Current", action: document.showCurrentManufacturingGeometry).disabled(isBusy)
+                    } else {
+                        Button("Show Preview", action: document.showManufacturingCorrectionPreview).disabled(isBusy)
+                    }
+                } else {
+                    Button("Preview Correction", systemImage: "eye") { document.previewManufacturingCorrection() }
+                        .disabled(isBusy || report == nil)
+                }
+            }
+        }.controlSize(.small).padding(.horizontal, 4).padding(.bottom, 6)
+    }
+
+    private func correctionLabel(_ kind: ManufacturingChecks.Correction.Kind) -> String {
+        switch kind {
+        case .fittedWall: "Proposed Wall Thickness"
+        case .fittedClearance: "Proposed Fit Clearance"
+        case .extrusionThickness: "Proposed Extrusion Thickness"
+        case .holeDiameter: "Proposed Hole Diameter"
+        }
+    }
+
+    private func check() {
+        guard !isBusy else { return }
+        do {
+            let settings = try thresholds.parsed(for: process, unit: document.unit)
+            inputError = nil
+            document.runManufacturingChecks(settings)
+        } catch {
+            inputError = error.localizedDescription
+        }
+    }
+
+    private func resetResults() {
+        inputError = nil
+        document.invalidateManufacturingChecks()
+    }
+}
