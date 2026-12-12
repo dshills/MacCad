@@ -3524,6 +3524,14 @@ For an angled sketch, the selected planar cap reported four straight hinge edges
 
 All nine focused native checks and the MCP stdio harness passed. Both hosts exited before finishing the first full run. A rerun on identical test inputs passed 1,233 tests with three opt-in skips and zero failures in 150.2 seconds using two workers. Both test hosts exited normally on the rerun. Managed scratch and MacCad artifacts in `/private/tmp` were absent, all 48 recovery entries matched, and the test-generated window state was removed.
 
+## Local MCP Revolve and Hole
+
+On December 12, 2026, one native MCP plan revolved two annular flanges and drilled four 4 mm holes through both from a shared layout. The preview reported the ordered stock versions, preserved the two body IDs, and left the committed revision untouched. The exact finished volumes were 2,872π and 1,795π mm³. Cancel retired the plan. Apply installed all steps in one Undo edit. Undo, Redo, and save/reopen verified the expected stock and geometry.
+
+The stdio harness also verified exact target capture for sketch-plane drilling and a captured Revolve Cut. A named 360° angle trimmed the two flange outer radii to 17 mm and excluded a nearby hub. The face-based Hole used a named 4 mm shaft diameter and a four-position pitch-circle counterbore pattern. Native measurements confirmed that it removed 104π mm³.
+
+All 19 focused native checks and the MCP stdio harness passed. The full two-worker Xcode suite passed 1,234 tests with three opt-in skips and zero failures in 150.5 seconds. Both test hosts exited, managed scratch and MacCad artifacts in `/private/tmp` were clear, and all 48 recovery entries matched the baseline. The test-generated window state was removed.
+
 ## Native STEP cancellation acknowledgment
 
 The development run measured 117 ms for Cancel Import and 101 ms for Cancel Export. The intervals start at the native pointer press and end at the first AppKit redraw of the changed progress overlay. The STEP reader and writer were held before the kernel call at both the press and redraw. The progress controls stayed above the visible feature trail during export. Clicking Fillet in the trail selected it while the writer remained held. After Cancel Export, the row showed **Canceling export…** and Fillet stayed selected. The committed plate and existing STEP destination stayed intact. The window closed normally.

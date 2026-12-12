@@ -104,6 +104,19 @@ The command opens a native modeling-plan preview. Read `maccad_plan_status`, the
 
 To export, call `maccad_export_sketch_dxf` with the current `revision`, the finished `sketch` ID, an absolute `path`, and output `units`. Omit the profile fields to export complete sketch contours, pass `profileCurves` for a subset of complete contours, or pass `profileRegion` from `maccad_get_sketch_regions` to export one bounded region with its openings. The file has full-scale analytic lines, arcs, and circles in the sketch's local coordinates. Set `overwrite: true` to replace an existing destination.
 
+### Revolve and drill holes
+
+`maccad_revolve` and `maccad_hole` open a native modeling-plan preview. Call either with the current `revision`, or put both in `maccad_preview_plan` and pass body and feature aliases between steps. Use `maccad_plan_status` to review the geometry. Apply commits the complete plan in one Undo step. Each step reports `targetVersions` in authored stock order.
+
+- For Revolve, pass the solved `sketch`, signed `angleDegrees`, and `axis`. Use `{"type":"sketchX"}`, `{"type":"sketchY"}`, `{"type":"constructionLine","entity":"curve-id"}`, or `{"type":"referenceEdge","edge":{"body":"body-id","reference":"persistent-edge-key"}}`. Add `angleFormula` for a named angle. Use `profileCurves` or `profileRegion` to select part of a sketch.
+- For Revolve Join or Cut, pass `target` or ordered `targets`. Alternatively, set `captureTargets: true` to find exact overlap with authored stock in the current component. A captured Join can name `primaryTarget` to keep that body's identity.
+- For a sketch-plane Hole, pass `placement` with `type: "sketchPlane"`, the layout `sketch`, and ordered `centers` as point, circle, or arc entity IDs. Use `direction: "normal"` or `"reverse"`, and pass ordered `targets` or set `captureTargets: true`. Choose standard Blind or Through All drilling.
+- For a face Hole, pass `placement` with `type: "face"`, a planar `face` selector, and one placement method. Use `center: [x, y]`, a `layout` object with `sketch` and `centers`, or a `pitchCircle` with `diameter` and `seedAngleDegrees` on a circular pattern. The center uses the frame from `maccad_get_planar_face`. Set `origin: "faceCentroid"` for centroid-relative coordinates. For stacked stock, use ordered `additionalTargets`.
+
+Specify Hole `diameter` in millimeters or a catalog `preset` with `size` and `kind`. For Blind, use `depth: {"type":"blind","distance":8}` and add `drillPointAngleDegrees` for a pointed tip. Use `{"type":"throughAll"}` for Through All. On a single face-based stock body, use `{"type":"toFace","face":{...}}` and optional `endOffset`. Face holes also accept a counterbore with `diameter` and `depth`, or a countersink with `diameter` and `angleDegrees`, in the `entrance` object. `formulas` binds enabled numeric Hole fields, such as `diameter` or `blindDepth`, to named parameters or expressions.
+
+For Revolve Join, Revolve Cut, or patterned face holes, pass a rectangular `pattern` with `columns`, `rows`, and spacings in millimeters, or a circular pattern with `count`, `center`, and signed `sweepDegrees`. Set `type` to `"rectangular"` or `"circular"`. For face holes, `omittedPositions` accepts one-based row and column pairs or circular instance numbers.
+
 ### Record and reuse a workflow
 
 1. Choose **Model → Modeling Workflows…** or find **Modeling Workflows** with Command-K. Click **Record Workflow** and work in the model. The inspector shows the recording count and opens the workflow panel when clicked.

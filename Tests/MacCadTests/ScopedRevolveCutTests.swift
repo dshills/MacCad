@@ -1,9 +1,83 @@
+import AppKit
 import Foundation
 import MacCadSketch
+import simd
 import XCTest
+@testable import MacCad
 @testable import MacCadCore
 
 final class ScopedRevolveCutTests: XCTestCase {
+    @MainActor func testTypedMCPRevolveAndHolePreviewAndApplyAsOneEdit() async throws {
+        let history = makeHistory()
+        let lowerProfile = try Feature.rectSketch(Point2(5, 0), Point2(20, 8), on: .xz)
+        let upperProfile = try Feature.rectSketch(Point2(5, 11), Point2(20, 16), on: .xz)
+        let centers = [Point2(12, 0), Point2(0, 12), Point2(-12, 0), Point2(0, -12)].map { SketchEntity(.point($0)) }
+        let layout = Feature.sketch(SketchDraft(entities: centers), offset: 20, name: "Flange Hole Layout")
+        try await append([lowerProfile, upperProfile, layout], to: history)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        let baseline = document.part.package.manifest
+
+        let steps: [MCPServer.Object] = [
+            ["command": "maccad_revolve", "as": "lower",
+             "arguments": ["sketch": lowerProfile.id.description, "axis": ["type": "sketchY"],
+                           "angleDegrees": 360, "name": "Lower Flange"]],
+            ["command": "maccad_revolve", "as": "upper",
+             "arguments": ["sketch": upperProfile.id.description, "axis": ["type": "sketchY"],
+                           "angleDegrees": 360, "name": "Upper Flange"]],
+            ["command": "maccad_hole",
+             "arguments": ["placement": ["type": "sketchPlane", "sketch": layout.id.description,
+                                         "centers": centers.map { $0.id.description }, "direction": "reverse"],
+                           "diameter": 4, "depth": ["type": "throughAll"],
+                           "targets": ["$upper.bodyID", "$lower.bodyID"]]]
+        ]
+        let plan = try MacCadModelingPlan(label: "Revolve and Drill Two Flanges", objects: steps)
+        try MacCadMCP(application: Application()).beginPlan(plan, in: document, revision: baseline.revision)
+        try await waitUntil(iterations: 600) { document.modelingPlan?.phase != .preparing }
+        XCTAssertEqual(document.modelingPlan?.phase, .ready, document.modelingPlan?.issue ?? "")
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertTrue(document.showsUncommittedGeometry)
+
+        let proposed = document.displayPart
+        let operations = proposed.package.manifest.features.dropFirst(baseline.features.count)
+        XCTAssertEqual(operations.count, 3)
+        let lower = try XCTUnwrap(operations.first)
+        let upper = try XCTUnwrap(operations.dropFirst().first)
+        let drilled = try XCTUnwrap(operations.last)
+        let lowerStock = BodyVersion(try XCTUnwrap(lower.outputs.first?.bodyId), lower.id)
+        let upperStock = BodyVersion(try XCTUnwrap(upper.outputs.first?.bodyId), upper.id)
+        XCTAssertEqual(drilled.holeTargets, [upperStock, lowerStock])
+        let lowerResult = try XCTUnwrap(proposed.versions[BodyVersion(lowerStock.bodyId, drilled.id)])
+        let upperResult = try XCTUnwrap(proposed.versions[BodyVersion(upperStock.bodyId, drilled.id)])
+        XCTAssertEqual(lowerResult.scene.properties.volume, 2872 * .pi, accuracy: 1e-6)
+        XCTAssertEqual(upperResult.scene.properties.volume, 1795 * .pi, accuracy: 1e-6)
+        try await captureDrilledFlangesIfRequested(lower: lowerResult, upper: upperResult)
+
+        try document.applyModelingPlan(id: XCTUnwrap(document.modelingPlan?.id))
+        XCTAssertEqual(document.modelingPlan?.phase, .applied)
+        XCTAssertEqual(document.part.package.manifest.revision, baseline.revision + 1)
+        XCTAssertEqual(document.part.active, proposed.active)
+        document.undo()
+        XCTAssertTrue(document.part.active.isEmpty)
+        XCTAssertEqual(document.part.package.manifest.features, baseline.features)
+        XCTAssertFalse(document.canUndo)
+    }
+
+    @MainActor private func captureDrilledFlangesIfRequested(lower: EvaluatedBody, upper: EvaluatedBody) async throws {
+        guard let path = ProcessInfo.processInfo.environment["MACCAD_MCP_REVOLVE_HOLE_SCREENSHOT"] else { return }
+        let renderer = try ViewportRenderer()
+        try renderer.setMeshes([lower.scene.mesh, upper.scene.mesh], colors: [SIMD3(0.18, 0.55, 0.80), SIMD3(0.86, 0.49, 0.22)])
+        var camera = Camera()
+        camera.angles = Camera.angles(facing: SIMD3(1, -2, 1.9))
+        camera.fit(minimum: simd_min(lower.scene.properties.minimum, upper.scene.properties.minimum),
+                   maximum: simd_max(lower.scene.properties.maximum, upper.scene.properties.maximum))
+        let background = StudioSettings.clearColor(nil, light: false, increasedContrast: false, forPNG: true)
+        let image = try await renderer.captureViewport(width: 1100, height: 680, camera: camera, framing: nil,
+                                                       blueprintSplit: nil, section: nil, clearColor: background, contourWidth: 1)
+        let data = try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
+        try data.write(to: URL(fileURLWithPath: path), options: .atomic)
+    }
+
     @MainActor func testDirectedReferenceEdgeCutsTwoBodiesAndLateMissPublishesNothing() async throws {
         let history = makeHistory()
         let axis = try await referenceAxis(in: history)

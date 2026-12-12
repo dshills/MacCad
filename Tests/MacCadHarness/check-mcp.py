@@ -68,7 +68,9 @@ def check(client, scratch):
     tools = client.request("tools/list")["result"]["tools"]
     assert any(tool["name"] == "maccad_edit_feature" for tool in tools)
     assert any(tool["name"] == "maccad_reference_repair" for tool in tools)
-    assert {"maccad_import_sketch_dxf", "maccad_export_sketch_dxf"} <= {tool["name"] for tool in tools}
+    assert {"maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole"} <= {
+        tool["name"] for tool in tools
+    }
     assert client.call("list_documents") == {"documents": []}
 
     new = client.call("new_document")
@@ -145,6 +147,8 @@ def check(client, scratch):
     client.call("close_document", document=threaded)
     check_pocket(client, scratch)
     check_modeling_plan(client, scratch)
+    check_typed_revolve_and_hole(client, scratch)
+    check_typed_face_hole(client, scratch)
     check_workflow(client, scratch)
     check_world_sketch_point_measurement(client, scratch)
     check_face_modeling(client, scratch)
@@ -677,6 +681,201 @@ def check_modeling_plan(client, scratch):
     client.call("close_document", document=reopened["id"])
 
 
+def check_typed_revolve_and_hole(client, scratch):
+    document = client.call("new_document")["id"]
+    point_ids = [str(uuid4()) for _ in range(6)]
+    hole_centers = [point_ids[index] for index in [2, 0, 3, 1]]
+    layout_points = [[12, 0], [0, 12], [-12, 0], [0, -12], [9, 9], [30, 0]]
+    layout = {
+        "type": "sketch", "name": "Flange hole layout",
+        "inputs": [{"role": "support", "kind": "datum", "plane": "XY"}],
+        "parameters": {
+            "frame": {"origin": [0, 0, 0], "xDirection": [1, 0, 0], "yDirection": [0, 1, 0]},
+            "planeOffset": 20,
+            "entities": [{"id": point_id, "kind": "point", "position": point, "construction": False}
+                         for point_id, point in zip(point_ids, layout_points)],
+            "constraints": [],
+        },
+    }
+    axis = {"type": "sketchY"}
+    steps = [
+        {"command": "maccad_create_sketch", "as": "lowerProfile",
+         "arguments": {"plane": "XZ", "shape": "rectangle", "origin": [5, 0], "width": 15, "height": 8}},
+        {"command": "maccad_revolve", "as": "lower",
+         "arguments": {"sketch": "$lowerProfile", "axis": axis, "angleDegrees": 360, "name": "Lower flange"}},
+        {"command": "maccad_create_sketch", "as": "upperProfile",
+         "arguments": {"plane": "XZ", "shape": "rectangle", "origin": [5, 11], "width": 15, "height": 5}},
+        {"command": "maccad_revolve", "as": "upper",
+         "arguments": {"sketch": "$upperProfile", "axis": axis, "angleDegrees": 360, "name": "Upper flange"}},
+        {"command": "maccad_create_sketch", "as": "hubProfile",
+         "arguments": {"plane": "XY", "shape": "circle", "radius": 3}},
+        {"command": "maccad_extrude", "as": "hub",
+         "arguments": {"sketch": "$hubProfile", "distance": 16, "name": "Clearance hub"}},
+        {"command": "maccad_edit_feature", "as": "layout", "arguments": {"action": "append", "feature": layout}},
+        {"command": "maccad_hole", "as": "drilled",
+         "arguments": {"placement": {"type": "sketchPlane", "sketch": "$layout", "centers": hole_centers,
+                                     "direction": "reverse"},
+                       "diameter": 4, "depth": {"type": "throughAll"},
+                       "targets": ["$upper.bodyID", "$lower.bodyID"], "name": "Four flange holes"}},
+    ]
+
+    def preview():
+        return wait_for_plan(client, document, client.call("preview_plan", document=document, revision=0,
+                                                           label="Revolve and drill two flanges", steps=steps), "ready")
+
+    abandoned = preview()
+    assert client.call("cancel_plan", document=document, planId=abandoned["planId"])["status"] == "canceled"
+    client.call("apply_plan", document=document, planId=abandoned["planId"], error=True)
+    assert client.call("get_model", document=document)["manifest"]["features"] == []
+
+    ready = preview()
+    lower_profile, lower, _, upper, _, hub, hole_layout, drill = ready["results"]
+    expected_stock = [{"bodyID": entry["bodyID"], "featureID": entry["featureID"]} for entry in (upper, lower)]
+    assert drill["targetVersions"] == expected_stock, drill
+    final_bodies = {body["id"]: body for body in ready["bodies"]}
+    assert set(final_bodies) == {lower["bodyID"], upper["bodyID"], hub["bodyID"]}, ready
+    for stock, original_volume, drilled_volume, z_min, z_max in (
+        (lower, 3000, 2872, 0, 8),
+        (upper, 1875, 1795, 11, 16),
+    ):
+        (revolved,) = stock["bodies"]
+        assert math.isclose(revolved["volumeMM3"], original_volume * math.pi, abs_tol=1e-6), revolved
+        body = final_bodies[stock["bodyID"]]
+        assert body["featureID"] == drill["featureID"] and body["solidCount"] == 1, body
+        assert math.isclose(body["volumeMM3"], drilled_volume * math.pi, abs_tol=1e-6), body
+        assert_body_bounds(body, [-20, -20, z_min], [20, 20, z_max])
+    assert final_bodies[hub["bodyID"]] == hub["bodies"][0]
+    original = client.call("get_model", document=document)
+    assert original["document"]["revision"] == 0 and not original["document"]["canUndo"]
+    assert original["manifest"]["features"] == [] and original["document"]["bodies"] == []
+
+    applied = client.call("apply_plan", document=document, planId=ready["planId"])
+    assert applied["revision"] == 1 and applied["canUndo"] and applied["bodies"] == ready["bodies"]
+
+    def verify_saved_hole(model):
+        feature = next(item for item in model["manifest"]["features"] if item["id"] == drill["featureID"])
+        assert feature["type"] == "hole" and feature["parameters"]["depthKind"] == "throughAll", feature
+        assert feature["parameters"]["sketchDirection"] == "reverse" and feature["parameters"]["multipleTargets"], feature
+        assert feature["parameters"]["sketchCenters"] == hole_centers, feature
+        assert feature["inputs"] == [
+            {"role": "target", "kind": "body", "bodyId": stock["bodyID"], "featureId": stock["featureID"]}
+            for stock in expected_stock
+        ] + [{"role": "profile", "kind": "feature", "featureId": hole_layout["featureID"]}], feature
+
+    verify_saved_hole(client.call("get_model", document=document))
+    undone = client.call("history", document=document, revision=applied["revision"], action="undo")
+    assert not undone["canUndo"] and undone["canRedo"] and undone["bodies"] == []
+    assert client.call("get_model", document=document)["manifest"]["features"] == []
+    redone = client.call("history", document=document, revision=undone["revision"], action="redo")
+    assert redone["bodies"] == ready["bodies"]
+    path = str(scratch / "MCP Revolved and Drilled Flanges.maccad")
+    client.call("save_document", document=document, path=path)
+    client.call("close_document", document=document)
+    reopened = client.call("open_document", path=path)
+    assert reopened["bodies"] == ready["bodies"]
+    document, revision = reopened["id"], reopened["revision"]
+    verify_saved_hole(client.call("get_model", document=document))
+
+    standalone_revolve = client.call("revolve", document=document, revision=revision, sketch=lower_profile["featureID"],
+                                    axis=axis, angleDegrees=180)
+    half = wait_for_plan(client, document, standalone_revolve, "ready")
+    assert len(half["results"]) == 1, half
+    (half_flange,) = half["results"][0]["bodies"]
+    assert math.isclose(half_flange["volumeMM3"], 1500 * math.pi, abs_tol=1e-6), half_flange
+    client.call("cancel_plan", document=document, planId=half["planId"])
+
+    def capture_hole(point):
+        return client.call("hole", document=document, revision=revision, diameter=4, depth={"type": "throughAll"},
+                           captureTargets=True, placement={"type": "sketchPlane", "sketch": hole_layout["featureID"],
+                                                           "centers": [point], "direction": "reverse"})
+
+    miss = wait_for_plan(client, document, capture_hole(point_ids[5]), "failed")
+    assert miss["completedSteps"] == 0, miss
+    client.call("apply_plan", document=document, planId=miss["planId"], error=True)
+    capture = wait_for_plan(client, document, capture_hole(point_ids[4]), "ready")
+    (captured,) = capture["results"]
+    assert captured["targetVersions"] == [
+        {"bodyID": stock["bodyID"], "featureID": drill["featureID"]} for stock in (lower, upper)
+    ], captured
+    for body in captured["bodies"]:
+        expected = 2840 if body["id"] == lower["bodyID"] else 1775
+        assert math.isclose(body["volumeMM3"], expected * math.pi, abs_tol=1e-6), body
+    assert next(body for body in capture["bodies"] if body["id"] == hub["bodyID"]) == hub["bodies"][0]
+    client.call("cancel_plan", document=document, planId=capture["planId"])
+    current = client.call("get_model", document=document)["document"]
+    assert current["revision"] == revision and current["bodies"] == reopened["bodies"] and not current["dirty"]
+
+    trim_steps = [
+        {"command": "maccad_set_parameters", "arguments": {"parameters": [
+            {"name": "trim_angle", "kind": "angle", "formula": {"text": "360 deg", "lengthUnit": "mm"}}
+        ]}},
+        {"command": "maccad_create_sketch", "as": "collar",
+         "arguments": {"plane": "XZ", "shape": "rectangle", "origin": [17, -1], "width": 6, "height": 18}},
+        {"command": "maccad_revolve", "arguments": {"sketch": "$collar", "axis": axis, "angleDegrees": 180,
+                       "angleFormula": "trim_angle", "mode": "cut", "captureTargets": True}},
+    ]
+    trim = client.call("preview_plan", document=document, revision=revision, steps=trim_steps)
+    trimmed = wait_for_plan(client, document, trim, "ready")
+    cut = trimmed["results"][-1]
+    assert cut["targetVersions"] == [
+        {"bodyID": stock["bodyID"], "featureID": drill["featureID"]} for stock in (lower, upper)
+    ], cut
+    for stock, volume, thickness, z_min in ((lower, 2872, 8, 0), (upper, 1795, 5, 11)):
+        body = next(body for body in cut["bodies"] if body["id"] == stock["bodyID"])
+        assert body["featureID"] == cut["featureID"], body
+        assert math.isclose(body["volumeMM3"], (volume - (400 - 289) * thickness) * math.pi, abs_tol=1e-6), body
+        assert_body_bounds(body, [-17, -17, z_min], [17, 17, z_min + thickness])
+    assert next(body for body in trimmed["bodies"] if body["id"] == hub["bodyID"]) == hub["bodies"][0]
+    assert client.call("get_model", document=document)["document"]["bodies"] == reopened["bodies"]
+    committed_trim = client.call("apply_plan", document=document, planId=trimmed["planId"])
+    assert committed_trim["revision"] == revision + 1 and committed_trim["bodies"] == trimmed["bodies"]
+    model = client.call("get_model", document=document)
+    revolve = next(feature for feature in model["manifest"]["features"] if feature["id"] == cut["featureID"])
+    assert revolve["expressions"][0]["formula"]["text"] == "trim_angle", revolve
+    undone_trim = client.call("history", document=document, revision=committed_trim["revision"], action="undo")
+    assert undone_trim["bodies"] == reopened["bodies"]
+    client.call("save_document", document=document)
+    client.call("close_document", document=document)
+
+
+def check_typed_face_hole(client, scratch):
+    document = client.call("new_document")["id"]
+    outline = client.call("create_sketch", document=document, revision=0, plane="XY",
+                          shape="rectangle", width=40, height=30)
+    plate = client.call("extrude", document=document, revision=outline["revision"], sketch=outline["feature"]["id"], distance=8)
+    (stock,) = plate["bodies"]
+    named = client.call("set_parameters", document=document, revision=plate["revision"], parameters=[
+        {"name": "drill_diameter", "kind": "length", "formula": {"text": "4 mm", "lengthUnit": "mm"}}
+    ])
+    preview = client.call("hole", document=document, revision=named["revision"], name="Counterbore bolt circle",
+                          placement={"type": "face", "face": {"body": stock["id"], "cap": "end"},
+                                     "origin": "faceCentroid", "pitchCircle": {"diameter": 16, "seedAngleDegrees": 0}},
+                          diameter=3, formulas={"diameter": "drill_diameter"},
+                          entrance={"type": "counterbore", "diameter": 6, "depth": 2},
+                          depth={"type": "blind", "distance": 4},
+                          pattern={"type": "circular", "count": 4, "center": [0, 0], "sweepDegrees": 360})
+    ready = wait_for_plan(client, document, preview, "ready")
+    (proof,) = ready["results"]
+    (drilled,) = ready["bodies"]
+    assert proof["targetVersions"] == [{"bodyID": stock["id"], "featureID": stock["featureID"]}], proof
+    assert drilled["id"] == stock["id"] and drilled["featureID"] == proof["featureID"], drilled
+    assert math.isclose(drilled["volumeMM3"], 9600 - 104 * math.pi, abs_tol=1e-6), drilled
+    assert client.call("get_model", document=document)["document"]["bodies"] == [stock]
+    applied = client.call("apply_plan", document=document, planId=ready["planId"])
+    assert applied["revision"] == named["revision"] + 1 and applied["bodies"] == [drilled]
+    (feature,) = [item for item in client.call("get_model", document=document)["manifest"]["features"]
+                  if item["id"] == proof["featureID"]]
+    assert feature["parameters"]["entrance"] == "counterbore"
+    assert feature["parameters"]["pattern"]["count"] == 4 and feature["parameters"]["pitchCircle"]["diameter"] == 16
+    assert feature["expressions"][0]["formula"]["text"] == "drill_diameter"
+    undone = client.call("history", document=document, revision=applied["revision"], action="undo")
+    assert undone["bodies"] == [stock]
+    redone = client.call("history", document=document, revision=undone["revision"], action="redo")
+    assert redone["bodies"] == [drilled]
+    client.call("save_document", document=document, path=str(scratch / "MCP Face Counterbore Pattern.maccad"))
+    client.call("close_document", document=document)
+
+
 def check_workflow(client, scratch):
     document = client.call("new_document")["id"]
     client.call("start_workflow_recording", document=document)
@@ -1188,4 +1387,4 @@ if __name__ == "__main__":
             client.process.wait()
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
-    print("MacCad MCP verified: sketch regions, face sketch, sketch DXF, pocket, scoped and associative modeling, component insertion, reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+    print("MacCad MCP verified: sketch regions, face sketch, sketch DXF, typed Revolve and Hole, pocket, scoped and associative modeling, component insertion, reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")

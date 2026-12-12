@@ -11,26 +11,35 @@ struct MacCadMCP {
     typealias Tool = MCPServer.Tool
     let application: Application
 
-    private static let string: Object = ["type": "string"]
-    private static let number: Object = ["type": "number"]
-    private static let integer: Object = ["type": "integer", "minimum": 0]
-    private static let boolean: Object = ["type": "boolean"]
-    private static let object: Object = ["type": "object"]
-    private static let strings: Object = ["type": "array", "items": string]
-    private static let coordinates: Object = ["type": "array", "items": number]
+    static let string: Object = ["type": "string"]
+    static let number: Object = ["type": "number"]
+    static let integer: Object = ["type": "integer", "minimum": 0]
+    static let boolean: Object = ["type": "boolean"]
+    static let object: Object = ["type": "object"]
+    static let strings: Object = ["type": "array", "items": string]
+    static let coordinates: Object = ["type": "array", "items": number]
 
-    private static func choice(_ values: [String]) -> Object { ["type": "string", "enum": values] }
+    static func choice(_ values: [String]) -> Object { ["type": "string", "enum": values] }
+
+    static func modelingObject(_ properties: Object, requiring: [String]) -> Object {
+        ["type": "object", "properties": properties, "required": requiring, "additionalProperties": false]
+    }
+
+    static let cutPatternSelector = modelingObject([
+        "type": choice(["rectangular", "circular"]),
+        "columns": integer, "rows": integer, "columnSpacing": number, "rowSpacing": number,
+        "count": integer, "center": coordinates, "sweepDegrees": number
+    ], requiring: ["type"])
 
     private static let faceArguments: Object = ["body": string, "featureID": string, "reference": string, "cap": choice(["start", "end"])]
-    private static let faceSelector: Object = ["type": "object", "properties": faceArguments,
-                                               "required": ["body"], "additionalProperties": false]
+    static let faceSelector = modelingObject(faceArguments, requiring: ["body"])
     private static let sketchPointSelector: Object = ["type": "object", "properties": ["sketch": string, "point": string],
                                                       "required": ["sketch", "point"], "additionalProperties": false]
     private static let sketchArguments: Object = ["revision": integer, "shape": choice(["rectangle", "circle"]),
         "origin": coordinates, "width": number, "height": number, "radius": number, "name": string, "preview": boolean]
     private static let sketchDXFUnits = SketchDXF.Unit.allCases.map(\.rawValue)
 
-    private static func tool(_ name: String, _ description: String, _ properties: Object = [:],
+    static func tool(_ name: String, _ description: String, _ properties: Object = [:],
                              requiring: [String] = [], readOnly: Bool = false) -> Tool {
         Tool("maccad_\(name)", description, properties.merging(["document": string], uniquingKeysWith: { current, _ in current }),
              requiring: ["document"] + requiring, readOnly: readOnly)
@@ -79,6 +88,8 @@ struct MacCadMCP {
               "termination": ["type": "object", "properties": ["type": choice(["throughAll", "toFace"]), "face": faceSelector,
                                                               "endOffset": number, "requiresEndFaceCoverage": boolean],
                               "required": ["type"], "additionalProperties": false]], requiring: ["revision", "sketch"]),
+        revolveTool,
+        holeTool,
         tool("pocket", "Cut inward from a finished face sketch and verify that the target remains one solid with less volume.",
              ["revision": integer, "sketch": string, "target": string, "distance": number, "throughAll": boolean,
               "distanceFormula": string, "profileCurves": strings, "profileRegion": object, "name": string, "preview": boolean],
@@ -219,8 +230,10 @@ struct MacCadMCP {
         case "maccad_create_face_sketch":
             try requireRevision(args, in: doc)
             return try await append(faceSketch(args, in: doc.part, geometry: doc.geometry), args: args, in: doc)
-        case "maccad_import_sketch_dxf": return try previewSketchDXFImport(args, in: doc)
+        case "maccad_import_sketch_dxf": return try previewSingleStep(.importSketchDXF, args, in: doc)
         case "maccad_extrude": return try await append(extrusion(args, in: doc.part), args: args, in: doc)
+        case "maccad_revolve": return try previewSingleStep(.revolve, args, in: doc)
+        case "maccad_hole": return try previewSingleStep(.hole, args, in: doc)
         case "maccad_pocket":
             try requireRevision(args, in: doc)
             return try await evaluate(pocket(args, in: doc.part, geometry: doc.geometry), args: args, in: doc)
@@ -312,20 +325,20 @@ struct MacCadMCP {
         return try activeBody(id, in: part, authored: authored)
     }
 
-    private func activeBody(_ id: CADID, in part: PartEvaluation, authored: Bool) throws -> EvaluatedBody {
+    func activeBody(_ id: CADID, in part: PartEvaluation, authored: Bool) throws -> EvaluatedBody {
         guard let version = part.active[id], let body = authored ? part.versions[version] : part.assembledBody(version) else {
             throw MCPFailure("There is no active body with ID \(id). Read the current model.")
         }
         return body
     }
 
-    private struct PlanarFace {
+    struct PlanarFace {
         let body: EvaluatedBody
         let key: String
         var input: FeatureInput { .face(body.version, key) }
     }
 
-    private func planarFace(_ args: Arguments, in part: PartEvaluation) throws -> PlanarFace {
+    func planarFace(_ args: Arguments, in part: PartEvaluation) throws -> PlanarFace {
         let body = try activeBody(args, in: part, authored: true)
         let featureID: CADID? = try args.optional("featureID")
         guard featureID == nil || featureID == body.version.featureId else {
@@ -581,13 +594,12 @@ struct MacCadMCP {
                            inputs: [.datum(plane)], name: args.optional("name"))
     }
 
-    private func previewSketchDXFImport(_ args: Arguments, in document: SceneDocument) throws -> Object {
+    private func previewSingleStep(_ command: MacCadModelingPlan.Command, _ args: Arguments, in document: SceneDocument) throws -> Object {
         let revision: UInt64 = try args.required("revision")
         var arguments = args.values.filter { !MacCadModelingPlan.planOwnedArguments.contains($0.key) }
         if let name = arguments["name"] as? String, name.hasPrefix("$") {
             arguments["name"] = ["$literal": name]
         }
-        let command = MacCadModelingPlan.Command.importSketchDXF
         let plan = try MacCadModelingPlan(label: command.title, objects: [
             ["command": command.rawValue, "arguments": arguments] as Object
         ])
@@ -698,7 +710,7 @@ struct MacCadMCP {
                            componentID: part.package.manifest.componentOwner(ofFeature: sketch))
     }
 
-    private func extrusionTargets(_ args: Arguments, mode: ExtrudeParameters.Mode, in part: PartEvaluation) throws -> [BodyVersion] {
+    func extrusionTargets(_ args: Arguments, mode: ExtrudeParameters.Mode, in part: PartEvaluation) throws -> [BodyVersion] {
         let single: CADID? = try args.optional("target")
         let scoped: [CADID]? = try args.optional("targets")
         if mode == .newBody {
@@ -713,6 +725,35 @@ struct MacCadMCP {
             return try scoped.map { try activeBody($0, in: part, authored: true).version }
         }
         return [try activeBody(args, "target", in: part, authored: true).version]
+    }
+
+    func point2(_ args: Arguments, _ name: String) throws -> Point2 {
+        let values: [Double] = try args.required(name)
+        guard values.count == 2, values.allSatisfy(\.isFinite) else {
+            throw MCPFailure("Enter two finite coordinates for \(name).")
+        }
+        return Point2(values[0], values[1])
+    }
+
+    func cutPattern(_ args: Arguments) throws -> CutPattern? {
+        guard args.values["pattern"] != nil else { return nil }
+        let pattern = Arguments(values: try args.object("pattern"))
+        switch try pattern.required("type") as String {
+        case "rectangular":
+            guard Set(pattern.values.keys).isSubset(of: ["type", "columns", "rows", "columnSpacing", "rowSpacing"]) else {
+                throw MCPFailure("A rectangular pattern uses rows, columns, and their spacings.")
+            }
+            return try .rectangular(.init(columns: pattern.required("columns"), rows: pattern.required("rows"),
+                                          columnSpacing: pattern.optional("columnSpacing") ?? 0,
+                                          rowSpacing: pattern.optional("rowSpacing") ?? 0))
+        case "circular":
+            guard Set(pattern.values.keys).isSubset(of: ["type", "count", "center", "sweepDegrees"]) else {
+                throw MCPFailure("A circular pattern uses a count, center, and sweep angle.")
+            }
+            let sweep: Double = try pattern.required("sweepDegrees")
+            return try .circular(.init(count: pattern.required("count"), center: point2(pattern, "center"), sweep: sweep * .pi / 180))
+        default: throw MCPFailure("Choose a rectangular or circular pattern.")
+        }
     }
 
     private func distanceExpression(_ args: Arguments, in part: PartEvaluation) throws -> [FeatureExpression] {
@@ -848,6 +889,8 @@ struct MacCadMCP {
                 case .createFaceSketch: edit = try await nativeAppend(faceSketch(args, in: part, geometry: geometry), in: part)
                 case .importSketchDXF: edit = try await sketchDXFImport(args, in: part, componentID: componentID)
                 case .extrude: edit = nativeAppend(try extrusion(args, in: part), in: part)
+                case .revolve: edit = try await nativeAppend(revolve(args, in: part, geometry: geometry), in: part)
+                case .hole: edit = try await nativeAppend(hole(args, in: part, geometry: geometry), in: part)
                 case .pocket: edit = try await pocket(args, in: part, geometry: geometry)
                 case .setExtrusionDepth: edit = try extrusionDepth(args, in: part)
                 case .editFeature: edit = try nativeFeatureEdit(args, in: part)
@@ -858,11 +901,18 @@ struct MacCadMCP {
                 try Task.checkCancellation()
                 try history.acceptModelingPlanStep(candidate)
                 let current = history.current
-                let declaredOutputs = current.package.manifest.features.first { $0.id == edit.featureID }?.outputs ?? []
+                let editedFeature = current.package.manifest.features.first { $0.id == edit.featureID }
+                let declaredOutputs = editedFeature?.outputs ?? []
                 var ids = Set(declaredOutputs.map(\.bodyId))
                 if let id = edit.bodyID { ids.insert(id) }
                 let outputs = current.assembledBodies.filter { ids.contains($0.id) }
                 var result: Object = ["command": step.command.rawValue, "bodies": outputs.map(Self.bodySummary)]
+                if step.command == .revolve || step.command == .hole, let editedFeature {
+                    result["targetVersions"] = editedFeature.inputs.compactMap { input -> Object? in
+                        guard case .target(let version) = input else { return nil }
+                        return ["bodyID": version.bodyId.description, "featureID": version.featureId.description]
+                    }
+                }
                 if !declaredOutputs.isEmpty {
                     result["outputIDs"] = Dictionary(uniqueKeysWithValues: declaredOutputs.map { ($0.provenanceKey, $0.bodyId.description) })
                 }
@@ -1139,7 +1189,7 @@ struct MacCadMCP {
 
     private func vector(_ point: SIMD3<Double>) -> [Double] { [point.x, point.y, point.z] }
 
-    private struct Arguments {
+    struct Arguments {
         let values: Object
 
         func required<T: Decodable>(_ name: String) throws -> T {
