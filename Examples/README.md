@@ -26,4 +26,14 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | Intermediate | [15 Curve-Guided Bore](15%20Curve-Guided%20Bore.maccad) | Edit **Sliding Bore Center on Construction Rail** and drag the circle center along the finite guide. Change `rail_end_height` from 10 to 22 mm to tilt the guide and move the through bore with it. |
 | Advanced | [16 Spindle Cartridge](16%20Spindle%20Cartridge.maccad) | Explore the turned aluminum housing and steel spindle from the README. Change `mounting_pcd` from 88 to 90 mm or `thread_length` from 15 to 12 mm. Select **Aluminum Bearing Housing** and open **Shop Drawing…** to see the saved section and bolt-circle dimension. |
 
+### 19 Aster Indexer Housing
+
+<a href="screenshots/19-aster-indexer-housing.png"><img src="screenshots/19-aster-indexer-housing.png" width="540" alt="Rendered aluminum indexer housing with a stepped center bore, counterbored fasteners, scalloped shoulder, and two rectangular sensor recesses"></a>
+
+A 160 × 112 × 45 mm housing built as one solid with 22 editable features. It combines face-attached sketches, To Face termination, repeated counterbores, and eight machined shoulder scallops. The preview was rendered from MacCad's verified STL export. [Open the editable model](19%20Aster%20Indexer%20Housing.maccad) · [Two-sheet A3 shop plans](drawings/aster-indexer-housing-shop-plans.pdf)
+
+1. Open **Model → Parameters…** and increase `sensor_depth` from 6 to 8 mm. Both 16 × 38 mm recesses deepen together.
+2. Change `crown_height` from 20 to 22 mm. The crown face rises from Z45 to Z47 while **To Face** holds the upper bearing seat floor at Z32.
+3. Open **File → Shop Drawing…** to see the saved XZ section at Y = 0, hole callouts, and pocket dimensions. Export the refreshed drawing from that window. Page two of the supplied PDF records the original model's bearing seat dimensions, locating coordinates, and machining sequence.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).
