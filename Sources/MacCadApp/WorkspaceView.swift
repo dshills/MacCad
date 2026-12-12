@@ -290,6 +290,8 @@ struct FeatureReferences {
             case (.profile, .loftOnBody): "Section \(index)"
             case (.profile, .sweep): index == 0 ? "Section sketch" : "Path sketch"
             case (.face, .extrude(let p)) where p.extent == .toFace: "End face"
+            case (.target, _) where feature.isScopedProfileJoin:
+                index == 1 ? "Primary Body" : "Absorbed Body \(index - 1)"
             case (.target, .extrude(let p)) where p.multipleTargets: "Target \(index)"
             case (.target, .revolve(let p)) where p.multipleTargets: "Target \(index)"
             case (.face, .hole): index == 2 ? "End face" : "Entry face"
@@ -1499,17 +1501,15 @@ struct WorkspaceView: View {
             let start: [FeatureValue] = e.startOffset.map { [.init("Start Offset", .length($0), input: .startOffset)] } ?? []
             let draft: [FeatureValue] = e.draftAngle.map { [.init("Draft Angle", .angle($0), input: .extrudeDraftAngle)] } ?? []
             let end: [FeatureValue] = e.endOffset.map { [.init("End Offset", .length($0), input: .endOffset)] } ?? []
-            let scope: [FeatureValue] = e.multipleTargets ? [.init("Target Bodies", .count(feature.profileCutTargets.count))] : []
             return thin + profileGeometryValues(e.profileCurveIDs) + start + depth + end + draft
-                + [.init("Direction", .text(dir)), .init("Result", .text(e.mode.title))] + scope + patternValues(e.pattern)
+                + [.init("Direction", .text(dir)), .init("Result", .text(e.mode.title))] + profileScopeValues(feature) + patternValues(e.pattern)
         case .revolve(let r):
             let axis = if r.axis == .referenceEdge, case .edge(let body, let key)? = feature.inputs.last {
                 document.revolveAxisEdgeLabel(.init(body: body, key: key))
             } else { ModelCommand.RevolveAxisSource(r.axis).rawValue }
-            let scope: [FeatureValue] = r.multipleTargets ? [.init("Target Bodies", .count(feature.profileCutTargets.count))] : []
             return profileGeometryValues(r.profileCurveIDs)
                 + [.init("Axis", .text(axis)), .init("Angle", .angle(r.angle), input: .amount), .init("Result", .text(r.mode.title))]
-                + scope + patternValues(r.pattern)
+                + profileScopeValues(feature) + patternValues(r.pattern)
         case .hole(let h):
             var values: [FeatureValue] = [.init("Diameter", .length(h.diameter), input: .diameter)]
             if let preset = h.preset { values.insert(.init("Hole Size Preset", .text(preset.label)), at: 0) }
@@ -1696,6 +1696,14 @@ struct WorkspaceView: View {
                     .init("Sweep", .angle(c.sweep), input: .sweep)]
         case nil: return []
         }
+    }
+
+    private func profileScopeValues(_ feature: Feature) -> [FeatureValue] {
+        if feature.isScopedProfileJoin {
+            return [.init("Bodies Absorbed", .count(feature.profileJoinTargets.dropFirst().count))]
+        }
+        if feature.isScopedProfileCut { return [.init("Target Bodies", .count(feature.profileCutTargets.count))] }
+        return []
     }
 
     private func cutPattern(of parameters: Feature.Parameters) -> CutPattern? {
@@ -2233,19 +2241,22 @@ private struct ModelingInspectorView: View {
                             .modelInput(.support, issue: document.inputIssue, tint: style.invalid)
                         if command.kind == .loft { loftFields }
                         else if command.kind == .sweep { sweepFields }
-                        else if command.kind.usesProfile { profileFields.disabled(document.isPickingProfileCutTargets) }
+                        else if command.kind.usesProfile {
+                            profileFields.disabled(document.isPickingProfileCutTargets || document.isPickingProfileJoinTargets)
+                        }
                         if command.isProfileCut { profileCutScopeFields }
+                        if command.isProfileJoin { profileJoinScopeFields }
                         if command.kind != .sweep && command.kind != .loft && command.accepts(.target) {
                             bodyRoleField(.target).disabled(document.isPickingBooleanTools)
                         }
                         if command.acceptsSweepExtent {
                             let extents = ExtrudeParameters.Extent.allCases.filter {
-                                (command.isExtrudedCut || $0 != .throughAll) && (!command.isScopedProfileCut || $0 != .toFace)
+                                (command.isExtrudedCut || $0 != .throughAll) && (!command.isScopedProfileOperation || $0 != .toFace)
                             }
                             Picker(command.isExtrudedCut ? "Depth" : "Extent",
                                    selection: Binding(get: { command.sweepExtent }, set: { document.setSweepExtent($0) })) {
                                 ForEach(extents, id: \.self) { Text($0.title).tag($0) }
-                            }.disabled(document.isPickingProfileCutTargets)
+                            }.disabled(document.isPickingProfileCutTargets || document.isPickingProfileJoinTargets)
                         }
                         if command.kind == .fillet {
                             Picker("Method", selection: Binding(get: { command.variableFillet }, set: document.setVariableFillet)) {
@@ -2283,6 +2294,7 @@ private struct ModelingInspectorView: View {
                         if command.supportsPattern { patternFields }
                         if document.preview != nil { previewGeometry }
                         if !document.previewScopedCutRemovals.isEmpty { scopedCutPreviewFeedback }
+                        if let join = document.previewScopedProfileJoin { scopedJoinPreviewFeedback(join) }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .onChange(of: document.inputIssue, initial: true) { previous, issue in
@@ -2292,9 +2304,11 @@ private struct ModelingInspectorView: View {
                     } else if command.kind == .boolean, let key = issue?.subshapeKey,
                               let tool = command.booleanTools.first(where: { $0.bodyId.description == key }) {
                         scroll.scrollTo(tool, anchor: .center)
-                    } else if command.isScopedProfileCut, let key = issue?.subshapeKey,
-                              let target = command.profileCutTargets.first(where: { $0.bodyId.description == key }) {
-                        scroll.scrollTo(target, anchor: .center)
+                    } else if command.isScopedProfileOperation, let key = issue?.subshapeKey,
+                              let target = command.profileOperationTargets.first(where: { $0.bodyId.description == key }) {
+                        if command.isScopedProfileJoin, target == command.profileJoinTargets.first {
+                            scroll.scrollTo("profile-join-primary", anchor: .center)
+                        } else { scroll.scrollTo(target, anchor: .center) }
                     } else if let key = issue?.subshapeKey, command.hole?.sketchCenters.contains(where: { $0.description == key }) == true {
                         scroll.scrollTo("hole-layout-centers", anchor: .center)
                     } else if let field = issue?.fields.first, field != previous?.fields.first {
@@ -2320,7 +2334,7 @@ private struct ModelingInspectorView: View {
             }
             if let removed = document.previewRemovedVolume {
                 LabeledContent("Material removed", value: document.unit.formatVolume(removed)).font(.caption).monospacedDigit()
-            } else if let added = document.previewAddedVolume {
+            } else if let added = document.previewScopedProfileJoin?.addedVolume ?? document.previewAddedVolume {
                 LabeledContent("Material added", value: document.unit.formatVolume(added)).font(.caption).monospacedDigit()
             }
             if document.preview != nil, let fitPreviewTitle {
@@ -2344,6 +2358,7 @@ private struct ModelingInspectorView: View {
 
     private var fitPreviewTitle: String? {
         if command.isScopedProfileCut { return "Fit Cut Targets" }
+        if command.isScopedProfileJoin { return "Fit Join Bodies" }
         return switch command.kind {
         case .bodyPattern: "Fit Pattern"
         case .bodyMirror: "Fit Mirror"
@@ -2669,28 +2684,123 @@ private struct ModelingInspectorView: View {
             .help(command.isExtrudedCut ? "Choose the bodies this profile cuts. Multiple Bodies uses Fixed Depth or Through All."
                                        : "Choose the bodies this Revolve cuts.")
             .disabled(picking)
-            profileCutCaptureControls
+            profileCaptureControls
             if command.isScopedProfileCut { profileCutTargetFields }
         }
     }
 
-    private var profileCutCaptureControls: some View {
+    private var profileJoinScopeFields: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Picker("Join Scope", selection: Binding(get: { command.isScopedProfileJoin }, set: document.setProfileJoinScope)) {
+                Text("Single Body").tag(false)
+                Text("Connected Bodies").tag(true).disabled(!command.supportsMultipleProfileJoinTargets)
+            }
+            .help(command.kind == .extrude ? "Join several bodies into one solid using Fixed Depth." : "Join several bodies into one solid.")
+            .disabled(document.isPickingProfileJoinTargets)
+            profileCaptureControls
+            if command.isScopedProfileJoin { profileJoinTargetFields }
+        }
+    }
+
+    private var profileCaptureControls: some View {
         VStack(alignment: .leading, spacing: 5) {
-            if document.isCapturingIntersectingCutTargets {
+            if document.isCapturingIntersectingProfileTargets {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
                     Text("Checking intersections…").font(.caption).foregroundStyle(style.secondary)
                     Spacer()
-                    Button("Cancel Capture", action: document.cancelIntersectingCutTargetCapture)
+                    Button("Cancel Capture", action: document.cancelIntersectingProfileTargetCapture)
                 }
             } else {
-                Button("Capture Intersecting Targets", systemImage: "scope") { _ = document.captureIntersectingCutTargets() }
-                    .help("Find earlier bodies that overlap the cutting tool. Preview checks the resulting cuts.")
-                    .disabled(!document.canCaptureIntersectingCutTargets)
-                    .accessibilityIdentifier("capture-intersecting-cut-targets")
+                Button("Capture Intersecting Targets", systemImage: "scope") { _ = document.captureIntersectingProfileTargets() }
+                    .help(command.isProfileJoin ? "Find earlier bodies that overlap the profile tool. Pick bodies that only touch it by hand."
+                                               : "Find earlier bodies that overlap the cutting tool. Preview checks the resulting cuts.")
+                    .disabled(!document.canCaptureIntersectingProfileTargets)
+                    .accessibilityIdentifier(command.isProfileJoin ? "capture-intersecting-join-targets" : "capture-intersecting-cut-targets")
             }
-            if let feedback = document.intersectingCutTargetCaptureFeedback {
+            if let feedback = document.intersectingProfileTargetCaptureFeedback {
                 Text(feedback).font(.caption).foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var profileJoinTargetFields: some View {
+        let picking = document.isPickingProfileJoinTargets
+        let names = document.bodyDisplayNames
+        let options = document.profileJoinTargetChoices(in: command)
+        let limit = Feature.profileCutTargetCount
+        let visible = Set(document.authoringPart.package.manifest.bodies.filter(\.visible).map(\.id))
+        let held = Set(command.profileJoinTargets)
+        let canPick = document.commandBodies(for: command).contains { visible.contains($0.id) || held.contains($0.version) }
+        let issue = document.inputIssue?.subshapeKey == nil ? document.inputIssue : nil
+        return VStack(alignment: .leading, spacing: 8) {
+            profileJoinPrimaryField
+            Text("The primary body keeps its name and appearance.").font(.caption).foregroundStyle(style.secondary)
+            HStack {
+                Text("Bodies to Absorb").font(.callout.weight(.medium))
+                Text("\(command.profileJoinTargets.dropFirst().count)").monospacedDigit().foregroundStyle(style.secondary)
+                Spacer()
+                PickToggleButton(active: picking, title: "Pick Join Bodies", activeTitle: "Done Picking", activeIcon: "checkmark",
+                                 action: document.toggleProfileJoinTargetPicking).disabled(!picking && !canPick)
+            }
+            ForEach(command.profileJoinTargets.indices.dropFirst(), id: \.self) { index in
+                profileJoinSecondaryRow(index).id(command.profileJoinTargets[index])
+            }
+            Menu("Add Body to Absorb", systemImage: "plus") {
+                ForEach(options, id: \.version) { body in
+                    Button(names.label(for: body.id, includingVisibility: true)) { document.setProfileJoinTarget(body.version) }
+                }
+            }.disabled(command.profileJoinTargets.isEmpty || options.isEmpty || command.profileJoinTargets.count >= limit.upperBound)
+            if command.profileJoinTargets.count < limit.lowerBound {
+                Text("Choose a primary body and at least one body to absorb.").font(.caption).foregroundStyle(style.secondary)
+            }
+        }.modelInput(.target, issue: issue, tint: style.invalid)
+    }
+
+    private var profileJoinPrimaryField: some View {
+        let primary = command.profileJoinTargets.first
+        let index = primary == nil ? nil : 0
+        let names = document.bodyDisplayNames
+        let options = document.profileJoinTargetChoices(in: command, replacing: index)
+        let issue = primary.flatMap { document.inputIssue?.subshapeKey == $0.bodyId.description ? document.inputIssue : nil }
+        return BodyVersionPicker(title: "Primary Body", placeholder: "Select the body to keep",
+                                 selection: Binding(get: { primary }, set: { version in
+                                     if let version { document.setProfileJoinTarget(version, at: index) }
+                                 }), bodies: options, names: names) { missing in
+            "Unavailable · \(names.label(for: missing.bodyId))"
+        }
+        .inputFeedback(issue?.fields.contains(.target) == true ? issue?.message : nil, tint: style.invalid)
+        .id("profile-join-primary")
+    }
+
+    private func profileJoinSecondaryRow(_ index: Int) -> some View {
+        let version = command.profileJoinTargets[index]
+        let choices = document.profileJoinTargetChoices(in: command, replacing: index)
+        let names = document.bodyDisplayNames
+        let issue = document.inputIssue?.subshapeKey == version.bodyId.description ? document.inputIssue : nil
+        return HStack(spacing: 7) {
+            Picker("Body \(index)", selection: Binding(get: { version }, set: { document.setProfileJoinTarget($0, at: index) })) {
+                if !choices.contains(where: { $0.version == version }) {
+                    Text("Unavailable · \(names.label(for: version.bodyId))").tag(version).disabled(true)
+                }
+                ForEach(choices, id: \.version) { Text(names.label(for: $0.id, includingVisibility: true)).tag($0.version) }
+            }.accessibilityLabel("Body to Absorb \(index)")
+            Button("Make Primary") { document.makeProfileJoinPrimary(version) }
+                .controlSize(.small)
+                .help("Keep \(names.label(for: version.bodyId)) as the surviving body")
+                .disabled(!choices.contains(where: { $0.version == version }))
+            Button("Remove Body \(index)", systemImage: "minus.circle") { document.setProfileJoinTarget(nil, at: index) }
+                .labelStyle(.iconOnly).help("Remove this body from the Join")
+        }.inputFeedback(issue?.fields.contains(.target) == true ? issue?.message : nil, tint: style.invalid)
+    }
+
+    private func scopedJoinPreviewFeedback(_ join: ScopedJoinResult) -> some View {
+        let names = document.bodyDisplayNames
+        return VStack(alignment: .leading, spacing: 5) {
+            LabeledContent("Surviving Body", value: names.label(for: join.primary.bodyId))
+            Text("Bodies Absorbed").font(.callout.weight(.medium))
+            ForEach(join.absorbed, id: \.self) { stock in
+                Text(names.label(for: stock.bodyId)).font(.caption).foregroundStyle(style.secondary)
             }
         }
     }

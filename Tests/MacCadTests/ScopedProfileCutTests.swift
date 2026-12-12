@@ -144,7 +144,7 @@ final class ScopedProfileCutTests: XCTestCase {
         rejects { $0.outputs = [FeatureOutput(targets[0].bodyId, .update, "target/\(targets[0].bodyId)")] }
         rejects { $0.outputs = targets.reversed().map { FeatureOutput($0.bodyId, .update, "target/\($0.bodyId)") } }
         rejects { $0.parameters = .extrude(.init(distance: 10, mode: .cut, extent: .throughAll)) }
-        rejects { $0.parameters = .extrude(.init(distance: 10, mode: .join, multipleTargets: true)) }
+        rejects { $0.parameters = .extrude(.init(distance: 10, mode: .join, extent: .throughAll, multipleTargets: true)) }
         rejects { $0.parameters = .extrude(.init(distance: 10, mode: .cut, extent: .toFace, multipleTargets: true)) }
 
         manifest.features = [Feature(.extrude(.init(distance: 5, mode: .cut)), inputs: [.profile(profile), .target(targets[0])])]

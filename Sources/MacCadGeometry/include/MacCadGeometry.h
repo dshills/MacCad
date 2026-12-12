@@ -383,6 +383,14 @@ MCGStatus mcg_profile_cut_overlap_volumes(const MCGShape *const *targets, size_t
                                          const MCGShape *const *tools, size_t toolCount,
                                          const MCGCutGrid *grid, const MCGCutCircle *circle,
                                          MCGShouldCancel shouldCancel, const void *context, double *volumes);
+// Joins 2 to 64 ordered stocks and the swept profiles into one valid solid.
+// The first stock supplies the body key. Inputs are borrowed. The measured
+// addition is relative to the exact stock union and both outputs are atomic.
+MCGStatus mcg_join_profile_stocks(const MCGShape *const *stocks, size_t stockCount,
+                                 const MCGShape *const *tools, size_t toolCount,
+                                 const MCGCutGrid *grid, const MCGCutCircle *circle,
+                                 MCGShouldCancel shouldCancel, const void *context,
+                                 MCGShape **out, double *addedVolume);
 MCGStatus mcg_cut_circle(const MCGShape *target, const MCGShape *const *tools,
                          size_t count, MCGCutCircle circle, MCGShape **out);
 // Omitted positions are zero-based positions in sweep order. The seed remains active.

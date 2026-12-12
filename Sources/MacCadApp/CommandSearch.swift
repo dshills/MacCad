@@ -49,8 +49,8 @@ struct CommandSearch: View {
             case .draft: ("taper mold mould casting neutral face pull", solid)
             case .loft: ("transition reducer eccentric offset circle rectangle rounded corner adapter taper profiles sections hollow duct join boss cut tapered pocket", "Finish two sections on separate parallel planes")
             case .sweep: ("tube pipe routing tangent path hollow elbow torus circle rectangle rounded corners duct spline closed loop gasket channel groove rib", "Finish a section sketch and a path sketch")
-            case .extrude: ("raise protrusion thickness face taper tapered draft angle", "Finish a closed sketch")
-            case .revolve: ("turn spin lathe axis reference edge groove radial port rectangular circular pattern cut multiple bodies target scope capture intersecting", "Finish a profile sketch")
+            case .extrude: ("raise protrusion thickness face taper tapered draft angle join connected bodies bridge primary absorb capture intersecting", "Finish a closed sketch")
+            case .revolve: ("turn spin lathe axis reference edge groove radial port rectangular circular pattern cut join multiple bodies connected bridge primary target scope capture intersecting", "Finish a profile sketch")
             }
             return Spec(kind.rawValue, keywords, { $0.canBegin(kind) ? nil : missing }) { $0.beginCommand(kind) }
         }

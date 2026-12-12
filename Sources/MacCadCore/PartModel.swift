@@ -1657,7 +1657,7 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
     public var draftAngle: Double?
     /// Signed perpendicular distance from the To Face support. Positive values stop short of the face.
     public var endOffset: Double?
-    /// An explicit ordered scope of independently cut target bodies.
+    /// An explicit ordered scope of profile targets. The first Join target owns the result.
     public var multipleTargets: Bool
 
     public init(distance: Double, direction: Direction = .normal, mode: Mode = .newBody,
@@ -1671,8 +1671,8 @@ public struct ExtrudeParameters: Codable, Equatable, Sendable {
     }
 
     func validate() throws {
-        guard !multipleTargets || (mode == .cut && extent != .toFace) else {
-            throw ModelInputError("Multiple targets require a Fixed Depth or Through All Cut.", fields: .target)
+        guard !multipleTargets || (mode != .newBody && extent != .toFace) else {
+            throw ModelInputError("Multiple targets require Fixed Depth Join or Fixed Depth or Through All Cut.", fields: .target)
         }
         guard ModelLimits.positiveLength.contains(distance) else { throw SketchError.invalid("Invalid extrusion distance.") }
         guard mode == .cut || extent != .throughAll else { throw SketchError.invalid("Through All requires a cut.") }
@@ -1862,8 +1862,8 @@ public struct RevolveParameters: Codable, Equatable, Sendable {
     }
 
     func validate() throws {
-        guard !multipleTargets || mode == .cut else {
-            throw ModelInputError("Multiple targets require Revolve Cut.", fields: .target)
+        guard !multipleTargets || mode != .newBody else {
+            throw ModelInputError("Multiple targets require Revolve Join or Cut.", fields: .target)
         }
         guard ModelLimits.sweepAngle.contains(abs(angle)) else { throw SketchError.invalid("Invalid revolve angle.") }
         try validatePattern()
@@ -2294,26 +2294,29 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
 
     public static let profileCutTargetCount = 2...64
 
-    public var isScopedProfileCut: Bool {
+    private var profileScope: (mode: ExtrudeParameters.Mode, multiple: Bool)? {
         switch parameters {
-        case .extrude(let value): value.mode == .cut && value.multipleTargets
-        case .revolve(let value): value.mode == .cut && value.multipleTargets
-        default: false
+        case .extrude(let value) where value.mode != .newBody: (value.mode, value.multipleTargets)
+        case .revolve(let value) where value.mode != .newBody: (value.mode, value.multipleTargets)
+        default: nil
         }
     }
 
-    public var profileCutTargets: [BodyVersion] {
-        switch parameters {
-        case .extrude(let parameters) where parameters.mode == .cut: break
-        case .revolve(let parameters) where parameters.mode == .cut: break
-        default: return []
-        }
+    public var isScopedProfileCut: Bool { isScopedProfileOperation && profileScope?.mode == .cut }
+    public var isScopedProfileJoin: Bool { isScopedProfileOperation && profileScope?.mode == .join }
+    public var isScopedProfileOperation: Bool { profileScope?.multiple == true }
+
+    public var profileCutTargets: [BodyVersion] { profileScope?.mode == .cut ? profileOperationTargets : [] }
+    public var profileJoinTargets: [BodyVersion] { profileScope?.mode == .join ? profileOperationTargets : [] }
+
+    public var profileOperationTargets: [BodyVersion] {
+        guard profileScope != nil else { return [] }
         return inputs.dropFirst().compactMap { if case .target(let version) = $0 { version } else { nil } }
     }
 
-    func validatedScopedProfileCutInputs(capturing: Bool = false) throws -> [BodyVersion] {
+    func validatedScopedProfileInputs(capturing: Bool = false) throws -> [BodyVersion] {
         guard case .profile? = inputs.first else {
-            throw GeometryFailure(.invalidInput, "Choose a sketch profile for the Cut.", fields: .profile)
+            throw GeometryFailure(.invalidInput, "Choose a sketch profile.", fields: .profile)
         }
         var scope = inputs.dropFirst()
         if case .revolve(let value) = parameters, value.axis == .referenceEdge {

@@ -26,13 +26,13 @@ final class IntersectingCutCaptureTests: XCTestCase {
         XCTAssertFalse(document.command?.isScopedProfileCut ?? true)
         XCTAssertEqual(document.part.package.manifest, baseline)
 
-        let stale = try XCTUnwrap(document.captureIntersectingCutTargets())
+        let stale = try XCTUnwrap(document.captureIntersectingProfileTargets())
         document.changeCommand {
             $0.extent = .throughAll
             $0.target = touching
         }
         await stale.value
-        XCTAssertFalse(document.isCapturingIntersectingCutTargets)
+        XCTAssertFalse(document.isCapturingIntersectingProfileTargets)
         XCTAssertEqual(document.command?.target, touching)
         try await capture(document)
         XCTAssertEqual(document.command?.profileCutTargets, [lower, upper])
@@ -43,7 +43,7 @@ final class IntersectingCutCaptureTests: XCTestCase {
         XCTAssertEqual(document.previewScopedCutRemovals.map(\.target), [lower, upper])
         XCTAssertEqual(try XCTUnwrap(document.previewRemovedVolume), 108, accuracy: 1e-7)
 
-        let checking = try XCTUnwrap(document.captureIntersectingCutTargets())
+        let checking = try XCTUnwrap(document.captureIntersectingProfileTargets())
         XCTAssertFalse(document.canApplyPreview)
         document.cancelCommand()
         await checking.value
@@ -56,7 +56,7 @@ final class IntersectingCutCaptureTests: XCTestCase {
         XCTAssertEqual(document.command?.profileCutTargets, [lower, upper])
         XCTAssertEqual(document.preview?.result.evaluationID, good)
         XCTAssertEqual(document.part.package.manifest, baseline)
-        XCTAssertNotNil(document.intersectingCutTargetCaptureFeedback)
+        XCTAssertNotNil(document.intersectingProfileTargetCaptureFeedback)
 
         await document.changeAndAssertPreview { $0.direction = .normal }
         let cut = try XCTUnwrap(document.command?.id)
@@ -123,9 +123,9 @@ final class IntersectingCutCaptureTests: XCTestCase {
     }
 
     @MainActor private func capture(_ document: SceneDocument, file: StaticString = #filePath, line: UInt = #line) async throws {
-        let task = try XCTUnwrap(document.captureIntersectingCutTargets(), file: file, line: line)
+        let task = try XCTUnwrap(document.captureIntersectingProfileTargets(), file: file, line: line)
         await task.value
-        XCTAssertFalse(document.isCapturingIntersectingCutTargets, file: file, line: line)
+        XCTAssertFalse(document.isCapturingIntersectingProfileTargets, file: file, line: line)
     }
 
     @MainActor private func box(_ name: String, at offset: SIMD3<Double>, size: SIMD3<Double>, in history: PartHistory,

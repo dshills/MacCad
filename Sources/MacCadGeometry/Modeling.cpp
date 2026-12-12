@@ -8833,6 +8833,169 @@ MCGStatus profileCutOverlapVolumes(const MCGShape *const *targets, size_t target
     std::copy(proved.begin(), proved.end(), volumes);
     return status();
 }
+
+void aliasGroupedJoinFaces(MCGShape &output, BRepAlgoAPI_Fuse &operation, const std::vector<const MCGShape *> &inputs) {
+    const auto result = maps(output.solid);
+    const auto &faces = result[MCG_FACE];
+    const auto current = uniqueKeyOrdinals(output, result);
+    std::vector<size_t> sourceCount(static_cast<size_t>(faces.Extent()) + 1);
+    std::map<std::string, int> destinations;
+    for (const auto *input : inputs) {
+        const auto original = maps(input->solid);
+        const auto &source = original[MCG_FACE];
+        const auto names = uniqueKeyOrdinals(*input, original);
+        std::vector<int> faceDestinations(static_cast<size_t>(source.Extent()) + 1);
+        for (int ordinal = 1; ordinal <= source.Extent(); ++ordinal) {
+            const auto &face = source(ordinal);
+            std::set<int> images;
+            if (const auto kept = faces.FindIndex(face)) { images.insert(kept); }
+            for (const auto &image : operation.Modified(face)) {
+                if (const auto changed = faces.FindIndex(image)) { images.insert(changed); }
+            }
+            if (images.size() == 1) { faceDestinations[ordinal] = *images.begin(); }
+            for (const auto &image : operation.Generated(face)) {
+                if (const auto generated = faces.FindIndex(image)) { images.insert(generated); }
+            }
+            for (const auto image : images) { ++sourceCount[image]; }
+        }
+        for (const auto &[key, ordinal] : names[MCG_FACE]) {
+            // Never pick an owner for a key present on more than one original solid.
+            const auto [entry, inserted] = destinations.try_emplace(key, faceDestinations[ordinal]);
+            if (!inserted) { entry->second = 0; }
+        }
+    }
+    AliasPublisher aliases(output, true, TopAbs_FACE);
+    for (const auto &[key, destination] : destinations) {
+        if (destination && sourceCount[destination] == 1 && !current[MCG_FACE].count(key)) {
+            aliases.publish(faces(destination), destination, key);
+        }
+    }
+    output.invalidateLookupCache();
+}
+
+constexpr auto profileJoinCanceled = "Join was canceled.";
+
+MCGStatus buildProfileFuse(BRepAlgoAPI_Fuse &operation, const NCollection_List<TopoDS_Shape> &arguments,
+                           const NCollection_List<TopoDS_Shape> &tools, bool history,
+                           const occ::handle<LeadProgress> &progress, const char *message) {
+    if (leadCancelled(progress)) { return status(MCG_CANCELLED, profileJoinCanceled); }
+    operation.SetArguments(arguments);
+    operation.SetTools(tools);
+    operation.SetNonDestructive(true);
+    operation.SetRunParallel(false);
+    operation.SetToFillHistory(history);
+    operation.Build(Message_ProgressIndicator::Start(progress));
+    if (leadCancelled(progress)) { return status(MCG_CANCELLED, profileJoinCanceled); }
+    if (!operation.IsDone() || operation.HasErrors() || operation.HasWarnings() || operation.Shape().IsNull()) {
+        return status(MCG_KERNEL_ERROR, message, MCG_INPUT_TARGET);
+    }
+    return status();
+}
+
+MCGStatus joinProfileStocks(const MCGShape *const *stocks, size_t stockCount,
+                            const std::vector<const MCGShape *> &profiles,
+                            const occ::handle<LeadProgress> &progress, MCGShape **out, double *addedVolume) {
+    Bnd_Box bounds;
+    double stockVolume = 0, largestStockVolume = 0, toolVolume = 0, largestToolVolume = 0;
+    std::vector<const MCGShape *> ordered(stocks, stocks + stockCount);
+    ordered.insert(ordered.end(), profiles.begin(), profiles.end());
+    for (size_t index = 0; index < ordered.size(); ++index) {
+        if (leadCancelled(progress)) { return status(MCG_CANCELLED, profileJoinCanceled); }
+        const auto *input = ordered[index];
+        const bool isStock = index < stockCount;
+        const auto role = isStock ? MCG_INPUT_TARGET : MCG_INPUT_PROFILE;
+        const auto number = isStock ? index + 1 : index - stockCount + 1;
+        if (!input) {
+            return status(MCG_MISSING_INPUT, isStock ? "Select the target stock." : "Select the swept profile.", role, number);
+        }
+        MCGProperties measured{};
+        if (const auto check = oneValidSolid(input->solid, measured); check.code != MCG_OK) {
+            return status(check.code, check.message, role, number);
+        }
+        bounds.Update(measured.minimum.x, measured.minimum.y, measured.minimum.z,
+                      measured.maximum.x, measured.maximum.y, measured.maximum.z);
+        if (isStock) {
+            stockVolume += measured.volume;
+            largestStockVolume = std::max(largestStockVolume, measured.volume);
+        } else {
+            toolVolume += measured.volume;
+            largestToolVolume = std::max(largestToolVolume, measured.volume);
+        }
+    }
+    if (!std::isfinite(stockVolume) || !std::isfinite(toolVolume)) {
+        return status(MCG_INVALID_SHAPE, "The Join inputs exceed the measurable volume range.");
+    }
+    const auto toLocal = localCenterLocation(roundedCenter(toPoint(bounds.CornerMin()), toPoint(bounds.CornerMax())));
+    std::vector<MCGShape> placed;
+    std::vector<const MCGShape *> localInputs;
+    placed.reserve(ordered.size());
+    localInputs.reserve(ordered.size());
+    NCollection_List<TopoDS_Shape> stockSolids, sweepSolids;
+    for (size_t index = 0; index < ordered.size(); ++index) {
+        if (leadCancelled(progress)) { return status(MCG_CANCELLED, profileJoinCanceled); }
+        placed.push_back(copyRelocated(*ordered[index], toLocal));
+        localInputs.push_back(&placed.back());
+        (index < stockCount ? stockSolids : sweepSolids).Append(placed.back().solid);
+    }
+    MCGProperties baseline{};
+    {
+        // These stocks may overlap or be disconnected before the sweep bridges them.
+        NCollection_List<TopoDS_Shape> firstStock, otherStocks;
+        firstStock.Append(placed.front().solid);
+        for (size_t index = 1; index < stockCount; ++index) { otherStocks.Append(placed[index].solid); }
+        BRepAlgoAPI_Fuse operation;
+        if (const auto check = buildProfileFuse(operation, firstStock, otherStocks, false, progress,
+                                                "OCCT could not prove the union of the target stocks.");
+            check.code != MCG_OK) { return check; }
+        if (const auto check = properties(operation.Shape(), baseline, 2 * kEnvelopeLimit); check.code != MCG_OK) {
+            return status(check.code, check.message, MCG_INPUT_TARGET);
+        }
+    }
+    const double minimum = std::max(1e-6, baseline.volume * 1e-9);
+    const double stockMargin = std::max(minimum, stockVolume * 1e-7);
+    if (baseline.volume < largestStockVolume - stockMargin || baseline.volume > stockVolume + stockMargin) {
+        return status(MCG_INVALID_SHAPE, "The target union has inconsistent volume.", MCG_INPUT_TARGET);
+    }
+    // Run the final Fuse on the original stocks so OCCT can report ancestry
+    // for each stock and sweep directly instead of through the baseline union.
+    BRepAlgoAPI_Fuse operation;
+    if (const auto check = buildProfileFuse(operation, stockSolids, sweepSolids, true, progress,
+                                            "OCCT could not prove the joined solid.");
+        check.code != MCG_OK) { return check; }
+    const auto toWorld = toLocal.Inverted();
+    MCGProperties joined{};
+    const auto check = oneValidSolid(operation.Shape(), joined, 2 * kEnvelopeLimit);
+    if (check.code == MCG_MULTIPLE_RESULTS || check.code == MCG_EMPTY_RESULT) {
+        return status(MCG_MULTIPLE_RESULTS, "The selected stocks and swept profiles must form one connected solid.", MCG_INPUT_TARGET);
+    }
+    if (check.code != MCG_OK) { return status(check.code, check.message, MCG_INPUT_TARGET); }
+    const auto worldPoint = [&](MCGPoint point) { return toPoint(toPnt(point).Transformed(toWorld.Transformation())); };
+    if (!inEnvelope(worldPoint(joined.minimum)) || !inEnvelope(worldPoint(joined.maximum))) {
+        return status(MCG_INVALID_SHAPE, "The joined solid exceeds the modeling envelope.", MCG_INPUT_TARGET);
+    }
+    const double added = joined.volume - baseline.volume;
+    const double margin = std::max(minimum, std::max(baseline.volume, toolVolume) * 1e-7);
+    if (!std::isfinite(added) || added < -margin || added > toolVolume + margin
+        || joined.volume < largestToolVolume - margin) {
+        return status(MCG_INVALID_SHAPE, "The joined solid has inconsistent volume.", MCG_INPUT_TARGET);
+    }
+    if (added <= minimum) {
+        return status(MCG_NO_MATERIAL_EFFECT, "The swept profiles must add measurable material beyond the target union.", MCG_INPUT_TARGET);
+    }
+    auto result = makeResultShape(soleSolid(operation.Shape()), stocks[0]->bodyKey);
+    if (hasNonManifoldBoundaryEdge(result->solid) || boundaryShellsShareVertex(result->solid)) {
+        return status(MCG_INVALID_SHAPE, "The Join creates a zero-thickness edge or point.", MCG_INPUT_TARGET);
+    }
+    if (leadCancelled(progress)) { return status(MCG_CANCELLED, profileJoinCanceled); }
+    mapHistory(*result, operation, localInputs);
+    mapTaperWalls(*result, operation, localInputs, false);
+    aliasGroupedJoinFaces(*result, operation, localInputs);
+    if (!toWorld.IsIdentity()) { relocateBooleanGeometry(*result, toWorld); }
+    if (leadCancelled(progress)) { return status(MCG_CANCELLED, profileJoinCanceled); }
+    *addedVolume = added;
+    *out = result.release();
+    return status();
+}
 }
 
 MCGStatus mcg_profile_cut_overlap_volumes(const MCGShape *const *targets, size_t targetCount,
@@ -8856,6 +9019,58 @@ MCGStatus mcg_profile_cut_overlap_volumes(const MCGShape *const *targets, size_t
         }
         if (circle) { return circularPositions(*circle, measure); }
         return measure(1, [](uint32_t) { return ProfilePlacement{}; });
+    });
+}
+
+MCGStatus mcg_join_profile_stocks(const MCGShape *const *stocks, size_t stockCount,
+                                 const MCGShape *const *tools, size_t toolCount,
+                                 const MCGCutGrid *grid, const MCGCutCircle *circle,
+                                 MCGShouldCancel shouldCancel, const void *context,
+                                 MCGShape **out, double *addedVolume) {
+    if (out) { *out = nullptr; }
+    if (addedVolume) { *addedVolume = 0; }
+    if (!out || !addedVolume) { return status(MCG_INVALID_INPUT, "A shape and volume output are required."); }
+    if (!stocks || stockCount < 2 || stockCount > 64) {
+        return status(MCG_INVALID_INPUT, "Choose between 2 and 64 target bodies.", MCG_INPUT_TARGET);
+    }
+    if (!tools || !toolCount) { return status(MCG_MISSING_INPUT, "Select a swept profile.", MCG_INPUT_PROFILE); }
+    if (grid && circle) { return status(MCG_INVALID_INPUT, "Choose one Join pattern.", MCG_INPUT_PROFILE); }
+    return guarded([&] {
+        const auto progress = shouldCancel ? occ::handle<LeadProgress>(new LeadProgress(shouldCancel, context)) : occ::handle<LeadProgress>{};
+        const auto join = [&](uint32_t positions, auto place) {
+            if (toolCount > maximumPatternTools / positions) {
+                return status(MCG_INVALID_INPUT, "Reduce the Join to at most 256 swept profiles across its positions.", MCG_INPUT_PROFILE);
+            }
+            std::vector<bool> coincides(toolCount);
+            for (size_t seed = 0; seed < toolCount; ++seed) {
+                if (leadCancelled(progress)) { return status(MCG_CANCELLED, profileJoinCanceled); }
+                if (!tools[seed]) { return status(MCG_MISSING_INPUT, "Select the swept profile.", MCG_INPUT_PROFILE, seed + 1); }
+                coincides[seed] = isCoincidentRoundCopy(*tools[seed], circle);
+            }
+            std::vector<MCGShape> instances;
+            std::vector<const MCGShape *> profiles;
+            instances.reserve((positions - 1) * toolCount);
+            profiles.reserve(positions * toolCount);
+            profiles.insert(profiles.end(), tools, tools + toolCount);
+            for (uint32_t position = 1; position < positions; ++position) {
+                const auto placement = place(position);
+                for (size_t seed = 0; seed < toolCount; ++seed) {
+                    if (leadCancelled(progress)) { return status(MCG_CANCELLED, profileJoinCanceled); }
+                    if (coincides[seed]) { continue; }
+                    instances.push_back(placePatternProfile(*tools[seed], placement.location, placement.key));
+                    profiles.push_back(&instances.back());
+                }
+            }
+            return joinProfileStocks(stocks, stockCount, profiles, progress, out, addedVolume);
+        };
+        if (grid) {
+            return gridPositions(*grid, [&](uint32_t positions, auto place) {
+                if (positions < 2) { return status(MCG_INVALID_INPUT, "Choose at least two Join positions.", MCG_INPUT_PROFILE); }
+                return join(positions, place);
+            });
+        }
+        if (circle) { return circularPositions(*circle, join); }
+        return join(1, [](uint32_t) { return ProfilePlacement{}; });
     });
 }
 

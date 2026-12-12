@@ -352,6 +352,9 @@ struct SolidViewportWorkspace: View {
         if let pick = document.holePatternPick { return (pick.prompt, "scope", style.count) }
         if document.isPickingBooleanTools { return ("Click a body to include or remove it. Choose Done Picking to finish.", "cursorarrow", style.count) }
         if document.isPickingProfileCutTargets { return ("Click bodies to add or remove cut targets. Choose Done Picking to finish.", "cursorarrow", style.linear) }
+        if document.isPickingProfileJoinTargets {
+            return ("Click stock to include or remove it. Choose the primary body in the inspector.", "cursorarrow", style.count)
+        }
         if let role = document.bodyPickRole {
             if document.command?.kind == .matchingNut { return ("Click an original Lead Screw body.", "cursorarrow", style.linear) }
             let name = document.command?.bodyRoleTitle(role) ?? role.rawValue
@@ -943,7 +946,10 @@ struct BodyFeatureHistory: Sendable {
         var booleanTool: BodyVersion? = nil
 
         func booleanToolLabel(using names: BodyDisplayNames) -> String? {
-            booleanTool.map { "Tool \(names.label(for: $0.bodyId))" }
+            booleanTool.map {
+                let name = names.label(for: $0.bodyId)
+                return feature.isScopedProfileJoin ? "Joined \(name)" : "Tool \(name)"
+            }
         }
     }
 
@@ -1044,11 +1050,11 @@ struct BodyFeatureGraph: Sendable {
             guard nodes[current.version] == nil, let feature = features[current.version.featureId],
                   let (step, target) = BodyFeatureHistory.step(of: current, producedBy: feature, in: part,
                                                               followingSplitOutputs: true) else { continue }
-            let followsTools: Bool = switch feature.parameters {
-            case .boolean(.union, _), .boolean(.intersect, _): true
-            default: false
+            let absorbed: [BodyVersion] = switch feature.parameters {
+            case .boolean(.union, _), .boolean(.intersect, _): feature.booleanTools
+            default: feature.isScopedProfileJoin ? Array(feature.profileOperationTargets.dropFirst()) : []
             }
-            let tools = followsTools ? feature.booleanTools.sorted { $0.bodyId.description < $1.bodyId.description } : []
+            let tools = absorbed.sorted { $0.bodyId.description < $1.bodyId.description }
             let node = Node(step: step, target: target, tools: tools)
             nodes[current.version] = node
             for predecessor in node.predecessors {

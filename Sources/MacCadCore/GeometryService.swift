@@ -1029,6 +1029,41 @@ public final class GeometryService: Sendable {
         }
     }
 
+    /// Joins ordered stocks into one solid and measures the material added by the swept profiles.
+    func joinProfile(stocks: [Solid], tools: [Solid], pattern: CutPattern? = nil,
+                     frame: SketchFrame? = nil) async throws -> (solid: Solid, addedVolume: Double) {
+        guard pattern == nil || frame != nil else {
+            throw GeometryFailure(.invalidInput, "A Join pattern needs a sketch plane.", fields: .profile)
+        }
+        return try await runCancellable { cancellation in
+            try withUnsafePointer(to: cancellation) { context in
+                try Self.withSolidPointers(stocks) { targets in
+                    try Self.withSolidPointers(tools) { sweeps in
+                        var addedVolume = 0.0
+                        let solid = try self.makeSolid { output in
+                            func join(grid: UnsafePointer<MCGCutGrid>? = nil,
+                                      circle: UnsafePointer<MCGCutCircle>? = nil) -> MCGStatus {
+                                mcg_join_profile_stocks(targets.baseAddress, targets.count, sweeps.baseAddress,
+                                                        sweeps.count, grid, circle, WorkerCancellation.nativeCheck,
+                                                        context, output, &addedVolume)
+                            }
+                            guard let pattern, let frame else { return join() }
+                            switch pattern {
+                            case .rectangular(let pattern):
+                                var grid = Self.patternGrid(pattern, in: frame)
+                                return join(grid: &grid)
+                            case .circular(let pattern):
+                                var circle = Self.patternCircle(pattern, in: frame)
+                                return join(circle: &circle)
+                            }
+                        }
+                        return (solid: solid, addedVolume: addedVolume)
+                    }
+                }
+            }
+        }
+    }
+
     /// Proves measurable overlap against the combined cutter without creating a Cut result.
     func intersectedProfileCutTargetIndices(_ targets: [Solid], tools: [Solid], pattern: CutPattern?, frame: SketchFrame) async throws -> [Int] {
         let volumes = try await profileCutOverlapVolumes(targets, tools: tools, pattern: pattern, frame: frame)

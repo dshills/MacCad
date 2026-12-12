@@ -60,6 +60,13 @@ public struct ScopedCutRemoval: Sendable {
     public var bodyID: CADID { target.bodyId }
 }
 
+/// A connected profile Join proved against the union of every selected stock body.
+public struct ScopedJoinResult: Sendable {
+    public let primary: BodyVersion
+    public let absorbed: [BodyVersion]
+    public let addedVolume: Double
+}
+
 public enum BodyCopyPlacement: Sendable {
     case move(rotation: simd_quatd, translation: SIMD3<Double>)
     case reflection(origin: SIMD3<Double>, normal: SIMD3<Double>)
@@ -128,6 +135,7 @@ public struct PartEvaluation: Sendable {
     public fileprivate(set) var holeEndPlanes: [CADID: (origin: SIMD3<Double>, normal: SIMD3<Double>)] = [:]
     public fileprivate(set) var patternCutDiagnostics: [CADID: CutPatternDiagnostics] = [:]
     public fileprivate(set) var scopedCutRemovals: [CADID: [ScopedCutRemoval]] = [:]
+    public fileprivate(set) var scopedJoinResults: [CADID: ScopedJoinResult] = [:]
     public fileprivate(set) var bodyPatternFrames: [CADID: SketchFrame] = [:]
     fileprivate var bodyMirrorPlanes: [CADID: (origin: SIMD3<Double>, normal: SIMD3<Double>)] = [:]
     fileprivate var bodySplitPlanes: [CADID: (origin: SIMD3<Double>, normal: SIMD3<Double>)] = [:]
@@ -346,7 +354,7 @@ public struct PartEvaluation: Sendable {
         var available: [CADID: EvaluatedBody] = [:]
         for feature in package.manifest.features[..<boundary] where states[feature.id] == .valid {
             for updated in feature.updatedTargets { available[updated.bodyId] = nil }
-            for tool in feature.consumedTools { available[tool.bodyId] = nil }
+            for consumed in feature.consumedOperands { available[consumed.bodyId] = nil }
             for output in feature.outputs {
                 if let body = versions[BodyVersion(output.bodyId, feature.id)] { available[output.bodyId] = body }
             }
@@ -384,6 +392,7 @@ public struct PartEvaluation: Sendable {
         result.holeEndPlanes = holeEndPlanes.filter { featureIDs.contains($0.key) }
         result.patternCutDiagnostics = patternCutDiagnostics.filter { featureIDs.contains($0.key) }
         result.scopedCutRemovals = scopedCutRemovals.filter { featureIDs.contains($0.key) }
+        result.scopedJoinResults = scopedJoinResults.filter { featureIDs.contains($0.key) }
         result.bodyPatternFrames = bodyPatternFrames.filter { featureIDs.contains($0.key) }
         result.bodyMirrorPlanes = bodyMirrorPlanes.filter { featureIDs.contains($0.key) }
         result.bodySplitPlanes = bodySplitPlanes.filter { featureIDs.contains($0.key) }
@@ -550,6 +559,8 @@ public struct PartEvaluation: Sendable {
             if let consumed = consumers[version], let feature = feature(id: consumed) {
                 let message = if case .bodySplit(let split) = feature.parameters, split.result == .keepPositive {
                     "\(feature.name) discarded \(subject) with Keep Positive."
+                } else if feature.isScopedProfileJoin, feature.profileJoinTargets.dropFirst().contains(version) {
+                    "\(feature.name) absorbed \(subject). Choose an available replacement."
                 } else { "\(feature.name) already consumed \(subject)." }
                 throw GeometryFailure(.reference, message,
                                       fields: role.field, inputIndex: inputIndex,
@@ -558,14 +569,24 @@ public struct PartEvaluation: Sendable {
             let fallback = label.map { "Replace \($0). Its body version is unavailable." }
                 ?? "The \(role.rawValue) body version is unavailable."
             let message = unavailableBodyMessage(version, fallback: fallback)
+            if hasAbsorbedFormerJoinOutput(version) {
+                throw GeometryFailure(.reference, message, fields: role.field, inputIndex: inputIndex,
+                                      blockingReference: .init(featureID: version.featureId, field: role.field, reason: .consumedBody))
+            }
             throw GeometryFailure.unavailableInput(message, producer: version.featureId, field: role.field, inputIndex: inputIndex)
         }
         return body
     }
 
     fileprivate func unavailableBodyMessage(_ version: BodyVersion, fallback: String) -> String {
-        guard states[version.featureId] == .valid, let producer = feature(id: version.featureId),
-              let output = producer.outputs.first(where: { $0.bodyId == version.bodyId }) else { return fallback }
+        guard states[version.featureId] == .valid, let producer = feature(id: version.featureId) else { return fallback }
+        if producer.isScopedProfileJoin, let join = scopedJoinResults[version.featureId], join.primary.bodyId != version.bodyId,
+           let name = package.manifest.bodies.first(where: { $0.id == version.bodyId })?.name {
+            return hasAbsorbedFormerJoinOutput(version)
+                ? "\(producer.name) absorbed \(name) after its primary target changed. Choose an available replacement."
+                : "\(producer.name) no longer publishes \(name). Choose an available replacement."
+        }
+        guard let output = producer.outputs.first(where: { $0.bodyId == version.bodyId }) else { return fallback }
         let mode: String? = switch producer.parameters {
         case .extrude(let p) where output.disposition == .create && p.mode != .newBody: p.mode.title
         case .revolve(let p) where output.disposition == .create && p.mode != .newBody: p.mode.title
@@ -579,6 +600,10 @@ public struct PartEvaluation: Sendable {
         guard let mode else { return fallback }
         let name = package.manifest.bodies.first(where: { $0.id == version.bodyId })?.name ?? "The created body"
         return "\(name) is unavailable while \(producer.name) uses \(mode)."
+    }
+
+    private func hasAbsorbedFormerJoinOutput(_ version: BodyVersion) -> Bool {
+        scopedJoinResults[version.featureId]?.absorbed.contains(where: { $0.bodyId == version.bodyId }) == true
     }
 
     fileprivate mutating func publish(_ produced: [EvaluatedBody], replacing target: BodyVersion?,
@@ -625,7 +650,12 @@ public struct PartEvaluation: Sendable {
             let produced = feature.outputs.compactMap { previous.versions[BodyVersion($0.bodyId, feature.id)] }
             guard !produced.isEmpty else { return false }
             if feature.isScopedProfileCut, produced.count != feature.profileCutTargets.count { return false }
-            publish(produced, replacing: feature.updatedTargets, consuming: feature.consumedTools, by: feature.id)
+            if feature.isScopedProfileJoin {
+                guard let join = previous.scopedJoinResults[feature.id], produced.count == 1,
+                      produced.first?.id == join.primary.bodyId,
+                      feature.profileJoinTargets == [join.primary] + join.absorbed else { return false }
+            }
+            publish(produced, replacing: feature.updatedTargets, consuming: feature.consumedOperands, by: feature.id)
             for body in produced { authoredPlacements[body.version] = previous.authoredPlacements[body.version] }
             if case .fittedPart = feature.parameters { fittedPartFeatures.append(feature.id) }
         }
@@ -634,6 +664,7 @@ public struct PartEvaluation: Sendable {
         holeEndPlanes[feature.id] = previous.holeEndPlanes[feature.id]
         patternCutDiagnostics[feature.id] = previous.patternCutDiagnostics[feature.id]
         scopedCutRemovals[feature.id] = previous.scopedCutRemovals[feature.id]
+        scopedJoinResults[feature.id] = previous.scopedJoinResults[feature.id]
         bodyPatternFrames[feature.id] = previous.bodyPatternFrames[feature.id]
         bodyMirrorPlanes[feature.id] = previous.bodyMirrorPlanes[feature.id]
         bodySplitPlanes[feature.id] = previous.bodySplitPlanes[feature.id]
@@ -695,7 +726,7 @@ public struct PartEvaluation: Sendable {
                                       fields: .support)
             }
         }
-        let geometryUpdates = feature.materialChangeTargets + feature.consumedTools
+        let geometryUpdates = feature.materialChangeTargets + feature.consumedOperands
         guard !geometryUpdates.isEmpty else { return }
         let alteredIDs = Set(geometryUpdates.map(\.bodyId))
         for id in fittedPartFeatures {
@@ -716,44 +747,50 @@ public struct PartEvaluator: Sendable {
 
     /// Captures overlapping active authored bodies in document order without changing the evaluation.
     /// The recipe contains one profile and the reference axis edge when applicable, with no saved targets.
-    public func captureIntersectedProfileCutTargets(_ feature: Feature, in prefix: PartEvaluation) async throws -> [BodyVersion] {
+    public func captureIntersectedProfileTargets(_ feature: Feature, in prefix: PartEvaluation) async throws -> [BodyVersion] {
         try Task.checkCancellation()
         let prefix = prefix.historyPrefix(before: feature.id) ?? prefix
         var recipe = feature
         if !recipe.expressions.isEmpty {
             recipe.parameters = try recipe.parameters.resolving(recipe.expressions, parameters: prefix.package.manifest.parameterValues())
         }
-        _ = try recipe.validatedScopedProfileCutInputs(capturing: true)
+        _ = try recipe.validatedScopedProfileInputs(capturing: true)
         let targets = prefix.bodies
         let tools: [GeometryService.ExtrudedBody], pattern: CutPattern?, frame: SketchFrame
         switch recipe.parameters {
-        case .extrude(let parameters) where parameters.mode == .cut && parameters.extent != .toFace:
+        case .extrude(let parameters) where parameters.mode != .newBody && parameters.extent != .toFace:
             try parameters.validate()
             let prepared = try extrudeProfile(for: recipe, parameters: parameters, in: prefix)
             frame = prepared.frame
             pattern = parameters.pattern
             tools = try await extrudeProfileTools(prepared.draft, frame: frame, parameters: parameters,
                                                 targets: targets.map { $0.scene.properties }, outputs: [])
-        case .revolve(let parameters) where parameters.mode == .cut:
+        case .revolve(let parameters) where parameters.mode != .newBody:
             try parameters.validate()
             let prepared = try await revolveProfileTools(for: recipe, parameters: parameters, in: prefix)
             frame = prepared.frame
             pattern = parameters.pattern
             tools = prepared.solids
         default:
-            throw GeometryFailure(.invalidInput, "Capture requires Revolve Cut or a Fixed Depth or Through All Extrude Cut.", fields: .target)
+            throw GeometryFailure(.invalidInput, "Capture requires Revolve Join or Cut, Fixed Depth Extrude Join, or a Fixed Depth or Through All Cut.",
+                                  fields: .target)
         }
         guard !targets.isEmpty else { return [] }
         let indices = try await geometry.intersectedProfileCutTargetIndices(targets.map { $0.scene.solid },
                                                                            tools: tools.map(\.solid), pattern: pattern, frame: frame)
         try Task.checkCancellation()
         guard indices.count <= Feature.profileCutTargetCount.upperBound else {
-            throw GeometryFailure(.invalidInput, "The cut intersects more than \(Feature.profileCutTargetCount.upperBound) bodies. Narrow the cutter or pick targets explicitly.", fields: .target)
+            throw GeometryFailure(.invalidInput, "The profile intersects more than \(Feature.profileCutTargetCount.upperBound) bodies. Adjust the profile or pick targets explicitly.",
+                                  fields: .target)
         }
         guard indices.allSatisfy(targets.indices.contains), indices == Array(Set(indices)).sorted() else {
             throw GeometryFailure(.kernel, "The native overlap results do not match the candidate bodies.", fields: .target)
         }
         return indices.map { targets[$0].version }
+    }
+
+    public func captureIntersectedProfileCutTargets(_ feature: Feature, in prefix: PartEvaluation) async throws -> [BodyVersion] {
+        try await captureIntersectedProfileTargets(feature, in: prefix)
     }
 
     private func resolvingReference<T>(from producer: CADID, role: ModelInputError.Field,
@@ -971,10 +1008,10 @@ public struct PartEvaluator: Sendable {
             let (draft, frame) = try extrudeProfile(for: feature, parameters: parameters, in: result)
             let pattern = parameters.pattern.map { ($0, frame) }
             if parameters.multipleTargets {
-                let targets = try scopedProfileCutTargets(for: feature, in: result)
+                let targets = try scopedProfileTargets(for: feature, in: result)
                 let solids = try await extrudeProfileTools(draft, frame: frame, parameters: parameters,
                                                           targets: targets.map { $0.body.scene.properties }, outputs: [])
-                try await publishScopedProfileCut(solids, for: targets, pattern: pattern, feature: feature, index: index, result: &result)
+                try await publishScopedProfile(solids, for: targets, pattern: pattern, feature: feature, index: index, result: &result)
                 return
             }
             let outputs = parameters.mode == .newBody ? feature.outputs : []
@@ -1009,10 +1046,10 @@ public struct PartEvaluator: Sendable {
         case .revolve(let parameters):
             if parameters.multipleTargets {
                 try parameters.validate()
-                let targets = try scopedProfileCutTargets(for: feature, in: result)
+                let targets = try scopedProfileTargets(for: feature, in: result)
                 let (solids, frame) = try await revolveProfileTools(for: feature, parameters: parameters, in: result)
-                try await publishScopedProfileCut(solids, for: targets, pattern: parameters.pattern.map { ($0, frame) },
-                                                  feature: feature, index: index, result: &result)
+                try await publishScopedProfile(solids, for: targets, pattern: parameters.pattern.map { ($0, frame) },
+                                               feature: feature, index: index, result: &result)
                 return
             }
             let target = try sweepTarget(feature, mode: parameters.mode, in: result)
@@ -1556,7 +1593,7 @@ public struct PartEvaluator: Sendable {
             throw GeometryFailure(.reference, "Select a target body.", fields: .target)
         }
         guard !feature.inputs.dropFirst(2).contains(where: { if case .target = $0 { true } else { false } }) else {
-            throw GeometryFailure(.invalidInput, "Enable multiple targets before selecting additional Cut bodies.", fields: .target)
+            throw GeometryFailure(.invalidInput, "Enable multiple targets before selecting additional bodies.", fields: .target)
         }
         return try result.targetBody(version)
     }
@@ -1598,8 +1635,10 @@ public struct PartEvaluator: Sendable {
         return (solids, sketch.frame)
     }
 
-    private func scopedProfileCutTargets(for feature: Feature, in result: PartEvaluation) throws -> [(body: EvaluatedBody, label: String)] {
-        let versions = try feature.validatedScopedProfileCutInputs()
+    private typealias ScopedTarget = (body: EvaluatedBody, label: String)
+
+    private func scopedProfileTargets(for feature: Feature, in result: PartEvaluation) throws -> [ScopedTarget] {
+        let versions = try feature.validatedScopedProfileInputs()
         let names = Dictionary(uniqueKeysWithValues: result.package.manifest.bodies.map { ($0.id, $0.name) })
         return try versions.enumerated().map { offset, version in
             let slot = "target \(offset + 1)"
@@ -1608,10 +1647,14 @@ public struct PartEvaluator: Sendable {
         }
     }
 
-    private func publishScopedProfileCut(_ solids: [GeometryService.ExtrudedBody], for targets: [(body: EvaluatedBody, label: String)],
-                                         pattern: (CutPattern, SketchFrame)?, feature: Feature, index: Int,
-                                         result: inout PartEvaluation) async throws {
+    private func publishScopedProfile(_ solids: [GeometryService.ExtrudedBody], for targets: [ScopedTarget],
+                                      pattern: (CutPattern, SketchFrame)?, feature: Feature, index: Int,
+                                      result: inout PartEvaluation) async throws {
         let tools = solids.map(\.solid)
+        if feature.isScopedProfileJoin {
+            try await publishScopedProfileJoin(tools, for: targets, pattern: pattern, feature: feature, index: index, result: &result)
+            return
+        }
         var updates: [EvaluatedBody] = [], removals: [ScopedCutRemoval] = []
         updates.reserveCapacity(targets.count)
         removals.reserveCapacity(targets.count)
@@ -1646,6 +1689,32 @@ public struct PartEvaluator: Sendable {
         result.scopedCutRemovals[feature.id] = removals
     }
 
+    private func publishScopedProfileJoin(_ tools: [Solid], for targets: [ScopedTarget], pattern: (CutPattern, SketchFrame)?,
+                                          feature: Feature, index: Int, result: inout PartEvaluation) async throws {
+        guard let primary = targets.first?.body else { throw GeometryFailure(.missingInput, "Choose a primary target body.", fields: .target) }
+        let joined: (solid: Solid, addedVolume: Double)
+        let scene: SolidScene
+        do {
+            joined = try await geometry.joinProfile(stocks: targets.map { $0.body.scene.solid }, tools: tools,
+                                                    pattern: pattern?.0, frame: pattern?.1)
+            scene = try await geometry.scene(for: joined.solid)
+        } catch let failure as GeometryFailure where failure.fields.contains(.target) {
+            guard let slot = failure.inputIndex, targets.indices.contains(slot) else { throw failure }
+            throw GeometryFailure(failure.kind, "Could not join \(targets[slot].label). \(failure.message)",
+                                  fields: .target, inputIndex: slot, blockingReference: failure.blockingReference)
+        }
+        guard scene.properties.solidCount == 1, joined.addedVolume.isFinite, joined.addedVolume > 0 else {
+            throw GeometryFailure(.invalidShape, "Join must add measurable material beyond the selected bodies and leave one solid.",
+                                  fields: .target)
+        }
+        try Task.checkCancellation()
+        let absorbed = targets.dropFirst().map { $0.body.version }
+        let updated = EvaluatedBody(version: BodyVersion(primary.id, feature.id), scene: scene, rgba: primary.rgba)
+        result.package.manifest.features[index].outputs = [.updating(primary.id)]
+        result.publish([updated], replacing: primary.version, consuming: absorbed, by: feature.id)
+        result.scopedJoinResults[feature.id] = .init(primary: primary.version, absorbed: absorbed, addedVolume: joined.addedVolume)
+    }
+
     private func publishSweep(_ solids: [GeometryService.ExtrudedBody], mode: ExtrudeParameters.Mode, target: EvaluatedBody?,
                               feature: Feature, index: Int, result: inout PartEvaluation,
                               pattern: (CutPattern, SketchFrame)? = nil) async throws {
@@ -1675,7 +1744,7 @@ public struct PartEvaluator: Sendable {
         var outputs = feature.outputs.filter { $0.disposition == .create }
         outputs.append(.updating(target.bodyId))
         result.package.manifest.features[index].outputs = outputs
-        result.publish([updated], replacing: target, consuming: feature.consumedTools, by: feature.id)
+        result.publish([updated], replacing: target, consuming: feature.consumedOperands, by: feature.id)
     }
 
     private func publishPattern(_ parameters: BodyPatternParameters, in frame: SketchFrame,
@@ -1757,7 +1826,8 @@ private extension GeometryFailure {
 }
 
 private extension Feature {
-    var consumedTools: [BodyVersion] {
+    var consumedOperands: [BodyVersion] {
+        if isScopedProfileJoin { return Array(profileJoinTargets.dropFirst()) }
         guard case .boolean(_, keepTool: false) = parameters else { return [] }
         return booleanTools
     }

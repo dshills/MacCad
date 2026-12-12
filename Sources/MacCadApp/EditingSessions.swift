@@ -901,6 +901,7 @@ struct ModelCommand: Equatable {
     var loftProfiles: [CADID?] = [nil, nil], loftSectionIndex = 0, loftHollow = false
     var target: BodyVersion?, direction = ExtrudeParameters.Direction.normal
     var usesMultipleCutTargets = false, profileCutTargets: [BodyVersion] = []
+    var usesMultipleJoinTargets = false, profileJoinTargets: [BodyVersion] = []
     private var displacedSweepDirection: ExtrudeParameters.Direction?
     var usesThinWall = false, usesStartOffset = false
     var edgeSlots: [EdgeSlot] = [], replacingEdgeIndex: Int?
@@ -1138,9 +1139,19 @@ struct ModelCommand: Equatable {
     var isExtrudedCut: Bool { kind == .cut || (kind == .extrude && mode == .cut) }
     var isProfileCut: Bool { isExtrudedCut || (kind == .revolve && mode == .cut) }
     var isScopedProfileCut: Bool { isProfileCut && usesMultipleCutTargets }
+    var isProfileJoin: Bool { (kind == .extrude || kind == .revolve) && mode == .join }
+    var isScopedProfileJoin: Bool { isProfileJoin && usesMultipleJoinTargets }
+    var isScopedProfileOperation: Bool { isScopedProfileCut || isScopedProfileJoin }
+    var profileOperationTargets: [BodyVersion] {
+        if isScopedProfileJoin { return profileJoinTargets }
+        return isScopedProfileCut ? profileCutTargets : []
+    }
     var supportsMultipleProfileCutTargets: Bool { isProfileCut && (kind == .revolve || sweepExtent != .toFace) }
-    var canCaptureProfileCutTargets: Bool {
-        guard enabled, supportsMultipleProfileCutTargets, profile != nil,
+    var supportsMultipleProfileJoinTargets: Bool { isProfileJoin && (kind == .revolve || sweepExtent == .distance) }
+    var canCaptureProfileCutTargets: Bool { supportsMultipleProfileCutTargets && hasProfileCaptureInputs }
+    var canCaptureProfileJoinTargets: Bool { supportsMultipleProfileJoinTargets && hasProfileCaptureInputs }
+    private var hasProfileCaptureInputs: Bool {
+        guard enabled, profile != nil,
               !acceptsSelectedContours || profileCurveIDs?.isEmpty != true else { return false }
         if kind == .revolve {
             if revolveAxisSource == .constructionLine { return axis != nil }
@@ -1169,15 +1180,16 @@ struct ModelCommand: Equatable {
         kind != .leadScrew && kind != .fastenerBlank && (!kind.usesProfile || kind == .cut || mode != .newBody)
     }
 
-    func accepts(_ role: BodyRole) -> Bool { role == .target ? needsTarget && kind != .hole && !isScopedProfileCut : kind == .boolean }
+    func accepts(_ role: BodyRole) -> Bool { role == .target ? needsTarget && kind != .hole && !isScopedProfileOperation : kind == .boolean }
 
     mutating func loadProfileCutScope(_ feature: Feature) {
-        usesMultipleCutTargets = switch feature.parameters {
-        case .extrude(let extrusion): extrusion.multipleTargets
-        case .revolve(let revolution): revolution.multipleTargets
-        default: false
-        }
+        usesMultipleCutTargets = feature.isScopedProfileCut
         profileCutTargets = usesMultipleCutTargets ? feature.profileCutTargets : []
+    }
+
+    mutating func loadProfileJoinScope(_ feature: Feature) {
+        usesMultipleJoinTargets = feature.isScopedProfileJoin
+        profileJoinTargets = usesMultipleJoinTargets ? feature.profileJoinTargets : []
     }
 
     func body(in role: BodyRole) -> BodyVersion? { role == .target ? target : tool }
@@ -1224,7 +1236,7 @@ struct ModelCommand: Equatable {
     }
 
     func feature(unit: LengthUnit) throws -> Feature {
-        try feature(unit: unit, capturingProfileCutTargets: false)
+        try feature(unit: unit, capturingProfileTargets: false)
     }
 
     /// A transient tool recipe. The native probe supplies upstream candidate stock separately.
@@ -1233,10 +1245,18 @@ struct ModelCommand: Equatable {
         guard supportsMultipleProfileCutTargets else {
             throw ModelInputError("Choose Fixed Depth or Through All to capture intersecting bodies.", fields: .support)
         }
-        return try feature(unit: unit, capturingProfileCutTargets: true)
+        return try feature(unit: unit, capturingProfileTargets: true)
     }
 
-    private func feature(unit: LengthUnit, capturingProfileCutTargets: Bool) throws -> Feature {
+    func profileJoinCaptureFeature(unit: LengthUnit) throws -> Feature {
+        guard enabled, isProfileJoin else { throw ModelInputError("Choose an enabled profile Join.", fields: .target) }
+        guard supportsMultipleProfileJoinTargets else {
+            throw ModelInputError("Choose Fixed Depth to capture intersecting bodies for this Join.", fields: .support)
+        }
+        return try feature(unit: unit, capturingProfileTargets: true)
+    }
+
+    private func feature(unit: LengthUnit, capturingProfileTargets: Bool) throws -> Feature {
         var inputs: [FeatureInput] = []
         if kind == .loft {
             let sections = loftProfiles.compactMap { $0 }
@@ -1253,21 +1273,25 @@ struct ModelCommand: Equatable {
         }
         let selectedCurves = acceptsSelectedContours ? profileCurveIDs : nil
         if selectedCurves?.isEmpty == true { throw ModelInputError("Choose at least one closed contour.", fields: .profile) }
-        let multipleCutTargets = isScopedProfileCut && !capturingProfileCutTargets
+        let multipleTargets = isScopedProfileOperation && !capturingProfileTargets
         let targetInput: FeatureInput?
-        if capturingProfileCutTargets {
+        if capturingProfileTargets {
             targetInput = nil
-        } else if multipleCutTargets {
+        } else if multipleTargets {
+            let targets = profileOperationTargets
             let count = Feature.profileCutTargetCount
-            guard count.contains(profileCutTargets.count) else {
+            guard count.contains(targets.count) else {
+                if isScopedProfileJoin {
+                    throw ModelInputError("Choose a primary body and 1 to \(count.upperBound - 1) bodies to absorb.", fields: .target)
+                }
                 throw ModelInputError("Choose \(count.lowerBound) to \(count.upperBound) target bodies.", fields: .target)
             }
             var bodyIDs: Set<CADID> = []
-            for target in profileCutTargets where !bodyIDs.insert(target.bodyId).inserted {
+            for target in targets where !bodyIDs.insert(target.bodyId).inserted {
                 throw ModelInputError("Each target body can appear once.", fields: [.target], subshapeKey: target.bodyId.description)
             }
             targetInput = nil
-            inputs += profileCutTargets.map(FeatureInput.target)
+            inputs += targets.map(FeatureInput.target)
         } else if needsTarget {
             guard let target else { throw ModelInputError("Select a \(bodyRoleTitle(.target).lowercased()) body.", fields: .target) }
             targetInput = .target(target)
@@ -1277,18 +1301,20 @@ struct ModelCommand: Equatable {
             else if kind != .sweep { inputs.append(targetInput) }
         }
         let parameters = try buildParameters(inputs: &inputs, targetInput: targetInput, selectedCurves: selectedCurves,
-                                             multipleCutTargets: multipleCutTargets, unit: unit)
+                                             multipleTargets: multipleTargets, unit: unit)
         let expressions = try buildExpressions(for: parameters, unit: unit)
         return Feature(parameters, inputs: inputs, name: name, id: id, enabled: enabled, expressions: expressions)
     }
 
     private func buildParameters(inputs: inout [FeatureInput], targetInput: FeatureInput?,
-                                 selectedCurves: [CADID]?, multipleCutTargets: Bool, unit: LengthUnit) throws -> Feature.Parameters {
+                                 selectedCurves: [CADID]?, multipleTargets: Bool, unit: LengthUnit) throws -> Feature.Parameters {
         switch kind {
         case .extrude, .cut:
             let mode = kind == .cut ? .cut : self.mode
-            if multipleCutTargets, sweepExtent == .toFace {
-                throw ModelInputError("A cut across multiple bodies uses Fixed Depth or Through All.", fields: .target)
+            if multipleTargets, sweepExtent == .toFace {
+                let message = mode == .join ? "A Join across multiple bodies uses Fixed Depth."
+                    : "A cut across multiple bodies uses Fixed Depth or Through All."
+                throw ModelInputError(message, fields: .target)
             }
             if isToFace {
                 guard case .face? = endFace, let endFace else { throw ModelInputError("Select a planar end face.", fields: .support) }
@@ -1305,7 +1331,7 @@ struct ModelCommand: Equatable {
                                   pattern: try repetitionPattern(unit: unit), thinWallThickness: thickness,
                                   startOffset: try extrusionStartOffset(unit: unit), reverseDistance: reverse,
                                   profileCurveIDs: selectedCurves, draftAngle: try extrusionDraftAngle(unit: unit),
-                                  endOffset: try resolvedEndOffset(unit: unit), multipleTargets: multipleCutTargets))
+                                  endOffset: try resolvedEndOffset(unit: unit), multipleTargets: multipleTargets))
         case .hole:
             guard let hole else { throw ModelInputError("Select a planar face to place the hole.", fields: .support) }
             inputs.append(hole.support)
@@ -1340,7 +1366,7 @@ struct ModelCommand: Equatable {
             let angle = try dimensionValue(.amount, unit: unit)
             guard (1e-6...2 * Double.pi).contains(abs(angle)) else { throw ModelInputError("Enter a nonzero angle up to 360°.", fields: .amount) }
             return .revolve(.init(angle: angle, mode: mode, axis: revolveAxis, profileCurveIDs: selectedCurves,
-                                  pattern: try repetitionPattern(unit: unit), multipleTargets: multipleCutTargets))
+                                  pattern: try repetitionPattern(unit: unit), multipleTargets: multipleTargets))
         case .fillet, .chamfer:
             guard let target, !edgeSlots.isEmpty else { throw ModelInputError("Select at least one edge.", fields: .edges) }
             guard edgeSlots.allSatisfy({ $0.body == target }) else {

@@ -164,7 +164,7 @@ final class SceneDocument: ObservableObject {
     private enum ModelPlacement: Equatable {
         case body(ModelCommand.BodyRole, previewCommand: ModelCommand?), holePattern(HolePatternPick)
         case booleanTools([BodyVersion], previewCommand: ModelCommand?)
-        case profileCutTargets([BodyVersion], previewCommand: ModelCommand?)
+        case profileTargets(ProfileScope, [BodyVersion], previewCommand: ModelCommand?)
         case holeOmissions(Set<HolePatternPosition>), patternCenter
         case modelPlaneFace(ModelCommand.AlignmentRole? = nil), revolveAxisEdge
         case sweepPathSegment(Int)
@@ -173,7 +173,33 @@ final class SceneDocument: ObservableObject {
         case threadReference(ModelCommand.ThreadReference)
     }
 
-    private struct IntersectingCutTargetCapture {
+    private enum ProfileScope: Equatable {
+        case cut, join
+
+        func isActive(in command: ModelCommand) -> Bool {
+            switch self {
+            case .cut: command.isScopedProfileCut
+            case .join: command.isScopedProfileJoin
+            }
+        }
+
+        func targets(in command: ModelCommand) -> [BodyVersion] {
+            switch self {
+            case .cut: command.profileCutTargets
+            case .join: command.profileJoinTargets
+            }
+        }
+
+        func setTargets(_ targets: [BodyVersion], in command: inout ModelCommand) {
+            switch self {
+            case .cut: command.profileCutTargets = targets
+            case .join: command.profileJoinTargets = targets
+            }
+            command.target = targets.first
+        }
+    }
+
+    private struct IntersectingProfileTargetCapture {
         let id: UUID
         let work: Task<Void, Never>
         let deadline: Task<Void, Never>
@@ -256,8 +282,8 @@ final class SceneDocument: ObservableObject {
             let oldCommand: ModelCommand? = if case .command(let v) = oldValue { v } else { nil }
             let newCommand: ModelCommand? = if case .command(let v) = editingMode { v } else { nil }
             if oldCommand != newCommand {
-                retireIntersectingCutTargetCapture()
-                intersectingCutTargetCaptureFeedback = nil
+                retireIntersectingProfileTargetCapture()
+                intersectingProfileTargetCaptureFeedback = nil
             }
             if oldCommand?.id != newCommand?.id {
                 commandFraming = newCommand != nil && previousView == nil ? CommandFraming(original: camera) : nil
@@ -281,8 +307,8 @@ final class SceneDocument: ObservableObject {
     }
     @Published private(set) var sketchDraftRestore = UUID()
     @Published private var modelPlacement: ModelPlacement?
-    @Published private var intersectingCutTargetCapture: IntersectingCutTargetCapture?
-    @Published private(set) var intersectingCutTargetCaptureFeedback: String?
+    @Published private var intersectingProfileTargetCapture: IntersectingProfileTargetCapture?
+    @Published private(set) var intersectingProfileTargetCaptureFeedback: String?
     @Published private var threadRimState: ThreadRimState?
     @Published private var holePointPlacement: Task<Void, Never>?
     @Published private(set) var selectedFeature: CADID? {
@@ -427,7 +453,7 @@ final class SceneDocument: ObservableObject {
         let pickingPattern = isPickingPatternCenter || holePatternPick != nil || isPickingHoleOmissions
         let pickingModelReference = isPickingModelPlaneFace || isPickingRevolveAxisEdge || isPickingDraftWalls
             || finishFaceEdgeScope != nil || sweepPathReplacementIndex != nil
-        let pickingBody = bodyPickRole != nil || isPickingBooleanTools || isPickingProfileCutTargets
+        let pickingBody = bodyPickRole != nil || isPickingBooleanTools || isPickingProfileTargets
         let repairingEdge = command?.replacingEdgeIndex != nil
         return isPickingProfileContour || pickingPattern || pickingModelReference || pickingBody || threadReferencePick != nil || repairingEdge
             ? nil : (transientPreview ?? settledPreview)
@@ -573,7 +599,12 @@ final class SceneDocument: ObservableObject {
         if case .body(let role, _) = modelPlacement { role } else { nil }
     }
     var isPickingBooleanTools: Bool { if case .booleanTools = modelPlacement { true } else { false } }
-    var isPickingProfileCutTargets: Bool { if case .profileCutTargets = modelPlacement { true } else { false } }
+    private var profileScopeBeingPicked: ProfileScope? {
+        if case .profileTargets(let scope, _, _) = modelPlacement { scope } else { nil }
+    }
+    var isPickingProfileTargets: Bool { profileScopeBeingPicked != nil }
+    var isPickingProfileCutTargets: Bool { profileScopeBeingPicked == .cut }
+    var isPickingProfileJoinTargets: Bool { profileScopeBeingPicked == .join }
     var holePatternPick: HolePatternPick? {
         get { if case .holePattern(let p) = modelPlacement { p } else { nil } }
         set { if let newValue { modelPlacement = .holePattern(newValue) } else if case .holePattern = modelPlacement { modelPlacement = nil } }
@@ -627,11 +658,11 @@ final class SceneDocument: ObservableObject {
     var canUndo: Bool { sketch == nil ? !editing && history.canUndo : canTraverseSketchHistory && sketchHistory.canUndo }
     var canRedo: Bool { sketch == nil ? !editing && history.canRedo : canTraverseSketchHistory && sketchHistory.canRedo }
     var canApplyPreview: Bool {
-        !isDirectBodyPlacementActive && !isCapturingIntersectingCutTargets && preview != nil && previewMatchesInputs
+        !isDirectBodyPlacementActive && !isCapturingIntersectingProfileTargets && preview != nil && previewMatchesInputs
             && !isWorking && confirmation == nil && inputIssue == nil
     }
     var canPreviewCommand: Bool {
-        !isDirectBodyPlacementActive && !isCapturingIntersectingCutTargets && command != nil && !isWorking
+        !isDirectBodyPlacementActive && !isCapturingIntersectingProfileTargets && command != nil && !isWorking
             && !isPlacingHolePoint && modelPlacement == nil && confirmation == nil
             && !isCheckingVariableFilletEndpoints && (command?.kind != .shell || !isCheckingShellOpenings)
             && (command?.kind != .draft || (command?.draftNeutral != nil && command?.draftWalls.isEmpty == false))
@@ -1360,8 +1391,8 @@ final class SceneDocument: ObservableObject {
         case .command(let command) where showsModelInputs:
             // The edited result can occlude its own profile or axis.
             let available = authoringPart.bodies(before: command.id)
-            if command.isScopedProfileCut {
-                let targets = Set(command.profileCutTargets)
+            if command.isScopedProfileOperation {
+                let targets = Set(command.profileOperationTargets)
                 let axisOwner = command.kind == .revolve && command.revolveAxisSource == .referenceEdge && !isPickingRevolveAxisEdge
                     ? command.revolveAxisEdge?.body : nil
                 return available.filter { visible.contains($0.id) || targets.contains($0.version) || $0.version == axisOwner }
@@ -1456,10 +1487,22 @@ final class SceneDocument: ObservableObject {
     var modelTargetVersions: Set<BodyVersion> {
         guard let command else { return [] }
         if command.isScopedProfileCut { return Set(command.profileCutTargets) }
+        if command.isScopedProfileJoin { return Set(command.profileJoinTargets.prefix(1)) }
         return Set((command.needsTarget ? command.target : nil).map { [$0] } ?? [])
     }
 
+    var modelOperandVersions: Set<BodyVersion> {
+        guard let command else { return [] }
+        return Set(command.isScopedProfileJoin ? Array(command.profileJoinTargets.dropFirst()) : command.booleanTools)
+    }
+
+    var previewScopedProfileJoin: ScopedJoinResult? {
+        guard canApplyPreview, let command, command.isScopedProfileJoin else { return nil }
+        return preview?.result.scopedJoinResults[command.id]
+    }
+
     var previewAddedVolume: Double? {
+        if command?.isScopedProfileJoin == true { return previewScopedProfileJoin?.addedVolume }
         guard let command, (command.supportsProfilePattern && command.mode == .join && command.patternKind != .none)
             || ((command.kind == .sweep || command.kind == .loft) && command.mode == .join)
             || (command.kind == .boolean && command.operation == .union) || command.joinsCopySource else { return nil }
@@ -2327,8 +2370,8 @@ final class SceneDocument: ObservableObject {
         if !picks.isEmpty { let selected = Set(picks.map(\.version)); return bodies.filter { selected.contains($0.version) } }
         if confirmation != nil { return [] }
         if let faceRepair { return bodies.filter { $0.version == faceRepair.body?.version } }
-        if let command {
-            let targets = modelTargetVersions, tools = Set(command.booleanTools)
+        if command != nil {
+            let targets = modelTargetVersions, tools = modelOperandVersions
             return bodies.filter { targets.contains($0.version) || tools.contains($0.version) }
         }
         let selected = Set(focusedBodies.map(\.id))
@@ -2472,7 +2515,7 @@ final class SceneDocument: ObservableObject {
 
     func cancelLoad(keepingPreview: Bool = false) {
         guard !fileFinalizing else { return }
-        retireIntersectingCutTargetCapture()
+        retireIntersectingProfileTargetCapture()
         cancelHolePointPlacement()
         revision += 1; load?.cancel(); load = nil
         openingNativeFile = false; importingSTEP = false; pendingPreview = nil
@@ -4634,7 +4677,7 @@ final class SceneDocument: ObservableObject {
     }
 
     private func beginModelPlacement(_ placement: ModelPlacement, preservingResume: Bool = true, includingAutomatic: Bool = false) {
-        retireIntersectingCutTargetCapture()
+        retireIntersectingProfileTargetCapture()
         let resume = (preservingResume && resumesPreviewAfterPlacement) || (includingAutomatic && automaticPreview)
             || preview != nil || isPreviewing
         _ = stopModelPlacement(); cancelHolePointPlacement()
@@ -5580,9 +5623,9 @@ final class SceneDocument: ObservableObject {
                 } else if draft.kind == .boolean, issue.fields.contains(.tool),
                           let index = part.blockedInputIndex(for: feature.id), draft.booleanTools.indices.contains(index) {
                     inputIssue = ModelInputError(issue.message, fields: issue.fields, subshapeKey: draft.booleanTools[index].bodyId.description)
-                } else if draft.isScopedProfileCut, issue.fields.contains(.target),
-                          let index = part.blockedInputIndex(for: feature.id), draft.profileCutTargets.indices.contains(index) {
-                    inputIssue = ModelInputError(issue.message, fields: issue.fields, subshapeKey: draft.profileCutTargets[index].bodyId.description)
+                } else if draft.isScopedProfileOperation, issue.fields.contains(.target),
+                          let index = part.blockedInputIndex(for: feature.id), draft.profileOperationTargets.indices.contains(index) {
+                    inputIssue = ModelInputError(issue.message, fields: issue.fields, subshapeKey: draft.profileOperationTargets[index].bodyId.description)
                 } else { inputIssue = issue }
                 if draft.kind == .hole, issue.fields.contains(.endFace), canPickSweepEndFaceInViewport {
                     toggleModelPlaneFacePicking()
@@ -5638,6 +5681,7 @@ final class SceneDocument: ObservableObject {
             var draft = editor(.extrude, amount: Dimensions.format(p.distance, unit: unit), value: p.distance)
             draft.mode = p.mode; draft.direction = p.direction; draft.extent = p.extent; draft.profileCurveIDs = p.profileCurveIDs
             draft.loadProfileCutScope(feature)
+            draft.loadProfileJoinScope(feature)
             if let offset = p.startOffset { draft.usesStartOffset = true; draft.startOffset = Dimensions.format(offset, unit: unit); draft.storedStartOffset = offset }
             if let offset = p.endOffset { draft.loadEndOffset(offset, unit: unit) }
             if let reverse = p.reverseDistance { draft.reverseDistance = Dimensions.format(reverse, unit: unit); draft.storedReverseDistance = reverse }
@@ -5671,6 +5715,7 @@ final class SceneDocument: ObservableObject {
             draft.profileCurveIDs = p.profileCurveIDs; draft.mode = p.mode; draft.axis = p.axisEntityId; draft.revolveAxisSource = .init(p.axis)
             if p.axis == .referenceEdge, case .edge(let b, let k)? = feature.inputs.last { draft.revolveAxisEdge = .init(body: b, key: k) }
             draft.loadProfileCutScope(feature)
+            draft.loadProfileJoinScope(feature)
             draft.loadPattern(p.pattern, unit: unit); return ready(draft)
         case .fillet(let r), .chamfer(let r):
             return ready(edgeFinish({ if case .fillet = feature.parameters { .fillet } else { .chamfer } }(), distance: r))
@@ -5864,6 +5909,7 @@ final class SceneDocument: ObservableObject {
         guard let previous = command, !isWorking || isPreviewing, confirmation == nil else { return }
         var value = previous
         change(&value)
+        if previous.mode != value.mode, value.isScopedProfileOperation { value.target = value.profileOperationTargets.first }
         if let index = value.replacingEdgeIndex {
             let missing = edgeTarget(for: value).map { value.missingEdgeIndices(in: $0) } ?? []
             if !missing.contains(index) { value.replacingEdgeIndex = missing.first }
@@ -5877,7 +5923,7 @@ final class SceneDocument: ObservableObject {
         if previous.target != value.target || previous.edgeSlots != value.edgeSlots { clearEdgeInspection() }
         previewMatchesInputs = false; command = value
         let shouldStopPlacement = (bodyPickRole.map { !value.accepts($0) } ?? false)
-            || (isPickingProfileCutTargets && !value.isScopedProfileCut)
+            || (profileScopeBeingPicked.map { !$0.isActive(in: value) } ?? false)
             || (isPickingPatternCenter && (previous.profile != value.profile || previous.bodyPatternFrame != value.bodyPatternFrame
                 || previous.usesStartOffset != value.usesStartOffset || previous.startOffset != value.startOffset || !canPickPatternCenter))
             || ((isPickingModelPlaneFace || isPickingDraftWalls) && (value.kind == .shell || value.kind == .draft) && previous.target != value.target)
@@ -5892,6 +5938,7 @@ final class SceneDocument: ObservableObject {
         if preview == nil && (!profileIssues.isEmpty || previous.needsTarget != value.needsTarget ||
                               previous.target != value.target || previous.booleanTools != value.booleanTools ||
                               previous.isScopedProfileCut != value.isScopedProfileCut || previous.profileCutTargets != value.profileCutTargets ||
+                              previous.isScopedProfileJoin != value.isScopedProfileJoin || previous.profileJoinTargets != value.profileJoinTargets ||
                               previous.edgeSlots != value.edgeSlots || previous.profile != value.profile || previous.axis != value.axis
                               || previous.revolveAxisSource != value.revolveAxisSource || previous.revolveAxisEdge != value.revolveAxisEdge
                               || previous.profileCurveIDs != value.profileCurveIDs || previous.usesThinWall != value.usesThinWall
@@ -6991,7 +7038,7 @@ final class SceneDocument: ObservableObject {
 
     func showCommandInputs() {
         guard command != nil, confirmation == nil, !isWorking || isPreviewing else { return }
-        retireIntersectingCutTargetCapture()
+        retireIntersectingProfileTargetCapture()
         cancelDirectBodyPlacement()
         cancelHolePointPlacement(); clearEdgeInspection(); automaticPreview = false
         if isPreviewing { cancelLoad() }
@@ -7035,8 +7082,8 @@ final class SceneDocument: ObservableObject {
                 if command.usesHoleSketchCenters { throw ModelInputError("Choose an available layout sketch.", fields: .profile) }
                 throw ModelInputError("Select an available sketch profile.", fields: .profile)
             case .target(let target) where !available.contains(where: { $0.version == target }):
-                if command.isScopedProfileCut {
-                    throw ModelInputError("Replace the unavailable target \(bodyDisplayNames.label(for: target.bodyId)) or remove it from the cut.",
+                if command.isScopedProfileOperation {
+                    throw ModelInputError("Replace the unavailable target \(bodyDisplayNames.label(for: target.bodyId)) or remove it from the operation.",
                                           fields: [.target], subshapeKey: target.bodyId.description)
                 }
                 throw ModelInputError("Select an available \(command.bodyRoleTitle(.target).lowercased()) body.", fields: .target)
@@ -7127,8 +7174,8 @@ final class SceneDocument: ObservableObject {
                     } else if failure.fields.contains(.path), let index = failure.inputIndex,
                               case .sweep(let p) = feature.parameters, p.pathEntityIds.indices.contains(index) {
                         key = p.pathEntityIds[index].description
-                    } else if feature.isScopedProfileCut, failure.fields.contains(.target), let index = failure.inputIndex {
-                        let targets = feature.profileCutTargets
+                    } else if feature.isScopedProfileOperation, failure.fields.contains(.target), let index = failure.inputIndex {
+                        let targets = feature.profileOperationTargets
                         if targets.indices.contains(index) { key = targets[index].bodyId.description }
                     } else if case .hole(let p) = feature.parameters, let centers = p.sketchCenters {
                         if let entity = failure.affectedSketchEntities.first { key = entity }
@@ -7456,7 +7503,7 @@ final class SceneDocument: ObservableObject {
 
     func cancelCommand() {
         guard !fileFinalizing else { return }
-        if isCapturingIntersectingCutTargets { cancelIntersectingCutTargetCapture(); return }
+        if isCapturingIntersectingProfileTargets { cancelIntersectingProfileTargetCapture(); return }
         if cancelDirectBodyPlacement() { return }
         if assemblyMotionFaceRequest != nil { assemblyMotionFaceRequest = nil; viewportGeneration = UUID(); return }
         if explodedEditorID != nil { closeExplodedEditor(); return }
@@ -7485,8 +7532,8 @@ final class SceneDocument: ObservableObject {
             case .booleanTools(let snapshot, let previous):
                 changeCommand { $0.booleanTools = snapshot }
                 finishSelectionPlacement(reusing: previous); return
-            case .profileCutTargets(let snapshot, let previous):
-                changeCommand { $0.profileCutTargets = snapshot; $0.target = snapshot.first }
+            case .profileTargets(let scope, let snapshot, let previous):
+                changeCommand { scope.setTargets(snapshot, in: &$0) }
                 finishSelectionPlacement(reusing: previous); return
             case .finishFaceEdges:
                 stopFinishFaceEdgePicking(); return
@@ -8093,20 +8140,21 @@ final class SceneDocument: ObservableObject {
                             includingAutomatic: true)
     }
 
-    var isCapturingIntersectingCutTargets: Bool { intersectingCutTargetCapture != nil }
+    var isCapturingIntersectingProfileTargets: Bool { intersectingProfileTargetCapture != nil }
 
-    var canCaptureIntersectingCutTargets: Bool {
-        command?.canCaptureProfileCutTargets == true && !isCapturingIntersectingCutTargets && !hasActiveModelPlacement
+    var canCaptureIntersectingProfileTargets: Bool {
+        (command?.canCaptureProfileCutTargets == true || command?.canCaptureProfileJoinTargets == true)
+            && !isCapturingIntersectingProfileTargets && !hasActiveModelPlacement
             && !commandSearch && !isWorking && !saving && !fileFinalizing && confirmation == nil
     }
 
     @discardableResult
-    func captureIntersectingCutTargets() -> Task<Void, Never>? {
-        guard canCaptureIntersectingCutTargets, let draft = command else { return nil }
+    func captureIntersectingProfileTargets() -> Task<Void, Never>? {
+        guard canCaptureIntersectingProfileTargets, let draft = command else { return nil }
         let recipe: Feature
-        do { recipe = try draft.profileCutCaptureFeature(unit: unit) }
+        do { recipe = try draft.isProfileJoin ? draft.profileJoinCaptureFeature(unit: unit) : draft.profileCutCaptureFeature(unit: unit) }
         catch {
-            intersectingCutTargetCaptureFeedback = error.localizedDescription
+            intersectingProfileTargetCaptureFeedback = error.localizedDescription
             return nil
         }
 
@@ -8116,58 +8164,79 @@ final class SceneDocument: ObservableObject {
         let documentRevision = part.package.manifest.revision
         let evaluationID = part.evaluationID
         let id = UUID()
-        intersectingCutTargetCaptureFeedback = nil
+        intersectingProfileTargetCaptureFeedback = nil
         let work = Task { [weak self] in
             let result: Result<[BodyVersion], Error>
             do {
-                let targets = try await evaluator.captureIntersectedProfileCutTargets(recipe, in: base)
+                let targets = try await evaluator.captureIntersectedProfileTargets(recipe, in: base)
                 try Task.checkCancellation()
                 result = .success(targets)
             } catch { result = .failure(error) }
-            guard let self, self.intersectingCutTargetCapture?.id == id else { return }
-            self.intersectingCutTargetCapture?.deadline.cancel()
-            self.intersectingCutTargetCapture = nil
+            guard let self, self.intersectingProfileTargetCapture?.id == id else { return }
+            self.intersectingProfileTargetCapture?.deadline.cancel()
+            self.intersectingProfileTargetCapture = nil
             guard self.command == draft, self.part.package.manifest.documentId == documentID,
                   self.part.package.manifest.revision == documentRevision, self.part.evaluationID == evaluationID,
                   self.authoringPart.evaluationID == base.evaluationID,
                   !self.hasActiveModelPlacement, !self.isWorking, !self.fileFinalizing, self.confirmation == nil else { return }
             switch result {
             case .success(let targets) where targets.isEmpty:
-                self.intersectingCutTargetCaptureFeedback = String(localized: "The cut removes no measurable material from the available bodies.")
+                self.intersectingProfileTargetCaptureFeedback = draft.isProfileJoin
+                    ? String(localized: "The sweep has no measurable overlap. You can select bodies that meet at a face by name or in the viewport.")
+                    : String(localized: "The cut removes no measurable material from the available bodies.")
             case .success(let targets):
-                self.changeCommand { value in
-                    value.target = targets.first
-                    value.usesMultipleCutTargets = targets.count > 1
-                    value.profileCutTargets = targets.count > 1 ? targets : []
-                }
-                let found = targets.count == 1
-                    ? String(localized: "Captured 1 target.")
-                    : String(localized: "Captured \(targets.count) targets.")
-                self.intersectingCutTargetCaptureFeedback = self.canApplyPreview || self.isWorking
-                    ? found : String(localized: "\(found) Choose Preview to verify the cuts.")
+                self.stageCapturedProfileTargets(targets, for: draft)
             case .failure(let error):
-                self.intersectingCutTargetCaptureFeedback = error.localizedDescription
+                self.intersectingProfileTargetCaptureFeedback = error.localizedDescription
             }
         }
         let deadline = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(15)) } catch { return }
-            guard let self, self.intersectingCutTargetCapture?.id == id else { return }
-            self.retireIntersectingCutTargetCapture()
-            self.intersectingCutTargetCaptureFeedback = String(localized: "The target check timed out. Choose targets by name or in the viewport.")
+            guard let self, self.intersectingProfileTargetCapture?.id == id else { return }
+            self.retireIntersectingProfileTargetCapture()
+            self.intersectingProfileTargetCaptureFeedback = String(localized: "The target check timed out. Choose targets by name or in the viewport.")
         }
-        intersectingCutTargetCapture = .init(id: id, work: work, deadline: deadline)
+        intersectingProfileTargetCapture = .init(id: id, work: work, deadline: deadline)
         return work
     }
 
-    func cancelIntersectingCutTargetCapture() {
-        guard isCapturingIntersectingCutTargets else { return }
-        retireIntersectingCutTargetCapture()
-        intersectingCutTargetCaptureFeedback = String(localized: "Target check canceled.")
+    private func stageCapturedProfileTargets(_ targets: [BodyVersion], for draft: ModelCommand) {
+        var ordered = targets
+        if draft.isProfileJoin,
+           let primary = draft.isScopedProfileJoin ? draft.profileJoinTargets.first : draft.target,
+           let position = ordered.firstIndex(where: { $0.bodyId == primary.bodyId }), position != 0 {
+            let retained = ordered.remove(at: position)
+            ordered.insert(retained, at: 0)
+        }
+        changeCommand { value in
+            value.target = ordered.first
+            if draft.isProfileJoin {
+                value.usesMultipleJoinTargets = ordered.count > 1
+                value.profileJoinTargets = ordered.count > 1 ? ordered : []
+            } else {
+                value.usesMultipleCutTargets = ordered.count > 1
+                value.profileCutTargets = ordered.count > 1 ? ordered : []
+            }
+        }
+        let count = ordered.count == 1 ? String(localized: "Captured 1 target.") : String(localized: "Captured \(ordered.count) targets.")
+        let found: String
+        if draft.isProfileJoin, let primary = ordered.first {
+            let name = bodyDisplayNames.label(for: primary.bodyId)
+            found = String(localized: "\(count) Primary body is \(name).")
+        } else { found = count }
+        intersectingProfileTargetCaptureFeedback = canApplyPreview || isWorking
+            ? found : String(localized: "\(found) Choose Preview to verify the result.")
     }
 
-    private func retireIntersectingCutTargetCapture() {
-        guard let capture = intersectingCutTargetCapture else { return }
-        intersectingCutTargetCapture = nil
+    func cancelIntersectingProfileTargetCapture() {
+        guard isCapturingIntersectingProfileTargets else { return }
+        retireIntersectingProfileTargetCapture()
+        intersectingProfileTargetCaptureFeedback = String(localized: "Target check canceled.")
+    }
+
+    private func retireIntersectingProfileTargetCapture() {
+        guard let capture = intersectingProfileTargetCapture else { return }
+        intersectingProfileTargetCapture = nil
         capture.work.cancel()
         capture.deadline.cancel()
     }
@@ -8192,7 +8261,15 @@ final class SceneDocument: ObservableObject {
     }
 
     func profileCutTargetChoices(in command: ModelCommand, replacing index: Int? = nil) -> [EvaluatedBody] {
-        let assigned = Set(command.profileCutTargets.enumerated().compactMap {
+        scopedProfileTargetChoices(in: command, for: .cut, replacing: index)
+    }
+
+    func profileJoinTargetChoices(in command: ModelCommand, replacing index: Int? = nil) -> [EvaluatedBody] {
+        scopedProfileTargetChoices(in: command, for: .join, replacing: index)
+    }
+
+    private func scopedProfileTargetChoices(in command: ModelCommand, for scope: ProfileScope, replacing index: Int?) -> [EvaluatedBody] {
+        let assigned = Set(scope.targets(in: command).enumerated().compactMap {
             $0.offset == index ? nil : $0.element.bodyId
         })
         return commandBodies(for: command).filter { !assigned.contains($0.id) }
@@ -8222,17 +8299,79 @@ final class SceneDocument: ObservableObject {
     }
 
     func toggleProfileCutTargetPicking() {
-        if case .profileCutTargets(_, let previous) = modelPlacement {
+        toggleProfileTargetPicking(for: .cut)
+    }
+
+    func toggleProfileJoinTargetPicking() {
+        toggleProfileTargetPicking(for: .join)
+    }
+
+    private func toggleProfileTargetPicking(for scope: ProfileScope) {
+        if case .profileTargets(let current, _, let previous) = modelPlacement, current == scope {
             finishSelectionPlacement(reusing: previous)
             return
         }
-        guard let command, command.isScopedProfileCut, confirmation == nil, !fileFinalizing,
+        guard let command, scope.isActive(in: command), confirmation == nil, !fileFinalizing,
               !isWorking || isPreviewing else { return }
         let visible = authoringVisibleBodyIDs
-        let selected = Set(command.profileCutTargets)
+        let targets = scope.targets(in: command)
+        let selected = Set(targets)
         guard commandBodies(for: command).contains(where: { visible.contains($0.id) || selected.contains($0.version) }) else { return }
-        beginModelPlacement(.profileCutTargets(command.profileCutTargets, previewCommand: canApplyPreview ? command : nil),
+        beginModelPlacement(.profileTargets(scope, targets, previewCommand: canApplyPreview ? command : nil),
                             includingAutomatic: true)
+    }
+
+    func setProfileJoinScope(_ multiple: Bool) {
+        guard let command, command.isProfileJoin, command.isScopedProfileJoin != multiple,
+              !multiple || command.supportsMultipleProfileJoinTargets else { return }
+        let available = Set(commandBodies(for: command).map(\.version))
+        let initial = ([command.target].compactMap { $0 } + command.profileJoinTargets + focusedBodies.map(\.version))
+            .filter(available.contains)
+        changeCommand { draft in
+            draft.usesMultipleJoinTargets = multiple
+            if multiple {
+                var seen = Set<CADID>()
+                let targets = Array(initial.filter { seen.insert($0.bodyId).inserted }
+                    .prefix(Feature.profileCutTargetCount.upperBound))
+                ProfileScope.join.setTargets(targets, in: &draft)
+            } else {
+                draft.target = draft.profileJoinTargets.first
+            }
+        }
+    }
+
+    func setProfileJoinTarget(_ version: BodyVersion?, at index: Int? = nil) {
+        guard let command, command.isScopedProfileJoin, confirmation == nil, !fileFinalizing,
+              !isWorking || isPreviewing else { return }
+        var targets = command.profileJoinTargets
+        if let index {
+            guard targets.indices.contains(index) else { return }
+            if index == 0, targets.count > 1, version == nil {
+                reportInputIssue("Choose the new primary body before removing this body.", field: .target)
+                return
+            }
+        } else {
+            guard version != nil, targets.count < Feature.profileCutTargetCount.upperBound else { return }
+        }
+        if let version, !profileJoinTargetChoices(in: command, replacing: index).contains(where: { $0.version == version }) {
+            reportInputIssue("Choose an available body that is outside the join scope.", field: .target)
+            return
+        }
+        if let index {
+            if let version { targets[index] = version }
+            else { targets.remove(at: index) }
+        } else if let version { targets.append(version) }
+        changeCommand { ProfileScope.join.setTargets(targets, in: &$0) }
+    }
+
+    func makeProfileJoinPrimary(_ version: BodyVersion) {
+        guard let command, command.isScopedProfileJoin, !fileFinalizing,
+              let index = command.profileJoinTargets.firstIndex(of: version), index > 0,
+              commandBodies(for: command).contains(where: { $0.version == version }) else { return }
+        var targets = command.profileJoinTargets
+        targets.remove(at: index)
+        targets.insert(version, at: 0)
+        changeCommand { ProfileScope.join.setTargets(targets, in: &$0) }
     }
 
     func toggleBodyPicking(for role: ModelCommand.BodyRole) {
@@ -8509,10 +8648,14 @@ final class SceneDocument: ObservableObject {
             else { setBooleanTool(pick.version) }
             return
         }
-        if isPickingProfileCutTargets {
-            guard let pick, pick.kind == .body, visibleGeometry.contains(where: { $0.version == pick.version }) else { return }
-            if let index = command?.profileCutTargets.firstIndex(of: pick.version) { setProfileCutTarget(nil, at: index) }
-            else { setProfileCutTarget(pick.version) }
+        if let scope = profileScopeBeingPicked {
+            guard let command, let pick, pick.kind == .body, visibleGeometry.contains(where: { $0.version == pick.version }) else { return }
+            let index = scope.targets(in: command).firstIndex(of: pick.version)
+            let version = index == nil ? pick.version : nil
+            switch scope {
+            case .cut: setProfileCutTarget(version, at: index)
+            case .join: if index != 0 { setProfileJoinTarget(version, at: index) }
+            }
             return
         }
         if let role = bodyPickRole {
@@ -9066,7 +9209,7 @@ final class SceneDocument: ObservableObject {
             case .bodyPattern(let pattern): pattern.result == .joinSource
             default: true
             }
-            if feature.isScopedProfileCut {
+            if feature.isScopedProfileOperation {
                 edited.outputs = []
             } else {
                 edited.outputs = package.manifest.features[index].outputs.filter {

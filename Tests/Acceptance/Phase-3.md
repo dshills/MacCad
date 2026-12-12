@@ -689,6 +689,14 @@ Native proofs measured 128 mm³ for overlapping and duplicate cutters, counted t
 
 The 19 focused tests passed in 1.40 seconds. The integrated December 11, 2026 Xcode run covered both milestones with 981 passes, three opt-in skips, and zero failures in 281.07 seconds of testing. Source checksums matched. The test host exited, managed scratch was empty, and the recovery inventory matched its baseline. Removed the test-generated macOS window state.
 
+## Connected multi-body profile Join
+
+Capture in the hosted app kept Right Block primary even though it was last in spatial order. The bridging extrusion added 960 mm³ beyond the 3,000 mm³ stock union. Preview produced one 3,960 mm³ solid in the primary's color. Adding Distant Block in the native viewport disabled Apply and kept the ready result visible. Apply absorbed the two selected secondary bodies and kept the primary ID and name. Undo restored the three source bodies. Redo and save and reopen kept the original order. Promoting Left Block in a reopened draft previewed that body as the survivor.
+
+OCCT accepted an explicitly selected face-only connection and a stock connected indirectly through another stock body. Two overlapping solids measured 96 mm³ before the tool and 100 mm³ after it. A contained tool produced a no-material-effect diagnostic. A patterned Revolve Join added (146\pi) mm³ beyond the stock union. The joined body retained a verified drawing hole on absorbed stock. Native face proofs preserved distinct source caps and rejected ambiguous aliases.
+
+Changing the primary on a feature with downstream references flagged a Move and an assembly joint tied to the former output. Explicit reference repair restored the Move. The 23 focused tests passed in 1.67 seconds. The full Xcode suite passed 994 tests with three opt-in skips and zero failures in 285.02 seconds. Source checksums matched, the host exited, managed scratch was empty, and all 97 recovery entries matched the baseline. The test-generated macOS window state was removed.
+
 ## Offset start planes for Extrude and Cut
 
 ### Native workflow

@@ -287,6 +287,15 @@ While replacing either face, the viewport shows the bodies in their input positi
 2. Choose an eligible face in **Opening** or use the adjacent cursor button to pick it in the viewport. An original extrusion lists **Start Cap** and **End Cap**. Other solids list eligible faces and their areas. **Wall Thickness** is measured perpendicular to the exterior wall, even on a taper. By default the floor uses the same value. Turn on **Independent Floor Thickness** to set a different **Floor Thickness**. Both fields accept named parameters.
 3. Choose **Preview**, then **Look at Opening** to face the cavity. Check **Stock Depth**, **Cavity Depth**, and the remaining material volume before **Apply**. The shell keeps the outside dimensions and target body identity. You can use the cavity floor as the support for a later feature such as Hole.
 
+## Join several bodies with one profile
+
+1. Select a finished sketch and choose **Extrude** or **Revolve**. Set the result to **Join** and **Join Scope** to **Connected Bodies**. Use **Fixed Depth** for Extrude. For Revolve, choose the axis and signed angle.
+2. Choose the **Primary Body** first. Add up to 63 other bodies by name or with **Pick Join Bodies**. The primary keeps its name and appearance. To keep a different body, choose **Make Primary** on its row.
+3. Choose **Preview** to see the surviving body, the absorbed bodies, and the volume added beyond the union of the original stock. Stock can connect through the sweep or through another selected body. Add bodies that only meet at a face manually.
+4. Choose **Apply** to merge the stock in one Undo step. A disconnected result or a sweep that adds no material keeps the previous preview available. When an edit changes which body survives, review any downstream references MacCad flags for repair.
+
+**Capture Intersecting Targets** proposes the stock that overlaps the sweep. It keeps your primary at the head of the list when that body overlaps.
+
 ## Cut several bodies with one sketch
 
 1. Select a finished sketch and choose **Model → Cut**, or choose **Cut** as the result of **Extrude** or **Revolve**. Set **Cut Scope** to **Multiple Bodies**.

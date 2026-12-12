@@ -1202,7 +1202,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
             case .extrude(let parameters):
                 try parameters.validate()
                 if parameters.multipleTargets {
-                    try validateScopedProfileCut(feature)
+                    try validateScopedProfile(feature)
                 } else {
                     try validateProfile(feature, mode: parameters.mode, support: parameters.extent == .toFace ? .endFace : nil)
                 }
@@ -1210,7 +1210,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
             case .revolve(let parameters):
                 try parameters.validate()
                 if parameters.multipleTargets {
-                    try validateScopedProfileCut(feature)
+                    try validateScopedProfile(feature)
                 } else {
                     try validateProfile(feature, mode: parameters.mode, support: parameters.axis == .referenceEdge ? .axisEdge : nil)
                 }
@@ -1451,9 +1451,10 @@ public struct PartManifest: Codable, Equatable, Sendable {
 
     private enum ProfileSupport { case endFace, axisEdge }
 
-    private func validateScopedProfileCut(_ feature: Feature) throws {
-        let targets = try feature.validatedScopedProfileCutInputs()
-        guard feature.outputs.isEmpty || feature.outputs == targets.map({ FeatureOutput.updating($0.bodyId) }) else {
+    private func validateScopedProfile(_ feature: Feature) throws {
+        let targets = try feature.validatedScopedProfileInputs()
+        let retained = feature.isScopedProfileJoin ? targets.prefix(1) : targets[...]
+        guard feature.outputs.isEmpty || feature.outputs == retained.map({ FeatureOutput.updating($0.bodyId) }) else {
             throw invalidRoles()
         }
     }

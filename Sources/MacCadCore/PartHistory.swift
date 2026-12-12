@@ -408,6 +408,7 @@ public final class PartHistory {
 
     private func insertionTargets(of feature: Feature) -> [BodyVersion] {
         if feature.isScopedProfileCut { return feature.profileCutTargets }
+        if feature.isScopedProfileJoin { return Array(feature.profileJoinTargets.prefix(1)) }
         switch feature.parameters {
         case .extrude(let p) where p.mode != .newBody: break
         case .revolve(let p) where p.mode != .newBody: break
@@ -501,7 +502,17 @@ public final class PartHistory {
                   base.assembly.screwDriveDiagnostics[drive.id] != diagnostic else { return nil }
             return DownstreamProblem(id: drive.id, name: drive.name, state: .blocked(diagnostic), reviewDetail: nil)
         }
-        return Candidate(generation: evaluating, result: result, downstreamProblems: problems + driveProblems,
+        let joinedBodyIDs = editing.map { id in
+            Set([base.scopedJoinResults[id], result.scopedJoinResults[id]].compactMap { $0 }
+                .flatMap { ([$0.primary] + $0.absorbed).map(\.bodyId) })
+        } ?? []
+        let jointProblems = result.package.manifest.assemblyJoints.compactMap { joint -> DownstreamProblem? in
+            guard joinedBodyIDs.contains(joint.parent.bodyID) || joinedBodyIDs.contains(joint.child.bodyID),
+                  let diagnostic = result.assembly.diagnostics[joint.id],
+                  base.assembly.diagnostics[joint.id] != diagnostic else { return nil }
+            return DownstreamProblem(id: joint.id, name: joint.name, state: .blocked(diagnostic), reviewDetail: nil)
+        }
+        return Candidate(generation: evaluating, result: result, downstreamProblems: problems + driveProblems + jointProblems,
                          insertionContinuation: insertionContinuation)
     }
 

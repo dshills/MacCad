@@ -365,8 +365,9 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 func indices(_ match: (EvaluatedBody) -> Bool) -> IndexSet { IndexSet(parts.indices.filter { match(parts[$0]) }) }
                 let checkingInterference = !exploded && document.measurementMode == .clearance
                 let showingRoles = checkingInterference || (!exploded && document.showsModelInputs
-                    && (document.command?.accepts(.target) == true || document.command?.isScopedProfileCut == true))
+                    && (document.command?.accepts(.target) == true || document.command?.isScopedProfileOperation == true))
                 let modelTargets = showingRoles ? document.modelTargetVersions : []
+                let modelOperands = showingRoles ? document.modelOperandVersions : []
                 let selection: IndexSet = if checkingInterference { indices { $0.id == document.clearanceBodies.first } }
                     else if showingRoles { indices { modelTargets.contains($0.version) } }
                     else if measureSubshapes || document.confirmation != nil || document.showsUncommittedGeometry
@@ -375,7 +376,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                                 || document.manufacturingChecksEditorID != nil { IndexSet() }
                     else { indices { Set(document.focusedBodies.map(\.id)).contains($0.id) } }
                 let tools: IndexSet = if checkingInterference { indices { $0.id == document.clearanceBodies.second } }
-                    else if showingRoles { indices { Set(document.command?.booleanTools ?? []).contains($0.version) } }
+                    else if showingRoles { indices { modelOperands.contains($0.version) } }
                     else { IndexSet() }
                 let presets = document.viewportAppearancePresets
                 let visiblePresets = presets.isEmpty ? [:] : Dictionary(uniqueKeysWithValues: parts.enumerated().compactMap { index, body in
@@ -679,7 +680,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let projectEdge = document.sketchEdgeProjection?.faceBoundary == false
         let assemblyFace = document.assemblyMotionFaceRole != nil
 
-        let kind: SceneDocument.Pick.Kind? = if document.bodyPickRole != nil || document.isPickingBooleanTools || document.isPickingProfileCutTargets { .body }
+        let kind: SceneDocument.Pick.Kind? = if document.bodyPickRole != nil || document.isPickingBooleanTools || document.isPickingProfileTargets { .body }
             else if vertexPlane { .vertex }
             else if let angled { angled.picking == .face ? .face : .edge }
             else if let threadReference { threadReference == .wall ? .face : .edge }
