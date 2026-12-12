@@ -31,6 +31,75 @@ extension MacCadMCP {
         }
     }
 
+    static var alignBodyTool: Tool {
+        tool("align_body", "Preview a persistent alignment of two distinct bodies. For planarFace select faces or caps. For circularEdge pass two rim selectors from get_topology. Gap in mm is signed along the fixed normal. Twist is in degrees. The default relation is opposed. Use replace to redefine an alignment at its original history step.",
+             ["revision": integer, "kind": choice(["planarFace", "circularEdge"]), "moving": faceSelector,
+              "fixed": faceSelector, "relation": choice(["opposed", "same"]), "gapMM": number, "twistDegrees": number,
+              "formulas": modelingObject(["gap": string, "twist": string], requiring: []), "replace": string, "name": string],
+             requiring: ["revision", "kind", "moving", "fixed"])
+    }
+
+    func alignBody(_ args: Arguments, in part: PartEvaluation) throws -> Feature {
+        let kind: RigidTransform.FaceAlignment.ReferenceKind = try args.required("kind")
+        let stock: PartEvaluation
+        var saved: Feature?
+        if let id: CADID = try args.optional("replace") {
+            guard let feature = part.package.manifest.features.first(where: { $0.id == id }),
+                  feature.enabled, case .transform(let pose) = feature.parameters, pose.faceAlignment != nil,
+                  let prefix = part.historyPrefix(before: id) else {
+                throw MCPFailure("Choose a saved face or rim alignment to replace.")
+            }
+            guard feature.expressions.isEmpty || args.values["formulas"] != nil else {
+                throw MCPFailure("Resend the alignment formulas to keep or explicitly supply an empty formulas object.")
+            }
+            saved = feature
+            stock = prefix
+        } else {
+            stock = part
+        }
+
+        func support(_ role: String) throws -> (BodyVersion, FeatureInput) {
+            let selector = Arguments(values: try args.object(role))
+            if kind == .planarFace {
+                let face = try planarFace(selector, in: stock)
+                return (face.body.version, face.input)
+            }
+            let body = try activeBody(selector.required("body"), in: stock, authored: true)
+            let mesh = body.scene.mesh
+            let expected: CADID? = try selector.optional("featureID")
+            let key = try mesh.preferredEdgeReference(selector.required("reference"))
+            guard selector.values["cap"] == nil, expected == nil || expected == body.version.featureId,
+                  mesh.circularEdges.contains(where: { mesh.edgeReferences[$0.key] == key }) else {
+                throw MCPFailure("Choose a circular edge at the \(role) body's current version.")
+            }
+            return (body.version, .edge(body.version, key))
+        }
+
+        let (target, moving) = try support("moving")
+        let (other, fixed) = try support("fixed")
+        guard target.bodyId != other.bodyId else { throw MCPFailure("Align two different bodies.") }
+        let degrees: Double = try args.optional("twistDegrees") ?? 0
+        let alignment = try RigidTransform.FaceAlignment(gap: args.optional("gapMM") ?? 0, twist: degrees * (.pi / 180),
+                                                         normalRelation: args.optional("relation") ?? .opposed, referenceKind: kind)
+        let pose = RigidTransform(faceAlignment: alignment)
+        let values: [String: String] = try args.optional("formulas") ?? [:]
+        let formulas = try values.sorted { $0.key < $1.key }.map { name, value in
+            FeatureExpression(field: name == "gap" ? .alignmentGap : .alignmentTwist, formula: try sketchFormula(value))
+        }
+        let inputs: [FeatureInput] = [.target(target), moving, fixed]
+        let name: String? = try args.optional("name")
+        if var feature = saved {
+            guard feature.inputs.first == .target(target) else { throw MCPFailure("Keep the original moving body.") }
+            feature.inputs = inputs
+            feature.parameters = .transform(pose)
+            feature.expressions = formulas
+            if let name { feature.name = name }
+            return feature
+        }
+        return Feature(.transform(pose), inputs: inputs, name: name, expressions: formulas,
+                       componentID: stock.package.manifest.componentOwner(ofFeature: target.featureId))
+    }
+
     static func bodyPlacementTool(_ kind: BodyPlacementKind) -> Tool {
         let xyz: Object = ["type": "array", "items": number, "minItems": 3, "maxItems": 3]
         var fields: Object = ["revision": integer, "body": string, "featureID": string, "name": string, "replace": string,

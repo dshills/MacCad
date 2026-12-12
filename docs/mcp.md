@@ -715,6 +715,21 @@ Use `preview: true` to check the shape, `flatLength`, `allowances` and `bendCent
 
 For a full-scale blank, pass the returned `feature.id` as `featureID` to `maccad_export_flat_dxf` with the document, current revision and absolute `.dxf` path. Set `includeBends` to true to add centerlines on separate BEND_UP and BEND_DOWN layers. The default is a CUT outline only. Export uses the sheet feature before any later machining. See [Sheet Metal](solid-modeling.md#fold-and-unfold-sheet-metal).
 
+## Align two bodies
+
+Use `maccad_align_body` to keep two solids aligned as their upstream geometry changes. Pass the current document and revision, a `kind`, and `moving` and `fixed` selectors from different bodies. The moving body keeps its ID. The fixed solid stays in place.
+
+- With `planarFace`, use a planar face selector or a body and extrusion cap. The two centroids align.
+- With `circularEdge`, use `maccad_get_topology` with `kind: "edge"` and `filter: {"curve":"circle"}`. Inspect the center, radius and `normal` before selecting the rims. The two axes align. For earlier stock, pass `beforeFeatureID` and inspect authored coordinates.
+
+Normals are opposed by default. Set `relation: "same"` to match them. The signed `gapMM` and `twistDegrees` follow the fixed normal. Use `formulas.gap` and `formulas.twist` for named dimensions. This plan step aligns the two faces in [Rigel](../Examples/README.md#41-rigel-index-fixture) using prior topology results.
+
+```json
+{"command":"maccad_align_body","arguments":{"kind":"planarFace","moving":"$underside.items.0.selector","fixed":"$seat.items.0.selector","formulas":{"gap":"cap_lift","twist":"clocking"}}}
+```
+
+Review the proposed bodies and the applied transform in the moving component’s coordinates. The receipt gives a quaternion in `rotationXYZW` and a translation in `translationMM`. Apply or cancel. To edit an alignment, pass its feature ID as `replace`, keep its moving body and resubmit the complete definition. Resend saved formulas or use an empty `formulas` object to clear them.
+
 ## Move, rotate or scale a body
 
 Use `maccad_move_body` or `maccad_scale_body` with the current document and revision, a `body` ID and an optional producing `featureID`. Both keep the body ID. Choose `pivot` of `origin` (default), `centroid` or `custom`. A custom pivot requires `pivotMM` in authored XYZ coordinates. Inspect `pivotMM` in the preview receipt to check the resolved point before applying.

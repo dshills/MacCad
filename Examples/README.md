@@ -420,4 +420,16 @@ In **Saved Views**, recall **Coil bank HD**. Choose **Fit** for the wider view, 
 2. On a copy change `slot_count` to **44** and `slot_width` to **1.8 mm**. The combined area of the slots grows from **1,075.2** to **2,534.4 mm²**. The eight recessed mounting holes stay put.
 3. Select **Vent face** and check its volume. It should drop from **36,574.36** to **31,467.16 mm³**.
 
+### 41 Rigel Index Fixture
+
+[Editable model](41%20Rigel%20Index%20Fixture.maccad) · [Circular rims](../docs/solid-modeling.md#align-a-shaft-with-a-bore) · [Planar faces](../docs/solid-modeling.md#align-two-planar-faces) · [Alignment through MCP](../docs/mcp.md#align-two-bodies)
+
+| Seated at 15° | Raised 9 mm at 75° |
+| --- | --- |
+| [![Blue cap seated on a brass bushing in the steel flange](screenshots/41-rigel-fixture.png)](screenshots/41-rigel-fixture.png) | [![Raised blue cap revealing the center bore](screenshots/41-rigel-raised.png)](screenshots/41-rigel-raised.png) |
+
+1. Inspect **Concentric sleeve**. The shoulder rim of a brass bushing aligns with the center bore in [example 03](03%20Steel%20Bolt-Circle%20Flange.maccad). **Clock indicator cap** aligns the underside of the cap to the bushing’s top face.
+2. Set `clocking` to **75°** and `cap_lift` to **9 mm**. The indicator turns 60° and lifts clear of the bushing. The flange and sleeve stay concentric.
+3. Measure clearance from **Indicator cap** to **Flanged bushing**. Expect **9 mm**. Set `cap_lift` back to **0 mm** to seat the cap at its new angle.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

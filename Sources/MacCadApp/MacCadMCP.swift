@@ -134,7 +134,7 @@ struct MacCadMCP {
         revolveTool,
         holeTool,
         booleanTool, splitBodyTool, bodyMirrorTool, bodyPatternTool, repeatFeatureTool, fittedPartTool,
-        bodyPlacementTool(.linked), bodyPlacementTool(.move), bodyPlacementTool(.scale),
+        alignBodyTool, bodyPlacementTool(.linked), bodyPlacementTool(.move), bodyPlacementTool(.scale),
         tool("make_independent", "Preview converting a Linked Instance feature to a separate editable history. Keeps the placed body ID. Inspect copied feature IDs and parameter names, then apply or cancel.",
              ["revision": integer, "featureID": string], requiring: ["revision", "featureID"]),
         filletTool,
@@ -376,6 +376,7 @@ struct MacCadMCP {
         case "maccad_make_independent": return try previewSingleStep(.makeIndependent, args, in: doc)
         case "maccad_fitted_part": return try previewSingleStep(.fittedPart, args, in: doc)
         case "maccad_repeat_feature": return try previewSingleStep(.repeatFeature, args, in: doc)
+        case "maccad_align_body": return try previewSingleStep(.alignBody, args, in: doc)
         case "maccad_body_mirror": return try previewSingleStep(.bodyMirror, args, in: doc)
         case "maccad_body_pattern": return try previewSingleStep(.bodyPattern, args, in: doc)
         case "maccad_fillet": return try previewSingleStep(.fillet, args, in: doc)
@@ -1254,11 +1255,12 @@ struct MacCadMCP {
                     result["copiedFeatureIDs"] = after.features.filter { !oldIDs.contains($0.id) }.map { $0.id.description }
                     result["copiedParameters"] = (after.parameters ?? []).map(\.name).filter { !oldNames.contains($0) }
                     edit = NativeEdit(featureID: id, selection: id) { _ in candidate }
-                case .repeatFeature, .linkedInstance, .moveBody, .scaleBody, .fittedPart, .thread, .fastener, .bodyMirror, .draftFaces, .sweep:
+                case .repeatFeature, .linkedInstance, .moveBody, .scaleBody, .fittedPart, .thread, .fastener, .bodyMirror, .draftFaces, .sweep, .alignBody:
                     let feature: Feature
                     switch step.command {
                     case .sweep: feature = try sweepFeature(args, in: part)
                     case .draftFaces: feature = try await draftFaces(args, in: part, geometry: geometry)
+                    case .alignBody: feature = try alignBody(args, in: part)
                     case .bodyMirror: feature = try bodyMirror(args, in: part)
                     case .linkedInstance: feature = try bodyPlacement(.linked, args, in: part)
                     case .moveBody: feature = try bodyPlacement(.move, args, in: part)
@@ -1379,6 +1381,11 @@ struct MacCadMCP {
                               "followsSource": fit.followsSource] as Object
         }
         if let id = editedFeature?.id {
+            if command == .alignBody, let pose = part.resolvedFaceMoves[id] {
+                let q = pose.rotation.vector
+                receipt["translationMM"] = vector(pose.translation)
+                receipt["rotationXYZW"] = [q.x, q.y, q.z, q.w]
+            }
             if let scale = part.resolvedBodyScalePivots[id], case .bodyScale(let values) = editedFeature?.parameters {
                 receipt["pivotMM"] = vector(scale)
                 receipt["factor"] = values.factor
@@ -1387,7 +1394,7 @@ struct MacCadMCP {
             }
         }
         if [.extrude, .revolve, .hole, .captureTargets, .repeatFeature, .linkedInstance, .fittedPart, .thread,
-            .moveBody, .scaleBody, .draftFaces, .sweep].contains(command), let editedFeature {
+            .moveBody, .scaleBody, .draftFaces, .sweep, .alignBody].contains(command), let editedFeature {
             receipt["targetVersions"] = editedFeature.inputs.compactMap { input -> Object? in
                 guard case .target(let version) = input else { return nil }
                 return ["bodyID": version.bodyId.description, "featureID": version.featureId.description]

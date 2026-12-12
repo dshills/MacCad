@@ -121,6 +121,7 @@ extension MacCadMCP {
             if let curve { entry["curve"] = curve }
             if let circle = circles[ordinal] {
                 let center = mesh.worldPoint(circle.center)
+                entry["normal"] = vector(circle.normal)
                 entry["radiusMM"] = circle.radius
                 entry["centerMM"] = [center.x, center.y, center.z]
             }
