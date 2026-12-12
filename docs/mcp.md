@@ -343,6 +343,24 @@ In a new document, pass these `steps` to `maccad_preview_plan`. The plate is 24 
 - **Boolean** accepts `union`, `cut` or `intersect` and 1–32 distinct tool body IDs. The target retains its ID. Set `keepTools` to true to preserve the tools.
 - **Split Body** takes one `plane`, `face` or earlier `sketch` ID. The signed `offset` follows the support normal in millimeters and defaults to zero. Use `offsetFormula` for a named length. Set `result` to `both` (default), `keepPositive` or `keepNegative`. Only retained sides have a `negativeBodyID` or `positiveBodyID`. The negative half keeps the target ID.
 
+### Sweep a section along a route
+
+These `maccad_preview_plan` steps build a hollow elbow. The section starts 4 mm along the first line. The connected sweep follows the remaining 16 mm of that line and a quarter turn. Inspect the returned `segments` before Apply.
+
+```json
+[
+  {"command":"maccad_create_sketch_geometry","as":"route","arguments":{"plane":"XY","entities":[{"id":"run","type":"line","start":[0,0],"end":[20,0]},{"id":"bend","type":"arc","center":[20,10],"radius":10,"startAngleDegrees":-90,"sweepDegrees":90}]}},
+  {"command":"maccad_create_sketch_geometry","as":"section","arguments":{"pathNormal":{"path":"$route","segment":"$route.entityIDs.run","position":"distanceFromStart","distance":4},"entities":[{"id":"outside","type":"circle","center":[0,0],"radius":3}]}},
+  {"command":"maccad_sweep","arguments":{"section":"$section","path":"$route","startSegment":"$route.entityIDs.run","wallThickness":1}}
+]
+```
+
+- For an open line, arc or spline use `start`, `end`, `distanceFromStart` or `distanceFromEnd`. For a circle use `start`, `quarterTurn`, `halfTurn`, `threeQuarterTurn` or `customAngle` with `angleDegrees`. Add `formula` to drive a distance or custom angle.
+- Center a circle, rectangle or rounded rectangle at the section origin. Use `startSegment` to trace up to 16 connected segments, including a closed loop from an interior station. Alternatively pass an ordered `segments` array to limit the sweep. For a single segment, pass just its ID in the array.
+- Omit `wallThickness` for solid stock. To drive a hollow section, supply both `wallThickness` and `wallFormula`. The default `newBody` creates an independent solid. Use `mode` of `join` or `cut` with one `target` and an optional input `featureID`. To redefine a sweep, send its ID as `replace` and a complete definition with the original mode, target and component.
+
+See [Orion](../Examples/README.md#39-orion-heat-exchanger) for a full 16-segment route and two measured tube sizes.
+
 ### Draft faces before Shell
 
 Open a copy of the [rounded enclosure](../Examples/README.md#taper-the-walls-on-example-04). Read `maccad_get_model` and find the body ID, the **Enclosure Blank** feature ID and the **Open-Top Shell** feature ID.

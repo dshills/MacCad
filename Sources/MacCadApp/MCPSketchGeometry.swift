@@ -69,10 +69,13 @@ extension MacCadMCP {
         ], requiring: ["id", "type"])
         let angled = modelingObject(["face": faceSelector, "hinge": sketchSubshape, "angleDegrees": number,
                                      "angleFormula": string], requiring: ["face", "hinge", "angleDegrees"])
-        return tool("create_sketch_geometry", "Stage a native sketch on one datum plane, planar face, ordered midplane face pair, angled face with straight hinge, or three ordered vertices (origin, +X, +Y side) from authored topology. Supply local millimeter coordinates, angles in degrees, and ordered constraints by entity alias. Optionally project a parallel boundaryFace with all openings. Use entities: [] for only the boundary. The receipt maps aliases to stable IDs and lists projectedEntityIDs. Apply or cancel the returned modeling plan.",
+        let normal = modelingObject(["path": string, "segment": string, "position": choice(SketchPathEndpoint.allCases.map(\.rawValue)),
+                                     "distance": number, "angleDegrees": number, "formula": string],
+                                    requiring: ["path", "segment", "position"])
+        return tool("create_sketch_geometry", "Stage a native sketch on one datum plane, planar face, ordered midplane face pair, angled face with straight hinge, pathNormal station on a sketch curve, or three ordered vertices (origin, +X, +Y side) from authored topology. Supply local millimeter coordinates, angles in degrees, and ordered constraints by entity alias. Optionally project a parallel boundaryFace with all openings. Use entities: [] for only the boundary. The receipt maps aliases to stable IDs and lists projectedEntityIDs. Apply or cancel the returned modeling plan.",
                     ["revision": integer, "name": string, "componentID": string, "plane": choice(DatumPlane.allCases.map(\.rawValue)),
                      "support": faceSelector, "vertices": planeVertices, "offset": number, "offsetFormula": string,
-                     "midplane": ["type": "array", "items": faceSelector, "minItems": 2, "maxItems": 2], "angled": angled,
+                     "midplane": ["type": "array", "items": faceSelector, "minItems": 2, "maxItems": 2], "angled": angled, "pathNormal": normal,
                      "boundaryFace": faceSelector, "entities": ["type": "array", "items": entity],
                      "constraints": ["type": "array", "items": sketchConstraintDefinition]], requiring: ["revision", "entities"])
     }
@@ -96,11 +99,14 @@ extension MacCadMCP {
         let owner: CADID?
         var angle: Double?
         var angleFormula: String?
+        var pathAngle: Double?
+        var pathDistance: Double?
+        var stationFormula: String?
     }
 
     private func sketchPlacement(_ args: Arguments, in part: PartEvaluation, geometry: GeometryService,
                                  componentID: CADID?) async throws -> SketchPlacement {
-        let kinds = ["plane", "support", "vertices", "midplane", "angled"].filter { args.values[$0] != nil }
+        let kinds = ["plane", "support", "vertices", "midplane", "angled", "pathNormal"].filter { args.values[$0] != nil }
         guard kinds.count == 1, let kind = kinds.first else { throw MCPFailure("Choose a single support type for the sketch plane.") }
         if kind == "plane" {
             let plane: DatumPlane = try args.required(kind)
@@ -110,6 +116,26 @@ extension MacCadMCP {
         guard args.values["componentID"] == nil else { throw MCPFailure("A supported sketch inherits its supporting component.") }
         let manifest = part.package.manifest
         switch kind {
+        case "pathNormal":
+            let station = Arguments(values: try args.object(kind))
+            let path: CADID = try station.required("path"), segment: CADID = try station.required("segment")
+            let position: SketchPathEndpoint = try station.required("position")
+            let distance: Double? = try station.optional("distance"), degrees: Double? = try station.optional("angleDegrees")
+            let formula: String? = try station.optional("formula")
+            guard let route = part.sketches[path],
+                  let entity = route.solution.sketch.entities.first(where: { $0.id == segment && SweepParameters.isPathSegment($0) }),
+                  SketchPathEndpoint.supportedPositions(for: entity.curve).contains(position) else {
+                throw MCPFailure("Choose a supported position on a non-construction path segment.")
+            }
+            guard position.usesPathDistance == (distance != nil), (position == .customAngle) == (degrees != nil),
+                  formula == nil || distance != nil || degrees != nil else {
+                throw MCPFailure("Supply distance for a distance station or angleDegrees for a custom circle angle. Only these accept a formula.")
+            }
+            let angle = degrees.map { $0 * (.pi / 180) }
+            let frame = try SketchFrame.perpendicularToPath(entity.curve, at: position, in: route.frame,
+                                                           circleAngle: angle, pathDistance: distance)
+            return .init(inputs: [.pathNormal(path, segment, position)], frame: frame, space: .planarFace,
+                         owner: manifest.componentOwner(ofFeature: path), pathAngle: angle, pathDistance: distance, stationFormula: formula)
         case "vertices":
             let inputs = try vertexSupports(args, in: part)
             let frame = try await PartEvaluator(geometry: geometry).vertexSketchFrame(supports: inputs, in: part)
@@ -200,6 +226,9 @@ extension MacCadMCP {
         if let formula = placement.angleFormula {
             expressions.append(try sketchExpression(.planeAngle, formula))
         }
+        if let formula = placement.stationFormula {
+            expressions.append(try sketchExpression(placement.pathDistance == nil ? .pathAngle : .pathDistance, formula))
+        }
         var inputs = placement.inputs
         var worldIDs: Set<CADID> = []
         if args.values["boundaryFace"] != nil {
@@ -211,6 +240,7 @@ extension MacCadMCP {
             worldIDs.formUnion(boundary.links.projectedEntityIDs)
         }
         let feature = Feature(.sketch(.init(frame: frame, draft: draft, planeOffset: offset, planeAngle: placement.angle,
+                                           pathAngle: placement.pathAngle, pathDistance: placement.pathDistance,
                                            worldProjectedEdgeIDs: worldIDs)), inputs: inputs,
                               name: try args.optional("name"), expressions: expressions, componentID: owner)
         return (feature, entityIDs, constraintIDs)

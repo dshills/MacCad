@@ -386,4 +386,18 @@ On a fresh copy, select **Base aperture plate**. Follow the [PNG export exercise
 2. On a copy, change `opening` from **8 mm** to **26 mm**. The reflection plane shifts 9 mm, moving the sliding jaw and its four collars 18 mm along the guides.
 3. Measure clearance between **Fixed jaw** and **Sliding jaw**. You should get **26 mm**. The fixed jaw stays put.
 
+### 39 Orion Heat Exchanger
+
+[Editable model](39%20Orion%20Heat%20Exchanger.maccad) · [Sweep a tube](../docs/solid-modeling.md#sweep-a-solid-tube-or-duct) · [Sweep through MCP](../docs/mcp.md#sweep-a-section-along-a-route)
+
+[![Orion with three levels of copper returns, aluminum fins and brass ferrules](screenshots/39-orion-exchanger.png)](screenshots/39-orion-exchanger.png)
+
+1. Select **Continuous coil** in History. One 8 mm diameter section follows six straight runs and ten quarter-circle bends. A pattern stacks three circuits through fifteen pierced fins.
+2. Choose **Top** and section at **Z = 36 mm**, keeping the lower side. Trace the passage from one ferrule to the other.
+3. Change `tube_wall` from **1 mm** to **2 mm**. The bore shrinks from 6 to 4 mm on all three levels. The outer diameter stays fixed, so each circuit still clears the first fin by **0.1 mm**.
+
+| 1 mm wall | 2 mm wall |
+| --- | --- |
+| [![Section following the 6 mm passage around five returns](screenshots/39-orion-thin.png)](screenshots/39-orion-thin.png) | [![Section through the narrower 4 mm passage](screenshots/39-orion-thick.png)](screenshots/39-orion-thick.png) |
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

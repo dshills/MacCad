@@ -3758,3 +3758,9 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 - Run `check_draft_faces` through stdio. Reject ambiguous, missing, duplicate and neutral wall selections, stale versions and a zero taper. Confirm one wall follows a named angle using the volume of the removed wedge.
 - Replace the draft with a negative taper on all four walls. Compare expanded extents and verify Undo, Redo and reopen.
 - On [example 04](../../Examples/README.md#taper-the-walls-on-example-04), discover four planar and four cylindrical walls before Shell. Insert an 8° draft and measure both the floor and a sloping wall before and after reopening.
+
+## Local MCP Sweep
+
+- Run `check_sweep` through stdio. Trace a line–arc–line route from a named station. Compare volumes with annular area times remaining length. Verify a station and wall edit together.
+- Reject an invalid station, ambiguous route, disconnected segments and a collapsed bore. Replace the tube with a single solid segment. Verify body identity, Undo and reopen.
+- In [Orion](../../Examples/README.md#39-orion-heat-exchanger), verify all 16 segments, three levels and 0.1 mm clearance to the first fin at both wall thicknesses. Compare section views and reopen the 2 mm variant.

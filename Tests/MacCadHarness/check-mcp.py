@@ -94,6 +94,7 @@ def check(client, scratch):
             "maccad_parts_list", "maccad_export_parts_list_csv",
             "maccad_exploded_view", "maccad_export_exploded_pdf", "maccad_measure_geometry", "maccad_manufacturing_checks",
             "maccad_get_draft_walls", "maccad_draft_faces",
+            "maccad_sweep",
             "maccad_capture_targets", "maccad_boolean", "maccad_split_body", "maccad_body_mirror", "maccad_body_pattern", "maccad_list_motions", "maccad_set_motion",
             "maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole",
             "maccad_create_sketch_geometry", "maccad_edit_sketch_geometry", "maccad_fillet", "maccad_chamfer"} <= {
@@ -187,6 +188,7 @@ def check(client, scratch):
     check_world_sketch_point_measurement(client, scratch)
     check_geometry_measurements(client, scratch)
     check_draft_faces(client, scratch)
+    check_sweep(client, scratch)
     check_body_mirror(client, scratch)
     check_body_placement(client, scratch)
     check_hardware(client, scratch)
@@ -281,6 +283,64 @@ def check_draft_faces(client, scratch):
     call("close_document")
     reopened = client.call("open_document", path=path)
     assert reopened["bodies"] == widened["bodies"]
+    client.call("close_document", document=reopened["id"])
+
+
+def check_sweep(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def edit(tool, **args):
+        return call(tool, revision=call("get_model")["document"]["revision"], **args)
+
+    def preview(tool, status="ready", **args):
+        return wait_for_plan(client, doc, edit(tool, **args), status)
+
+    def set_sizes(station, thickness):
+        return edit("set_parameters", parameters=[
+            dict(name=name, kind="length", formula=dict(text=f"{mm} mm", lengthUnit="mm"))
+            for name, mm in [("station", station), ("tube_wall", thickness)]])
+
+    def tube_volume(distance, wall):
+        return (40 - distance + 5 * math.pi) * math.pi * (9 - (3 - wall) ** 2)
+
+    set_sizes(4, 1)
+    route = [dict(id="straight", type="line", start=[0, 0], end=[20, 0]),
+             dict(id="bend", type="arc", center=[20, 10], radius=10, startAngleDegrees=-90, sweepDegrees=90),
+             dict(id="out", type="line", start=[30, 10], end=[30, 30])]
+    position = dict(path="$route", segment="$route.entityIDs.straight", position="distanceFromStart", distance=2, formula="station")
+    profile = [dict(id="circle", type="circle", center=[0, 0], radius=3)]
+    steps = [{"command": "maccad_create_sketch_geometry", "as": "route", "arguments": dict(plane="XY", entities=route)},
+             {"command": "maccad_create_sketch_geometry", "as": "section", "arguments": dict(pathNormal=position, entities=profile)},
+             {"command": "maccad_sweep", "arguments": dict(section="$section", path="$route", startSegment="$route.entityIDs.straight",
+                                                           wallThickness=0.5, wallFormula="tube_wall")}]
+    plan = preview("preview_plan", steps=steps)
+    path, section, sweep = plan["results"]
+    segments = [path["entityIDs"][key] for key in ("straight", "bend", "out")]
+    assert sweep["segments"] == segments and not sweep["closesAtStation"]
+    applied = call("apply_plan", planId=plan["planId"])
+    assert math.isclose(applied["bodies"][0]["volumeMM3"], tube_volume(4, 1), rel_tol=1e-6)
+    assert_body_bounds(applied["bodies"][0], [4, -3, -3], [33, 30, 3])
+    changed = set_sizes(7, 1.5)
+    assert math.isclose(changed["bodies"][0]["volumeMM3"], tube_volume(7, 1.5), rel_tol=1e-6)
+    assert_body_bounds(changed["bodies"][0], [7, -3, -3], [33, 30, 3])
+    support = dict(path=path["id"], segment=segments[0], position="start", distance=2)
+    preview("create_sketch_geometry", "failed", pathNormal=support, entities=profile)
+    args = dict(section=section["id"], path=path["id"], replace=sweep["featureID"])
+    preview("sweep", "failed", **args, segments=segments, startSegment=segments[0])
+    preview("sweep", "failed", **args, segments=segments, wallThickness=4)
+    preview("sweep", "failed", **args, segments=[segments[0], segments[2]])
+    proposal = preview("sweep", **args, segments=[segments[0]])
+    solid = call("apply_plan", planId=proposal["planId"])["bodies"][0]
+    assert solid["id"] == sweep["bodyID"] and math.isclose(solid["volumeMM3"], 13 * math.pi * 9)
+    assert edit("history", action="undo")["bodies"] == changed["bodies"]
+    dest = str(scratch / "Station sweep.maccad")
+    call("save_document", path=dest)
+    call("close_document")
+    reopened = client.call("open_document", path=dest)
+    assert reopened["bodies"] == changed["bodies"]
     client.call("close_document", document=reopened["id"])
 
 
@@ -3772,4 +3832,4 @@ if __name__ == "__main__":
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
     if not benchmark_only:
-        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, thread discovery and machining, catalog hardware, Draft Faces, Mirror Body, body placement and scale, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, thread discovery and machining, catalog hardware, Draft Faces, Sweep, Mirror Body, body placement and scale, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
