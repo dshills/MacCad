@@ -136,6 +136,8 @@ Select a body and use **Appearance** in its inspector to choose **Plastic**, **R
 
 ## Drill a hole or bolt circle
 
+To move an existing hole or pattern to a different entry face, select its feature in History and choose **Replace Face** (**Replace Entry Face** for a To Face hole). Pick a planar face on stock available before the hole. **Preview Repair** rebuilds the part with the saved dimensions and checks downstream features. Choose **Apply Repair** to keep the change in one Undo step. Use **Back to References** to try another face or **Edit Hole** to adjust placement and dimensions. Try [reversing the counterbores on example 02](../Examples/README.md#reverse-the-counterbores-on-example-02).
+
 In the shaded Solid view, select a Hole or a repeated Hole in the feature list. MacCad outlines matching entry rims on the final solid. For a circular pattern, look toward the entry face to see the dashed pitch circle, center and seed marker. The count includes the original seed when its rim survives. Try **Eight crown fixing counterbores** in the Aster example. Use Blueprint to read the drawing callout.
 
 1. Click a planar face where you want the hole and choose **Hole**. You can also choose a face from **Subshape Selection**. Refine **Center X**, **Center Y**, and **Diameter** in the inspector, or click the same face again before previewing. MacCad resolves placement against the chosen entry face and its exact rim, including near a step or on a thin ring.

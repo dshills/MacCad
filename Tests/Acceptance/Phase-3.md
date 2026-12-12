@@ -3636,6 +3636,12 @@ The hosted modeling-plan test patterns two copies of a cylindrical tool, cuts th
 
 The local MCP harness checks each Boolean operation with retained tools, a circular pattern on a face, a joined rectangular pattern with a spacing formula, and each single-side split on a face or sketch plane. It verifies cancellation, stale-version rejection, invalid supports and tool lists, and a saved joined pattern after reopening.
 
+## Hole entry face repair
+
+The hosted repair test previews a blocked patterned hole on a different body, checks that the saved part remains blocked during preview, then returns to the editor to complete the change. The stdio harness reverses a blind counterbore, rejects the retired preview after changing the choice and verifies Apply, Undo, Redo and reopen.
+
+On a copy of [Counterbored Mounting Plate](../../Examples/README.md#reverse-the-counterbores-on-example-02), choosing the starting cap moved all four 10 mm entrance rims from Z = 10 to Z = 0. Exact diameters on the opposite side were 5.2 mm. The saved pattern and parameter expressions stayed equal, and Undo restored all eight original rims.
+
 ## Linked face boundary repair
 
 The hosted face-boundary test switches a 60 × 40 mm plate with a 10 mm bore to the opposite cap while keeping a second boundary intact. An incompatible face cannot be applied. Replacement, detachment and Undo preserve the selected curves and unrelated links. Native reopen and extrusion retain both profiles and the bore.

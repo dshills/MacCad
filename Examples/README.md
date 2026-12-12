@@ -14,6 +14,16 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | [08 Split Transition Duct](08%20Split%20Transition%20Duct.maccad)<br><a href="screenshots/08-split-transition-duct.png"><img src="screenshots/08-split-transition-duct.png" width="420" alt="Blue hollow duct lofted between offset round and rounded rectangular profiles"></a> | Very complex | Inspect the four loft profiles, including a rounded rectangle and an offset round outlet. Change `duct_wall` from 2.5 to 3 mm to rebuild both halves of the split duct. |
 | [09 100-Body STEP Assembly](09%20100-Body%20STEP%20Assembly.maccad)<br><a href="screenshots/09-100-body-step-assembly.png"><img src="screenshots/09-100-body-step-assembly.png" width="420" alt="Isometric view of the 100 imported solids arranged in a ten-by-ten grid"></a> | Very complex | Switch the body navigator to **By Assembly**. Search for `Plate-r6` and isolate or hide matching bodies. The STEP solids and assembly hierarchy are embedded in the package. |
 
+### Reverse the counterbores on example 02
+
+Open a copy of [Counterbored Mounting Plate](02%20Counterbored%20Mounting%20Plate.maccad). Select **Four Counterbored Holes** in History and choose **Replace Face**. Pick the underside, then choose **Preview Repair → Apply Repair**. The four 10 mm recesses move to the bottom of the plate. Each shaft stays **5.2 mm** across and the pattern stays **56 × 31 mm**. Undo returns the recesses to the top.
+
+| Original entry | Reversed entry |
+| --- | --- |
+| [![Section through the two front counterbores with the seats at the top](screenshots/02-entry-top.png)](screenshots/02-entry-top.png) | [![Section showing the same counterbores entering from below](screenshots/02-entry-underside.png)](screenshots/02-entry-underside.png) |
+
+Use a **Y** section at **12 mm** to see the shoulders in the front row. [Hole guide](../docs/solid-modeling.md#drill-a-hole-or-bolt-circle) · [Repair through MCP](../docs/mcp.md#repair-a-native-reference)
+
 ## Recent modeling and drawing features
 
 | Model and screenshot | Level | What to try |

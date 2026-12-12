@@ -206,6 +206,7 @@ def check(client, scratch):
     if os.environ.get("MACCAD_CHECK_MERIDIAN") == "1":
         check_assembly_travel(client, scratch)
         print("MacCad MCP verified Meridian adaptive travel, motion preview, Undo and reopen")
+    check_hole_entry_repair(client, scratch)
     check_face_reference_repair(client, scratch)
     check_edge_reference_repair(client, scratch)
     check_midplane_reference_repair(client, scratch)
@@ -953,6 +954,61 @@ def assert_body_bounds(body, minimum, maximum):
         assert len(body[key]) == len(expected) and all(
             math.isclose(actual, target, abs_tol=1e-7) for actual, target in zip(body[key], expected)
         ), body
+
+
+def check_hole_entry_repair(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def repair(action, **args):
+        return call("reference_repair", action=action, **args)
+
+    def settle(receipt, expected="open"):
+        return wait_for_reference_repair(repair, receipt, expected)
+
+    profile = call("create_sketch", revision=0, shape="rectangle", width=30, height=24, plane="XY")
+    blank = call("extrude", revision=profile["revision"], sketch=profile["feature"]["id"], distance=10)
+    body = blank["bodies"][0]["id"]
+    plan = call("hole", revision=blank["revision"], diameter=4,
+                placement={"type": "face", "face": {"body": body, "cap": "end"},
+                           "origin": "faceCentroid", "center": [0, 0]},
+                depth={"type": "blind", "distance": 6}, entrance={"type": "counterbore", "diameter": 8, "depth": 2})
+    ready = wait_for_plan(client, doc, plan, "ready")
+    drilled = call("apply_plan", planId=ready["planId"])
+    before = call("get_model")["manifest"]
+    feature = before["features"][-1]
+    args = dict(featureID=feature["id"], revision=drilled["revision"])
+    repair("open", edgeSlot=0, error=True, **args)
+    session = repair("open", **args)
+    assert session["kind"] == "holeEntry" and all(i["kind"] == "face" for i in session["choices"])
+    assert all(i["featureID"] == blank["feature"]["id"] for i in session["choices"])
+    caps = {i["extrusionCap"]: i for i in session["choices"] if "extrusionCap" in i}
+    token = dict(repairId=session["repairId"])
+    settle(repair("select", choiceId=caps["start"]["id"], **token))
+    proof = settle(repair("preview", **token), "ready")
+    assert call("get_model")["manifest"] == before
+    settle(repair("select", choiceId=caps["end"]["id"], **token))
+    repair("apply", proofId=proof["proofId"], error=True, **token)
+    settle(repair("preview", **token), "failed")
+    settle(repair("select", choiceId=caps["start"]["id"], **token))
+    preview = settle(repair("preview", **token), "ready")
+    applied = repair("apply", proofId=preview["proofId"], **token)
+    assert applied["status"] == "closed" and applied["revision"] == args["revision"] + 1
+    updated = call("get_model")["manifest"]["features"][-1]
+    assert updated["inputs"][1]["provenanceKey"] == caps["start"]["reference"]
+    assert updated["parameters"]["entranceDiameter"] == 8 and updated["parameters"]["frame"]["origin"][2] == 0
+    assert math.isclose(call("get_model")["document"]["bodies"][0]["volumeMM3"], 7200 - 48 * math.pi)
+    undo = call("history", revision=applied["revision"], action="undo")
+    assert call("get_model")["manifest"]["features"][-1] == feature
+    call("history", revision=undo["revision"], action="redo")
+    path = str(scratch / "Reversed entry.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    doc = client.call("open_document", path=path)["id"]
+    assert call("get_model")["manifest"]["features"][-1] == updated
+    call("close_document")
 
 
 def check_face_reference_repair(client, scratch):
@@ -2931,4 +2987,4 @@ if __name__ == "__main__":
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
     if not benchmark_only:
-        print("MacCad MCP verified: Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+        print("MacCad MCP verified: Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, Hole entry and reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")

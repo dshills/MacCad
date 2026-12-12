@@ -52,23 +52,24 @@ struct FaceReferenceInspector: View {
                 ReferenceRepairLegend(overlay: overlay)
                 Button("Fit References", systemImage: "viewfinder", action: document.fitFaceRepairReferences)
             }
-            if repair.allowsDatum && repair.preview == nil && document.isPreviewing {
+            if !repair.returnsToHoleEditor && repair.preview == nil && document.isPreviewing {
                 ProgressView("Checking downstream geometry…").controlSize(.small)
             }
             Spacer()
             if let error = document.error { ErrorBanner(message: error) }
-            if repair.allowsDatum {
+            if !repair.returnsToHoleEditor {
                 if repair.preview == nil {
-                    Button("Edit Sketch", action: document.continueFaceRepair)
+                    Button(repair.allowsDatum ? "Edit Sketch" : "Edit Hole", action: document.continueFaceRepair)
                         .disabled(repair.frame == nil || document.isWorking)
-                        .help("Open the sketch editor to repair additional sketch links or constraints.")
+                        .help(repair.allowsDatum ? "Open the sketch editor to repair additional links or constraints."
+                            : "Adjust the hole placement, depth or pattern on the chosen entry face.")
                 }
                 InspectorFooter(cancel: document.cancelFaceRepair,
                                 primaryTitle: repair.preview == nil ? "Preview Repair" : "Apply Repair",
                                 primaryDisabled: repair.preview == nil ? !document.canPreviewFaceRepair : !document.canApplyFaceRepair,
                                 primary: repair.preview == nil ? document.previewFaceRepair : document.applyFaceRepair)
             } else {
-                InspectorFooter(cancelTitle: repair.returnsToHoleEditor ? "Back to Hole" : "Cancel",
+                InspectorFooter(cancelTitle: "Back to Hole",
                                 cancel: document.cancelFaceRepair, primaryTitle: "Preview Hole",
                                 primaryDisabled: repair.frame == nil || document.isWorking, primary: document.continueFaceRepair)
             }

@@ -85,7 +85,7 @@ struct MacCadMCP {
              ["revision": integer, "action": choice(["append", "replace", "suppress", "restore", "move", "delete"]),
               "featureID": string, "feature": object, "index": integer, "preview": boolean,
               "allowDownstreamProblems": boolean], requiring: ["revision", "action"]),
-        tool("reference_repair", "Open, inspect, select, preview, apply, or cancel a native reference repair. Open with revision and featureID. Select with repairId and choiceId for a single face or edge. For midplanes use ordered choiceIds [first face, second face]. For angled sketches use [face] to discover hinges, then [face, hinge]. Preview or cancel with repairId. Apply with repairId and the current proofId.",
+        tool("reference_repair", "Open, inspect, select, preview, apply, or cancel a native reference repair. Open with revision and featureID. Select with repairId and choiceId for a sketch support, Hole entry face or treatment edge. Historical face choices can identify the extrusionCap. For midplanes use ordered choiceIds [first face, second face]. For angled sketches use [face] to discover hinges, then [face, hinge]. Preview or cancel with repairId. Apply with repairId and the current proofId.",
              ["action": choice(ReferenceRepairAction.allCases.map(\.rawValue)), "revision": integer,
               "featureID": string, "edgeSlot": integer, "repairId": string, "choiceId": integer, "proofId": string,
               "choiceIds": ["type": "array", "items": integer, "minItems": 1, "maxItems": 2, "uniqueItems": true],

@@ -31,7 +31,7 @@ For STEP, `maccad_export_model` reads the generated file back and verifies each 
 
 ### Repair a native reference
 
-Use `maccad_reference_repair` to open and control MacCad's native repair editor. The tool handles face-supported, midplane, and angled sketches, and one edge of a Fillet or Chamfer. Other edge slots must already resolve. Keep the returned `repairId` for that open editor.
+Use `maccad_reference_repair` to open and control MacCad's native repair editor. The tool handles face-supported, midplane, and angled sketches, Hole entry faces, and one edge of a Fillet or Chamfer. Other edge slots must already resolve. Keep the returned `repairId` for that open editor.
 
 1. Send `action: "open"` with `document`, the current `revision`, and `featureID`. For an edge treatment, include a zero-based `edgeSlot` when choosing among retained edges. MacCad returns `choices` and their `total`. Use `action: "status"` with `offset` and `limit` to page choices. The default page has up to 50 entries and the maximum is 100.
 2. Send `action: "select"` with `document`, `repairId`, and the replacement choices. Use `choiceId` for a single face, datum, or treatment edge. Follow the construction-plane steps below for midplane and angled sketches. Face choices include the earlier `bodyID`, `featureID`, and persistent `reference`. Datum choices include their plane. Poll `status` if MacCad is still checking the selection.
@@ -39,6 +39,8 @@ Use `maccad_reference_repair` to open and control MacCad's native repair editor.
 4. Send `action: "apply"` with `document`, `repairId`, and the current `proofId` to commit one Undo edit. Changing or reselecting a choice retires its earlier proof. Use `action: "cancel"` with `repairId` to discard the editor and preview.
 
 For `kind: "midplane"`, send `choiceIds: [firstFace, secondFace]` in the saved support order. The native check requires separated, parallel faces. For `kind: "angled"`, send `choiceIds: [face]` and poll `status` for the verified straight edges on that face. Each hinge choice identifies its parent as `faceChoiceId`. Then send `choiceIds: [face, hinge]` and wait for that pair to resolve before Preview. Construction status reports the two ordered selections and uses `null` where a slot is unresolved.
+
+For `kind: "holeEntry"`, choices come from the stock before the Hole feature. Match both `bodyID` and `featureID`. A recognized extrusion cap includes `extrusionCap` (`start` or `end`). On [Counterbored Mounting Plate](../Examples/README.md#reverse-the-counterbores-on-example-02), open **Four Counterbored Holes**, select the `start` cap and preview. All four seats move to the underside. The drafted hole's entry must be a planar face. Holes driven directly from a sketch plane have no entry face to replace.
 
 ### Preview and apply a modeling plan
 

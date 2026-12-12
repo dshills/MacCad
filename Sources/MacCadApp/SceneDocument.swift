@@ -9083,7 +9083,7 @@ final class SceneDocument: ObservableObject {
     }
 
     var canPreviewFaceRepair: Bool {
-        guard let repair = faceRepair, repair.allowsDatum, repair.frame != nil, repair.replacementInput != nil,
+        guard let repair = faceRepair, !repair.returnsToHoleEditor, repair.frame != nil, repair.replacementInput != nil,
               repair.preview == nil, repair.evaluationID == part.evaluationID else { return false }
         return !isWorking && !commandSearch && !saving && !isExporting && !fileFinalizing
     }
@@ -9095,15 +9095,26 @@ final class SceneDocument: ObservableObject {
 
     func previewFaceRepair() {
         guard canPreviewFaceRepair, let repair = faceRepair, let support = repair.replacementInput, let frame = repair.frame,
-              case .feature(var edited) = repair.source, case .sketch(var parameters) = edited.parameters else { return }
-        guard edited.inputs.first != support else {
-            report(SketchError.invalid("The sketch already uses this support. Choose a different reference.")); return
+              case .feature(let original) = repair.source else { return }
+        guard repair.originalInput != support else {
+            report(SketchError.invalid("This feature already uses this support. Choose a different reference.")); return
         }
-        parameters.frame = repair.placedFaceAnchor ?? frame
-        parameters.usesPlacedFaceSupport = repair.placedFaceAnchor != nil
-        edited.parameters = .sketch(parameters)
-        edited.inputs[0] = support
         run(previewing: true) { document in
+            var edited = original
+            switch original.parameters {
+            case .sketch(var parameters):
+                parameters.frame = repair.placedFaceAnchor ?? frame
+                parameters.usesPlacedFaceSupport = repair.placedFaceAnchor != nil
+                edited.parameters = .sketch(parameters)
+                edited.inputs[0] = support
+            case .hole(let parameters):
+                guard case .face(let version, _) = support else { throw SketchError.invalid("Choose a planar entry face.") }
+                let draft = document.holeDraft(original, parameters, frame: frame, layoutFrame: repair.holeLayoutFrame,
+                                               support: support, target: version)
+                edited = try draft.feature(unit: document.unit)
+                try document.validateSelection(for: draft, feature: edited)
+            default: throw SketchError.invalid("Choose a sketch or face-based Hole.")
+            }
             let candidate = try await document.prepareCandidate(for: edited)
             try document.validateReferenceRepair(candidate, feature: edited.id)
             try Task.checkCancellation()
@@ -13774,6 +13785,7 @@ extension SceneDocument {
             let input: FeatureInput
             let label: String
             var faceChoiceID: Int? = nil
+            var extrusionCap: String? = nil
 
             func summary(id: Int) -> MCPServer.Object {
                 switch input {
@@ -13783,6 +13795,7 @@ extension SceneDocument {
                     var entry: MCPServer.Object = ["id": id, "kind": kind, "bodyID": body.bodyId.description,
                                                   "featureID": body.featureId.description, "reference": key, "label": label]
                     if let faceChoiceID { entry["faceChoiceId"] = faceChoiceID }
+                    if let extrusionCap { entry["extrusionCap"] = extrusionCap }
                     return entry
                 default: return [:]
                 }
@@ -13853,6 +13866,21 @@ extension SceneDocument {
             let faces = repair.bodies.flatMap { body in referenceRepairChoices(on: body, edges: false) }
             let datums = DatumPlane.allCases.map { MCPReferenceRepair.Choice(input: .datum($0), label: "\($0.rawValue) Datum") }
             mcpReferenceRepair = .init(feature: featureID, evaluation: part.evaluationID, editor: .face(repair.id), choices: faces + datums)
+        case .hole:
+            guard edgeSlot == nil, !feature.isSketchPlaneHole,
+                  case .face(let previous, _)? = feature.inputs.dropFirst().first else {
+                throw MCPFailure("Choose a Hole with a planar entry face.")
+            }
+            finishMeasurement()
+            selectFeature(featureID)
+            showFaceRepair(.feature(feature), before: featureID, preferredBody: previous.bodyId)
+            guard let repair = faceRepair else { throw MCPFailure("This Hole could not open entry face repair.") }
+            let faces = repair.bodies.flatMap { referenceRepairChoices(on: $0, edges: false) }
+            guard !faces.isEmpty else {
+                cancelFaceRepair()
+                throw MCPFailure("No earlier stock has a persistent planar entry face.")
+            }
+            mcpReferenceRepair = .init(feature: featureID, evaluation: part.evaluationID, editor: .face(repair.id), choices: faces)
         case .fillet, .chamfer:
             guard let draft = modelDraft(for: feature), let body = edgeTarget(for: draft) else {
                 throw MCPFailure("The earlier target body for this edge treatment is unavailable.")
@@ -13880,7 +13908,7 @@ extension SceneDocument {
             mcpReferenceRepair = .init(feature: featureID, evaluation: part.evaluationID,
                                        editor: .edge(trace: trace.id, index: index, original: draft), choices: choices)
             reframeCommandIfOffscreen()
-        default: throw MCPFailure("Choose a supported sketch, Fillet, or Chamfer to repair.")
+        default: throw MCPFailure("Choose a supported sketch, face-based Hole, Fillet, or Chamfer to repair.")
         }
     }
 
@@ -13888,10 +13916,12 @@ extension SceneDocument {
         let mesh = body.scene.mesh, name = bodyDisplayNames.label(for: body.id)
         let ordinals = edges ? mesh.edges.map(\.key) : mesh.persistentPlanarFaceOrdinals
         let keys = edges ? mesh.edgeReferences : mesh.faceReferences
+        let caps = edges ? nil : part.shellOpenings(for: body.version)
         return ordinals.sorted().compactMap { ordinal in
             guard let key = keys[ordinal], !key.isEmpty else { return nil }
             let label = "\(name) · \(edges ? "Edge" : "Face") \(ordinal)"
-            return .init(input: edges ? .edge(body.version, key) : .face(body.version, key), label: label)
+            let cap = key == caps?.start ? "start" : key == caps?.end ? "end" : nil
+            return .init(input: edges ? .edge(body.version, key) : .face(body.version, key), label: label, extrusionCap: cap)
         }
     }
 
@@ -13995,6 +14025,7 @@ extension SceneDocument {
         var result: MCPServer.Object = ["status": phase, "revision": revision, "repairId": repair.id.uuidString.lowercased(),
             "featureID": repair.feature.description, "kind": repair.editor.kind, "total": available.count,
             "choices": page.map { repair.choices[$0].summary(id: $0) }]
+        if case .face = repair.editor, faceRepair?.allowsDatum == false { result["kind"] = "holeEntry" }
         if repair.editor.isConstruction {
             result["choiceIds"] = constructionRepairChoiceIDs(in: repair).map { $0.map { $0 as Any } ?? NSNull() }
         } else if let selection = repairChoice(in: repair) { result["choiceId"] = selection }
