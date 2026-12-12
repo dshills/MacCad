@@ -66,7 +66,7 @@ Plans allow the sketch, extrusion, feature, parameter, body metadata, sketch vis
 
 ### Find geometry created earlier in a plan
 
-Run `maccad_get_sketch_regions`, `maccad_get_topology`, `maccad_get_planar_face`, `maccad_list_components`, `maccad_list_joints`, `maccad_list_screw_drives`, `maccad_list_motions`, `maccad_list_configurations` and `maccad_compare_configurations` as read-only plan steps. They see the successful steps before them. A normal tool call reads the committed document. Discovery steps count toward the total step limit and take no edit or Undo slot. Use `expectedCount` on a region or topology query to fail the plan if the full match count differs, even when `limit` only returns the first page.
+Run `maccad_get_sketch_regions`, `maccad_get_topology`, `maccad_get_planar_face`, `maccad_list_components`, `maccad_list_joints`, `maccad_list_screw_drives`, `maccad_list_motions`, `maccad_list_configurations`, `maccad_compare_configurations` and `maccad_measure_geometry` as read-only plan steps. They see the successful steps before them. A normal tool call reads the committed document. Discovery steps count toward the total step limit and take no edit or Undo slot. Use `expectedCount` on a region or topology query to fail the plan if the full match count differs, even when `limit` only returns the first page.
 
 For topology, pass the current body ID and optionally pin its producing `featureID`. Filter edges by `curve`, or faces by `surface` and `extrusionCap`. To match by position, give `nearPointMM: [x, y, z]` and a positive `withinMM`. The distance is to the exact edge or face centroid or vertex position. Coordinates default to the assembled model. Set `space: "authored"` to use the body’s component frame. A topology result exposes the ordered page of `references` and a `selector` with `body`, `featureID`, and `reference` for each item.
 
@@ -497,6 +497,32 @@ Call `maccad_sheet_metal` with the document and revision plus the following fiel
 Use `preview: true` to check the shape, `flatLength`, `allowances` and `bendCenters` before applying. Set `flat` to true for a developed blank. To change the saved form, replace the native feature through `maccad_edit_feature`.
 
 For a full-scale blank, pass the returned `feature.id` as `featureID` to `maccad_export_flat_dxf` with the document, current revision and absolute `.dxf` path. Set `includeBends` to true to add centerlines on separate BEND_UP and BEND_DOWN layers. The default is a CUT outline only. Export uses the sheet feature before any later machining. See [Sheet Metal](solid-modeling.md#fold-and-unfold-sheet-metal).
+
+## Measure trimmed geometry
+
+Call `maccad_measure_geometry` with `document`, `revision`, `mode` and ordered `selections`. Each pick pairs the `kind` from `maccad_get_topology` with one returned item's complete `selector`. A circular face and its rim can share a reference, so retain the kind. Use assembled topology and query again after an edit.
+
+| Mode | What to select | Result |
+| --- | --- | --- |
+| `distance` | Any two distinct faces, edges or vertices, including mixed pairs | Minimum distance on the trimmed geometry |
+| `centerDistance` | Two circular edges | Distance between the supporting circle centers |
+| `angle` | Two planar faces or two straight edges | `angleDegrees` between outward normals or the smaller angle between lines. Faces also return `supplementDegrees`. |
+| `diameter` | One circular rim or cylindrical wall | `diameterMM` |
+| `wallThickness` | One face and a separate `pointMM` on it | First material span along the inward normal |
+| `pitchCircle` | At least three coplanar circular rims | `diameterMM`, `centerMM`, `normal`, rim `centersMM` and `maximumDeviationMM` |
+
+Distance and thickness readings include `distanceMM`, both endpoints (`firstPointMM` and `secondPointMM`) and the signed world vector `deltaMM`. These queries leave selections and document history alone.
+
+On [Nova Inspection Gauge](../Examples/README.md#28-nova-inspection-gauge), look up the **Left gauge disc** and **Right gauge disc** body IDs. For each, query `kind: "face"` with a `surface: "plane"` filter, `withinMM: 0.001` and `nearPointMM` at [−36, 0, 10] or [36, 0, 10] respectively. Measuring between these two faces gives 8 mm. After reducing the left extrusion to 8 mm, refresh its face at [−36, 0, 8]. The distance becomes 8.246211 mm.
+
+The same tool works inside a [modeling plan](#preview-and-apply-a-modeling-plan). After topology steps named `left` and `right` that each match one face, include this read-only step.
+
+```json
+{"command":"maccad_measure_geometry","arguments":{"mode":"distance","selections":[
+  {"kind":"face","selector":"$left.items.0.selector"},
+  {"kind":"face","selector":"$right.items.0.selector"}
+]}}
+```
 
 ## Measure sketch points
 

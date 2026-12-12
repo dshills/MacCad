@@ -88,7 +88,7 @@ def check(client, scratch):
             "maccad_remove_damaged_library_part", "maccad_reset_library",
             "maccad_export_library_pack", "maccad_preview_library_import", "maccad_apply_library_import",
             "maccad_cancel_library_import",
-            "maccad_exploded_view", "maccad_export_exploded_pdf",
+            "maccad_exploded_view", "maccad_export_exploded_pdf", "maccad_measure_geometry",
             "maccad_boolean", "maccad_split_body", "maccad_body_pattern", "maccad_list_motions", "maccad_set_motion",
             "maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole",
             "maccad_create_sketch_geometry", "maccad_edit_sketch_geometry", "maccad_fillet", "maccad_chamfer"} <= {
@@ -178,6 +178,7 @@ def check(client, scratch):
     check_typed_face_hole(client, scratch)
     check_workflow(client, scratch)
     check_world_sketch_point_measurement(client, scratch)
+    check_geometry_measurements(client, scratch)
     check_face_modeling(client, scratch)
     check_sketch_region(client, scratch)
     check_curved_sketch_region(client, scratch)
@@ -203,6 +204,67 @@ def check(client, scratch):
     check_midplane_reference_repair(client, scratch)
     check_angled_reference_repair(client, scratch)
     assert client.call("list_documents") == {"documents": []}
+
+
+def check_geometry_measurements(client, scratch):
+    doc = client.call("new_document")["id"]
+    steps = []
+    for i, origin in enumerate([[0, 0], [28, 0], [-40, 0], [-30, 10], [-20, 0]]):
+        shape = dict(shape="rectangle", width=20, height=10) if i < 2 else dict(shape="circle", radius=3)
+        steps.extend([{"command": "maccad_create_sketch", "as": f"s{i}", "arguments": dict(plane="XY", origin=origin, **shape)},
+                      {"command": "maccad_extrude", "as": f"b{i}", "arguments": {"sketch": f"$s{i}", "distance": 4}}])
+    for i in range(2):
+        steps.append({"command": "maccad_get_topology", "as": f"top{i}", "arguments": {
+            "body": f"$b{i}.bodyID", "kind": "face", "filter": {"extrusionCap": "end"}, "expectedCount": 1}})
+    steps.append({"command": "maccad_measure_geometry", "arguments": {
+        "mode": "distance", "selections": [dict(kind="face", selector=f"$top{i}.items.0.selector") for i in range(2)]}})
+    plan = client.call("preview_plan", document=doc, revision=0, steps=steps)
+    proof = wait_for_plan(client, doc, plan, "ready")
+    assert math.isclose(proof["results"][-1]["distanceMM"], 8)
+    model = client.call("apply_plan", document=doc, planId=plan["planId"])
+    before = client.call("get_model", document=doc)["manifest"]
+    ids = [proof["results"][2*i + 1]["bodyID"] for i in range(5)]
+
+    def pick(i, kind, point, **filters):
+        result = client.call("get_topology", document=doc, body=ids[i], kind=kind, expectedCount=1,
+                             filter=dict(nearPointMM=point, withinMM=0.001, **filters))
+        return dict(kind=kind, selector=result["items"][0]["selector"])
+
+    def measure(mode, *items, **options):
+        return client.call("measure_geometry", document=doc, revision=model["revision"],
+                           mode=mode, selections=list(items), **options)
+
+    top = pick(0, "face", [10, 5, 4])
+    side = pick(0, "face", [20, 5, 2])
+    edge = pick(0, "edge", [20, 5, 4])
+    corner = pick(0, "vertex", [20, 0, 4])
+    other = pick(1, "face", [38, 5, 4])
+    far_edge = pick(1, "edge", [28, 5, 4])
+    far_corner = pick(1, "vertex", [28, 0, 4])
+    for first, second in [(edge, far_edge), (edge, other), (corner, other), (corner, far_edge), (corner, far_corner)]:
+        for a, b, dx in [(first, second, 8), (second, first, -8)]:
+            span = measure("distance", a, b)
+            assert math.isclose(span["distanceMM"], 8) and math.isclose(span["deltaMM"][0], dx), span
+    assert math.isclose(measure("angle", top, side)["angleDegrees"], 90)
+    assert math.isclose(measure("angle", edge, far_edge)["angleDegrees"], 0, abs_tol=1e-7)
+    assert math.isclose(measure("wallThickness", top, pointMM=[10, 5, 4])["distanceMM"], 4)
+    rims = [pick(i, "edge", p, curve="circle") for i, p in enumerate([[-40, 0, 4], [-30, 10, 4], [-20, 0, 4]], 2)]
+    assert math.isclose(measure("diameter", rims[0])["diameterMM"], 6)
+    cylinder = pick(2, "face", [-40, 0, 2], surface="cylinder")
+    assert math.isclose(measure("diameter", cylinder)["diameterMM"], 6)
+    cap = pick(2, "face", [-40, 0, 4], surface="plane")
+    measure("diameter", cap, error=True)
+    assert math.isclose(measure("centerDistance", rims[0], rims[2])["distanceMM"], 20)
+    pitch = measure("pitchCircle", *rims)
+    assert math.isclose(pitch["diameterMM"], 20) and math.dist(pitch["centerMM"], [-30, 0, 4]) < 1e-7
+    measure("distance", top, top, error=True)
+    measure("angle", corner, edge, error=True)
+    measure("diameter", edge, error=True)
+    measure("wallThickness", side, error=True)
+    measure("distance", dict(top, selector=dict(top["selector"], featureID=str(uuid4()))), other, error=True)
+    assert client.call("get_model", document=doc)["manifest"] == before
+    client.call("save_document", document=doc, path=str(scratch / "Measured geometry.maccad"))
+    client.call("close_document", document=doc)
 
 
 def check_exploded_view(client, scratch):
@@ -2643,4 +2705,4 @@ if __name__ == "__main__":
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
     if not benchmark_only:
-        print("MacCad MCP verified: Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations, exploded layouts and PDFs, reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+        print("MacCad MCP verified: Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations, exploded layouts and PDFs, exact measurements, reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")

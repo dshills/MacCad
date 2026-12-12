@@ -3564,6 +3564,12 @@ Run the [MCP harness](../../docs/mcp.md#verify-a-build). Verify component creati
 
 On a copy of [Orion Index Table](../../Examples/README.md#21-orion-index-table), rotate the index arm to 90° about Z. Its five bodies retain the 19 mm placement height. The handle insert’s center moves to XY (0, 54) mm. The eight fixed bodies and all 40 feature records stay unchanged.
 
+## Local MCP trimmed measurements
+
+Run the stdio harness. Verify 8 mm between two disjoint coplanar faces during plan preview. After Apply, measure the paired vertices, edges and mixed picks in both orders. The signed X component must reverse. Check face and edge angles, a 4 mm wall sample, 6 mm circular edge and cylindrical face diameters and a 20 mm pitch circle. A cap cannot stand in for its rim. Reject repeated picks and a stale producer. All reads preserve the manifest.
+
+On [Nova](../../Examples/README.md#28-nova-inspection-gauge), reduce the left disc depth from 10 to 8 mm and read fresh selectors. Verify the top-face gap changes from 8 to √68 mm. Independently measure 48 and 44 mm pitch circles.
+
 ## Local MCP exploded views
 
 Run the hosted exploded editor and Cyclone drawing tests and the stdio harness. A 10 mm shift along [3, 4, 0] should move the preview by [6, 8, 0]. A manual edit must prevent a stale Apply or Cancel from changing the draft. Reject duplicate body membership, missing bodies, zero directions and stale revisions. Verify Cancel, saved IDs after native reopen, both PDF styles, existing-file protection and Undo after clearing the layout.

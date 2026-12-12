@@ -165,4 +165,14 @@ The completed carousel has 49 solids and nine saved groups. Each roller moves ou
 2. Select **Spindle and collar**. Change **Distance** from **110 mm** to **140 mm**. The two top pieces rise another 30 mm while the rollers hold their positions.
 3. Choose **Save Layout**, then **Drawing…**. Compare the vector **Engineering** sheet with the shaded **Presentation** sheet. The assembled inset still shows all six rollers seated.
 
+### 28 Nova Inspection Gauge
+
+[Editable model](28%20Nova%20Inspection%20Gauge.maccad) · [Measure and check interference](../docs/inspection-and-exchange.md#measure-and-check-interference) · [Measure through MCP](../docs/mcp.md#measure-trimmed-geometry)
+
+[![Two drilled gauge discs on a brushed metal fixture with polished reference sleeves](screenshots/28-nova-inspection-gauge.png)](screenshots/28-nova-inspection-gauge.png)
+
+1. Open a copy. In **Measure → Distance → Faces**, pick the blue disc's flat top and Shift-click the copper disc's flat top. Both are at Z = 10 mm, but their nearest rims are **8 mm** apart.
+2. Finish measuring. Edit the **Left gauge disc** extrusion from 10 to **8 mm** and apply. Pick the same two faces again. The gap is now **8.246 mm**, with a horizontal run of 8 mm and a rise of 2 mm.
+3. Try **Pitch Circle** on three widely spaced hole rims at the top of one disc. The blue pattern measures **48 mm** across, the copper pattern **44 mm**. The holes themselves are 6 mm in diameter.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

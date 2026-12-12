@@ -13305,9 +13305,8 @@ final class SceneDocument: ObservableObject {
             let first = selection[0], second = selection[1]
             let from = try measurementSolid(for: first), to = try measurementSolid(for: second)
             measurement = .working
-            let a = try await angleDirection(first, source: source, on: from)
-            let b = try await angleDirection(second, source: source, on: to)
-            return MeasurementReading(mode: .angle, magnitude: source.angle(between: a, and: b))
+            let radians = try await Self.measuredAngle(source, first: first, from: from, second: second, to: to, geometry: geometry)
+            return MeasurementReading(mode: .angle, magnitude: radians)
         }
         if mode == .distance || (mode == .automatic && selection.allSatisfy({ $0.kind == .vertex })) {
             let source = mode == .distance ? distanceSource : .vertices
@@ -13319,51 +13318,7 @@ final class SceneDocument: ObservableObject {
             let first = selection[0], second = selection[1]
             let from = try measurementSolid(for: first), to = try measurementSolid(for: second)
             measurement = .working
-            let a: SIMD3<Double>, b: SIMD3<Double>
-            switch source {
-            case .sketchPoints: return nil
-            case .faces:
-                let result = try await geometry.faceDistance(from, key: first.key, meshOrdinal: first.meshOrdinal,
-                                                             to: to, targetKey: second.key, targetMeshOrdinal: second.meshOrdinal,
-                                                             distinctOccurrences: first.version.bodyId != second.version.bodyId)
-                return MeasurementReading(mode: .distance, magnitude: result.distance,
-                                          span: .init(first: result.firstPoint, second: result.secondPoint))
-            case .edges:
-                let result = try await geometry.edgeDistance(from, key: first.key, meshOrdinal: first.meshOrdinal,
-                                                             to: to, targetKey: second.key, targetMeshOrdinal: second.meshOrdinal,
-                                                             distinctOccurrences: first.version.bodyId != second.version.bodyId)
-                return MeasurementReading(mode: .distance, magnitude: result.distance,
-                                          span: .init(first: result.firstPoint, second: result.secondPoint))
-            case .vertexEdge, .vertexFace, .edgeFace:
-                let partnerIsFirst = first.kind == source.partner
-                let (subject, partner) = partnerIsFirst ? (second, first) : (first, second)
-                let (subjectSolid, partnerSolid) = partnerIsFirst ? (to, from) : (from, to)
-                let (distance, subjectPoint, partnerPoint): (Double, SIMD3<Double>, SIMD3<Double>)
-                switch source {
-                case .edgeFace:
-                    (distance, subjectPoint, partnerPoint) = try await geometry.edgeFaceDistance(
-                        subjectSolid, edgeKey: subject.key, edgeMeshOrdinal: subject.meshOrdinal,
-                        to: partnerSolid, faceKey: partner.key, faceMeshOrdinal: partner.meshOrdinal)
-                case .vertexFace:
-                    (distance, subjectPoint, partnerPoint) = try await geometry.vertexFaceDistance(
-                        subjectSolid, vertexKey: subject.key, vertexMeshOrdinal: subject.meshOrdinal,
-                        to: partnerSolid, faceKey: partner.key, faceMeshOrdinal: partner.meshOrdinal)
-                default:
-                    (distance, subjectPoint, partnerPoint) = try await geometry.vertexEdgeDistance(
-                        subjectSolid, vertexKey: subject.key, vertexMeshOrdinal: subject.meshOrdinal,
-                        to: partnerSolid, edgeKey: partner.key, edgeMeshOrdinal: partner.meshOrdinal)
-                }
-                let span = partnerIsFirst ? MeasurementReading.Span(first: partnerPoint, second: subjectPoint)
-                    : MeasurementReading.Span(first: subjectPoint, second: partnerPoint)
-                return MeasurementReading(mode: .distance, magnitude: distance, span: span)
-            case .vertices:
-                (_, a) = try await geometry.measure(from, key: first.key, kind: .vertex, meshOrdinal: first.meshOrdinal)
-                (_, b) = try await geometry.measure(to, key: second.key, kind: .vertex, meshOrdinal: second.meshOrdinal)
-            case .circleCenters:
-                a = try await geometry.circularEdgeCenter(from, key: first.key, meshOrdinal: first.meshOrdinal)
-                b = try await geometry.circularEdgeCenter(to, key: second.key, meshOrdinal: second.meshOrdinal)
-            }
-            return MeasurementReading(mode: .distance, magnitude: simd_distance(a, b), span: .init(first: a, second: b))
+            return try await Self.measuredDistance(source, first: first, from: from, second: second, to: to, geometry: geometry)
         }
         if selection.count == 1, let pick = selection.first {
             if mode == .diameter, pick.kind == diameterSource.pickKind {
@@ -13386,13 +13341,6 @@ final class SceneDocument: ObservableObject {
             }
         }
         throw SketchError.invalid(mode.hint)
-    }
-
-    private func angleDirection(_ pick: Pick, source: AngleMeasurementSource, on solid: Solid) async throws -> SIMD3<Double> {
-        switch source {
-        case .faces: try await geometry.plane(ofFace: pick.key, on: solid, meshOrdinal: pick.meshOrdinal).normal
-        case .edges: try await geometry.lineDirection(ofEdge: pick.key, on: solid, meshOrdinal: pick.meshOrdinal)
-        }
     }
 
     func renameBody(_ body: CADID, to name: String) -> String? {
