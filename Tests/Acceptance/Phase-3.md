@@ -3782,3 +3782,8 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 - Run `check_body_alignment` through stdio. Drive a planar alignment with named gap and twist. Reject stale and same-body selectors. Cancel a complete replacement and inspect the original placement.
 - Use the circular edge normals to orient a pin above its seat. Verify exact extents, Undo, Redo and reopen.
 - In [Rigel](../../Examples/README.md#41-rigel-index-fixture), rotate the cap 60° and lift it 9 mm. Measure the gap and confirm the bushing remains at the same height after reopening.
+
+## Local MCP dependency tracing
+
+- Run `check_dependencies` through stdio. Inspect staged geometry, cancel the plan and verify unchanged history. Compare a new preview with the applied model. Trace by name, ID and curve. Check shortest paths, pagination, invalid roots, Undo and reopened results.
+- Trace `mounting_pcd` on [example 16](../../Examples/README.md#trace-the-bolt-circle-on-example-16). Confirm the four outputs and trace the drawing back to the same parameter ID. Compare the entire model before and after inspection.

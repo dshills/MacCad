@@ -74,6 +74,7 @@ struct MacCadMCP {
         tool("close_document", "Close a saved or unchanged document. Save edits first."),
         tool("save_document", "Save to the current location or an absolute .maccad path. Overwrite at a new location requires explicit permission.",
              ["path": string, "overwrite": boolean]),
+        traceDependenciesTool,
         tool("get_model", "Read the exact native manifest, feature states, active body IDs and versions, and model revision.", readOnly: true),
         topologyTool, measureGeometryTool, manufacturingChecksTool,
         sweepTool, draftWallsTool, draftFacesTool, threadRimsTool, threadTool, hardwareCatalogTool, fastenerTool,
@@ -305,6 +306,7 @@ struct MacCadMCP {
                         "message": state?.message.map { $0 as Any } ?? NSNull()]
             }
             return try ["document": summary(window), "manifest": json(doc.part.package.manifest), "featureStates": features]
+        case "maccad_trace_dependencies": return try await traceDependencies(args, in: doc.part)
         case "maccad_get_topology": return try await topology(args, in: doc.part, geometry: doc.geometry)
         case "maccad_get_draft_walls": return try await draftWalls(args, in: doc.part, geometry: doc.geometry)
         case "maccad_sweep": return try previewSingleStep(.sweep, args, in: doc)
@@ -1186,6 +1188,7 @@ struct MacCadMCP {
                         try await history.prepareAssemblyConfiguration(move.configuration)
                     }
                 case .measureGeometry: result = try await measureGeometry(args, in: part, geometry: geometry)
+                case .traceDependencies: result = try await traceDependencies(args, in: part)
                 case .getTopology: result = try await topology(args, in: part, geometry: geometry)
                 case .hardwareCatalog: result = try hardwareCatalog(args)
                 case .getDraftWalls: result = try await draftWalls(args, in: part, geometry: geometry)

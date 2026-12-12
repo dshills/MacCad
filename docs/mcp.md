@@ -29,6 +29,20 @@ MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/spec
 
 For STEP, `maccad_export_model` reads the generated file back and verifies each selected occurrence before publishing it. It supports up to 256 bodies and a 64 MiB STEP stream.
 
+### Trace dependencies
+
+Use `maccad_trace_dependencies` to follow inputs upstream or affected outputs downstream. It reads committed history directly, or the proposed model when included as a step in `maccad_preview_plan`. For the [spindle cartridge](../Examples/README.md#trace-the-bolt-circle-on-example-16), pass these arguments after opening a copy.
+
+```json
+{"document":"<window handle>","root":{"parameter":"mounting_pcd"},"direction":"outputs"}
+```
+
+Expect four results. The bolt circle is one step away. Its hole dimension leads to the housing drawing in two steps. The retainer bolt circle and final housing are two and three steps away respectively. Reuse the drawing’s `selector` as the next `root` with `direction: "inputs"` to verify the reverse path.
+
+- Choose one root key. Use `parameter` for a name or `parameterID` for its stored ID. Use `feature`, `body`, `entity`, `joint`, `screwDrive` or `configuration` with the corresponding ID. A drawing takes its body ID in `drawing`. A live sketch entity leads to its owning sketch.
+- Each item reports its status, shortest `distance`, predecessor in `via` and the relationship labels for that step. Follow returned selectors to inspect missing or suppressed records. `returnsToRoot` flags a cycle through the starting node.
+- Pages start at `offset: 0` and default to 50 results. Set `limit` from 1 to 100. Compare revisions before combining pages.
+
 ### Repair a native reference
 
 Use `maccad_reference_repair` to open and control MacCad's native repair editor. The tool handles face-supported, midplane, and angled sketches, Hole entry faces, and one edge of a Fillet or Chamfer. Other edge slots must already resolve. Keep the returned `repairId` for that open editor.
@@ -809,7 +823,7 @@ Copy the entire [Spindle Cartridge example](../Examples/16%20Spindle%20Cartridge
 
 1. Open the copy with `maccad_open_document`. Use `maccad_get_model` to get the document revision, the named parameters, and the IDs for **Aluminum Bearing Housing** and **Steel Threaded Spindle**.
 2. Call `maccad_measure` with `kind: "clearance"`, the housing ID as `body`, and the spindle ID as `otherBody`. Record `distanceMM` and `overlapMM3`.
-3. In the parameter list, change `mounting_pcd` from `88 mm` to `90 mm`. Send the full list and the current revision to `maccad_set_parameters`, keeping `thread_length` at `15 mm`. Read the model again to check that both bodies are present and all nine features are valid.
+3. [Trace the affected outputs](#trace-dependencies) of `mounting_pcd`. In the parameter list, change `mounting_pcd` from `88 mm` to `90 mm`. Send the full list and the current revision to `maccad_set_parameters`, keeping `thread_length` at `15 mm`. Read the model again to check that both bodies are present and all nine features are valid.
 4. Repeat the clearance measurement with the same body IDs. The verified run measured **1.00 mm minimum clearance** and **0 mm³ overlap** both before and after the change.
 5. Save the working copy with `maccad_save_document`. Call `maccad_shop_drawing` with `action: "export"`, the housing ID as `body`, and the PDF path. Omit `settings` to use the housing’s saved layout. The verified A3 sheet shows **PCD Ø90 mm** in the flange hole callout and **90 mm** between opposite mounting-hole centers. [View the updated shop drawing PDF](assets/spindle-cartridge-shop-drawing-90-mm.pdf).
 
