@@ -49,6 +49,7 @@ struct MacCadModelingPlan {
         case makeIndependent = "maccad_make_independent"
         case fittedPart = "maccad_fitted_part"
         case repeatFeature = "maccad_repeat_feature"
+        case bodyMirror = "maccad_body_mirror"
         case bodyPattern = "maccad_body_pattern"
         case revolve = "maccad_revolve"
         case hole = "maccad_hole"
@@ -115,6 +116,7 @@ struct MacCadModelingPlan {
             case .makeIndependent: "Make Independent"
             case .fittedPart: "Build Fitted Part"
             case .repeatFeature: "Repeat Feature"
+            case .bodyMirror: "Mirror Body"
             case .bodyPattern: "Body Pattern"
             case .revolve: "Revolve"
             case .hole: "Hole"
@@ -190,7 +192,7 @@ struct MacCadModelingPlan {
                 switch command {
                 case .createSketch, .createFaceSketch, .createSketchGeometry, .importSketchDXF, .extrude,
                      .revolve, .hole, .pocket, .fillet, .chamfer, .loft, .shell, .splitBody, .boolean,
-                     .bodyPattern, .repeatFeature, .linkedInstance, .moveBody, .scaleBody,
+                     .bodyMirror, .bodyPattern, .repeatFeature, .linkedInstance, .moveBody, .scaleBody,
                      .fittedPart, .thread, .fastener, .sheetMetal, .leadScrew, .matchingNut:
                     guard arguments["replace"] == nil else { throw MCPFailure("Insert a new feature, not a replacement.") }
                 case .getTopology, .getPlanarFace, .getSketchRegions, .getThreadRims:

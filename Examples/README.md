@@ -364,4 +364,16 @@ On a fresh copy, select **Base aperture plate**. Follow the [PNG export exercise
 
 [![The oversized steel blank turned sideways above the other eleven fasteners](screenshots/37-vela-pivot.png)](screenshots/37-vela-pivot.png)
 
+### 38 Aquila Bridge Clamp
+
+[Editable model](38%20Aquila%20Bridge%20Clamp.maccad) · [Mirror a solid](../docs/solid-modeling.md#mirror-a-solid) · [Mirror through MCP](../docs/mcp.md#mirror-a-body)
+
+| 8 mm opening | 26 mm opening |
+| --- | --- |
+| [![Blue fixed jaw and silver sliding jaw on four guides](screenshots/38-aquila-bridge-clamp.png)](screenshots/38-aquila-bridge-clamp.png) | [![The sliding jaw and four collars move together](screenshots/38-aquila-open.png)](screenshots/38-aquila-open.png) |
+
+1. Find **Complete the fixed jaw** in History. It joins a machined wing to its reflection across YZ. **Opposing jaw** reflects the finished part across an offset XZ plane as a separate solid.
+2. On a copy, change `opening` from **8 mm** to **26 mm**. The reflection plane shifts 9 mm, moving the sliding jaw and its four collars 18 mm along the guides.
+3. Measure clearance between **Fixed jaw** and **Sliding jaw**. You should get **26 mm**. The fixed jaw stays put.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

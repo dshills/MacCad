@@ -305,6 +305,21 @@ The command opens a native modeling-plan preview. Read `maccad_plan_status`, the
 
 To export, call `maccad_export_sketch_dxf` with the current `revision`, the finished `sketch` ID, an absolute `path`, and output `units`. Omit the profile fields to export complete sketch contours, pass `profileCurves` for a subset of complete contours, or pass `profileRegion` from `maccad_get_sketch_regions` to export one bounded region with its openings. The file has full-scale analytic lines, arcs, and circles in the sketch's local coordinates. Set `overwrite: true` to replace an existing destination.
 
+### Mirror a body
+
+Use `maccad_body_mirror` with a document, revision, target body ID and either a datum `plane` or a planar `face` selector. Pin the input version with `featureID`. The signed `offset` in mm moves the plane along its normal. A formula in `offsetFormula` can reference a named dimension. The reflected geometry moves twice as far as the plane.
+
+In [Aquila](../Examples/README.md#38-aquila-bridge-clamp), these plan steps follow machining the right wing. Bind `wing.bodyID` to its body and define the length `opening` first.
+
+```json
+[
+  {"command":"maccad_body_mirror","as":"fixed","arguments":{"target":"$wing.bodyID","plane":"YZ","result":"joinSource"}},
+  {"command":"maccad_body_mirror","as":"moving","arguments":{"target":"$fixed.bodyID","featureID":"$fixed.featureID","plane":"XZ","offsetFormula":"opening / 2"}}
+]
+```
+
+`joinSource` keeps the target ID and requires connected halves that add material. The default `newBody` returns a separate solid as both `bodyID` and `copyBodyIDs.0`. Check the proposed bodies, then apply or cancel. To edit a mirror, pass its feature ID as `replace`, the original target, a plane or face at that history step, and the desired offset. Keep the result mode. Resend an existing formula or pass an explicit number to discard it.
+
 ### Pattern cutters, cut a plate and split the result
 
 `maccad_body_pattern`, `maccad_boolean` and `maccad_split_body` each start a native preview. Pass the document, revision and target body ID. Optionally pin the target's current `featureID`. Review the proposed geometry with `maccad_plan_status`, then apply or cancel the plan. Use `maccad_preview_plan` to combine the operations into one Undo step.

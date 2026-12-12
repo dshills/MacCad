@@ -93,7 +93,7 @@ def check(client, scratch):
             "maccad_cancel_library_import",
             "maccad_parts_list", "maccad_export_parts_list_csv",
             "maccad_exploded_view", "maccad_export_exploded_pdf", "maccad_measure_geometry", "maccad_manufacturing_checks",
-            "maccad_capture_targets", "maccad_boolean", "maccad_split_body", "maccad_body_pattern", "maccad_list_motions", "maccad_set_motion",
+            "maccad_capture_targets", "maccad_boolean", "maccad_split_body", "maccad_body_mirror", "maccad_body_pattern", "maccad_list_motions", "maccad_set_motion",
             "maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole",
             "maccad_create_sketch_geometry", "maccad_edit_sketch_geometry", "maccad_fillet", "maccad_chamfer"} <= {
         tool["name"] for tool in tools
@@ -185,6 +185,7 @@ def check(client, scratch):
     check_workflow(client, scratch)
     check_world_sketch_point_measurement(client, scratch)
     check_geometry_measurements(client, scratch)
+    check_body_mirror(client, scratch)
     check_body_placement(client, scratch)
     check_hardware(client, scratch)
     check_fitted_parts(client, scratch)
@@ -222,6 +223,58 @@ def check(client, scratch):
     check_midplane_reference_repair(client, scratch)
     check_angled_reference_repair(client, scratch)
     assert client.call("list_documents") == {"documents": []}
+
+
+def check_body_mirror(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def edit(tool, **args):
+        return call(tool, revision=call("get_model")["document"]["revision"], **args)
+
+    def preview(tool, status="ready", **args):
+        return wait_for_plan(client, doc, edit(tool, **args), status)
+
+    profile = edit("create_sketch", plane="XY", shape="rectangle", width=20, height=10)
+    seed = edit("extrude", sketch=profile["feature"]["id"], distance=8)["bodies"][0]
+    target = seed["id"]
+    cap = dict(body=target, featureID=seed["featureID"], cap="end")
+    for args in [dict(plane="YZ", face=cap), dict(plane="YZ", offset=10, result="joinSource"),
+                 dict(face=cap, offset=1, result="joinSource"), dict(plane="XY", featureID=profile["feature"]["id"])]:
+        preview("body_mirror", "failed", target=target, **args)
+    joined = preview("body_mirror", target=target, face=cap, result="joinSource")
+    result = joined["results"][0]
+    assert result["bodyID"] == target and not result["copyBodyIDs"]
+    assert math.isclose(result["bodies"][0]["volumeMM3"], 3200)
+    call("cancel_plan", planId=joined["planId"])
+    assert call("get_model")["document"]["bodies"] == [seed]
+    steps = [{"command": "maccad_body_mirror", "as": "wing",
+              "arguments": dict(target=target, plane="YZ", result="joinSource")},
+             {"command": "maccad_body_mirror", "as": "pair",
+              "arguments": dict(target="$wing.bodyID", featureID="$wing.featureID", plane="XY", offsetFormula="-3 mm")},
+             {"command": "maccad_move_body", "arguments": dict(body="$pair.copyBodyIDs.0", translationMM=[0, 2, 0])}]
+    plan = preview("preview_plan", steps=steps)
+    wing, pair, moved = plan["results"]
+    assert pair["inputVersions"] == [dict(bodyID=target, featureID=wing["featureID"])]
+    assert pair["copyBodyIDs"] == [pair["bodyID"]] and pair["bodyID"] != target
+    assert_body_bounds(moved["bodies"][0], [-20, 2, -14], [20, 12, -6])
+    applied = call("apply_plan", planId=plan["planId"])
+    preview("body_mirror", "failed", target=target, replace=pair["featureID"], plane="XY")
+    preview("body_mirror", "failed", target=target, replace=wing["featureID"], plane="YZ", result="newBody")
+    shifted = preview("body_mirror", target=target, replace=pair["featureID"], plane="XY", offset=-6)
+    changed = call("apply_plan", planId=shifted["planId"])
+    copy = next(b for b in changed["bodies"] if b["id"] == pair["bodyID"])
+    assert_body_bounds(copy, [-20, 2, -20], [20, 12, -12])
+    assert edit("history", action="undo")["bodies"] == applied["bodies"]
+    edit("history", action="redo")
+    path = str(scratch / "Reflected pair.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    reopened = client.call("open_document", path=path)
+    assert reopened["bodies"] == changed["bodies"]
+    client.call("close_document", document=reopened["id"])
 
 
 def check_body_placement(client, scratch):
@@ -3660,4 +3713,4 @@ if __name__ == "__main__":
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
     if not benchmark_only:
-        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, thread discovery and machining, catalog hardware, body placement and scale, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, thread discovery and machining, catalog hardware, Mirror Body, body placement and scale, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")

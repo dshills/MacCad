@@ -3746,3 +3746,9 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 
 - Run `check_body_placement` and `check_linked_instances` through stdio. Rotate a block around a custom point, translate it, and reuse the moved version in a centroid scale. Verify the pivot, analytic bounds and volume. Reject a stale source, incompatible replacement, invalid factor and conflicting pivot inputs.
 - Check a canceled upstream move, replace a formula with an explicit scale and verify Undo, Redo and reopen. On [Vela](../../Examples/README.md#check-an-oversized-blank-and-move-it-clear), the measured radial gap halves to 0.25 mm. Verify the lifted blank's X bounds are 33.2 and 60.5 mm after reopening.
+
+## Local MCP Mirror Body
+
+- Run `check_body_mirror` through stdio. Reject a stale input, ambiguous support, disconnected halves and a join that adds no material. Cancel a cap-based join without changing the source.
+- Join across YZ and create a second body across an offset XY datum. Move the copy by alias and replace the earlier mirror. Verify the copy ID, downstream bounds, Undo, Redo and reopen.
+- Open [Aquila](../../Examples/README.md#38-aquila-bridge-clamp) on a copy. Verify the gap changes from 8 to 26 mm and the four sliding collars follow after saving and reopening.

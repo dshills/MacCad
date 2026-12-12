@@ -161,6 +161,16 @@ extension MacCadMCP {
                        componentID: manifest.componentOwner(ofFeature: sourceID))
     }
 
+    static var bodyMirrorTool: Tool {
+        var fields = supportFields
+        fields["offset"] = number
+        fields["offsetFormula"] = string
+        fields["result"] = choice(BodyCopyResult.allCases.map(\.rawValue))
+        fields["replace"] = string
+        return tool("body_mirror", "Preview Mirror Body across one datum plane or planar face. Signed offset in mm along its normal. Default newBody, or joinSource for connected halves. Use replace to redefine the plane and offset on the original source and result. Apply or cancel the plan.",
+                    fields, requiring: ["revision", "target"])
+    }
+
     static var bodyPatternTool: Tool {
         var fields = supportFields
         fields["pattern"] = cutPatternSelector
@@ -212,6 +222,55 @@ extension MacCadMCP {
         } ?? []
         return try Feature(.bodySplit(parameters), inputs: [.target(target), support], name: args.optional("name"),
                            expressions: expressions, componentID: part.package.manifest.componentOwner(ofFeature: target.featureId))
+    }
+
+    func bodyMirror(_ args: Arguments, in part: PartEvaluation) throws -> Feature {
+        let source: PartEvaluation
+        var saved: Feature?
+        if let id: CADID = try args.optional("replace") {
+            guard let feature = part.package.manifest.features.first(where: { $0.id == id }),
+                  feature.enabled, case .bodyMirror = feature.parameters,
+                  let prefix = part.historyPrefix(before: id) else {
+                throw MCPFailure("Choose an active Mirror Body feature to replace.")
+            }
+            source = prefix
+            saved = feature
+        } else {
+            source = part
+        }
+        let target = try solidTarget(args, in: source)
+        guard (args.values["plane"] != nil) != (args.values["face"] != nil) else {
+            throw MCPFailure("Choose exactly one datum plane or planar face for Mirror Body.")
+        }
+        let support: FeatureInput
+        if let plane: DatumPlane = try args.optional("plane") {
+            support = .datum(plane)
+        } else {
+            support = try planarFace(Arguments(values: args.object("face")), in: source).input
+        }
+        let inputs: [FeatureInput] = [.target(target), support]
+        let name: String? = try args.optional("name")
+        let result: BodyCopyResult? = try args.optional("result")
+        let offset: Double = try args.optional("offset") ?? 0
+        let formula: String? = try args.optional("offsetFormula")
+        let expressions: [FeatureExpression] = try formula.map {
+            [.init(field: .amount, formula: try ParameterFormula($0, unit: .mm, locale: Locale(identifier: "en_US_POSIX")))]
+        } ?? []
+        if var feature = saved, case .bodyMirror(let original) = feature.parameters {
+            guard feature.inputs.first == .target(target), result == nil || result == original.result else {
+                throw MCPFailure("Keep the original mirror source and result mode.")
+            }
+            guard feature.expressions.isEmpty || formula != nil || args.values["offset"] != nil else {
+                throw MCPFailure("Resend the mirror offset formula or specify a numeric offset to remove it.")
+            }
+            feature.parameters = .bodyMirror(try .init(offset: offset, result: original.result))
+            feature.inputs = inputs
+            feature.expressions = expressions
+            if let name { feature.name = name }
+            return feature
+        }
+        return Feature(.bodyMirror(try .init(offset: offset, result: result ?? .newBody)), inputs: inputs,
+                       name: name, expressions: expressions, componentID: source.package.manifest.componentOwner(ofFeature: target.featureId))
     }
 
     func bodyPattern(_ args: Arguments, in part: PartEvaluation, geometry: GeometryService) async throws -> Feature {
