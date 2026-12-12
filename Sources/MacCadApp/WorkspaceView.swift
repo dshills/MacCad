@@ -626,6 +626,7 @@ struct WorkspaceView: View {
         }
         if document.isPreviewing { return ("Preview · Updating", "arrow.clockwise", style.count) }
         if document.preview != nil {
+            if document.repeatArrangementDrag != nil { return ("Previous preview · Dragging pattern", "scope", style.count) }
             if !document.canApplyPreview {
                 let message = document.inputIssue?.fields.isEmpty == false ? "Fix marked inputs" : "Edit inputs to retry"
                 return ("Previous preview · \(message)", "exclamationmark.circle", style.invalid)
@@ -2418,7 +2419,8 @@ private struct ModelingInspectorView: View {
             HStack {
                 Button("Cancel", action: document.cancelEditing)
                 Spacer()
-                Button("Show Inputs", action: document.showCommandInputs).disabled(document.preview == nil && !document.isPreviewing)
+                Button("Show Inputs", action: document.showCommandInputs)
+                    .disabled(document.repeatArrangementDrag != nil || document.preview == nil && !document.isPreviewing)
                 if document.preview != nil || document.isPreviewing {
                     Button(document.featureInsertion == nil ? "Apply" : "Review Insertion", action: document.applyPreview)
                         .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(!document.canApplyPreview)
@@ -3228,13 +3230,34 @@ private struct ModelingInspectorView: View {
                 repeatCircularFields
             } else {
                 let axis = command.repeatArrangement == .linearX ? "X" : "Y"
-                let input: ModelInputError.Field = command.repeatArrangement == .linearX ? .columnSpacing : .rowSpacing
-                labeledDimension("Spacing (\(unit))", label: "Repeat spacing", input: input)
+                labeledDimension("Spacing (\(unit))", label: "Repeat spacing", input: command.repeatSpacingField)
                     .help("A negative step reverses the source plane’s \(axis) axis.")
             }
             Button("Look at Source Plane", systemImage: "viewfinder") { document.lookAtRepeatSource() }
                 .disabled(!document.canLookAtRepeatSource)
-            Text("Count includes the original. Use the source plane’s axes for spacing and rotation.")
+            repeatArrangementPlan
+        }
+    }
+
+    @ViewBuilder private var repeatArrangementPlan: some View {
+        let handles = RepeatArrangementHandle.allCases.filter { $0.isAvailable(in: command.repeatArrangement) }
+        if handles.contains(where: { command.repeatHandleHasFormula($0, unit: document.unit) }) {
+            Toggle("Replace formulas when placing",
+                   isOn: Binding(get: { command.allowsRepeatLiteralPlacement }, set: { document.setRepeatPlacementConsent($0) }))
+                .toggleStyle(.checkbox)
+                .help("Dragging or picking replaces only the values you move.")
+        }
+        if let diagram = document.repeatArrangementDiagram(for: command) {
+            Text("Arrangement Plan").font(.caption.weight(.semibold))
+            RepeatArrangementView(document: document, diagram: diagram, style: style)
+                .frame(height: 170)
+                .accessibilityLabel("Repeat Feature arrangement plan")
+            Text(command.repeatArrangement == .circular
+                 ? "Drag the crosshair to move the center or the square to change the sweep."
+                 : "Drag the square on the first copy to set signed spacing.")
+                .font(.caption).foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
+        } else if command.repeatSource != nil {
+            Text("The arrangement plan needs a valid source and dimensions. Use the fields above to edit the pattern.")
                 .font(.caption).foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -3287,11 +3310,6 @@ private struct ModelingInspectorView: View {
             labeledDimension("Center Y (\(unit))", label: "Repeat center Y", input: .patternCenterY)
             labeledDimension("Sweep (°)", label: "Repeat sweep", input: .sweep)
                 .help("A negative sweep reverses the rotation. A full turn never duplicates the original.")
-            if command.repeatCenterHasExpressions {
-                Toggle("Replace center formulas when picking", isOn: Binding(get: { command.allowsRepeatLiteralPlacement }, set: { allowed in
-                    document.changeCommand { $0.allowsRepeatLiteralPlacement = allowed }
-                })).toggleStyle(.checkbox)
-            }
             PickToggleButton(active: document.isPickingPatternCenter, title: "Pick Center on Source Plane",
                              activeTitle: "Cancel Center Pick", icon: "scope", action: document.togglePatternCenterPicking)
                 .disabled(!document.canPickPatternCenter)

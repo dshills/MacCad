@@ -1,9 +1,31 @@
+import CoreGraphics
 import MacCadSketch
 import XCTest
 @testable import MacCad
 @testable import MacCadCore
 
 final class FeatureRepeatDraftTests: XCTestCase {
+    func testArrangementSweepUnwrapsBothWaysAndClampsAtOneTurn() throws {
+        let frame = SketchFrame(.xz)
+        let outline = SketchEntity(.circle(center: Point2(20, 0), radius: 2))
+        for sign in [-1.0, 1.0] {
+            let circle = try CircularCutPattern(count: 4, center: .zero, sweep: sign * .pi * 175 / 180)
+            let layout = SketchPatternLayout(profile: CADID(), frame: frame, entities: [outline], pattern: .circular(circle))
+            let diagram = try XCTUnwrap(RepeatArrangementDiagram(layout: layout, arrangement: .circular))
+            let projection = diagram.projection(in: CGSize(width: 400, height: 180))
+            func pointer(_ degrees: Double) -> CGPoint {
+                let angle = sign * degrees / 180 * .pi
+                return projection.screen(20 * Point2(cos(angle), sin(angle)))
+            }
+            var drag = RepeatArrangementDiagram.Drag(handle: .sweep, down: pointer(175), projection: projection, diagram: diagram)
+            for degrees in [210.0, 290, 350, 385] {
+                let edit = drag.update(at: pointer(degrees))
+                XCTAssertEqual(try XCTUnwrap(edit.values.first), sign * min(360, degrees) / 180 * .pi, accuracy: 1e-9)
+            }
+            XCTAssertEqual(try XCTUnwrap(drag.update(at: pointer(365)).values.first), sign * 340 / 180 * .pi, accuracy: 1e-9)
+        }
+    }
+
     func testLinearRepeatPreservesOrderedStockAndNamedSignedSpacingAcrossAxes() throws {
         let source = CADID(), first = bodyVersion(), second = bodyVersion()
         var draft = ModelCommand(kind: .repeatFeature, amount: "")

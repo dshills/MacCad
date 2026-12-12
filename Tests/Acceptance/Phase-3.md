@@ -731,6 +731,14 @@ The native viewport picked the center of a new circular arrangement in the sourc
 
 All 14 focused tests passed in 0.75 seconds. The full Xcode suite passed 1,024 tests with three opt-in skips and zero failures in 282.88 seconds. Source checksums matched. No test hosts or managed scratch remained, the 96 recovery paths matched their baseline, and the test-generated macOS window state was removed.
 
+## Direct repeat arrangement
+
+The hosted AppKit canvas received pointer drags on a rotated and translated drill plate displayed in inches. A spacing formula locked the handle until consent. Escape kept the formula and the settled preview. Moving the first copy to a 1 mm step kept the preview and disabled Apply when OCCT rejected the overlap. Moving to −16 mm rebuilt two new Ø4 mm holes and removed 64π mm³. Undo and Redo restored the expected body versions, and changing the source canceled the active drag.
+
+For a circular repeat, a 3 mm horizontal center drag changed only X and retained the arithmetic Y formula. The sweep dragged continuously from −175° to −205° across the angle boundary. The exact world-space openings, named count, arithmetic formula, and body ID survived native save and reopen. A separate test exercised both angle directions and the one-turn limit.
+
+All 17 focused tests passed. The full Xcode suite passed 1,049 tests with three opt-in skips and zero failures in 289.10 seconds. Source checksums matched. The test host exited, managed scratch was empty, all 96 recovery paths matched their baseline, and the test-generated window state was removed.
+
 ## Offset start planes for Extrude and Cut
 
 ### Native workflow

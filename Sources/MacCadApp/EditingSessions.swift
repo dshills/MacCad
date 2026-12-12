@@ -1255,17 +1255,32 @@ struct ModelCommand: Equatable {
         switch repeatArrangement { case .linearX: .columns; case .linearY: .rows; case .circular: .instances }
     }
 
-    var repeatCenterHasExpressions: Bool {
-        let coordinates: [ModelInputError.Field] = [.patternCenterX, .patternCenterY]
-        return coordinates.contains { field in
-            if fields.formula(for: fields[field], field: field) != nil { return true }
-            var referencesParameter = false
-            _ = try? Dimensions.evaluateFormula(fields[field], kind: .length, unit: .mm) { _ in
-                referencesParameter = true
-                throw SketchError.invalid("The center references a named parameter.")
-            }
-            return referencesParameter
+    var repeatCenterHasExpressions: Bool { repeatHandleHasFormula(.center, unit: .mm) }
+
+    var repeatSpacingField: ModelInputError.Field { repeatArrangement == .linearY ? .rowSpacing : .columnSpacing }
+
+    func repeatHandleHasFormula(_ handle: RepeatArrangementHandle, unit: LengthUnit) -> Bool {
+        handle.fields(in: self).contains { field in
+            let text = fields[field]
+            return fields.formula(for: text, field: field) != nil
+                || !Dimensions.isDimensionLiteral(text, kind: isAngle(field) ? .angle : .length, unit: unit)
         }
+    }
+
+    mutating func placeRepeatArrangement(_ edit: RepeatArrangementEdit, unit: LengthUnit) {
+        guard kind == .repeatFeature, edit.handle.isAvailable(in: repeatArrangement),
+              allowsRepeatLiteralPlacement || !repeatHandleHasFormula(edit.handle, unit: unit) else { return }
+        let dimensions = edit.handle.fields(in: self)
+        var changed = false
+        for (field, value) in zip(dimensions, edit.values) {
+            guard value.isFinite, let previous = try? dimensionValue(field, unit: unit),
+                  abs(previous - value) > 8 * max(1, abs(previous), abs(value)).ulp else { continue }
+            fields.type(field)
+            fields.formulas[field] = nil
+            fields[field] = isAngle(field) ? "\(Self.numberText(value / .pi * 180)) deg" : "\(Self.numberText(value)) mm"
+            changed = true
+        }
+        if changed { allowsRepeatLiteralPlacement = false }
     }
 
     mutating func placeRepeatCenter(_ center: Point2, unit: LengthUnit) {
@@ -1654,7 +1669,8 @@ struct ModelCommand: Equatable {
             guard let text = ModelNumericInput(field, for: self, sketchSpace: .datum)?.text(in: self) else { continue }
             if let previous = fields.formula(for: text, field: field) {
                 expressions.append(.init(field: field, formula: previous))
-            } else if fields.linksParameter(text, field: field, kind: type, unit: unit) {
+            } else if fields.linksParameter(text, field: field, kind: type, unit: unit)
+                        || kind == .repeatFeature && !Dimensions.isDimensionLiteral(text, kind: type, unit: unit) {
                 expressions.append(.init(field: field, formula: try ParameterFormula(text, unit: unit)))
             }
         }

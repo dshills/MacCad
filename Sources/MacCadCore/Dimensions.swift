@@ -34,6 +34,15 @@ public enum Dimensions {
     public static func angle(_ text: String, locale: Locale = .current) throws -> Double {
         try evaluateExpression(text, kind: .angle, unit: .mm, locale: locale, resolve: nil).value
     }
+    public static func isDimensionLiteral(_ text: String, kind: ParameterKind, unit: LengthUnit,
+                                          locale: Locale = .current) -> Bool {
+        let inputUnit: DimensionExpression.Unit? = switch kind {
+        case .length: .length(unit); case .angle: .degrees; case .number: nil
+        }
+        guard var parser = try? DimensionExpression(normalizedNumber(text), defaultUnit: inputUnit, locale: locale),
+              let quantity = try? parser.evaluate(), !parser.hasArithmetic else { return false }
+        return quantity.isBare || quantity.powers == (inputUnit?.powers ?? .scalar)
+    }
     public static func format(_ millimeters: Double, unit: LengthUnit, locale: Locale = .current) -> String {
         formatEditable(millimeters / unit.multiplier, locale: locale)
     }

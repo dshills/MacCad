@@ -173,6 +173,12 @@ final class SceneDocument: ObservableObject {
         case threadReference(ModelCommand.ThreadReference)
     }
 
+    private struct RepeatArrangementDrag {
+        let token: UUID
+        let evaluation: UUID
+        let handle: RepeatArrangementHandle
+    }
+
     private enum StockScope: Equatable {
         case cut, join, hole, sketchHole
 
@@ -235,6 +241,7 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var entry: Entry?
     @Published private(set) var isWorking = false
     @Published private(set) var isPreviewing = false
+    @Published private var repeatDrag: RepeatArrangementDrag?
     @Published private(set) var importingSTEP = false
     @Published private(set) var exportProgress: ExportProgress?
     @Published private(set) var exportActivity: String?
@@ -535,6 +542,7 @@ final class SceneDocument: ObservableObject {
         get { if case .command(let v) = editingMode { v } else { nil } }
         set {
             if directBodyPlacement != nil, command != newValue { cancelDirectBodyPlacement() }
+            if repeatDrag != nil, command != newValue { repeatDrag = nil }
             if command?.id != newValue?.id { linkedModelScrub = nil; inspectedLoftSection = nil }
             else if inspectedLoftSection != nil, command?.editingProfile != newValue?.editingProfile { inspectedLoftSection = nil }
             if let newValue { editingMode = .command(newValue) } else if case .command = editingMode { editingMode = .none }
@@ -672,11 +680,11 @@ final class SceneDocument: ObservableObject {
     var canUndo: Bool { sketch == nil ? !editing && history.canUndo : canTraverseSketchHistory && sketchHistory.canUndo }
     var canRedo: Bool { sketch == nil ? !editing && history.canRedo : canTraverseSketchHistory && sketchHistory.canRedo }
     var canApplyPreview: Bool {
-        !isDirectBodyPlacementActive && !isCapturingIntersectingProfileTargets && preview != nil && previewMatchesInputs
+        repeatDrag == nil && !isDirectBodyPlacementActive && !isCapturingIntersectingProfileTargets && preview != nil && previewMatchesInputs
             && !isWorking && confirmation == nil && inputIssue == nil
     }
     var canPreviewCommand: Bool {
-        !isDirectBodyPlacementActive && !isCapturingIntersectingProfileTargets && command != nil && !isWorking
+        repeatDrag == nil && !isDirectBodyPlacementActive && !isCapturingIntersectingProfileTargets && command != nil && !isWorking
             && !isPlacingHolePoint && modelPlacement == nil && confirmation == nil
             && !isCheckingVariableFilletEndpoints && (command?.kind != .shell || !isCheckingShellOpenings)
             && (command?.kind != .draft || (command?.draftNeutral != nil && command?.draftWalls.isEmpty == false))
@@ -4719,6 +4727,7 @@ final class SceneDocument: ObservableObject {
 
     private func beginModelPlacement(_ placement: ModelPlacement, preservingResume: Bool = true, includingAutomatic: Bool = false) {
         retireIntersectingProfileTargetCapture()
+        repeatDrag = nil
         let resume = (preservingResume && resumesPreviewAfterPlacement) || (includingAutomatic && automaticPreview)
             || preview != nil || isPreviewing
         _ = stopModelPlacement(); cancelHolePointPlacement()
@@ -5163,6 +5172,49 @@ final class SceneDocument: ObservableObject {
         else { snapPoints = [.zero] }
         return SketchPatternLayout(profile: id, frame: frame, entities: entities, pattern: parameters.cutPattern,
                                    snapPoints: snapPoints, maximumVertices: 16_384)
+    }
+
+    func repeatArrangementDiagram(for command: ModelCommand) -> RepeatArrangementDiagram? {
+        guard command.kind == .repeatFeature, let layout = repeatLayout(for: command) else { return nil }
+        return RepeatArrangementDiagram(layout: layout, arrangement: command.repeatArrangement)
+    }
+
+    var repeatArrangementDrag: UUID? { repeatDrag?.token }
+
+    func setRepeatPlacementConsent(_ allowed: Bool) {
+        guard var command, command.kind == .repeatFeature, command.allowsRepeatLiteralPlacement != allowed else { return }
+        // This flag is editor state. The current OCCT preview still matches the same feature inputs.
+        command.allowsRepeatLiteralPlacement = allowed
+        self.command = command
+    }
+
+    func canDragRepeatArrangement(_ handle: RepeatArrangementHandle) -> Bool {
+        guard let command, command.kind == .repeatFeature, repeatDrag == nil, modelPlacement == nil,
+              !isWorking, !fileFinalizing, confirmation == nil, !commandSearch,
+              handle.isAvailable(in: command.repeatArrangement), repeatSourceFrame(for: command) != nil else { return false }
+        return command.allowsRepeatLiteralPlacement || !command.repeatHandleHasFormula(handle, unit: unit)
+    }
+
+    func beginRepeatArrangementDrag(_ handle: RepeatArrangementHandle) -> UUID? {
+        guard canDragRepeatArrangement(handle) else { return nil }
+        let token = UUID()
+        repeatDrag = RepeatArrangementDrag(token: token, evaluation: authoringPart.evaluationID, handle: handle)
+        return token
+    }
+
+    func finishRepeatArrangementDrag(_ token: UUID, edit: RepeatArrangementEdit?) {
+        guard let drag = repeatDrag, drag.token == token else { return }
+        repeatDrag = nil
+        guard let edit, drag.handle == edit.handle, drag.evaluation == authoringPart.evaluationID,
+              canDragRepeatArrangement(edit.handle) else { return }
+        changeCommand(livePreview: true) { $0.placeRepeatArrangement(edit, unit: unit) }
+    }
+
+    @discardableResult
+    func cancelRepeatArrangementDrag(_ token: UUID? = nil) -> Bool {
+        guard let drag = repeatDrag, token == nil || token == drag.token else { return false }
+        repeatDrag = nil
+        return true
     }
 
     func beginCommand(_ kind: ModelCommand.Kind) {
@@ -6203,6 +6255,10 @@ final class SceneDocument: ObservableObject {
         }
         guard value != previous else { return }
         cancelHolePointPlacement()
+        if previous.kind == .repeatFeature && previous.repeatSource != value.repeatSource {
+            if isPreviewing { cancelLoad(keepingPreview: false) }
+            settledPreview = nil
+        }
         if previous.target != value.target || previous.edgeSlots != value.edgeSlots { clearEdgeInspection() }
         previewMatchesInputs = false; command = value
         let shouldStopPlacement = (bodyPickRole.map { !value.accepts($0) } ?? false)
@@ -7372,7 +7428,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func showCommandInputs() {
-        guard command != nil, confirmation == nil, !isWorking || isPreviewing else { return }
+        guard command != nil, repeatDrag == nil, confirmation == nil, !isWorking || isPreviewing else { return }
         retireIntersectingProfileTargetCapture()
         cancelDirectBodyPlacement()
         cancelHolePointPlacement(); clearEdgeInspection(); automaticPreview = false
@@ -7384,7 +7440,7 @@ final class SceneDocument: ObservableObject {
     }
 
     private func requestPreview(_ command: ModelCommand, delay: Duration = .zero, liveUpdate: Bool = false) {
-        guard !hasActiveModelPlacement, !isPlacingHolePoint, !isCheckingVariableFilletEndpoints else { return }
+        guard repeatDrag == nil, !hasActiveModelPlacement, !isPlacingHolePoint, !isCheckingVariableFilletEndpoints else { return }
         previewMatchesInputs = false
         let feature: Feature
         do { feature = try command.feature(unit: unit); try validateSelection(for: command, feature: feature) }
@@ -7864,6 +7920,7 @@ final class SceneDocument: ObservableObject {
 
     func cancelCommand() {
         guard !fileFinalizing else { return }
+        if cancelRepeatArrangementDrag() { return }
         if isCapturingIntersectingProfileTargets { cancelIntersectingProfileTargetCapture(); return }
         if cancelDirectBodyPlacement() { return }
         if assemblyMotionFaceRequest != nil { assemblyMotionFaceRequest = nil; viewportGeneration = UUID(); return }
@@ -9714,6 +9771,7 @@ final class SceneDocument: ObservableObject {
         }
         previousView = nil; reviewCamera = nil; reviewProfileFeature = nil; profileRepair = nil
         cancelDirectBodyPlacement()
+        repeatDrag = nil
         linkedModelScrub = nil; inspectedLoftSection = nil
         sketchSupportScrub = nil
         if sketch != nil { sketchTools.reset() }
