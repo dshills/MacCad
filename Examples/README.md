@@ -255,4 +255,18 @@ On a fresh copy, select **Base aperture plate**. Follow the [PNG export exercise
 | --- | --- |
 | [![A section through the first four guide holes](screenshots/32-strata-upper.png)](screenshots/32-strata-upper.png) | [![Four continuous passages through the plates above an intact base](screenshots/32-strata-through.png)](screenshots/32-strata-through.png) |
 
+### 33 Altair Tilt Table
+
+[Editable model](33%20Altair%20Tilt%20Table.maccad) · [Sketch through three vertices](../docs/sketching.md#sketch-through-three-vertices) · [Change the plane through MCP](../docs/mcp.md#sketch-through-three-vertices)
+
+[![Altair with a 21-hole blue index plate, copper reference bar and brass posts](screenshots/33-altair-tilt-table.png)](screenshots/33-altair-tilt-table.png)
+
+1. In a copy, choose **Tilting grid → Edit Plane Vertices**. Keep **Origin** and **+X direction** on the front silver bar.
+2. For **+Y side**, choose the top front inside corner of **Left high reference**, the brass post at **(−50, 22, 30) mm**. Open the sketch and finish it.
+3. Switch to **Right** with an **X** section at **0 mm**. The table tilts from **16.26°** to **36.87°**. Its top reaches **34 mm**, up from **18.8 mm**. The 21 bores remain perpendicular to the plate.
+
+| Low copper reference | High brass reference |
+| --- | --- |
+| [![Table sloping gently toward the low reference](screenshots/33-altair-low.png)](screenshots/33-altair-low.png) | [![Steeper table with the front edge fixed](screenshots/33-altair-high.png)](screenshots/33-altair-high.png) |
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

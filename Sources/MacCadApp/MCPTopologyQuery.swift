@@ -50,8 +50,8 @@ extension MacCadMCP {
             "surface": choice(["plane", "cylinder", "other"]), "extrusionCap": choice(["start", "end"]),
             "nearPointMM": ["type": "array", "items": number, "minItems": 3, "maxItems": 3], "withinMM": number
         ], requiring: [])
-        return tool("get_topology", "Read persistent B-rep face, edge, or vertex references from an active body. Filter by geometry type, extrusion cap, or proximity to the exact edge or face centroid or vertex position in the selected coordinate space. Use expectedCount to require the full filtered count before pagination.",
-                    ["body": string, "featureID": string, "kind": choice(TopologyKind.allCases.map(\.rawValue)),
+        return tool("get_topology", "Read persistent B-rep face, edge, or vertex references from an active body. Use beforeFeatureID for historical stock in authored space. Filter by geometry type, extrusion cap, or proximity to the exact edge or face centroid or vertex position in the selected coordinate space. Use expectedCount to require the full filtered count before pagination.",
+                    ["body": string, "featureID": string, "beforeFeatureID": string, "kind": choice(TopologyKind.allCases.map(\.rawValue)),
                      "space": choice(TopologySpace.allCases.map(\.rawValue)), "filter": filter, "expectedCount": integer,
                      "offset": integer, "limit": ["type": "integer", "minimum": 1, "maximum": 500]],
                     requiring: ["body", "kind"], readOnly: true)
@@ -59,11 +59,21 @@ extension MacCadMCP {
 
     func topology(_ args: Arguments, in part: PartEvaluation, geometry: GeometryService) async throws -> Object {
         let id: CADID = try args.required("body")
-        let space: TopologySpace = try args.optional("space") ?? .assembled
-        let body = try activeBody(id, in: part, authored: space == .authored)
+        let anchor: CADID? = try args.optional("beforeFeatureID")
+        let space: TopologySpace = try args.optional("space") ?? (anchor == nil ? .assembled : .authored)
+        let body: EvaluatedBody
+        if let anchor {
+            guard space == .authored, part.package.manifest.features.contains(where: { $0.id == anchor }),
+                  let stock = part.bodies(before: anchor).first(where: { $0.id == id }) else {
+                throw MCPFailure("Choose authored stock available immediately before the requested feature.")
+            }
+            body = stock
+        } else {
+            body = try activeBody(id, in: part, authored: space == .authored)
+        }
         let producer: CADID? = try args.optional("featureID")
         guard producer == nil || producer == body.version.featureId else {
-            throw MCPFailure("The body has a newer feature version. Read its current topology.")
+            throw MCPFailure("The requested feature version does not match this body at the chosen point in history.")
         }
         let kind: TopologyKind = try args.required("kind")
         let offset: Int = try args.optional("offset") ?? 0, limit: Int = try args.optional("limit") ?? 100

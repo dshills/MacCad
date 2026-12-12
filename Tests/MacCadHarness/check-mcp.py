@@ -207,6 +207,7 @@ def check(client, scratch):
     if os.environ.get("MACCAD_CHECK_MERIDIAN") == "1":
         check_assembly_travel(client, scratch)
         print("MacCad MCP verified Meridian adaptive travel, motion preview, Undo and reopen")
+    check_vertex_plane(client, scratch)
     check_target_capture(client, scratch)
     check_end_face_repair(client, scratch)
     check_hole_entry_repair(client, scratch)
@@ -957,6 +958,66 @@ def assert_body_bounds(body, minimum, maximum):
         assert len(body[key]) == len(expected) and all(
             math.isclose(actual, target, abs_tol=1e-7) for actual, target in zip(body[key], expected)
         ), body
+
+
+def check_vertex_plane(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def edit(tool, **args):
+        return call(tool, revision=call("get_model")["document"]["revision"], **args)
+
+    def preview(tool, expected="ready", **args):
+        return wait_for_plan(client, doc, edit(tool, **args), expected)
+
+    profile = edit("create_sketch", plane="XY", shape="rectangle", width=20, height=16)["feature"]["id"]
+    stock = edit("extrude", sketch=profile, distance=12)["bodies"][0]
+    body = stock["id"]
+
+    def corner(x, y, z, **args):
+        page = call("get_topology", body=body, kind="vertex", filter={"nearPointMM": [x, y, z], "withinMM": 1e-5},
+                    expectedCount=1, **args)
+        return page["items"][0]["selector"]
+
+    a, b, c = corner(0, 0, 12), corner(20, 0, 12), corner(0, 16, 12)
+    circle = [dict(id="pad", type="circle", center=[10, 5], radius=1)]
+    preview("create_sketch_geometry", "failed", vertices=[a, a, c], entities=circle)
+    preview("create_sketch_geometry", "failed", vertices=[a, b, c], plane="XY", entities=circle)
+    created = preview("create_sketch_geometry", vertices=[a, b, c], entities=circle, offset=7)
+    sketch = created["results"][0]["featureID"]
+    call("apply_plan", planId=created["planId"])
+    boss = edit("extrude", sketch=sketch, distance=2)
+    pad = next(x["id"] for x in boss["bodies"] if x["id"] != body)
+    cut = edit("create_sketch", plane="XY", shape="circle", radius=1, origin=[15, 10])
+    edit("extrude", sketch=cut["feature"]["id"], mode="cut", target=body, termination={"type": "throughAll"})
+    original = call("get_model")["manifest"]
+    low = corner(0, 16, 0, beforeFeatureID=sketch)
+    assert low["featureID"] == stock["featureID"]
+    call("get_topology", body=body, kind="vertex", beforeFeatureID=profile, error=True)
+    call("get_topology", body=body, kind="vertex", beforeFeatureID=sketch, space="assembled", error=True)
+    preview("replace_vertex_plane", "failed", sketch=sketch, vertices=[a, b, corner(0, 16, 0)])
+    preview("replace_vertex_plane", "failed", sketch=sketch, vertices=[a, b, c])
+    tilt = preview("replace_vertex_plane", sketch=sketch, vertices=[a, b, low])
+    assert call("get_model")["manifest"] == original
+    call("cancel_plan", planId=tilt["planId"])
+    tilt = preview("replace_vertex_plane", sketch=sketch, vertices=[a, b, low])
+
+    def check_height(model, z):
+        shape = next(x for x in model["bodies"] if x["id"] == pad)
+        assert math.isclose(shape["maximumMM"][2], z, abs_tol=1e-5), shape
+        assert math.isclose(shape["volumeMM3"], 2 * math.pi, abs_tol=1e-5)
+
+    check_height(call("apply_plan", planId=tilt["planId"]), 16.8)
+    check_height(edit("history", action="undo"), 21)
+    check_height(edit("history", action="redo"), 16.8)
+    path = str(scratch / "Three vertex plane.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    reopened = client.call("open_document", path=path)
+    check_height(reopened, 16.8)
+    client.call("close_document", document=reopened["id"])
 
 
 def check_target_capture(client, scratch):
@@ -3157,4 +3218,4 @@ if __name__ == "__main__":
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
     if not benchmark_only:
-        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")

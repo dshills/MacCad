@@ -3694,3 +3694,9 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 - Run `check_png_sources`, `check_studio` and `check_saved_view` in the stdio harness. Compare each by-ID PNG to the corresponding selection export, compare an isolated part to the sectioned Blueprint viewport, and check dimensions, revision and selection. Reject wrong source types, stale revisions and scaled sketch output before creating files.
 - Verify overwrite protection, a Studio preset change, and save, update, rename, reopen, recall and delete of a camera with lighting.
 - On [Eclipse](../../Examples/README.md#export-an-isolated-part-and-its-source-sketch), keep the blue base selected while exporting the upper plate and linked sketch. Inspect the 17 openings in each image.
+
+## Local MCP three-vertex planes
+
+- Run `check_vertex_plane` through stdio. Create an offset plane on three corners, extrude a pad and cut the supporting stock afterward. Verify historical discovery, rejection of a later body version, repeated points and conflicting support types. Cancel leaves the model unchanged.
+- Apply the new side vertex, undo, redo and reopen. The same pad reaches 16.8 mm instead of 21 mm and retains 2π mm³.
+- On [Altair](../../Examples/README.md#33-altair-tilt-table), move the side vertex from the low bar to the left brass post. Check the 34 mm upper bound and 18,562.124 mm³ volume again after reopening.

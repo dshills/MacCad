@@ -97,7 +97,7 @@ struct MacCadMCP {
         tool("create_face_sketch", "Create a dimensioned rectangle or circle attached to a persistent planar face. Defaults to the face centroid; explicit origins use local millimeters.",
              sketchArguments.merging(["support": faceSelector], uniquingKeysWith: { existing, _ in existing }),
              requiring: ["revision", "support", "shape"]),
-        sketchGeometryTool,
+        sketchGeometryTool, vertexPlaneTool,
         sketchEditsTool,
         tool("import_sketch_dxf", "Preview a local sketch DXF as an editable sketch in the specified or active component. Omit units or use file to use declared units. Apply or cancel the returned modeling plan.",
              ["revision": integer, "path": string, "componentID": string, "plane": choice(DatumPlane.allCases.map(\.rawValue)),
@@ -319,6 +319,7 @@ struct MacCadMCP {
             try requireRevision(args, in: doc)
             return try await append(faceSketch(args, in: doc.part, geometry: doc.geometry), args: args, in: doc)
         case "maccad_create_sketch_geometry": return try previewSingleStep(.createSketchGeometry, args, in: doc)
+        case "maccad_replace_vertex_plane": return try previewSingleStep(.replaceVertexPlane, args, in: doc)
         case "maccad_edit_sketch_geometry": return try previewSingleStep(.editSketchGeometry, args, in: doc)
         case "maccad_import_sketch_dxf": return try previewSingleStep(.importSketchDXF, args, in: doc)
         case "maccad_loft": return try await append(loft(args, in: doc.part), args: args, in: doc)
@@ -1128,6 +1129,9 @@ struct MacCadMCP {
                     result["entityIDs"] = sketch.entityIDs.mapValues(\.description)
                     result["constraintIDs"] = sketch.constraintIDs.mapValues(\.description)
                     result["projectedEntityIDs"] = sketch.feature.inputs.projectedEntityIDs.map(\.description)
+                case .replaceVertexPlane:
+                    let sketch = try await replacingVertexPlane(args, in: part, geometry: geometry)
+                    edit = try nativeSketchReplacement(sketch, preserving: nil, in: part)
                 case .editSketchGeometry:
                     let sketch = try await sketchEdits(args, in: part, geometry: geometry)
                     edit = try nativeSketchReplacement(sketch.feature, preserving: sketch.relationProfileBaseline, in: part)

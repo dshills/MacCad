@@ -9,6 +9,54 @@ extension MacCadMCP {
         .spline: ["start", "control1", "control2", "end"]
     ]
 
+    private static var planeVertices: Object {
+        let vertex = modelingObject(["body": string, "featureID": string, "reference": string],
+                                    requiring: ["body", "featureID", "reference"])
+        return ["type": "array", "items": vertex, "minItems": 3, "maxItems": 3]
+    }
+
+    static var vertexPlaneTool: Tool {
+        tool("replace_vertex_plane", "Preview changing a three-vertex sketch plane. Read authored vertex selectors with get_topology beforeFeatureID set to the sketch ID. Pass origin, +X and +Y side in order. Review the rebuilt model before Apply.",
+             ["revision": integer, "sketch": string, "vertices": planeVertices], requiring: ["revision", "sketch", "vertices"])
+    }
+
+    private func vertexSupports(_ args: Arguments, in part: PartEvaluation, before sketchID: CADID? = nil) throws -> [FeatureInput] {
+        guard let vertices = try args.array("vertices") as? [Object], vertices.count == 3 else {
+            throw MCPFailure("Choose an origin, +X vertex and +Y side vertex.")
+        }
+        let stock = sketchID.map { part.bodies(before: $0) } ?? part.bodies
+        let supports = try vertices.map { value -> FeatureInput in
+            let pick = Arguments(values: value)
+            let id: CADID = try pick.required("body"), producer: CADID = try pick.required("featureID")
+            let key: String = try pick.required("reference")
+            guard let body = stock.first(where: { $0.id == id }), body.version.featureId == producer,
+                  body.scene.mesh.vertexReferences.values.contains(key) else {
+                throw MCPFailure("Choose a persistent vertex from stock available at this sketch step.")
+            }
+            return .vertex(body.version, key)
+        }
+        let manifest = part.package.manifest
+        let owner = sketchID.map { manifest.componentOwner(ofFeature: $0) } ?? manifest.componentOwner(of: supports[0])
+        guard supports.allSatisfy({ manifest.componentOwner(of: $0) == owner }) else {
+            throw MCPFailure("All three supports must belong to the sketch component.")
+        }
+        return supports
+    }
+
+    func replacingVertexPlane(_ args: Arguments, in part: PartEvaluation, geometry: GeometryService) async throws -> Feature {
+        let id: CADID = try args.required("sketch")
+        guard var sketch = part.package.manifest.features.first(where: { $0.id == id }),
+              sketch.enabled, sketch.isThreeVertexSketch, case .sketch(var parameters) = sketch.parameters else {
+            throw MCPFailure("Choose an enabled three-vertex sketch.")
+        }
+        let supports = try vertexSupports(args, in: part, before: id)
+        guard supports != sketch.sketchPlaneInputs else { throw MCPFailure("The plane already uses these ordered vertices.") }
+        parameters.frame = try await PartEvaluator(geometry: geometry).vertexSketchFrame(supports: supports, in: part)
+        sketch.inputs = supports + sketch.projectedEdgeInputs
+        sketch.parameters = .sketch(parameters)
+        return sketch
+    }
+
     static var sketchGeometryTool: Tool {
         let point: Object = ["type": "array", "items": number, "minItems": 2, "maxItems": 2]
         let entity = modelingObject([
@@ -16,9 +64,9 @@ extension MacCadMCP {
             "position": point, "start": point, "end": point, "center": point, "radius": number,
             "startAngleDegrees": number, "sweepDegrees": number, "control1": point, "control2": point
         ], requiring: ["id", "type"])
-        return tool("create_sketch_geometry", "Stage a native sketch on one datum plane or persistent planar face. Supply local millimeter coordinates, angles in degrees, and ordered constraints by entity alias. Optionally project a parallel boundaryFace with all openings. Use entities: [] for only the boundary. The receipt maps aliases to stable IDs and lists projectedEntityIDs. Apply or cancel the returned modeling plan.",
+        return tool("create_sketch_geometry", "Stage a native sketch on one datum plane, persistent planar face or three ordered vertices (origin, +X, +Y side) from authored topology. Supply local millimeter coordinates, angles in degrees, and ordered constraints by entity alias. Optionally project a parallel boundaryFace with all openings. Use entities: [] for only the boundary. The receipt maps aliases to stable IDs and lists projectedEntityIDs. Apply or cancel the returned modeling plan.",
                     ["revision": integer, "name": string, "componentID": string, "plane": choice(DatumPlane.allCases.map(\.rawValue)),
-                     "support": faceSelector, "offset": number, "offsetFormula": string,
+                     "support": faceSelector, "vertices": planeVertices, "offset": number, "offsetFormula": string,
                      "boundaryFace": faceSelector, "entities": ["type": "array", "items": entity],
                      "constraints": ["type": "array", "items": sketchConstraintDefinition]], requiring: ["revision", "entities"])
     }
@@ -38,19 +86,25 @@ extension MacCadMCP {
     func sketchGeometry(_ args: Arguments, in part: PartEvaluation, geometry: GeometryService, componentID: CADID?) async throws
         -> (feature: Feature, entityIDs: [String: CADID], constraintIDs: [String: CADID]) {
         let plane: DatumPlane? = try args.optional("plane")
-        let support: FeatureInput, frame: SketchFrame, space: SketchCoordinateSpace, owner: CADID?
-        switch (plane, args.values["support"] != nil) {
-        case (let plane?, false):
-            support = .datum(plane); frame = SketchFrame(plane); space = .datum
+        let supports: [FeatureInput], frame: SketchFrame, space: SketchCoordinateSpace, owner: CADID?
+        switch (plane, args.values["support"] != nil, args.values["vertices"] != nil) {
+        case (let plane?, false, false):
+            supports = [.datum(plane)]; frame = SketchFrame(plane); space = .datum
             owner = try componentOwner(args, in: part, fallback: componentID)
-        case (nil, true):
+        case (nil, true, false):
             guard args.values["componentID"] == nil else { throw MCPFailure("A face sketch inherits its supporting component.") }
             let face = try planarFace(Arguments(values: args.object("support")), in: part)
-            support = face.input
+            supports = [face.input]
             frame = try await geometry.frame(of: face.key, on: face.body.scene.solid)
             space = .planarFace
-            owner = part.package.manifest.componentOwner(of: support)
-        default: throw MCPFailure("Choose exactly one datum plane or planar face support.")
+            owner = part.package.manifest.componentOwner(of: face.input)
+        case (nil, false, true):
+            guard args.values["componentID"] == nil else { throw MCPFailure("A vertex plane inherits its supporting component.") }
+            supports = try vertexSupports(args, in: part)
+            frame = try await PartEvaluator(geometry: geometry).vertexSketchFrame(supports: supports, in: part)
+            space = .planarFace
+            owner = part.package.manifest.componentOwner(of: supports[0])
+        default: throw MCPFailure("Choose a single support type for the sketch plane.")
         }
         let offset: Double = try args.optional("offset") ?? 0
         var draft = SketchDraft(coordinateSpace: space), expressions: [FeatureExpression] = []
@@ -95,7 +149,7 @@ extension MacCadMCP {
         if let offsetFormula: String = try args.optional("offsetFormula") {
             expressions.append(try sketchExpression(.planeOffset, offsetFormula))
         }
-        var inputs = [support]
+        var inputs = supports
         var worldIDs: Set<CADID> = []
         if args.values["boundaryFace"] != nil {
             let face = try planarFace(Arguments(values: args.object("boundaryFace")), in: part)

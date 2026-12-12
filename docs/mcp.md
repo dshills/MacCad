@@ -178,6 +178,20 @@ For To Face, use a face selector in `termination`, for example `{"type":"toFace"
 
 Call `maccad_get_sketch_regions` with a solved sketch ID to discover regions formed by lines, circles, and arcs, along with their exact sketch-plane areas and local bounds. Pass the chosen item's `reference` object as `profileRegion` to `maccad_extrude` or `maccad_pocket` to use that region. The reference follows its source curves and junctions when dimensions change. Read the regions again if a topology edit removes the selected boundary.
 
+### Sketch through three vertices
+
+Call `maccad_get_topology` with `kind: "vertex"` and `space: "authored"`. Pass three `items[].selector` objects as `vertices` in `maccad_create_sketch_geometry`, in the order **origin**, **+X direction**, **+Y side**. Omit `plane`, `support` and `componentID`. Each selector must include the body ID, producing feature ID and persistent reference. Choose noncollinear vertices in a single component. Sketch coordinates and plane offsets are local millimeters.
+
+To change the angle in [Altair Tilt Table](../Examples/README.md#33-altair-tilt-table), read the sketch ID of **Tilting grid**. Use that ID as `beforeFeatureID` on each topology query to inspect earlier stock, even if later operations changed it. Historical queries use authored coordinates. Set `expectedCount: 1` and filter by `nearPointMM` and `withinMM: 0.001`.
+
+| Slot | Body | Point in mm |
+| --- | --- | --- |
+| Origin | Front datum | `[-52,-18,0]` |
+| +X direction | Front datum | `[52,-18,0]` |
+| +Y side | Left high reference | `[-50,22,30]` |
+
+Call `maccad_replace_vertex_plane` with `document`, `revision`, `sketch` and the three ordered `vertices`. Check the preview with `maccad_plan_status`. The index table's maximum Z changes from 18.8 to 34 mm with unchanged volume. Apply or cancel the plan. The edit keeps the sketch ID, dimensions, offset and projected links.
+
 ### Capture intersecting stock
 
 For a new fixed-depth Extrude Join or Cut, Through All Cut, Revolve Join or Cut, or sketch-plane Hole, set `captureTargets: true` and omit `target`, `targets` and `preview`. MacCad opens a modeling plan. A Join can name a captured `primaryTarget` to keep its body ID.
