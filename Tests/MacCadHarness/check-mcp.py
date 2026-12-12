@@ -189,6 +189,7 @@ def check(client, scratch):
     check_geometry_measurements(client, scratch)
     check_draft_faces(client, scratch)
     check_sweep(client, scratch)
+    check_thin_extrude(client, scratch)
     check_body_mirror(client, scratch)
     check_body_placement(client, scratch)
     check_hardware(client, scratch)
@@ -341,6 +342,64 @@ def check_sweep(client, scratch):
     call("close_document")
     reopened = client.call("open_document", path=dest)
     assert reopened["bodies"] == changed["bodies"]
+    client.call("close_document", document=reopened["id"])
+
+
+def check_thin_extrude(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def edit(tool, **args):
+        return call(tool, revision=call("get_model")["document"]["revision"], **args)
+
+    def preview(tool, status="ready", **args):
+        return wait_for_plan(client, doc, edit(tool, **args), status)
+
+    def dimensions(width, rows):
+        return edit("set_parameters", parameters=[
+            dict(name="kerf", kind="length", formula=dict(text=f"{width} mm", lengthUnit="mm")),
+            dict(name="vents", kind="number", formula=dict(text=str(rows), lengthUnit="mm"))])
+
+    dimensions(2, 3)
+    outline = edit("create_sketch", plane="XY", shape="rectangle", width=40, height=24)
+    blank = edit("extrude", sketch=outline["feature"]["id"], distance=4)["bodies"][0]
+    centerline = dict(id="vent", type="line", start=[5, 4], end=[35, 4])
+    path = dict(plane="XY", offset=4, entities=[centerline])
+    args = dict(sketch="$path", mode="cut", target=blank["id"], thinWallThickness=1,
+                direction="reverse", termination=dict(type="throughAll"),
+                pattern=dict(type="rectangular", columns=1, rows=2, rowSpacing=5),
+                formulas=dict(thinWallThickness="kerf", rows="vents"))
+    def stage(status="ready", **changes):
+        steps = [{"command": "maccad_create_sketch_geometry", "as": "path", "arguments": path},
+                 {"command": "maccad_extrude", "arguments": dict(args, **changes)}]
+        return preview("preview_plan", status, steps=steps)
+
+    stage("failed", formulas=dict(draftAngle="10 deg"))
+    stage("failed", formulas=dict(instances="4"))
+    stage("failed", thinWallThickness=0, formulas={})
+    stage("failed", profileCurves=["$path.entityIDs.vent"])
+    plan = stage()
+    call("cancel_plan", planId=plan["planId"])
+    assert call("get_model")["document"]["bodies"] == [blank]
+    plan = stage()
+    result = call("apply_plan", planId=plan["planId"])["bodies"][0]
+    assert result["id"] == blank["id"] and math.isclose(result["volumeMM3"], 4 * (960 - 30 * 2 * 3))
+    changed = dimensions(3, 4)
+    assert math.isclose(changed["bodies"][0]["volumeMM3"], 4 * (960 - 30 * 3 * 4))
+    assert edit("history", action="undo")["bodies"] == [result]
+    edit("history", action="redo")
+    ring = edit("create_sketch", plane="XY", shape="circle", origin=[60, 0], radius=5)
+    direct = edit("extrude", sketch=ring["feature"]["id"], distance=8, direction="symmetric", thinWallThickness=2)
+    part = next(b for b in direct["bodies"] if b["id"] != blank["id"])
+    assert_body_bounds(part, [54, -6, -4], [66, 6, 4])
+    assert math.isclose(part["volumeMM3"], 160 * math.pi)
+    dest = str(scratch / "Grille slots.maccad")
+    call("save_document", path=dest)
+    call("close_document")
+    reopened = client.call("open_document", path=dest)
+    assert reopened["bodies"] == direct["bodies"]
     client.call("close_document", document=reopened["id"])
 
 
@@ -3832,4 +3891,4 @@ if __name__ == "__main__":
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
     if not benchmark_only:
-        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, thread discovery and machining, catalog hardware, Draft Faces, Sweep, Mirror Body, body placement and scale, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, thread discovery and machining, catalog hardware, Draft Faces, Sweep, Thin Wall Extrude, Mirror Body, body placement and scale, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")

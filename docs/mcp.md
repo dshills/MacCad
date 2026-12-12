@@ -187,6 +187,18 @@ On an existing stock body, use these steps with `maccad_preview_plan`. Substitut
 
 The pocket cuts inward from the sketch support. It verifies that the target remains one solid and that its exact volume decreases. Use `throughAll: true` for a through cut or `distance` for a blind depth. On a sketch with more than one closed contour, `profileCurves` can select the authored contour entities. Use `maccad_set_extrusion_depth` to change a pocket or extrusion to a fixed depth, keeping the feature and body IDs. Add `distanceFormula` to drive a fixed depth from named parameters.
 
+### Extrude a thin wall or cut a slot pattern
+
+Set `thinWallThickness` on `maccad_extrude` for a wall centered on a connected path of lines and tangent arcs, or a single circle. Enter the full width in mm. A circle of radius 5 with thickness 2 gives radii of 4 and 6 mm. Omit draft angle, profile regions and contour selections for a thin wall.
+
+For a Join or Cut, pass a rectangular or circular `pattern` to repeat the tool within the extrusion. Counts include the seed. In [Lyra](../Examples/README.md#40-lyra-radial-grille), this plan step cuts all the slots at once. The centerline sketch lies on the upper face. Define the length `slot_width` and number `slot_count` first.
+
+```json
+{"command":"maccad_extrude","arguments":{"sketch":"$line","mode":"cut","target":"$blank.bodyID","direction":"reverse","termination":{"type":"throughAll"},"thinWallThickness":1.2,"pattern":{"type":"circular","count":28,"center":[0,0],"sweepDegrees":360},"formulas":{"thinWallThickness":"slot_width","instances":"slot_count"}}}
+```
+
+Use `distanceFormula` for fixed depth. The `formulas` object accepts active dimensions only. Other keys include `startOffset`, `endOffset`, `reverseDepth` and `draftAngle`. For rectangular patterns use `columns`, `rows`, `columnSpacing` or `rowSpacing`. For circular patterns use `instances`, `patternCenterX`, `patternCenterY` or `sweep`.
+
 ### Scope an extrusion or terminate it at a face
 
 Use `target` for a single Join or Cut target. Use `targets` for an ordered list of 2–64 distinct bodies with Fixed Depth Join, Fixed Depth Cut, or Through All Cut. The first target owns the result of a Join. A Cut keeps each target's body ID. Set `termination: {"type": "throughAll"}` in place of a fixed `distance` to cut the full selected stock.

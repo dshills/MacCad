@@ -400,4 +400,16 @@ On a fresh copy, select **Base aperture plate**. Follow the [PNG export exercise
 | --- | --- |
 | [![Section following the 6 mm passage around five returns](screenshots/39-orion-thin.png)](screenshots/39-orion-thin.png) | [![Section through the narrower 4 mm passage](screenshots/39-orion-thick.png)](screenshots/39-orion-thick.png) |
 
+### 40 Lyra Radial Grille
+
+[Editable model](40%20Lyra%20Radial%20Grille.maccad) · [Thin Wall](../docs/solid-modeling.md#extrude-a-thin-wall-from-a-sketch-path) · [Pattern through MCP](../docs/mcp.md#extrude-a-thin-wall-or-cut-a-slot-pattern)
+
+| 28 slots, 1.2 mm wide | 44 slots, 1.8 mm wide |
+| --- | --- |
+| [![Lyra with narrow radial slots and brass trim](screenshots/40-lyra-grille.png)](screenshots/40-lyra-grille.png) | [![Lyra with a denser pattern and wider openings](screenshots/40-lyra-wide.png)](screenshots/40-lyra-wide.png) |
+
+1. Look at **Slot centerline** and **Radial slots** in History. One 32 mm line drives the entire circular pattern. The sleeve and brass bezel use thin walls centered on circles.
+2. On a copy change `slot_count` to **44** and `slot_width` to **1.8 mm**. The combined area of the slots grows from **1,075.2** to **2,534.4 mm²**. The eight recessed mounting holes stay put.
+3. Select **Vent face** and check its volume. It should drop from **36,574.36** to **31,467.16 mm³**.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

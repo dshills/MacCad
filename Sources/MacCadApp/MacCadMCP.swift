@@ -120,10 +120,12 @@ struct MacCadMCP {
              requiring: ["revision", "featureID", "path"]),
         tool("capture_targets", "Preview recapturing stock at a saved Extrude or Revolve Join or Cut, or a sketch-plane Hole. Includes hidden earlier bodies with measurable overlap. A Join keeps its primary if possible. Review targetVersions before applying.",
              ["revision": integer, "featureID": string, "primaryTarget": string], requiring: ["revision", "featureID"]),
-        tool("extrude", "Create a Fixed Depth or To Face Extrude, Join, or Cut, or a Through All Cut. Lengths are millimeters and draftAngle is degrees. Set captureTargets instead of explicit targets for a fixed-depth Join or a fixed-depth or Through All Cut. Capture returns a modeling plan for review, omit preview.",
+        tool("extrude", "Create a Fixed Depth or To Face Extrude, Join, or Cut, or a Through All Cut. Lengths are millimeters and draftAngle is degrees. Use thinWallThickness for total width centered on a sketch path. Join and Cut accept rectangular or circular pattern. Use distanceFormula for depth and formulas for other active dimensions. Set captureTargets instead of explicit targets for a fixed-depth Join or a fixed-depth or Through All Cut. Capture returns a modeling plan for review, omit preview.",
              ["revision": integer, "sketch": string, "distance": number, "direction": choice(["normal", "reverse", "symmetric", "twoSides"]),
               "mode": choice(["newBody", "join", "cut"]), "target": string, "targets": strings, "reverseDepth": number, "startOffset": number,
               "captureTargets": boolean, "primaryTarget": string,
+              "thinWallThickness": number, "pattern": cutPatternSelector,
+              "formulas": modelingObject(extrusionFields.mapValues { _ in string }, requiring: []),
               "draftAngle": number, "distanceFormula": string, "name": string, "preview": boolean, "profileCurves": strings,
               "profileRegion": object,
               "termination": ["type": "object", "properties": ["type": choice(["throughAll", "toFace"]), "face": faceSelector,
@@ -948,12 +950,22 @@ struct MacCadMCP {
         }
         let angle: Double? = try args.optional("draftAngle")
         let parameters = try ExtrudeParameters(distance: distance, direction: args.optional("direction") ?? .normal,
-                                               mode: mode, extent: extent, startOffset: args.optional("startOffset"),
+                                               mode: mode, extent: extent, pattern: cutPattern(args),
+                                               thinWallThickness: args.optional("thinWallThickness"), startOffset: args.optional("startOffset"),
                                                reverseDistance: args.optional("reverseDepth"), profileCurveIDs: args.optional("profileCurves"),
                                                draftAngle: angle.map { $0 * .pi / 180 }, endOffset: endOffset, multipleTargets: targets.count > 1,
                                                profileRegion: args.optional("profileRegion"), requiresEndFaceCoverage: requiresEndFaceCoverage)
+        var expressions = try distanceExpression(args, in: part)
+        let formulas: [String: String] = try args.optional("formulas") ?? [:]
+        let active = Set(Feature.Parameters.extrude(parameters).expressionFields.map(\.0))
+        for (name, source) in formulas.sorted(by: { $0.key < $1.key }) {
+            guard let field = Self.extrusionFields[name], active.contains(field) else {
+                throw MCPFailure("The extrusion formula \(name) requires an enabled dimension.")
+            }
+            expressions.append(.init(field: field, formula: try sketchFormula(source)))
+        }
         return try Feature(.extrude(parameters), inputs: inputs, name: args.optional("name"),
-                           expressions: distanceExpression(args, in: part),
+                           expressions: expressions,
                            componentID: part.package.manifest.componentOwner(ofFeature: sketch))
     }
 

@@ -3764,3 +3764,9 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 - Run `check_sweep` through stdio. Trace a line–arc–line route from a named station. Compare volumes with annular area times remaining length. Verify a station and wall edit together.
 - Reject an invalid station, ambiguous route, disconnected segments and a collapsed bore. Replace the tube with a single solid segment. Verify body identity, Undo and reopen.
 - In [Orion](../../Examples/README.md#39-orion-heat-exchanger), verify all 16 segments, three levels and 0.1 mm clearance to the first fin at both wall thicknesses. Compare section views and reopen the 2 mm variant.
+
+## Local MCP Thin Wall
+
+- Run `check_thin_extrude` through stdio. Reject zero width, contour selection and inactive formulas. Cancel a rectangular slot pattern and verify the stock is unchanged.
+- Change width and row count together. Compare through-cut volume, Undo and Redo. Extrude a symmetric annulus directly, verify its radii and volume and reopen both solids.
+- In [Lyra](../../Examples/README.md#40-lyra-radial-grille), compare the two vent areas with the volume removed from the 3.5 mm face. Include all eight counterbores in the calculation.

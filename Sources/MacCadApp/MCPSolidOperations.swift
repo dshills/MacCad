@@ -39,6 +39,11 @@ extension MacCadMCP {
         "instances": .instances, "patternCenterX": .patternCenterX, "patternCenterY": .patternCenterY, "sweep": .sweep
     ]
 
+    static let extrusionFields: [String: ModelInputError.Field] = patternFields.merging([
+        "thinWallThickness": .thinWallThickness, "startOffset": .startOffset, "endOffset": .endOffset,
+        "reverseDepth": .reverseDistance, "draftAngle": .extrudeDraftAngle
+    ], uniquingKeysWith: { _, value in value })
+
     static var fittedPartTool: Tool {
         let formulas = modelingObject(["clearance": string, "thickness": string], requiring: [])
         return tool("fitted_part", "Preview an open enclosure, L bracket or adapter sleeve around the local rectangular bounds of a source body. Clearance and thickness in mm. By default the new part follows the source. Use followsSource false to hold its pose. Use replace with a fitted feature ID to revise the fit.",
