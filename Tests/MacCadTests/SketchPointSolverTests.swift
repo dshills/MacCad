@@ -124,6 +124,175 @@ final class SketchPointSolverTests: XCTestCase {
         XCTAssertEqual(try mixed.thinWallProfile(thickness: 1), try untyped.thinWallProfile(thickness: 1))
     }
 
+    func testDirectTranslationKeepsMixedProfileAndFollowsConstructionTJunction() throws {
+        let bottom = SketchEntity(.line(.zero, Point2(30, 0)))
+        let right = SketchEntity(.arc(center: Point2(30, 8), radius: 8, startAngle: 3 * .pi / 2, sweep: .pi))
+        let top = SketchEntity(.line(Point2(30, 16), Point2(0, 16)))
+        let left = SketchEntity(.arc(center: Point2(0, 8), radius: 8, startAngle: .pi / 2, sweep: .pi))
+        let branch = SketchEntity(.line(Point2(15, 0), Point2(15, -10)), construction: true)
+        let circle = SketchEntity(.circle(center: Point2(15, -10), radius: 4), construction: true)
+        let external = SketchEntity(.point(Point2(70, 80)))
+        let length = SketchConstraint(.length, [bottom.wholeReference], .scalar(30))
+        let radius = SketchConstraint(.radius, [circle.wholeReference], .scalar(4))
+        let draft = SketchDraft(entities: [bottom, right, top, left, branch, circle, external], constraints: [length, radius])
+        let source = try solver.solve(draft)
+        XCTAssertTrue(source.status.accepted)
+        XCTAssertEqual(try SketchRegions.find(in: source.sketch).count, 1)
+        let anchor = SketchRef(branch.id, .end)
+        let plan = try source.sketch.planDirectTransform(.translate, from: anchor)
+        let included = Set([bottom.id, right.id, top.id, left.id, branch.id, circle.id])
+        XCTAssertEqual(plan.entityIDs, included)
+        XCTAssertFalse(plan.lockedX)
+        XCTAssertFalse(plan.lockedY)
+        XCTAssertNil(try plan.edit(to: plan.anchorPosition))
+        let offset = Point2(15, -6)
+        let edit = try XCTUnwrap(plan.edit(to: plan.anchorPosition + offset))
+        XCTAssertEqual(edit.entityIDs, included)
+        let after = try solver.solve(edit.draft)
+        XCTAssertTrue(after.status.accepted)
+        try edit.validate(after: after.sketch)
+        XCTAssertEqual(after.sketch.entities.map(\.id), draft.entities.map(\.id))
+        XCTAssertEqual(after.sketch.constraints, draft.constraints)
+        assertPoint(try XCTUnwrap(after.sketch.point(anchor)), plan.anchorPosition + offset)
+        assertPoint(try XCTUnwrap(after.sketch.point(.init(circle.id, .center))), Point2(30, -16))
+        assertPoint(try XCTUnwrap(after.sketch.point(external.wholeReference)), Point2(70, 80))
+        XCTAssertEqual(try SketchRegions.find(in: after.sketch).map(\.id), try SketchRegions.find(in: source.sketch).map(\.id))
+    }
+
+    func testDirectTranslationRejectsAnchoredGroupAndStillMovesIndependentGeometry() throws {
+        let base = SketchEntity(.line(.zero, Point2(20, 0)))
+        let branch = SketchEntity(.line(Point2(10, 0), Point2(10, 10)), construction: true)
+        let outside = SketchEntity(.point(Point2(-20, -20)))
+        let anchor = SketchRef(branch.id, .end), baseStart = SketchRef(base.id, .start)
+        var draft = SketchDraft(entities: [base, branch, outside])
+        draft.constraints = [SketchConstraint(.fixPoint, [baseStart], .point(.zero))]
+        XCTAssertThrowsError(try draft.planDirectTransform(.translate, from: anchor)) {
+            XCTAssertTrue($0.localizedDescription.contains("fixed"))
+        }
+        XCTAssertEqual(try draft.planDirectTransform(.translate, from: outside.wholeReference).entityIDs, [outside.id])
+        draft.constraints = [SketchConstraint(.horizontalDistance, [.origin, baseStart], .scalar(0))]
+        XCTAssertThrowsError(try draft.planDirectTransform(.translate, from: anchor))
+        draft.constraints = []
+        XCTAssertThrowsError(try draft.planDirectTransform(.translate, from: anchor, excludingProjected: [base.id]))
+        let copies = try SketchRectangularPattern(sourceIDs: [base.id], columns: 2, rows: 1, columnSpacing: 40, rowSpacing: 0)
+        let linked = try draft.settingRectangularPattern(copies)
+        XCTAssertThrowsError(try linked.planDirectTransform(.translate, from: anchor)) {
+            XCTAssertTrue($0.localizedDescription.contains("linked"))
+        }
+    }
+
+    func testDirectTransformRejectsNewContactsAndChangesOutsideThePlan() throws {
+        let baseline = SketchEntity(.line(Point2(0, 0), Point2(30, 0)), construction: true)
+        let moving = SketchEntity(.point(Point2(10, 10)))
+        let stationary = SketchEntity(.point(Point2(50, 70)))
+        let draft = SketchDraft(entities: [baseline, moving, stationary])
+        let plan = try draft.planDirectTransform(.translate, from: moving.wholeReference)
+        let contact = try XCTUnwrap(plan.edit(to: Point2(10, 0)))
+        XCTAssertThrowsError(try contact.validate(after: contact.draft)) {
+            XCTAssertTrue($0.localizedDescription.contains("separate line"))
+        }
+        let coincidence = try XCTUnwrap(plan.edit(to: Point2(50, 70)))
+        XCTAssertThrowsError(try coincidence.validate(after: coincidence.draft)) {
+            XCTAssertTrue($0.localizedDescription.contains("coincide"))
+        }
+        let edit = try XCTUnwrap(plan.edit(to: Point2(10, 20)))
+        var solverDrift = edit.draft
+        solverDrift.entities[2].curve = .point(Point2(50, 70.05))
+        XCTAssertThrowsError(try edit.validate(after: solverDrift)) {
+            XCTAssertTrue($0.localizedDescription.contains("beyond the proposed movement"))
+        }
+    }
+
+    func testDirectTranslationPreservesIndependentProfileTopology() throws {
+        let a = SketchEntity(.circle(center: .zero, radius: 12))
+        let b = SketchEntity(.circle(center: Point2(40, 0), radius: 9))
+        let draft = SketchDraft(entities: [a, b])
+        let plan = try draft.planDirectTransform(.translate, from: .init(b.id, .center))
+        let crossing = try XCTUnwrap(plan.edit(to: Point2(17, 0)))
+        XCTAssertThrowsError(try crossing.validate(after: crossing.draft)) {
+            XCTAssertTrue($0.localizedDescription.contains("profile topology"))
+        }
+        let separate = try XCTUnwrap(plan.edit(to: Point2(40, 15)))
+        try separate.validate(after: separate.draft)
+    }
+
+    func testDirectDeformationKeepsFixedAndDimensionedAxesAndRejectsReverseEdge() throws {
+        var draft = SketchDraft()
+        let ids = try draft.rectangle(.zero, Point2(40, 25))
+        let corner = SketchRef(ids[2], .start), base = SketchRef(ids[0], .start)
+        let width = SketchConstraint(.length, [SketchRef(ids[0], .entity)], .scalar(40))
+        draft.constraints += [width, .init(.fixPoint, [base], .point(.zero))]
+        let source = try solver.solve(draft)
+        XCTAssertTrue(source.status.accepted)
+        let plan = try source.sketch.planDirectTransform(.deform, from: corner)
+        XCTAssertTrue(plan.lockedX)
+        XCTAssertFalse(plan.lockedY)
+        XCTAssertThrowsError(try plan.edit(to: Point2(45, 35))) {
+            XCTAssertTrue($0.localizedDescription.contains("X movement is fixed"))
+        }
+        for height in [0.0, -5] {
+            XCTAssertThrowsError(try plan.edit(to: Point2(40, height))) {
+                XCTAssertTrue($0.localizedDescription.contains("collapse or reverse"))
+            }
+        }
+        let edit = try XCTUnwrap(plan.edit(to: Point2(40, 35)))
+        let after = try solver.solve(edit.draft)
+        XCTAssertTrue(after.status.accepted)
+        try edit.validate(after: after.sketch)
+        XCTAssertEqual(after.sketch.entities.map(\.id), ids)
+        XCTAssertEqual(after.sketch.constraints, draft.constraints)
+        XCTAssertEqual(edit.entityIDs, Set(ids.dropFirst()))
+        assertPoint(try XCTUnwrap(after.sketch.point(base)), .zero)
+        assertPoint(try XCTUnwrap(after.sketch.point(corner)), Point2(40, 35))
+        assertPoint(try XCTUnwrap(after.sketch.point(.init(ids[2], .end))), Point2(0, 35))
+    }
+
+    func testDirectDeformationPropagatesRelativeDistanceAndDiagnosesUnsupportedRelations() throws {
+        let a = SketchEntity(.point(Point2(3, 5)))
+        let b = SketchEntity(.point(Point2(14, 15)))
+        let c = SketchEntity(.line(Point2(20, 30), Point2(35, 40)))
+        let span = SketchConstraint(.horizontalDistance, [a.wholeReference, b.wholeReference], .scalar(11))
+        let height = SketchConstraint(.verticalDistance, [.origin, b.wholeReference], .scalar(15))
+        var draft = SketchDraft(entities: [a, b, c], constraints: [span, height])
+        let plan = try draft.planDirectTransform(.deform, from: b.wholeReference)
+        XCTAssertFalse(plan.lockedX)
+        XCTAssertTrue(plan.lockedY)
+        let edit = try XCTUnwrap(plan.edit(to: Point2(21, 15)))
+        let after = try solver.solve(edit.draft)
+        XCTAssertTrue(after.status.accepted)
+        try edit.validate(after: after.sketch)
+        assertPoint(try XCTUnwrap(after.sketch.point(a.wholeReference)), Point2(10, 5))
+        assertPoint(try XCTUnwrap(after.sketch.point(b.wholeReference)), Point2(21, 15))
+        XCTAssertEqual(after.sketch.constraints, draft.constraints)
+
+        draft.constraints.append(SketchConstraint(.length, [c.wholeReference], .scalar(325.squareRoot())))
+        XCTAssertThrowsError(try draft.planDirectTransform(.deform, from: b.wholeReference)) {
+            XCTAssertTrue($0.localizedDescription.contains("Horizontal or Vertical"))
+        }
+        draft.constraints.removeLast()
+        draft.entities.append(.init(.circle(center: Point2(30, 60), radius: 5), construction: true))
+        XCTAssertThrowsError(try draft.planDirectTransform(.deform, from: b.wholeReference)) {
+            XCTAssertTrue($0.localizedDescription.contains("point-and-line"))
+        }
+    }
+
+    func testDirectDeformationPreservesAWholeLinesFixedMidpoint() throws {
+        let line = SketchEntity(.line(Point2(10, 5), Point2(30, 5)))
+        let horizontal = SketchConstraint(.horizontal, [line.wholeReference])
+        let fixed = SketchConstraint(.fixPoint, [line.wholeReference], .point(Point2(20, 5)))
+        let draft = SketchDraft(entities: [line], constraints: [horizontal, fixed])
+        let plan = try draft.planDirectTransform(.deform, from: .init(line.id, .end))
+        XCTAssertFalse(plan.lockedX)
+        XCTAssertTrue(plan.lockedY)
+        let edit = try XCTUnwrap(plan.edit(to: Point2(36, 5)))
+        let solved = try solver.solve(edit.draft)
+        XCTAssertTrue(solved.status.accepted)
+        try edit.validate(after: solved.sketch)
+        assertPoint(try XCTUnwrap(solved.sketch.point(.init(line.id, .start))), Point2(4, 5))
+        assertPoint(try XCTUnwrap(solved.sketch.point(.init(line.id, .end))), Point2(36, 5))
+        XCTAssertEqual(solved.sketch.constraints, [horizontal, fixed])
+    }
+
     private func assertPoint(_ actual: Point2, _ expected: Point2, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertEqual(actual.x, expected.x, accuracy: 1e-7, file: file, line: line)
         XCTAssertEqual(actual.y, expected.y, accuracy: 1e-7, file: file, line: line)

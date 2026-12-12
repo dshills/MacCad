@@ -20,6 +20,7 @@ struct SketchNavigationInput: NSViewRepresentable {
     var deleteSelection: () -> Bool
     var sketchContextMenu: () -> NSMenu?
     var optionChanged: (Bool) -> Void = { _ in }
+    var interactionInterrupted: () -> Void = {}
 
     func makeNSView(context: Context) -> EventSurface { EventSurface() }
 
@@ -27,6 +28,7 @@ struct SketchNavigationInput: NSViewRepresentable {
         view.pan = pan; view.magnify = magnify; view.deleteSelection = deleteSelection
         view.sketchContextMenu = sketchContextMenu
         view.optionChanged = optionChanged
+        view.interactionInterrupted = interactionInterrupted
     }
 
     static func dismantleNSView(_ view: EventSurface, coordinator: ()) { view.stopMonitoring() }
@@ -37,6 +39,7 @@ struct SketchNavigationInput: NSViewRepresentable {
         var deleteSelection: (() -> Bool)?
         var sketchContextMenu: (() -> NSMenu?)?
         var optionChanged: ((Bool) -> Void)?
+        var interactionInterrupted: (() -> Void)?
         var presentContextMenu: ((NSMenu, NSPoint) -> Void)?
         private var monitor: Any?
         private var rightPress: (location: NSPoint, didDrag: Bool, allowsMenu: Bool)?
@@ -49,7 +52,9 @@ struct SketchNavigationInput: NSViewRepresentable {
         override func viewWillMove(toWindow newWindow: NSWindow?) {
             stopMonitoring()
             super.viewWillMove(toWindow: newWindow)
-            guard newWindow != nil else { return }
+            guard let newWindow else { return }
+            NotificationCenter.default.addObserver(self, selector: #selector(windowLostKey),
+                                                   name: NSWindow.didResignKeyNotification, object: newWindow)
             monitor = NSEvent.addLocalMonitorForEvents(matching: [
                 .scrollWheel, .magnify, .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseDragged, .rightMouseUp, .keyDown, .flagsChanged
             ]) { [weak self] event in
@@ -60,8 +65,11 @@ struct SketchNavigationInput: NSViewRepresentable {
 
         func stopMonitoring() {
             if let monitor { NSEvent.removeMonitor(monitor) }
+            NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
             monitor = nil; rightPress = nil; keyboardAnchor = nil; leftPressInCanvas = false
         }
+
+        @objc private func windowLostKey(_ notification: Notification) { interactionInterrupted?() }
 
         func handleNavigation(_ event: NSEvent) -> NSEvent? {
             if event.type == .flagsChanged {

@@ -62,6 +62,8 @@ struct CommandSearch: View {
             .circle: "draw round center radius", .arc: "draw curve three points",
             .spline: "draw cubic Bezier control points", .trim: "remove span",
             .extend: "lengthen line arc endpoint close gap boundary",
+            .translate: "drag move connected group rigid",
+            .deform: "drag reshape orthogonal sketch corner stretch",
         ]
 
         private var spec: Spec {

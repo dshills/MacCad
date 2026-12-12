@@ -3267,6 +3267,14 @@ A reverse extrusion with a 2 mm start offset spanned Y = −2 to 10 mm at 12 mm 
 
 All five focused tests passed. The full Xcode suite passed 1,126 tests with three opt-in skips and zero failures in 297.75 seconds of testing. Source hashes matched. All test instances exited, managed scratch was empty, and the recovery and MacCad `/tmp` inventories matched their baselines.
 
+## Connected sketch Translate and Deform
+
+The hosted native canvas showed both tools in its floating toolbar. For the screenshot, the test drove the canvas gesture handlers to preview an XZ plate at 40 × 35 mm while its 25 mm original height remained dashed. The inspector showed the named `plate_width` still at 40 mm. The captured preview left the draft untouched.
+
+The released XZ gesture rebuilt the same 6 mm solid from 6,000 to 8,400 mm³. The tests also verified physical bounds, one Sketch Undo, Redo, native reopening, positive STL volume, and a post-reopen change to the named width. The XY translation carried a rounded profile and a construction T-junction 15 mm in X and −8 mm in Y, preserved its radius expression and exact solid volume, and left an unrelated fixed circle in place. A YZ case canceled downstream work while the geometry worker was held, then completed a fresh gesture. A separate existing Hole outside the translated stock blocked release. Invalid locked-axis and collapsing targets, Option bypass, and stale release left the original draft intact.
+
+All 22 focused sketch and relation tests passed. The integrated Xcode suite with both templates passed 1,139 tests with three opt-in skips and zero failures in 299.86 seconds. Build input checksums and the recovery catalog matched their baselines. All test instances exited, and managed test scratch and MacCad entries in `/tmp` were empty.
+
 ## Editable part templates
 
 The hosted native File menu opened an untitled Mounting Plate. The 80 × 50 × 5 mm starting solid had four Ø3.2 mm through holes. Editing it to 100 × 50 × 6 mm with Ø4 mm holes and a 15 mm horizontal edge offset kept the same body ID and moved the holes to X = ±35 mm and Y = ±15 mm. Native shop drawing callouts followed the edits, which also survived Undo, Redo, and package reopening. The viewport was captured with the native Metal renderer.

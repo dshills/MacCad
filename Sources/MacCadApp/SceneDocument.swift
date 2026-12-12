@@ -4848,7 +4848,7 @@ final class SceneDocument: ObservableObject {
             let (preview, candidate) = try await document.evaluateSketchGeometry(proposed, source: selected, created: [],
                                                                                  action: relation.kind.title.lowercased() + " relation")
             let before = baseline.sketch, after = preview.session.draft
-            try await document.runDetached { try Self.validateRelationProfiles(before: before, after: after) }
+            try await document.runDetached { try Self.validateSketchProfiles(before: before, after: after, action: "relation") }
             let base = document.part
             let result = candidate.result
             guard Set(result.active.keys) == Set(base.active.keys), preview.rebuiltBodies?.allSatisfy({ body in
@@ -4869,18 +4869,18 @@ final class SceneDocument: ObservableObject {
         }
     }
 
-    nonisolated private static func validateRelationProfiles(before: SketchDraft, after: SketchDraft) throws {
+    nonisolated private static func validateSketchProfiles(before: SketchDraft, after: SketchDraft, action: String) throws {
         let contours = Set(ProfileContour.closed(in: before).map { Set($0.entities) })
         let updated = Set(ProfileContour.closed(in: after).map { Set($0.entities) })
-        guard contours.isSubset(of: updated) else { throw SketchError.invalid("This relation opens an existing closed contour.") }
+        guard contours.isSubset(of: updated) else { throw SketchError.invalid("This \(action) opens an existing closed contour.") }
         guard let regions = try? SketchRegions.find(in: before), !regions.isEmpty else { return }
         try Task.checkCancellation()
         let afterRegions: Set<SketchRegionReference>
         do { afterRegions = Set(try SketchRegions.find(in: after).map(\.reference)) }
         catch is CancellationError { throw CancellationError() }
-        catch { throw SketchError.invalid("This relation makes an existing closed region unusable. \(error.localizedDescription)") }
+        catch { throw SketchError.invalid("This \(action) makes an existing closed region unusable. \(error.localizedDescription)") }
         guard Set(regions.map(\.reference)).isSubset(of: afterRegions) else {
-            throw SketchError.invalid("This relation removes an existing closed region.")
+            throw SketchError.invalid("This \(action) removes an existing closed region.")
         }
     }
 
@@ -4983,6 +4983,59 @@ final class SceneDocument: ObservableObject {
     }
 
     func removeSketchMirror(_ id: CADID) { editSketch { $0 = try $0.removingSketchMirror(id) } }
+
+    func beginSketchDirectGesture(_ kind: SketchDirectTransformKind, at anchor: SketchRef) throws -> SketchDirectGesture? {
+        guard canChooseSketchTool, !commandSearch, !saving, !isExporting, !isSolvingSketchDraft, let sketch,
+              sketchTools.tool.directTransform == kind else { return nil }
+        error = nil
+        let plan = try sketch.draft.planDirectTransform(kind, from: anchor,
+                                                        excludingProjected: sketch.projectedEntities.union(sketch.linkedEntities))
+        let manifest = part.package.manifest
+        return SketchDirectGesture(kind: kind, anchor: anchor, plan: plan, canvas: sketchCanvasGeneration,
+                                   activation: sketchTools.toolActivation, cancellation: sketchTools.cancellation,
+                                   document: manifest.documentId, revision: manifest.revision)
+    }
+
+    func sketchDirectGestureIsCurrent(_ gesture: SketchDirectGesture) -> Bool {
+        let manifest = part.package.manifest
+        return showsSketchCanvas && !hasSketchPreviewCommand && !fileFinalizing && !saving && !isExporting
+            && !commandSearch && !isSolvingSketchDraft
+            && gesture.canvas == sketchCanvasGeneration && gesture.activation == sketchTools.toolActivation
+            && gesture.cancellation == sketchTools.cancellation && gesture.kind == sketchTools.tool.directTransform
+            && gesture.document == manifest.documentId && gesture.revision == manifest.revision
+    }
+
+    @discardableResult
+    func finishSketchDirectGesture(_ gesture: SketchDirectGesture, to target: Point2) -> Bool {
+        guard !isWorking, sketchDirectGestureIsCurrent(gesture), let source = sketch else { return false }
+        do {
+            guard let edit = try gesture.plan.edit(to: target) else { return false }
+            var proposed = source; proposed.draft = edit.draft
+            let action = gesture.kind == .translate ? "translation" : "deformation"
+            run(previewing: true) { document in
+                let (preview, candidate) = try await document.evaluateSketchGeometry(proposed, source: edit.entityIDs,
+                                                                                     created: [], action: action)
+                let solved = preview.session.draft
+                let before = source.draft
+                try await document.runDetached {
+                    try edit.validate(after: solved)
+                    if before.entities.contains(where: { $0.contributesToProfile && $0.curve.kind == .spline }) {
+                        try Self.validateSketchProfiles(before: before, after: solved, action: action)
+                    }
+                }
+                guard Set(candidate.result.active.keys) == Set(document.part.active.keys) else {
+                    throw SketchError.invalid("The \(action) would change the set of solid bodies.")
+                }
+                try Task.checkCancellation()
+                guard document.sketchDirectGestureIsCurrent(gesture) else { return }
+                document.sketchHistory.record(source, gesture: nil)
+                document.sketch = preview.session
+                document.sketchEditFeedback = SketchEditFeedback()
+                document.profileIssues = []
+            }
+            return true
+        } catch { report(error); return false }
+    }
 
     var canBeginSketchMove: Bool {
         canBeginSketchPreviewCommand && sketchTools.tool == .select && sketchTools.marquee == nil && !selectedSketchCurveIDs.isEmpty

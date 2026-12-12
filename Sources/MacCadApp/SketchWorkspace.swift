@@ -650,13 +650,15 @@ final class SketchTools: ObservableObject {
 
     enum Tool: String, CaseIterable {
         case select = "Select", point = "Point", line = "Line", rectangle = "Rectangle", circle = "Circle"
-        case arc = "Arc", spline = "Spline", trim = "Trim", extend = "Extend"
+        case arc = "Arc", spline = "Spline", trim = "Trim", extend = "Extend", translate = "Translate", deform = "Deform"
 
         var icon: String {
             switch self {
             case .select: "cursorarrow"; case .point: "diamond"; case .line: "line.diagonal"; case .rectangle: "rectangle"; case .circle: "circle"
             case .arc: "point.topleft.down.to.point.bottomright.curvepath"; case .spline: "scribble"
             case .trim: "scissors"; case .extend: "arrow.right.to.line"
+            case .translate: "arrow.up.and.down.and.arrow.left.and.right"
+            case .deform: "arrow.up.right"
             }
         }
 
@@ -671,13 +673,20 @@ final class SketchTools: ObservableObject {
             case .spline: ["Place the start point", "Place control point 1", "Place control point 2", "Place the end point"]
             case .trim: ["Click the span to remove"]
             case .extend: ["Click a line or arc endpoint"]
+            case .translate: ["Drag a point to move its connected geometry"]
+            case .deform: ["Drag a point to reshape its connected lines"]
             }
         }
 
         var pointCount: Int {
             switch self {
-            case .point: 1; case .line, .rectangle, .circle: 2; case .arc: 3; case .spline: 4; case .select, .trim, .extend: 0
+            case .point: 1; case .line, .rectangle, .circle: 2; case .arc: 3; case .spline: 4
+            case .select, .trim, .extend, .translate, .deform: 0
             }
+        }
+
+        var directTransform: SketchDirectTransformKind? {
+            switch self { case .translate: .translate; case .deform: .deform; default: nil }
         }
     }
 
@@ -967,7 +976,7 @@ final class SketchTools: ObservableObject {
         }
         let second = points[1]
         switch tool {
-        case .select, .point, .trim, .extend: return
+        case .select, .point, .trim, .extend, .translate, .deform: return
         case .rectangle: try draft.rectangle(first, second, attachingFirst: snaps[0], attachingOpposite: snaps[1])
         case .line:
             let endpoint = lineIntent.axis?.aligning(second, to: first) ?? second
@@ -1009,8 +1018,43 @@ final class SketchTools: ObservableObject {
     }
 }
 
+struct SketchDirectDrag {
+    let gesture: SketchDirectGesture
+    let grabOffset: Point2
+    var location: CGPoint?
+    var target: Point2?
+    var edit: SketchDirectTransformEdit?
+    var diagnostic: String?
+    var snapBypassed = false
+
+    mutating func update(at location: CGPoint, in plane: Paper, stationary snapEntities: [SketchEntity],
+                         snapToGrid: Bool, bypassSnaps: Bool) {
+        guard self.location != location || snapBypassed != bypassSnaps else { return }
+        self.location = location
+        snapBypassed = bypassSnaps
+        let raw = plane.world(location) + grabOffset
+        var proposed = raw
+        if !bypassSnaps {
+            let handles = [(SketchRef.origin, Point2.zero)] + snapEntities.flatMap { $0.pointHandles
+                .filter { !$0.reference.role.isSplineControl }
+            }
+            proposed = plane.inferDrawingSnap(at: plane.screen(raw), handles: handles, entities: snapEntities,
+                                               lineStart: nil, gridStep: snapToGrid ? plane.gridInterval : nil).point
+            let anchor = gesture.plan.anchorPosition
+            let tolerance = 4 / plane.scale
+            if gesture.plan.lockedX, abs(raw.x - anchor.x) <= tolerance { proposed.x = anchor.x }
+            if gesture.plan.lockedY, abs(raw.y - anchor.y) <= tolerance { proposed.y = anchor.y }
+        }
+        target = nil; edit = nil; diagnostic = nil
+        do {
+            edit = try gesture.plan.edit(to: proposed)
+            if edit != nil { target = proposed }
+        } catch { diagnostic = error.localizedDescription }
+    }
+}
+
 private struct SketchHoverState {
-    enum CanvasDrag { case pan(Point2), point(Paper.PointDrag), marquee, ignored }
+    enum CanvasDrag { case pan(Point2), point(Paper.PointDrag), direct(SketchDirectDrag), marquee, ignored }
     struct Trim { let draft: SketchDraft, curve: CADID, plan: Result<SketchTrimPlan, Error>, span: SketchTrim? }
     struct Extend { let draft: SketchDraft, reference: SketchRef, preview: Result<SketchExtend, Error> }
 
@@ -1018,6 +1062,10 @@ private struct SketchHoverState {
     var trim: Trim?, extend: Extend?, guidePoint: Point2?, inference: SketchDrawingInference?, drawingPointer: CGPoint?
     var snapBypassed = false
     var canvasDrag: CanvasDrag?
+    var directDrag: SketchDirectDrag? {
+        if case .direct(let drag) = canvasDrag { return drag }
+        return nil
+    }
 
     var hasHover: Bool {
         hover != nil || pastePointer != nil || patternCenterPointer != nil
@@ -1114,6 +1162,7 @@ struct SketchCanvas: View {
     let session: SketchSession
     let active: Bool
     @State private var interaction = SketchHoverState()
+    @State private var releasedDirectPreview: SketchDirectTransformEdit?
     @GestureState private var trackingDrag = false
     @State private var framing = Paper.Framing.initial
     @State private var cache = SketchCanvasCache()
@@ -1179,9 +1228,13 @@ struct SketchCanvas: View {
                                               guard document.canDeleteSketchSelection else { return false }
                                               document.deleteSelectedSketchCurves(); return true
                                           }, sketchContextMenu: makeSelectionMenu, optionChanged: { bypass in
+                                              if let location = interaction.directDrag?.location {
+                                                  updateDirectDrag(at: location, plane: plane, bypassSnaps: bypass)
+                                                  return
+                                              }
                                               guard let location = interaction.drawingPointer else { return }
                                               updateDrawingInference(at: location, plane: plane, bypassing: bypass)
-                                          }).accessibilityHidden(true)
+                                          }, interactionInterrupted: cancelDirectCanvasDrag).accessibilityHidden(true)
                 }
             }
             .overlay(alignment: .topLeading) {
@@ -1227,6 +1280,8 @@ struct SketchCanvas: View {
                         splineControls
                     } else if tools.tool == .arc {
                         arcControls
+                    } else if tools.tool.directTransform != nil {
+                        directTransformStatus
                     } else if tools.tool != .select {
                         Text(trimPrompt(trim) ?? tools.tool.prompts[min(tools.guides.count, tools.tool.prompts.count - 1)])
                             .foregroundStyle(style.ink).allowsHitTesting(false)
@@ -1236,7 +1291,7 @@ struct SketchCanvas: View {
                             .onDisappear { selectionActionsFrame = .null }
                             .frame(maxWidth: max(44, proxy.size.width - (proxy.size.width < 800 ? 162 : 24)), alignment: .leading)
                     }
-                    if tools.tool.pointCount > 0, !document.hasSketchPreviewCommand {
+                    if (tools.tool.pointCount > 0 || tools.tool.directTransform != nil), !document.hasSketchPreviewCommand {
                         drawingSnapControls
                     }
                 }.font(.caption.weight(.medium)).padding(12)
@@ -1282,6 +1337,7 @@ struct SketchCanvas: View {
                     if let reveal = plane.framingToReveal(bounds) { setFraming(reveal) }
                 }
             }
+            .onChange(of: proxy.size) { _, _ in cancelDirectCanvasDrag() }
             .onChange(of: movedCurveBounds) { _, bounds in
                 if let bounds, let reveal = plane.framingToReveal(bounds) { setFraming(reveal) }
             }
@@ -1292,21 +1348,23 @@ struct SketchCanvas: View {
             }
         }
         .onAppear(perform: fitAll)
-        .onChange(of: tools.toolActivation) { _, _ in interaction.clearHover(); cancelCanvasDrag() }
-        .onChange(of: tools.cancellation) { _, _ in interaction.clearHover(); cancelCanvasDrag() }
+        .onChange(of: tools.toolActivation) { _, _ in interaction.clearHover(); cancelCanvasDrag(); releasedDirectPreview = nil }
+        .onChange(of: tools.cancellation) { _, _ in interaction.clearHover(); cancelCanvasDrag(); releasedDirectPreview = nil }
         .onChange(of: tools.placingCurveSpan && !document.isSolvingSketchDraft, initial: true) { _, ready in
             if ready, let draft = document.sketch?.draft { tools.resolveCurveSpan(in: draft) }
         }
         .onChange(of: session.draft) { _, draft in
-            interaction.trim = nil; interaction.extend = nil; cancelMarqueeDrag()
+            interaction.trim = nil; interaction.extend = nil; cancelMarqueeDrag(); cancelDirectCanvasDrag()
+            releasedDirectPreview = nil
             tools.refreshCurveStart(in: draft)
         }
         .onChange(of: document.hasSketchPreviewCommand) { _, previewing in
-            if previewing { cancelMarqueeDrag(); interaction.clearHover() }
+            if previewing { cancelMarqueeDrag(); cancelDirectCanvasDrag(); interaction.clearHover() }
         }
         .onChange(of: document.sketchPaste != nil || document.sketchMove != nil) { _, _ in interaction.clearTransientPointers() }
         .onChange(of: document.sketchPattern?.pickingCenter) { _, _ in interaction.patternCenterPointer = nil; interaction.hover = nil }
         .onChange(of: document.sketchMove?.pickingPivot) { _, _ in interaction.patternCenterPointer = nil; interaction.hover = nil }
+        .onChange(of: document.isWorking) { _, working in if !working { releasedDirectPreview = nil } }
         .onChange(of: trackingDrag) { _, dragging in if !dragging { interaction.canvasDrag = nil; tools.cancelMarquee() } }
         .onChange(of: active) { _, active in
             guard !active else { return }
@@ -1318,13 +1376,28 @@ struct SketchCanvas: View {
 
     private var activeConstraint: CADID? { tools.highlightedConstraint ?? tools.focusedConstraint }
 
+    @ViewBuilder private var directTransformStatus: some View {
+        if document.isWorking {
+            ProgressView("Checking Sketch…").controlSize(.small)
+        } else if let error = interaction.directDrag?.diagnostic ?? document.error {
+            Text(error).foregroundStyle(style.invalid)
+        } else if let drag = interaction.directDrag, drag.edit != nil {
+            Text("Proposed shape · original dashed").foregroundStyle(style.linear)
+            if let target = drag.edit?.draft.point(drag.gesture.anchor) {
+                Text(target.formattedCoordinates(in: document.unit)).monospacedDigit().foregroundStyle(style.secondary)
+            }
+        } else {
+            Text(tools.tool.prompts[0]).foregroundStyle(style.ink)
+        }
+    }
+
     private var drawingSnapControls: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 10) {
                 if tools.tool == .line { Toggle("Keep snap constraints", isOn: $tools.keepsLineSnapConstraints) }
                 Toggle("Snap to grid", isOn: $tools.snapsToGrid)
             }.toggleStyle(.checkbox).controlSize(.small)
-            if interaction.snapBypassed {
+            if interaction.snapBypassed || interaction.directDrag?.snapBypassed == true {
                 Text("Snaps off while holding Option").foregroundStyle(style.secondary)
             } else if let inference = interaction.inference {
                 if let target = inference.target { Text(snapTitle(target)).foregroundStyle(style.linear) }
@@ -1483,7 +1556,10 @@ struct SketchCanvas: View {
                 ForEach(SketchTools.Tool.allCases, id: \.self) { tool in
                     let selected = tools.tool == tool
                     Button { tools.choose(tool) } label: {
-                        HStack(spacing: 5) { Image(systemName: tool.icon); if showsLabels { Text(tool.rawValue) } }
+                        HStack(spacing: 5) {
+                            Image(systemName: tool.icon)
+                            if showsLabels || tool.directTransform != nil { Text(tool.rawValue) }
+                        }
                             .font(.caption.weight(.medium)).frame(minWidth: 30, minHeight: 26).padding(.horizontal, showsLabels ? 6 : 0)
                             .foregroundStyle(selected ? style.linear : style.ink)
                             .background(selected ? style.linear.opacity(0.15) : .clear, in: RoundedRectangle(cornerRadius: 5))
@@ -1491,7 +1567,7 @@ struct SketchCanvas: View {
                     .buttonStyle(.plain).disabled(!document.canChooseSketchTool)
                     .help(tool == .select
                           ? "Drag a point to move it. Drag empty space left to right to select enclosed geometry, or right to left to include touched curves. Hold Command to toggle."
-                          : tool.rawValue)
+                          : tool.directTransform == nil ? tool.rawValue : tool.prompts[0])
                     .accessibilityLabel(tool.rawValue).accessibilityAddTraits(selected ? [.isSelected] : [])
                 }
             }
@@ -1556,7 +1632,9 @@ struct SketchCanvas: View {
         let geometryPreview = mirror?.preview ?? outline?.preview ?? pasted ?? patternPreview
         let editingMirror = mirror?.editingLink == nil ? nil : mirror?.preview
         let editingOffset = outline?.editingLink == nil ? nil : outline?.preview
-        let previewDraft: SketchDraft? = relation?.session.draft ?? cornerReview?.preview.session.draft ?? editingMirror?.session.draft ?? editingOffset?.session.draft
+        let directEdit = interaction.directDrag?.edit ?? (document.isWorking ? releasedDirectPreview : nil)
+        let proposedChanges = directEdit?.entityIDs ?? relationChanges
+        let previewDraft: SketchDraft? = directEdit?.draft ?? relation?.session.draft ?? cornerReview?.preview.session.draft ?? editingMirror?.session.draft ?? editingOffset?.session.draft
             ?? pasted?.session.draft ?? movePreview?.session.draft ?? patternPreview?.session.draft
         let previewCurves = editingMirror?.created ?? editingOffset?.created ?? pasted?.created ?? movePreview?.source ?? patternPreview?.created ?? []
         let extendBoundary = extensionPreview?.boundaryCurve?.entityId ?? extensionPreview?.boundaryEndpoint?.entityId
@@ -1574,7 +1652,7 @@ struct SketchCanvas: View {
                 let path = Path { p in for s in support.segments { p.move(to: plane.screen(s.start)); p.addLine(to: plane.screen(s.end)) } }
                 context.stroke(path, with: .color(style.secondary.opacity(0.68)), lineWidth: 1)
             }
-            for entity in session.draft.entities where relationChanges.contains(entity.id) {
+            for entity in session.draft.entities where proposedChanges.contains(entity.id) {
                 drawPreviewGeometry(entity.curve, color: style.secondary.opacity(0.7),
                                     stroke: StrokeStyle(lineWidth: 1.5, dash: [4, 5]), in: plane, context: context)
             }
@@ -1586,14 +1664,14 @@ struct SketchCanvas: View {
                 let isOutline = outline?.boundary == entity.id || outline?.preview?.source.contains(entity.id) == true
                 let isCornerLine = cornerLines.contains(entity.id), isCornerJoin = cornerReview?.preview.created.contains(entity.id) == true
                 let isProjected = projected.contains(entity.id)
-                let relationChanged = relationChanges.contains(entity.id)
-                let ink = isMirrorAxis ? style.count : invalid ? style.invalid : relationChanged ? style.linear
+                let geometryChanged = proposedChanges.contains(entity.id)
+                let ink = isMirrorAxis ? style.count : invalid ? style.invalid : geometryChanged ? style.linear
                     : isCornerJoin ? (corner?.previewMatchesInputs == true ? style.count : style.secondary)
                     : isCornerLine ? style.linear : isOutline ? style.linear.opacity(0.75)
                     : chosen ? (marqueeHits.contains(entity.id) ? marqueeInk ?? style.linear : style.linear)
                     : (isProjected || linked.contains(entity.id)) ? style.linear.opacity(0.75) : style.ink
                 context.stroke(plane.path(for: entity.curve), with: .color(ink),
-                               style: StrokeStyle(lineWidth: invalid || relationChanged || chosen || isMirrorAxis || isOutline || isCornerLine || isCornerJoin ? 2.4 : 1.6,
+                               style: StrokeStyle(lineWidth: invalid || geometryChanged || chosen || isMirrorAxis || isOutline || isCornerLine || isCornerJoin ? 2.4 : 1.6,
                                                   dash: isProjected ? [7, 3] : entity.construction ? [5, 4] : []))
                 if isCornerLine, let corner, corner.kind == .chamfer, corner.usesTwoSetbacks, case .line(let start, let end) = entity.curve {
                     let a = plane.screen(start), b = plane.screen(end), dx = b.x - a.x, dy = b.y - a.y, length = hypot(dx, dy)
@@ -1636,7 +1714,7 @@ struct SketchCanvas: View {
                     guard !previewCurves.contains(id) else { return }
                     let invalid = document.profileIssues.contains(id.description) || rejection?.entities.contains(id) == true
                     let ink = invalid ? style.invalid
-                        : relationChanges.contains(id) ? style.linear
+                        : proposedChanges.contains(id) ? style.linear
                         : emphasized ? (marqueeHits.contains(id) ? marqueeInk ?? style.linear : style.linear)
                         : linked.contains(id) ? style.linear.opacity(0.75) : style.ink
                     drawStandalonePoint(loc, color: ink, emphasized: emphasized || invalid, in: context)
@@ -1693,13 +1771,10 @@ struct SketchCanvas: View {
             .onChanged { value in
                 guard active, document.showsSketchCanvas else { return }
                 if interaction.canvasDrag == nil { beginCanvasDrag(at: value.startLocation, plane: plane, handles: handles) }
-                updateCanvasDrag(value, plane: plane)
+                updateCanvasDrag(at: value.location, translation: value.translation, plane: plane)
             }
             .onEnded { value in
-                defer { interaction.canvasDrag = nil }
-                guard active, document.showsSketchCanvas else { tools.cancelMarquee(); return }
-                updateCanvasDrag(value, plane: plane)
-                if case .marquee? = interaction.canvasDrag { tools.finishMarquee() }
+                finishCanvasDrag(at: value.location, translation: value.translation, plane: plane)
             }
             .exclusively(before: SpatialTapGesture().onEnded {
                 if active, document.showsSketchCanvas, !ViewportNavigation.spaceHeld { click($0.location, plane: plane, handles: handles) }
@@ -1727,6 +1802,10 @@ struct SketchCanvas: View {
                 if document.sketchFillet != nil { updateHover(copyReference(at: location, plane: plane, candidates: document.sketchFilletOptions)); return }
                 if tools.tool == .trim { if tools.pendingTrim == nil { _ = try? previewTrim(at: location, plane: plane, fromHover: true) }; return }
                 if tools.tool == .extend { if tools.pendingExtend == nil { hoverExtension(at: location, plane: plane, handles: handles) }; return }
+                if tools.tool.directTransform != nil {
+                    updateHover(plane.directPointDrag(at: location, handles: handles, preferred: tools.selection.last)?.reference)
+                    return
+                }
                 if tools.tool == .select {
                     updateHover(plane.selectionHit(at: location, handles: handles, entities: session.draft.entities)?.reference)
                 } else { updateDrawingInference(at: location, plane: plane, bypassing: optionHeld) }
@@ -1869,7 +1948,7 @@ struct SketchCanvas: View {
         }
         switch tools.tool {
         case .point: return Path()
-        case .select, .line, .trim, .extend: points = [anchor, guidePoint]
+        case .select, .line, .trim, .extend, .translate, .deform: points = [anchor, guidePoint]
         case .rectangle: points = [anchor, Point2(guidePoint.x, anchor.y), guidePoint, Point2(anchor.x, guidePoint.y), anchor]
         case .circle: return plane.path(for: .circle(center: anchor, radius: simd_distance(anchor, guidePoint)))
         case .arc:
@@ -1952,12 +2031,25 @@ struct SketchCanvas: View {
     }
 
     private func updateViewport(_ paper: Paper) { setFraming(.manual(center: paper.center, zoom: paper.zoom)) }
-    private func setFraming(_ value: Paper.Framing) { cancelMarqueeDrag(); framing = value; interaction.clearHover() }
+    private func setFraming(_ value: Paper.Framing) {
+        cancelMarqueeDrag(); cancelDirectCanvasDrag(); framing = value; interaction.clearHover()
+    }
 
     private func beginCanvasDrag(at location: CGPoint, plane: Paper, handles: [(SketchRef, Point2)]) {
         let modifiers = (NSApp.currentEvent?.modifierFlags ?? []).union(NSEvent.modifierFlags)
         if ViewportNavigation.spaceHeld || modifiers.contains(.shift) {
             interaction.canvasDrag = .pan(plane.center)
+        } else if let kind = tools.tool.directTransform, !document.hasSketchPreviewCommand {
+            interaction.canvasDrag = .ignored
+            guard let point = plane.directPointDrag(at: location, handles: handles, preferred: tools.selection.last) else {
+                document.report(SketchError.invalid("Start the drag on a sketch point, endpoint, or center."))
+                return
+            }
+            do {
+                if let gesture = try document.beginSketchDirectGesture(kind, at: point.reference) {
+                    interaction.canvasDrag = .direct(SketchDirectDrag(gesture: gesture, grabOffset: point.grabOffset))
+                }
+            } catch { document.report(error) }
         } else if tools.tool == .select, !document.hasSketchPreviewCommand {
             let lockedCurves = session.projectedEntities.union(session.linkedEntities)
             if let point = plane.pointDrag(at: location, handles: handles, entities: session.draft.entities,
@@ -1972,23 +2064,48 @@ struct SketchCanvas: View {
         } else { interaction.canvasDrag = .ignored }
     }
 
-    private func updateCanvasDrag(_ value: DragGesture.Value, plane: Paper) {
+    private func updateCanvasDrag(at location: CGPoint, translation: CGSize, plane: Paper) {
         switch interaction.canvasDrag {
         case .pan(let center):
-            updateViewport(Paper(size: plane.size, center: center, zoom: plane.zoom).panned(by: value.translation))
+            updateViewport(Paper(size: plane.size, center: center, zoom: plane.zoom).panned(by: translation))
         case .point(let point):
             // Allow one macOS point of cursor quantization at any sketch zoom.
-            document.dragSketchPoint(point.reference, to: point.target(at: value.location, in: plane),
+            document.dragSketchPoint(point.reference, to: point.target(at: location, in: plane),
                                      cursorTolerance: 1 / plane.scale, gesture: point.id)
+        case .direct:
+            updateDirectDrag(at: location, plane: plane, bypassSnaps: optionHeld)
         case .marquee:
             guard tools.tool == .select, !document.hasSketchPreviewCommand else { cancelMarqueeDrag(); return }
-            tools.updateMarquee(to: plane.world(value.location), in: session.draft.entities)
+            tools.updateMarquee(to: plane.world(location), in: session.draft.entities)
         case .ignored, nil: break
         }
     }
 
+    private func finishCanvasDrag(at location: CGPoint, translation: CGSize, plane: Paper) {
+        defer { interaction.canvasDrag = nil }
+        guard active, document.showsSketchCanvas else { tools.cancelMarquee(); return }
+        updateCanvasDrag(at: location, translation: translation, plane: plane)
+        if case .marquee? = interaction.canvasDrag { tools.finishMarquee() }
+        guard let drag = interaction.directDrag, document.sketchDirectGestureIsCurrent(drag.gesture) else { return }
+        if let target = drag.target {
+            if document.finishSketchDirectGesture(drag.gesture, to: target) { releasedDirectPreview = drag.edit }
+        } else if let diagnostic = drag.diagnostic {
+            document.report(SketchError.invalid(diagnostic))
+        }
+    }
+
+    private func updateDirectDrag(at location: CGPoint, plane: Paper, bypassSnaps: Bool) {
+        guard var drag = interaction.directDrag, document.sketchDirectGestureIsCurrent(drag.gesture),
+              !ViewportNavigation.spaceHeld else { cancelDirectCanvasDrag(); return }
+        let moving = drag.gesture.plan.entityIDs
+        let stationary = bypassSnaps ? [] : session.draft.entities.filter { !moving.contains($0.id) }
+        drag.update(at: location, in: plane, stationary: stationary, snapToGrid: tools.snapsToGrid, bypassSnaps: bypassSnaps)
+        interaction.canvasDrag = .direct(drag)
+    }
+
     private func cancelCanvasDrag() { if interaction.canvasDrag != nil { interaction.canvasDrag = .ignored }; tools.cancelMarquee() }
     private func cancelMarqueeDrag() { if case .marquee? = interaction.canvasDrag { cancelCanvasDrag() } }
+    private func cancelDirectCanvasDrag() { if interaction.directDrag != nil { cancelCanvasDrag() } }
 
     private func click(_ location: CGPoint, plane: Paper, handles: [(SketchRef, Point2)]) {
         if document.sketchRelation != nil { return }
@@ -2026,6 +2143,7 @@ struct SketchCanvas: View {
             return
         }
         if tools.tool == .select { select(at: location, plane: plane, handles: handles); return }
+        if tools.tool.directTransform != nil { return }
         placePrimitive(at: location, plane: plane, bypassingSnaps: optionHeld)
     }
 
@@ -2348,6 +2466,13 @@ struct Paper {
         guard let hit = selectionHit(at: location, handles: handles, entities: entities, preferredPoint: selectedPoint),
               let entity = hit.reference.entityId, !lockedCurves.contains(entity), let point = hit.point else { return nil }
         return PointDrag(reference: hit.reference, grabOffset: point - world(location))
+    }
+
+    func directPointDrag(at location: CGPoint, handles: [(SketchRef, Point2)], preferred: SketchRef?) -> PointDrag? {
+        let hits = pointHits(handles.filter { $0.0.entityId != nil }, at: location, preferOrigin: false)
+        guard let nearest = hits.first else { return nil }
+        let hit = hits.first { $0.0 == preferred && simd_distance($0.1, nearest.1) * scale <= 1 } ?? nearest
+        return PointDrag(reference: hit.0, grabOffset: hit.1 - world(location))
     }
 
     private static func pointPrecedes(_ first: SketchRef, _ second: SketchRef, preferOrigin: Bool) -> Bool {

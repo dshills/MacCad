@@ -196,6 +196,17 @@ struct SketchMirrorDraft {
     var downstreamProblems: [PartHistory.DownstreamProblem] = []
 }
 
+struct SketchDirectGesture {
+    let kind: SketchDirectTransformKind
+    let anchor: SketchRef
+    let plan: SketchDirectTransformPlan
+    let canvas: UUID
+    let activation: UUID
+    let cancellation: UUID
+    let document: CADID
+    let revision: UInt64
+}
+
 struct SketchMoveDraft {
     enum Mode: Sendable {
         case translate, rotate, scale
