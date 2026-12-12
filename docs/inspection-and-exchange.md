@@ -8,15 +8,19 @@ In Solid, drag with or without Space held, or swipe with two fingers to orbit. S
 
 In Solid, fitting a sketch spline uses the bounds of the curve itself. Section fits the surviving curve, including where it crosses the cutting plane.
 
+Use **View → Focus Mode** (Shift-Command-F) to hide the sidebar, feature trail and floating view controls. Orbit, pan, zoom and Fit still work. Use the same shortcut or **Exit Focus Mode** to return. Starting an edit brings back the controls it needs.
+
 ## Save a camera view
 
 Frame the solid, then choose **Saved Views → Save Current View…** above the viewport. You can also open **View → Saved Views…** or find **Saved Views** with Command-K. Name the view and save the MacCad document. Up to 20 views retain their orbit angle, pan, zoom, and orthographic or perspective projection.
+
+Open **Saved Views** in the Photo Studio sidebar to save the camera together with its lighting, backdrop, finish, reflections, exposure, shadow, ambient occlusion, edges, HD framing and transparent PNG setting. A camera aperture icon identifies these views. Recalling one opens Studio when solids are visible. Updating the view from Model replaces it with a camera-only view. The cut plane, body visibility and exploded layout remain separate. Older MacCad versions may reject documents containing saved Studio settings or newer material names.
 
 Click a saved name to recall its camera immediately. The row menu can rename it, update it from the current camera, or delete it. These changes are undoable. Recalling a view leaves body visibility, Blueprint, and Section controls as set.
 
 ## Find commands and control visibility
 
-- Press **Command-K** to find commands for the current workspace. Search by name, by terms such as “bevel” and “drill,” or with a quick-insert phrase such as `add fillet`. An unavailable exact match shows what it needs and keeps the palette open when you press Return. Use the arrow keys to select another available result. The feature trail in the viewport opens the contributing features in the inspector.
+- Press **Command-K** to find commands for the current workspace. The palette lists up to five recent available commands first. Search for **Blueprint**, **Section**, **Focus Mode** or **Photo Studio** to toggle that view. Search by name, by terms such as “bevel” and “drill,” or with a quick-insert phrase such as `add fillet`. An unavailable exact match shows what it needs and keeps the palette open when you press Return. Use the arrow keys to select another available result. The feature trail opens contributing features in the inspector and reveals the corresponding row in the navigator. The trail starts collapsed in narrow viewports. Click its lower-right button or press Tab with the viewport focused to expand it. Keyboard focus shows the full feature name above the trail.
 - Use **View → Show Tangent Edges** to show smooth joins on fillets and sweeps. The viewport shows those joins automatically when a tool asks you to pick an edge. Periodic surface seams stay hidden.
 - Press **Command-F** to filter the navigator by feature or body name, feature type, or state. Filtering leaves the selection and viewport visibility in place. Use the clear button to restore the full list.
 - Choose **By Assembly** above the body list after importing a STEP assembly. Expand or collapse source assemblies and subassemblies, search by branch name, or use the scope button beside a group to isolate its visible bodies. Repeated imports stay in separate groups. Older packages show numbered groups where source names were unavailable.
@@ -25,7 +29,9 @@ Click a saved name to recall its camera immediately. The row menu can rename it,
 
 ## Blueprint and Section
 
-- Choose **Blueprint** beside **Section** in the Solid viewport, or pull inward with two fingers from the right edge, to compare shaded geometry with orthographic, depth-tested Blueprint linework. A checkmark shows the comparison is active. Both panes share orientation and focus-plane scale. The shaded pane follows the **Projection** setting. Blueprint traces the visible outline of smooth parts and openings as you orbit. Select a Hole or Fillet to see its dimension beside the opening or blend. Select Draft Faces or a tapered Extrude or Cut to see the angle on a visible wall. The angle also appears during Preview and follows the wall through Move / Rotate and later operations that preserve it. With the viewport focused, **Tab** toggles the feature trail.
+Open **Views** in the Solid toolbar. Use **Inspect** for Blueprint and Section, **Present** for Photo Studio and the exploded layout, and **Drawings** for the selected body’s shop drawing or the saved exploded assembly sheet.
+
+- Choose **Views → Blueprint** in the Solid toolbar, or pull inward with two fingers from the right edge, to compare shaded geometry with orthographic, depth-tested Blueprint linework. A checkmark shows the comparison is active. Both panes share orientation and focus-plane scale. The shaded pane follows the **Projection** setting. Blueprint traces the visible outline of smooth parts and openings as you orbit. Select a Hole or Fillet to see its dimension beside the opening or blend. Select Draft Faces or a tapered Extrude or Cut to see the angle on a visible wall. The angle also appears during Preview and follows the wall through Move / Rotate and later operations that preserve it. With the viewport focused, **Tab** toggles the feature trail.
 - Blueprint uses stronger silhouettes and finer interior strokes to distinguish the outside profile from details such as countersink rims and slot walls. Stroke widths stay constant as you zoom. At close zoom, curved surfaces and their edge lines refine together once the view settles.
 - With **Blueprint** open, click a circular rim, trimmed arc, or cylindrical wall to show its exact diameter beside the selected geometry. At close zoom, picks and leaders follow the displayed rim or wall as it refines. Hide a covering body to select the geometry behind it. The diameter uses the current document units.
 - To inspect an authored Hole on a mirrored or patterned **New Body** copy, select the copy and choose **Isolate Selection**. Select the original Hole in the navigator. Blueprint places the callout on the copy’s verified rim.
@@ -35,7 +41,7 @@ Click a saved name to recall its camera immediately. The row menu can rename it,
 - Choose **Callouts → Pin Selected Callout** to keep a diameter, hole pattern, finish, or draft angle visible when you select something else. Pins follow visible, verified geometry in the current document window. Use **Remove Pin** or **Clear Callout Pins** in the same menu.
 - Callouts stay clear of each other, the feature trail, viewport controls, and overall dimension captions. Pinned leaders route around the active callout’s leader. If a rim has no clear leader placement, pan it into view or collapse the feature trail to make room.
 - Choose **Dimensions** in Blueprint to read the world-axis bounds of a selected visible body or of all visible bodies. Use **Fit Dimensions in Blueprint** to see extension lines in a standard view such as Top or Front. Clipped views show the exact values in a compact readout, and Isometric shows all three axes. Dimensions resume when Section closes.
-- Choose **Section** to look inside a solid. Select the XY, XZ, or YZ plane and drag its position slider or enter an exact offset. For a rotated part, select a planar face, open **Section**, and choose **Align to Selected Face**. Enter a positive **Depth from face** to move the cut inward. The plane stays at its chosen position if you change the selection. When the field rounds the value, Section shows the difference. Choose **Use Shown** to move the plane to the displayed value. Flip the kept side or use **Look at Section** for a straight-on view. Expand **Body areas** to compare the exact areas, highlight a cut, or frame it with **Look at Cut**. With the divider enabled, the uncut part stays visible on the left.
+- Choose **Views → Section** to look inside a solid. When browsing, the section controls appear below the navigator. **Done** closes the section. During a modeling edit the controls move back into the viewport so you can continue editing. Select the XY, XZ, or YZ plane and drag its position slider or enter an exact offset. For a rotated part, select a planar face, open **Section**, and choose **Align to Selected Face**. Enter a positive **Depth from face** to move the cut inward. The plane stays at its chosen position if you change the selection. When the field rounds the value, Section shows the difference. Choose **Use Shown** to move the plane to the displayed value. Flip the kept side or use **Look at Section** for a straight-on view. Expand **Body areas** to compare the exact areas, highlight a cut, or frame it with **Look at Cut**. With the divider enabled, the uncut part stays visible on the left.
 - In a narrow Solid viewport, the Blueprint toolbar wraps to keep its controls available. Scroll inside the Section panel to reach its lower controls in a short window.
 
 ![Split viewport showing a shaded flange on the left and its hatched section with the cutting plane controls on the right](screenshots/section-view.jpg)
@@ -44,7 +50,7 @@ Click a saved name to recall its camera immediately. The row menu can rename it,
 
 An exploded view shows how the bodies in an assembly fit together. Each group moves as a unit by a distance and direction you can edit. Use the assembled view for exact measurements, Blueprint, and Section.
 
-1. Open **View → Exploded View…** or search for **Exploded View** with Command-K. Click **Add Group** (+), name the group, then check the bodies that should move together. Filter by body name and use **Add Shown** to assign the matching bodies in one step. Each body can belong to one group.
+1. Open **Views → Exploded View…** in Solid, or use **Edit Exploded Layout…** when the document already has a layout. Click **Add Group** (+), name the group, then check the bodies that should move together. Filter by body name and use **Add Shown** to assign the matching bodies in one step. Each body can belong to one group.
 2. Choose a world axis under **Direction**, or choose **Custom** to enter X, Y, and Z components. Enter **Distance** in the document’s units. Give the group that anchors the drawing a distance of zero. Ungrouped bodies appear at their assembled positions. Choose **Fit** to frame the new spread.
 3. Switch between **Assembled** and **Exploded** to check the layout. Choose **Save Layout** to record the groups as one undoable edit, then save the `.maccad` document. After reopening, choose **View → Show Exploded View** to see the saved spread or **Show Assembled View** to return to the assembly.
 4. Choose **Drawing…** in the editor or **File → Exploded Assembly Drawing…**. Choose **Engineering** for white vector linework or **Presentation** for a dark shaded sheet with an assembled inset. Choose **Export PDF…** to save the selected style. [Exploded assembly drawing guide](shop-drawings.md#export-an-exploded-assembly-drawing).
@@ -87,17 +93,21 @@ To capture a sketch with measurements, select its feature or finish the current 
 
 ## Photo Studio
 
-Choose **Studio** above the solid viewport or **View → Photo Studio**. Use **Softbox**, **Rim Highlights**, or **Warm Workshop** and adjust the light rotation and exposure. Set a backdrop and choose **Original**, **Metallic**, or **Powder Coat**. Solids with a saved appearance keep their finish under the Studio lights.
+The Studio controls replace the sidebar while the model remains visible. Open **Preset** to apply a complete lighting setup. **Showcase** starts with Slate Gradient, reflected softboxes, a ground shadow and ambient occlusion. **Precision** adds model edges on a light background. **Workshop** uses warm lights against Midnight. **Classic** returns to the themed background with shadow and ambient occlusion off. Changing a preset also resets transparent PNG export, so set that option last.
+
+Choose **Views → Photo Studio** in the Solid toolbar. Use **Softbox**, **Rim Highlights**, or **Warm Workshop** and adjust the light rotation and exposure. Set a backdrop and choose **Original**, **Metallic**, or **Powder Coat**. Solids with a saved appearance keep their finish under the Studio lights.
 
 Choose **Slate Gradient** for a cool, darker top and a lighter base. It appears in Studio and opaque Studio PNGs. Turn on **Transparent PNG** to export the model and its optional soft ground shadow without the backdrop.
 
 Adjust **Softbox Reflections** to control the broad highlights on metal finishes. **Light Rotation** moves the highlights around the part, which helps show curved shoulders and bores. Set reflections to 0% to turn them off. The control affects both the preview and Studio PNG export.
 
-Use **Hero**, **Top**, **Front**, or **Right** to compose the visible model, then orbit, pan, zoom, or Fit. A current Section stays visible in Studio. **Model** restores Blueprint and the modeling controls. Studio remembers its settings for the current document session.
+Use **Hero**, **Top**, **Front**, or **Right** to compose the visible model, then orbit, pan, zoom, or Fit. A current Section stays visible in Studio. **Model** restores Blueprint and the modeling controls. Studio remembers its settings during the session. Save a camera view in Studio to reuse them after reopening.
 
 Turn on **Ground Shadow** to cast a soft shadow beneath the visible solids. It follows their current positions, including an exploded layout. The shadow is visible from above the ground plane.
 
 Turn on **Ambient Occlusion** to give recesses and nearby surfaces more definition. The shading returns when you stop moving the camera and is included in Studio PNGs, including transparent exports.
+
+Enable **Preview HD Frame** to see the 16∶9 area that will appear in HD and 4K images. Orbit, zoom or pan inside the frame. The dark margins stay outside the image. Save the view with this option enabled to repeat the composition at another window size. Choosing a new preset resets the frame.
 
 Choose **Export Studio PNG…** for the current render at viewport pixels, 1920 × 1080, or 3840 × 2160. **Transparent PNG** removes the exported backdrop while keeping it in the Studio preview. The PNG uses the same lighting, finishes, camera, and section as the preview. When enabled, the ground shadow stays partially transparent in the PNG.
 

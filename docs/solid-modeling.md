@@ -132,9 +132,11 @@ All three reports screen authored fitted walls, fit clearances, unmodified extru
 
 ## Solid appearance
 
-Select a body and use **Appearance** in its inspector to choose **Plastic**, **Steel**, or **Aluminum**. **Default** restores the original model or imported color. The shaded finish stays with the body after geometry edits and reopening. Use Mass Properties to enter a density separately.
+Select a body and use **Appearance** in its inspector to choose **Plastic**, **Rubber**, **Steel**, **Polished Steel**, **Cast Iron**, **Aluminum**, **Brushed Aluminum**, **Anodized Blue**, **Brass** or **Copper**. **Default** restores the original model or imported color. The shaded finish stays with the body after geometry edits and reopening. Use Mass Properties to enter a density separately.
 
 ## Drill a hole or bolt circle
+
+In the shaded Solid view, select a Hole or a repeated Hole in the feature list. MacCad outlines matching entry rims on the final solid. For a circular pattern, look toward the entry face to see the dashed pitch circle, center and seed marker. The count includes the original seed when its rim survives. Try **Eight crown fixing counterbores** in the Aster example. Use Blueprint to read the drawing callout.
 
 1. Click a planar face where you want the hole and choose **Hole**. You can also choose a face from **Subshape Selection**. Refine **Center X**, **Center Y**, and **Diameter** in the inspector, or click the same face again before previewing. MacCad resolves placement against the chosen entry face and its exact rim, including near a step or on a thin ring.
 2. Choose **Blind** for a fixed depth or **Through All** to follow the stock thickness. For a blind hole, choose **Flat** or **Drill Point** under **Bottom**. Drill Point starts at the cylindrical depth and defaults to an included angle of 118°. The angle accepts a named parameter, and the inspector shows **Total depth to tip**. Choose **Counterbore** for a flat seat or **Countersink** for a tapered seat. Enter the entrance diameter and either the counterbore depth or the countersink included angle.
@@ -313,7 +315,10 @@ With **Follow Source Position** on, the part follows both rigid source moves and
 1. Open **Model → Assembly Motion…** or search for **Assembly Motion** with Command-K. Choose **Add Joint**, then **Fixed**, **Hinge**, or **Slider**.
 2. Choose a fixed body and planar face, then a moving body and planar face. Use the pick button beside each face to select it in the viewport, or choose it from the list. At zero the faces meet with opposed normals. The fixed face's centroid is the pivot, its outward normal is the positive axis, and a persistent outer boundary sets how the faces turn in their planes.
 3. For a hinge, enter the signed angle and travel limits. For a slider, enter signed distance and limits in the document's units. Drag the slider or enter an exact value and choose **Preview**. Bodies connected downstream follow the movement. Overlapping solids are highlighted, and the inspector lists each verified pair and its shared volume.
-4. Use **Check Travel** to check five positions from the saved position to the proposed one, including both endpoints. Hidden bodies participate. A check can be incomplete when a pose or native overlap cannot be verified. The results apply to those sampled positions. Choose **Apply** to save the pose or **Cancel** to discard it.
+4. Choose **Check Travel** to test the motion from the saved position to the draft, including hidden bodies. **Quick** checks both ends and three evenly spaced points. **Adaptive** starts with those five poses. For sliders it targets intervals where moving and stationary bounding boxes intersect. For hinges and screw drives it samples extra angles. It then narrows the interval before the first observed overlap.
+5. Review the first observed overlap, the body pair and the shared volume. **Preview This Position** replaces the draft position with that sample and highlights the overlapping bodies. Choose **Apply** to save the current draft or **Cancel** to discard it.
+
+Both modes test individual poses. Motion between samples can still cause interference. Adaptive limits its search to 24 additional slider positions or 12 additional angles before refining a detected overlap. For a closer inspection, shorten the travel range. An incomplete result identifies poses or pairs MacCad could not verify.
 
 Reopen **Assembly Motion** to edit a joint. Use **Detach at Current Pose** to keep its verified placement as a Move / Rotate feature, or **Remove Joint** and **Apply** to return the moving branch to its authored placement. To repair a missing anchor, select a current planar face and preview the joint. STEP and STL use the applied assembly positions. Feature and sketch editing use the authored positions, and linked solid-edge sketch projections require independent curves before joints can be added.
 
@@ -321,7 +326,7 @@ Reopen **Assembly Motion** to edit a joint. Use **Detach at Current Pose** to ke
 
 1. Model a lead screw and its linked matching nut. Choose **Assembly Motion → Add Joint → Screw Drive** and select the **Matching Nut**. The linked shaft supplies the axis, hand, and lead. The initial position is a whole pitch at or below the middle of the usable shaft.
 2. Enter a signed **Screw Angle** or use the slider. The shaft turns around its own axis and the nut stays oriented while it translates. Positive angles move a right-hand nut toward the shaft origin and a left-hand nut away from it. The inspector shows the current nut position and the available angle range.
-3. Choose **Preview** and **Check Travel**. The check samples five positions and includes descendants of both bodies. A native overlap check that cannot be evaluated appears as incomplete. Choose **Apply** to save the new pose in one edit or **Cancel** to return to the prior pose.
+3. Choose **Preview** and **Check Travel**. Choose **Adaptive** for extra angles or **Quick** for five samples. Both checks include descendants of the shaft and the nut. A native overlap check that cannot be evaluated appears as incomplete. Choose **Apply** to save the new pose in one edit or **Cancel** to return to the prior pose.
 4. Choose **Detach at Current Pose** to bake both bodies into editable Move / Rotate features in one undoable operation. Use **Remove Joint** and **Apply** to return the pair to its authored positions. If a source or a saved angle needs repair, reopen **Assembly Motion** to select a valid linked pair or bring the angle within the new range.
 
 Save the native document to retain the drive. Use **Insert Reusable Part → All Bodies** to bring the linked assembly into another model.
@@ -494,9 +499,13 @@ If an earlier edit makes a wall ineligible, choose **Replace Reference**. Keep t
 
 ## Loft between sketches
 
-1. Draw one rectangle, rounded rectangle, or circle on each of two to eight separate parallel sketch planes. Align rectangle sides and use the same corner style for every rectangular section. Circles can connect to either corner style, including a round inlet on a rounded rectangular duct. The size, center, and corner radius can change at each plane.
+1. Draw one rectangle, rounded rectangle, circle, or regular polygon on each of two to eight separate parallel sketch planes. Align rectangle sides and use the same corner style for every rectangular section. Circles can connect to either corner style, including a round inlet on a rounded rectangular duct. The size, center, and corner radius can change at each plane.
 2. Choose **Model → Loft**. Pick the sketches in spatial order from either end. Use **Add Section** to insert a station. The inspector shows each section's dimensions and signed distance from the first plane. **Look at Section** faces the focused sketch. Use **Sort by Plane** to correct the order or **Reverse Order** to swap the ends.
 3. Choose **New Body** for a separate solid, **Join** to add a tapered feature, or **Cut** to remove a tapered volume. For Join and Cut, choose a **Target** with material overlapping the loft. **Preview** shows the added or removed volume. **Apply** keeps the target’s identity. To revise the result, edit the source sketches or choose **Edit Feature** on the Loft. A New Body loft also supports sketches on either end face.
+
+For a **polygon loft**, use the same side count and orientation on every plane. Centers and radii can vary. The Polygon tool creates 3–16 sides. Loft also accepts regular outlines drawn with up to 32 straight sides. Squares follow the rectangle rules. An eight-sided polygon uses eight straight lines, while a rounded rectangle uses lines and arcs.
+
+Try an offset hexagonal duct. Draw two **Flat bottom** hexagons on parallel planes 30 mm apart with radii of 16 and 10 mm. Offset the smaller center by 5 mm. Loft both sketches and set **Hollow Loft** to 1.5 mm. **Section** shows the opening and six flat walls. Edit either sketch radius to resize the duct.
 
 Turn on **Hollow Loft** for an open transition or duct. Enter a **Wall Thickness** or a named length parameter. The thickness is measured inward in each sketch plane. For rounded sections, the inset also reduces the inside corner radius. If an opening or inside corner collapses, the inspector identifies that section and keeps the last valid preview while you adjust the thickness.
 

@@ -3,6 +3,54 @@ import MacCadSketch
 import simd
 
 public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
+    public struct Studio: Codable, Equatable, Sendable {
+        public enum LightRig: String, Codable, CaseIterable, Sendable { case softbox, rim, warm }
+        public enum Finish: String, Codable, CaseIterable, Sendable { case original, metallic, powder }
+        public enum Backdrop: String, Codable, CaseIterable, Sendable { case theme, paper, sand, midnight, slateGradient }
+
+        public let lightRig: LightRig
+        public let finish: Finish
+        public let backdrop: Backdrop
+        public let lightRotation: Double
+        public let exposure: Double
+        public let reflections: Double
+        public let showsModelEdges: Bool
+        public let showsGroundShadow: Bool
+        public let showsAmbientOcclusion: Bool
+        public let transparentPNG: Bool
+        public let framesForHD: Bool
+
+        public init(lightRig: LightRig, finish: Finish, backdrop: Backdrop, lightRotation: Double, exposure: Double,
+                    reflections: Double, showsModelEdges: Bool, showsGroundShadow: Bool,
+                    showsAmbientOcclusion: Bool, transparentPNG: Bool, framesForHD: Bool = false) throws {
+            guard (-180...180).contains(lightRotation), (-2...2).contains(exposure), (0...100).contains(reflections) else {
+                throw SketchError.invalid("The saved view has unsupported Studio lighting values.")
+            }
+            self.lightRig = lightRig
+            self.finish = finish
+            self.backdrop = backdrop
+            self.lightRotation = lightRotation
+            self.exposure = exposure
+            self.reflections = reflections
+            self.showsModelEdges = showsModelEdges
+            self.showsGroundShadow = showsGroundShadow
+            self.showsAmbientOcclusion = showsAmbientOcclusion
+            self.transparentPNG = transparentPNG
+            self.framesForHD = framesForHD
+        }
+
+        public init(from decoder: Decoder) throws {
+            let object = try decoder.wireContainer(requiring: ["lightRig", "finish", "backdrop", "lightRotation", "exposure",
+                "reflections", "showsModelEdges", "showsGroundShadow", "showsAmbientOcclusion", "transparentPNG", "framesForHD"])
+            try self.init(lightRig: object.get("lightRig"), finish: object.get("finish"), backdrop: object.get("backdrop"),
+                          lightRotation: object.get("lightRotation"), exposure: object.get("exposure"),
+                          reflections: object.get("reflections"), showsModelEdges: object.get("showsModelEdges"),
+                          showsGroundShadow: object.get("showsGroundShadow"),
+                          showsAmbientOcclusion: object.get("showsAmbientOcclusion"), transparentPNG: object.get("transparentPNG"),
+                          framesForHD: object.getPresent("framesForHD") ?? false)
+        }
+    }
+
     public struct Pose: Codable, Equatable, Sendable {
         public enum Projection: String, Codable, Sendable { case orthographic, perspective }
 
@@ -12,9 +60,10 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
         public let radius: Float
         public let scale: Float
         public let projection: Projection
+        public let studio: Studio?
 
         public init(yaw: Float, pitch: Float, center: SIMD3<Double>, radius: Float, scale: Float,
-                    projection: Projection) throws {
+                    projection: Projection, studio: Studio? = nil) throws {
             // The native viewport stores the pole as a Float. Keep that pole
             // and preserve framing from narrow Blueprint regions or large solids.
             guard (-1e9...1e9).contains(yaw), (-Float.pi / 2...Float.pi / 2).contains(pitch),
@@ -24,14 +73,16 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
             }
             self.yaw = yaw; self.pitch = pitch; self.center = center
             self.radius = radius; self.scale = scale; self.projection = projection
+            self.studio = studio
         }
 
         public init(from decoder: Decoder) throws {
-            let object = try decoder.wireContainer(requiring: ["yaw", "pitch", "center", "radius", "scale", "projection"])
+            let object = try decoder.wireContainer(requiring: ["yaw", "pitch", "center", "radius", "scale", "projection", "studio"])
             let center: [Double] = try object.get("center")
             guard center.count == 3 else { throw SketchError.invalid("A saved view needs three camera center coordinates.") }
             try self.init(yaw: object.get("yaw"), pitch: object.get("pitch"), center: SIMD3(center[0], center[1], center[2]),
-                          radius: object.get("radius"), scale: object.get("scale"), projection: object.get("projection"))
+                          radius: object.get("radius"), scale: object.get("scale"), projection: object.get("projection"),
+                          studio: object.getPresent("studio"))
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -42,6 +93,7 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
             try object.encode(radius, forKey: "radius")
             try object.encode(scale, forKey: "scale")
             try object.encode(projection, forKey: "projection")
+            try object.encodeIfPresent(studio, forKey: "studio")
         }
     }
 

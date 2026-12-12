@@ -92,6 +92,43 @@ final class AssemblyMotionTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(coordinates.max()), 16, accuracy: 1e-5)
     }
 
+    @MainActor func testAdaptiveSliderFindsThinHiddenStopBetweenQuickStationsInBothDirections() async throws {
+        let service = geometry
+        let (history, base, _) = try await makeStockHistory(size: Point2(20, 10), thickness: 5, direction: .reverse, geometry: service)
+        let (_, plate) = try await makeStock(in: history, size: Point2(20, 10), origin: Point2(60, 0), thickness: 0.2)
+        let runner = try bodyFor(plate.id, in: history)
+        let sketch = try await add(.sketch(.init(frame: SketchFrame(.xy), draft: .rectangle(Point2(7, 3), Point2(13, 7)), planeOffset: 17.4)),
+                                   inputs: [.datum(.xy)], name: "Thin stop", to: history)
+        let stop = try await add(Feature.extrude(sketch.id, distance: 0.1), to: history)
+        let blocker = try bodyFor(stop.id, in: history)
+        XCTAssertTrue(try history.setBodyVisibility(false, for: [blocker.id]))
+        let parent = try await anchor(base, normal: SIMD3(0, 0, 1), service: service)
+        let child = try await anchor(runner, normal: SIMD3(0, 0, -1), service: service)
+        let joint = try AssemblyJoint(name: "Slide", kind: .slider, parent: parent, child: child, maximum: 100)
+        let moved = try joint.withPosition(100)
+        for (from, to) in [(joint, moved), (moved, joint)] {
+            try history.commit(await history.prepareAssemblyJoints([from]))
+            let document = try await openDocument(copyOf: history.current.package, geometry: service)
+            defer { document.cancelOperations() }
+            let proposal = AssemblyConfiguration(joints: [to], drives: [])
+            let before = document.part.package.manifest
+            let quick = try await document.assemblyTravelSamples(from.id, configuration: proposal, adaptive: false)
+            XCTAssertEqual(quick.count, 5)
+            XCTAssertTrue(quick.allSatisfy { $0.report.isComplete && $0.report.overlaps.isEmpty })
+            let adaptive = try await document.assemblyTravelSamples(from.id, configuration: proposal, adaptive: true)
+            XCTAssertTrue(adaptive.allSatisfy { $0.report.isComplete })
+            let values = adaptive.map(\.value)
+            XCTAssertEqual(values, Set(values).sorted(by: from.position < to.position ? (<) : (>)))
+            XCTAssertEqual(values.first, from.position)
+            XCTAssertEqual(values.last, to.position)
+            let first = try XCTUnwrap(adaptive.first { !$0.report.overlaps.isEmpty })
+            XCTAssertEqual(first.value, from.position < to.position ? 17.2 : 17.5, accuracy: 0.001)
+            XCTAssertEqual(first.report.collidingBodyIDs, [runner.id, blocker.id])
+            XCTAssertEqual(document.part.package.manifest, before)
+            XCTAssertNil(document.assemblyMotionEditorID)
+        }
+    }
+
     @MainActor func testHingeKeepsParentClockingAndFixedGrandchildAndDetachesAtTheCurrentPose() async throws {
         let service = geometry
         let (history, base, _) = try await makeStockHistory(size: Point2(20, 10), origin: Point2(3, 8), thickness: 5,
@@ -169,7 +206,7 @@ final class AssemblyMotionTests: XCTestCase {
         XCTAssertTrue(history.current.assembly.diagnostics.isEmpty)
     }
 
-    private func anchor(_ body: EvaluatedBody, normal: SIMD3<Double>, service: GeometryService) async throws -> AssemblyJoint.Anchor {
+    @MainActor private func anchor(_ body: EvaluatedBody, normal: SIMD3<Double>, service: GeometryService) async throws -> AssemblyJoint.Anchor {
         let key = try await body.planarFace(normal: normal, geometry: service)
         return try await AssemblyJoint.Anchor(bodyID: body.id, faceKey: key).capturingClocking(for: body, using: service)
     }

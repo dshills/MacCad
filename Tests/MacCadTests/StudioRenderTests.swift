@@ -35,6 +35,30 @@ final class StudioRenderTests: XCTestCase {
         XCTAssertEqual(returned.bytes, legacy.bytes)
     }
 
+    @MainActor func testMaterialPaletteProducesDistinctStudioFinishes() async throws {
+        let scene = try await box()
+        var camera = Camera()
+        camera.angles = Camera.Orientation.front.angles
+        camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
+        let size = CGSize(width: 160, height: 128)
+        var pixels: [BodyAppearancePreset: SIMD4<UInt8>] = [:]
+        for material in BodyAppearancePreset.allCases where material != .default {
+            let body = ViewportPNG.Body(mesh: scene.mesh, preset: material)
+            let snapshot = ViewportPNG.Snapshot(bodies: [body], camera: camera, viewportSize: size,
+                                                 studio: StudioSettings.Preset.showcase.settings)
+            let raster = try await Raster(ViewportPNG.image(snapshot, resolution: .viewport))
+            pixels[material] = raster.center
+        }
+        let copper = try XCTUnwrap(pixels[.copper]), brass = try XCTUnwrap(pixels[.brass])
+        let blue = try XCTUnwrap(pixels[.anodizedBlue]), rubber = try XCTUnwrap(pixels[.rubber])
+        XCTAssertGreaterThan(copper.x, copper.y)
+        XCTAssertGreaterThan(brass.y, copper.y)
+        XCTAssertGreaterThan(blue.z, blue.x)
+        XCTAssertLessThan(rubber.y, try XCTUnwrap(pixels[.castIron]).y)
+        XCTAssertNotEqual(pixels[.steel], pixels[.polishedSteel])
+        XCTAssertNotEqual(pixels[.aluminum], pixels[.brushedAluminum])
+    }
+
     @MainActor func testStudioExposureWorldRotationAndPresetChangeNativeSurfacePixels() async throws {
         let scene = try await box()
         var camera = Camera()

@@ -465,6 +465,12 @@ struct WorkspaceView: View {
     let chooseConfigurationSTLArchive: (UUID) -> Void
     let chooseConfigurationFabricationPackage: (SceneDocument.ConfigurationFabricationSelection) -> Void
     var startsTutorial = false
+    @State private var sectionTools = SectionInspectorState()
+
+    private var dockSection: Bool {
+        document.viewportSection != nil && !document.editing && !document.showsSketchCanvas
+            && document.measurementMode == nil && !document.visibleGeometry.isEmpty
+    }
     @State private var tutorialDismissed = false
     @State private var featureName = ""
     @State private var bodyRename = BodyRenameDraft()
@@ -509,12 +515,19 @@ struct WorkspaceView: View {
                     ? max(300, min(460, geometry.size.width - 365)) : max(300, geometry.size.width * 0.32)
                 let idealWidth = isWideEditor ? ledgerWidth : max(300, geometry.size.width * 0.31)
                 HSplitView {
-                    ledger.frame(minWidth: 300, idealWidth: idealWidth, maxWidth: ledgerWidth)
-                        .disabled(document.inlineSolidDimensionDraft != nil)
+                    if !document.focusMode || !document.canFocusViewport {
+                        ledger.frame(minWidth: 300, idealWidth: idealWidth, maxWidth: ledgerWidth)
+                            .disabled(document.inlineSolidDimensionDraft != nil)
+                    }
                     viewport.frame(minWidth: 365, maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
         }
+        .onChange(of: document.canFocusViewport) { _, allowed in if !allowed { document.focusMode = false } }
+        .onChange(of: document.navigatorSearchRequest) { _, _ in document.focusMode = false }
+        .onChange(of: document.showsSavedCameraViews) { _, open in if open { document.focusMode = false } }
+        .onChange(of: document.showsStudio) { _, _ in document.focusMode = false }
+        .onChange(of: document.viewportSection == nil) { _, closed in if !closed { document.focusMode = false } }
         .onChange(of: document.selectedRecord?.name, initial: true) { _, name in featureName = name ?? "" }
         .onChange(of: bodyRenameTarget, initial: true) { _, target in bodyRename.update(target) }
         .onChange(of: document.selectedFeature) { _, _ in
@@ -666,7 +679,15 @@ struct WorkspaceView: View {
             || document.manufacturingChecksEditorID != nil
             || document.explodedEditorID != nil || document.assemblyMotionEditorID != nil || !document.importIssues.isEmpty
         return VStack(spacing: 0) {
-            if dedicatedInspector {
+            if document.effectiveStudioSettings != nil {
+                ScrollView {
+                    StudioPanel(document: document, export: { chooseImageExport(.studio) })
+                    Button("Saved Views", systemImage: "bookmark", action: document.showSavedCameraViews)
+                        .disabled(!document.canManageSavedCameraViews)
+                        .popover(isPresented: $document.showsSavedCameraViews) { SavedCameraViews(document: document) }
+                    if let error = document.error { ErrorBanner(message: error).padding() }
+                }
+            } else if dedicatedInspector {
                 inspector.frame(maxHeight: .infinity, alignment: .topLeading)
             } else {
                 VSplitView {
@@ -676,7 +697,24 @@ struct WorkspaceView: View {
                                          addComponent: openAddComponent, renameComponent: openRenameComponent)
                         .frame(minHeight: hasComponents ? 150 : 105, idealHeight: hasComponents ? 245 : 180,
                                maxHeight: hasComponents ? 340 : 250)
-                    inspector.frame(minHeight: 190, maxHeight: .infinity, alignment: .topLeading)
+                    if dockSection, let plane = document.viewportSection {
+                        ScrollView {
+                            VStack(spacing: 12) {
+                                HStack {
+                                    Label("Section", systemImage: "square.split.diagonal").font(.headline)
+                                    Spacer()
+                                    Button("Done") { document.viewportSection = nil }
+                                }
+                                SectionInspector(document: document, viewportCamera: document.viewportCamera,
+                                                 tools: sectionTools, plane: plane)
+                                Button("Shop Drawing…", systemImage: "doc.richtext", action: openShopDrawing)
+                                    .disabled(!document.canShowShopDrawing)
+                                if let error = document.error { ErrorBanner(message: error) }
+                            }.padding(12)
+                        }.frame(minHeight: 190)
+                    } else {
+                        inspector.frame(minHeight: 190, maxHeight: .infinity, alignment: .topLeading)
+                    }
                 }
             }
             if document.workflowRecording != nil || !document.workflowDraft.isEmpty {
@@ -761,7 +799,9 @@ struct WorkspaceView: View {
         return ZStack {
             SolidViewportWorkspace(document: document, viewportCamera: document.viewportCamera,
                                    split: $document.blueprintSplit, section: $document.viewportSection, style: style, trail: trail,
-                                   dropLibraryPart: dropLibraryPart, exportStudio: { chooseImageExport(.studio) })
+                                   dropLibraryPart: dropLibraryPart, sectionTools: sectionTools,
+                                   dockSection: dockSection, focusMode: document.focusMode && document.canFocusViewport)
+                .modifier(StudioPreviewFrame(enabled: document.effectiveStudioSettings?.framesForHD == true))
                 .accessibilityHidden(document.showsSketchCanvas).allowsHitTesting(!document.showsSketchCanvas)
             if let sketch = document.sketch {
                 SketchCanvas(document: document, tools: document.sketchTools, session: sketch, active: document.showsSketchCanvas)
@@ -800,66 +840,71 @@ struct WorkspaceView: View {
 
     private var actions: some View {
         HStack(spacing: 6) {
-            enumPicker("Workspace", selection: Binding(get: { document.workspace }, set: { document.switchWorkspace(to: $0) }))
-                .labelsHidden().pickerStyle(.segmented).fixedSize().disabled(!document.canSwitchWorkspace)
-            Divider().frame(height: 18)
-            if document.explodedEditorID != nil || document.isShowingExplodedView {
-                Label(document.isShowingExplodedView ? "Exploded View" : "Assembled View", systemImage: "square.3.layers.3d")
-                    .font(.caption).foregroundStyle(.secondary)
-                if document.explodedEditorID == nil {
-                    Button("Edit Layout…", action: document.beginExplodedView)
-                    Button("Return to Assembled") { document.showExplodedView(false) }
-                }
+            if document.focusMode && document.canFocusViewport {
+                Button("Exit Focus Mode", systemImage: "arrow.down.right.and.arrow.up.left") { document.focusMode = false }
                 Spacer()
                 solidViewControls
-            } else if document.showsSketchCanvas {
-                Button("Project Edge", systemImage: "link") { document.beginSketchProjection() }.disabled(!document.canProjectSketchEdge)
-                Button("Project Face Boundary", systemImage: "square.dashed") { document.beginSketchProjection(faceBoundary: true) }
-                    .disabled(!document.canProjectSketchFaceBoundary)
-                Spacer(); historyControls(sketch: true); Button("Fit", action: document.fit)
-            } else if document.inspectingSolidDuringSketch && document.confirmation == nil {
-                let prompt = document.sketchEdgeProjection.map { $0.faceBoundary ? "Pick a parallel face" : "Pick an edge to project" } ?? "Sketch draft open"
-                Text(prompt).font(.caption).foregroundStyle(.secondary)
-                Spacer(); solidViewControls
             } else {
-                enumPicker("Datum", selection: $document.sketchDatum).labelsHidden().accessibilityLabel("Sketch datum plane")
-                    .disabled(!document.canStartFeature)
-                Button { document.beginSketch(plane: document.sketchDatum) } label: { Image(systemName: "square.and.pencil") }
-                    .disabled(!document.canStartFeature).help("New sketch on the selected datum").accessibilityLabel("New Sketch")
-                Button(action: document.chooseSketchPlane) { Image(systemName: "viewfinder") }
-                    .disabled(!document.canStartFeature).help("Choose a datum, planar face, or construction plane").accessibilityLabel("Pick Sketch Plane")
-                Button("Sketch on Face") { document.beginSketch(onFace: true) }
-                    .disabled(!document.canStartFeature || !document.canSketchOnFace).help("Select one planar face to sketch on it")
+                enumPicker("Workspace", selection: Binding(get: { document.workspace }, set: { document.switchWorkspace(to: $0) }))
+                    .labelsHidden().pickerStyle(.segmented).fixedSize().disabled(!document.canSwitchWorkspace)
                 Divider().frame(height: 18)
-                SolidOperationToolButton(tool: .extrude, document: document)
-                Button("Hole") { document.beginCommand(.hole) }.disabled(!document.canBegin(.hole)).help("Select one planar face to place a hole")
-                SolidOperationToolButton(tool: .fillet, document: document)
-                SolidOperationToolButton(tool: .chamfer, document: document)
-                Menu("Model") {
-                    Button("Find Command…", action: document.showCommandSearch).disabled(!document.canFindCommand)
-                    Button("Parameters…", action: document.beginParameterEditing).disabled(!document.canEditParameters)
-                    Button("Start Named Part…", action: openStartNamedPart).disabled(!document.canStartNamedPart)
-                    Button("Add Component…", action: openAddComponent).disabled(!document.canManageComponents)
-                    Button("Move Component…", action: openMoveComponent)
-                        .disabled(!document.canBeginComponentPlacement(document.activeComponentID))
-                    Button("Product Configurations…", action: document.beginProductConfigurations).disabled(!document.canEditProductConfigurations)
-                    Button("Move Bodies…", action: openBodyGroupMove).disabled(!document.canBeginBodyGroupMove)
-                    Button("Assembly Motion…", action: document.beginAssemblyMotion).disabled(!document.canEditAssemblyMotion)
-                    Button("Manufacturing Checks…", action: document.beginManufacturingChecks).disabled(!document.canBeginManufacturingChecks)
-                    Button("Exploded View…", action: document.beginExplodedView).disabled(!document.canEditExplodedView)
-                    Button("Make Independent…", action: document.beginMakeInstanceIndependent)
-                        .disabled(!document.canMakeInstanceIndependent)
-                    Divider()
-                    ForEach(ModelCommand.Kind.allCases.filter { $0 != .extrude && $0 != .hole }, id: \.self) { kind in
-                        Button(kind.rawValue) { document.beginCommand(kind) }.disabled(!document.canBegin(kind))
+                if document.explodedEditorID != nil || document.isShowingExplodedView {
+                    Label(document.isShowingExplodedView ? "Exploded View" : "Assembled View", systemImage: "square.3.layers.3d")
+                        .font(.caption).foregroundStyle(.secondary)
+                    if document.explodedEditorID == nil {
+                        Button("Edit Layout…", action: document.beginExplodedView)
+                        Button("Return to Assembled") { document.showExplodedView(false) }
                     }
-                }.fixedSize()
-                Button {
-                    if document.measurementMode == nil { document.measure() } else { document.finishMeasurement() }
-                } label: { Image(systemName: "ruler").foregroundStyle(document.measurementMode == nil ? Color.primary : style.linear) }
-                .disabled(document.editing).help("Measure").accessibilityLabel("Measure")
-                .accessibilityAddTraits(document.measurementMode == nil ? [] : .isSelected)
-                Spacer(); historyControls(sketch: false); solidViewControls
+                    Spacer()
+                    solidViewControls
+                } else if document.showsSketchCanvas {
+                    Button("Project Edge", systemImage: "link") { document.beginSketchProjection() }.disabled(!document.canProjectSketchEdge)
+                    Button("Project Face Boundary", systemImage: "square.dashed") { document.beginSketchProjection(faceBoundary: true) }
+                        .disabled(!document.canProjectSketchFaceBoundary)
+                    Spacer(); historyControls(sketch: true); Button("Fit", action: document.fit)
+                } else if document.inspectingSolidDuringSketch && document.confirmation == nil {
+                    let prompt = document.sketchEdgeProjection.map { $0.faceBoundary ? "Pick a parallel face" : "Pick an edge to project" } ?? "Sketch draft open"
+                    Text(prompt).font(.caption).foregroundStyle(.secondary)
+                    Spacer(); solidViewControls
+                } else {
+                    enumPicker("Datum", selection: $document.sketchDatum).labelsHidden().accessibilityLabel("Sketch datum plane")
+                        .disabled(!document.canStartFeature)
+                    Button { document.beginSketch(plane: document.sketchDatum) } label: { Image(systemName: "square.and.pencil") }
+                        .disabled(!document.canStartFeature).help("New sketch on the selected datum").accessibilityLabel("New Sketch")
+                    Button(action: document.chooseSketchPlane) { Image(systemName: "viewfinder") }
+                        .disabled(!document.canStartFeature).help("Choose a datum, planar face, or construction plane").accessibilityLabel("Pick Sketch Plane")
+                    Button("Sketch on Face") { document.beginSketch(onFace: true) }
+                        .disabled(!document.canStartFeature || !document.canSketchOnFace).help("Select one planar face to sketch on it")
+                    Divider().frame(height: 18)
+                    SolidOperationToolButton(tool: .extrude, document: document)
+                    Button("Hole") { document.beginCommand(.hole) }.disabled(!document.canBegin(.hole)).help("Select one planar face to place a hole")
+                    SolidOperationToolButton(tool: .fillet, document: document)
+                    SolidOperationToolButton(tool: .chamfer, document: document)
+                    Menu("Model") {
+                        Button("Find Command…", action: document.showCommandSearch).disabled(!document.canFindCommand)
+                        Button("Parameters…", action: document.beginParameterEditing).disabled(!document.canEditParameters)
+                        Button("Start Named Part…", action: openStartNamedPart).disabled(!document.canStartNamedPart)
+                        Button("Add Component…", action: openAddComponent).disabled(!document.canManageComponents)
+                        Button("Move Component…", action: openMoveComponent)
+                            .disabled(!document.canBeginComponentPlacement(document.activeComponentID))
+                        Button("Product Configurations…", action: document.beginProductConfigurations).disabled(!document.canEditProductConfigurations)
+                        Button("Move Bodies…", action: openBodyGroupMove).disabled(!document.canBeginBodyGroupMove)
+                        Button("Assembly Motion…", action: document.beginAssemblyMotion).disabled(!document.canEditAssemblyMotion)
+                        Button("Manufacturing Checks…", action: document.beginManufacturingChecks).disabled(!document.canBeginManufacturingChecks)
+                        Button("Make Independent…", action: document.beginMakeInstanceIndependent)
+                            .disabled(!document.canMakeInstanceIndependent)
+                        Divider()
+                        ForEach(ModelCommand.Kind.allCases.filter { $0 != .extrude && $0 != .hole }, id: \.self) { kind in
+                            Button(kind.rawValue) { document.beginCommand(kind) }.disabled(!document.canBegin(kind))
+                        }
+                    }.fixedSize()
+                    Button {
+                        if document.measurementMode == nil { document.measure() } else { document.finishMeasurement() }
+                    } label: { Image(systemName: "ruler").foregroundStyle(document.measurementMode == nil ? Color.primary : style.linear) }
+                    .disabled(document.editing).help("Measure").accessibilityLabel("Measure")
+                    .accessibilityAddTraits(document.measurementMode == nil ? [] : .isSelected)
+                    Spacer(); historyControls(sketch: false); solidViewControls
+                }
             }
         }
         .controlSize(.small).padding(.horizontal, 12).padding(.vertical, 9)
@@ -875,9 +920,52 @@ struct WorkspaceView: View {
 
     private var solidViewControls: some View {
         Group {
+            viewsMenu
             ProjectionPicker(viewportCamera: document.viewportCamera) { document.setProjection($0, animated: !reduceMotion) }
             Button("Fit", action: document.fit)
         }
+    }
+
+    private var viewsMenu: some View {
+        let canInspect = document.canInspectViewport
+        return Menu {
+            if !document.focusMode {
+                Button("Focus Mode", systemImage: "arrow.up.left.and.arrow.down.right") { document.focusMode = true }
+                    .disabled(!document.canFocusViewport)
+            }
+            Section("Inspect") {
+                Toggle("Blueprint", isOn: Binding(get: {
+                    document.effectiveStudioSettings == nil && !document.isShowingExplodedView && document.blueprintSplit != nil
+                }, set: document.showBlueprint))
+                .disabled(!canInspect)
+                Toggle("Section", isOn: Binding(get: {
+                    !document.isShowingExplodedView && document.viewportSection != nil
+                }, set: document.showSection))
+                .disabled(!canInspect || (document.viewportSection == nil && document.visibleGeometry.isEmpty))
+            }
+            Section("Present") {
+                Toggle("Photo Studio", isOn: Binding(get: { document.showsStudio }, set: { _ in document.toggleStudio() }))
+                    .disabled(!document.canSwitchStudio && !document.showsStudio)
+                if document.part.package.manifest.explodedView != nil || document.explodedEditorID != nil {
+                    Toggle("Exploded View", isOn: Binding(get: { document.isShowingExplodedView }, set: document.showExplodedView))
+                        .disabled(!document.canToggleExplodedView)
+                    Button("Edit Exploded Layout…", action: document.beginExplodedView)
+                        .disabled(!document.canEditExplodedView)
+                } else {
+                    Button("Exploded View…", action: document.beginExplodedView)
+                        .disabled(!document.canEditExplodedView)
+                }
+            }
+            Section("Drawings") {
+                Button("Shop Drawing…", action: openShopDrawing).disabled(!document.canShowShopDrawing)
+                Button("Exploded Assembly Drawing…", action: openExplodedDrawing).disabled(!document.canShowExplodedDrawing)
+            }
+        } label: {
+            Label("Views", systemImage: "rectangle.on.rectangle")
+        }
+        .menuStyle(.borderedButton)
+        .fixedSize()
+        .help("Inspect the model, set up a presentation, or open a drawing")
     }
 
     @ViewBuilder private var inspector: some View {
@@ -2049,10 +2137,9 @@ struct WorkspaceView: View {
             }
             Picker("Appearance", selection: Binding(get: { document.bodyAppearance(for: body.id) },
                                                        set: { document.setBodyAppearance($0, for: body.id) })) {
-                Text("Default").tag(BodyAppearancePreset.default)
-                Text("Plastic").tag(BodyAppearancePreset.plastic)
-                Text("Steel").tag(BodyAppearancePreset.steel)
-                Text("Aluminum").tag(BodyAppearancePreset.aluminum)
+                ForEach(BodyAppearancePreset.allCases, id: \.self) { preset in
+                    Text(preset.displayName).tag(preset)
+                }
             }
             .disabled(!document.canStartFeature)
             .help("Set the finish shown in the shaded viewport")
@@ -2678,7 +2765,11 @@ private struct NavigatorSidebarView: View {
                 .padding(.horizontal, 12).padding(.top, 8)
             }
             if hasComponents { componentToolbar }
-            list
+            ScrollViewReader { reader in
+                list.onChange(of: document.selectedFeature, initial: true) { _, id in
+                    if let id { reader.scrollTo(id, anchor: .center) }
+                }
+            }
         }
         .onChange(of: document.navigatorSearchRequest) { _, _ in searchFocused = true }
         .onChange(of: clearFocusToken) { _, _ in searchFocused = false }
@@ -2856,7 +2947,7 @@ private struct NavigatorSidebarView: View {
                                 .foregroundStyle(selectionColor(selected)).lineLimit(1)
                         }
                         .buttonStyle(.borderless).disabled(!document.canStartFeature)
-                        .accessibilityLabel(details)
+                        .accessibilityLabel(details).help(details)
                         .accessibilityAddTraits(selected ? .isSelected : [])
                         .onHover { document.timelineBuildStory.hover(feature, in: document, entered: $0) }
                         .contextMenu {
@@ -2880,7 +2971,7 @@ private struct NavigatorSidebarView: View {
                             Button { document.toggleSketchVisibility(feature.id) } label: { Image(systemName: visible ? "eye" : "eye.slash") }
                                 .buttonStyle(.borderless).disabled(document.editing).accessibilityLabel((visible ? "Hide " : "Show ") + feature.name)
                         }
-                    }
+                    }.id(feature.id)
                     if let state = part.states[feature.id], state != .valid {
                         Label(state.title, systemImage: state == .suppressed ? "minus.circle" : "exclamationmark.triangle")
                             .font(.caption).foregroundStyle(contrast == .increased ? Color.primary : Color.secondary).accessibilityHidden(true)
@@ -3745,6 +3836,15 @@ private struct ModelingInspectorView: View {
         }.accessibilityIdentifier("feature-repeat-preview-results")
     }
 
+    private func loftSummary(_ sketch: SketchDraft) -> String {
+        if let profile = SweepParameters.sectionProfile(in: sketch) { return profile.summary(unit: document.unit) }
+        let curves = sketch.entities.filter(\.contributesToProfile)
+        if (3...32).contains(curves.count), curves.allSatisfy({ if case .line = $0.curve { true } else { false } }) {
+            return "\(curves.count)-sided profile"
+        }
+        return "Choose a circle, rectangle, rounded rectangle or regular polygon"
+    }
+
     private var loftFields: some View {
         let positions = document.loftPlanePositions(in: command), issue = document.inputIssue
         return VStack(alignment: .leading, spacing: 9) {
@@ -3752,7 +3852,7 @@ private struct ModelingInspectorView: View {
                 ForEach(ExtrudeParameters.Mode.allCases, id: \.self) { Text($0.title).tag($0) }
             }.help("Create a new body, add lofted material, or cut a tapered opening")
             if command.accepts(.target) { bodyRoleField(.target) }
-            Text("Use parallel planes and align the rectangle sides. Choose one corner style for all rectangles. Circles work with either style.")
+            Text("Use parallel planes. Align regular polygons with the same side count, or combine circles and aligned rectangles with a common corner style.")
                 .font(.caption).foregroundStyle(.secondary)
             Toggle("Hollow Loft", isOn: Binding(get: { command.loftHollow }, set: document.setLoftHollow))
             if command.loftHollow {
@@ -3768,8 +3868,7 @@ private struct ModelingInspectorView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     loftSectionRow(index: index)
                     if let id = command.loftProfiles[index], let sketch = document.authoringPart.sketches[id] {
-                        let summary = SweepParameters.sectionProfile(in: sketch.solution.sketch)?.summary(unit: document.unit)
-                            ?? "Choose one rectangle, rounded rectangle, or circle"
+                        let summary = loftSummary(sketch.solution.sketch)
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             Text(summary).fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: 0)

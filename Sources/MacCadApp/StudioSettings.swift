@@ -1,44 +1,46 @@
 import Foundation
+import MacCadCore
 import Metal
 import simd
 
 struct StudioSettings: Equatable, Sendable {
-    enum LightRig: String, CaseIterable, Hashable, Sendable {
-        case softbox, rim, warm
+    enum Preset: String, CaseIterable, Sendable {
+        case showcase, precision, workshop, classic
 
-        var title: String {
+        var settings: StudioSettings {
             switch self {
-            case .softbox: "Softbox"
-            case .rim: "Rim Highlights"
-            case .warm: "Warm Workshop"
+            case .showcase:
+                StudioSettings(lightRotation: 10, exposure: 0.1, backdrop: .slateGradient,
+                               showsGroundShadow: true, showsAmbientOcclusion: true, reflections: 85)
+            case .precision:
+                StudioSettings(lightRig: .rim, lightRotation: -25, backdrop: .paper,
+                               showsModelEdges: true, showsGroundShadow: true, showsAmbientOcclusion: true, reflections: 50)
+            case .workshop:
+                StudioSettings(lightRig: .warm, lightRotation: 35, exposure: 0.2, backdrop: .midnight,
+                               showsGroundShadow: true, showsAmbientOcclusion: true, reflections: 95)
+            case .classic:
+                StudioSettings()
             }
         }
     }
 
-    enum Finish: String, CaseIterable, Hashable, Sendable {
-        case original, metallic, powder
+    typealias LightRig = SavedCameraView.Studio.LightRig
+    typealias Finish = SavedCameraView.Studio.Finish
+    typealias Backdrop = SavedCameraView.Studio.Backdrop
 
-        var title: String {
-            switch self {
-            case .original: "Original"
-            case .metallic: "Metallic"
-            case .powder: "Powder Coat"
-            }
-        }
+    init(saved: SavedCameraView.Studio) {
+        self.init(lightRig: saved.lightRig, lightRotation: saved.lightRotation, exposure: saved.exposure,
+                  finish: saved.finish, backdrop: saved.backdrop, transparentPNG: saved.transparentPNG,
+                  showsModelEdges: saved.showsModelEdges, showsGroundShadow: saved.showsGroundShadow,
+                  showsAmbientOcclusion: saved.showsAmbientOcclusion, reflections: saved.reflections)
+        framesForHD = saved.framesForHD
     }
 
-    enum Backdrop: String, CaseIterable, Hashable, Sendable {
-        case theme, paper, sand, midnight, slateGradient
-
-        var title: String {
-            switch self {
-            case .theme: "Theme"
-            case .paper: "Paper"
-            case .sand: "Sand"
-            case .midnight: "Midnight"
-            case .slateGradient: "Slate Gradient"
-            }
-        }
+    func snapshot() throws -> SavedCameraView.Studio {
+        try .init(lightRig: lightRig, finish: finish, backdrop: backdrop, lightRotation: lightRotation,
+                  exposure: exposure, reflections: reflections, showsModelEdges: showsModelEdges,
+                  showsGroundShadow: showsGroundShadow, showsAmbientOcclusion: showsAmbientOcclusion,
+                  transparentPNG: transparentPNG, framesForHD: framesForHD)
     }
 
     static let lightRotationRange = -180.0...180.0
@@ -59,6 +61,12 @@ struct StudioSettings: Equatable, Sendable {
     var finish: Finish
     var backdrop: Backdrop
     var transparentPNG: Bool
+    var framesForHD = false
+
+    static func hdFrame(in size: CGSize) -> CGSize {
+        let unit = max(0, min(size.width / 16, size.height / 9))
+        return CGSize(width: 16 * unit, height: 9 * unit)
+    }
     var showsModelEdges: Bool
     var showsGroundShadow: Bool
     var showsAmbientOcclusion: Bool
@@ -142,6 +150,67 @@ struct StudioSettings: Equatable, Sendable {
             ((SIMD3(-0.65, -0.7, 0.95), 0.42, 5, SIMD3(1, 0.82, 0.62)),
              (SIMD3(0.3, 0.8, 0.95), 0.34, 2.8, SIMD3(0.65, 0.8, 1)),
              (SIMD3(0.9, -0.1, 0.4), 0.22, 2, SIMD3(1, 0.94, 0.81)))
+        }
+    }
+}
+
+extension SavedCameraView.Studio.LightRig {
+    var title: String {
+        switch self {
+        case .softbox: "Softbox"
+        case .rim: "Rim Highlights"
+        case .warm: "Warm Workshop"
+        }
+    }
+}
+
+extension SavedCameraView.Studio.Finish {
+    var title: String {
+        switch self {
+        case .original: "Original"
+        case .metallic: "Metallic"
+        case .powder: "Powder Coat"
+        }
+    }
+}
+
+extension SavedCameraView.Studio.Backdrop {
+    var title: String {
+        switch self {
+        case .theme: "Theme"
+        case .paper: "Paper"
+        case .sand: "Sand"
+        case .midnight: "Midnight"
+        case .slateGradient: "Slate Gradient"
+        }
+    }
+}
+
+extension BodyAppearancePreset {
+    var displayName: String {
+        switch self {
+        case .brushedAluminum: "Brushed Aluminum"
+        case .polishedSteel: "Polished Steel"
+        case .anodizedBlue: "Anodized Blue"
+        case .castIron: "Cast Iron"
+        default: rawValue.capitalized
+        }
+    }
+
+    // sRGB tint, metallic weight and perceptual roughness for both viewing modes.
+    var surface: (color: SIMD3<Float>, metallic: Float, roughness: Float)? {
+        switch self {
+        case .default: nil
+        case .plastic: (SIMD3(0.19, 0.53, 0.60), 0, 0.61)
+        case .steel: (SIMD3(0.51, 0.60, 0.69), 0.92, 0.24)
+        case .aluminum: (SIMD3(0.80, 0.79, 0.75), 0.75, 0.43)
+        case .brushedAluminum: (SIMD3(0.76, 0.79, 0.83), 0.88, 0.48)
+        case .polishedSteel: (SIMD3(0.64, 0.70, 0.76), 0.98, 0.09)
+        case .anodizedBlue: (SIMD3(0.09, 0.38, 0.76), 0.64, 0.37)
+        case .brass: (SIMD3(0.93, 0.72, 0.32), 0.91, 0.31)
+        case .copper: (SIMD3(0.94, 0.53, 0.34), 0.95, 0.27)
+        case .castIron: (SIMD3(0.32, 0.33, 0.35), 0.56, 0.82)
+        case .rubber: (SIMD3(0.13, 0.14, 0.16), 0, 0.93)
         }
     }
 }

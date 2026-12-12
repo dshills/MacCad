@@ -12,6 +12,19 @@ extension SceneDocument {
     var canShowShopDrawing: Bool {
         !editing && (!part.active.isEmpty || !part.package.manifest.shopDrawings.isEmpty)
     }
+
+    var drawingViewportSection: ViewportSection? {
+        guard !isShowingExplodedView, !showsSketchCanvas, !isShowingSketchSolidPreview,
+              sketchProjectionVisit == nil else { return nil }
+        return viewportSection
+    }
+
+    func currentDrawingSection(for bounds: SolidProperties) throws -> ShopDrawingLayoutDraft.Section {
+        guard let drawingViewportSection else {
+            throw ShopDrawingError.message("Turn on Section in the assembled Solid viewport first.")
+        }
+        return try .init(viewportSection: drawingViewportSection, bounds: bounds, unit: unit)
+    }
 }
 
 struct ShopDrawingExportTicket: Sendable {
@@ -45,6 +58,22 @@ struct ShopDrawingLayoutDraft: Equatable, Sendable {
             position = layout?.sectionPosition ?? .fraction(0.5)
             axis = layout?.sectionAxis ?? .z
             reversed = layout?.sectionReversed ?? false
+        }
+
+        init(viewportSection: ViewportSection, bounds: SolidProperties, unit: LengthUnit) throws {
+            let normal = viewportSection.normal
+            let axes = ShopDrawingSettings.SectionAxis.allCases
+            guard let axis = axes.first(where: { candidate in
+                axes.allSatisfy { abs(abs(normal[$0.index]) - ($0 == candidate ? 1 : 0)) <= 1e-12 }
+            }) else {
+                throw ShopDrawingError.message("Shop drawings support sections parallel to XY, XZ, or YZ. Choose one of those planes in the viewport.")
+            }
+            let position = ShopDrawingSettings.SectionPosition.coordinate(viewportSection.origin[axis.index])
+            _ = try ShopDrawingSheet.resolveSectionCoordinate(position, axis: axis, bounds: bounds, unit: unit)
+            let viewer = ShopDrawingSheet.View.section(axis: axis, reversed: false).towardViewer
+            self.position = position
+            self.axis = axis
+            reversed = viewer[axis.index] * viewportSection.cutSide[axis.index] < 0
         }
 
         var mode: PositionMode {
@@ -182,6 +211,11 @@ struct ShopDrawingLayoutDraft: Equatable, Sendable {
         }
     }
 
+    mutating func useSection(_ source: Section) {
+        discardPausedWorldPosition()
+        section = source
+    }
+
     mutating func discardPausedWorldPosition() {
         pausedWorldPosition = nil
     }
@@ -309,6 +343,11 @@ struct ShopDrawingPanel: View {
     private typealias PositionMode = ShopDrawingLayoutDraft.PositionMode
     private typealias Section = ShopDrawingLayoutDraft.Section
 
+    struct BodyRequest {
+        let bodyID: CADID
+        let section: ShopDrawingLayoutDraft.Section?
+    }
+
     private enum DimensionEditor: String, Identifiable {
         case holes, pockets
         var id: Self { self }
@@ -359,7 +398,7 @@ struct ShopDrawingPanel: View {
     }
 
     @ObservedObject var document: SceneDocument
-    private let bodyRequests: AnyPublisher<CADID, Never>
+    private let bodyRequests: AnyPublisher<BodyRequest, Never>
     private var openPartsList: (() -> Void)?
     @State private var selectedBody: CADID?
     @State private var draft: ShopDrawingLayoutDraft
@@ -378,17 +417,20 @@ struct ShopDrawingPanel: View {
     @State private var coordinateError: String?
     @FocusState private var editingCoordinate: Bool
 
-    init(document: SceneDocument, bodyRequests: AnyPublisher<CADID, Never>, openPartsList: (() -> Void)? = nil) {
+    init(document: SceneDocument, bodyRequests: AnyPublisher<BodyRequest, Never>,
+         initialRequest: BodyRequest? = nil, openPartsList: (() -> Void)? = nil) {
         self.document = document
         self.bodyRequests = bodyRequests
         self.openPartsList = openPartsList
         let manifest = document.part.package.manifest
-        let preferred = document.selectedBody.flatMap { document.part.active[$0] == nil ? nil : $0 }
+        let preferred = (initialRequest?.bodyID ?? document.selectedBody).flatMap { document.part.active[$0] == nil ? nil : $0 }
         let body = preferred ?? manifest.shopDrawings.first?.bodyID
             ?? manifest.bodies.first { document.part.active[$0.id] != nil }?.id
         let layout = manifest.shopDrawings.first { $0.bodyID == body }
+        var draft = ShopDrawingLayoutDraft(layout: layout)
+        if let section = initialRequest?.section { draft.useSection(section) }
         _selectedBody = State(initialValue: body)
-        _draft = State(initialValue: ShopDrawingLayoutDraft(layout: layout))
+        _draft = State(initialValue: draft)
         _layoutBaseline = State(initialValue: .init(documentID: manifest.documentId, bodyID: body, layout: layout))
     }
 
@@ -503,14 +545,19 @@ struct ShopDrawingPanel: View {
         .onReceive(document.$part) { part in
             if let export, export.request != drawingRequest(for: part) { stopExport(.drawingChanged) }
         }
-        .onReceive(bodyRequests) { bodyID in
-            guard bodyID != selectedBody, document.part.active[bodyID] != nil else { return }
+        .onReceive(bodyRequests) { request in
+            guard document.part.active[request.bodyID] != nil,
+                  request.bodyID != selectedBody || request.section != nil else { return }
             guard export == nil, !hasLayoutEditor else {
-                report("Finish the current drawing operation before switching bodies.")
+                report("Finish the current drawing operation before changing the drawing.")
                 return
             }
             showsBodyPicker = false
-            selectBody(bodyID)
+            selectBody(request.bodyID)
+            if let section = request.section {
+                resetCoordinateInput()
+                draft.useSection(section)
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notification in
             if let export, let window = notification.object as? NSWindow, export.window == ObjectIdentifier(window) {
@@ -812,12 +859,26 @@ struct ShopDrawingPanel: View {
                             .help("Replace the world section position with a fixed coordinate halfway through the current body.")
                     }
                 }
+                Button("Use Current Section", action: useCurrentSection)
+                    .disabled(document.drawingViewportSection == nil || document.editing || hasLayoutEditor)
+                    .help("Copy the viewport section’s plane, coordinate, and viewing side into this drawing preview")
                 Spacer(minLength: 0)
             }
             if let coordinateError {
                 Label(coordinateError, systemImage: "exclamationmark.triangle")
                     .font(.caption).foregroundStyle(.red)
             }
+        }
+    }
+
+    private func useCurrentSection() {
+        guard let bounds = selectedBounds else { return }
+        do {
+            let section = try document.currentDrawingSection(for: bounds)
+            resetCoordinateInput()
+            draft.useSection(section)
+        } catch {
+            coordinateError = error.localizedDescription
         }
     }
 

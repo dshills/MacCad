@@ -50,7 +50,7 @@ struct CommandSearch: View {
         case thinExtrude, sketchPlaneHole, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
         case vertexPlaneSketch, explodedView, assemblyMotion, screwDrive
         case makeInstanceIndependent, insertReusablePart, partLibrary, saveBodyToLibrary, saveComponentToLibrary, partsList
-        case savedViews, studio, saveOrExport, imageExport(SceneDocument.ImageExportSubject)
+        case savedViews, studio, blueprint, section, focusMode, saveOrExport, imageExport(SceneDocument.ImageExportSubject)
         case productConfigurations, manufacturingChecks, modelingWorkflows, dependencyInspector
         case sketchPattern, sketchCircularPattern, dimensionedRectangle, resizeRectangle, dimensionedSlot, regularPolygon, roundedRectangle
         case sketchLocalRequest(SketchLocalRequest)
@@ -87,7 +87,7 @@ struct CommandSearch: View {
             case .bodySplit: ("slice partition divide separate solid plane halves", solid)
             case .shell: ("hollow enclosure housing wall thickness floor cavity cap", "Create or import a solid with a planar face")
             case .draft: ("taper mold mould casting neutral face pull", solid)
-            case .loft: ("transition reducer eccentric offset circle rectangle rounded corner adapter taper profiles sections hollow duct join boss cut tapered pocket", "Finish two sections on separate parallel planes")
+            case .loft: ("transition reducer eccentric offset circle rectangle regular polygon hexagon rounded corner adapter taper profiles sections hollow duct join boss cut tapered pocket", "Finish two sections on separate parallel planes")
             case .sweep: ("tube pipe routing tangent path hollow elbow torus circle rectangle rounded corners duct spline closed loop gasket channel groove rib", "Finish a section sketch and a path sketch")
             case .extrude: ("raise protrusion thickness face taper tapered draft angle join connected bodies bridge primary absorb capture intersecting", "Finish a closed sketch")
             case .revolve: ("turn spin lathe axis reference edge groove radial port rectangular circular pattern cut join multiple bodies connected bridge primary target scope capture intersecting", "Finish a profile sketch")
@@ -218,6 +218,15 @@ struct CommandSearch: View {
             case .savedViews: Spec("Saved Views", "camera bookmark named position orbit zoom restore recall", {
                 $0.canManageSavedCameraViews ? nil : "Finish the active command"
             }) { $0.requestSavedCameraViews() }
+            case .blueprint: Spec("Blueprint", "views compare drawing lines toggle", {
+                $0.canInspectViewport ? nil : "Return to the solid workspace"
+            }) { $0.showBlueprint($0.effectiveStudioSettings != nil || $0.blueprintSplit == nil) }
+            case .section: Spec("Section", "views cross section slice inspect cutaway toggle", {
+                $0.canInspectViewport && ($0.viewportSection != nil || !$0.visibleGeometry.isEmpty) ? nil : "Show a solid in the viewport"
+            }) { $0.showSection($0.viewportSection == nil) }
+            case .focusMode: Spec("Focus Mode", "views hide show sidebar inspector fullscreen", {
+                $0.canFocusViewport ? nil : "Finish editing and show a solid"
+            }) { $0.focusMode.toggle() }
             case .studio: Spec("Photo Studio", "render lighting background finish exposure move to model", {
                 $0.canSwitchStudio || $0.showsStudio ? nil : "Show a solid in the viewport"
             }) { $0.toggleStudio() }
@@ -251,6 +260,40 @@ struct CommandSearch: View {
                 $0.canBeginComponentPlacement($0.activeComponentID) ? nil : "Activate a component with a movable solid in Solid view"
             }) { $0.requestComponentPlacement() }
             case .thinExtrude: Spec("Thin Extrude", "thin wall rib open path sketch profile thickness extrusion", { $0.canBegin(.extrude) ? nil : "Finish a sketch to use as the wall path" }) { $0.beginThinExtrude() }
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .sketchTool(let tool): tool.icon
+            case .modeling(.extrude), .thinExtrude: "cube"
+            case .modeling(.cut), .modeling(.bodySplit): "scissors"
+            case .modeling(.hole), .sketchPlaneHole, .measurePitchCircle: "circle.dotted.circle"
+            case .modeling(.fillet), .sketchFillet, .roundedRectangle: "rectangle.roundedtop"
+            case .modeling(.chamfer), .sketchChamfer: "triangle"
+            case .modeling(.revolve), .sketchRotate: "arrow.trianglehead.clockwise.rotate.90"
+            case .modeling(.thread), .modeling(.leadScrew), .screwDrive: "cylinder"
+            case .modeling(.bodyPattern), .modeling(.repeatFeature), .sketchPattern: "square.grid.3x3"
+            case .modeling(.bodyMirror), .sketchMirror: "arrow.left.and.right.righttriangle.left.righttriangle.right"
+            case .modeling, .addComponent, .insertReusablePart: "cube.transparent"
+            case .studio: "camera.aperture"
+            case .savedViews: "bookmark"
+            case .blueprint: "rectangle.split.2x1"
+            case .section: "square.split.diagonal"
+            case .focusMode: "arrow.up.left.and.arrow.down.right"
+            case .explodedView: "square.3.layers.3d"
+            case .imageExport: "photo"
+            case .saveOrExport: "square.and.arrow.up"
+            case .assemblyMotion: "gearshape.2"
+            case .productConfigurations: "slider.horizontal.3"
+            case .fit, .fitSelection: "viewfinder"
+            case .measure, .measureAngle, .measureFaceDistance, .measureEdgeDistance, .clearance,
+                 .measureEdgeFaceDistance, .measureVertexFaceDistance, .measureVertexEdgeDistance,
+                 .measureSketchPointDistance, .measureCenterDistance, .measureWallThickness: "ruler"
+            case .partLibrary, .saveBodyToLibrary, .saveComponentToLibrary: "books.vertical"
+            case .manufacturingChecks: "checklist"
+            case .moveBodies, .moveComponent, .sketchMove: "move.3d"
+            default: "pencil.and.outline"
             }
         }
 
@@ -308,7 +351,7 @@ struct CommandSearch: View {
                        .measureAngle, .measureFaceDistance, .measureEdgeDistance,
                        .measureEdgeFaceDistance, .measureVertexFaceDistance, .measureVertexEdgeDistance,
                        .measureCenterDistance, .measureSketchPointDistance, .measurePitchCircle, .measureWallThickness, .massProperties, .clearance, .explodedView,
-                       .assemblyMotion, .screwDrive, .productConfigurations, .manufacturingChecks, .modelingWorkflows, .dependencyInspector, .savedViews, .studio,
+                       .assemblyMotion, .screwDrive, .productConfigurations, .manufacturingChecks, .modelingWorkflows, .dependencyInspector, .savedViews, .studio, .blueprint, .section, .focusMode,
                        .saveOrExport, .imageExport(.viewport), .imageExport(.selectedPart), .imageExport(.sketch), .imageExport(.studio)] : []
                 entries = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch, .vertexPlaneSketch]
                     + ModelCommand.Kind.allCases.map(Self.modeling) + historyAndInspection
@@ -331,7 +374,13 @@ struct CommandSearch: View {
                 let row = SearchResults.Row(command: command, prerequisite: spec.prerequisite(document))
                 return (row, (group, row.prerequisite == nil ? 0 : 1, titleMatch ? 0 : 1, index))
             }.sorted { $0.order < $1.order }
-            let rows = matches.map(\.row)
+            var rows = matches.map(\.row)
+            if words.isEmpty, !document.recentCommands.isEmpty {
+                let recent = document.recentCommands.compactMap { command in
+                    rows.first { $0.command == command && $0.prerequisite == nil }
+                }
+                rows = recent + rows.filter { row in !recent.contains { $0.command == row.command } }
+            }
             // An exact unavailable command needs a prerequisite, not a different command on Return.
             let defaultCommand = !words.isEmpty && matches.first?.row.prerequisite == nil ? rows.first?.command : nil
             return .init(rows: rows, defaultCommand: defaultCommand)
@@ -340,6 +389,12 @@ struct CommandSearch: View {
         @MainActor func run(in document: SceneDocument) {
             let spec = self.spec
             guard spec.prerequisite(document) == nil else { return }
+            // Never retain free-form dimension entry or a one-off sketch instruction.
+            switch self {
+            case .sketchLocalRequest: break
+            default:
+                document.recentCommands = [self] + document.recentCommands.filter { $0 != self }.prefix(4)
+            }
             if self == .saveOrExport || self == .addComponent || self == .startNamedPart || self == .moveComponent {
                 spec.run(document)
                 document.commandSearch = false
@@ -383,7 +438,13 @@ struct CommandSearch: View {
                                 let command = row.command
                                 Button { command.run(in: document) } label: {
                                     HStack(spacing: 10) {
+                                        Image(systemName: command.symbol).frame(width: 20)
+                                            .foregroundStyle(row.prerequisite == nil ? Color.accentColor : .secondary)
+                                            .accessibilityHidden(true)
                                         Text(command.title)
+                                        if query.isEmpty, row.prerequisite == nil, document.recentCommands.contains(command) {
+                                            Text("Recent").font(.caption).foregroundStyle(.secondary)
+                                        }
                                         Spacer()
                                         if let prerequisite = row.prerequisite { Text(prerequisite).font(.caption).foregroundStyle(.secondary) }
                                     }
@@ -400,7 +461,7 @@ struct CommandSearch: View {
                 .onChange(of: selected) { _, command in if let command { scroll.scrollTo(command) } }
             }
         }
-        .frame(width: 460, height: 350)
+        .frame(width: 520, height: 390)
         .defaultFocus($searchFocused, true)
         .onChange(of: query) { _, _ in selection = nil }
     }

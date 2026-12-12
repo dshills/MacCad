@@ -55,11 +55,12 @@ struct SavedCameraViews: View {
             Button {
                 document.recallCameraView(view.id)
             } label: {
-                Label(view.name, systemImage: view.pose.projection == .perspective ? "cube" : "cube.transparent")
+                Label(view.name, systemImage: view.pose.studio != nil ? "camera.aperture" :
+                      (view.pose.projection == .perspective ? "cube" : "cube.transparent"))
                     .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(.plain)
-            .help("Recall \(view.name)")
+            .help(view.pose.studio == nil ? "Recall \(view.name)" : "Recall \(view.name) with Photo Studio lighting")
             Menu {
                 Button("Rename…") { begin(.rename(view.id), name: view.name) }
                 Button("Update from Current View") { perform { try document.updateCameraView(view.id) } }

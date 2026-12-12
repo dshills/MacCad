@@ -3,12 +3,49 @@ import MacCadSketch
 import SwiftUI
 import simd
 
+@Observable final class SectionInspectorState {
+    var result: SolidViewportWorkspace.SectionResult?
+    var alignment: SceneDocument.Pick?
+    var alignmentError: String?
+    var focus: CADID?
+    var fitRequest = UUID()
+}
+
+struct SectionInspector: View {
+    @ObservedObject var document: SceneDocument
+    @ObservedObject var viewportCamera: ViewportCamera
+    let tools: SectionInspectorState
+    let plane: ViewportSection
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let bodies = document.visibleGeometry
+        let request = SolidViewportWorkspace.SectionRequest(plane, bodies: bodies.filter { plane.intersects($0.scene.properties) })
+        let result = tools.result.flatMap { $0.request == request ? $0 : nil }
+        SectionControls(section: plane, bounds: bodies.map(\.scene.properties), unit: document.unit,
+                        geometry: result?.geometry, error: tools.alignmentError ?? result?.error,
+                        bodyNames: BodyDisplayNames(document.displayPart.package.manifest.bodies),
+                        focusedBody: tools.focus, eyeDirection: viewportCamera.value.eyeDirection,
+                        canAlignToFace: document.sectionAlignmentPick != nil, isAligningToFace: tools.alignment != nil,
+                        alignToFace: { tools.alignmentError = nil; tools.alignment = document.sectionAlignmentPick },
+                        update: { tools.alignment = nil; tools.alignmentError = nil; document.viewportSection = $0 },
+                        lookAtSection: { document.lookAtSection(plane, animated: !reduceMotion) },
+                        focusCut: { tools.focus = $0 }, fitCut: { tools.fitRequest = UUID() })
+    }
+}
+
 struct SolidViewportWorkspace: View {
-    private struct SectionRequest: Equatable {
+    struct SectionRequest: Equatable {
         struct Source: Equatable { let body: BodyVersion; let solid: ObjectIdentifier }
         let plane: ViewportSection.Plane; let offset: Double; let sources: [Source]
+
+        init(_ section: ViewportSection, bodies: [EvaluatedBody]) {
+            plane = section.plane
+            offset = section.offset
+            sources = bodies.map { Source(body: $0.version, solid: ObjectIdentifier($0.scene.solid)) }
+        }
     }
-    private struct SectionResult {
+    struct SectionResult {
         let request: SectionRequest
         var geometry: ViewportSectionGeometry?
         var error: String?
@@ -54,13 +91,12 @@ struct SolidViewportWorkspace: View {
     let style: WorkspaceStyle
     let trail: [Feature]
     let dropLibraryPart: (UUID, SIMD3<Double>) -> Bool
-    let exportStudio: () -> Void
-    @State private var showHistory = true
+    let sectionTools: SectionInspectorState
+    let dockSection: Bool
+    let focusMode: Bool
+    @State private var historyOverride: Bool?
     @State private var trailPosition: CADID?
-    @State private var sectionResult: SectionResult?
-    @State private var sectionAlignment: SceneDocument.Pick?
-    @State private var sectionAlignmentError: String?
-    @State private var sectionFocus: CADID?
+    @FocusState private var focusedTrailFeature: CADID?
     @State private var sectionControlsFrame = CGRect.zero
     @State private var toolStripHeight: CGFloat = 34
     @State private var sectionPanelHeight: CGFloat?
@@ -77,7 +113,7 @@ struct SolidViewportWorkspace: View {
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
-        let bodies = document.visibleGeometry, bounds = bodies.map(\.scene.properties)
+        let bodies = document.visibleGeometry
         let studio = document.effectiveStudioSettings != nil
         let exploded = document.isShowingExplodedView, sourceVisit = document.sketchProjectionVisit
         let solidPreview = document.isShowingSketchSolidPreview
@@ -90,24 +126,23 @@ struct SolidViewportWorkspace: View {
         let dimensionBodies = comparison != nil && activeSection == nil ? document.blueprintDimensionBodies : []
         let dimensions = BlueprintDimensions(bounds: dimensionBodies.map(\.scene.properties))
         let showsCallouts = comparison != nil && activeSection == nil && document.measurementMode == nil
-        let selected = showsCallouts ? blueprintAnnotation(in: bodies) : nil
+        let showRims = document.showsHoleSelectionGuide
+        let selected = showsCallouts || showRims ? blueprintAnnotation(in: bodies) : nil
         let currentPin = !document.editing ? selected.flatMap(pin(for:)) : nil
-        let annotations = showsCallouts ? blueprintAnnotations(selected: selected, in: bodies) : []
+        let annotations = showsCallouts ? blueprintAnnotations(selected: selected, in: bodies) : selected.map { [$0] } ?? []
         let blueprintRequests = annotations.map(\.request)
         let sampledBodies = activeSection.map { plane in bodies.filter { plane.intersects($0.scene.properties) } } ?? []
-        let request = activeSection.map {
-            SectionRequest(plane: $0.plane, offset: $0.offset,
-                           sources: sampledBodies.map { .init(body: $0.version, solid: ObjectIdentifier($0.scene.solid)) })
-        }
-        let result = sectionResult.flatMap { $0.request == request ? $0 : nil }
-        let focusedSlice = result?.geometry?.surfaces.first { $0.body.bodyId == sectionFocus }
+        let request = activeSection.map { SectionRequest($0, bodies: sampledBodies) }
+        let result = sectionTools.result.flatMap { $0.request == request ? $0 : nil }
+        let focusedSlice = result?.geometry?.surfaces.first { $0.body.bodyId == sectionTools.focus }
         let prompt = exploded || studio || solidPreview ? nil : activePickPrompt
-        let partActions = !exploded && !studio && !inspectingSketchGeometry && prompt == nil ? document.selectedCanvasPartTarget : nil
+        let partActions = !focusMode && !exploded && !studio && !inspectingSketchGeometry && prompt == nil ? document.selectedCanvasPartTarget : nil
         let dimensionDraft = document.inlineSolidDimensionDraft
         let drivingDimensions = comparison == nil && activeSection == nil && !inspectingSketchGeometry ? document.inlineSolidDimensions : []
         GeometryReader { geometry in
             let availableTrailWidth = geometry.size.width - 24
-            let showsTrail = !exploded && !studio && !solidPreview && !trail.isEmpty && availableTrailWidth >= 38
+            let showHistory = historyOverride ?? (geometry.size.width >= 800)
+            let showsTrail = !focusMode && !exploded && !studio && !solidPreview && !trail.isEmpty && availableTrailWidth >= 38
             let controlsTopInset: CGFloat = comparison == nil ? 12 : 40
             let trailHeight = showsTrail ? featureTrailFrame.height : 0
             let partActionsHeight = partActions == nil ? 0 : partActionsFrame.height + (showsTrail ? 6 : 0)
@@ -126,10 +161,13 @@ struct SolidViewportWorkspace: View {
                 MetalViewport(document: document, viewportCamera: viewportCamera, blueprintSplit: comparison, section: activeSection,
                               sectionGeometry: result?.geometry, focusedSectionBody: focusedSlice?.body, refinements: refinements,
                               changeSplit: comparesGeometry && dimensionDraft == nil ? { split = $0 } : nil,
-                              toggleFeatureTrail: exploded || studio || solidPreview ? nil : { showHistory.toggle() },
+                              toggleFeatureTrail: exploded || studio || solidPreview || focusMode ? nil : { historyOverride = !showHistory },
                               dropLibraryPart: solidPreview ? nil : dropLibraryPart,
                               selectComponentHandle: { componentHandleSelection = $0 })
                 SolidOperationDropOverlay(indicator: document.solidOperationDropIndicator)
+                if showRims, let selected, case .hole(let callout)? = blueprintResults[selected.request]?.anchors {
+                    holeSelectionOverlay(callout)
+                }
                 if !exploded, !studio, let reading = document.viewportReading, let span = reading.span {
                     MeasurementSpanOverlay(span: span, annotation: reading.formatted(in: document.unit),
                                            camera: viewportCamera.value, split: split, section: activeSection, style: style,
@@ -190,39 +228,11 @@ struct SolidViewportWorkspace: View {
                     HStack { lensLabel("Shaded"); Spacer(); lensLabel(activeSection == nil ? "Blueprint" : "Section") }
                         .padding(.horizontal, 12).padding(.top, 12).allowsHitTesting(false)
                 }
-                if studio {
-                    VStack(alignment: .trailing, spacing: 8) {
-                        StudioPanel(document: document, export: exportStudio)
-                        savedViewsButton.padding(6).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
-                    }.padding(12)
-                } else {
+                if !studio && !focusMode {
                     HStack(alignment: .top, spacing: 8) {
                         VStack(alignment: .trailing, spacing: 8) {
                             SolidViewportToolRows(spacing: 8) {
-                                Button { split = split == nil ? 0.5 : nil } label: {
-                                    toggleLabel("Blueprint", systemImage: "rectangle.split.2x1", active: comparison != nil)
-                                }
-                                .accessibilityLabel("Blueprint")
-                                .accessibilityAddTraits(comparison == nil ? [] : .isSelected)
-                                .help(exploded ? "Close Exploded View to use Blueprint." :
-                                      split == nil ? "Open the Blueprint comparison" : "Close the Blueprint comparison")
-                                .disabled(exploded || inspectingSketchGeometry || dimensionDraft != nil)
-                                Button {
-                                    if section != nil { section = nil }
-                                    else if let extent = ViewportSection.Axis.y.extent(of: bounds) {
-                                        section = ViewportSection(offset: (extent.lowerBound + extent.upperBound) / 2,
-                                                                  keepPositive: viewportCamera.value.eyeDirection.y <= 0)
-                                    }
-                                } label: {
-                                    Label("Section", systemImage: "square.split.bottomrightquarter")
-                                        .foregroundStyle(activeSection == nil ? Color.primary : style.linear)
-                                }
-                                .accessibilityLabel(activeSection == nil ? "Show Section" : "Hide Section")
-                                .help(exploded ? "Close Exploded View to inspect a section." : "Inspect an interior section through visible bodies")
-                                .disabled(exploded || inspectingSketchGeometry || dimensionDraft != nil || (section == nil && bodies.isEmpty))
                                 savedViewsButton
-                                Button("Studio", systemImage: "camera.aperture", action: document.toggleStudio)
-                                    .disabled(!document.canSwitchStudio)
                                 if let split = comparison {
                                     HStack(spacing: 8) {
                                         dimensionControls(dimensions, split: split, sectionActive: activeSection != nil,
@@ -233,20 +243,10 @@ struct SolidViewportWorkspace: View {
                             }
                             .padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
                             .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { toolStripHeight = $0 }
-                            if let activeSection {
+                            if let activeSection, !dockSection {
                                 ScrollView {
-                                    SectionControls(section: activeSection, bounds: bounds, unit: document.unit,
-                                                    geometry: result?.geometry, error: sectionAlignmentError ?? result?.error,
-                                                    bodyNames: BodyDisplayNames(document.displayPart.package.manifest.bodies),
-                                                    focusedBody: focusedSlice?.body.bodyId, eyeDirection: viewportCamera.value.eyeDirection,
-                                                    canAlignToFace: document.sectionAlignmentPick != nil,
-                                                    isAligningToFace: sectionAlignment != nil,
-                                                    alignToFace: { sectionAlignmentError = nil; sectionAlignment = document.sectionAlignmentPick },
-                                                    update: { sectionAlignment = nil; sectionAlignmentError = nil; section = $0 },
-                                                    lookAtSection: { document.lookAtSection(activeSection, animated: !reduceMotion) },
-                                                    focusCut: { sectionFocus = $0 }, fitCut: {
-                                                        if let focusedSlice { fitSectionCut(focusedSlice, plane: activeSection, size: geometry.size) }
-                                                    })
+                                    SectionInspector(document: document, viewportCamera: viewportCamera,
+                                                     tools: sectionTools, plane: activeSection)
                                         .fixedSize(horizontal: true, vertical: true)
                                         .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { sectionPanelHeight = $0 }
                                 }
@@ -305,7 +305,7 @@ struct SolidViewportWorkspace: View {
             }
             .overlay(alignment: .bottomTrailing) {
                 if showsTrail {
-                    featureRail(trail, maxWidth: min(availableTrailWidth, 480))
+                    featureRail(trail, showHistory: showHistory, maxWidth: min(availableTrailWidth, 480))
                         .disabled(dimensionDraft != nil)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("Solid viewport")) } action: { featureTrailFrame = $0 }
                         .padding(12)
@@ -316,26 +316,29 @@ struct SolidViewportWorkspace: View {
                                           available: document.canInspectTimelineChange, unit: document.unit, style: style)
                     .padding(.horizontal, 12).padding(.bottom, max(12, bottomControlsHeight + 20))
             }
+            .onChange(of: sectionTools.fitRequest) {
+                if let activeSection, let focusedSlice { fitSectionCut(focusedSlice, plane: activeSection, size: geometry.size) }
+            }
             .coordinateSpace(name: "Solid viewport")
             .task(id: detail) { await refineViewport(detail, bodies: bodies) }
         }
         .onChange(of: document.componentPlacementDraft?.id) { _, _ in componentHandleSelection = nil }
         .task(id: request) { guard let request, let activeSection else { return }; await sample(request, plane: activeSection, bodies: sampledBodies) }
-        .task(id: sectionAlignment) {
-            guard let pick = sectionAlignment, section != nil, !exploded else { return }
+        .task(id: sectionTools.alignment) {
+            guard let pick = sectionTools.alignment, section != nil, !exploded else { return }
             do {
                 if let aligned = try await document.sectionAligned(to: pick), !Task.isCancelled,
-                   sectionAlignment == pick, section != nil, !document.isShowingExplodedView { section = aligned }
+                   sectionTools.alignment == pick, section != nil, !document.isShowingExplodedView { section = aligned }
             } catch {
-                if !Task.isCancelled, sectionAlignment == pick { sectionAlignmentError = error.localizedDescription }
+                if !Task.isCancelled, sectionTools.alignment == pick { sectionTools.alignmentError = error.localizedDescription }
             }
-            if !Task.isCancelled, sectionAlignment == pick { sectionAlignment = nil }
+            if !Task.isCancelled, sectionTools.alignment == pick { sectionTools.alignment = nil }
         }
         .onChange(of: exploded) { _, active in
-            if active { sectionAlignment = nil; sectionAlignmentError = nil }
+            if active { sectionTools.alignment = nil; sectionTools.alignmentError = nil }
         }
-        .onChange(of: section == nil) { _, closed in if closed { sectionFocus = nil; sectionAlignment = nil; sectionAlignmentError = nil } }
-        .onChange(of: result?.geometry?.id) { _, id in if id != nil && focusedSlice == nil { sectionFocus = nil } }
+        .onChange(of: section == nil) { _, closed in if closed { sectionTools.focus = nil; sectionTools.alignment = nil; sectionTools.alignmentError = nil } }
+        .onChange(of: result?.geometry?.id) { _, id in if id != nil && focusedSlice == nil { sectionTools.focus = nil } }
         .task(id: blueprintRequests) {
             await buildBlueprintAnchors(annotations)
         }
@@ -737,10 +740,10 @@ struct SolidViewportWorkspace: View {
                 }
             }
             try Task.checkCancellation()
-            sectionResult = SectionResult(request: request, geometry: ViewportSectionGeometry(surfaces: surfaces))
+            sectionTools.result = SectionResult(request: request, geometry: ViewportSectionGeometry(surfaces: surfaces))
         } catch is CancellationError {
         } catch {
-            if !Task.isCancelled { sectionResult = SectionResult(request: request, error: error.localizedDescription) }
+            if !Task.isCancelled { sectionTools.result = SectionResult(request: request, error: error.localizedDescription) }
         }
     }
 
@@ -780,6 +783,46 @@ struct SolidViewportWorkspace: View {
         let label = context.resolve(Text(title).font(font).foregroundStyle(tint))
         context.fill(Path(roundedRect: rect, cornerRadius: 4), with: .color(style.paper.opacity(opacity)))
         context.draw(label, at: CGPoint(x: rect.midX, y: rect.midY))
+    }
+
+    private func holeSelectionOverlay(_ callout: BlueprintHoleCallout) -> some View {
+        let eye = SIMD3<Double>(viewportCamera.value.eyeDirection)
+        return guideCanvas(section: nil) { context, _, _, pane, _, project in
+            for rims in callout.selectionRims where simd_dot(rims.outward, eye) > 0.05 {
+                var outline = Path()
+                for edge in rims.edges {
+                    rims.mesh.forEachDisplaySegment(of: edge) { a, b in
+                        guard let start = project(a + rims.mesh.origin), let end = project(b + rims.mesh.origin) else { return }
+                        outline.move(to: start)
+                        outline.addLine(to: end)
+                    }
+                }
+                context.stroke(outline, with: .color(style.paper.opacity(0.9)), lineWidth: 4)
+                context.stroke(outline, with: .color(style.linear), lineWidth: 2)
+                if let center = rims.pitchCenter, let first = rims.centers.first, rims.centers.count > 1 {
+                    let x = first - center, y = simd_cross(rims.outward, x)
+                    var circle = Path(), connected = false
+                    for i in 0...96 {
+                        let angle = Double(i) * .pi / 48
+                        guard let point = project(center + x * cos(angle) + y * sin(angle)) else { connected = false; continue }
+                        if connected { circle.addLine(to: point) } else { circle.move(to: point) }
+                        connected = true
+                    }
+                    context.stroke(circle, with: .color(style.count), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
+                    if let point = project(center) {
+                        strokeCrosshair(at: point, radius: 4, arm: 8, filled: true, haloWidth: 3, tint: style.count, in: &context)
+                    }
+                }
+                if let seed = rims.seed, let point = project(seed) {
+                    strokeCrosshair(at: point, radius: 3, arm: 6, filled: true, haloWidth: 3, tint: style.count, in: &context)
+                    if rims.centers.count > 1 {
+                        let rect = CGRect(x: point.x + 12, y: point.y - 11, width: 88, height: 22)
+                        drawPill("Seed · \(rims.centers.count)×", font: .caption.monospaced().bold(), tint: style.count,
+                                 in: rect, pane: pane, context: &context)
+                    }
+                }
+            }
+        }.allowsHitTesting(false)
     }
 
     private func pointGuide(at location: SIMD3<Double>, title: String, section: ViewportSection?) -> some View {
@@ -902,37 +945,44 @@ struct SolidViewportWorkspace: View {
 
     private func bounded(_ fraction: Double) -> Double { min(0.9, max(0.1, fraction)) }
 
-    private func featureRail(_ trail: [Feature], maxWidth: CGFloat) -> some View {
-        HStack(spacing: 3) {
-            if showHistory {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 0) {
-                        ForEach(trail) { feature in
-                            HStack(spacing: 0) {
-                                if feature.id != trail.first?.id {
-                                    Image(systemName: "chevron.right").font(.system(size: 8))
-                                        .foregroundStyle(style.secondary).accessibilityHidden(true)
-                                }
-                                railNode(feature)
-                            }.id(feature.id)
-                        }
-                    }.scrollTargetLayout()
+    private func featureRail(_ trail: [Feature], showHistory: Bool, maxWidth: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            if showHistory, let focusedTrailFeature, let feature = trail.first(where: { $0.id == focusedTrailFeature }) {
+                Text(feature.name).font(.caption.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 8).padding(.top, 5).accessibilityHidden(true)
+            }
+            HStack(spacing: 3) {
+                if showHistory {
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 0) {
+                            ForEach(trail) { feature in
+                                HStack(spacing: 0) {
+                                    if feature.id != trail.first?.id {
+                                        Image(systemName: "chevron.right").font(.system(size: 8))
+                                            .foregroundStyle(style.secondary).accessibilityHidden(true)
+                                    }
+                                    railNode(feature)
+                                }.id(feature.id)
+                            }
+                        }.scrollTargetLayout()
+                    }
+                    .frame(height: 32).scrollIndicators(.hidden)
+                    .defaultScrollAnchor(.trailing, for: .initialOffset)
+                    .scrollPosition(id: $trailPosition, anchor: .trailing)
+                    .onAppear { trailPosition = document.selectedFeature ?? trail.last?.id }
+                    .onChange(of: document.selectedFeature) { _, id in if let id { trailPosition = id } }
+                    .onChange(of: trail.last?.id) { _, id in if let id { trailPosition = id } }
+                    .onChange(of: focusedTrailFeature) { _, id in if let id { trailPosition = id } }
                 }
-                .frame(height: 32).scrollIndicators(.hidden)
-                .defaultScrollAnchor(.trailing, for: .initialOffset)
-                .scrollPosition(id: $trailPosition, anchor: .trailing)
-                .onAppear { trailPosition = document.selectedFeature ?? trail.last?.id }
-                .onChange(of: document.selectedFeature) { _, id in if let id { trailPosition = id } }
-                .onChange(of: trail.last?.id) { _, id in if let id { trailPosition = id } }
+                Button { historyOverride = !showHistory } label: {
+                    Image(systemName: showHistory ? "chevron.right" : "point.3.connected.trianglepath.dotted").frame(width: 28, height: 27)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(showHistory ? "Collapse feature trail" : "Expand feature trail")
+                .help(showHistory ? "Collapse feature trail (Tab in the viewport)" : "Expand feature trail (Tab in the viewport)")
             }
-            Button { showHistory.toggle() } label: {
-                Image(systemName: showHistory ? "chevron.right" : "point.3.connected.trianglepath.dotted").frame(width: 28, height: 27)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(showHistory ? "Collapse feature trail" : "Expand feature trail")
-            .help(showHistory ? "Collapse feature trail (Tab in the viewport)" : "Expand feature trail (Tab in the viewport)")
+            .padding(5)
         }
-        .padding(5)
         .frame(maxWidth: showHistory ? min(maxWidth, CGFloat(trail.count) * 88 + 37) : nil)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(style.ink.opacity(0.08)))
@@ -951,6 +1001,7 @@ struct SolidViewportWorkspace: View {
                 .background(selected ? style.linear.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 5))
         }
         .buttonStyle(.plain).help("\(feature.name) · \(state?.title ?? "Pending")")
+        .focused($focusedTrailFeature, equals: feature.id)
         .onHover { document.timelineBuildStory.hover(feature, in: document, entered: $0) }
         .contextMenu {
             if document.canInspectTimelineChange, !feature.outputs.isEmpty {
@@ -2103,11 +2154,19 @@ struct BlueprintHoleCallout: Sendable {
                             let centers = group.map { placement?.point($0.world) ?? $0.world }
                             let anchors = BlueprintHoleAnchors(worldCenters: centers, radius: style.radius, outward: outward, mesh: body.scene.mesh)
                             guard !anchors.isEmpty else { continue }
+                            // Drawing leaders belong to the new copies. Selection also marks the original
+                            // seed if its entry rim still exists on the final mesh.
+                            let seed = frame.world(hole.center * path.lengthScale)
+                            let pitch: SIMD3<Double>? = if case .circular(let pattern)? = hole.pattern {
+                                frame.world(pattern.center * path.lengthScale)
+                            } else { nil }
+                            let selection = BlueprintHoleAnchors(worldCenters: includesExistingSeed ? [seed] + centers : centers,
+                                radius: style.radius, outward: outward, mesh: body.scene.mesh, pitchCenter: pitch, seed: seed)
                             let verified = style.usesAuthoredDimensions
                                 ? try await path.verifiesAllPresetPositions(Set(group.map(\.position)), using: geometry) : false
                             openings.append(Opening(version: body.version, anchors: anchors, outward: outward, lengthScale: path.lengthScale,
                                                     angularSense: path.angularSense, copyLabels: path.copyLabels, retainedCount: group.count,
-                                                    verifiedPreset: verified ? hole.preset : nil, stackedStyle: style, diagnostics: path.diagnostics))
+                                                    verifiedPreset: verified ? hole.preset : nil, stackedStyle: style, diagnostics: path.diagnostics, selection: selection))
                         }
                         continue
                     }
@@ -2139,10 +2198,12 @@ struct BlueprintHoleCallout: Sendable {
         let verifiedPreset: HolePreset?
         let stackedStyle: BlueprintHolePath.StackedMouth.Style?
         let diagnostics: CutPatternDiagnostics?
+        var selection: BlueprintHoleAnchors? = nil
     }
 
     private let hole: HoleParameters
     private let openings: [Opening]
+    var selectionRims: [BlueprintHoleAnchors] { openings.map { $0.selection ?? $0.anchors } }
     private let includesExistingSeed: Bool
 
     func label(in projection: BlueprintProjection, bodies: [EvaluatedBody], unit: LengthUnit) -> (point: CGPoint, lines: [String])? {
@@ -2167,6 +2228,12 @@ struct BlueprintHoleCallout: Sendable {
 
 struct BlueprintHoleAnchors: Sendable {
     private let anchors: BlueprintEdgeAnchors
+    var mesh: DisplayMesh { anchors.mesh }
+    var edges: [DisplayMesh.Edge] { anchors.edges }
+    let centers: [SIMD3<Double>]
+    let outward: SIMD3<Double>
+    let pitchCenter: SIMD3<Double>?
+    let seed: SIMD3<Double>?
     var isEmpty: Bool { anchors.edges.isEmpty }
 
     init(parameters: HoleParameters, frame: SketchFrame, mesh: DisplayMesh, sketchCenters: [Point2]? = nil,
@@ -2178,10 +2245,15 @@ struct BlueprintHoleAnchors: Sendable {
         } else { positions.centers(in: guide) }
         let centers = active.map { frame.world($0 * lengthScale) }
         let radius = (guide.radii.last ?? parameters.diameter / 2) * lengthScale
-        self.init(worldCenters: centers, radius: radius, outward: frame.normal, mesh: mesh)
+        let pitch: SIMD3<Double>? = if case .circular(let pattern)? = parameters.pattern {
+            frame.world(pattern.center * lengthScale)
+        } else { nil }
+        self.init(worldCenters: centers, radius: radius, outward: frame.normal, mesh: mesh, pitchCenter: pitch,
+                  seed: guide.centers.first.map { frame.world($0 * lengthScale) })
     }
 
-    init(worldCenters: [SIMD3<Double>], radius: Double, outward: SIMD3<Double>, mesh: DisplayMesh) {
+    init(worldCenters: [SIMD3<Double>], radius: Double, outward: SIMD3<Double>, mesh: DisplayMesh,
+         pitchCenter: SIMD3<Double>? = nil, seed: SIMD3<Double>? = nil) {
         let centers = worldCenters.map { $0 - mesh.origin }
         let edges = Dictionary(uniqueKeysWithValues: mesh.edges.map { ($0.key, $0) })
         let matching = mesh.circularEdges.compactMap { circle -> (index: Int, edge: DisplayMesh.Edge)? in
@@ -2190,6 +2262,12 @@ struct BlueprintHoleAnchors: Sendable {
                   let edge = edges[circle.key] else { return nil }
             return (index, edge)
         }
+        let retained = Set(matching.map(\.index))
+        let verified = worldCenters.indices.filter(retained.contains).map { worldCenters[$0] }
+        self.centers = verified
+        self.outward = outward
+        self.pitchCenter = pitchCenter
+        self.seed = seed.flatMap { point in verified.contains(point) ? point : nil }
         anchors = BlueprintEdgeAnchors(mesh: mesh, edges: matching.sorted {
             $0.index != $1.index ? $0.index < $1.index : $0.edge.key < $1.edge.key
         }.map(\.edge))

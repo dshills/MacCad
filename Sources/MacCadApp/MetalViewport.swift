@@ -197,6 +197,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     private var displayedBodyOffsets: [CADID: SIMD3<Double>] = [:]
     private var displayedBodyTranslations: [SIMD3<Double>] = []
     private(set) var meshUploadCount = 0
+    var highlightedBodyIndices: IndexSet { renderer.bodyAppearance.selectedBodies }
+    private var displayedHoleSelectionGuide = false
     private var displayedGeneration: UUID?, displayedInterference: UUID?
     private var displayedPicks: [SceneDocument.Pick] = [], displayedInspectedEdge: SceneDocument.Pick?
     private var displayedMeasurementSubshapes = false, increasedContrast = false, light = false, renderingFailed = false
@@ -280,7 +282,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         guard !bodies.isEmpty else { throw SketchError.invalid("Show at least one solid before exporting the viewport.") }
         return .init(bodies: bodies, camera: camera, viewportSize: drawableSize, blueprintSplit: split,
                      section: activeSection, sectionGeometry: sectionGeometry, light: light, increasedContrast: increasedContrast,
-                     showsTangentEdges: document.viewportShowsTangentEdges, backingScale: scale, studio: studio)
+                     showsTangentEdges: document.viewportShowsTangentEdges, backingScale: scale,
+                     preservesViewportFraming: studio?.framesForHD != true, studio: studio)
     }
 
     func placementHandles(camera: Camera, size: CGSize) -> BodyPlacementHandles? {
@@ -503,7 +506,9 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             scrollMode = nil; scrollDivider = nil
             displayedExplodedView = exploded
         }
+        let holeSelectionGuide = document.showsHoleSelectionGuide
         let rebuild = displayedGeneration != document.viewportGeneration || increasedContrast != self.increasedContrast
+            || displayedHoleSelectionGuide != holeSelectionGuide
             || lightChanged || measureSubshapes != displayedMeasurementSubshapes || refinementIDs != displayedRefinements || explodedChanged
         let layout = exploded ? nil : document.viewportSketchPatternLayout
         let guides = exploded ? [] : (layout == nil ? document.viewportExtrusionStartGuide : []) + document.viewportExtrusionEndGuides
@@ -515,6 +520,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             defer { Self.signposts.endInterval("Viewport buffers", span) }
             self.increasedContrast = increasedContrast; self.light = light
             displayedMeasurementSubshapes = measureSubshapes
+            displayedHoleSelectionGuide = holeSelectionGuide
             clearColor = light ? MTLClearColorMake(0.933, 0.945, 0.961, 1)
                 : (increasedContrast ? MTLClearColorMake(0.015, 0.02, 0.03, 1) : ViewportRenderer.background)
             let baseParts = document.visibleGeometry
@@ -542,6 +548,11 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                     meshes = try upload(parts)
                 }
                 func indices(_ match: (EvaluatedBody) -> Bool) -> IndexSet { IndexSet(parts.indices.filter { match(parts[$0]) }) }
+                func focusedIndices() -> IndexSet {
+                    // An import can select every output. Resolve the group once per update.
+                    let focused = Set(document.focusedBodies.map(\.id))
+                    return focused.isEmpty ? IndexSet() : indices { focused.contains($0.id) }
+                }
                 let checkingInterference = !exploded && document.measurementMode == .clearance
                 let showingRoles = checkingInterference || (!exploded && document.showsModelInputs
                     && (document.command?.accepts(.target) == true || document.command?.isScopedProfileOperation == true
@@ -551,11 +562,11 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 let modelOperands = showingRoles ? document.modelOperandVersions : []
                 let selection: IndexSet = if checkingInterference { indices { $0.id == document.clearanceBodies.first } }
                     else if showingRoles { indices { modelTargets.contains($0.version) } }
-                    else if measureSubshapes || document.confirmation != nil || document.showsUncommittedGeometry
+                    else if holeSelectionGuide || measureSubshapes || document.confirmation != nil || document.showsUncommittedGeometry
                                 || document.isChoosingSketchPlane || document.pathPlane != nil || document.midplane != nil
                                 || document.angledPlane != nil || document.vertexPlane != nil || document.assemblyMotionEditorID != nil
                                 || document.manufacturingChecksEditorID != nil { IndexSet() }
-                    else { indices { Set(document.focusedBodies.map(\.id)).contains($0.id) } }
+                    else { focusedIndices() }
                 let tools: IndexSet = if checkingInterference { indices { $0.id == document.clearanceBodies.second } }
                     else if showingRoles { indices { modelOperands.contains($0.version) } }
                     else { IndexSet() }

@@ -27,9 +27,9 @@ final class ViewportRenderer {
         let color: SIMD4<Float>
 
         init(_ position: SIMD3<Float>, normal: SIMD3<Float> = .zero, color: SIMD3<Float>, opacity: Float = 1,
-             originIndex: Int = 0) {
+             originIndex: Int = 0, grainCoordinate: Float = 0) {
             positionAndOrigin = SIMD4(position.x.bitPattern, position.y.bitPattern, position.z.bitPattern, UInt32(originIndex))
-            self.normal = SIMD4(normal, 0)
+            self.normal = SIMD4(normal, grainCoordinate)
             self.color = SIMD4(color, opacity)
         }
     }
@@ -56,7 +56,10 @@ final class ViewportRenderer {
                 else { lastIndex = origins.count; indices[cellOrigin] = lastIndex; origins.append(cellOrigin) }
                 lastOrigin = cellOrigin
             }
-            return Vertex(SIMD3<Float>(position - cell), normal: normal, color: color, originIndex: lastIndex)
+            // Compute brush direction before rebasing so a triangle spanning grid cells has continuous grain.
+            let grain = normal == .zero ? 0 : Float(simd_dot(position, SIMD3(0.018, 1, 0.78)))
+            return Vertex(SIMD3<Float>(position - cell), normal: normal, color: color, originIndex: lastIndex,
+                          grainCoordinate: grain)
         }
     }
 
@@ -68,6 +71,7 @@ final class ViewportRenderer {
         let origins: [SIMD3<Double>]
         let faces: [UInt32: [Range<Int>]]
         var shadowBounds: StudioGroundShadow.Bounds? = nil
+        var drawSphere: SIMD4<Double>? = nil
     }
 
     private struct ActiveBody {
@@ -116,17 +120,9 @@ final class ViewportRenderer {
         let response: SIMD4<Float>
 
         init?(_ preset: BodyAppearancePreset) {
-            let metallic: Float, roughness: Float
-            switch preset {
-            case .default: return nil
-            case .plastic:
-                color = SIMD3(0.19, 0.53, 0.60); metallic = 0; roughness = 0.61
-            case .steel:
-                color = SIMD3(0.51, 0.60, 0.69); metallic = 0.92; roughness = 0.24
-            case .aluminum:
-                color = SIMD3(0.80, 0.79, 0.75); metallic = 0.75; roughness = 0.43
-            }
-            response = SIMD4(metallic, roughness, 0, 0)
+            guard let surface = preset.surface else { return nil }
+            color = surface.color
+            response = SIMD4(surface.metallic, surface.roughness, 0, preset == .brushedAluminum ? 1 : 0)
         }
 
         init(_ finish: StudioSettings.Finish, base: SIMD3<Float>) {
@@ -246,6 +242,8 @@ final class ViewportRenderer {
     private let axes: MTLBuffer
     private var meshCache: [UUID: CachedMesh] = [:]
     private var activeBodies: [ActiveBody] = []
+    private var drawIndices: [Int] = []
+    var submittedBodyCount: Int { drawIndices.count }
     private var bodyOffsets: [SIMD3<Double>] = []
     private var bodyRotations: [Int: BodyRotation] = [:]
     private var usesVertexColor = false
@@ -622,7 +620,14 @@ final class ViewportRenderer {
             surface.append(grid.vertex(vertex.position, relativeTo: mesh.origin, normal: vertex.normal, color: .zero))
             minimum = simd_min(minimum, vertex.position); maximum = simd_max(maximum, vertex.position)
         }
+        let shadowBounds = StudioGroundShadow.Bounds(minimum: minimum + mesh.origin, maximum: maximum + mesh.origin)
         for edge in mesh.edges where edge.role != .seam {
+            // Indexed wire segments already lie within the triangle bounds.
+            if edge.displayIndices.count < 2 {
+                for point in mesh.edgePoints[edge.points] {
+                    minimum = simd_min(minimum, point); maximum = simd_max(maximum, point)
+                }
+            }
             mesh.forEachDisplaySegment(of: edge) { a, b in
                 let first = grid.vertex(a, relativeTo: mesh.origin, color: .zero)
                 let second = grid.vertex(b, relativeTo: mesh.origin, color: .zero)
@@ -637,7 +642,8 @@ final class ViewportRenderer {
             edges: try makeOverlay(wire, primitive: .line),
             tangentEdges: try makeOverlay(tangentWire, primitive: .line),
             origins: grid.origins, faces: Self.faceRanges(mesh.faceKeys),
-            shadowBounds: .init(minimum: minimum + mesh.origin, maximum: maximum + mesh.origin)
+            shadowBounds: shadowBounds,
+            drawSphere: SIMD4(mesh.origin + (minimum + maximum) / 2, simd_length(maximum - minimum) / 2)
         )
         meshCache[mesh.id] = cached
         return cached
@@ -976,6 +982,36 @@ final class ViewportRenderer {
         return frame
     }
 
+    // Keep body indices stable for picking and selection. Exclude only occurrences
+    // wholly outside a side plane. Offscreen parts still contribute Studio shadows.
+    private func prepareDrawIndices(camera: Camera, projection: simd_float4x4, pixels: Int, split: Bool) {
+        drawIndices.removeAll(keepingCapacity: true)
+        guard activeBodies.count >= 8, pixels > 0, !split || camera.perspectiveAmount == 0 else {
+            // A perspective comparison has two different frusta.
+            drawIndices.append(contentsOf: activeBodies.indices)
+            return
+        }
+        let transform = ViewportClip.preciseTransform(projection).transpose
+        let planes = ViewportClip.frustum.prefix(4).map { plane in
+            var padded = plane
+            padded.w += 8 / Double(pixels) // Allow four pixels for wire stroke caps.
+            let local = transform * padded
+            return local / simd_length(SIMD3(local.x, local.y, local.z))
+        }
+        drawIndices.reserveCapacity(activeBodies.count)
+        for index in activeBodies.indices {
+            if let sphere = activeBodies[index].mesh.drawSphere, bodyRotations[index] == nil {
+                let offset = bodyOffsets.indices.contains(index) ? bodyOffsets[index] : .zero
+                let center = SIMD3(sphere.x, sphere.y, sphere.z) + offset - camera.center
+                // GPU origins and 64 mm grid-local vertices are narrowed to Float separately.
+                let tolerance = (64 + simd_reduce_max(simd_abs(center)) + sphere.w) * 16 * Double(Float.ulpOfOne)
+                let point = SIMD4(center, 1)
+                if planes.contains(where: { simd_dot($0, point) < -sphere.w - tolerance }) { continue }
+            }
+            drawIndices.append(index)
+        }
+    }
+
     func encode(on command: MTLCommandBuffer, pass: MTLRenderPassDescriptor, camera: Camera, aspect: Float,
                 blueprintSplit: Double? = nil, section: ViewportSection? = nil, light: Bool = false,
                 contourWidth: Int = 1, framing: CaptureFraming? = nil, allowsBlueprintMultisampling: Bool = true,
@@ -997,6 +1033,8 @@ final class ViewportRenderer {
             return framing?.transform(matrix) ?? matrix
         }
         let shadedProjection = projectionMatrix()
+        prepareDrawIndices(camera: camera, projection: shadedProjection,
+                           pixels: min(colorTexture?.width ?? 0, colorTexture?.height ?? 0), split: divider != nil)
         func setProjection(on encoder: MTLRenderCommandEncoder, projection: Camera.Projection? = nil,
                            usesStudioLighting: Bool = false) {
             var transform = projection == nil ? shadedProjection : projectionMatrix(projection)
@@ -1251,7 +1289,8 @@ final class ViewportRenderer {
             }
             if offset != 0 { lineDepthOffset(offset) }
             var lastColor: SIMD4<Float>?
-            for (index, body) in activeBodies.enumerated() {
+            for index in drawIndices {
+                let body = activeBodies[index]
                 guard let overlay = body.mesh[keyPath: keyPath], let c = tint(index) else { continue }
                 setRotation(for: index)
                 setOriginStart(bodiesOriginBase + UInt32(body.originOffset))
@@ -1268,7 +1307,8 @@ final class ViewportRenderer {
         sectionPlane(section ?? .zero); lineDepthOffset(0)
         encoder.setDepthBias(0, slopeScale: 0, clamp: 0); encoder.setDepthStencilState(faceDepth)
         if !activeBodies.isEmpty {
-            for (index, body) in activeBodies.enumerated() {
+            for index in drawIndices {
+                let body = activeBodies[index]
                 setRotation(for: index)
                 let mesh = body.mesh, isChanged = studio == nil && style.changedBodies.contains(index)
                 let checkingInterference = studio == nil && style.checkingInterference

@@ -219,15 +219,52 @@ This tool call appends a 2 mm shell. Read the document revision and use the acti
 
 For a replacement, start with a feature from `maccad_get_model`, keep its IDs and references, and change the relevant values. Use the same native units as the manifest. Dimensions are millimeters and angles are radians in raw feature records. The convenience extrusion tool's `draftAngle` uses degrees. Set `preview: true` to evaluate the proposed geometry and read its body bounds and volumes before applying an edit. Downstream failures leave the model unchanged by default. Set `allowDownstreamProblems: true` for a feature edit when you intend to repair its dependents afterward.
 
+The native `loft` and `hollowLoft` feature records also accept regular polygons on parallel sketch planes. Keep the side count and orientation consistent across sections. Use 3–32 sides, with squares following the rectangle rules. See [Loft between sketches](solid-modeling.md#loft-between-sketches).
+
 ### Insert editable history from another model
 
 Call `maccad_insert_reusable_part` with the destination `document`, its current `revision`, and the source package's absolute `.maccad` `path`. Pass `sourceComponent` to copy a complete component, including unused sketches. Get its ID from the source manifest returned by `maccad_get_model`. For a source with an implicit Root, use its manifest's `documentId`. Alternatively, pass a `bodies` array of distinct active source IDs for a self-contained solid group or `body` for a single solid. Omit selection to copy the full model and its assembly relationships.
 
 Use `preview: true` to inspect `insertedBodies` before committing a change. Component insertion also returns `insertedComponents` and `insertedSketches`. Read the destination model after applying to get its final copied IDs and conflict-free parameter names.
 
+### Render a native Studio image
+
+To give a solid a lasting finish, call `maccad_set_body` with `document`, its current `revision`, a `body` ID and an `appearance`. Choices include `brushedAluminum`, `polishedSteel`, `anodizedBlue`, `brass`, `copper`, `castIron` and `rubber`. Use `default` to return control to the Studio finish.
+
+Call `maccad_studio` with `action: "show"` to open Photo Studio in the chosen document. The following arguments apply the Showcase preset, adjust the reflected highlights and fit the housing to an isometric view.
+
+~~~json
+{
+  "document": "<window handle>",
+  "action": "show",
+  "preset": "showcase",
+  "orientation": "Isometric",
+  "projection": "Orthographic",
+  "settings": {"lightRotation": 25, "reflections": 80, "exposure": 0.1}
+}
+~~~
+
+Presets are `showcase`, `precision`, `workshop` and `classic`. Omit the preset to build on the current lighting. The `settings` object accepts any combination of `lightRig`, `finish`, `backdrop`, `lightRotation` (−180 to 180 degrees), `reflections` (0 to 100 percent), `exposure` (−2 to 2 EV), `showsModelEdges`, `showsGroundShadow`, `showsAmbientOcclusion`, `framesForHD` and `transparentPNG`. Set `framesForHD` to true to compose and save a 16∶9 view that matches HD and UHD output across window sizes. The tool schema lists the exact finish, lighting and backdrop choices. A saved body finish takes precedence over the session finish.
+
+Call `maccad_export_image` with the same `document`, `subject: "studio"`, `resolution: "hd"` and an absolute local `path` ending in `.png`. Use `viewport` (default), `hd` (1920 × 1080) or `uhd` (3840 × 2160) for resolution. Set `overwrite: true` to replace a file. Other subjects are `viewport` for the current solid view, `selectedPart` for a focused body and `sketch` for a solved sketch. Omit resolution for a sketch.
+
+Use `maccad_studio` with only `document` and `action: "status"` to read the session settings or `action: "model"` to return to modeling. These calls preserve the model revision.
+
+### Save and recall a camera
+
+Call `maccad_saved_view` with `document`, `action: "save"`, a unique `name` and the current `revision`. Saving in Studio stores lighting and image settings with the camera. Save the document to keep the result after closing it.
+
+Use `action: "list"` to read `views`. Pass an entry’s `id` as `viewID` to `action: "recall"` to restore it. To capture the current composition in an existing view, use `action: "update"`. The `update`, `rename` and `delete` actions require both `viewID` and the latest `revision`. Include the new `name` for `rename`.
+
+### Check assembly travel
+
+Read `manifest.assemblyJoints` and `manifest.screwDrives` from `maccad_get_model`. Call `maccad_check_travel` with `document`, `revision`, `motionID` (the saved joint or drive ID) and `target` (an absolute position in millimeters for sliders or radians for hinges and screw drives). The check starts at the saved pose and leaves the assembly unchanged. Adaptive sampling is enabled by default. Set `adaptive: false` for the five-position check.
+
+Read `samples` in travel order. Each sample includes a position, any overlapping body IDs and shared volumes in mm³, and any issues that prevented verification. `firstSampledOverlap` gives the first position where overlap was observed, or null. `samplesComplete` describes verification of the sampled positions only. Interference can occur between samples.
+
 ### Export a shop drawing
 
-Call `maccad_shop_drawing` with `action: "export"`, the active solid's ID as `body`, and an absolute `path` ending in `.pdf`, `.svg`, or `.dxf`. Omit `settings` to use the saved drawing layout, or pass a complete layout with the same `bodyId`. All three formats use the current verified sheet. The tool returns the destination and model revision. Set `overwrite: true` to replace an existing file. See the [shop drawing guide](shop-drawings.md) for format details.
+Call `maccad_shop_drawing` with `action: "export"`, the active solid's ID as `body`, and an absolute `path` ending in `.pdf`, `.svg`, or `.dxf`. Omit `settings` to use the saved drawing layout, or pass a complete layout with the same `bodyId`. Set `useCurrentSection: true` on `show`, `saveLayout`, or `export` to copy the current viewport section onto the drawing. The section must be aligned to a world axis and pass inside the body’s bounds. All three formats use the current verified sheet. The tool returns the destination and model revision. Set `overwrite: true` to replace an existing file. See the [shop drawing guide](shop-drawings.md) for format details.
 
 ## Measure sketch points
 
@@ -247,9 +284,29 @@ Copy the entire [Spindle Cartridge example](../Examples/16%20Spindle%20Cartridge
 
 ## Verify a build
 
+The harness checks Studio PNG export, overwrite protection, and saved view recall after reopening. To also check adaptive screw travel on a disposable copy of Meridian, prefix the command with `MACCAD_CHECK_MERIDIAN=1`. The additional native solid checks can take tens of seconds.
+
 ```sh
 python3 Scripts/with-maccad-scratch.py python3 Tests/MacCadHarness/check-mcp.py \
   .build/DerivedData/Build/Products/Debug/MacCad.app/Contents/MacOS/MacCad
 ```
 
 The harness previews, cancels, applies, undoes, and reopens a multi-step modeling plan. It also edits a named dimension, checks an exact measurement, and exercises solid and drawing exchange through MCP. It exports a sampled threaded drawing at the current model revision and a pocket drawing as PDF, SVG, and DXF. It verifies that a suppressed pocket blocks all three exports and preserves the existing files even when overwrite is allowed.
+
+### Benchmark example documents
+
+Run the harness with `--benchmark` to time four native examples independently of the correctness checks.
+
+~~~sh
+python3 Scripts/with-maccad-scratch.py python3 -B Tests/MacCadHarness/check-mcp.py \
+  .build/DerivedData/Build/Products/Debug/MacCad.app/Contents/MacOS/MacCad --benchmark
+~~~
+
+The benchmark opens disposable copies of Aster, Cyclone, Meridian and the 100-body STEP assembly in one MacCad process. Each JSON line reports the body count and elapsed milliseconds from sending each MCP request through reading its response.
+
+- `openMS` measures one native document open, excluding app launch and copying.
+- `selectMedianMS` measures the median of five body selections. The harness clears the selection between samples.
+- `viewMedianMS` measures the median of five orientation changes with Fit All. These two medians include transport and command handling. The viewport may still be drawing when a response arrives.
+- `pngHDMS` measures one native 1920 × 1080 isometric viewport export through file replacement. The harness verifies the PNG dimensions separately.
+
+Use the same hardware and build configuration for comparisons. File and renderer caches can affect individual runs. The scratch wrapper removes copies and images after the process closes.

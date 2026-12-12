@@ -237,9 +237,9 @@ extension Camera {
         perspectiveAmount = projection.perspectiveAmount
     }
 
-    func savedPose() throws -> SavedCameraView.Pose {
+    func savedPose(studio: StudioSettings? = nil) throws -> SavedCameraView.Pose {
         try .init(yaw: angles.x, pitch: angles.y, center: center, radius: radius, scale: scale,
-                  projection: projection == .perspective ? .perspective : .orthographic)
+                  projection: projection == .perspective ? .perspective : .orthographic, studio: studio?.snapshot())
     }
 }
 

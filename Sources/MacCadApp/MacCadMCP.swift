@@ -45,6 +45,27 @@ struct MacCadMCP {
              requiring: ["document"] + requiring, readOnly: readOnly)
     }
 
+    private static let studioTool: Tool = {
+        func range(_ limits: ClosedRange<Double>) -> Object {
+            ["type": "number", "minimum": limits.lowerBound, "maximum": limits.upperBound]
+        }
+        let settings: Object = [
+            "lightRig": choice(StudioSettings.LightRig.allCases.map(\.rawValue)),
+            "finish": choice(StudioSettings.Finish.allCases.map(\.rawValue)),
+            "backdrop": choice(StudioSettings.Backdrop.allCases.map(\.rawValue)),
+            "lightRotation": range(StudioSettings.lightRotationRange),
+            "exposure": range(StudioSettings.exposureRange),
+            "reflections": range(StudioSettings.reflectionsRange),
+            "transparentPNG": boolean, "framesForHD": boolean, "showsModelEdges": boolean,
+            "showsGroundShadow": boolean, "showsAmbientOcclusion": boolean
+        ]
+        return tool("studio", "Read Photo Studio status, show it, or return to the model. Show accepts a preset, partial settings overrides, projection and an orientation to fit. Rotation is in degrees, exposure in EV and reflections in percent.",
+                    ["action": choice(["status", "show", "model"]), "preset": choice(StudioSettings.Preset.allCases.map(\.rawValue)),
+                     "settings": modelingObject(settings, requiring: []),
+                     "orientation": choice(Camera.Orientation.allCases.map(\.rawValue)),
+                     "projection": choice(Camera.Projection.allCases.map(\.rawValue))], requiring: ["action"])
+    }()
+
     static let tools: [Tool] = [
         .init("maccad_list_documents", "List live MacCad windows and their document handles.", readOnly: true),
         .init("maccad_new_document", "Create a new untitled MacCad document in a visible window."),
@@ -104,7 +125,7 @@ struct MacCadMCP {
              ["revision": integer, "parameters": ["type": "array", "items": object]], requiring: ["revision", "parameters"]),
         tool("set_body", "Set a body's name, appearance, or visibility as one undoable edit.",
              ["revision": integer, "body": string, "name": string, "visible": boolean,
-              "appearance": choice(["default", "plastic", "steel", "aluminum"])], requiring: ["revision", "body"]),
+              "appearance": choice(BodyAppearancePreset.allCases.map(\.rawValue))], requiring: ["revision", "body"]),
         tool("set_sketch_visibility", "Show or hide a finished sketch in Solid.",
              ["revision": integer, "sketch": string, "visible": boolean], requiring: ["revision", "sketch", "visible"]),
         tool("set_units", "Set the document display length unit.", ["revision": integer, "unit": choice(["mm", "cm", "m", "in"])],
@@ -160,9 +181,20 @@ struct MacCadMCP {
               "blueprintSplit": ["type": ["number", "null"], "minimum": 0.05, "maximum": 0.95],
               "section": ["type": ["object", "null"], "properties": ["axis": choice(["x", "y", "z"]), "offset": number, "keepPositive": boolean],
                           "required": ["axis", "offset"], "additionalProperties": false]]),
-        tool("shop_drawing", "Show, save, or export a body-specific shop drawing using its native layout settings. Choose PDF, SVG, or DXF with the export path extension.",
+        studioTool,
+        tool("saved_view", "List, save, update, rename, recall or delete native camera views. Changes require revision. Save takes a name. Update, rename, recall and delete take viewID. Rename also takes a name.",
+             ["action": choice(["list", "save", "update", "rename", "recall", "delete"]),
+              "viewID": string, "name": string, "revision": integer], requiring: ["action"]),
+        tool("export_image", "Export a native PNG to an absolute path. For studio, first show Photo Studio. Sketch uses native sketch dimensions. For solids choose viewport, hd or uhd.",
+             ["subject": choice(["viewport", "studio", "selectedPart", "sketch"]),
+              "resolution": choice(ViewportPNG.Resolution.allCases.map(\.rawValue)),
+              "path": string, "overwrite": boolean], requiring: ["subject", "path"]),
+        tool("check_travel", "Sample a saved joint or screw drive from its current pose to a target position, without changing the model. Use millimeters for a slider and radians for a hinge or screw drive. Adaptive sampling is on by default. Overlap between samples can be missed.",
+             ["motionID": string, "target": number, "adaptive": boolean, "revision": integer],
+             requiring: ["motionID", "target", "revision"], readOnly: true),
+        tool("shop_drawing", "Show, save, or export a body-specific shop drawing. Set useCurrentSection to copy the assembled viewport section. Choose PDF, SVG, or DXF with the export path extension.",
              ["body": string, "action": choice(["show", "saveLayout", "export"]), "settings": object,
-              "revision": integer, "path": string, "overwrite": boolean], requiring: ["body", "action"])
+              "useCurrentSection": boolean, "revision": integer, "path": string, "overwrite": boolean], requiring: ["body", "action"])
     ]
 
     func call(_ name: String, _ values: Object) async throws -> Object {
@@ -302,6 +334,10 @@ struct MacCadMCP {
         case "maccad_measure_sketch_points": return try measureSketchPoints(args, in: doc)
         case "maccad_select": try select(args, in: doc)
         case "maccad_set_view": try setView(args, in: doc)
+        case "maccad_studio": return try studio(args, in: doc)
+        case "maccad_saved_view": return try savedView(args, in: doc)
+        case "maccad_export_image": return try await exportImage(args, from: doc)
+        case "maccad_check_travel": return try await checkTravel(args, in: doc)
         case "maccad_shop_drawing": return try await drawing(args, in: window)
         default: throw MCPFailure("Unknown MacCad tool.")
         }
@@ -1155,22 +1191,177 @@ struct MacCadMCP {
         if fit == "selection" { doc.fitSelection() }
     }
 
+    private func studio(_ args: Arguments, in doc: SceneDocument) throws -> Object {
+        let action: String = try args.required("action")
+        if action != "show", !Set(args.values.keys).isSubset(of: ["document", "action"]) {
+            throw MCPFailure("Use show to set Photo Studio options.")
+        }
+        switch action {
+        case "status": break
+        case "model":
+            if doc.showsStudio { doc.toggleStudio() }
+        case "show":
+            guard doc.canSwitchStudio else { throw MCPFailure("Finish the current operation and show a solid to open Photo Studio.") }
+            let preset = try args.choice("preset", as: StudioSettings.Preset.self)
+            let projection = try args.choice("projection", as: Camera.Projection.self)
+            let orientation = try args.choice("orientation", as: Camera.Orientation.self)
+            var settings = preset?.settings ?? doc.studioSettings
+            if args.values["settings"] != nil {
+                let current = try json(settings.snapshot()) as? Object ?? [:]
+                let updated = try current.merging(args.object("settings")) { _, override in override }
+                settings = try StudioSettings(saved: Arguments.decode(updated))
+            }
+            if !doc.showsStudio { doc.toggleStudio() }
+            if settings != doc.studioSettings { doc.studioSettings = settings }
+            if let projection { doc.setProjection(projection, animated: false) }
+            if let orientation { doc.composeStudio(orientation) }
+        default: throw MCPFailure("Choose status, show, or model.")
+        }
+        let settings = doc.studioSettings
+        let preset = StudioSettings.Preset.allCases.first { $0.settings == settings }?.rawValue ?? "custom"
+        return try ["active": doc.effectiveStudioSettings != nil, "preset": preset, "settings": json(settings.snapshot()),
+                "orientation": doc.camera.standardOrientation?.rawValue ?? "Custom", "projection": doc.camera.projection.rawValue,
+                "revision": doc.part.package.manifest.revision]
+    }
+
+    private func savedView(_ args: Arguments, in doc: SceneDocument) throws -> Object {
+        let action: String = try args.required("action")
+        let id: CADID? = try args.optional("viewID")
+        let name: String? = try args.optional("name")
+        guard (id != nil) == ["update", "rename", "recall", "delete"].contains(action),
+              (name != nil) == ["save", "rename"].contains(action) else {
+            throw MCPFailure("Check the name and viewID required for this saved view action.")
+        }
+        if action != "list" && action != "recall" { try requireRevision(args, in: doc) }
+        if let id {
+            guard doc.canManageSavedCameraViews,
+                  doc.part.package.manifest.savedCameraViews.contains(where: { $0.id == id }) else {
+                throw MCPFailure("Finish the active operation and choose a current saved view ID.")
+            }
+            switch action {
+            case "update": try doc.updateCameraView(id)
+            case "rename": if let name { try doc.renameCameraView(id, name: name) }
+            case "recall": doc.recallCameraView(id)
+            case "delete": try doc.removeCameraView(id)
+            default: throw MCPFailure("Unknown saved view action.")
+            }
+        } else if let name {
+            try doc.saveCameraView(named: name)
+        }
+        let manifest = doc.part.package.manifest
+        return try ["views": json(manifest.savedCameraViews), "revision": manifest.revision]
+    }
+
+    private func exportImage(_ args: Arguments, from doc: SceneDocument) async throws -> Object {
+        let url = try args.path(extensions: ["png"])
+        let overwrite = try args.optional("overwrite") ?? false
+        let resolution = try args.choice("resolution", as: ViewportPNG.Resolution.self) ?? .viewport
+        let subjectName: String = try args.required("subject")
+        let subject: SceneDocument.ImageExportSubject
+        switch subjectName {
+        case "studio": subject = .studio
+        case "viewport": subject = .viewport
+        case "selectedPart": subject = .selectedPart
+        case "sketch":
+            guard args.values["resolution"] == nil else { throw MCPFailure("Omit resolution for a native sketch PNG.") }
+            subject = .sketch
+        default: throw MCPFailure("Choose a supported PNG subject.")
+        }
+        let evaluation = doc.part.evaluationID, revision = doc.part.package.manifest.revision
+        let section = doc.viewportSection, split = doc.blueprintSplit, studio = doc.effectiveStudioSettings
+        let camera = doc.camera, selected = doc.selectedBody
+        // A preceding set_view can return before SwiftUI has published the section mesh to Metal.
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        let request: SceneDocument.ImageExportRequest
+        while true {
+            try Task.checkCancellation()
+            guard evaluation == doc.part.evaluationID, revision == doc.part.package.manifest.revision,
+                  section == doc.viewportSection, split == doc.blueprintSplit, studio == doc.effectiveStudioSettings,
+                  camera == doc.camera, selected == doc.selectedBody else {
+                throw MCPFailure("The model or view changed. Request a new PNG.")
+            }
+            do {
+                request = try doc.imageExportRequest(for: subject)
+                break
+            } catch {
+                guard subject != .sketch, doc.canExportImage(subject), ContinuousClock.now < deadline else { throw error }
+                try await Task.sleep(for: .milliseconds(25))
+            }
+        }
+        guard let operation = doc.exportImage(request, resolution: resolution, to: url, replacingExisting: overwrite) else {
+            throw MCPFailure(doc.error ?? "Finish the current operation before exporting an image.")
+        }
+        await withTaskCancellationHandler { await operation.value } onCancel: { operation.cancel() }
+        guard doc.exportedName == url.path else { throw MCPFailure(doc.error ?? "PNG export was canceled.") }
+        return ["path": url.path, "subject": subjectName, "revision": revision]
+    }
+
+    private func checkTravel(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
+        try requireRevision(args, in: doc)
+        let id: CADID = try args.required("motionID")
+        let target: Double = try args.required("target")
+        let adaptive = try args.optional("adaptive") ?? true
+        var configuration = doc.assemblyMotionConfiguration
+        let unit: String
+        if let index = configuration.drives.firstIndex(where: { $0.id == id }) {
+            configuration.drives[index] = try configuration.drives[index].withAngle(target)
+            unit = "rad"
+        } else if let index = configuration.joints.firstIndex(where: { $0.id == id }), configuration.joints[index].kind != .fixed {
+            configuration.joints[index] = try configuration.joints[index].withPosition(target)
+            unit = configuration.joints[index].kind == .slider ? "mm" : "rad"
+        } else {
+            throw MCPFailure("Choose the ID of a saved hinge, slider or screw drive.")
+        }
+        let evaluation = doc.part.evaluationID
+        let samples = try await doc.assemblyTravelSamples(id, configuration: configuration, adaptive: adaptive)
+        try Task.checkCancellation()
+        guard evaluation == doc.part.evaluationID else { throw MCPFailure("The model changed. Check travel again.") }
+        let results: [Object] = samples.map { sample in
+            let overlaps: [Object] = sample.report.overlaps.map {
+                ["firstBody": $0.firstBodyID.description, "secondBody": $0.secondBodyID.description, "volumeMM3": $0.volume]
+            }
+            let issues: [Object] = sample.report.issues.map { issue in
+                switch issue {
+                case .unavailableBody(let id): ["kind": "unavailableBody", "body": id.description]
+                case .pairUnverified(let a, let b, let reason):
+                    ["kind": "pairUnverified", "firstBody": a.description, "secondBody": b.description, "reason": reason]
+                case .probeLimit: ["kind": "probeLimit"]
+                case .poseUnavailable(let reason): ["kind": "poseUnavailable", "reason": reason]
+                }
+            }
+            return ["position": sample.value, "overlaps": overlaps, "issues": issues]
+        }
+        let first = samples.first { !$0.report.overlaps.isEmpty }
+        return ["motionID": id.description, "revision": doc.part.package.manifest.revision, "unit": unit,
+                "adaptive": adaptive, "samples": results, "sampledOnly": true,
+                "samplesComplete": samples.count >= AssemblyInterference.travelSampleCount && samples.allSatisfy(\.report.isComplete),
+                "firstSampledOverlap": first.map { $0.value as Any } ?? NSNull()]
+    }
+
     private func drawing(_ args: Arguments, in window: DocumentWindow) async throws -> Object {
         let doc = window.sceneDocument, part = doc.part
         let bodyID: CADID = try args.required("body")
-        guard ShopDrawingSheet.drawingBody(bodyID, in: part) != nil else {
+        guard let body = ShopDrawingSheet.drawingBody(bodyID, in: part) else {
             throw MCPFailure("There is no active body with ID \(bodyID). Read the current model.")
         }
         let action: String = try args.required("action")
         let specified: ShopDrawingSettings? = try args.optional("settings")
         let saved = part.package.manifest.shopDrawings.first(where: { $0.bodyID == bodyID })
-        let settings = try specified ?? saved ?? ShopDrawingSettings(bodyID: bodyID)
-        guard settings.bodyID == bodyID else { throw MCPFailure("The layout body must match the selected body.") }
+        let base = try specified ?? saved ?? ShopDrawingSettings(bodyID: bodyID)
+        guard base.bodyID == bodyID else { throw MCPFailure("The layout body must match the selected body.") }
+        let useCurrentSection = try args.optional("useCurrentSection") ?? false
+        let section = try useCurrentSection ? doc.currentDrawingSection(for: body.scene.properties) : nil
+        let settings: ShopDrawingSettings
+        if let section {
+            var draft = ShopDrawingLayoutDraft(layout: base)
+            draft.useSection(section)
+            settings = try draft.settings(for: bodyID)
+        } else { settings = base }
         switch action {
         case "show":
             guard doc.canShowShopDrawing else { throw MCPFailure("Finish the current operation before opening the drawing.") }
             doc.selectBody(bodyID)
-            window.showShopDrawing()
+            window.showShopDrawing(body: bodyID, section: section)
             return ["body": bodyID.description, "shown": true]
         case "saveLayout":
             try requireRevision(args, in: doc)
@@ -1245,6 +1436,12 @@ struct MacCadMCP {
         func optional<T: Decodable>(_ name: String) throws -> T? {
             guard values[name] != nil else { return nil }
             return try required(name)
+        }
+
+        func choice<T: RawRepresentable>(_ name: String, as type: T.Type) throws -> T? where T.RawValue == String {
+            guard let value: String = try optional(name) else { return nil }
+            guard let option = T(rawValue: value) else { throw MCPFailure("Invalid \(name).") }
+            return option
         }
 
         func nullable<T: Decodable>(_ name: String) throws -> T? {

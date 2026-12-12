@@ -5,6 +5,9 @@ import math
 import os
 from pathlib import Path
 import selectors
+import shutil
+import statistics
+import struct
 import subprocess
 import sys
 import time
@@ -56,19 +59,24 @@ class Client:
             self.process.stdout.close()
 
 
+def initialize(client):
+    initialized = client.request("initialize", protocolVersion="2025-11-25",
+                                 capabilities={}, clientInfo={"name": "MacCad harness", "version": "1"})
+    assert initialized["result"]["protocolVersion"] == "2025-11-25"
+    client.send({"method": "notifications/initialized"})
+
+
 def check(client, scratch):
     client.process.stdin.write(b"{broken json}\n")
     client.process.stdin.flush()
     assert client.receive()["error"]["code"] == -32700
     assert client.request("tools/list")["error"]["code"] == -32002
-    initialized = client.request("initialize", protocolVersion="2025-11-25",
-                                 capabilities={}, clientInfo={"name": "MacCad harness", "version": "1"})
-    assert initialized["result"]["protocolVersion"] == "2025-11-25"
-    client.send({"method": "notifications/initialized"})
+    initialize(client)
     tools = client.request("tools/list")["result"]["tools"]
     assert any(tool["name"] == "maccad_edit_feature" for tool in tools)
     assert any(tool["name"] == "maccad_reference_repair" for tool in tools)
-    assert {"maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole",
+    assert {"maccad_studio", "maccad_saved_view", "maccad_export_image", "maccad_check_travel",
+            "maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole",
             "maccad_create_sketch_geometry", "maccad_edit_sketch_geometry", "maccad_fillet", "maccad_chamfer"} <= {
         tool["name"] for tool in tools
     }
@@ -104,6 +112,7 @@ def check(client, scratch):
     assert selected["selectedBody"] == body_id
     client.call("set_view", document=document, orientation="Top", projection="Orthographic", blueprintSplit=.5,
                 section={"axis": "z", "offset": 5}, fit="all")
+    check_studio(client, scratch, document, updated["revision"])
     client.call("set_view", document=document, section=None)
 
     # A general modeling command uses the same native Feature record as the UI.
@@ -136,7 +145,7 @@ def check(client, scratch):
     pdf_path = scratch / "MCP Drawing.pdf"
     client.call("shop_drawing", document=reopened["id"], body=body_id, action="export", path=str(pdf_path))
     assert pdf_path.read_bytes().startswith(b"%PDF-")
-    client.call("close_document", document=reopened["id"])
+    check_saved_view(client, reopened, model_path)
 
     imported = client.call("new_document")
     imported = client.call("import_step", document=imported["id"], revision=0, path=str(step))
@@ -160,6 +169,9 @@ def check(client, scratch):
     check_curved_sketch_region(client, scratch)
     check_sketch_dxf(client, scratch)
     check_component_insertion(client, scratch)
+    if os.environ.get("MACCAD_CHECK_MERIDIAN") == "1":
+        check_assembly_travel(client, scratch)
+        print("MacCad MCP verified Meridian adaptive travel")
     check_face_reference_repair(client, scratch)
     check_edge_reference_repair(client, scratch)
     check_midplane_reference_repair(client, scratch)
@@ -1779,8 +1791,15 @@ def check_pocket(client, scratch):
         {"id": str(uuid4()), "view": "front", "kind": "depth", "cutId": cut_id},
     ]
     settings = {"bodyId": body, "sectionFraction": 0.5, "pocketDimensions": dimensions}
-    saved = client.call("shop_drawing", document=document, body=body, action="saveLayout",
-                        revision=cut["revision"], settings=settings)
+    save_layout = {"document": document, "body": body, "action": "saveLayout",
+                   "revision": cut["revision"], "settings": settings, "useCurrentSection": True}
+    missing_section = client.call("shop_drawing", error=True, **save_layout)
+    assert "Turn on Section" in missing_section, missing_section
+    client.call("set_view", document=document, section={"axis": "y", "offset": 22.375, "keepPositive": False})
+    saved = client.call("shop_drawing", **save_layout)
+    assert saved["settings"]["sectionAxis"] == "y"
+    assert saved["settings"]["sectionCoordinate"] == 22.375
+    assert saved["settings"]["sectionReversed"]
     assert saved["settings"]["pocketDimensions"] == dimensions
     requests = []
     for extension in ("pdf", "svg", "dxf"):
@@ -1809,14 +1828,133 @@ def check_pocket(client, scratch):
     client.call("close_document", document=document)
 
 
+def check_studio(client, scratch, document, revision):
+    path = scratch / "Studio Section.png"
+    export = dict(document=document, subject="studio", path=str(path), resolution="hd")
+    client.call("export_image", error=True, **export)
+    invalid = client.request("tools/call", name="maccad_studio", arguments={
+        "document": document, "action": "show", "settings": {"exposure": 3},
+    })
+    assert invalid["error"]["code"] == -32602
+    assert not client.call("studio", document=document, action="status")["active"]
+    state = client.call("studio", document=document, action="show", preset="showcase", orientation="Isometric",
+                        settings={"exposure": -0.2, "reflections": 62, "framesForHD": True})
+    assert state["active"] and state["revision"] == revision and state["orientation"] == "Isometric"
+    assert state["preset"] == "custom"
+    assert state["settings"]["backdrop"] == "slateGradient" and state["settings"]["showsAmbientOcclusion"]
+    assert state["settings"]["exposure"] == -0.2 and state["settings"]["reflections"] == 62
+    assert state["settings"]["framesForHD"]
+    assert client.call("export_image", **export)["revision"] == revision
+    data = path.read_bytes()
+    assert data.startswith(b"\x89PNG\r\n\x1a\n") and struct.unpack(">II", data[16:24]) == (1920, 1080)
+    client.call("export_image", error=True, **export)
+    assert path.read_bytes() == data
+    precision = client.call("studio", document=document, action="show", preset="precision")
+    assert precision["preset"] == "precision" and precision["settings"]["showsModelEdges"]
+    client.call("export_image", overwrite=True, **export)
+    assert path.read_bytes() != data
+    assert not client.call("studio", document=document, action="model")["active"]
+    assert client.call("get_model", document=document)["document"]["revision"] == revision
+
+
+def check_saved_view(client, model, path):
+    document = model["id"]
+    finish = client.call("set_body", document=document, body=model["bodies"][0]["id"],
+                         appearance="brushedAluminum", revision=model["revision"])
+    client.call("studio", document=document, action="show", preset="showcase")
+    saved = client.call("saved_view", document=document, action="save", name="Product", revision=finish["revision"])
+    view = saved["views"][0]["id"]
+    client.call("studio", document=document, action="show", preset="workshop", orientation="Front")
+    client.call("saved_view", document=document, action="update", viewID=view, revision=finish["revision"], error=True)
+    changed = client.call("saved_view", document=document, action="update", viewID=view, revision=saved["revision"])
+    renamed = client.call("saved_view", document=document, action="rename", name="Front", viewID=view,
+                          revision=changed["revision"])
+    client.call("save_document", document=document)
+    client.call("close_document", document=document)
+    document = client.call("open_document", path=str(path))["id"]
+    assert client.call("get_model", document=document)["manifest"]["bodies"][0]["appearance"] == "brushedAluminum"
+    listed = client.call("saved_view", document=document, action="list")
+    assert listed["views"] == renamed["views"] and listed["views"][0]["name"] == "Front"
+    client.call("saved_view", document=document, action="recall", viewID=view)
+    state = client.call("studio", document=document, action="status")
+    assert state["active"] and state["orientation"] == "Front" and state["preset"] == "workshop"
+    removed = client.call("saved_view", document=document, action="delete", viewID=view, revision=listed["revision"])
+    assert not removed["views"]
+    client.call("save_document", document=document)
+    client.call("close_document", document=document)
+
+
+def check_assembly_travel(client, scratch):
+    source = Path(__file__).resolve().parents[2] / "Examples" / "18 Meridian Screw Lift.maccad"
+    path = shutil.copytree(source, scratch / "Meridian travel.maccad")
+    document = client.call("open_document", path=str(path))["id"]
+    before = client.call("get_model", document=document)
+    drive = before["manifest"]["screwDrives"][0]
+    request = dict(document=document, motionID=drive["id"], target=drive["angle"] + 0.25)
+    revision = before["document"]["revision"]
+    client.call("check_travel", revision=revision + 1, error=True, **request)
+    travel = client.call("check_travel", revision=revision, **request)
+    assert travel["sampledOnly"] and travel["adaptive"] and travel["unit"] == "rad"
+    samples = travel["samples"]
+    assert len(samples) > 5 and samples[0]["position"] == drive["angle"]
+    assert samples[-1]["position"] == request["target"]
+    assert travel["samplesComplete"] and all(not sample["issues"] for sample in samples)
+    first = next((sample["position"] for sample in samples if sample["overlaps"]), None)
+    assert travel["firstSampledOverlap"] == first
+    assert client.call("get_model", document=document)["manifest"] == before["manifest"]
+    client.call("close_document", document=document)
+
+
+def benchmark(client, scratch):
+    initialize(client)
+    examples = Path(__file__).resolve().parents[2] / "Examples"
+
+    def timed(tool, **args):
+        start = time.perf_counter_ns()
+        result = client.call(tool, **args)
+        return result, (time.perf_counter_ns() - start) / 1_000_000
+
+    for name in ("19 Aster Indexer Housing", "17 Cyclone Reducer", "18 Meridian Screw Lift", "09 100-Body STEP Assembly"):
+        path = shutil.copytree(examples / (name + ".maccad"), scratch / (name + ".maccad"))
+        model, opened = timed("open_document", path=str(path))
+        document = model["id"]
+        bodies = model["bodies"]
+        assert bodies, name
+        select_times, view_times = [], []
+        for index, orientation in enumerate(("Front", "Top", "Right", "Back", "Isometric")):
+            body = bodies[index % len(bodies)]["id"]
+            selected, elapsed = timed("select", document=document, body=body)
+            assert selected["selectedBody"] == body
+            select_times.append(elapsed)
+            client.call("select", document=document)
+            _, elapsed = timed("set_view", document=document, orientation=orientation, fit="all")
+            view_times.append(elapsed)
+        image = scratch / (name + ".png")
+        result, exported = timed("export_image", document=document, subject="viewport", resolution="hd", path=str(image))
+        assert result["revision"] == model["revision"]
+        with image.open("rb") as png:
+            header = png.read(24)
+            assert header.startswith(b"\x89PNG\r\n\x1a\n") and struct.unpack(">II", header[16:24]) == (1920, 1080)
+        client.call("close_document", document=document)
+        print(json.dumps({"example": name, "bodies": len(bodies), "openMS": round(opened, 2),
+                          "selectMedianMS": round(statistics.median(select_times), 2),
+                          "viewMedianMS": round(statistics.median(view_times), 2), "pngHDMS": round(exported, 2)}), flush=True)
+
+
 if __name__ == "__main__":
+    if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] != "--benchmark"):
+        raise SystemExit("Usage: check-mcp.py /path/to/MacCad [--benchmark]")
+    benchmark_only = len(sys.argv) == 3
     executable = Path(sys.argv[1]).resolve()
     scratch = Path(os.environ["TMPDIR"])
     log_path = scratch / "mcp-app.log"
     with log_path.open("wb") as log:
         client = Client(executable, log)
         try:
-            check(client, scratch)
+            if benchmark_only:
+                benchmark(client, scratch)
+            else:
+                check(client, scratch)
             client.close()
         except BaseException:
             if client.process.poll() is None:
@@ -1824,4 +1962,5 @@ if __name__ == "__main__":
             client.process.wait()
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
-    print("MacCad MCP verified: sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+    if not benchmark_only:
+        print("MacCad MCP verified: Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")

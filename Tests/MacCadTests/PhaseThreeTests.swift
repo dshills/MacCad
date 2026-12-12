@@ -9975,6 +9975,67 @@ final class PhaseThreeTests: XCTestCase {
         })
     }
 
+    @MainActor func testPolygonLoftReplaysOffsetHexagonsAndKeepsReferencesWhenReversed() async throws {
+        let history = makeHistory()
+        let stations = try [12.0, 8.0, 10.0].enumerated().map { index, apothem in
+            var draft = SketchDraft()
+            try draft.positionedRegularPolygon(center: Point2(Double(index) * 3, 0), radius: apothem / cos(.pi / 6),
+                                               sides: 6, orientation: .flatBottom)
+            return Feature.sketch(draft, offset: Double(index) * 10)
+        }
+        let loft = Feature(.loft, inputs: stations.map { .profile($0.id) })
+        try await append(stations + [loft], to: history)
+        let solid = try firstBody(in: history)
+        let factor = 6 * tan(Double.pi / 6) * 10
+        let fullVolume = factor * ((144 + 96 + 64) + (64 + 80 + 100)) / 3
+        assertSolid(solid.scene.properties, volume: fullVolume, volumeAccuracy: 1e-6)
+        let outer = Set(solid.scene.mesh.faceReferences.values)
+        XCTAssertEqual(outer.count, 14)
+        try await editFeature(loft.id, in: history) { $0.parameters = .hollowLoft(wallThickness: 2) }
+        let duct = try firstBody(in: history)
+        let walls = Set(duct.scene.mesh.faceReferences.values)
+        XCTAssertEqual(walls.count, 26)
+        XCTAssertTrue(outer.isSubset(of: walls))
+        let section = try await geometry.section(of: duct.scene.solid, origin: SIMD3(0, 0, 5), normal: SIMD3(0, 0, 1))
+        XCTAssertEqual(try XCTUnwrap(section).area, 6 * tan(Double.pi / 6) * (100 - 64), accuracy: 1e-6)
+        try await editFeature(loft.id, in: history) { $0.inputs.reverse() }
+        let reopened = try await roundTrip(history, named: "Hexagonal transition.maccad")
+        let reverse = try firstBody(in: reopened)
+        XCTAssertEqual(reverse.version, solid.version)
+        XCTAssertEqual(Set(reverse.scene.mesh.faceReferences.values), walls)
+        assertSolid(reverse.scene.properties, volume: factor * 2 * (18 + 16), volumeAccuracy: 1e-6)
+    }
+
+    func testPolygonLoftChecksStraightOctagonsAndRejectsIncompatibleStations() async throws {
+        let service = geometry
+        func polygon(_ sides: Int, orientation: SketchDraft.PolygonOrientation = .vertexRight) throws -> SketchDraft {
+            var draft = SketchDraft()
+            try draft.positionedRegularPolygon(center: .zero, radius: 8, sides: sides, orientation: orientation)
+            return draft
+        }
+        let lower = SketchFrame(.xy), upper = lower.offsetAlongNormal(by: 10)
+        for n in [3, 8, 16] {
+            let ring = try polygon(n)
+            var reversed = ring
+            reversed.entities.reverse()
+            let body = try await service.loft([(CADID(), ring, lower), (CADID(), reversed, upper)], id: CADID())
+            let volume = 320 * Double(n) * sin(2 * .pi / Double(n))
+            assertSolid(try await service.properties(of: body), volume: volume, volumeAccuracy: 1e-6)
+        }
+        let octagon = try polygon(8)
+        for invalid in [try polygon(6), try polygon(8, orientation: .flatBottom)] {
+            try await expectGeometryFailure("Accepted mismatched polygon sections.") {
+                _ = try await service.loft([(CADID(), octagon, lower), (CADID(), invalid, upper)], id: CADID())
+            } verify: { failure in
+                XCTAssertEqual(failure.fields, [.profile])
+                XCTAssertEqual(failure.inputIndex, 1)
+            }
+        }
+        try await expectGeometryFailure("Accepted a collapsed polygonal opening.") {
+            _ = try await service.loft([(CADID(), octagon, lower), (CADID(), octagon, upper)], id: CADID(), wallThickness: 7.5)
+        } verify: { failure in XCTAssertEqual(failure.fields, [.amount]) }
+    }
+
     @MainActor func testCircularLoftBuildsExactCylinderAndFrustumInDescendingSectionOrder() async throws {
         let history = makeHistory(), center = Point2(3, -2)
         let stations: [(offset: Double, radius: Double)] = [(20, 4), (12, 4), (0, 8)]
@@ -16151,6 +16212,13 @@ final class PhaseThreeTests: XCTestCase {
         await document.waitUntilIdle()
         XCTAssertTrue(document.canApplyParameterPreview(first), document.error ?? "")
         XCTAssertEqual(try visibleVolume(), 1_400, accuracy: 1e-8)
+        let verified = try XCTUnwrap(document.visibleGeometry.first).scene.solid
+        document.previewParameterScrub(try scrubDraft(8))
+        XCTAssertFalse(document.canApplyParameterPreview(first))
+        document.previewParameterScrub(first)
+        XCTAssertFalse(document.isWorking)
+        XCTAssertTrue(document.canApplyParameterPreview(first))
+        XCTAssertTrue(document.visibleGeometry.first?.scene.solid === verified)
         document.setReviewView(.current)
         let latestFormula = try linked.adjusted(from: originalHeight, to: 11, as: .length), latest = draft(latestFormula)
         document.previewParameterScrub(try scrubDraft(8))
@@ -21857,16 +21925,18 @@ final class PhaseThreeTests: XCTestCase {
         let destination = directory.appendingPathComponent("Live Preview.maccad")
         try await NativePackage.save(history.current.package, to: destination)
         let entered = expectation(description: "The first scrub sample reaches OCCT"), release = DispatchSemaphore(value: 0)
-        defer { release.signal() }
+        let reversing = expectation(description: "The reversing scrub reaches OCCT"), resume = DispatchSemaphore(value: 0)
+        defer { release.signal(); resume.signal() }
         let calls = OSAllocatedUnfairLock(initialState: Optional<Int>.none)
         let service = GeometryService(resources: Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/OCCT"),
                                       didRelease: nil, willRun: {
-            let first = calls.withLock { value in
-                guard let count = value else { return false }
+            let index = calls.withLock { value -> Int? in
+                guard let count = value else { return nil }
                 value = count + 1
-                return count == 0
+                return count
             }
-            if first { entered.fulfill(); _ = release.wait(timeout: .now() + 10) }
+            if index == 0 { entered.fulfill(); _ = release.wait(timeout: .now() + 10) }
+            if index == 6 { reversing.fulfill(); _ = resume.wait(timeout: .now() + 10) }
         })
         let document = try await openDocument(at: destination, geometry: service, recoveryRoot: directory, assertNoError: false)
         document.editFeature(extrusion.id)
@@ -21901,7 +21971,14 @@ final class PhaseThreeTests: XCTestCase {
         document.applyPreview()
         XCTAssertEqual(document.part.package.manifest, committed)
         document.changeCommand(livePreview: true) { $0.amount = "13" }
+        await fulfillment(of: [reversing], timeout: 4)
+        document.changeCommand(livePreview: true) { $0.amount = "14" }
+        document.changeCommand(livePreview: true) { $0.amount = "13" }
+        XCTAssertFalse(document.canApplyPreview)
+        resume.signal()
         await document.waitUntilIdle()
+        XCTAssertEqual(calls.withLock { $0 }, 9, "Returning to the in-flight depth should use just one sweep, property query and mesh.")
+        XCTAssertTrue(document.canApplyPreview)
         XCTAssertNil(document.inputIssue)
         document.applyPreview()
         XCTAssertEqual(document.part.package.manifest.revision, committed.revision + 1)

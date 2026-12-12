@@ -13,6 +13,7 @@ struct Varying {
     float3 normal;
     float4 color;
     float3 cameraRelative;
+    float grainCoordinate;
 };
 
 struct SurfaceStyle {
@@ -115,7 +116,7 @@ vertex Varying viewportVertex(const device Vertex *vertices [[buffer(0)]],
         + origins[originStart + v.positionAndOrigin.w].xyz;
     float4 position = camera * float4(relative, 1.0);
     position.z -= lineDepthOffset * position.w;
-    return {position, 7.0, rotatePreview(v.normal.xyz, rotation), v.color, relative};
+    return {position, 7.0, rotatePreview(v.normal.xyz, rotation), v.color, relative, v.normal.w};
 }
 
 fragment float4 viewportFragment(Varying v [[stage_in]], constant SurfaceStyle &style [[buffer(0)]],
@@ -134,6 +135,14 @@ fragment float4 viewportFragment(Varying v [[stage_in]], constant SurfaceStyle &
     if (dot(v.normal, v.normal) == 0.0) { return float4(color, v.color.a); }
 
     float3 normal = normalize(v.normal);
+    if (style.response.w > 0.0) {
+        // Parallel polishing marks in model space. Filter away unresolved bands at a distance.
+        const float across = v.grainCoordinate;
+        const float footprint = fwidth(across);
+        const float grain = sin(19.0 * across) * (1.0 - smoothstep(0.06, 0.17, footprint))
+                          + 0.6 * sin(47.0 * across + 1.3) * (1.0 - smoothstep(0.025, 0.067, footprint));
+        color *= 1.0 + 0.055 * grain;
+    }
     if (lighting.enabled != 0.0 && style.response.y > 0.0) {
         float3 towardEye = normalize(eye.xyz - v.cameraRelative * eye.w);
         return float4(shadedStudioColor(color, normal, towardEye, style.response.xy, lighting), v.color.a);

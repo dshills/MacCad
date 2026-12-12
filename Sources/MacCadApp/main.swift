@@ -139,7 +139,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     private var observations: Set<AnyCancellable> = []
     private var closeApproved = false
     private var checkingClose = false
-    private let drawingBodyRequests = PassthroughSubject<CADID, Never>()
+    private let drawingBodyRequests = PassthroughSubject<ShopDrawingPanel.BodyRequest, Never>()
     private(set) var drawingPanel: NSPanel?
     private var explodedDrawingPanel: NSPanel?
     private var partsListPanel: NSPanel?
@@ -266,6 +266,9 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         let resolution = NSPopUpButton()
         if case .solid = request.content {
             resolution.addItems(withTitles: choices.map(\.title))
+            if subject == .studio, sceneDocument.studioSettings.framesForHD {
+                resolution.selectItem(withTitle: ViewportPNG.Resolution.hd.title)
+            }
             resolution.setAccessibilityLabel("Image Resolution")
             let options = NSStackView(views: [NSTextField(labelWithString: "Resolution"), resolution])
             options.orientation = .horizontal
@@ -345,18 +348,20 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         }
     }
 
-    func showShopDrawing() {
+    func showShopDrawing(body requestedBody: CADID? = nil, section: ShopDrawingLayoutDraft.Section? = nil) {
         guard sceneDocument.canShowShopDrawing else { return }
+        let request = (requestedBody ?? sceneDocument.selectedBody).flatMap { bodyID in
+            sceneDocument.part.active[bodyID].map { _ in ShopDrawingPanel.BodyRequest(bodyID: bodyID, section: section) }
+        }
         if let drawingPanel {
-            if let bodyID = sceneDocument.selectedBody, sceneDocument.part.active[bodyID] != nil {
-                drawingBodyRequests.send(bodyID)
-            }
+            if let request { drawingBodyRequests.send(request) }
             drawingPanel.makeKeyAndOrderFront(nil)
             return
         }
         let panel = makeDrawingPanel(title: "Shop Drawing",
                                      content: ShopDrawingPanel(document: sceneDocument,
                                                                bodyRequests: drawingBodyRequests.eraseToAnyPublisher(),
+                                                               initialRequest: request,
                                                                openPartsList: { [weak self] in self?.showPartsList() }))
         drawingPanel = panel
         panel.makeKeyAndOrderFront(nil)
@@ -1161,6 +1166,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
     @objc private func editProductConfigurations() { current?.sceneDocument.beginProductConfigurations() }
     @objc private func manufacturingChecks() { current?.sceneDocument.beginManufacturingChecks() }
+    @objc private func toggleFocusMode() { current?.sceneDocument.focusMode.toggle() }
     @objc private func fit() { current?.sceneDocument.fit() }
     @objc private func fitSelection() { current?.sceneDocument.fitSelection() }
     @objc private func isolateSelection() { current?.sceneDocument.isolateSelection() }
@@ -1240,6 +1246,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(exportSelectedPartPNG): return doc?.canExportImage(.selectedPart) == true && current?.window?.attachedSheet == nil
         case #selector(exportSketchPNG): return doc?.canExportImage(.sketch) == true && current?.window?.attachedSheet == nil
         case #selector(exportStudioPNG): return doc?.canExportImage(.studio) == true && current?.window?.attachedSheet == nil
+        case #selector(toggleFocusMode):
+            menuItem.title = doc?.focusMode == true ? "Exit Focus Mode" : "Focus Mode"
+            return doc?.canFocusViewport == true
         case #selector(toggleStudio):
             menuItem.title = doc?.showsStudio == true ? "Switch to Model" : "Photo Studio"
             return doc?.showsStudio == true || doc?.canSwitchStudio == true
@@ -1380,6 +1389,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         addItems([("Exploded View…", #selector(editExplodedView), ""),
                   ("Show Exploded View", #selector(toggleExplodedView), "")], to: view)
         view.addItem(.separator())
+        add("Focus Mode", #selector(toggleFocusMode), key: "f", modifiers: [.command, .shift], to: view)
         add("Fit All", #selector(fit), key: "0", to: view)
         add("Fit Selection", #selector(fitSelection), key: "0", modifiers: [.command, .shift], to: view)
         add("Saved Views…", #selector(showSavedCameraViews), to: view)

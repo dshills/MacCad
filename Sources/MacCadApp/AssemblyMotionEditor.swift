@@ -173,6 +173,7 @@ struct AssemblyMotionEditor: View {
     @State private var driveDrafts: [DriveDraft]
     @State private var selectedID: CADID?
     @State private var travelRequest: TravelRequest?
+    @State private var adaptiveTravel = true
     @Environment(\.colorScheme) private var colorScheme
     @FocusState private var editingText: TextInput?
 
@@ -481,14 +482,7 @@ struct AssemblyMotionEditor: View {
         let hasTravel = travel.map { $0.start != $0.end } ?? false
         return VStack(alignment: .leading, spacing: 7) {
             if draft.kind != .fixed {
-                Button("Check Travel", systemImage: "ruler") {
-                    guard let layout else { return }
-                    travelRequest = TravelRequest(joint: draft.id, layout: layout)
-                    document.checkAssemblyTravel(draft.id, configuration: layout)
-                }
-                .disabled(!hasTravel || document.isWorking)
-                .help(hasTravel ? "Check overlap from the saved position to the proposed position"
-                      : "Change the joint position to check travel")
+                travelControls(draft.id, layout: layout, enabled: hasTravel)
                 if let travel, hasTravel {
                     Text("Sample from \(amount(travel.start, kind: draft.kind)) to \(amount(travel.end, kind: draft.kind)).")
                         .font(.caption).foregroundStyle(.secondary)
@@ -596,12 +590,7 @@ struct AssemblyMotionEditor: View {
             return drive.angle
         }
         return VStack(alignment: .leading, spacing: 7) {
-            Button("Check Travel", systemImage: "ruler") {
-                guard let layout else { return }
-                travelRequest = TravelRequest(joint: draft.id, layout: layout)
-                document.checkAssemblyTravel(draft.id, configuration: layout)
-            }.disabled(validTravel == nil || document.isWorking)
-                .help("Check overlap at five angles between the saved and proposed positions")
+            travelControls(draft.id, layout: layout, enabled: validTravel != nil)
             if let validTravel {
                 Text("Sample from \(signedAngle(saved)) to \(signedAngle(validTravel)).")
                     .font(.caption).foregroundStyle(.secondary)
@@ -610,6 +599,26 @@ struct AssemblyMotionEditor: View {
         }
         .controlSize(.small)
         .disabled(isPickingFace)
+    }
+
+    private func travelControls(_ id: CADID, layout: AssemblyConfiguration?, enabled: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Picker("Travel sampling", selection: $adaptiveTravel) {
+                Text("Quick · 5 poses").tag(false)
+                Text("Adaptive").tag(true)
+            }
+            .pickerStyle(.segmented).labelsHidden()
+            .disabled(document.isWorking)
+            .onChange(of: adaptiveTravel) { travelRequest = nil }
+            Button("Check Travel", systemImage: "ruler") {
+                guard let layout else { return }
+                travelRequest = TravelRequest(joint: id, layout: layout)
+                document.checkAssemblyTravel(id, configuration: layout, adaptive: adaptiveTravel)
+            }
+            .disabled(!enabled || document.isWorking)
+            .help(enabled ? "Test for overlaps along the motion from the saved to the proposed position"
+                  : "Change the position to check travel")
+        }
     }
 
     private func connectionActions(_ id: CADID, isDrive: Bool, hasChanges: Bool) -> some View {
@@ -659,21 +668,31 @@ struct AssemblyMotionEditor: View {
         if !samples.isEmpty {
             VStack(alignment: .leading, spacing: 5) {
                 Text("Travel Check").font(.caption.weight(.semibold))
-                Text("Five sampled positions").font(.caption).foregroundStyle(.secondary)
-                ForEach(Array(samples.enumerated()), id: \.offset) { _, sample in
-                    let position = signed ? signedAngle(sample.value) : amount(sample.value, kind: kind)
-                    LabeledContent(position) {
-                        Label(overlapTitle(sample.report), systemImage: overlapIcon(sample.report))
-                            .foregroundStyle(overlapColor(sample.report))
+                Text("\(samples.count) positions sampled. Overlap between samples is possible.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if let first = samples.first(where: { !$0.report.overlaps.isEmpty }) {
+                    let position = signed ? signedAngle(first.value) : amount(first.value, kind: kind)
+                    Label("First observed overlap at \(position)", systemImage: "exclamationmark.triangle")
+                        .font(.caption.weight(.medium)).foregroundStyle(style.invalid)
+                    overlapSummary(first.report)
+                    Button("Preview This Position", systemImage: "eye") {
+                        if let draft = selectedDrive {
+                            updateDrive(draft.id, livePreview: true) { $0.angle = NumberDraft(first.value, kind: .hinge, unit: unit) }
+                        } else if let draft = selectedDraft {
+                            update(draft.id, livePreview: true) { $0.position = NumberDraft(first.value, kind: draft.kind, unit: unit) }
+                        }
                     }
-                    .font(.caption).monospacedDigit().fixedSize(horizontal: false, vertical: true)
-                    if !sample.report.issues.isEmpty {
-                        DisclosureGroup("Unverified at \(position)") {
-                            ForEach(Array(sample.report.issues.enumerated()), id: \.offset) { _, issue in
-                                Text(issueText(issue)).fixedSize(horizontal: false, vertical: true)
-                            }
-                        }.font(.caption)
-                    }
+                    .disabled(document.isWorking || isPickingFace || first.value == samples.last?.value)
+                    .help("Replace the draft position with this sample and preview the assembly")
+                } else if samples.allSatisfy({ $0.report.isComplete }) {
+                    Label("No overlaps at sampled positions", systemImage: "checkmark.circle")
+                        .font(.caption).foregroundStyle(style.valid)
+                }
+                if samples.count > AssemblyInterference.travelSampleCount {
+                    DisclosureGroup("Sampled Positions") { travelRows(samples, kind: kind, signed: signed) }
+                        .font(.caption)
+                } else {
+                    travelRows(samples, kind: kind, signed: signed)
                 }
                 if samples.count < AssemblyInterference.travelSampleCount || samples.contains(where: { !$0.report.isComplete }) {
                     Text("Travel check incomplete.").font(.caption).foregroundStyle(style.count)
@@ -684,6 +703,24 @@ struct AssemblyMotionEditor: View {
             .background(style.window, in: RoundedRectangle(cornerRadius: 6))
         } else if document.isWorking {
             ProgressView("Checking travel…").controlSize(.small)
+        }
+    }
+
+    private func travelRows(_ samples: [AssemblyInterference.Sample], kind: AssemblyJoint.Kind, signed: Bool) -> some View {
+        ForEach(Array(samples.enumerated()), id: \.offset) { _, sample in
+            let position = signed ? signedAngle(sample.value) : amount(sample.value, kind: kind)
+            LabeledContent(position) {
+                Label(overlapTitle(sample.report), systemImage: overlapIcon(sample.report))
+                    .foregroundStyle(overlapColor(sample.report))
+            }
+            .font(.caption).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+            if !sample.report.issues.isEmpty {
+                DisclosureGroup("Unverified at \(position)") {
+                    ForEach(Array(sample.report.issues.enumerated()), id: \.offset) { _, issue in
+                        Text(issueText(issue)).fixedSize(horizontal: false, vertical: true)
+                    }
+                }.font(.caption)
+            }
         }
     }
 

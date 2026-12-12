@@ -3011,6 +3011,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
 
 public enum BodyAppearancePreset: String, CaseIterable, Codable, Sendable {
     case `default`, plastic, steel, aluminum
+    case brushedAluminum, polishedSteel, anodizedBlue, brass, copper, castIron, rubber
 }
 
 public struct BodyRecord: Identifiable, Codable, Equatable, Sendable {

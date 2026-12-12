@@ -3,22 +3,30 @@ import SwiftUI
 struct StudioPanel: View {
     @ObservedObject var document: SceneDocument
     let export: () -> Void
-    @State private var expanded = true
+    private var presetName: String {
+        StudioSettings.Preset.allCases.first { $0.settings == document.studioSettings }?.rawValue.capitalized ?? "Custom"
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Button { expanded.toggle() } label: {
-                    Label("Photo Studio", systemImage: expanded ? "chevron.down" : "chevron.right")
-                        .font(.headline)
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint(expanded ? "Collapse Studio controls" : "Expand Studio controls")
+                Label("Photo Studio", systemImage: "camera.aperture").font(.headline)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 10)
                 Button("Model", systemImage: "cube", action: document.toggleStudio)
                     .help("Return to the modeling view")
             }
-            if expanded {
+            Menu {
+                ForEach(StudioSettings.Preset.allCases, id: \.self) { preset in
+                    Button { document.studioSettings = preset.settings } label: {
+                        if document.studioSettings == preset.settings {
+                            Label(preset.rawValue.capitalized, systemImage: "checkmark")
+                        } else { Text(preset.rawValue.capitalized) }
+                    }
+                }
+            } label: { Label("Preset · " + presetName, systemImage: "slider.horizontal.3") }
+            Divider()
+            Group {
                 VStack(spacing: 7) {
                     enumPicker("Lighting", selection: $document.studioSettings.lightRig)
                     enumPicker("Finish", selection: $document.studioSettings.finish)
@@ -46,6 +54,9 @@ struct StudioPanel: View {
                 Toggle("Ambient Occlusion", isOn: $document.studioSettings.showsAmbientOcclusion)
                     .toggleStyle(.checkbox)
                     .help("Shade recesses and close surfaces after the camera settles. Studio PNGs include this detail.")
+                Toggle("Preview HD Frame", isOn: $document.studioSettings.framesForHD)
+                    .toggleStyle(.checkbox)
+                    .help("Compose in the same 16∶9 frame used for HD and 4K exports.")
                 Toggle("Transparent PNG", isOn: $document.studioSettings.transparentPNG)
                     .toggleStyle(.checkbox)
                     .help("Export without the backdrop. The viewport keeps its Studio backdrop.")
@@ -57,8 +68,7 @@ struct StudioPanel: View {
         }
         .controlSize(.small)
         .padding(12)
-        .frame(width: 276)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 9))
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func composition(_ title: String, orientation: Camera.Orientation) -> some View {
@@ -82,6 +92,20 @@ struct StudioPanel: View {
         where T.AllCases: RandomAccessCollection, T: StudioChoice {
         Picker(name, selection: selection) {
             ForEach(T.allCases, id: \.self) { option in Text(option.title).tag(option) }
+        }
+    }
+}
+
+// Size the actual drawable so orbit, pan, zoom, and the exported camera agree.
+struct StudioPreviewFrame: ViewModifier {
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        GeometryReader { proxy in
+            let size = enabled ? StudioSettings.hdFrame(in: proxy.size) : proxy.size
+            content.frame(width: size.width, height: size.height)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(enabled ? Color.black.opacity(0.8) : .clear)
         }
     }
 }

@@ -1,10 +1,75 @@
 import AppKit
 import ImageIO
+import simd
 import MacCadSketch
+import MacCadCore
 import XCTest
 @testable import MacCad
 
 final class StudioWorkspaceTests: XCTestCase {
+    @MainActor func testAsterRimsAndSavedStudioComposition() async throws {
+        let service = geometry
+        let source = fixtures.deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Examples/19 Aster Indexer Housing.maccad")
+        let copy = try temporaryFolder().appendingPathComponent(source.lastPathComponent)
+        try FileManager.default.copyItem(at: source, to: copy)
+        let document = try await openDocument(at: copy, geometry: service)
+        defer { document.cancelOperations() }
+        let part = document.part
+        let pattern = try XCTUnwrap(part.package.manifest.features.first { $0.name == "Eight crown fixing counterbores" })
+        document.selectFeature(pattern.id)
+        XCTAssertTrue(document.showsHoleSelectionGuide)
+        let viewport = try DrawableViewport(document: document)
+        viewport.update(increasedContrast: false, light: false)
+        XCTAssertTrue(viewport.highlightedBodyIndices.isEmpty)
+        let hole = try XCTUnwrap(part.drawingHoleParameters(for: pattern))
+        let versions = pattern.repeatTargets.map { BodyVersion($0.bodyId, pattern.id) }
+        let callout = try XCTUnwrap(BlueprintHoleCallout.Source(hole: hole, from: versions, bodies: document.visibleGeometry,
+                                                               in: part, includesExistingSeed: true))
+        let verified = try await callout.verify(using: service)
+        let rims = try XCTUnwrap(verified?.selectionRims.first)
+        XCTAssertEqual(rims.centers.count, 8)
+        XCTAssertEqual(try XCTUnwrap(rims.seed), rims.centers.first)
+        let center = try XCTUnwrap(rims.pitchCenter)
+        let pitch = simd_distance(center, try XCTUnwrap(rims.seed))
+        XCTAssertGreaterThan(pitch, 0)
+        for point in rims.centers { XCTAssertEqual(simd_distance(point, center), pitch, accuracy: 1e-6) }
+
+        let split = 0.37
+        document.blueprintSplit = split
+        CommandSearch.Command.section.run(in: document)
+        XCTAssertNotNil(document.viewportSection)
+        XCTAssertEqual(document.blueprintSplit, split)
+        XCTAssertEqual(CommandSearch.Command.matching("", in: document).first, .section)
+        CommandSearch.Command.section.run(in: document)
+        XCTAssertNil(document.viewportSection)
+        XCTAssertEqual(document.recentCommands, [.section])
+        CommandSearch.Command.blueprint.run(in: document)
+        XCTAssertNil(document.blueprintSplit)
+        XCTAssertEqual(CommandSearch.Command.search("Photo Studio", in: document).defaultCommand, .studio)
+        document.toggleStudio()
+        XCTAssertFalse(document.showsHoleSelectionGuide)
+        XCTAssertEqual(document.studioSettings, StudioSettings.Preset.showcase.settings)
+        document.studioSettings = StudioSettings.Preset.workshop.settings
+        document.studioSettings.lightRotation = -70
+        document.studioSettings.framesForHD = true
+        document.composeStudio(.front)
+        let studio = document.studioSettings, camera = document.camera
+        try document.saveCameraView(named: "Workshop")
+        let id = try XCTUnwrap(document.part.package.manifest.savedCameraViews.last?.id)
+        let (reopened, _) = try await saveAndReopenDocument(document, named: "Lighting.maccad", geometry: service)
+        defer { reopened.cancelOperations() }
+        XCTAssertFalse(reopened.showsStudio)
+        let revision = reopened.part.package.manifest.revision
+        reopened.recallCameraView(id)
+        XCTAssertEqual(reopened.effectiveStudioSettings, studio)
+        XCTAssertEqual(reopened.camera, camera)
+        XCTAssertEqual(reopened.part.package.manifest.revision, revision)
+        reopened.toggleStudio()
+        try reopened.updateCameraView(id)
+        XCTAssertNil(reopened.part.package.manifest.savedCameraViews.last?.pose.studio)
+    }
+
     @MainActor func testStudioRetainsSettingsAcrossModelSwitchesAndResetsOnOpen() async throws {
         let service = geometry
         let examples = fixtures.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Examples")
@@ -35,6 +100,7 @@ final class StudioWorkspaceTests: XCTestCase {
         let request = try document.imageExportRequest(for: .studio)
         guard case .solid(let snapshot) = request.content else { return XCTFail("Expected a native solid image.") }
         XCTAssertNil(snapshot.blueprintSplit)
+        XCTAssertTrue(snapshot.preservesViewportFraming)
         XCTAssertEqual(snapshot.studio, document.studioSettings)
         XCTAssertEqual(document.blueprintSplit, 0.41)
 
@@ -61,8 +127,13 @@ final class StudioWorkspaceTests: XCTestCase {
         XCTAssertEqual(document.canUndo, hadUndo)
 
         document.studioSettings.transparentPNG = false
+        document.studioSettings.framesForHD = true
+        XCTAssertEqual(StudioSettings.hdFrame(in: viewport.drawableSize), CGSize(width: 720, height: 405))
+        XCTAssertEqual(StudioSettings.hdFrame(in: CGSize(width: 900, height: 360)), CGSize(width: 640, height: 360))
         viewport.update(increasedContrast: false, light: false)
         let opaque = try document.imageExportRequest(for: .studio)
+        guard case .solid(let framed) = opaque.content else { return XCTFail("Expected the HD composition.") }
+        XCTAssertFalse(framed.preservesViewportFraming)
         let photo = folder.appendingPathComponent("Bolt Circle in Studio.png")
         await (try XCTUnwrap(document.exportImage(opaque, resolution: .hd, to: photo, replacingExisting: false))).value
         XCTAssertNil(document.error)
@@ -73,6 +144,6 @@ final class StudioWorkspaceTests: XCTestCase {
 
         await document.openCopy(document.part.package).value
         XCTAssertFalse(document.showsStudio)
-        XCTAssertEqual(document.studioSettings, StudioSettings())
+        XCTAssertEqual(document.studioSettings, StudioSettings.Preset.showcase.settings)
     }
 }

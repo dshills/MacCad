@@ -4,7 +4,7 @@
 
 ## Create a shop drawing
 
-1. Select a solid and choose **Shop Drawing…** in its inspector, or use **File → Shop Drawing…**. Opening the drawing from another solid switches the existing window to that body’s layout. In the drawing’s **Body** chooser, filter by solid name or STEP assembly path. Repeated names have occurrence numbers in the chooser, the sheet title, and the suggested PDF name. Rows show any saved layout or unavailable source. Click a row, press Return on a single match, or use the arrow keys and Return to choose among several matches.
+1. Select a solid and choose **Views → Shop Drawing…** in the Solid toolbar. The body inspector and File menu also open the drawing. Opening the drawing from another solid switches the existing window to that body’s layout. In the drawing’s **Body** chooser, filter by solid name or STEP assembly path. Repeated names have occurrence numbers in the chooser, the sheet title, and the suggested PDF name. Rows show any saved layout or unavailable source. Click a row, press Return on a single match, or use the arrow keys and Return to choose among several matches.
 2. Choose the **Section plane** (**XY**, **XZ**, or **YZ**). Use **Percentage** to follow the body bounds or **World Coordinate** to place the cut at an exact X, Y, or Z position. Enter a coordinate in document units or a named expression such as `enclosure_height - floor_thickness / 2`, then press Return. **Reverse View** flips the looking direction. The sheet shows Top, Front, Right, and Section A–A at one scale. The cut-line arrows in Front or Right mark the chosen direction. Extension lines on Top and Right show the overall sizes in the document’s display units.
 3. Turn on **Center Marks** to mark each verified opening that faces an orthographic view and has a visible rim. Turn on **Bolt Circles** to draw a pitch centerline for circular patterns with at least two visible openings in that view. Use **Hole Dimensions… → Add Dimension** to locate a center from the left, right, bottom, or top body bound or to measure straight-line, horizontal, or vertical spacing between two centers. Pick Top, Front, or Right and click the centers on the preview. A location dimension draws a guide to the chosen bound. A spacing dimension marks the first and second centers and draws their span. Use the named menus when centers overlap. **Done** returns to the sheet with numbered marks and the current dimensions.
 4. Choose **Save Layout**, then save the MacCad part to keep the body-specific settings. Reopen **Shop Drawing…** to restore the layout. After you commit a model edit, the window refreshes the views, section, and dimensions and keeps the unsaved layout choices for the open body.
@@ -13,6 +13,8 @@
 SVG keeps editable paths and text at the selected physical page size. DXF places editable linework and labels on named layers in sheet coordinates measured in millimeters. The drawing labels still use the document units. The views, printed scale, detail enlargement, and validation checks come from the same drawing as the PDF.
 
 While the drawing window is open, switching bodies keeps each body’s unsaved layout choices. Unsubmitted section text comes back if the section axis and its authoring units still match. Use **Save Layout** and save the part to keep the layout for the next session.
+
+To copy a section you already positioned in Solid, choose **Use Current Section**. It copies the plane, exact world coordinate, and viewing direction into the drawing preview. The plane must be parallel to XY, XZ, or YZ and pass inside the selected body’s bounds. Choose **Save Layout** to keep the copied section.
 
 You can visit **Percentage** and return to **World Coordinate** with the exact coordinate or expression intact, even when the slider limits the preview to 1% or 99%. Moving the percentage slider or saving the layout in Percentage mode uses the percentage position instead.
 
@@ -115,7 +117,7 @@ Choose **Export CSV…** for a spreadsheet-ready list with quantities, hidden co
 ## Export an exploded assembly drawing
 
 1. Open **View → Exploded View…**, group the bodies, set each group's direction and distance, and choose **Save Layout**. Save the part to reopen the same layout later.
-2. Choose **File → Exploded Assembly Drawing…** or **Drawing…** in the exploded view editor. The A3 landscape sheet uses the saved groups and visible model bodies. Dashed arrows show projected motion and numbered leaders attach to visible group outlines. Unassigned bodies appear in their assembled positions.
+2. Choose **Views → Exploded Assembly Drawing…** in Solid or **Drawing…** in the exploded view editor. The A3 landscape sheet uses the saved groups and visible model bodies. Dashed arrows show projected motion and numbered leaders attach to visible group outlines. Unassigned bodies appear in their assembled positions.
 3. Choose **Engineering** for the white vector sheet or **Presentation** for a dark sheet with shaded bodies, colored group highlights, and an **Assembled** inset. Both use one A3 landscape page and the current saved explosion. The inset shows the visible bodies at their assembled positions.
 4. Use **Fit Page** or the zoom controls to inspect the sheet. Choose **Export PDF…** to save the current style. Use **Cancel Export** to stop a pending export.
 

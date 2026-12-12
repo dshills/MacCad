@@ -1996,6 +1996,38 @@ final class PhaseOneTests: XCTestCase {
         XCTAssertTrue(exploded == reference, "Translated cached surfaces and edges must match the Metal image at their actual coordinates.")
     }
 
+    @MainActor func testZoomedAssemblyCullsOffscreenOccurrencesWithoutChangingMetalPixels() async throws {
+        let service = geometry
+        let solid = try await service.box(width: 8, depth: 5, height: 4)
+        let scene = try await service.scene(for: solid)
+        let renderer = try ViewportRenderer()
+        let target = try ViewportPixelTarget(device: renderer.device, size: 240)
+        var camera = Camera()
+        camera.angles = Camera.Orientation.top.angles
+        camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
+        try renderer.setMesh(scene.mesh)
+        let single = try await target.render(renderer, camera: camera, split: 0.5, scale: 2)
+        // Only the last occurrence is on screen. Changing the camera must reveal
+        // a previously culled occurrence without uploading another mesh.
+        let offsets = (0..<100).map { SIMD3(Double(99 - $0) * 50, 0, 0) }
+        try renderer.setMeshes(Array(repeating: scene.mesh, count: offsets.count))
+        renderer.setBodyOffsets(offsets)
+        let distant = try XCTUnwrap(offsets.first)
+        for shift in [.zero, distant] {
+            camera.fit(minimum: scene.properties.minimum + shift, maximum: scene.properties.maximum + shift)
+            let zoomed = try await target.render(renderer, camera: camera, split: 0.5, scale: 2)
+            XCTAssertEqual(renderer.submittedBodyCount, 1)
+            XCTAssertTrue(zoomed == single, "Surfaces and Blueprint edges must match the isolated occurrence.")
+        }
+        camera.projection = .perspective
+        let perspective = try await target.render(renderer, camera: camera)
+        XCTAssertEqual(renderer.submittedBodyCount, 1)
+        try renderer.setMesh(scene.mesh)
+        renderer.setBodyOffsets([distant])
+        let reference = try await target.render(renderer, camera: camera)
+        XCTAssertTrue(perspective == reference)
+    }
+
     @MainActor func testPresentationCaptureProjectsColoredVisibleAnchorsWithDepthAndAlpha() async throws {
         let service = geometry
         let stock = try await service.box(width: 8, depth: 5, height: 4)

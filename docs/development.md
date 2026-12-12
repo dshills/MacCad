@@ -33,6 +33,29 @@ python3 Scripts/with-maccad-scratch.py /bin/bash -c '
 
 See [AGENTS.md](../AGENTS.md) for the development build and parallel focused-test workflow.
 
+## Assembly viewport performance
+
+Run the same focused tests on a warm Debug build before and after changing selection or drawing code.
+
+```sh
+Scripts/test-maccad.sh \
+  -only-testing:MacCadTests/PhaseTwoTests/testPickingTheAssemblyFixtureAndADenseSolid \
+  -only-testing:MacCadTests/PhaseOneTests/testZoomedAssemblyCullsOffscreenOccurrencesWithoutChangingMetalPixels
+```
+
+The first test logs median times for picking, updating a single selection, and selecting the entire imported feature on the 100-plate STEP fixture. The update measurements cover CPU preparation of viewport state and exclude GPU presentation. Compare timings on the same Mac under similar load. The second test zooms into two ends of a 100-occurrence assembly and compares the rendered pixels with an isolated part. It checks how many bodies reach the main Metal draw pass. Studio shadows and ambient occlusion can still use offscreen geometry.
+
+One local Apple Silicon Debug comparison on December 12, 2026 recorded the following medians. Both runs used the same fixture and timed calls to `DrawableViewport.update` after the initial mesh upload. The selection action, file loading, compilation and frame presentation were outside the timed interval.
+
+| Selection | Samples per run | Baseline `b95d6da` | With shared focus lookup |
+| --- | ---: | ---: | ---: |
+| One plate | 24 | 0.833 ms | 0.512 ms |
+| Imported feature with 100 plates | 12 | 23.111 ms | 0.736 ms |
+
+The baseline included the added timing loop. The updated run also included concurrent workspace changes. These single-run results indicate the scale of the improvement for this model. They are unsuitable as release thresholds or estimates of end-to-end latency.
+
+For preview coalescing, run `PhaseThreeTests/testLivePreviewCoalescesDraftsAndCannotApplyAnObsoleteSolid` and `PhaseThreeTests/testParameterScrubStartsProposedPreviewAndCommitsLatestLinkedValue`. They check kernel work counts and reuse of an already verified solid when a drag reverses.
+
 ## Release qualification
 
 The hosted tests use the Debug app. The Release candidate retains Hardened Runtime and uses one signing team for the app and all bundled libraries. Build a runnable internal candidate with an authorized Apple Development identity.

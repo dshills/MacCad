@@ -9053,6 +9053,44 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertNil(otherDocument.coordinate)
     }
 
+    @MainActor func testShopDrawingUsesViewportSectionPlaneCoordinateAndViewingSide() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 16)
+        let original = try ShopDrawingSettings(bodyID: stock.id, centerMarks: true, paperSize: .letter)
+        var draft = ShopDrawingLayoutDraft(layout: original)
+        let bounds = stock.scene.properties
+        let viewport = ViewportSection(axis: .y, offset: 25.375, keepPositive: false)
+        let section = try ShopDrawingLayoutDraft.Section(viewportSection: viewport, bounds: bounds, unit: .inch)
+        draft.useSection(section)
+
+        let settings = try draft.settings(for: stock.id)
+        XCTAssertEqual(settings.sectionAxis, .y)
+        XCTAssertEqual(settings.sectionPosition, .coordinate(25.375))
+        XCTAssertTrue(settings.sectionReversed)
+        XCTAssertEqual(ShopDrawingSheet.View.section(axis: settings.sectionAxis, reversed: settings.sectionReversed).towardViewer,
+                       viewport.cutSide)
+        XCTAssertEqual(settings.paperSize, .letter)
+        XCTAssertTrue(settings.centerMarks)
+
+        let sheet = try await ShopDrawingSheet.prepare(forBodyID: stock.id, sectionPosition: settings.sectionPosition,
+                                                       sectionAxis: settings.sectionAxis, sectionReversed: settings.sectionReversed,
+                                                       in: history.current, geometry: geometry)
+        XCTAssertEqual(sheet.sectionCoordinate, 25.375)
+        XCTAssertTrue(sheet.sectionReversed)
+
+        let face = ViewportSection(plane: .face(origin: SIMD3(0, 0, 16), inward: SIMD3(0, 0, -1)),
+                                   offset: 3, keepPositive: false)
+        let faceSection = try ShopDrawingLayoutDraft.Section(viewportSection: face, bounds: bounds, unit: .mm)
+        XCTAssertEqual(faceSection.axis, .z)
+        XCTAssertEqual(faceSection.position, .coordinate(13))
+        XCTAssertTrue(faceSection.reversed)
+
+        let oblique = ViewportSection(plane: .face(origin: .zero, inward: simd_normalize(SIMD3(1.0, 0, 1))),
+                                      offset: 10)
+        XCTAssertThrowsError(try ShopDrawingLayoutDraft.Section(viewportSection: oblique, bounds: bounds, unit: .mm))
+        XCTAssertThrowsError(try ShopDrawingLayoutDraft.Section(viewportSection: .init(axis: .y, offset: 40.1),
+                                                                 bounds: bounds, unit: .mm))
+    }
+
     @MainActor func testShopDrawingWorldCoordinateFormulaRegeneratesPDFAndSurvivesRenameAndReopen() async throws {
         let service = geometry
         let (history, stock, extrusion) = try await makeStockHistory(thickness: 16, geometry: service)

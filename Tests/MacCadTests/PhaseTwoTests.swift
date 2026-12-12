@@ -7894,6 +7894,20 @@ final class PhaseTwoTests: XCTestCase {
             updates.append(Double(duration.seconds) * 1000 + Double(duration.attoseconds) / 1e15)
         }
         print("Selection update benchmark plates-100 median ms=\(updates.sorted()[updates.count / 2])")
+        let imported = try XCTUnwrap(document.part.package.manifest.features.first { $0.outputs.count == assembly.count })
+        var groupUpdates: [Double] = []
+        for body in assembly.prefix(12) {
+            document.selectFeature(imported.id)
+            let start = clock.now
+            viewport.update(increasedContrast: false, light: false)
+            let elapsed = start.duration(to: clock.now).components
+            groupUpdates.append(Double(elapsed.seconds) * 1000 + Double(elapsed.attoseconds) / 1e15)
+            XCTAssertEqual(viewport.highlightedBodyIndices, IndexSet(assembly.indices))
+            document.selectBody(body.id)
+            viewport.update(increasedContrast: false, light: false)
+            XCTAssertEqual(viewport.highlightedBodyIndices.count, 1)
+        }
+        print("Group selection benchmark plates-100 median ms=\(groupUpdates.sorted()[groupUpdates.count / 2])")
         XCTAssertEqual(viewport.meshUploadCount, uploads)
         document.beginCommand(.boolean)
         document.setCommandBody(assembly.last?.version, for: .target)

@@ -376,7 +376,7 @@ final class SceneDocument: ObservableObject {
         }
     }
     @Published private(set) var showsStudio = false
-    @Published var studioSettings = StudioSettings()
+    @Published var studioSettings = StudioSettings.Preset.showcase.settings
     @Published private(set) var explodedEditorID: UUID?
     @Published private(set) var isShowingExplodedView = false
     @Published private var explodedDraftLayout: ExplodedViewLayout?
@@ -523,6 +523,34 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var isCheckingVariableFilletEndpoints = false
     @Published private(set) var variableFilletEndpointIssue: String?
     @Published var commandSearch = false
+    var recentCommands: [CommandSearch.Command] = []
+    @Published var focusMode = false
+
+    var canFocusViewport: Bool {
+        !hasCloseableDraft && !showsSketchCanvas && measurementMode == nil
+            && inlineSolidDimensionDraft == nil && error == nil && !visibleGeometry.isEmpty
+    }
+
+    var canInspectViewport: Bool {
+        !isShowingExplodedView && sketchProjectionVisit == nil && !isShowingSketchSolidPreview
+            && inlineSolidDimensionDraft == nil && !fileFinalizing && !showsSketchCanvas
+    }
+
+    func showBlueprint(_ shown: Bool) {
+        guard canInspectViewport else { return }
+        if shown, effectiveStudioSettings != nil { toggleStudio() }
+        blueprintSplit = shown ? (blueprintSplit ?? 0.5) : nil
+    }
+
+    func showSection(_ shown: Bool) {
+        guard canInspectViewport else { return }
+        guard shown else { viewportSection = nil; return }
+        guard viewportSection == nil, let extent = ViewportSection.Axis.y.extent(of: visibleGeometry.map(\.scene.properties)) else { return }
+        if effectiveStudioSettings != nil { toggleStudio() }
+        viewportSection = ViewportSection(offset: (extent.lowerBound + extent.upperBound) / 2,
+                                           keepPositive: viewportCamera.value.eyeDirection.y <= 0)
+    }
+
     @Published private(set) var url: URL?
     @Published private(set) var saving = false
     @Published private var openingNativeFile = false
@@ -568,7 +596,7 @@ final class SceneDocument: ObservableObject {
             if case .bodies(let ids) = scope { ids } else { nil }
         }
     }
-    private enum PreviewInput { case feature(Feature), parameters(PartManifest) }
+    private enum PreviewInput: Equatable { case feature(Feature), parameters(PartManifest) }
     private struct PreviewRequest { let input: PreviewInput; let earliest: ContinuousClock.Instant; let allowsTransientResult: Bool }
     private enum SketchControlKey: Equatable { case point(SketchRef), dimension(SketchDimensionField), planeOffset }
     private enum SketchOffsetEdit { case set(SketchDimensionInput), scrub(Double) }
@@ -1645,7 +1673,15 @@ final class SceneDocument: ObservableObject {
 
     private func updateParameterPreview(_ manifest: PartManifest?, liveUpdate: Bool) {
         if let manifest, manifest != part.package.manifest {
-            if manifest != parameterPreviewManifest || !canApplyPreview {
+            // Returning to the last verified draft needs no new solve. Never promote
+            // a transient result, a saved copy's former candidate or a stale revision.
+            if manifest == parameterPreviewManifest, settledPreview != nil,
+               manifest.documentId == part.package.manifest.documentId, manifest.revision == part.package.manifest.revision {
+                if isPreviewing { cancelLoad(keepingPreview: true) }
+                if !previewMatchesInputs {
+                    error = nil; profileIssues = []; previewMatchesInputs = true; viewportGeneration = UUID()
+                }
+            } else {
                 requestParameterPreview(manifest, delay: liveUpdate ? .zero : .milliseconds(180), liveUpdate: liveUpdate)
             }
         } else {
@@ -2294,6 +2330,13 @@ final class SceneDocument: ObservableObject {
         })
     }
     var legacyViewportScene: SolidScene? { featureInsertion == nil && showsModelInputs && part.bodies.isEmpty ? entry?.scene : nil }
+    var showsHoleSelectionGuide: Bool {
+        guard !editing, !isShowingExplodedView, !showsStudio, measurementMode == nil,
+              blueprintSplit == nil, viewportSection == nil, let selectedFeature,
+              part.states[selectedFeature] == .valid, let feature = selectedRecord else { return false }
+        return part.drawingHoleParameters(for: feature) != nil
+    }
+
     var selectedRecord: Feature? { authoringPart.package.manifest.features.first { $0.id == selectedFeature } }
     var canSketchOnFace: Bool { planarSupport != nil }
     func report(_ failure: Error) { error = failure.localizedDescription }
@@ -4073,8 +4116,10 @@ final class SceneDocument: ObservableObject {
     }
 
     private func resetStudio() {
+        focusMode = false
+        recentCommands.removeAll()
         showsStudio = false
-        studioSettings = StudioSettings()
+        studioSettings = StudioSettings.Preset.showcase.settings
     }
 
     var canManageSavedCameraViews: Bool { !editing && !showsSketchCanvas && !saving && !fileFinalizing }
@@ -4086,13 +4131,17 @@ final class SceneDocument: ObservableObject {
     func saveCameraView(named name: String) throws {
         guard canManageSavedCameraViews else { throw SketchError.invalid("Finish the current command before saving a view.") }
         stopCameraAnimations()
-        _ = try history.addSavedCameraView(name: name, pose: camera.savedPose())
+        _ = try history.addSavedCameraView(name: name, pose: camera.savedPose(studio: effectiveStudioSettings))
         refresh(retainingVisiblePicks: true)
     }
 
     func recallCameraView(_ id: CADID) {
         guard canManageSavedCameraViews, let view = part.package.manifest.savedCameraViews.first(where: { $0.id == id }) else { return }
         stopCameraAnimations()
+        if let saved = view.pose.studio, canSwitchStudio {
+            if !showsStudio { toggleStudio() }
+            studioSettings = StudioSettings(saved: saved)
+        }
         camera = Camera(savedPose: view.pose)
         showsSavedCameraViews = false
     }
@@ -4105,7 +4154,7 @@ final class SceneDocument: ObservableObject {
     func updateCameraView(_ id: CADID) throws {
         guard canManageSavedCameraViews else { throw SketchError.invalid("Finish the current command before updating a view.") }
         stopCameraAnimations()
-        if try history.updateSavedCameraView(id, pose: camera.savedPose()) { refresh(retainingVisiblePicks: true) }
+        if try history.updateSavedCameraView(id, pose: camera.savedPose(studio: effectiveStudioSettings)) { refresh(retainingVisiblePicks: true) }
     }
 
     func removeCameraView(_ id: CADID) throws {
@@ -11003,6 +11052,10 @@ final class SceneDocument: ObservableObject {
                    let replacement = trace.replacement, feature.inputs.contains(.edge(replacement.body, replacement.key)) {
                     try validateReferenceRepair(candidate, feature: feature.id)
                 }
+                // A drag can reverse while OCCT runs. If its newest live draft is
+                // identical, this verified result already satisfies both requests.
+                if request.allowsTransientResult, let newer = pendingPreview, newer.allowsTransientResult,
+                   newer.input == request.input { pendingPreview = nil }
                 if let newer = pendingPreview {
                     guard request.allowsTransientResult, newer.allowsTransientResult else { continue }
                     transientPreview = candidate
@@ -11721,51 +11774,61 @@ final class SceneDocument: ObservableObject {
         checkAssemblyTravel(id, configuration: AssemblyConfiguration(joints: joints, drives: assemblyMotionScrewDrives))
     }
 
-    func checkAssemblyTravel(_ id: CADID, configuration: AssemblyConfiguration) {
+    func checkAssemblyTravel(_ id: CADID, configuration: AssemblyConfiguration, adaptive: Bool = false) {
         guard let editor = assemblyMotionEditorID, !isWorking, !saving, !fileFinalizing else { return }
         assemblyMotionTravel = []
         run(previewing: true) { document in
-            let joints = try await document.capturingAssemblyClocking(configuration.joints)
-            let prepared = AssemblyConfiguration(joints: joints, drives: configuration.drives)
-            let before = document.part
-            let start: Double, end: Double, moving: Set<CADID>
-            let configurationAt: @Sendable (Double) throws -> AssemblyConfiguration
-            if let index = prepared.drives.firstIndex(where: { $0.id == id }) {
-                let drive = prepared.drives[index]
-                start = document.assemblyMotionScrewDrives.first(where: { $0.id == id })?.angle ?? 0
-                end = drive.angle
-                moving = AssemblyJoint.movingBodies(for: drive, with: prepared, in: before)
-                configurationAt = { value in
-                    var sample = prepared
-                    sample.drives[index] = try drive.withAngle(value)
-                    return sample
-                }
-            } else if let index = prepared.joints.firstIndex(where: { $0.id == id }), prepared.joints[index].kind != .fixed {
-                let joint = prepared.joints[index]
-                let saved = document.assemblyMotionJoints.first(where: { $0.id == id })?.position ?? 0
-                start = min(joint.maximum, max(joint.minimum, saved))
-                end = joint.position
-                moving = AssemblyJoint.movingBodies(from: joint.child.bodyID, with: prepared, in: before)
-                configurationAt = { value in
-                    var sample = prepared
-                    sample.joints[index] = try joint.withPosition(value)
-                    return sample
-                }
-            } else {
-                throw SketchError.invalid("Choose a hinge, slider, or screw drive to check travel.")
-            }
-            let samples = try await AssemblyInterference.checkTravel(from: start, to: end, moving: moving,
-                                                                    using: document.geometry) { value in
-                let sample = try configurationAt(value)
-                let result = try await AssemblyJoint.solve(sample.joints, drives: sample.drives, in: before, using: document.geometry)
-                let placementIssues = Array(result.diagnostics.values) + Array(result.fittedDiagnostics.values)
-                    + Array(result.screwDriveDiagnostics.values)
-                if let failure = placementIssues.min() { throw SketchError.invalid(failure) }
-                return before.bodies.map { result.bodies[$0.id] ?? $0 }
-            }
+            let samples = try await document.assemblyTravelSamples(id, configuration: configuration, adaptive: adaptive)
             try Task.checkCancellation()
             guard document.assemblyMotionEditorID == editor else { return }
             document.assemblyMotionTravel = samples
+        }
+    }
+
+    /// Evaluate the proposed motion against a snapshot, without changing the editor or committed pose.
+    func assemblyTravelSamples(_ id: CADID, configuration: AssemblyConfiguration,
+                               adaptive: Bool) async throws -> [AssemblyInterference.Sample] {
+        let before = part, service = geometry
+        let baseline = assemblyMotionConfiguration
+        let joints = try await capturingAssemblyClocking(configuration.joints)
+        let prepared = AssemblyConfiguration(joints: joints, drives: configuration.drives)
+        let sampling: AssemblyInterference.TravelSampling
+        let start: Double, end: Double, moving: Set<CADID>
+        let configurationAt: @Sendable (Double) throws -> AssemblyConfiguration
+        if let index = prepared.drives.firstIndex(where: { $0.id == id }) {
+            let drive = prepared.drives[index]
+            sampling = adaptive ? .angular : .quick
+            start = baseline.drives.first(where: { $0.id == id })?.angle ?? 0
+            end = drive.angle
+            moving = AssemblyJoint.movingBodies(for: drive, with: prepared, in: before)
+            configurationAt = { value in
+                var sample = prepared
+                sample.drives[index] = try drive.withAngle(value)
+                return sample
+            }
+        } else if let index = prepared.joints.firstIndex(where: { $0.id == id }), prepared.joints[index].kind != .fixed {
+            let joint = prepared.joints[index]
+            sampling = adaptive ? (joint.kind == .slider ? .linear : .angular) : .quick
+            let saved = baseline.joints.first(where: { $0.id == id })?.position ?? 0
+            start = min(joint.maximum, max(joint.minimum, saved))
+            end = joint.position
+            moving = AssemblyJoint.movingBodies(from: joint.child.bodyID, with: prepared, in: before)
+            configurationAt = { value in
+                var sample = prepared
+                sample.joints[index] = try joint.withPosition(value)
+                return sample
+            }
+        } else {
+            throw SketchError.invalid("Choose a hinge, slider, or screw drive to check travel.")
+        }
+        return try await AssemblyInterference.checkTravel(from: start, to: end, moving: moving,
+                                                          sampling: sampling, using: service) { value in
+            let sample = try configurationAt(value)
+            let result = try await AssemblyJoint.solve(sample.joints, drives: sample.drives, in: before, using: service)
+            let placementIssues = Array(result.diagnostics.values) + Array(result.fittedDiagnostics.values)
+                + Array(result.screwDriveDiagnostics.values)
+            if let failure = placementIssues.min() { throw SketchError.invalid(failure) }
+            return before.bodies.map { result.bodies[$0.id] ?? $0 }
         }
     }
 
