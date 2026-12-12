@@ -5186,6 +5186,7 @@ final class SceneDocument: ObservableObject {
         // This flag is editor state. The current OCCT preview still matches the same feature inputs.
         command.allowsRepeatLiteralPlacement = allowed
         self.command = command
+        if isPickingPatternCenter, !canPickPatternCenter { togglePatternCenterPicking() }
     }
 
     func canDragRepeatArrangement(_ handle: RepeatArrangementHandle) -> Bool {

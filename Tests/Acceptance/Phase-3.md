@@ -739,6 +739,8 @@ For a circular repeat, a 3 mm horizontal center drag changed only X and retained
 
 All 17 focused tests passed. The full Xcode suite passed 1,049 tests with three opt-in skips and zero failures in 289.10 seconds. Source checksums matched. The test host exited, managed scratch was empty, all 96 recovery paths matched their baseline, and the test-generated window state was removed.
 
+With a saved formula on the center, withdrawing replacement consent during a viewport pick now ends the pick immediately without editing the formula. The three hosted workflow tests passed. The full Xcode suite again passed 1,049 tests with three opt-in skips and zero failures in 287.91 seconds. Test processes and scratch were cleared, and the recovery inventory matched its baseline.
+
 ## Offset start planes for Extrude and Cut
 
 ### Native workflow

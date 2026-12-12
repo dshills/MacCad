@@ -151,6 +151,13 @@ final class FeatureRepeatViewportTests: XCTestCase {
         reopened.editFeature(command.id)
         XCTAssertEqual(reopened.command?.circularCenterY, y)
         XCTAssertFalse(reopened.canDragRepeatArrangement(.center))
+        reopened.setRepeatPlacementConsent(true)
+        reopened.togglePatternCenterPicking()
+        XCTAssertTrue(reopened.isPickingPatternCenter)
+        reopened.setRepeatPlacementConsent(false)
+        XCTAssertFalse(reopened.isPickingPatternCenter)
+        XCTAssertFalse(reopened.canPickPatternCenter)
+        XCTAssertEqual(reopened.command?.circularCenterY, y)
     }
 
     @MainActor private func openArrangementFixture() async throws -> (SceneDocument, CADID, BodyVersion) {
