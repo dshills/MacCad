@@ -78,6 +78,8 @@ To capture a sketch with measurements, select its feature or finish the current 
 
 Choose **Studio** above the solid viewport or **View → Photo Studio**. Use **Softbox**, **Rim Highlights**, or **Warm Workshop** and adjust the light rotation and exposure. Set a backdrop and choose **Original**, **Metallic**, or **Powder Coat**. Solids with a saved appearance keep their finish under the Studio lights.
 
+Choose **Slate Gradient** for a cool, darker top and a lighter base. It appears in Studio and opaque Studio PNGs. Turn on **Transparent PNG** to export the model and its optional soft ground shadow without the backdrop.
+
 Adjust **Softbox Reflections** to control the broad highlights on metal finishes. **Light Rotation** moves the highlights around the part, which helps show curved shoulders and bores. Set reflections to 0% to turn them off. The control affects both the preview and Studio PNG export.
 
 Use **Hero**, **Top**, **Front**, or **Right** to compose the visible model, then orbit, pan, zoom, or Fit. A current Section stays visible in Studio. **Model** restores Blueprint and the modeling controls. Studio remembers its settings for the current document session.

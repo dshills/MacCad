@@ -112,14 +112,106 @@ final class StudioRenderTests: XCTestCase {
         XCTAssertEqual(raster.center.w, 255)
     }
 
+    @MainActor func testSlateGradientMatchesStudioPreviewAndPNGAndLeavesTheSolidOpaque() async throws {
+        let scene = try await box()
+        var camera = Camera()
+        camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
+        let size = CGSize(width: 220, height: 164)
+        let body = ViewportPNG.Body(mesh: scene.mesh)
+        let renderer = try ViewportRenderer()
+        try renderer.setMeshes([scene.mesh])
+        let opaque = StudioSettings(backdrop: .slateGradient)
+        var transparent = opaque
+        transparent.transparentPNG = true
+
+        func preview(_ studio: StudioSettings?) async throws -> Raster {
+            let clear = StudioSettings.clearColor(studio, light: false, increasedContrast: false)
+            return try await Raster(renderer.captureViewport(width: Int(size.width), height: Int(size.height), camera: camera,
+                                                              framing: nil, blueprintSplit: nil, section: nil, clearColor: clear,
+                                                              contourWidth: 1, studio: studio))
+        }
+        func export(_ studio: StudioSettings) async throws -> Raster {
+            let snapshot = ViewportPNG.Snapshot(bodies: [body], camera: camera, viewportSize: size, studio: studio)
+            return try await Raster(ViewportPNG.image(snapshot, resolution: .viewport))
+        }
+
+        let legacy = try await preview(nil)
+        let live = try await preview(transparent)
+        let photo = try await export(opaque)
+        XCTAssertEqual(live.bytes, photo.bytes)
+        let top = live.pixel(atX: 0, y: 0)
+        let base = live.pixel(atX: 0, y: live.height - 1)
+        XCTAssertEqual(top.w, 255)
+        XCTAssertEqual(base.w, 255)
+        XCTAssertGreaterThan(Int(base.y) - Int(top.y), 60)
+        XCTAssertGreaterThan(top.z, top.x)
+        XCTAssertGreaterThan(base.z, base.x)
+
+        let cutout = try await export(transparent)
+        XCTAssertEqual(cutout.pixel(atX: 0, y: 0), .zero)
+        XCTAssertEqual(cutout.pixel(atX: 0, y: cutout.height - 1), .zero)
+        XCTAssertEqual(cutout.center, live.center)
+        XCTAssertEqual(live.center.w, 255)
+        let model = try await preview(nil)
+        XCTAssertEqual(model.bytes, legacy.bytes)
+    }
+
     @MainActor func testAsterAluminumSoftboxReflectionsInNativePNG() async throws {
+        let (document, viewport, folder) = try await asterStudio(backdrop: .midnight)
+        defer { document.cancelOperations() }
+
+        document.studioSettings.reflections = 0
+        let before = try await renderAster(document, viewport: viewport, preset: .aluminum,
+                                           output: folder.appendingPathComponent("Aster - Reflections Off.png"))
+        document.studioSettings.reflections = StudioSettings().reflections
+        let after = try await renderAster(document, viewport: viewport, preset: .aluminum,
+                                          output: folder.appendingPathComponent("Aster - Softbox Reflections.png"))
+        XCTAssertEqual(after.width, 2000)
+        XCTAssertEqual(after.height, 1250)
+        XCTAssertEqual(before.pixel(atX: 0, y: 0), after.pixel(atX: 0, y: 0))
+        // These points sit inside the two broad highlights on the fixed Aster composition.
+        XCTAssertGreaterThan(Int(after.pixel(atX: 825, y: 688).y) - Int(before.pixel(atX: 825, y: 688).y), 30,
+                             "The outer shoulder should reflect the key softbox.")
+        XCTAssertGreaterThan(Int(after.pixel(atX: 1095, y: 406).y) - Int(before.pixel(atX: 1095, y: 406).y), 30,
+                             "The inside bore should reflect the key softbox.")
+        XCTAssertLessThan(after.pixel(atX: 1030, y: 688).y, before.pixel(atX: 1030, y: 688).y,
+                          "The shoulder between the highlights should keep its contrast.")
+    }
+
+    @MainActor func testAsterSlateGradientWithNativeSteelAndPlastic() async throws {
+        let (document, viewport, folder) = try await asterStudio(backdrop: .slateGradient)
+        defer { document.cancelOperations() }
+        let id = try XCTUnwrap(document.part.bodies.first?.id)
+
+        func capture(_ preset: BodyAppearancePreset, name: String) async throws -> Raster {
+            document.setBodyAppearance(preset, for: id)
+            let output = folder.appendingPathComponent(name + ".png")
+            let raster = try await renderAster(document, viewport: viewport, preset: preset, output: output)
+            let attachment = XCTAttachment(contentsOfFile: output)
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            return raster
+        }
+
+        let steel = try await capture(.steel, name: "Aster - Steel on Slate Gradient")
+        let plastic = try await capture(.plastic, name: "Aster - Plastic on Slate Gradient")
+        XCTAssertEqual(steel.pixel(atX: 0, y: 0), plastic.pixel(atX: 0, y: 0))
+        XCTAssertEqual(steel.pixel(atX: 0, y: steel.height - 1), plastic.pixel(atX: 0, y: plastic.height - 1))
+        XCTAssertGreaterThan(Int(steel.pixel(atX: 0, y: steel.height - 1).y) - Int(steel.pixel(atX: 0, y: 0).y), 60)
+        func shoulderContrast(_ raster: Raster) -> Int {
+            Int(raster.pixel(atX: 825, y: 688).y) - Int(raster.pixel(atX: 1030, y: 688).y)
+        }
+        XCTAssertGreaterThan(shoulderContrast(steel), shoulderContrast(plastic) + 20)
+    }
+
+    @MainActor private func asterStudio(backdrop: StudioSettings.Backdrop) async throws -> (SceneDocument, DrawableViewport, URL) {
         let folder = try temporaryFolder()
         let examples = fixtures.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Examples")
         let source = examples.appendingPathComponent("19 Aster Indexer Housing.maccad")
         let copy = folder.appendingPathComponent(source.lastPathComponent)
         try FileManager.default.copyItem(at: source, to: copy)
         let document = try await openDocument(at: copy)
-        defer { document.cancelOperations() }
         let body = try XCTUnwrap(document.part.bodies.first)
         XCTAssertEqual(document.part.bodies.count, 1)
         let viewport = try DrawableViewport(document: document)
@@ -131,35 +223,22 @@ final class StudioRenderTests: XCTestCase {
         document.camera.zoom(0.45, anchoredAt: CGPoint(x: size.width / 2, y: size.height / 2), in: size)
         document.camera.pan(horizontal: 0, vertical: -3, viewport: size)
         document.toggleStudio()
-        document.studioSettings = .init(lightRotation: 10, exposure: 0.15, backdrop: .midnight,
+        document.studioSettings = .init(lightRotation: 10, exposure: 0.15, backdrop: backdrop,
                                         showsGroundShadow: true, showsAmbientOcclusion: true)
+        return (document, viewport, folder)
+    }
 
-        func render(_ name: String, reflections: Double) async throws -> Raster {
-            document.studioSettings.reflections = reflections
-            viewport.update(increasedContrast: false, light: false)
-            let request = try document.imageExportRequest(for: .studio)
-            guard case .solid(let snapshot) = request.content else { throw ViewportPNG.Failure.invalidScene }
-            XCTAssertEqual(snapshot.bodies.first?.preset, .aluminum)
-            let output = folder.appendingPathComponent(name + ".png")
-            await (try XCTUnwrap(document.exportImage(request, resolution: .viewport, to: output, replacingExisting: false))).value
-            XCTAssertNil(document.error)
-            let imageSource = try XCTUnwrap(CGImageSourceCreateWithURL(output as CFURL, nil))
-            let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(imageSource, 0, nil))
-            return try Raster(image)
-        }
-
-        let before = try await render("Aster - Reflections Off", reflections: 0)
-        let after = try await render("Aster - Softbox Reflections", reflections: StudioSettings().reflections)
-        XCTAssertEqual(after.width, Int(size.width))
-        XCTAssertEqual(after.height, Int(size.height))
-        XCTAssertEqual(before.pixel(atX: 0, y: 0), after.pixel(atX: 0, y: 0))
-        // These points sit inside the two broad highlights on the fixed Aster composition.
-        XCTAssertGreaterThan(Int(after.pixel(atX: 825, y: 688).y) - Int(before.pixel(atX: 825, y: 688).y), 30,
-                             "The outer shoulder should reflect the key softbox.")
-        XCTAssertGreaterThan(Int(after.pixel(atX: 1095, y: 406).y) - Int(before.pixel(atX: 1095, y: 406).y), 30,
-                             "The inside bore should reflect the key softbox.")
-        XCTAssertLessThan(after.pixel(atX: 1030, y: 688).y, before.pixel(atX: 1030, y: 688).y,
-                          "The shoulder between the highlights should keep its contrast.")
+    @MainActor private func renderAster(_ document: SceneDocument, viewport: DrawableViewport, preset: BodyAppearancePreset,
+                                        output: URL) async throws -> Raster {
+        viewport.update(increasedContrast: false, light: false)
+        let request = try document.imageExportRequest(for: .studio)
+        guard case .solid(let snapshot) = request.content else { throw ViewportPNG.Failure.invalidScene }
+        XCTAssertEqual(snapshot.bodies.first?.preset, preset)
+        await (try XCTUnwrap(document.exportImage(request, resolution: .viewport, to: output, replacingExisting: false))).value
+        XCTAssertNil(document.error)
+        let imageSource = try XCTUnwrap(CGImageSourceCreateWithURL(output as CFURL, nil))
+        let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(imageSource, 0, nil))
+        return try Raster(image)
     }
 
     private func box() async throws -> SolidScene {

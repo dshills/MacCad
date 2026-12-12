@@ -678,7 +678,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 setAccessibilityValue(error.localizedDescription)
             }
         }
-        let studio = orbit == nil ? document.effectiveStudioSettings : nil
+        let studio = orbit == nil && !renderingFailed ? document.effectiveStudioSettings : nil
         if renderingFailed { pass.colorAttachments[0].clearColor = MTLClearColorMake(0.19, 0.08, 0.09, 1) }
         else if studio != nil {
             pass.colorAttachments[0].clearColor = StudioSettings.clearColor(studio, light: light, increasedContrast: increasedContrast)

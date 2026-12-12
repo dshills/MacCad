@@ -48,7 +48,7 @@ struct StudioPanel: View {
                     .help("Shade recesses and close surfaces after the camera settles. Studio PNGs include this detail.")
                 Toggle("Transparent PNG", isOn: $document.studioSettings.transparentPNG)
                     .toggleStyle(.checkbox)
-                    .help("Export without the backdrop. The viewport keeps its preview color.")
+                    .help("Export without the backdrop. The viewport keeps its Studio backdrop.")
                 Divider()
                 Button("Export Studio PNG…", systemImage: "square.and.arrow.up", action: export)
                     .buttonStyle(.borderedProminent)

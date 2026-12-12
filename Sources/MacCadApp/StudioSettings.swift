@@ -28,7 +28,7 @@ struct StudioSettings: Equatable, Sendable {
     }
 
     enum Backdrop: String, CaseIterable, Hashable, Sendable {
-        case theme, paper, sand, midnight
+        case theme, paper, sand, midnight, slateGradient
 
         var title: String {
             switch self {
@@ -36,6 +36,7 @@ struct StudioSettings: Equatable, Sendable {
             case .paper: "Paper"
             case .sand: "Sand"
             case .midnight: "Midnight"
+            case .slateGradient: "Slate Gradient"
             }
         }
     }
@@ -43,6 +44,7 @@ struct StudioSettings: Equatable, Sendable {
     static let lightRotationRange = -180.0...180.0
     static let exposureRange = -2.0...2.0
     static let reflectionsRange = 0.0...100.0
+    static let slateGradient = (top: rgb(0x496178), bottom: rgb(0x94A8B4))
 
     var lightRig: LightRig
     var lightRotation: Double {
@@ -84,6 +86,7 @@ struct StudioSettings: Equatable, Sendable {
         case .paper: return rgb(0xE7E9ED)
         case .sand: return rgb(0xE8DFCF)
         case .midnight: return rgb(0x171D29)
+        case .slateGradient: return slateGradient.top
         }
     }
 

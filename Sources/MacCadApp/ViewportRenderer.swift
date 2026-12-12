@@ -232,6 +232,7 @@ final class ViewportRenderer {
     static let background = StudioSettings.clearColor(nil, light: false, increasedContrast: false)
     private let geometryPipelines: GeometryPipelines
     private let blueprintContourPipeline: MTLRenderPipelineState
+    private let studioBackdropPipeline: MTLRenderPipelineState
     private let blueprintPipelines: BlueprintPipelines?
     private var blueprintTargets: BlueprintTargets?
     private lazy var studioGroundShadow = StudioGroundShadow(device: device)
@@ -275,7 +276,8 @@ final class ViewportRenderer {
               let vertex = library.makeFunction(name: "viewportVertex"),
               let fragment = library.makeFunction(name: "viewportFragment"),
               let contourVertex = library.makeFunction(name: "blueprintContourVertex"),
-              let contourFragment = library.makeFunction(name: "blueprintContourFragment") else { throw Failure.shaders }
+              let contourFragment = library.makeFunction(name: "blueprintContourFragment"),
+              let backdropFragment = library.makeFunction(name: "studioBackdropFragment") else { throw Failure.shaders }
         func makePipeline(vertex: MTLFunction, fragment: MTLFunction, samples: Int = 1,
                           depth: Bool = false, blending: Bool = false) throws -> MTLRenderPipelineState {
             let descriptor = MTLRenderPipelineDescriptor()
@@ -297,6 +299,7 @@ final class ViewportRenderer {
         }
         geometryPipelines = try geometry(samples: 1)
         blueprintContourPipeline = try makePipeline(vertex: contourVertex, fragment: contourFragment)
+        studioBackdropPipeline = try makePipeline(vertex: contourVertex, fragment: backdropFragment, depth: true)
         if device.supportsTextureSampleCount(Self.blueprintSamples),
            let strokeVertex = library.makeFunction(name: "blueprintStrokeVertex"),
            let strokeFragment = library.makeFunction(name: "blueprintStrokeFragment"),
@@ -1019,6 +1022,10 @@ final class ViewportRenderer {
                                        width: min(4, max(1, contourWidth)), ink: ink)
             }
         } else {
+            // The transparent PNG shares this pass with the opaque live Studio view.
+            if studio?.backdrop == .slateGradient, pass.colorAttachments[0].clearColor.alpha == 1, let colorTexture {
+                drawSlateBackdrop(height: colorTexture.height, in: encoder)
+            }
             draw(with: encoder, originStarts: frame.starts, pipelines: geometryPipelines, section: sectionEquation, studio: studio)
             if let shadow { studioGroundShadow?.draw(shadow, camera: camera, projection: shadedProjection, in: encoder) }
             encoder.endEncoding()
@@ -1027,6 +1034,17 @@ final class ViewportRenderer {
             }
         }
         return true
+    }
+
+    private func drawSlateBackdrop(height: Int, in encoder: MTLRenderCommandEncoder) {
+        let (top, bottom) = StudioSettings.slateGradient
+        var from = SIMD4(Float(top.red), Float(top.green), Float(top.blue), 1 / Float(height))
+        var to = SIMD4(Float(bottom.red), Float(bottom.green), Float(bottom.blue), 1)
+        encoder.setRenderPipelineState(studioBackdropPipeline)
+        encoder.setDepthStencilState(diagnosticDepth)
+        encoder.setFragmentBytes(&from, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+        encoder.setFragmentBytes(&to, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
     }
 
     private func prepareFrameOrigins(center: SIMD3<Double>) -> (starts: [UInt32], buffer: MTLBuffer?)? {
