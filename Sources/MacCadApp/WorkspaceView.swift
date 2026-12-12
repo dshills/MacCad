@@ -480,6 +480,7 @@ struct WorkspaceView: View {
     @State private var pendingFileOutput: (SceneDocument.FileOutput, SceneDocument.SaveOrExportRequest)?
     @State private var bodyGroupMoveRequest: BodyGroupMovePanel.Request?
     @State private var pendingBodyGroupMove: BodyGroupMovePanel.Submission?
+    @State private var componentNameRequest: ComponentNamePanel.Request?
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -521,6 +522,7 @@ struct WorkspaceView: View {
             if modelFocus?.feature != id { modelFocus = nil }
         }
         .onChange(of: document.error) { _, error in if let error { AccessibilityNotification.Announcement("Error. " + error).post() } }
+        .onChange(of: document.componentCreationRequest) { _, _ in openAddComponent() }
         .onChange(of: document.canApplyPreview) { _, preview in
             if preview {
                 let action = document.featureInsertion == nil ? "Apply or cancel." : "Review the insertion or cancel."
@@ -532,6 +534,16 @@ struct WorkspaceView: View {
             BodyGroupMovePanel(request: request) { submission in
                 pendingBodyGroupMove = submission
                 bodyGroupMoveRequest = nil
+            }
+        }
+        .sheet(item: $componentNameRequest) { request in
+            ComponentNamePanel(request: request) { name in
+                componentNameRequest = nil
+                guard let name else { return }
+                switch request.operation {
+                case .create: document.createComponent(named: name)
+                case .rename(let id): document.renameComponent(id, to: name)
+                }
             }
         }
         .sheet(item: $document.saveOrExportRequest, onDismiss: openFileOutput) { request in
@@ -589,6 +601,7 @@ struct WorkspaceView: View {
     private func openRequestedPartCommand() {
         if document.takeSaveOrExportRequest() { document.showSaveOrExport() }
         else if document.takeBodyGroupMoveRequest() { openBodyGroupMove() }
+        else if document.takeComponentCreationRequest() { openAddComponent() }
         else if let capturing = document.takePartLibraryRequest() { openPartLibrary(capturing) }
         else if document.takePartsListRequest() { openPartsList() }
         else if document.takeModelingWorkflowsRequest() { openModelingWorkflows() }
@@ -608,6 +621,16 @@ struct WorkspaceView: View {
         document.previewBodyGroupMove(submission.targets, transform: submission.transform, revision: submission.revision)
     }
 
+    private func openAddComponent() {
+        guard document.canManageComponents else { return }
+        componentNameRequest = .init(operation: .create, name: "")
+    }
+
+    private func openRenameComponent(_ id: CADID?, _ name: String) {
+        guard document.canManageComponents else { return }
+        componentNameRequest = .init(operation: .rename(id), name: name)
+    }
+
     private var ledger: some View {
         let dedicatedInspector = document.sketch != nil || document.isChoosingSketchPlane || document.pathPlane != nil
             || document.midplane != nil || document.angledPlane != nil || document.vertexPlane != nil
@@ -622,8 +645,11 @@ struct WorkspaceView: View {
                 inspector.frame(maxHeight: .infinity, alignment: .topLeading)
             } else {
                 VSplitView {
-                    NavigatorSidebarView(document: document, style: style, query: $navigatorQuery, clearFocusToken: navigatorFocusClear)
-                        .frame(minHeight: 105, idealHeight: 180, maxHeight: 250)
+                    let hasComponents = document.componentRows.count > 1
+                    NavigatorSidebarView(document: document, style: style, query: $navigatorQuery, clearFocusToken: navigatorFocusClear,
+                                         addComponent: openAddComponent, renameComponent: openRenameComponent)
+                        .frame(minHeight: hasComponents ? 150 : 105, idealHeight: hasComponents ? 245 : 180,
+                               maxHeight: hasComponents ? 340 : 250)
                     inspector.frame(minHeight: 190, maxHeight: .infinity, alignment: .topLeading)
                 }
             }
@@ -786,6 +812,7 @@ struct WorkspaceView: View {
                 Menu("Model") {
                     Button("Find Command…", action: document.showCommandSearch).disabled(!document.canFindCommand)
                     Button("Parameters…", action: document.beginParameterEditing).disabled(!document.canEditParameters)
+                    Button("Add Component…", action: openAddComponent).disabled(!document.canManageComponents)
                     Button("Product Configurations…", action: document.beginProductConfigurations).disabled(!document.canEditProductConfigurations)
                     Button("Move Bodies…", action: openBodyGroupMove).disabled(!document.canBeginBodyGroupMove)
                     Button("Assembly Motion…", action: document.beginAssemblyMotion).disabled(!document.canEditAssemblyMotion)
@@ -2190,24 +2217,98 @@ struct WorkspaceView: View {
     }
 }
 
+private struct ComponentNamePanel: View {
+    struct Request: Identifiable {
+        enum Operation {
+            case create, rename(CADID?)
+
+            var title: String {
+                switch self {
+                case .create: "Add Component"
+                case .rename: "Rename Component"
+                }
+            }
+
+            var confirm: String {
+                switch self {
+                case .create: "Add"
+                case .rename: "Rename"
+                }
+            }
+        }
+
+        let id = UUID()
+        let operation: Operation
+        let name: String
+    }
+
+    let request: Request
+    let finish: (String?) -> Void
+    @State private var name: String
+    @FocusState private var nameFocused: Bool
+
+    init(request: Request, finish: @escaping (String?) -> Void) {
+        self.request = request
+        self.finish = finish
+        _name = State(initialValue: request.name)
+    }
+
+    var body: some View {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let valid = !trimmedName.isEmpty && trimmedName != request.name
+        VStack(alignment: .leading, spacing: 14) {
+            Text(request.operation.title).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            TextField("Component name", text: $name)
+                .focused($nameFocused).accessibilityIdentifier("component-name")
+            InspectorFooter(cancel: { finish(nil) }, primaryTitle: request.operation.confirm, primaryDisabled: !valid) {
+                guard valid else { return }
+                finish(trimmedName)
+            }
+        }
+        .padding(22).frame(width: 350)
+        .defaultFocus($nameFocused, true)
+        .accessibilityIdentifier("component-name-panel")
+    }
+}
+
 private struct NavigatorSidebarView: View {
+    private enum Scope: Hashable { case project, activeComponent }
+
     @ObservedObject var document: SceneDocument
     let style: WorkspaceStyle
     @Binding var query: String
     let clearFocusToken: UUID
+    let addComponent: () -> Void
+    let renameComponent: (CADID?, String) -> Void
+    @State private var scope = Scope.project
+    @State private var showsComponents = true
     @State private var groupBodiesByAssembly = false
     @State private var collapsedAssemblies: Set<AssemblyNavigator.GroupID> = []
     @FocusState private var searchFocused: Bool
     @Environment(\.colorSchemeContrast) private var contrast
+    private var hasComponents: Bool { document.componentRows.count > 1 }
 
     var body: some View {
         VStack(spacing: 0) {
-            if document.hasNavigatorEntries { searchField }
+            if document.hasNavigatorEntries {
+                HStack(spacing: 8) {
+                    searchField
+                    if !hasComponents { addComponentButton }
+                }
+                .padding(.horizontal, 12).padding(.top, 8)
+            }
+            if hasComponents { componentToolbar }
             list
         }
         .onChange(of: document.navigatorSearchRequest) { _, _ in searchFocused = true }
         .onChange(of: clearFocusToken) { _, _ in searchFocused = false }
         .onChange(of: document.canFindInNavigator) { _, available in if !available { searchFocused = false } }
+        .onChange(of: hasComponents) { _, available in
+            if !available {
+                scope = .project
+                showsComponents = true
+            }
+        }
     }
 
     private var searchField: some View {
@@ -2222,34 +2323,117 @@ private struct NavigatorSidebarView: View {
         }
         .font(.caption).padding(.horizontal, 8).padding(.vertical, 5)
         .background(style.window, in: RoundedRectangle(cornerRadius: 6))
-        .padding(.horizontal, 12).padding(.top, 8).disabled(!document.canFindInNavigator)
+        .disabled(!document.canFindInNavigator)
+    }
+
+    private var addComponentButton: some View {
+        Button(action: addComponent) {
+            if document.hasNavigatorEntries {
+                Label("Add Component", systemImage: "plus").labelStyle(.iconOnly)
+            } else {
+                Label("Add Component", systemImage: "plus")
+            }
+        }
+        .buttonStyle(.borderless).controlSize(.small)
+        .disabled(!document.canManageComponents)
+        .help("Add Component").accessibilityIdentifier("component-create")
+    }
+
+    private var componentToolbar: some View {
+        let active = document.componentRows.first { $0.id == document.activeComponentID }
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Button { showsComponents.toggle() } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: showsComponents ? "chevron.down" : "chevron.right")
+                        Text("Component").foregroundStyle(.secondary)
+                        Text(active?.name ?? "Root").fontWeight(.semibold).lineLimit(1)
+                    }
+                }
+                .buttonStyle(.borderless)
+                .help(showsComponents ? "Hide component list" : "Show component list")
+                .accessibilityLabel("Active component")
+                .accessibilityValue(active?.name ?? "Root")
+                .accessibilityHint(showsComponents ? "Hides the component list" : "Shows the component list")
+                .accessibilityIdentifier("navigator-active-component")
+                Spacer(minLength: 2)
+                addComponentButton
+            }
+            Picker("Timeline scope", selection: $scope) {
+                Text("Project").tag(Scope.project)
+                Text("Active Component").tag(Scope.activeComponent)
+            }
+            .pickerStyle(.segmented).labelsHidden().controlSize(.small)
+            .accessibilityIdentifier("component-scope")
+        }
+        .font(.caption).padding(.horizontal, 12).padding(.top, 8)
+    }
+
+    private var componentList: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            ForEach(document.componentRows, id: \.id) { row in
+                let active = row.id == document.activeComponentID
+                let identifier = row.id.map { String(describing: $0) } ?? "root"
+                HStack(spacing: 6) {
+                    Button { document.activateComponent(row.id) } label: {
+                        Label(row.name, systemImage: active ? "checkmark.circle.fill" : "square.stack.3d.up")
+                            .foregroundStyle(selectionColor(active)).lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .disabled(!document.canManageComponents).help(row.name)
+                    .accessibilityAddTraits(active ? .isSelected : [])
+                    .accessibilityIdentifier("component-row-\(identifier)")
+                    Button { renameComponent(row.id, row.name) } label: {
+                        Label("Rename \(row.name)", systemImage: "pencil").labelStyle(.iconOnly)
+                    }
+                    .disabled(!document.canManageComponents).help("Rename \(row.name)")
+                    .accessibilityIdentifier("component-rename-\(identifier)")
+                }
+            }
+        }
+        .buttonStyle(.borderless).font(.callout)
+        .accessibilityIdentifier("navigator-component-list")
     }
 
     private var list: some View {
         let part = document.authoringPart, upstreamFailures = part.upstreamFailures, records = part.package.manifest.bodies
         let recordsByID = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0) })
         let names = BodyDisplayNames(records), filter = NavigatorFilter(query), history = part.package.manifest.features
-        let features = history.filter { filter.matches($0.name, $0.parameters.title, part.states[$0.id]?.title ?? "Pending") }
+        let componentScoped = hasComponents && scope == .activeComponent
+        let activeComponent = document.activeComponentID
+        let scopedHistory = componentScoped ? history.filter { document.componentOwner(ofFeature: $0.id) == activeComponent } : history
+        let scopedBodies = componentScoped ? part.bodies.filter { document.componentOwner(ofBody: $0.id) == activeComponent } : part.bodies
+        let features = scopedHistory.filter { filter.matches($0.name, $0.parameters.title, part.states[$0.id]?.title ?? "Pending") }
         let hasAssemblies = history.contains {
             if case .importSTEP(_, let parts) = $0.parameters { return parts.contains { $0.instancePath.count > 1 && part.active[$0.bodyId] != nil } }
             return false
         }
         let assembly = groupBodiesByAssembly && hasAssemblies ? AssemblyNavigator(features: history, activeBodies: Set(part.active.keys)) : nil
-        let bodies = part.bodies.filter { body in
+        let bodies = scopedBodies.filter { body in
             let name = names.label(for: body.id), vis = recordsByID[body.id]?.visible == false ? "Hidden" : "Visible"
             return assembly?.labelsByBody[body.id].map { filter.matchesAssembly($0 + [name], visibility: vis) } ?? filter.matches(name, vis)
         }
         let bodiesByID = Dictionary(uniqueKeysWithValues: bodies.map { ($0.id, $0) })
         let matchingBodyIDs = Set(bodiesByID.keys)
+        let scopedBodyIDs = componentScoped && assembly != nil ? Set(scopedBodies.map(\.id)) : []
         let visibleBodyIDs = Set(part.bodies.lazy.filter { recordsByID[$0.id]?.visible != false }.map(\.id))
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 9) {
+                if hasComponents && showsComponents {
+                    componentList
+                    Divider()
+                } else if !hasComponents && !document.hasNavigatorEntries {
+                    addComponentButton
+                }
                 if filter.isActive && features.isEmpty && bodies.isEmpty {
                     Text("No matching features or bodies").foregroundStyle(.secondary).font(.caption)
                 }
                 if !filter.isActive || !features.isEmpty {
                     Text("Features").font(.headline).accessibilityAddTraits(.isHeader)
-                    if history.isEmpty { Text("Start a sketch on a datum plane.").foregroundStyle(.secondary).font(.caption) }
+                    if scopedHistory.isEmpty {
+                        Text(componentScoped ? "No features in this component" : "Start a sketch on a datum plane.")
+                            .foregroundStyle(.secondary).font(.caption)
+                    }
                 }
                 ForEach(features) { feature in
                     let selected = document.selectedFeature == feature.id
@@ -2291,10 +2475,14 @@ private struct NavigatorSidebarView: View {
                         Spacer()
                         if hasAssemblies { Toggle("By Assembly", isOn: $groupBodiesByAssembly).toggleStyle(.button).controlSize(.small) }
                         if !part.bodies.isEmpty {
-                            bodyVisibilityMenu(matching: matchingBodyIDs, filtered: filter.isActive && matchingBodyIDs.count < part.bodies.count)
+                            bodyVisibilityMenu(matching: matchingBodyIDs,
+                                               filtered: (filter.isActive || componentScoped) && matchingBodyIDs.count < part.bodies.count)
                         }
                     }
-                    if part.bodies.isEmpty { Text(document.entry?.name ?? "No bodies").foregroundStyle(.secondary) }
+                    if scopedBodies.isEmpty {
+                        Text(componentScoped ? "No bodies in this component" : document.entry?.name ?? "No bodies")
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 if let assembly {
                     ForEach(assembly.rows(matching: matchingBodyIDs, collapsed: filter.isActive ? [] : collapsedAssemblies)) { row in
@@ -2302,9 +2490,10 @@ private struct NavigatorSidebarView: View {
                             switch row.id {
                             case .group(let id):
                                 if let group = assembly.groups[id], let title = row.title {
-                                    let scope = filter.isActive ? group.bodies.intersection(matchingBodyIDs) : group.bodies
-                                    assemblyGroup(id, title: title, bodies: group.bodies, visibilityScope: scope,
-                                                  visible: scope.intersection(visibleBodyIDs).count, searching: filter.isActive)
+                                    let groupScope = group.bodies.intersection(matchingBodyIDs)
+                                    let scopedGroup = componentScoped ? group.bodies.intersection(scopedBodyIDs) : group.bodies
+                                    assemblyGroup(id, title: title, bodies: scopedGroup, visibilityScope: groupScope,
+                                                  visible: groupScope.intersection(visibleBodyIDs).count, searching: filter.isActive)
                                 }
                             case .body(let id):
                                 if let body = bodiesByID[id] {
@@ -3332,7 +3521,7 @@ private struct ModelingInspectorView: View {
     private func profileOptions(section: Int? = nil, sweepRole: SweepCommandDraft.Picking? = nil) -> some View {
         let part = document.authoringPart, earlier = part.package.manifest.features.prefix { $0.id != command.id }
         let profiles = earlier.enumerated().filter { item in
-            sweepRole.map { document.sweepSketchAvailable(item.element.id, as: $0, in: command) } ?? document.hasProfileGeometry(item.element.id)
+            sweepRole.map { document.sweepSketchAvailable(item.element.id, as: $0, in: command) } ?? document.hasComponentProfile(item.element.id)
         }
         let byName = Dictionary(grouping: profiles, by: { $0.element.name })
         let selection = section.map { command.loftProfiles[$0] } ?? (sweepRole == .path ? command.sweep.pathSketch : command.profile)
@@ -3976,7 +4165,7 @@ private struct ModelingInspectorView: View {
     private func bodyRoleField(_ role: ModelCommand.BodyRole) -> some View {
         let version = command.body(in: role), active = document.bodyPickRole == role
         let title = command.bodyRoleTitle(role), label = title.lowercased()
-        let bodies = document.commandBodies(for: command).filter { $0.id != (role == .tool ? command.target?.bodyId : nil) }
+        let bodies = document.commandBodies(for: command, role: role).filter { $0.id != (role == .tool ? command.target?.bodyId : nil) }
         let names = document.bodyDisplayNames
         return HStack(spacing: 7) {
             BodyVersionPicker(title: title, placeholder: "Select a \(label) body",

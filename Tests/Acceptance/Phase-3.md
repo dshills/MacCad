@@ -3289,6 +3289,14 @@ Cancel preserved the original package. Save a Copy wrote the original placements
 
 The final Xcode suite covered Move Bodies, Slate Gradient, and hosted window lifecycle with 1,185 passes, three opt-in skips, and zero failures in 307.80 seconds. The grouped-hole window case passed three focused repetitions and the integrated run. Source and recovery checksums matched. The hosted app exited after testing, and managed scratch, MacCad entries in `/tmp`, and the temporary test window state were cleared.
 
+## Named components
+
+The hosted app found **Add Component** in Command Search and authored Bracket and Cover independently. The Cut picker offered the Bracket stock. A 4 mm bore took the 2,000 mm³ Bracket to 1,874.336 mm³, leaving the Cover at 1,000 mm³. Selecting the Cover feature activated its component, and increasing its thickness to 12 mm produced 1,200 mm³ while preserving both body IDs. Reopening retained the component names, feature and body ownership, and dimensions. The selected Bracket exported with the correct bounds and signed mesh volume. The native window showed Bracket active alongside both solids.
+
+Focused tests verified Undo and Redo for component creation and renaming, implicit root ownership of older parts, rejection of foreign profile, stock and termination references, and an explicit linked copy across components. Inserting a complete reusable project remapped its named component and body IDs. Inserting one independent body put it in the destination component.
+
+All four focused tests passed. The full Xcode suite finished in 312.40 seconds of testing with 1,189 passes, three opt-in skips, and zero failures. Build input and recovery hashes matched. Managed scratch and MacCad entries in `/tmp` were empty, and the hosted app had exited.
+
 ## Compare a modeling feature
 
 The hosted Solid workspace opened **Four Counterbored Holes** on the Counterbored Mounting Plate while **10 mm Plate Blank** stayed selected. The comparison showed one solid in each frame. The updated cyan plate showed all four new counterbores. Stock volume decreased from 44,000 mm³ to 42,462.882 mm³. The exact difference matched −489.28π mm³. Both views used the same isometric framing.

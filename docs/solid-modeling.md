@@ -2,6 +2,16 @@
 
 [MacCad README](../README.md)
 
+## Model in named components
+
+Choose **Model → Add Component…** or **Add Component** in Command Search. Give the component a name, then start a sketch or modeling feature. The named component owns that feature and any bodies it creates. Existing projects start with their geometry in **Root**.
+
+Click a component in the navigator to activate it. Selecting one of its sketches, features, or bodies also activates it when you are browsing. Use **Active Component** to show only its rows or **Project** to see the complete timeline. Use the pencil beside a component to rename it.
+
+Profile and stock pickers for ordinary modeling operations show choices from the active component. To cut a plate in another component, activate the plate's component and use a sketch in that component. Boolean tool selection can use solids from across the project. Use the usual Preview and Apply workflow for modeling edits.
+
+The native document saves component names and ownership. Renaming a component or updating one of its bodies preserves the body's identity. Undo and Redo include component creation and renaming. Reopening starts in **Root**.
+
 ## Preview and apply
 
 - Use **Model** to revolve a sketch around a construction line, combine active bodies, finish edges, or move and rotate a body. Choose the result mode and target in the inspector, then preview and apply. Drag across a numeric modeling value or its adjacent arrows to scrub it. Click the value to type. Option makes fine steps on dimensions and angles. Shift makes coarse steps on dimensions, angles, and counts. Once a preview is active, later edits update it automatically. Use **Show Inputs** in hole and edge commands to return to picking the original geometry.

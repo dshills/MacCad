@@ -92,6 +92,35 @@ public final class PartHistory {
         try await prepare(package, editing: editing, deletingOrSuppressing: deletingOrSuppressing, review: .edit)
     }
 
+    public func prepareCreateComponent(name: String) async throws -> (Candidate, CADID) {
+        var manifest = current.package.manifest
+        if manifest.components.isEmpty { manifest.components = [PartComponent(name: PartComponent.rootName)] }
+        guard manifest.components.count < PartComponent.maximumCount else {
+            throw SketchError.invalid("A document can store up to \(PartComponent.maximumCount) components, including Root.")
+        }
+        let component = PartComponent(name: try PartComponent.validatedName(name))
+        manifest.components.append(component)
+        return (try prepareComponentMetadata(manifest), component.id)
+    }
+
+    public func prepareRenameComponent(_ id: CADID?, name: String) async throws -> Candidate {
+        var manifest = current.package.manifest
+        if manifest.components.isEmpty, id == nil { manifest.components = [PartComponent(name: PartComponent.rootName)] }
+        guard let index = id.map({ value in manifest.components.firstIndex(where: { $0.id == value }) }) ?? manifest.components.indices.first else {
+            throw SketchError.invalid("Choose an existing component to rename.")
+        }
+        manifest.components[index].name = try PartComponent.validatedName(name)
+        return try prepareComponentMetadata(manifest)
+    }
+
+    private func prepareComponentMetadata(_ manifest: PartManifest) throws -> Candidate {
+        try manifest.validate()
+        try Self.checkSaveSize(manifest, overLimit: "The components would exceed the 32 MiB native manifest limit.")
+        var result = current
+        result.setComponents(manifest.components)
+        return Candidate(generation: generation, result: result, downstreamProblems: [], insertionContinuation: nil)
+    }
+
     /// Authors separate editable Move features while verifying and committing their common pose atomically.
     public func prepareBodyGroupMove(_ targets: [BodyVersion], transform: RigidTransform) async throws -> Candidate {
         let before = current
@@ -344,9 +373,10 @@ public final class PartHistory {
     /// A library origin places the copied authored frame at a world point without changing its orientation.
     /// Without an origin the source keeps its saved position.
     public func prepareNativeInsertion(_ source: PartEvaluation, selection: NativePartInsertion.Selection,
-                                       libraryOrigin: SIMD3<Double>? = nil) async throws -> Candidate {
+                                       libraryOrigin: SIMD3<Double>? = nil, componentID: CADID? = nil) async throws -> Candidate {
         let preparing = generation, destination = current
-        let insertion = try NativePartInsertion(source: source, selection: selection, destination: destination, libraryOrigin: libraryOrigin)
+        let insertion = try NativePartInsertion(source: source, selection: selection, destination: destination,
+                                                libraryOrigin: libraryOrigin, componentID: componentID)
         let result = try await insertion.replay(using: evaluator)
         try Task.checkCancellation()
         try Self.checkSaveSize(result.package.manifest, overLimit: "Inserting this model would exceed the 32 MiB native manifest limit.")
@@ -412,7 +442,8 @@ public final class PartHistory {
               let target = before.active[joint.child.bodyID], let posed = before.assembledBody(target) else {
             throw SketchError.invalid("Repair the joint before detaching at its current pose, or remove it to restore the authored position.")
         }
-        let move = Feature(.transform(placement.editableTransform), inputs: [.target(target)], name: "Detached Assembly Placement")
+        let move = Feature(.transform(placement.editableTransform), inputs: [.target(target)], name: "Detached Assembly Placement",
+                           componentID: before.package.manifest.componentOwner(ofBody: target.bodyId))
         var package = before.package
         package.manifest.features.append(move)
         try package.manifest.setAssemblyJoints(joints.filter { $0.id != id })
@@ -442,7 +473,8 @@ public final class PartHistory {
                   let authored = before.versions[version], let posed = before.assembly.bodies[bodyID] else {
                 throw SketchError.invalid(message)
             }
-            let move = Feature(.transform(placement.editableTransform), inputs: [.target(version)], name: "Detached Screw Drive Placement")
+            let move = Feature(.transform(placement.editableTransform), inputs: [.target(version)], name: "Detached Screw Drive Placement",
+                               componentID: before.package.manifest.componentOwner(ofBody: bodyID))
             return (placement: placement, authored: authored, posed: posed, move: move)
         }
         var package = before.package
@@ -589,11 +621,14 @@ public final class PartHistory {
                          validatingParameterSketches: Bool = false) async throws -> Candidate {
         let base = current, evaluating = generation
         var package = package
+        let originals = Dictionary(uniqueKeysWithValues: base.package.manifest.features.map { ($0.id, $0) })
+        if !package.manifest.components.isEmpty || !base.package.manifest.components.isEmpty {
+            try preserveComponentScope(in: &package.manifest, basedOn: base.package.manifest, originals: originals)
+        }
         let parameterBlocks = try package.manifest.resolveParameters()
         try package.manifest.validateResolved()
-        let originals = Dictionary(uniqueKeysWithValues: base.package.manifest.features.map { ($0.id, $0.parameters) })
         var changed = Set(package.manifest.features.compactMap { feature -> CADID? in
-            originals[feature.id].flatMap { $0 != feature.parameters ? feature.id : nil }
+            originals[feature.id].flatMap { $0.parameters != feature.parameters ? feature.id : nil }
         })
         if let editing, let index = package.manifest.features.firstIndex(where: { $0.id == editing }) {
             let previous = base.package.manifest.features.first { $0.id == editing }
@@ -670,6 +705,39 @@ public final class PartHistory {
         }
         return Candidate(generation: evaluating, result: result, downstreamProblems: problems + driveProblems + jointProblems,
                          insertionContinuation: insertionContinuation)
+    }
+
+    private func preserveComponentScope(in manifest: inout PartManifest, basedOn base: PartManifest,
+                                        originals: [CADID: Feature]) throws {
+        if let root = base.components.first, manifest.components.first?.id != root.id {
+            throw SketchError.invalid("The root component’s identity cannot change during a feature edit.")
+        }
+        var featureOwners: [CADID: CADID?] = [:], bodyOwners: [CADID: CADID?] = [:]
+        for index in manifest.features.indices {
+            var feature = manifest.features[index]
+            if let previous = originals[feature.id] {
+                if let requestedOwner = feature.componentID,
+                   manifest.normalizedComponentOwner(requestedOwner) != base.normalizedComponentOwner(previous.componentID) {
+                    throw SketchError.invalid("‘\(feature.name)’ cannot change components during a feature edit.")
+                }
+                feature.componentID = previous.componentID
+            } else if feature.componentID == nil {
+                // Older authoring flows omit an owner. Infer it only from a consistent local dependency.
+                var localOwners: Set<CADID?> = []
+                for (inputIndex, input) in feature.inputs.enumerated() where !feature.permitsExternalComponentInput(input, at: inputIndex) {
+                    if let body = input.bodyVersion?.bodyId, let owner = bodyOwners[body] { localOwners.insert(owner) }
+                    if let producer = input.producer, let owner = featureOwners[producer] { localOwners.insert(owner) }
+                }
+                if localOwners.count == 1, let owner = localOwners.first { feature.componentID = owner }
+            } else {
+                // An explicit Root suppresses inference during authoring and needs no saved ownership field.
+                feature.componentID = manifest.normalizedComponentOwner(feature.componentID)
+            }
+            manifest.features[index].componentID = feature.componentID
+            let owner = manifest.normalizedComponentOwner(feature.componentID)
+            featureOwners.updateValue(owner, forKey: feature.id)
+            for output in feature.outputs where output.disposition == .create { bodyOwners.updateValue(owner, forKey: output.bodyId) }
+        }
     }
 
     private struct LegacyCutReferences: OptionSet, Sendable {

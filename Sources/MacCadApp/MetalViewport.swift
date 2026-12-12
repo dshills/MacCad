@@ -350,7 +350,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             guard case .solid(let pick)? = ViewportPick.findSelection(
                 point: point, size: bounds.size, camera: camera, bodies: displayedBodies, kind: .edge,
                 split: blueprintSplit, section: section, sectionSurfaces: sectionGeometry?.surfaces ?? [],
-                persistentEdgesOnly: true, drawableSize: drawableSize, featureEdgesOnly: true) else { return nil }
+                persistentEdgesOnly: true, drawableSize: drawableSize, featureEdgesOnly: true),
+                document.canDropSolidOperation(on: pick.version.bodyId) else { return nil }
             let marker = pick.location.flatMap { camera.screenPoint($0, matrix: matrix, size: bounds.size) } ?? cursor
             return .init(target: .edge(body: pick.version, key: pick.key),
                          description: document.bodyDisplayNames.label(for: pick.version.bodyId), point: marker)

@@ -263,7 +263,7 @@ struct IndependentInstance {
         }
         let name = "\(label(body, limit: 56)) · \(label(original.name, limit: 69))"
         var copy = Feature(parameters, inputs: inputs, name: name, id: id, outputs: outputs,
-                           expressions: try remap(fields))
+                           expressions: try remap(fields), componentID: link.componentID)
         copy.copyTangentEdgeBehavior(from: original)
         return copy
     }

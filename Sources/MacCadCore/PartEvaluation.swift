@@ -178,6 +178,7 @@ public struct PartEvaluation: Sendable {
     mutating func reidentify(_ id: CADID) { package.manifest.reidentify(id) }
     mutating func setRevision(_ revision: UInt64) { package.manifest.revision = revision }
     mutating func setParameterMetadata(_ manifest: PartManifest) { package.manifest = manifest }
+    mutating func setComponents(_ components: [PartComponent]) { package.manifest.components = components }
     mutating func setShopDrawing(_ settings: ShopDrawingSettings) throws { try package.manifest.setShopDrawing(settings) }
     mutating func setSavedCameraViews(_ views: [SavedCameraView]) { package.manifest.setSavedCameraViews(views) }
     mutating func setExplodedView(_ layout: ExplodedViewLayout?) { package.manifest.explodedView = layout }
@@ -891,15 +892,22 @@ public struct PartEvaluator: Sendable {
     /// The recipe contains one profile and the reference axis edge when applicable, with no saved targets.
     public func captureIntersectedProfileTargets(_ feature: Feature, in prefix: PartEvaluation) async throws -> [BodyVersion] {
         try Task.checkCancellation()
+        let savedOwner = prefix.package.manifest.componentOwner(ofFeature: feature.id)
         let prefix = prefix.historyPrefix(before: feature.id) ?? prefix
         var recipe = feature
+        recipe.componentID = recipe.componentID ?? savedOwner
+        let manifest = prefix.package.manifest
         if !recipe.expressions.isEmpty {
-            let manifest = prefix.package.manifest
             recipe.parameters = try recipe.parameters.resolving(recipe.expressions, parameters: manifest.parameterResolution().values,
                                                                   namesByID: manifest.parameterNamesByID)
         }
         _ = try recipe.validatedScopedProfileInputs(capturing: true)
-        let targets = prefix.bodies
+        let owner = manifest.normalizedComponentOwner(recipe.componentID)
+        let ownership = manifest.componentOwnership
+        try manifest.validateComponentScope(of: recipe, componentIDs: Set(manifest.components.map(\.id)),
+                                            knownFeatures: Set(manifest.features.map(\.id)), knownBodies: Set(prefix.active.keys),
+                                            ownership: ownership)
+        let targets = prefix.bodies.filter { ownership.bodies[$0.id] == owner }
         let tools: [GeometryService.ExtrudedBody], pattern: CutPattern?, frame: SketchFrame
         switch recipe.parameters {
         case .extrude(let parameters) where parameters.mode != .newBody && parameters.extent != .toFace:
@@ -1054,6 +1062,16 @@ public struct PartEvaluator: Sendable {
                   includingAssembly: Bool = true) async throws -> PartEvaluation {
         var package = package
         let parameterBlocks = try resolvedParameterBlocks ?? package.manifest.resolveParameters()
+        if !package.manifest.components.isEmpty || package.manifest.features.contains(where: { $0.componentID != nil }) {
+            let componentIDs = Set(package.manifest.components.map(\.id))
+            let ownership = package.manifest.componentOwnership
+            let knownFeatures = Set(package.manifest.features.map(\.id))
+            let knownBodies = Set(package.manifest.features.flatMap { $0.outputs.filter { $0.disposition == .create }.map(\.bodyId) })
+            for feature in package.manifest.features {
+                try package.manifest.validateComponentScope(of: feature, componentIDs: componentIDs, knownFeatures: knownFeatures,
+                                                            knownBodies: knownBodies, ownership: ownership)
+            }
+        }
         let span = Self.performance.beginInterval("Part recompute", id: Self.performance.makeSignpostID())
         defer { Self.performance.endInterval("Part recompute", span) }
         // Suppressed imports still retain required payloads for future replay.

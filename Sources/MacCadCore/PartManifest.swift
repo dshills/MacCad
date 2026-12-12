@@ -717,6 +717,34 @@ public struct ExplodedViewLayout: Codable, Equatable, Sendable {
     }
 }
 
+public struct PartComponent: Identifiable, Codable, Equatable, Sendable {
+    public static let maximumCount = 100
+    public static let rootName = "Root"
+    public let id: CADID
+    public var name: String
+
+    public init(id: CADID = CADID(), name: String) {
+        self.id = id; self.name = name
+    }
+
+    public init(from decoder: Decoder) throws {
+        let object = try decoder.wireContainer(requiring: ["id", "name"])
+        id = try object.get("id"); name = try object.get("name")
+    }
+
+    static func nameKey(_ name: String) -> String {
+        name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+    }
+
+    static func validatedName(_ name: String) throws -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (1...128).contains(trimmed.unicodeScalars.count), trimmed.rangeOfCharacter(from: .controlCharacters) == nil else {
+            throw SketchError.invalid("Enter a component name with 1 to 128 characters.")
+        }
+        return trimmed
+    }
+}
+
 public struct PartManifest: Codable, Equatable, Sendable {
     public static let maximumManifestBytes = 32 * 1024 * 1024
     public private(set) var schemaVersion = 1
@@ -724,6 +752,11 @@ public struct PartManifest: Codable, Equatable, Sendable {
     public var revision: UInt64
     public var displayLengthUnit: LengthUnit
     public var features: [Feature]
+    private var savedComponents: [PartComponent]?
+    public var components: [PartComponent] {
+        get { savedComponents ?? [] }
+        set { savedComponents = newValue.isEmpty ? nil : newValue }
+    }
     public private(set) var parameters: [DocumentParameter]?
     private var savedParameterIdentities: [String: CADID]?
     private var savedLockedParameterIDs: [CADID]?
@@ -759,16 +792,79 @@ public struct PartManifest: Codable, Equatable, Sendable {
         case savedParameterIdentities = "parameterIdentities"
         case savedLockedParameterIDs = "lockedParameterIds"
         case savedConfigurations = "configurations"
+        case savedComponents = "components"
     }
 
     public init(occt: String, documentId: CADID = CADID()) {
         self.documentId = documentId; revision = 0; displayLengthUnit = .mm
         features = []; parameters = nil; bodies = []; sketchVisibility = [:]; payloads = []; writtenWithOCCT = occt
+        savedComponents = nil
         savedParameterIdentities = nil; savedLockedParameterIDs = nil; savedConfigurations = nil
         drawingLayouts = nil; cameraViews = nil; explodedLayout = nil; savedAssemblyJoints = nil; savedScrewDrives = nil
     }
 
     public mutating func reidentify(_ id: CADID) { documentId = id }
+
+    public func componentOwner(ofFeature id: CADID) -> CADID? {
+        normalizedComponentOwner(features.first(where: { $0.id == id })?.componentID)
+    }
+
+    public func componentOwner(ofBody id: CADID) -> CADID? {
+        normalizedComponentOwner(features.first(where: { feature in
+            feature.outputs.contains { $0.bodyId == id && $0.disposition == .create }
+        })?.componentID)
+    }
+
+    public func componentOwner(of input: FeatureInput) -> CADID? {
+        if let version = input.bodyVersion { return componentOwner(ofBody: version.bodyId) }
+        return input.producer.flatMap { componentOwner(ofFeature: $0) }
+    }
+
+    /// Only named component owners are indexed. The root is canonicalized to nil.
+    public var componentOwnership: (features: [CADID: CADID], bodies: [CADID: CADID]) {
+        var features: [CADID: CADID] = [:], bodies: [CADID: CADID] = [:]
+        guard !components.isEmpty else { return (features, bodies) }
+        for feature in self.features {
+            guard let owner = normalizedComponentOwner(feature.componentID) else { continue }
+            features[feature.id] = owner
+            for output in feature.outputs where output.disposition == .create { bodies[output.bodyId] = owner }
+        }
+        return (features, bodies)
+    }
+
+    func normalizedComponentOwner(_ id: CADID?) -> CADID? {
+        id == savedComponents?.first?.id ? nil : id
+    }
+
+    func validateComponentScope(of feature: Feature, componentIDs: Set<CADID>, knownFeatures: Set<CADID>, knownBodies: Set<CADID>,
+                                ownership: (features: [CADID: CADID], bodies: [CADID: CADID])) throws {
+        if let id = feature.componentID, !componentIDs.contains(id) {
+            throw SketchError.invalid("‘\(feature.name)’ references a component that does not exist.")
+        }
+        guard !componentIDs.isEmpty else { return }
+        let owner = normalizedComponentOwner(feature.componentID)
+        for (index, input) in feature.inputs.enumerated() {
+            let body = input.bodyVersion?.bodyId, producer = input.producer
+            guard body.map(componentIDs.contains) != true, producer.map(componentIDs.contains) != true else {
+                throw SketchError.invalid("‘\(feature.name)’ references a component ID in place of model geometry.")
+            }
+            guard !feature.permitsExternalComponentInput(input, at: index) else { continue }
+            if let body, knownBodies.contains(body), ownership.bodies[body] != owner {
+                throw SketchError.invalid("‘\(feature.name)’ requires a body in its own component.")
+            }
+            if let producer, knownFeatures.contains(producer), ownership.features[producer] != owner {
+                throw SketchError.invalid("‘\(feature.name)’ requires a reference in its own component.")
+            }
+        }
+        for output in feature.outputs where output.disposition == .update {
+            guard !componentIDs.contains(output.bodyId) else {
+                throw SketchError.invalid("‘\(feature.name)’ references a component ID in place of an output body.")
+            }
+            guard !knownBodies.contains(output.bodyId) || ownership.bodies[output.bodyId] == owner else {
+                throw SketchError.invalid("‘\(feature.name)’ cannot update a body in another component.")
+            }
+        }
+    }
 
     public func featureMoveBounds(for featureID: CADID) -> FeatureMoveBounds? {
         guard let current = features.firstIndex(where: { $0.id == featureID }) else { return nil }
@@ -805,7 +901,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
         let object = try decoder.wireContainer(requiring: ["schemaVersion", "documentId", "revision", "displayLengthUnit", "features",
                                                            "bodies", "sketchVisibility", "payloads", "writtenWithOCCT", "parameters",
                                                            "shopDrawings", "explodedView", "assemblyJoints", "screwDrives",
-                                                           "parameterIdentities", "lockedParameterIds", "configurations", "savedCameraViews"])
+                                                           "parameterIdentities", "lockedParameterIds", "configurations", "savedCameraViews",
+                                                           "components"])
         guard try object.get("schemaVersion") as Int == 1 else { throw SketchError.invalid("This MacCad package version is unsupported.") }
         documentId = try object.get("documentId"); revision = try object.get("revision")
         displayLengthUnit = try object.get("displayLengthUnit"); features = try object.get("features")
@@ -816,6 +913,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
         savedLockedParameterIDs = locked?.isEmpty == false ? locked?.sorted() : nil
         let variants: [ModelConfiguration]? = try object.getPresent("configurations")
         savedConfigurations = variants?.isEmpty == false ? variants : nil
+        let components: [PartComponent]? = try object.getPresent("components")
+        savedComponents = components?.isEmpty == false ? components : nil
         sketchVisibility = try object.get("sketchVisibility"); payloads = try object.get("payloads")
         writtenWithOCCT = try object.get("writtenWithOCCT")
         let drawings: [ShopDrawingSettings]? = try object.getPresent("shopDrawings")
@@ -1182,8 +1281,25 @@ public struct PartManifest: Codable, Equatable, Sendable {
         func define(_ id: CADID) throws {
             guard identities.insert(id).inserted else { throw SketchError.invalid("Duplicate document identity.") }
         }
+        guard components.count <= PartComponent.maximumCount else {
+            throw SketchError.invalid("A document can store up to \(PartComponent.maximumCount) components, including Root.")
+        }
+        var componentNames: Set<String> = []
+        for component in components {
+            try define(component.id)
+            guard try PartComponent.validatedName(component.name) == component.name,
+                  componentNames.insert(PartComponent.nameKey(component.name)).inserted else {
+                throw SketchError.invalid("Component names must be distinct and have no surrounding whitespace.")
+            }
+        }
+        let componentIDs = Set(components.map(\.id))
+        let componentOwners = componentOwnership
+        let componentBodies = components.isEmpty ? [] : Set(features.flatMap { feature in
+            feature.outputs.lazy.filter { $0.disposition == .create }.map(\.bodyId)
+        })
         var indexById: [CADID: Int] = [:]
         for (index, feature) in features.enumerated() { try define(feature.id); indexById[feature.id] = index }
+        let componentFeatures = components.isEmpty ? [] : Set(indexById.keys)
         func requireSketch(_ id: CADID, _ message: String, field: ModelInputError.Field) throws {
             guard let producer = indexById[id] else { return }
             guard case .sketch = features[producer].parameters else { throw GeometryFailure(.invalidInput, message, fields: field) }
@@ -1209,6 +1325,8 @@ public struct PartManifest: Codable, Equatable, Sendable {
         let requiredPayloads = Set(payloads.filter { $0.purpose == .importedBRep }.map(\.path))
         var referencedPayloads: Set<String> = [], bodyIds: Set<CADID> = []
         for (index, feature) in features.enumerated() {
+            try validateComponentScope(of: feature, componentIDs: componentIDs, knownFeatures: componentFeatures,
+                                       knownBodies: componentBodies, ownership: componentOwners)
             guard (1...128).contains(feature.name.unicodeScalars.count),
                   feature.name == feature.name.trimmingCharacters(in: .whitespacesAndNewlines),
                   feature.inputs.allSatisfy({ $0.producer.flatMap { indexById[$0] }.map { $0 < index } ?? true }) else {

@@ -1077,6 +1077,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func captureIntersectingProfileTargets() { current?.sceneDocument.captureIntersectingProfileTargets() }
     @objc private func findCommand() { current?.sceneDocument.showCommandSearch() }
     @objc private func findInNavigator() { current?.sceneDocument.findInNavigator() }
+    @objc private func addComponent() {
+        guard let current, current.window?.attachedSheet == nil else { return }
+        current.sceneDocument.requestComponentCreation()
+    }
 
     @objc private func selectBodyFromNavigator() {
         guard let controller = current, let window = controller.window else { return }
@@ -1213,6 +1217,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(manufacturingChecks): return doc?.canBeginManufacturingChecks == true
         case #selector(findCommand): return doc?.canFindCommand == true
         case #selector(findInNavigator): return doc?.canFindInNavigator == true
+        case #selector(addComponent): return current?.window?.attachedSheet == nil && doc?.canManageComponents == true
         case #selector(newSketch): return doc?.canStartFeature == true && doc?.commandSearch == false
         case #selector(model): return doc?.canBegin(ModelCommand.Kind.allCases[menuItem.tag]) == true
         case #selector(sketchPlaneHole):
@@ -1305,6 +1310,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         let modeling = menu("Model")
         addItems([("Find Command…", #selector(findCommand), "k"), ("Parameters…", #selector(editParameters), ""),
+                  ("Add Component…", #selector(addComponent), ""),
                   ("Dependency Inspector…", #selector(showDependencyInspector), ""),
                   ("Modeling Workflows…", #selector(showModelingWorkflows), ""),
                   ("Product Configurations…", #selector(editProductConfigurations), ""),

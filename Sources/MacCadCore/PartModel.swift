@@ -2401,6 +2401,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
     public var parameters: Parameters
     public var expressions: [FeatureExpression]
     public var outputs: [FeatureOutput]
+    public var componentID: CADID?
     public private(set) var requiresExplicitTangentEdges = true
 
     public static func bodyInstanceOutputKey(for source: CADID) -> String { "instance/\(source)" }
@@ -2521,9 +2522,21 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
     }
 
     public init(_ parameters: Parameters, inputs: [FeatureInput], name: String? = nil, id: CADID = CADID(),
-                enabled: Bool = true, outputs: [FeatureOutput] = [], expressions: [FeatureExpression] = []) {
+                enabled: Bool = true, outputs: [FeatureOutput] = [], expressions: [FeatureExpression] = [],
+                componentID: CADID? = nil) {
         self.id = id; self.name = name ?? parameters.title; self.enabled = enabled
         self.inputs = inputs; self.parameters = parameters; self.outputs = outputs; self.expressions = expressions
+        self.componentID = componentID
+    }
+
+    func permitsExternalComponentInput(_ input: FeatureInput, at index: Int) -> Bool {
+        switch (parameters, input) {
+        case (_, .projectedEdge), (.boolean, .tool),
+             (.bodyInstance, .target), (.fittedPart, .target), (.matchingNut, .target): true
+        case (.transform(let transform), .face), (.transform(let transform), .edge), (.transform(let transform), .vertex):
+            transform.faceAlignment != nil && index == 2
+        default: false
+        }
     }
 
     mutating func preserveLegacyTangentEdges(from previous: Feature?) {
@@ -2785,10 +2798,12 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
     }
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["id", "type", "name", "enabled", "inputs", "parameters", "outputs", "expressions"])
+        let object = try decoder.wireContainer(requiring: ["id", "type", "name", "enabled", "inputs", "parameters", "outputs",
+                                                           "expressions", "componentId"])
         id = try object.get("id"); name = try object.get("name"); enabled = try object.get("enabled")
         inputs = try object.get("inputs"); outputs = try object.get("outputs")
         expressions = try object.getIfPresent("expressions") ?? []
+        componentID = try object.getPresent("componentId")
         let body = try object.nestedContainer(keyedBy: WireKey.self, forKey: "parameters")
         let type: String = try object.get("type")
         switch type {
@@ -2864,6 +2879,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         try object.encode(id, forKey: "id"); try object.encode(name, forKey: "name")
         try object.encode(enabled, forKey: "enabled"); try object.encode(inputs, forKey: "inputs")
         try object.encode(outputs, forKey: "outputs")
+        try object.encodeIfPresent(componentID, forKey: "componentId")
         if !expressions.isEmpty { try object.encode(expressions, forKey: "expressions") }
         func encodePayload<T: Encodable>(_ type: String, _ value: T) throws {
             try object.encode(type, forKey: "type"); try object.encode(value, forKey: "parameters")
