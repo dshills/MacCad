@@ -18,11 +18,13 @@ struct SketchNavigationInput: NSViewRepresentable {
     var pan: (CGSize) -> Void
     var magnify: (Double, CGPoint) -> Void
     var deleteSelection: () -> Bool
+    var sketchContextMenu: () -> NSMenu?
 
     func makeNSView(context: Context) -> EventSurface { EventSurface() }
 
     func updateNSView(_ view: EventSurface, context: Context) {
         view.pan = pan; view.magnify = magnify; view.deleteSelection = deleteSelection
+        view.sketchContextMenu = sketchContextMenu
     }
 
     static func dismantleNSView(_ view: EventSurface, coordinator: ()) { view.stopMonitoring() }
@@ -31,8 +33,12 @@ struct SketchNavigationInput: NSViewRepresentable {
         var pan: ((CGSize) -> Void)?
         var magnify: ((Double, CGPoint) -> Void)?
         var deleteSelection: (() -> Bool)?
+        var sketchContextMenu: (() -> NSMenu?)?
+        var presentContextMenu: ((NSMenu, NSPoint) -> Void)?
         private var monitor: Any?
-        private var panLocation: NSPoint?
+        private var rightPress: (location: NSPoint, didDrag: Bool, allowsMenu: Bool)?
+        private var leftPressInCanvas = false
+        private var keyboardAnchor: NSPoint?
 
         override var isFlipped: Bool { true }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -42,7 +48,7 @@ struct SketchNavigationInput: NSViewRepresentable {
             super.viewWillMove(toWindow: newWindow)
             guard newWindow != nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: [
-                .scrollWheel, .magnify, .rightMouseDown, .rightMouseDragged, .rightMouseUp, .keyDown
+                .scrollWheel, .magnify, .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseDragged, .rightMouseUp, .keyDown
             ]) { [weak self] event in
                 guard let self else { return event }
                 return self.handleNavigation(event)
@@ -51,13 +57,20 @@ struct SketchNavigationInput: NSViewRepresentable {
 
         func stopMonitoring() {
             if let monitor { NSEvent.removeMonitor(monitor) }
-            monitor = nil; panLocation = nil
+            monitor = nil; rightPress = nil; keyboardAnchor = nil; leftPressInCanvas = false
         }
 
-        private func handleNavigation(_ event: NSEvent) -> NSEvent? {
+        func handleNavigation(_ event: NSEvent) -> NSEvent? {
+            if event.type == .leftMouseUp { leftPressInCanvas = false }
+            if event.type == .rightMouseUp, event.window !== window || window?.isKeyWindow != true { rightPress = nil }
             guard event.window === window, window?.isKeyWindow == true else { return event }
             if event.type == .keyDown {
                 let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+                if event.keyCode == kVK_F10, modifiers == .shift, !event.isARepeat,
+                   let keyboardAnchor, rightPress == nil {
+                    let anchor = bounds.contains(keyboardAnchor) ? keyboardAnchor : CGPoint(x: bounds.midX, y: bounds.midY)
+                    return openContextMenu(at: anchor) ? nil : event
+                }
                 let deletes = event.keyCode == kVK_Delete || event.keyCode == kVK_ForwardDelete
                     || ["\u{8}", "\u{7f}", "\u{f728}"].contains(event.charactersIgnoringModifiers ?? "")
                 guard deletes, modifiers.isEmpty, window?.attachedSheet == nil, !(window?.firstResponder is NSText),
@@ -65,7 +78,13 @@ struct SketchNavigationInput: NSViewRepresentable {
                 return nil
             }
             let point = convert(event.locationInWindow, from: nil)
-            guard bounds.contains(point) || panLocation != nil else { return event }
+            if event.type == .leftMouseDown {
+                leftPressInCanvas = bounds.contains(point)
+                keyboardAnchor = leftPressInCanvas ? point : nil
+                return event
+            }
+            if event.type == .leftMouseUp { return event }
+            guard bounds.contains(point) || rightPress != nil else { return event }
             switch event.type {
             case .scrollWheel:
                 let trackpad = event.hasPreciseScrollingDeltas && (!event.phase.isEmpty || !event.momentumPhase.isEmpty)
@@ -77,18 +96,36 @@ struct SketchNavigationInput: NSViewRepresentable {
                     magnify?(exp(ViewportScrollMode.zoomAmount(for: y, precise: event.hasPreciseScrollingDeltas)), point)
                 }
             case .magnify: magnify?(max(0.1, 1 + event.magnification), point)
-            case .rightMouseDown: panLocation = event.locationInWindow
+            case .rightMouseDown:
+                guard bounds.contains(point) else { return event }
+                rightPress = (event.locationInWindow, false, canPresentContextMenu)
             case .rightMouseDragged:
-                guard let panLocation else { return event }
-                let delta = ViewportNavigation.dragDelta(for: event, from: panLocation)
-                self.panLocation = event.locationInWindow
+                guard var press = rightPress else { return event }
+                let delta = ViewportNavigation.dragDelta(for: event, from: press.location)
+                press.location = event.locationInWindow
+                press.didDrag = true
+                rightPress = press
                 if delta != .zero { pan?(CGSize(width: delta.x, height: delta.y)) }
             case .rightMouseUp:
-                guard panLocation != nil else { return event }
-                panLocation = nil
+                guard let press = rightPress else { return event }
+                rightPress = nil
+                let end = event.locationInWindow
+                if press.allowsMenu, !press.didDrag, bounds.contains(point), hypot(end.x - press.location.x, end.y - press.location.y) < 3,
+                   openContextMenu(at: point) { keyboardAnchor = point }
             default: return event
             }
             return nil
+        }
+
+        private var canPresentContextMenu: Bool {
+            !leftPressInCanvas && window?.attachedSheet == nil && !(window?.firstResponder is NSText)
+        }
+
+        private func openContextMenu(at point: NSPoint) -> Bool {
+            guard canPresentContextMenu, let menu = sketchContextMenu?() else { return false }
+            if let presentContextMenu { presentContextMenu(menu, point) }
+            else { menu.popUp(positioning: nil, at: point, in: self) }
+            return true
         }
     }
 }

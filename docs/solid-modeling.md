@@ -15,6 +15,14 @@
 - An invalid number or selection is marked in the inspector. If a new input or solid fails, MacCad keeps the last successful preview visible and labels it **Previous preview**. **Apply** becomes available again after the current inputs produce a valid solid. A rejected sketch constraint highlights its dimension and affected geometry while keeping the last solved shape.
 - When a dragged value reaches its limit, drag back through the extra travel to lower or raise it again. Returning to the starting value during the drag restores its original expression and preview.
 
+## Act on a part in the viewport
+
+Select a part to show its available actions. Right-click the part for the full menu, or press **Shift-F10** with viewport focus to use the current selection. Double-click a part created by an Extrude or Revolve to open that base feature, even after a later operation moves or cuts it. **Sketch on Face** opens a sketch on a selected persistent planar face. A section cap supports part actions through the body it cuts.
+
+**Hide Part** and **Isolate Part** change the view in this window. Use **Restore Hidden Parts** or **Exit Isolation** to bring geometry back. To save visibility with the document, use the visibility controls in the navigator. Drag with the right mouse button to pan.
+
+**Delete Base Feature…** lists how many bodies the feature creates before asking for confirmation. The source sketch remains in the timeline. If dependent features lose references, review the proposed change before keeping it. Undo restores the feature and its bodies.
+
 ## Dimensions and parameters
 
 - Select a committed feature to see its modeling parameters in the inspector. Drag a highlighted value to preview a change, or click the value to edit it directly. Apply records one feature edit, and Escape cancels the preview. To change the result mode of an Extrude, Revolve, or Sweep, choose **Edit Feature** and change **Result**. Join and Cut update the selected target. The downstream review identifies any later feature that uses a body made unavailable by the change. Switching back to **New Body** restores matching bodies and their references, including after reopening.

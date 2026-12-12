@@ -1,3 +1,5 @@
+import AppKit
+import Carbon.HIToolbox
 import MacCadCore
 import MacCadSketch
 import MetalKit
@@ -154,10 +156,20 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         case translation(BodyPlacementHandles.Drag)
         case rotation(BodyRotationHandles.Drag)
     }
+    private struct AuxiliaryGesture {
+        let button: Int, start: NSPoint
+        var location: NSPoint
+        var dragged = false
+    }
+    private struct CanvasPartMenuCommand {
+        let action: SceneDocument.CanvasPartAction
+        let target: SceneDocument.CanvasPartTarget
+    }
 
     var changeSplit: ((Double?) -> Void)?
     var toggleFeatureTrail: (() -> Void)?
     var dropLibraryPart: ((UUID, SIMD3<Double>) -> Bool)?
+    var presentCanvasPartMenu: ((NSMenu, NSPoint) -> Void)?
     private weak var document: SceneDocument?
     private let renderer: ViewportRenderer
     private var meshSources: [MeshSource] = []
@@ -185,7 +197,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     private var mouseDownPoint: NSPoint?, previousDragLocation: NSPoint?
     private var placementDrag: PlacementDrag?
     private var pendingPlacement: PendingPlacement?
-    private var auxiliaryDrag: (button: Int, location: NSPoint)?
+    private var auxiliaryDrag: AuxiliaryGesture?
     private var didDrag = false, orbitOnly = false
     private var scrollMode: ViewportScrollMode?, scrollDivider: Double?
     private var orbit: (camera: Camera, started: TimeInterval?, presentations: ViewportPresentations)?
@@ -660,6 +672,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             return
         }
         guard sectionAllowsPicking(atX: point.x) else { return }
+        if event.clickCount == 2, event.modifierFlags.intersection([.command, .shift, .control, .option]).isEmpty,
+           let target = canvasPartTarget(at: point), document.runCanvasPartAction(.editBaseFeature, on: target) { return }
         do { try updateSketchPaths(for: document) } catch { needsDisplay = true; return }
         performPick(at: cursor, event: event, document: document, generation: generation)
     }
@@ -788,8 +802,67 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             case .solid(let pick): document.select(pick, additive: additive, generation: generation)
             case .sketch(let ref): document.selectSketchPath(ref, additive: additive, generation: generation)
             case .datum: break
-            case nil: if !choosingProfile { document.select(nil, additive: additive, generation: generation) }
+            case nil:
+                if !additive, kind == nil, let target = canvasPartTarget(atViewportPoint: cursor), document.selectCanvasPart(target) { return }
+                if !choosingProfile { document.select(nil, additive: additive, generation: generation) }
             }
+        }
+    }
+
+    private func canvasPartTarget(at point: NSPoint) -> SceneDocument.CanvasPartTarget? {
+        guard bounds.contains(point) else { return nil }
+        return canvasPartTarget(atViewportPoint: viewportPoint(point))
+    }
+
+    private func canvasPartTarget(atViewportPoint cursor: CGPoint) -> SceneDocument.CanvasPartTarget? {
+        guard let document, !renderingFailed, !displayedBodies.isEmpty, window?.attachedSheet == nil,
+              let generation = displayedGeneration, generation == document.viewportGeneration,
+              sectionAllowsPicking(atX: cursor.x) else { return nil }
+        let point = SIMD2(Float(cursor.x), Float(bounds.height - cursor.y)), surfaces = sectionGeometry?.surfaces ?? []
+        func hit(_ kind: SceneDocument.Pick.Kind) -> SceneDocument.Pick? {
+            guard case .solid(let pick)? = ViewportPick.findSelection(
+                point: point, size: bounds.size, camera: document.camera, bodies: displayedBodies,
+                kind: kind, split: blueprintSplit, section: section, sectionSurfaces: surfaces, drawableSize: drawableSize, radius: 0
+            ) else { return nil }
+            return pick
+        }
+        guard let body = hit(.body) else { return nil }
+        // Use a separate frontmost face query so a section cap cannot become a sketch reference.
+        let face = hit(.face).flatMap { $0.version == body.version ? $0 : nil }
+        return document.canvasPartTarget(for: body.version, face: face, generation: generation)
+    }
+
+    private func showCanvasPartMenu(for target: SceneDocument.CanvasPartTarget, at point: NSPoint) {
+        let menu = NSMenu(); menu.autoenablesItems = false
+        let heading = NSMenuItem(title: target.bodyName, action: nil, keyEquivalent: "")
+        heading.isEnabled = false
+        menu.addItem(heading); menu.addItem(.separator())
+        for action in target.actions {
+            if action == .deleteBaseFeature { menu.addItem(.separator()) }
+            let item = NSMenuItem(title: action.title, action: #selector(invokeCanvasPartMenuItem(_:)), keyEquivalent: "")
+            item.target = self
+            item.image = NSImage(systemSymbolName: action.icon, accessibilityDescription: nil)
+            item.representedObject = CanvasPartMenuCommand(action: action, target: target)
+            menu.addItem(item)
+        }
+        if let presentCanvasPartMenu { presentCanvasPartMenu(menu, point) }
+        else { menu.popUp(positioning: nil, at: point, in: self) }
+    }
+
+    @objc private func invokeCanvasPartMenuItem(_ item: NSMenuItem) {
+        guard let command = item.representedObject as? CanvasPartMenuCommand, let document else { return }
+        let action = command.action, target = command.target
+        guard action == .deleteBaseFeature else { document.runCanvasPartAction(action, on: target); return }
+        guard document.canRunCanvasPartAction(action, on: target), let name = target.baseFeatureName,
+              let window, window.attachedSheet == nil else { return }
+        let alert = NSAlert()
+        alert.messageText = "Delete \(name)?"
+        alert.informativeText = "This removes the \(target.createdBodyCount) \(target.createdBodyCount == 1 ? "body" : "bodies") created by this feature. The source sketch stays in the timeline. Downstream features may need reference repair."
+        let cancel = alert.addButton(withTitle: "Cancel")
+        cancel.keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: "Delete Base Feature").hasDestructiveAction = true
+        alert.beginSheetModal(for: window) { [weak document] response in
+            if response == .alertSecondButtonReturn { document?.runCanvasPartAction(action, on: target, confirmingDeletion: true) }
         }
     }
 
@@ -829,7 +902,12 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
 
     override func rightMouseDown(with event: NSEvent) { beginAuxiliaryPan(with: event) }
     override func rightMouseDragged(with event: NSEvent) { updateAuxiliaryPan(with: event) }
-    override func rightMouseUp(with event: NSEvent) { endAuxiliaryPan(with: event) }
+    override func rightMouseUp(with event: NSEvent) {
+        guard let gesture = endAuxiliaryPan(with: event), !gesture.dragged, placementDrag == nil,
+              hypot(event.locationInWindow.x - gesture.start.x, event.locationInWindow.y - gesture.start.y) <= 3 else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        if let target = canvasPartTarget(at: point) { showCanvasPartMenu(for: target, at: point) }
+    }
 
     override func otherMouseDown(with event: NSEvent) {
         if event.buttonNumber == 2 { beginAuxiliaryPan(with: event) } else { super.otherMouseDown(with: event) }
@@ -843,17 +921,24 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         if event.buttonNumber == 2 { endAuxiliaryPan(with: event) } else { super.otherMouseUp(with: event) }
     }
 
-    private func beginAuxiliaryPan(with event: NSEvent) { auxiliaryDrag = (event.buttonNumber, event.locationInWindow) }
+    private func beginAuxiliaryPan(with event: NSEvent) {
+        let location = event.locationInWindow
+        auxiliaryDrag = AuxiliaryGesture(button: event.buttonNumber, start: location, location: location)
+    }
 
     private func updateAuxiliaryPan(with event: NSEvent) {
         guard let drag = auxiliaryDrag, drag.button == event.buttonNumber else { return }
         let delta = ViewportNavigation.dragDelta(for: event, from: drag.location)
+        auxiliaryDrag?.dragged = true
         auxiliaryDrag?.location = event.locationInWindow
         pan(horizontal: delta.x, vertical: delta.y)
     }
 
-    private func endAuxiliaryPan(with event: NSEvent) {
-        if auxiliaryDrag?.button == event.buttonNumber { auxiliaryDrag = nil }
+    @discardableResult
+    private func endAuxiliaryPan(with event: NSEvent) -> AuxiliaryGesture? {
+        guard let gesture = auxiliaryDrag, gesture.button == event.buttonNumber else { return nil }
+        auxiliaryDrag = nil
+        return gesture
     }
 
     private func pan(horizontal: CGFloat, vertical: CGFloat) {
@@ -863,7 +948,13 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
     }
 
     override func keyDown(with event: NSEvent) {
-        if event.charactersIgnoringModifiers == "\t", event.modifierFlags.intersection([.shift, .command, .control, .option]).isEmpty,
+        let modifiers = event.modifierFlags.intersection([.shift, .command, .control, .option])
+        if event.keyCode == kVK_F10, modifiers == .shift, !event.isARepeat,
+           let document, !renderingFailed, window?.attachedSheet == nil,
+           let generation = displayedGeneration, generation == document.viewportGeneration,
+           let target = document.canvasPartTarget(generation: generation), displayedBodies.contains(where: { $0.version == target.version }) {
+            showCanvasPartMenu(for: target, at: NSPoint(x: bounds.midX, y: bounds.midY))
+        } else if event.charactersIgnoringModifiers == "\t", modifiers.isEmpty,
            let document, !document.editing, !document.featureTrail.isEmpty, let toggleFeatureTrail {
             toggleFeatureTrail()
         } else { super.keyDown(with: event) }

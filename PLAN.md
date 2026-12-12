@@ -43,6 +43,8 @@ For linked sketch geometry, identify projected curves and highlight the exact hi
 
 For automatic sketch previews, stage Offset Outline, Mirror, and both Sketch Pattern layouts after inputs settle. Verify that rapid edits can replace a blocked check, an invalid input leaves the last valid result visible, and the native solid inspection updates only for the current proof. [Sketch preview guide](docs/sketching.md#preview-sketch-changes)
 
+For canvas actions, verify native right click, Shift+F10, and double-click editing in Solid. Test exact picking with overlapping bodies and section caps, stale-context rejection, temporary hide and isolate, and base-feature deletion through downstream review and Undo. In Sketch, verify that the menu acts on the current whole-curve selection and preserves right-drag and inspector focus. [Solid canvas guide](docs/solid-modeling.md#act-on-a-part-in-the-viewport)
+
 For the unified file-output workflow, open Save or Export from File or Command Search. Verify that it hands off to native Save, verified STEP, printing STL, scoped PNG, and Part Library backup. Reject document and selection changes before the handoff. [Save or Export guide](docs/inspection-and-exchange.md#save-or-export)
 
 | Priority | MacCad milestone | Acceptance |
@@ -477,6 +479,7 @@ The Lathe guide informs the Sketch and Solid workspaces within the part-modeling
 | SK-40 | P05, P08 | [Sketch-to-solid handoff](Tests/Acceptance/Phase-3.md#sketch-to-solid-handoff) |
 | SK-41 | P05, P08 | [Projected sketch source navigation](Tests/Acceptance/Phase-3.md#projected-sketch-source-navigation) |
 | SK-42 | P05, P08 | [Automatic sketch previews](Tests/Acceptance/Phase-3.md#automatic-sketch-previews) |
+| UI-26, SK-43 | P03, P05, P08 | [Canvas selection actions](Tests/Acceptance/Phase-3.md#canvas-selection-actions) |
 | MOD-01, MOD-02, MOD-03, MOD-04, MOD-05, MOD-06, MOD-07, MOD-08, MOD-09, MOD-10, MOD-11, MOD-12, MOD-13, MOD-14, MOD-15, MOD-16, MOD-17, MOD-18, MOD-19, MOD-20, MOD-21, MOD-22, MOD-23, MOD-24, MOD-25, MOD-26 | P02, P06, P09, P11 | Command modes and failure threshold fixtures, blind and through holes with counterbores and countersinks, centroid-based hole offsets, patterned hole and body replay, editable hole omissions, hole termination to face, mirrored and split solids, shell and end-face sweep replay, lofts and circular sweeps, draft angle and neutral face replay, associative rigid positioning by faces and rims, thin-wall and offset extrusion and cut replay, AT-01, AT-02, AT-03, AT-05, AT-06 |
 | HIST-01, HIST-02, HIST-03, HIST-04, HIST-05, HIST-06, HIST-07, HIST-08, HIST-09 | P04, P06, P07, P08, P09, P12 | Candidate and identity tests, key replay, history movement, worker publication and cancellation, AT-01, AT-02, AT-08, AT-13 |
 | FILE-01, FILE-02, FILE-03, FILE-04, FILE-05, FILE-06, FILE-07, FILE-08 | P07, P10, P13 | Manifest and integrity cases, recovery across runs, native limits, AT-01, AT-07, AT-13, AT-14 |

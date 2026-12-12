@@ -66,6 +66,7 @@ struct SolidViewportWorkspace: View {
     @State private var sectionPanelHeight: CGFloat?
     @State private var featureTrailFrame = CGRect.zero
     @State private var pickPromptFrame = CGRect.zero
+    @State private var partActionsFrame = CGRect.zero
     @State private var dimensionFrames: [BlueprintDimensionsOverlay.Annotation: CGRect] = [:]
     @State private var blueprintResults: [BlueprintRequest: BlueprintResult] = [:]
     @State private var blueprintPins: [BlueprintPin] = []
@@ -98,11 +99,14 @@ struct SolidViewportWorkspace: View {
         let result = sectionResult.flatMap { $0.request == request ? $0 : nil }
         let focusedSlice = result?.geometry?.surfaces.first { $0.body.bodyId == sectionFocus }
         let prompt = exploded || studio || solidPreview ? nil : activePickPrompt
+        let partActions = !exploded && !studio && !inspectingSketchGeometry && prompt == nil ? document.selectedCanvasPartTarget : nil
         GeometryReader { geometry in
             let availableTrailWidth = geometry.size.width - 24
             let showsTrail = !exploded && !studio && !solidPreview && !trail.isEmpty && availableTrailWidth >= 38
             let controlsTopInset: CGFloat = comparison == nil ? 12 : 40
-            let bottomControlsHeight = max(showsTrail ? featureTrailFrame.height : 0, prompt == nil ? 0 : pickPromptFrame.height)
+            let trailHeight = showsTrail ? featureTrailFrame.height : 0
+            let partActionsHeight = partActions == nil ? 0 : partActionsFrame.height + (showsTrail ? 6 : 0)
+            let bottomControlsHeight = max(trailHeight + partActionsHeight, prompt == nil ? 0 : pickPromptFrame.height)
             let sectionPanelSpace = max(0, geometry.size.height - controlsTopInset - toolStripHeight - bottomControlsHeight - 28)
             let density = blueprintDensity(in: geometry.size)
             let detail = ViewportDetailCache.request(for: bodies, enabled: comparison != nil && activeSection == nil && !document.showsSketchCanvas,
@@ -161,7 +165,7 @@ struct SolidViewportWorkspace: View {
                     }
                     if !labels.isEmpty {
                         let obstructions = [sectionControlsFrame, showsTrail ? featureTrailFrame : .zero,
-                                            prompt == nil ? .zero : pickPromptFrame]
+                                            prompt == nil ? .zero : pickPromptFrame, partActions == nil ? .zero : partActionsFrame]
                             + (showBlueprintDimensions && dimensions != nil
                                ? BlueprintDimensionsOverlay.Annotation.allCases.compactMap { dimensionFrames[$0] } : [])
                         BlueprintCallouts(camera: viewportCamera.value, split: split, style: style, labels: labels,
@@ -243,11 +247,19 @@ struct SolidViewportWorkspace: View {
                 }
             }
             .overlay(alignment: .topLeading) {
-                if !inspectingSketchGeometry, !studio, document.showsBodyIsolation {
-                    Button("Exit Isolation", systemImage: "scope", action: document.exitBodyIsolation)
-                        .help("Restore the previous view and saved visibility")
-                        .padding(6).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
-                        .padding(.leading, 12).padding(.top, comparison == nil ? 58 : 86)
+                if !inspectingSketchGeometry, !studio, document.showsBodyIsolation || document.canRestoreCanvasParts {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if document.showsBodyIsolation {
+                            Button("Exit Isolation", systemImage: "scope", action: document.exitBodyIsolation)
+                                .help("Restore the previous camera and leave isolation")
+                        }
+                        if document.canRestoreCanvasParts {
+                            Button("Restore Hidden Parts", systemImage: "eye", action: document.restoreCanvasParts)
+                                .help("Restore parts hidden from this viewport")
+                        }
+                    }
+                    .padding(6).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                    .padding(.leading, 12).padding(.top, comparison == nil ? 58 : 86)
                 }
             }
             .overlay(alignment: .bottomLeading) {
@@ -259,6 +271,10 @@ struct SolidViewportWorkspace: View {
                     pickPrompt(prompt.message, icon: prompt.icon, tint: prompt.tint)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("Solid viewport")) } action: { pickPromptFrame = $0 }
                         .padding(12)
+                } else if let partActions {
+                    selectedPartControls(partActions)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("Solid viewport")) } action: { partActionsFrame = $0 }
+                        .padding(.horizontal, 12).padding(.bottom, showsTrail ? trailHeight + 18 : 12)
                 }
             }
             .overlay(alignment: .bottomTrailing) {
@@ -293,6 +309,46 @@ struct SolidViewportWorkspace: View {
         .onChange(of: document.part.package.manifest.documentId) {
             blueprintPins.removeAll()
         }
+    }
+
+    private func selectedPartControls(_ target: SceneDocument.CanvasPartTarget) -> some View {
+        let actions = target.actions.filter { $0 != .deleteBaseFeature }
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                selectedPartLabel(target.bodyName).frame(maxWidth: 160)
+                ForEach(actions, id: \.self) { action in
+                    partActionButton(action, target: target)
+                }
+            }
+            HStack(spacing: 8) {
+                selectedPartLabel(target.bodyName).frame(maxWidth: 110)
+                ForEach(actions, id: \.self) { action in
+                    partActionButton(action, target: target, iconOnly: true)
+                }
+            }
+            Menu {
+                ForEach(actions, id: \.self) { action in partActionButton(action, target: target) }
+            } label: {
+                selectedPartLabel(target.bodyName)
+            }
+            .accessibilityLabel("Part actions for \(target.bodyName)")
+        }
+        .controlSize(.small)
+        .padding(6).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func selectedPartLabel(_ name: String) -> some View {
+        Label(name, systemImage: "cube").font(.caption.weight(.semibold)).lineLimit(1)
+            .help(name)
+    }
+
+    private func partActionButton(_ action: SceneDocument.CanvasPartAction, target: SceneDocument.CanvasPartTarget,
+                                  iconOnly: Bool = false) -> some View {
+        Button { document.runCanvasPartAction(action, on: target) } label: {
+            if iconOnly { Label(action.title, systemImage: action.icon).labelStyle(.iconOnly) }
+            else { Label(action.title, systemImage: action.icon) }
+        }
+        .help(action.title)
     }
 
     private func projectionSourceBanner(_ source: SceneDocument.SketchProjectionSource) -> some View {

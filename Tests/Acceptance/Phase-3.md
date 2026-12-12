@@ -3213,6 +3213,16 @@ A separate hosted test shortened the deadline to two seconds and kept the worker
 
 All six focused tests passed. The full Xcode suite passed 1,090 tests with three opt-in skips and zero failures in 292.78 seconds of testing. The tested source hashes matched. The test app exited, managed scratch was empty, and recovery and MacCad `/tmp` matched their baselines.
 
+## Canvas selection actions
+
+In the hosted Solid viewport, a right click opened the native menu for the frontmost of two overlapping parts, while Shift-F10 used the selected background part. A finished Blueprint section cap offered part actions and its Hide action targeted the cut body. The cap provided no persistent face sketch action. Right and middle drags, including AppKit events with positions but zero deltas, kept their viewport navigation behavior. A double click on the model opened the creating Extrude.
+
+An exact upper face on the stock translated 6 mm opened its sketch at Z = 14 mm. Editing the stock opened its base feature before the move. Unconfirmed deletion preserved the model. Confirmed deletion asked to review the downstream move, kept the source sketch, and reversed through Undo. Hide, Restore, and Isolate created no revision. A different selection, a replacement document, Measure, and a retained fallback body blocked obsolete actions.
+
+The hosted Sketch menu used the current whole-curve selection. Right-drag panned, Shift-F10 opened the menu after canvas focus, and a focused text field retained input. Mirror and Delete used the existing sketch commands, and Sketch Undo restored the geometry. Hosted AppKit and Metal captures showed the visible action strips in each workspace.
+
+All eight focused tests passed. The full Xcode suite passed 1,096 tests with three opt-in skips and zero failures in 291.60 seconds of testing. Source hashes matched. Test instances exited, managed scratch was empty, and recovery and MacCad `/tmp` matched their baselines.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

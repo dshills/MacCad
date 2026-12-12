@@ -653,7 +653,10 @@ final class SketchTools: ObservableObject {
     }
 
     @Published var tool = Tool.select
-    @Published var selection: [SketchRef] = []
+    @Published var selection: [SketchRef] = [] {
+        didSet { if oldValue != selection { selectionRevision = UUID() } }
+    }
+    private(set) var selectionRevision = UUID()
     @Published var guides: [Point2] = []
     @Published var pendingTrim: SketchTrim?
     @Published var pendingExtend: SketchExtend?
@@ -1024,6 +1027,15 @@ extension SketchSession {
     }
 }
 
+@MainActor
+private final class SketchMenuCommand: NSObject {
+    let run: () -> Void
+
+    init(_ run: @escaping () -> Void) { self.run = run }
+
+    @objc func invoke(_: NSMenuItem) { run() }
+}
+
 struct SketchCanvas: View {
     @ObservedObject var document: SceneDocument
     @ObservedObject var tools: SketchTools
@@ -1035,6 +1047,7 @@ struct SketchCanvas: View {
     @State private var cache = SketchCanvasCache()
     @State private var toolPillFrame = CGRect.null
     @State private var navigationFrame = CGRect.null
+    @State private var selectionActionsFrame = CGRect.null
     @Environment(\.colorScheme) private var colorScheme
     private var style: WorkspaceStyle { WorkspaceStyle(light: colorScheme == .light) }
 
@@ -1044,7 +1057,7 @@ struct SketchCanvas: View {
             let showsMarks = tools.tool == .select && !document.hasSketchPreviewCommand
             let marks = showsMarks ? cache.marks(for: session, framing: framing, plane: plane,
                                                  unit: document.unit, active: activeConstraint,
-                                                 avoiding: [toolPillFrame, navigationFrame]) : []
+                                                 avoiding: [toolPillFrame, navigationFrame, selectionActionsFrame]) : []
             let currentHandles = cache.handles(for: session.draft, tool: tools.tool, selection: tools.selection,
                                                activeConstraint: activeConstraint, hover: interaction.hover,
                                                highlighted: tools.highlightedReference)
@@ -1089,9 +1102,9 @@ struct SketchCanvas: View {
                     SketchNavigationInput(pan: { updateViewport(framing.paper(in: plane.size).panned(by: $0)) },
                                           magnify: { updateViewport(framing.paper(in: plane.size).magnified(by: $0, around: $1)) },
                                           deleteSelection: {
-                        guard document.canDeleteSketchSelection else { return false }
-                        document.deleteSelectedSketchCurves(); return true
-                    }).accessibilityHidden(true)
+                                              guard document.canDeleteSketchSelection else { return false }
+                                              document.deleteSelectedSketchCurves(); return true
+                                          }, sketchContextMenu: makeSelectionMenu).accessibilityHidden(true)
                 }
             }
             .overlay(alignment: .topLeading) {
@@ -1138,6 +1151,11 @@ struct SketchCanvas: View {
                     } else if tools.tool != .select {
                         Text(trimPrompt(trim) ?? tools.tool.prompts[min(tools.guides.count, tools.tool.prompts.count - 1)])
                             .foregroundStyle(style.ink).allowsHitTesting(false)
+                    } else if allowsSelectionActions, let target = document.canvasSketchTarget {
+                        selectionActions(target)
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("Sketch canvas")) } action: { selectionActionsFrame = $0 }
+                            .onDisappear { selectionActionsFrame = .null }
+                            .frame(maxWidth: max(44, proxy.size.width - (proxy.size.width < 800 ? 162 : 24)), alignment: .leading)
                     }
                 }.font(.caption.weight(.medium)).padding(12)
             }
@@ -1161,6 +1179,7 @@ struct SketchCanvas: View {
                 }
                 .padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("Sketch canvas")) } action: { navigationFrame = $0 }
+                .padding(.bottom, proxy.size.width >= 800 ? (toolPillFrame.isNull ? 42 : toolPillFrame.height + 11) : 0)
                 .padding(10)
             }
             .coordinateSpace(name: "Sketch canvas")
@@ -1207,6 +1226,58 @@ struct SketchCanvas: View {
 
     private var activeConstraint: CADID? { tools.highlightedConstraint ?? tools.focusedConstraint }
     private func marqueeColor(_ marquee: SketchTools.Marquee) -> Color { marquee.mode == .window ? style.linear : style.valid }
+
+    private var allowsSelectionActions: Bool {
+        active && !trackingDrag && interaction.canvasDrag == nil && !ViewportNavigation.spaceHeld
+    }
+
+    private func selectionActions(_ target: SceneDocument.CanvasSketchTarget) -> some View {
+        ViewThatFits(in: .horizontal) {
+            selectionActionRow(target, showsLabels: true).fixedSize(horizontal: true, vertical: false)
+            selectionActionRow(target, showsLabels: false).fixedSize(horizontal: true, vertical: false)
+            Menu {
+                ForEach(Array(target.actions.enumerated()), id: \.offset) { _, action in
+                    Button(role: action == .delete ? .destructive : nil) { runSelectionAction(action, on: target) } label: {
+                        Label(action.title, systemImage: action.icon)
+                    }
+                }
+            } label: { Image(systemName: "ellipsis.circle") }
+            .accessibilityLabel("Selected Sketch Actions")
+            .padding(5)
+        }
+        .controlSize(.small)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
+    }
+
+    private func selectionActionRow(_ target: SceneDocument.CanvasSketchTarget, showsLabels: Bool) -> some View {
+        HStack(spacing: 5) {
+            ForEach(Array(target.actions.enumerated()), id: \.offset) { _, action in
+                Button(role: action == .delete ? .destructive : nil) { runSelectionAction(action, on: target) } label: {
+                    if showsLabels { Label(action.title, systemImage: action.icon) }
+                    else { Image(systemName: action.icon) }
+                }
+                .help(action.title).accessibilityLabel(action.title)
+            }
+        }.padding(5)
+    }
+
+    private func makeSelectionMenu() -> NSMenu? {
+        guard allowsSelectionActions, let target = document.canvasSketchTarget else { return nil }
+        let menu = NSMenu(title: "Selected Sketch Actions")
+        for action in target.actions {
+            if action == .delete && menu.numberOfItems > 0 { menu.addItem(.separator()) }
+            let command = SketchMenuCommand { runSelectionAction(action, on: target) }
+            let item = NSMenuItem(title: action.title, action: #selector(SketchMenuCommand.invoke(_:)), keyEquivalent: "")
+            item.image = NSImage(systemSymbolName: action.icon, accessibilityDescription: nil)
+            item.target = command; item.representedObject = command
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    private func runSelectionAction(_ action: SceneDocument.CanvasSketchAction, on target: SceneDocument.CanvasSketchTarget) {
+        if allowsSelectionActions { document.runCanvasSketchAction(action, on: target) }
+    }
 
     private var splineControls: some View {
         let canJoin = tools.splineJoin(in: session.draft) != nil

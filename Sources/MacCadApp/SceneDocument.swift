@@ -120,6 +120,74 @@ final class SceneDocument: ObservableObject {
         }
     }
 
+    enum CanvasPartAction: CaseIterable {
+        case editBaseFeature, sketchOnFace, hidePart, isolatePart, deleteBaseFeature
+
+        var title: String {
+            switch self {
+            case .editBaseFeature: "Edit Base Feature"
+            case .sketchOnFace: "Sketch on Face"
+            case .hidePart: "Hide Part"
+            case .isolatePart: "Isolate Part"
+            case .deleteBaseFeature: "Delete Base Feature…"
+            }
+        }
+        var icon: String {
+            switch self {
+            case .editBaseFeature: "slider.horizontal.3"
+            case .sketchOnFace: "pencil.and.outline"
+            case .hidePart: "eye.slash"
+            case .isolatePart: "scope"
+            case .deleteBaseFeature: "trash"
+            }
+        }
+    }
+
+    struct CanvasPartTarget {
+        let version: BodyVersion
+        let bodyName: String
+        let baseFeatureName: String?
+        let createdBodyCount: Int
+        let face: Pick?
+        let actions: [CanvasPartAction]
+        fileprivate let baseFeature: CADID?
+        fileprivate let evaluation: UUID, generation: UUID, selection: UUID
+        fileprivate let document: CADID
+        fileprivate let revision: UInt64
+        fileprivate let split: Double?, section: ViewportSection?
+    }
+
+    enum CanvasSketchAction: CaseIterable {
+        case offsetOutline, mirror, rectangularPattern, circularPattern, delete
+
+        var title: String {
+            switch self {
+            case .offsetOutline: "Offset Outline"
+            case .mirror: "Mirror Sketch"
+            case .rectangularPattern: "Rectangular Pattern"
+            case .circularPattern: "Circular Pattern"
+            case .delete: "Delete Selection"
+            }
+        }
+        var icon: String {
+            switch self {
+            case .offsetOutline: "square.inset.filled"
+            case .mirror: "arrow.left.and.right"
+            case .rectangularPattern: "square.grid.2x2"
+            case .circularPattern: "circle.dotted"
+            case .delete: "trash"
+            }
+        }
+    }
+
+    struct CanvasSketchTarget {
+        let actions: [CanvasSketchAction]
+        let count: Int
+        fileprivate let generation: UUID, selection: UUID
+        fileprivate let document: CADID
+        fileprivate let revision: UInt64
+    }
+
     struct SketchProjectionSource {
         let pick: Pick
         let featureName: String
@@ -247,6 +315,8 @@ final class SceneDocument: ObservableObject {
         var visibleBodyIDs: Set<CADID>?
         var assemblyNavigator: AssemblyNavigator?
         var screwDrivePairs: [ScrewDrive.Pair]?
+        var canvasBaseFeatures: [CADID: Feature]?
+        var canvasFallbackVersions: Set<BodyVersion>?
     }
 
     @Published private(set) var entry: Entry?
@@ -296,6 +366,7 @@ final class SceneDocument: ObservableObject {
         set { viewportCamera.value = newValue }
     }
     @Published private var bodyIsolation: BodyIsolation?
+    @Published private var temporarilyHiddenBodyIDs: Set<CADID> = []
     @Published private(set) var sketchFitRequest = SketchFitRequest.all(UUID())
     @Published var sketchDatum = DatumPlane.xy
     @Published private(set) var inspectingSolidDuringSketch = false
@@ -378,10 +449,13 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var navigatorSearchRequest = UUID()
     @Published var picks: [Pick] = [] {
         didSet {
+            let changed = oldValue != picks
             let movedThickness = measurementMode == .wallThickness && oldValue.first?.location != picks.first?.location
-            if oldValue != picks || movedThickness { queueMeasurement() }
+            if changed { canvasPartSelectionRevision = UUID() }
+            if changed || movedThickness { queueMeasurement() }
         }
     }
+    private var canvasPartSelectionRevision = UUID()
     @Published private(set) var measurementMode: MeasurementMode?
     @Published private(set) var diameterSource: GeometryService.DiameterSource = .edge
     @Published private(set) var distanceSource = DistanceMeasurementSource.vertices
@@ -496,6 +570,7 @@ final class SceneDocument: ObservableObject {
     private var fileExportObservation: AnyCancellable?
     private var previewMatchesInputs = false, automaticPreview = false, revision = 0
     private var pendingSketchEdits: [SketchEdit] = [], sketchHistory = SketchDraftHistory(), sketchRevision = 0
+    private var sketchCanvasGeneration = UUID()
     private var solvingSketchGesture: UUID?, canceledSketchGestures: Set<UUID> = []
     private var profileRepair: ProfileRepair?, previousView: EditingView?, reviewCamera: Camera?
     private var commandFraming: CommandFraming?
@@ -544,6 +619,7 @@ final class SceneDocument: ObservableObject {
     private(set) var sketch: SketchSession? {
         get { if case .sketch(let v) = editingMode { v } else { nil } }
         set {
+            sketchCanvasGeneration = UUID()
             if (sketchTools.pendingTrim != nil || sketchTools.pendingExtend != nil),
                sketch?.id != newValue?.id || sketch?.draft != newValue?.draft {
                 sketchTools.pendingTrim = nil
@@ -1191,6 +1267,38 @@ final class SceneDocument: ObservableObject {
         let selected = Set(sketchTools.selection)
         return Set(sketch?.draft.entities.filter { selected.contains($0.wholeReference) }.map(\.id) ?? [])
     }
+
+    var canvasSketchTarget: CanvasSketchTarget? {
+        guard canDeleteSketchCurves, sketchTools.tool == .select, !sketchTools.placingCurveSpan,
+              !saving, !isExporting, saveOrExportRequest == nil, exportRequest == nil else { return nil }
+        let selected = selectedSketchCurveIDs
+        guard !selected.isEmpty else { return nil }
+        var actions: [CanvasSketchAction] = []
+        if canBeginSketchOutline && sketchOutlineOptions.contains(where: { selected.contains($0.id) }) { actions.append(.offsetOutline) }
+        if canBeginSketchMirror { actions.append(.mirror) }
+        if canBeginSketchPattern { actions += [.rectangularPattern, .circularPattern] }
+        if canDeleteSketchSelection { actions.append(.delete) }
+        guard !actions.isEmpty else { return nil }
+        let manifest = part.package.manifest
+        return CanvasSketchTarget(actions: actions, count: selected.count, generation: sketchCanvasGeneration,
+                                  selection: sketchTools.selectionRevision, document: manifest.documentId, revision: manifest.revision)
+    }
+
+    @discardableResult
+    func runCanvasSketchAction(_ action: CanvasSketchAction, on target: CanvasSketchTarget) -> Bool {
+        guard let current = canvasSketchTarget, current.document == target.document, current.revision == target.revision,
+              current.generation == target.generation, current.selection == target.selection,
+              target.actions.contains(action), current.actions.contains(action) else { return false }
+        switch action {
+        case .offsetOutline: beginSketchOutline()
+        case .mirror: beginSketchMirror()
+        case .rectangularPattern: beginSketchPattern()
+        case .circularPattern: beginSketchCircularPattern()
+        case .delete: deleteSelectedSketchCurves()
+        }
+        return true
+    }
+
     var sketchSelectionDeletion: SketchDeletion? { sketchDeletion(for: selectedSketchCurveIDs) }
 
     func sketchDeletion(for ids: Set<CADID>) -> SketchDeletion? {
@@ -1421,6 +1529,119 @@ final class SceneDocument: ObservableObject {
         feature.outputs.compactMap { evaluation.versions[BodyVersion($0.bodyId, feature.id)] }
     }
 
+    private var canUseCanvasPartActions: Bool {
+        !editing && !saving && !openingNativeFile && !waitingForInitialContents && !isExporting
+            && measurementMode == nil && !commandSearch && !showsStudio && !showsSavedCameraViews
+            && saveOrExportRequest == nil && exportRequest == nil
+    }
+
+    var selectedCanvasPartTarget: CanvasPartTarget? { canvasPartTarget(generation: viewportGeneration) }
+
+    func canvasPartTarget(for body: BodyVersion? = nil, face: Pick? = nil, generation: UUID) -> CanvasPartTarget? {
+        guard generation == viewportGeneration, canUseCanvasPartActions else { return nil }
+        let version: BodyVersion?
+        if let body { version = body }
+        else if let first = picks.first {
+            version = picks.allSatisfy { $0.version == first.version } ? first.version : nil
+        } else { version = focusedBody?.version }
+        guard let version, part.active[version.bodyId] == version, visibleBodyIDs.contains(version.bodyId),
+              !temporarilyHiddenBodyIDs.contains(version.bodyId), isWithinBodyIsolation(version.bodyId),
+              part.states[version.featureId] == .valid, let resolved = part.versions[version] else { return nil }
+        let fallbacks = manifestCache.canvasFallbackVersions ?? Set(part.upstreamFailures.keys)
+        manifestCache.canvasFallbackVersions = fallbacks
+        guard !fallbacks.contains(version) else { return nil }
+
+        let suppliedFace = body == nil && picks.count == 1 ? picks.first : face
+        let planarFace: Pick? = if let suppliedFace, suppliedFace.kind == .face, suppliedFace.version == version,
+                                    let key = modelPlaneFaceKey(suppliedFace.key, on: resolved) {
+            Pick(kind: .face, version: version, key: key, location: suppliedFace.location,
+                 meshOrdinal: resolved.scene.mesh.faceOrdinal(for: key))
+        } else { nil }
+        let base = canvasBaseFeature(for: version.bodyId)
+        var actions: [CanvasPartAction] = []
+        if base != nil { actions.append(.editBaseFeature) }
+        if planarFace != nil { actions.append(.sketchOnFace) }
+        actions.append(.hidePart)
+        if bodyIsolation?.ids != [version.bodyId] { actions.append(.isolatePart) }
+        if base != nil { actions.append(.deleteBaseFeature) }
+
+        let manifest = part.package.manifest
+        return CanvasPartTarget(version: version, bodyName: bodyDisplayNames.label(for: version.bodyId),
+                                baseFeatureName: base?.name, createdBodyCount: base?.outputs.count(where: { $0.disposition == .create }) ?? 0,
+                                face: planarFace, actions: actions, baseFeature: base?.id, evaluation: part.evaluationID,
+                                generation: generation, selection: canvasPartSelectionRevision, document: manifest.documentId,
+                                revision: manifest.revision, split: blueprintSplit, section: viewportSection)
+    }
+
+    private func canvasBaseFeature(for body: CADID) -> Feature? {
+        if let cached = manifestCache.canvasBaseFeatures { return cached[body] }
+        var features: [CADID: Feature] = [:]
+        for feature in part.package.manifest.features where part.states[feature.id] == .valid {
+            switch feature.parameters {
+            case .extrude, .revolve:
+                for output in feature.outputs where output.disposition == .create { features[output.bodyId] = feature }
+            default: break
+            }
+        }
+        manifestCache.canvasBaseFeatures = features
+        return features[body]
+    }
+
+    private func currentCanvasPartTarget(_ captured: CanvasPartTarget) -> CanvasPartTarget? {
+        let manifest = part.package.manifest
+        guard captured.document == manifest.documentId, captured.revision == manifest.revision,
+              captured.evaluation == part.evaluationID, captured.selection == canvasPartSelectionRevision,
+              captured.split == blueprintSplit, captured.section == viewportSection else { return nil }
+        return canvasPartTarget(for: captured.version, face: captured.face, generation: captured.generation)
+    }
+
+    func canRunCanvasPartAction(_ action: CanvasPartAction, on target: CanvasPartTarget) -> Bool {
+        target.actions.contains(action) && currentCanvasPartTarget(target)?.actions.contains(action) == true
+    }
+
+    @discardableResult
+    func selectCanvasPart(_ target: CanvasPartTarget) -> Bool {
+        guard currentCanvasPartTarget(target) != nil else { return false }
+        selectBody(target.version.bodyId)
+        return true
+    }
+
+    @discardableResult
+    func runCanvasPartAction(_ action: CanvasPartAction, on target: CanvasPartTarget, confirmingDeletion: Bool = false) -> Bool {
+        guard canRunCanvasPartAction(action, on: target) else { return false }
+        switch action {
+        case .editBaseFeature:
+            guard let feature = target.baseFeature else { return false }
+            selectFeature(feature); editSelected()
+        case .sketchOnFace:
+            guard let face = target.face else { return false }
+            select(face, additive: false, generation: target.generation); beginSketch(onFace: true)
+        case .hidePart:
+            hideCanvasPart(target.version.bodyId)
+        case .isolatePart:
+            isolateBodies([target.version.bodyId])
+        case .deleteBaseFeature:
+            guard confirmingDeletion, let feature = target.baseFeature else { return false }
+            selectFeature(feature); deleteSelected()
+        }
+        return true
+    }
+
+    var canRestoreCanvasParts: Bool { !temporarilyHiddenBodyIDs.isEmpty && canUseCanvasPartActions }
+    func restoreCanvasParts() {
+        guard canRestoreCanvasParts else { return }
+        temporarilyHiddenBodyIDs.removeAll(); viewportGeneration = UUID()
+    }
+
+    private func hideCanvasPart(_ body: CADID) {
+        let selectedPart = focusedBody?.id == body
+        temporarilyHiddenBodyIDs.insert(body)
+        picks.removeAll { $0.version.bodyId == body }
+        if selectedPart { selectedFeature = nil; selectedBody = picks.last?.version.bodyId }
+        if let isolation = bodyIsolation, isolation.ids.isSubset(of: temporarilyHiddenBodyIDs) { exitBodyIsolation() }
+        else { viewportGeneration = UUID() }
+    }
+
     var showsBodyIsolation: Bool {
         guard bodyIsolation != nil, confirmation == nil, !isShowingExplodedView else { return false }
         switch editingMode { case .none, .pathPlane, .featureMove: return true; default: return false }
@@ -1428,7 +1649,7 @@ final class SceneDocument: ObservableObject {
     private var bodySelectionForIsolation: Set<CADID> { Set(picks.isEmpty ? focusedBodies.map(\.id) : picks.map(\.version.bodyId)) }
     private func bodiesToIsolate(_ ids: Set<CADID>) -> [EvaluatedBody] {
         guard !editing, !commandSearch, !ids.isEmpty else { return [] }
-        return part.visibleBodies.filter { ids.contains($0.id) }
+        return part.visibleAssembledBodies.filter { ids.contains($0.id) && !temporarilyHiddenBodyIDs.contains($0.id) }
     }
     var canIsolateSelection: Bool { canIsolateBodies(bodySelectionForIsolation) }
     func canIsolateBodies(_ bodyIDs: Set<CADID>) -> Bool {
@@ -1464,7 +1685,7 @@ final class SceneDocument: ObservableObject {
         if let visit = sketchProjectionVisit { return part.versions[visit.source.pick.version].map { [$0] } ?? [] }
         if isShowingSketchSolidPreview { return sketchGeometryPreview?.rebuiltBodies ?? [] }
         if let faceRepair { return faceRepair.body.map { [$0] } ?? [] }
-        let visible = authoringVisibleBodyIDs
+        let visible = authoringVisibleBodyIDs.subtracting(temporarilyHiddenBodyIDs)
         if let projection = sketchEdgeProjection, let sketch {
             return authoringPart.bodies(before: sketch.id).filter { visible.contains($0.id) || projection.body == $0.version }
         }
@@ -1530,15 +1751,16 @@ final class SceneDocument: ObservableObject {
             let feature = displayed.package.manifest.features.first { $0.id == command.id }
             let coveredTools = Set(feature?.booleanTools.map(\.bodyId) ?? [])
             return displayed.package.manifest.bodies.compactMap { body in
-                guard !coveredTools.contains(body.id), body.visible || outputs.contains(body.id),
+                guard !coveredTools.contains(body.id), (body.visible && !temporarilyHiddenBodyIDs.contains(body.id)) || outputs.contains(body.id),
                       let version = displayed.active[body.id] else { return nil }
                 return displayed.versions[version]
             }
         }
         let bodies = featureInsertion == nil && (assemblyMotionEditorID != nil || command == nil && sketch == nil)
             ? displayed.visibleAssembledBodies : displayed.visibleBodies
-        guard showsBodyIsolation, let ids = bodyIsolation?.ids else { return bodies }
-        return bodies.filter { ids.contains($0.id) }
+        let isolation = showsBodyIsolation ? bodyIsolation?.ids : nil
+        guard isolation != nil || !temporarilyHiddenBodyIDs.isEmpty else { return bodies }
+        return bodies.filter { !temporarilyHiddenBodyIDs.contains($0.id) && (isolation?.contains($0.id) ?? true) }
     }
 
     func changedBodyIndices(in bodies: [EvaluatedBody]) -> IndexSet {
@@ -2950,6 +3172,7 @@ final class SceneDocument: ObservableObject {
                     document.history.open(evaluated)
                 }
                 document.finishMeasurement(); document.closeEditor(); document.bodyIsolation = nil; document.resetStudio()
+                document.temporarilyHiddenBodyIDs.removeAll()
                 document.discardWorkflowRecording()
                 document.replacementToken = UUID(); document.fileGeneration = loaded.generation
                 document.savedRevision = document.history.current.package.manifest.revision
@@ -10726,6 +10949,8 @@ final class SceneDocument: ObservableObject {
         let wasEmpty = part.visibleBodies.isEmpty && entry == nil, previous = part
         let priorMeasurementBody = measurementMode == nil ? nil : focusedBody?.version
         part = history.current
+        if part.package.manifest.documentId != previous.package.manifest.documentId { temporarilyHiddenBodyIDs.removeAll() }
+        else if !temporarilyHiddenBodyIDs.isEmpty { temporarilyHiddenBodyIDs.formIntersection(part.active.keys) }
         captureWorkflowEdit(from: previous, authoredFeature: workflowFeature)
         if let isolation = bodyIsolation, !part.visibleBodies.contains(where: { isolation.ids.contains($0.id) }) { exitBodyIsolation() }
         entry = part.bodies.first.map { body in

@@ -7185,6 +7185,65 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertEqual(deletes, 1)
     }
 
+    @MainActor func testNativeSketchCanvasMenuOpensOnClickOrFocusedKeyboardWithoutTakingAValueField() throws {
+        final class InputWindow: NSWindow {
+            override var isKeyWindow: Bool { true }
+        }
+
+        let window = InputWindow(contentRect: CGRect(x: 100, y: 100, width: 360, height: 240), styleMask: [.titled],
+                                 backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let canvas = SketchNavigationInput.EventSurface(frame: CGRect(x: 20, y: 20, width: 160, height: 120))
+        let editor = NSTextView(frame: CGRect(x: 200, y: 20, width: 120, height: 30))
+        window.contentView?.addSubview(canvas)
+        window.contentView?.addSubview(editor)
+        window.orderFrontRegardless()
+        defer { canvas.stopMonitoring(); window.close() }
+
+        XCTAssertTrue(window.makeFirstResponder(nil))
+        XCTAssertFalse(window.firstResponder is NSText)
+        var menus: [[String]] = [], pans: [CGSize] = []
+        canvas.pan = { pans.append($0) }
+        canvas.sketchContextMenu = {
+            let menu = NSMenu()
+            menu.addItem(NSMenuItem(title: "Offset Outline", action: nil, keyEquivalent: ""))
+            return menu
+        }
+        canvas.presentContextMenu = { menu, _ in menus.append(menu.items.map(\.title)) }
+        let inside = CGPoint(x: 60, y: 60), end = CGPoint(x: 90, y: 90)
+        func pointer(_ kind: NSEvent.EventType, at point: CGPoint) throws -> NSEvent? {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: kind, location: point, modifierFlags: [], timestamp: 0,
+                                                       windowNumber: window.windowNumber, context: nil, eventNumber: 1,
+                                                       clickCount: 1, pressure: 1))
+            return canvas.handleNavigation(event)
+        }
+        func keyboardMenu() throws -> NSEvent? {
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: inside, modifierFlags: .shift, timestamp: 0,
+                                                      windowNumber: window.windowNumber, context: nil, characters: "\u{f70d}",
+                                                      charactersIgnoringModifiers: "\u{f70d}", isARepeat: false, keyCode: 109))
+            return canvas.handleNavigation(event)
+        }
+
+        _ = try pointer(.rightMouseDown, at: inside)
+        _ = try pointer(.rightMouseDragged, at: end)
+        _ = try pointer(.rightMouseUp, at: end)
+        XCTAssertEqual(pans, [CGSize(width: 30, height: -30)])
+        XCTAssertTrue(menus.isEmpty)
+
+        _ = try pointer(.rightMouseDown, at: inside)
+        XCTAssertTrue(menus.isEmpty)
+        _ = try pointer(.rightMouseUp, at: inside)
+        XCTAssertEqual(menus, [["Offset Outline"]])
+
+        _ = try pointer(.leftMouseDown, at: inside)
+        _ = try pointer(.leftMouseUp, at: inside)
+        XCTAssertNil(try keyboardMenu())
+        XCTAssertEqual(menus, [["Offset Outline"], ["Offset Outline"]])
+        XCTAssertTrue(window.makeFirstResponder(editor))
+        XCTAssertNotNil(try keyboardMenu())
+        XCTAssertEqual(menus.count, 2)
+    }
+
     func testSketchPanAndPinchKeepWorldCoordinatesStable() {
         let paper = Paper(size: CGSize(width: 750, height: 550), center: Point2(-20, 6), zoom: 2.4)
         let target = Point2(5.25, -1.75), screen = paper.screen(target)
@@ -8439,6 +8498,174 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertFalse(visible.spans.isEmpty)
     }
 
+    @MainActor func testCanvasPartActionsUseTheCreatingFeatureAndKeepTheSourceSketchOnDelete() async throws {
+        let history = makeHistory()
+        let profile = try Feature.rectSketch(.zero, Point2(36, 24), name: "Stock Profile")
+        let base = Feature.extrude(profile.id, distance: 8, name: "Stock Base")
+        try await append([profile, base], to: history)
+        let original = try bodyFor(base.id, in: history)
+        let move = Feature(.transform(.init(translation: SIMD3(4, 0, 6))), inputs: [.target(original.version)], name: "Raise Stock")
+        try await append(move, to: history)
+        let moved = try bodyFor(move.id, in: history)
+        let top = try await moved.topFace(at: 14, geometry: geometry)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        let baseline = document.part.package.manifest
+        let face = SceneDocument.Pick(kind: .face, version: moved.version, key: top.key)
+        func target() throws -> SceneDocument.CanvasPartTarget {
+            try XCTUnwrap(document.canvasPartTarget(for: moved.version, face: face, generation: document.viewportGeneration))
+        }
+
+        let toEdit = try target()
+        XCTAssertEqual(toEdit.version, moved.version)
+        XCTAssertEqual(toEdit.baseFeatureName, "Stock Base")
+        XCTAssertEqual(toEdit.createdBodyCount, 1)
+        XCTAssertTrue(document.runCanvasPartAction(.editBaseFeature, on: toEdit))
+        await document.waitUntilIdle()
+        XCTAssertEqual(document.command?.id, base.id)
+        XCTAssertEqual(document.command?.profile, profile.id)
+        document.cancelEditing()
+        XCTAssertEqual(document.part.package.manifest, baseline)
+
+        let toSketch = try target()
+        XCTAssertEqual(toSketch.face, face)
+        XCTAssertTrue(document.runCanvasPartAction(.sketchOnFace, on: toSketch))
+        await document.waitUntilIdle()
+        XCTAssertEqual(document.sketch?.support, .face(moved.version, top.key), document.error ?? "")
+        XCTAssertEqual(try XCTUnwrap(document.sketch?.frame.origin.z), 14, accuracy: 1e-6)
+        document.cancelSketchEditing()
+        XCTAssertEqual(document.part.package.manifest, baseline)
+
+        let toDelete = try target()
+        XCTAssertFalse(document.runCanvasPartAction(.deleteBaseFeature, on: toDelete))
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertTrue(document.runCanvasPartAction(.deleteBaseFeature, on: toDelete, confirmingDeletion: true))
+        await document.waitUntilIdle()
+        let review = try XCTUnwrap(document.confirmation, document.error ?? "")
+        XCTAssertEqual(review.downstreamProblems.map(\.id), [move.id])
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        document.keepChange()
+        XCTAssertNil(document.part.states[base.id])
+        XCTAssertEqual(document.part.states[profile.id], .valid)
+        XCTAssertNil(document.part.active[moved.id])
+        document.undo()
+        XCTAssertEqual(document.part.states[base.id], .valid)
+        XCTAssertEqual(document.part.states[move.id], .valid)
+        XCTAssertEqual(document.part.active[moved.id], moved.version)
+    }
+
+    @MainActor func testCanvasPartViewActionsAreTransientAndRejectStaleContext() async throws {
+        let history = makeHistory()
+        let (first, _) = try await makeStock(in: history, thickness: 4)
+        let (_, secondFeature) = try await makeStock(in: history, origin: Point2(80, 0), thickness: 5)
+        let second = try bodyFor(secondFeature.id, in: history)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        let baseline = document.part.package.manifest
+        let ids = Set([first.id, second.id])
+
+        document.selectBody(first.id)
+        let stale = try XCTUnwrap(document.selectedCanvasPartTarget)
+        document.selectBody(second.id)
+        XCTAssertFalse(document.runCanvasPartAction(.hidePart, on: stale))
+        XCTAssertEqual(Set(document.visibleGeometry.map(\.id)), ids)
+
+        let beforeMeasure = try XCTUnwrap(document.selectedCanvasPartTarget)
+        document.measureMassProperties()
+        XCTAssertNil(document.selectedCanvasPartTarget)
+        XCTAssertFalse(document.runCanvasPartAction(.hidePart, on: beforeMeasure))
+        document.finishMeasurement()
+        let visiblePart = try XCTUnwrap(document.canvasPartTarget(for: first.version, generation: document.viewportGeneration))
+        XCTAssertTrue(document.runCanvasPartAction(.hidePart, on: visiblePart))
+        XCTAssertEqual(document.visibleGeometry.map(\.id), [second.id])
+        XCTAssertNil(document.canvasPartTarget(for: first.version, generation: document.viewportGeneration))
+        XCTAssertTrue(document.canRestoreCanvasParts)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertFalse(document.canUndo)
+
+        document.restoreCanvasParts()
+        XCTAssertEqual(Set(document.visibleGeometry.map(\.id)), ids)
+        XCTAssertFalse(document.canRestoreCanvasParts)
+        let toIsolate = try XCTUnwrap(document.canvasPartTarget(for: second.version, generation: document.viewportGeneration))
+        XCTAssertTrue(document.runCanvasPartAction(.isolatePart, on: toIsolate))
+        XCTAssertEqual(document.visibleGeometry.map(\.id), [second.id])
+        XCTAssertTrue(document.showsBodyIsolation)
+        document.exitBodyIsolation()
+        XCTAssertEqual(Set(document.visibleGeometry.map(\.id)), ids)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        XCTAssertFalse(document.canUndo)
+
+        let beforeReplacement = try XCTUnwrap(document.canvasPartTarget(for: first.version, generation: document.viewportGeneration))
+        await document.openCopy(history.current.package).value
+        XCTAssertNotEqual(document.part.package.manifest.documentId, baseline.documentId)
+        XCTAssertFalse(document.runCanvasPartAction(.hidePart, on: beforeReplacement))
+        XCTAssertEqual(Set(document.visibleGeometry.map(\.id)), ids)
+    }
+
+    @MainActor func testCanvasPartActionsRejectRetainedFallbackGeometry() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 8)
+        let edge = try stock.edgeKey { $0.count == 2 && $0.allSatisfy { abs($0.z - 8) < 1e-6 } }
+        let fillet = try await add(.fillet(0.5), inputs: [.target(stock.version), .edge(stock.version, edge)], to: history)
+        var broken = history.current.package
+        let index = try XCTUnwrap(broken.manifest.features.firstIndex { $0.id == fillet.id })
+        broken.manifest.features[index].inputs[1] = .edge(stock.version, "unavailable-edge")
+        let document = try await openDocument(copyOf: broken, assertNoError: false)
+        defer { document.cancelOperations() }
+
+        XCTAssertEqual(document.visibleGeometry.map(\.version), [stock.version])
+        XCTAssertEqual(document.part.upstreamFailures[stock.version]?.map(\.id), [fillet.id])
+        document.selectBody(stock.id)
+        XCTAssertNil(document.selectedCanvasPartTarget)
+        XCTAssertNil(document.canvasPartTarget(for: stock.version, generation: document.viewportGeneration))
+    }
+
+    @MainActor func testCanvasSketchActionsUseTheCurrentWholeCurveSelectionAndDraftUndo() async throws {
+        let history = makeHistory()
+        let circle = SketchEntity(.circle(center: Point2(12, 4), radius: 3))
+        let axis = SketchEntity(.line(Point2(0, -12), Point2(0, 12)), construction: true)
+        let profile = Feature.sketch(SketchDraft(entities: [circle, axis]))
+        try await append(profile, to: history)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        document.editFeature(profile.id)
+        let before = try XCTUnwrap(document.sketch?.draft)
+
+        document.sketchTools.replaceSelection([circle.wholeReference])
+        let stale = try XCTUnwrap(document.canvasSketchTarget)
+        XCTAssertEqual(stale.count, 1)
+        XCTAssertTrue(stale.actions.contains(.offsetOutline))
+        XCTAssertTrue(stale.actions.contains(.mirror))
+        XCTAssertTrue(stale.actions.contains(.rectangularPattern))
+        XCTAssertTrue(stale.actions.contains(.circularPattern))
+
+        document.sketchTools.replaceSelection([.init(axis.id, .start)])
+        XCTAssertNil(document.canvasSketchTarget)
+        XCTAssertFalse(document.runCanvasSketchAction(.delete, on: stale))
+        XCTAssertEqual(document.sketch?.draft, before)
+
+        document.sketchTools.replaceSelection([circle.wholeReference])
+        let forMirror = try XCTUnwrap(document.canvasSketchTarget)
+        XCTAssertTrue(document.runCanvasSketchAction(.mirror, on: forMirror))
+        XCTAssertEqual(document.sketchMirror?.selection, Set([circle.id]))
+        XCTAssertEqual(document.sketchMirror?.axis, axis.id)
+        XCTAssertNil(document.canvasSketchTarget)
+        document.cancelCommand()
+        XCTAssertEqual(document.sketch?.draft, before)
+        XCTAssertFalse(document.canUndo)
+
+        let forDeletion = try XCTUnwrap(document.canvasSketchTarget)
+        XCTAssertTrue(document.runCanvasSketchAction(.delete, on: forDeletion))
+        _ = try await waitForObservation("canvas curve deletion", timeout: .seconds(5)) {
+            guard !document.isSolvingSketchDraft, let draft = document.sketch?.draft,
+                  !draft.entities.contains(where: { $0.id == circle.id }) else { return nil as Bool? }
+            return true
+        }
+        XCTAssertEqual(document.sketch?.draft.entities.map(\.id), [axis.id])
+        document.undo()
+        XCTAssertEqual(document.sketch?.draft, before)
+        XCTAssertFalse(document.runCanvasSketchAction(.delete, on: forDeletion))
+    }
+
     @MainActor func testPositionOnlyPointerDragsOrbitAndPanTheBlueprintViewport() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         let sketch = Feature.sketch(try .circle(center: .zero, radius: 16))
@@ -8548,6 +8775,100 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertEqual(document.camera, expectedCamera)
         XCTAssertEqual(document.part.package.manifest, originalManifest)
         XCTAssertEqual(document.visibleGeometry.first?.scene.mesh.id, body.scene.mesh.id)
+    }
+
+    @MainActor func testNativeSolidCanvasMenuUsesVisibleFaceAndKeyboardSelectionWithoutBreakingPan() async throws {
+        let history = makeHistory()
+        let (back, _) = try await makeStock(in: history, thickness: 5)
+        let (_, frontBase) = try await makeStock(in: history, thickness: 12)
+        let front = try bodyFor(frontBase.id, in: history)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        document.orient(.top, animated: false)
+        document.selectBody(back.id)
+        let viewport = try DrawableViewport(document: document)
+        let window = NSWindow(contentRect: CGRect(x: 100, y: 100, width: 800, height: 600), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = viewport
+        window.orderFrontRegardless()
+        defer { window.close() }
+        XCTAssertTrue(window.makeFirstResponder(viewport))
+        viewport.requestQualificationFrame()
+        let camera = document.camera
+        let local = CGPoint(x: viewport.bounds.midX, y: viewport.bounds.midY)
+        let center = viewport.convert(local, to: nil)
+        let end = CGPoint(x: center.x + 34, y: center.y - 19)
+        let faceItem = SceneDocument.CanvasPartAction.sketchOnFace.title
+        let editItem = SceneDocument.CanvasPartAction.editBaseFeature.title
+        var menus: [[String]] = [], hidesFromMenu = false, dispatchedHide = false
+        viewport.presentCanvasPartMenu = { menu, _ in
+            menus.append(menu.items.filter(\.isEnabled).map(\.title))
+            if hidesFromMenu, let item = menu.items.first(where: { $0.title == SceneDocument.CanvasPartAction.hidePart.title }),
+               let action = item.action {
+                dispatchedHide = NSApp.sendAction(action, to: item.target, from: item)
+            }
+        }
+
+        func pointer(_ kind: NSEvent.EventType, at point: CGPoint, count: Int = 1) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: kind, location: point, modifierFlags: [],
+                                             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                             context: nil, eventNumber: 1, clickCount: count, pressure: 1))
+        }
+        viewport.rightMouseDown(with: try pointer(.rightMouseDown, at: center))
+        XCTAssertTrue(menus.isEmpty)
+        viewport.rightMouseUp(with: try pointer(.rightMouseUp, at: center))
+        XCTAssertEqual(menus.count, 1)
+        XCTAssertTrue(try XCTUnwrap(menus.last).contains(faceItem))
+        XCTAssertEqual(document.selectedBody, back.id, "Opening the menu does not replace the current selection.")
+
+        let keyboard = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: center, modifierFlags: .shift,
+                                                      timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                                      characters: "\u{f70d}", charactersIgnoringModifiers: "\u{f70d}",
+                                                      isARepeat: false, keyCode: 109))
+        viewport.keyDown(with: keyboard)
+        XCTAssertEqual(menus.count, 2)
+        XCTAssertTrue(try XCTUnwrap(menus.last).contains(editItem))
+        XCTAssertFalse(try XCTUnwrap(menus.last).contains(faceItem), "Keyboard actions use the selected body and its selected face, if any.")
+
+        viewport.rightMouseDown(with: try pointer(.rightMouseDown, at: center))
+        let drag = try pointer(.rightMouseDragged, at: end)
+        XCTAssertEqual(drag.deltaX, 0)
+        XCTAssertEqual(drag.deltaY, 0)
+        viewport.rightMouseDragged(with: drag)
+        viewport.rightMouseUp(with: try pointer(.rightMouseUp, at: end))
+        XCTAssertEqual(menus.count, 2)
+        var panned = camera
+        panned.pan(horizontal: 34, vertical: 19, viewport: viewport.bounds.size)
+        XCTAssertEqual(document.camera, panned)
+        XCTAssertEqual(document.selectedBody, back.id)
+
+        document.camera = camera
+        let section = ViewportSection(axis: .z, offset: 9, keepPositive: false)
+        let cap = try await geometry.section(of: front.scene.solid, origin: section.origin, normal: section.normal)
+        let sectionGeometry = ViewportSectionGeometry(surfaces: [.init(body: front.version, surface: try XCTUnwrap(cap))])
+        let clippedPane = CGPoint(x: center.x + 40, y: center.y)
+        viewport.update(increasedContrast: false, light: false, blueprintSplit: 0.5, section: section)
+        viewport.rightMouseDown(with: try pointer(.rightMouseDown, at: clippedPane))
+        viewport.rightMouseUp(with: try pointer(.rightMouseUp, at: clippedPane))
+        XCTAssertEqual(menus.count, 2, "The unfinished section never exposes a part action through a missing cap.")
+        viewport.update(increasedContrast: false, light: false, blueprintSplit: 0.5, section: section, sectionGeometry: sectionGeometry)
+        hidesFromMenu = true
+        viewport.rightMouseDown(with: try pointer(.rightMouseDown, at: clippedPane))
+        viewport.rightMouseUp(with: try pointer(.rightMouseUp, at: clippedPane))
+        XCTAssertEqual(menus.count, 3)
+        XCTAssertTrue(try XCTUnwrap(menus.last).contains(editItem))
+        XCTAssertFalse(try XCTUnwrap(menus.last).contains(faceItem), "A cut cap supports part actions, never a persistent face sketch.")
+        XCTAssertTrue(dispatchedHide)
+        XCTAssertEqual(document.visibleGeometry.map(\.id), [back.id], "The menu acts on the cap body even when the background part is selected.")
+        document.restoreCanvasParts()
+
+        viewport.requestQualificationFrame()
+        viewport.mouseDown(with: try pointer(.leftMouseDown, at: center, count: 2))
+        viewport.mouseUp(with: try pointer(.leftMouseUp, at: center, count: 2))
+        await document.waitUntilIdle()
+        XCTAssertEqual(document.command?.id, frontBase.id, "A double click edits the frontmost body at the pointer.")
+        XCTAssertEqual(document.part.active[front.id], front.version)
     }
 
     @MainActor func testEditingNewBodyExposesTheAlternativeProfileBehindTheCommittedSolid() async throws {

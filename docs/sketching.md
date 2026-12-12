@@ -26,6 +26,8 @@ Finish a sketch containing just points to make a drill layout. Use it with **Hol
 
 ## Select, constrain, and edit geometry
 
+Select whole curves to reveal the applicable Offset Outline, Mirror, Pattern, and Delete actions. Right-click the sketch canvas or press **Shift-F10** after clicking in it to open the same actions for the current selection. Right-drag pans the sketch. Delete uses the normal linked-geometry checks, and Sketch Undo restores the selection’s geometry and constraints.
+
 In Sketch **Select**, hover highlights the point or curve that a click will select. Grab a highlighted endpoint or center to move it. The point keeps its offset from the cursor throughout the drag. When independent points overlap, use **Entities** or click to cycle through the handles. Dragging at that location moves the selected handle.
 
 Drag from empty sketch space to select whole curves. A left-to-right box takes curves fully inside it. A right-to-left box also takes curves that touch or cross it. Command-drag toggles the matching curves in the existing selection. Escape cancels the box. **Command-A** selects all sketch entities when the canvas has focus.
