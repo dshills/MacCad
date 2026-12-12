@@ -1,4 +1,5 @@
 import MacCadSketch
+import simd
 import XCTest
 @testable import MacCad
 @testable import MacCadCore
@@ -96,6 +97,88 @@ final class ModelingPlanTests: XCTestCase {
         XCTAssertNil(document.confirmation)
         XCTAssertTrue(document.part.package.manifest.features.isEmpty)
         XCTAssertFalse(document.canUndo)
+    }
+
+    @MainActor func testPlanarFacePocketMatchesInteractiveCutAndFollowsStockDepth() async throws {
+        let (history, _, stockFeature) = try await makeStockHistory(size: Point2(40, 30), thickness: 12)
+        let interactive = try await openDocument(copyOf: history.current.package)
+        let stock = try interactive.firstBody()
+        let top = try XCTUnwrap(interactive.part.shellOpenings(for: stock.version).end)
+        interactive.select(.init(kind: .face, version: stock.version, key: top), additive: false,
+                           generation: interactive.viewportGeneration)
+        interactive.beginSketch(onFace: true)
+        try await waitUntil { interactive.sketch != nil && !interactive.isWorking }
+        let frame = try XCTUnwrap(interactive.sketch?.frame)
+        let center = SIMD3<Double>(20, 15, 12) - frame.origin
+        interactive.editSketch {
+            try $0.positionedCircle(center: Point2(simd_dot(center, frame.xDirection), simd_dot(center, frame.yDirection)), radius: 3)
+        }
+        interactive.finishSketch()
+        try await waitUntil { !interactive.editing }
+        interactive.beginCommand(.cut)
+        await interactive.applyCommand { $0.amount = "6"; $0.direction = .reverse }
+        let expected = try interactive.firstBody().scene.properties.volume
+        XCTAssertEqual(expected, 14_400 - 54 * .pi, accuracy: 1e-7)
+
+        let document = try await openDocument(copyOf: history.current.package)
+        let revision = document.part.package.manifest.revision
+        let automation = MacCadMCP(application: Application())
+        let objects: [MCPServer.Object] = [
+            ["command": "maccad_create_face_sketch", "as": "outline",
+             "arguments": ["shape": "circle", "radius": 3, "support": ["body": stock.id.description, "cap": "end"]]],
+            ["command": "maccad_pocket", "as": "cut",
+             "arguments": ["sketch": "$outline", "target": stock.id.description, "distance": 6]]
+        ]
+        let plan = try MacCadModelingPlan(label: "Pocket the stock", objects: objects)
+        try automation.beginPlan(plan, in: document, revision: revision)
+        try await waitUntil { document.modelingPlan?.phase != .preparing }
+        XCTAssertEqual(document.modelingPlan?.phase, .ready, document.modelingPlan?.issue ?? "")
+        let proposed = try XCTUnwrap(document.visibleGeometry.first)
+        XCTAssertEqual(proposed.id, stock.id)
+        XCTAssertEqual(proposed.scene.properties.volume, expected, accuracy: 1e-7)
+        document.setReviewView(.current)
+        XCTAssertEqual(try XCTUnwrap(document.visibleGeometry.first).scene.properties.volume, 14_400, accuracy: 1e-7)
+        document.setReviewView(.proposed)
+        document.keepChange()
+        let faceSketch = try XCTUnwrap(document.part.package.manifest.features.dropFirst(2).first?.id)
+        XCTAssertEqual(try XCTUnwrap(document.part.sketches[faceSketch]).frame.origin.z, 12, accuracy: 1e-7)
+
+        let update = try MacCadModelingPlan(label: "Thicker stock", objects: [
+            ["command": "maccad_set_extrusion_depth", "arguments": ["featureID": stockFeature.id.description, "distance": 14]]
+        ])
+        try automation.beginPlan(update, in: document, revision: document.part.package.manifest.revision)
+        try await waitUntil { document.modelingPlan?.phase != .preparing }
+        XCTAssertEqual(document.modelingPlan?.phase, .ready, document.modelingPlan?.issue ?? "")
+        document.keepChange()
+        XCTAssertEqual(try XCTUnwrap(document.part.sketches[faceSketch]).frame.origin.z, 14, accuracy: 1e-7)
+        XCTAssertEqual(try document.firstBody().version, proposed.version)
+        XCTAssertEqual(try document.firstBody().scene.properties.volume, 16_800 - 54 * .pi, accuracy: 1e-7)
+        await interactive.discardRecovery()
+        await document.discardRecovery()
+    }
+
+    @MainActor func testStartCapPocketCanCutThroughAndConvertToAnEditableBlindDepth() async throws {
+        let (history, body, _) = try await makeStockHistory(size: Point2(40, 30), thickness: 12)
+        let document = try await openDocument(copyOf: history.current.package)
+        let plan = try MacCadModelingPlan(label: "Start-cap through pocket", objects: [
+            ["command": "maccad_create_face_sketch", "as": "opening",
+             "arguments": ["shape": "rectangle", "width": 6, "height": 8, "support": ["body": body.id.description, "cap": "start"]]],
+            ["command": "maccad_pocket", "as": "cut",
+             "arguments": ["sketch": "$opening", "target": body.id.description, "throughAll": true]],
+            ["command": "maccad_set_extrusion_depth", "arguments": ["featureID": "$cut.featureID", "distance": 3]]
+        ])
+        try MacCadMCP(application: Application()).beginPlan(plan, in: document, revision: document.part.package.manifest.revision)
+        try await waitUntil { document.modelingPlan?.phase != .preparing }
+        XCTAssertEqual(document.modelingPlan?.phase, .ready, document.modelingPlan?.issue ?? "")
+        let steps = try XCTUnwrap(document.modelingPlan?.results)
+        let through = try XCTUnwrap((steps[1]["bodies"] as? [MCPServer.Object])?.first)
+        XCTAssertEqual(try XCTUnwrap(through["volumeMM3"] as? Double), 14_400 - 48 * 12, accuracy: 1e-7)
+        document.keepChange()
+        let finished = try document.firstBody()
+        XCTAssertEqual(finished.id, body.id)
+        XCTAssertEqual(finished.version.featureId.description, steps[1]["featureID"] as? String)
+        XCTAssertEqual(finished.scene.properties.volume, 14_400 - 48 * 3, accuracy: 1e-7)
+        await document.discardRecovery()
     }
 
     private func platePlan() throws -> MacCadModelingPlan {

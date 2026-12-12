@@ -53,6 +53,36 @@ Use **Current** and **Proposed** to compare the model in the native viewport. Cl
 
 Plans allow the sketch, extrusion, feature, parameter, body metadata, sketch visibility, and units tools. Put named result aliases in `as` and refer to earlier IDs with `$outline`, or specify a named field such as `$plate.bodyID`. Use `{"$result":{"step":1,"path":["bodies",0,"id"]}}` to reference a typed value by zero-based step number and field path. The preview owns the document, revision, and commit settings for every step. MacCad stops on the first invalid edit. A plan can use up to 256 KiB of JSON, 100 total steps, and 16 edits while active solids exist. Preview preparation has a 90-second deadline.
 
+### Sketch on a face and cut a pocket
+
+Use `maccad_get_topology` with `kind: "face"` to find persistent planar faces on an active body. Call `maccad_get_planar_face` with the body and `reference` to read the exact origin, outward normal, X and Y directions, and trimmed-face centroid in the body's authored coordinates. For a fixed-depth New Body extrusion, `cap: "start"` or `cap: "end"` selects its corresponding planar cap. Include `featureID` when you want to require the same active body version.
+
+Pass a face selector as `support` to `maccad_create_face_sketch`. It places a dimensioned rectangle or circle at the face centroid by default. Supply an `origin` in local sketch millimeters for a different location. The origin locates the rectangle's lower-left corner or the circle's center. The authored sketch keeps its face reference as stock dimensions change.
+
+On an existing stock body, use these steps with `maccad_preview_plan`. Substitute your current body ID and revision.
+
+```json
+{
+  "document": "window-id",
+  "revision": 2,
+  "label": "Pocket the top face",
+  "steps": [
+    {"command": "maccad_create_face_sketch", "as": "outline",
+     "arguments": {"support": {"body": "body-id", "cap": "end"}, "shape": "circle", "radius": 3}},
+    {"command": "maccad_pocket",
+     "arguments": {"sketch": "$outline", "target": "body-id", "distance": 6}}
+  ]
+}
+```
+
+The pocket cuts inward from the sketch support. It verifies that the target remains one solid and that its exact volume decreases. Use `throughAll: true` for a through cut or `distance` for a blind depth. On a sketch with more than one closed contour, `profileCurves` can select the authored contour entities. Use `maccad_set_extrusion_depth` to change a pocket or extrusion to a fixed depth, keeping the feature and body IDs. Add `distanceFormula` to drive a fixed depth from named parameters.
+
+### Scope an extrusion or terminate it at a face
+
+Use `target` for a single Join or Cut target. Use `targets` for an ordered list of 2–64 distinct bodies with Fixed Depth Join, Fixed Depth Cut, or Through All Cut. The first target owns the result of a Join. A Cut keeps each target's body ID. Set `termination: {"type": "throughAll"}` in place of a fixed `distance` to cut the full selected stock.
+
+For To Face, use a face selector in `termination`, for example `{"type":"toFace","face":{"body":"stop-body-id","cap":"start"},"endOffset":1}`. A positive end offset stops short of the face in millimeters. The end plane follows its supporting face after upstream edits. A plan can refer to an extrusion created earlier using a selector such as `{"body":"$stock.bodyID","cap":"end"}`.
+
 ### Record and reuse a workflow
 
 1. Choose **Model → Modeling Workflows…** or find **Modeling Workflows** with Command-K. Click **Record Workflow** and work in the model. The inspector shows the recording count and opens the workflow panel when clicked.

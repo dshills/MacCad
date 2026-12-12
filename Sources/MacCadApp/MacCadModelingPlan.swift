@@ -6,7 +6,10 @@ struct MacCadModelingPlan {
 
     enum Command: String, CaseIterable {
         case createSketch = "maccad_create_sketch"
+        case createFaceSketch = "maccad_create_face_sketch"
         case extrude = "maccad_extrude"
+        case pocket = "maccad_pocket"
+        case setExtrusionDepth = "maccad_set_extrusion_depth"
         case editFeature = "maccad_edit_feature"
         case setParameters = "maccad_set_parameters"
         case setBody = "maccad_set_body"
@@ -16,7 +19,10 @@ struct MacCadModelingPlan {
         var title: String {
             switch self {
             case .createSketch: "Create Sketch"
+            case .createFaceSketch: "Sketch on Face"
             case .extrude: "Extrude"
+            case .pocket: "Pocket"
+            case .setExtrusionDepth: "Edit Extrusion Depth"
             case .editFeature: "Edit Feature"
             case .setParameters: "Set Parameters"
             case .setBody: "Edit Body"
