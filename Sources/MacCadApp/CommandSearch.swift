@@ -8,7 +8,7 @@ struct CommandSearch: View {
         case sketch, sketchPlane, faceSketch, pathSketch, midplaneSketch, angledSketch, edit, measure, measureAngle, measureFaceDistance, measureEdgeDistance, clearance, fit, fitSelection
         case measureEdgeFaceDistance, measureVertexFaceDistance, measureVertexEdgeDistance
         case tangentEdges, projectEdge, sketchMirror, sketchMove, sketchRotate, sketchScale, sketchOutline, sketchFillet, sketchChamfer, featureMove, featureInsert
-        case alignFaces, alignCircularEdges
+        case alignFaces, alignCircularEdges, moveBodies
         case thinExtrude, sketchPlaneHole, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
         case vertexPlaneSketch, explodedView, assemblyMotion, screwDrive
         case makeInstanceIndependent, insertReusablePart, partLibrary, saveBodyToLibrary, partsList
@@ -179,6 +179,10 @@ struct CommandSearch: View {
             }) { $0.requestImageExport(subject) }
             case .alignFaces: Spec("Align Faces", "position move rotate mating planar faces contact gap centroids", { $0.canBeginAlignment(.faces) ? nil : "Create two active bodies with planar faces" }) { $0.beginAlignment(.faces) }
             case .alignCircularEdges: Spec("Align Circular Edges", "position move rotate coaxial axis shaft bore hole rim concentric center offset twist", { $0.canBeginAlignment(.circularEdges) ? nil : "Create two active bodies with circular edges" }) { $0.beginAlignment(.circularEdges) }
+            case .moveBodies: Spec("Move Bodies", "translate rotate rigid group solids shared pivot placement",
+                                   { $0.canBeginBodyGroupMove ? nil : "Finish the active edit and show at least two independently movable bodies" }) {
+                $0.requestBodyGroupMove()
+            }
             case .thinExtrude: Spec("Thin Extrude", "thin wall rib open path sketch profile thickness extrusion", { $0.canBegin(.extrude) ? nil : "Finish a sketch to use as the wall path" }) { $0.beginThinExtrude() }
             }
         }
@@ -225,7 +229,7 @@ struct CommandSearch: View {
                 ]
             } else if document.canStartFeature {
                 let historyAndInspection: [Self] = document.featureInsertion == nil
-                    ? [.edit, .featureMove, .featureInsert, .makeInstanceIndependent, .insertReusablePart, .partLibrary, .saveBodyToLibrary, .partsList, .measure,
+                    ? [.edit, .featureMove, .featureInsert, .moveBodies, .makeInstanceIndependent, .insertReusablePart, .partLibrary, .saveBodyToLibrary, .partsList, .measure,
                        .measureAngle, .measureFaceDistance, .measureEdgeDistance,
                        .measureEdgeFaceDistance, .measureVertexFaceDistance, .measureVertexEdgeDistance,
                        .measureCenterDistance, .measurePitchCircle, .measureWallThickness, .massProperties, .clearance, .explodedView,

@@ -241,6 +241,17 @@ public struct PartEvaluation: Sendable {
         return fitFollowLinks.contains { $0.child.bodyId == bodyID }
     }
 
+    /// Placement endpoints require a joint, drive, or fitted-part edit to retain their relationship.
+    public var bodyGroupMoveRestrictedIDs: Set<CADID> {
+        var bodies = Set(assembly.placements.keys)
+        for joint in package.manifest.assemblyJoints { bodies.formUnion([joint.parent.bodyID, joint.child.bodyID]) }
+        for drive in package.manifest.screwDrives { bodies.formUnion([drive.shaft.bodyID, drive.nut.bodyID]) }
+        for link in fitFollowLinks where active[link.child.bodyId] != nil {
+            bodies.formUnion([link.source.bodyId, link.child.bodyId])
+        }
+        return bodies
+    }
+
     /// Final assembly placement stays separate from the cached authored history.
     public func assembledBody(_ version: BodyVersion) -> EvaluatedBody? {
         if active[version.bodyId] == version {

@@ -478,6 +478,8 @@ struct WorkspaceView: View {
     @State private var modelFocus: ModelFocus?
     @State private var pendingExport: SceneDocument.ExchangeSaveJob?
     @State private var pendingFileOutput: (SceneDocument.FileOutput, SceneDocument.SaveOrExportRequest)?
+    @State private var bodyGroupMoveRequest: BodyGroupMovePanel.Request?
+    @State private var pendingBodyGroupMove: BodyGroupMovePanel.Submission?
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -526,6 +528,12 @@ struct WorkspaceView: View {
             }
         }
         .sheet(isPresented: $document.commandSearch, onDismiss: openRequestedPartCommand) { CommandSearch(document: document) }
+        .sheet(item: $bodyGroupMoveRequest, onDismiss: previewBodyGroupMove) { request in
+            BodyGroupMovePanel(request: request) { submission in
+                pendingBodyGroupMove = submission
+                bodyGroupMoveRequest = nil
+            }
+        }
         .sheet(item: $document.saveOrExportRequest, onDismiss: openFileOutput) { request in
             SaveOrExportPanel(request: request) { choice in
                 guard document.saveOrExportRequest?.id == request.id else { return }
@@ -580,6 +588,7 @@ struct WorkspaceView: View {
 
     private func openRequestedPartCommand() {
         if document.takeSaveOrExportRequest() { document.showSaveOrExport() }
+        else if document.takeBodyGroupMoveRequest() { openBodyGroupMove() }
         else if let capturing = document.takePartLibraryRequest() { openPartLibrary(capturing) }
         else if document.takePartsListRequest() { openPartsList() }
         else if document.takeModelingWorkflowsRequest() { openModelingWorkflows() }
@@ -588,12 +597,24 @@ struct WorkspaceView: View {
         else if document.takeNativeInsertionPickerRequest() { openReusablePart() }
     }
 
+    private func openBodyGroupMove() {
+        guard document.canBeginBodyGroupMove else { return }
+        bodyGroupMoveRequest = BodyGroupMovePanel.Request(document: document)
+    }
+
+    private func previewBodyGroupMove() {
+        guard let submission = pendingBodyGroupMove else { return }
+        pendingBodyGroupMove = nil
+        document.previewBodyGroupMove(submission.targets, transform: submission.transform, revision: submission.revision)
+    }
+
     private var ledger: some View {
         let dedicatedInspector = document.sketch != nil || document.isChoosingSketchPlane || document.pathPlane != nil
             || document.midplane != nil || document.angledPlane != nil || document.vertexPlane != nil
             || (document.command != nil && !isInlineScrubbing) || document.faceRepair != nil
             || document.modelingPlan?.isActive == true || document.confirmation != nil || document.isEditingParameters || document.featureMove != nil
             || document.independentInstance != nil || document.nativeInsertion != nil || document.productConfigurationEditorID != nil
+            || document.isPreparingBodyGroupMove
             || document.manufacturingChecksEditorID != nil
             || document.explodedEditorID != nil || document.assemblyMotionEditorID != nil || !document.importIssues.isEmpty
         return VStack(spacing: 0) {
@@ -766,6 +787,7 @@ struct WorkspaceView: View {
                     Button("Find Command…", action: document.showCommandSearch).disabled(!document.canFindCommand)
                     Button("Parameters…", action: document.beginParameterEditing).disabled(!document.canEditParameters)
                     Button("Product Configurations…", action: document.beginProductConfigurations).disabled(!document.canEditProductConfigurations)
+                    Button("Move Bodies…", action: openBodyGroupMove).disabled(!document.canBeginBodyGroupMove)
                     Button("Assembly Motion…", action: document.beginAssemblyMotion).disabled(!document.canEditAssemblyMotion)
                     Button("Manufacturing Checks…", action: document.beginManufacturingChecks).disabled(!document.canBeginManufacturingChecks)
                     Button("Exploded View…", action: document.beginExplodedView).disabled(!document.canEditExplodedView)
@@ -805,6 +827,11 @@ struct WorkspaceView: View {
     @ViewBuilder private var inspector: some View {
         if let plan = document.modelingPlan, plan.isActive {
             modelingPlanInspector(plan)
+        } else if document.isPreparingBodyGroupMove {
+            VStack(alignment: .leading, spacing: 10) {
+                ProgressView("Preparing Move…").controlSize(.small)
+                Button("Cancel", action: document.cancelCommand).keyboardShortcut(.cancelAction)
+            }.padding(14)
         } else if let insertion = document.nativeInsertion {
             NativeInsertionEditor(document: document, draft: insertion).id(insertion.id)
         } else if let configurationEditorID = document.productConfigurationEditorID {
@@ -1177,10 +1204,13 @@ struct WorkspaceView: View {
         let proposedLinks = FeatureReferences.links(in: candidate.result), currentLinks = FeatureReferences.links(in: document.part)
         let move = document.featureMove, insertion = document.featureInsertion
         let instance = document.independentInstance
+        let bodyGroupCount = candidate.bodyGroupMoveCount
         let hasWarnings = move == nil ? !issues.isEmpty : issues.contains(where: \.isFailure)
         let position = move.flatMap { draft in draft.destination.map { featureMovePosition($0, in: featureMoveNeighbors(draft), links: currentLinks) } }
         let title: String, applyTitle: String, icon: String
-        if insertion != nil {
+        if bodyGroupCount > 0 {
+            title = "Review Body Move"; applyTitle = "Apply Move"; icon = "move.3d"
+        } else if insertion != nil {
             title = "Review Feature Insertion"; applyTitle = issues.isEmpty ? "Insert Feature" : "Keep Insertion"
             icon = "arrow.up.arrow.down"
         } else if move != nil {
@@ -1194,7 +1224,9 @@ struct WorkspaceView: View {
         let bodies = document.displayPart.visibleBodies, anyRetained = bodies.contains { section?.retainsAny(of: $0.scene.properties) ?? true }
         return VStack(alignment: .leading, spacing: 10) {
             Label(title, systemImage: hasWarnings ? "exclamationmark.triangle" : icon).font(.headline)
-            if let insertion, let anchor = currentLinks[insertion.anchor] {
+            if bodyGroupCount > 0 {
+                LabeledContent("Bodies moved", value: bodyGroupCount.formatted()).font(.caption)
+            } else if let insertion, let anchor = currentLinks[insertion.anchor] {
                 LabeledContent("Proposed position", value: "Before \(anchor.title)").font(.caption)
                 if let id = candidate.insertionContinuation, let nextFeature = proposedLinks[id] {
                     LabeledContent("Continues into", value: nextFeature.title).font(.caption)
@@ -1218,7 +1250,7 @@ struct WorkspaceView: View {
             if document.removedBodyCount > 0 {
                 LabeledContent("Bodies removed", value: document.removedBodyCount.formatted()).font(.caption).foregroundStyle(style.secondary)
             }
-            if !issues.isEmpty || (move == nil && insertion == nil && instance == nil) {
+            if !issues.isEmpty || (move == nil && insertion == nil && instance == nil && bodyGroupCount == 0) {
                 Text("\(issues.count) affected \(issues.count == 1 ? "feature" : "features")").font(.caption).foregroundStyle(style.secondary)
             }
             ScrollView {

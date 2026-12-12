@@ -17,6 +17,7 @@ public final class PartHistory {
         public let downstreamProblems: [DownstreamProblem]
         /// The existing consumer redirected to the newly inserted body version.
         public let insertionContinuation: CADID?
+        public fileprivate(set) var bodyGroupMoveCount = 0
     }
 
     public let sessionId = CADID()
@@ -89,6 +90,91 @@ public final class PartHistory {
     public func prepare(_ package: PartPackage, editing: CADID? = nil,
                         deletingOrSuppressing: CADID? = nil) async throws -> Candidate {
         try await prepare(package, editing: editing, deletingOrSuppressing: deletingOrSuppressing, review: .edit)
+    }
+
+    /// Authors separate editable Move features while verifying and committing their common pose atomically.
+    public func prepareBodyGroupMove(_ targets: [BodyVersion], transform: RigidTransform) async throws -> Candidate {
+        let before = current
+        let selected = Set(targets.map(\.bodyId))
+        guard targets.count >= 2, selected.count == targets.count else {
+            throw SketchError.invalid("Choose at least two distinct bodies to move.")
+        }
+        guard transform.faceAlignment == nil, transform.pivot != .bodyCentroid else {
+            throw SketchError.invalid("Use world axes and one shared pivot for all selected bodies.")
+        }
+        try transform.validatePivot()
+        guard (0..<3).allSatisfy({
+            (-2 * Double.pi...2 * Double.pi).contains(transform.rotation[$0])
+                && RigidTransform.pivotRange.contains(transform.translation[$0])
+        }) else {
+            throw SketchError.invalid("Enter rotations within ±360° and translations within ±100,000 mm.")
+        }
+        let radians = transform.rotation
+        let rotation = simd_quatd(angle: radians.z, axis: SIMD3(0, 0, 1))
+            * simd_quatd(angle: radians.y, axis: SIMD3(0, 1, 0))
+            * simd_quatd(angle: radians.x, axis: SIMD3(1, 0, 0))
+        let pivot: SIMD3<Double>
+        if case .custom(let point) = transform.pivot { pivot = point } else { pivot = .zero }
+        let pose = AssemblyRigidPose(rotation: rotation, translation: pivot - rotation.act(pivot) + transform.translation)
+        guard !pose.matches(.identity) else { throw SketchError.invalid("Enter a move that changes the bodies’ placement.") }
+
+        let restricted = before.bodyGroupMoveRestrictedIDs
+        var package = before.package
+        var expected = before.active
+        var steps: [(source: BodyVersion, result: BodyVersion)] = []
+        for target in targets {
+            guard before.active[target.bodyId] == target, before.versions[target] != nil else {
+                throw SketchError.invalid("A selected body changed. Choose its current version.")
+            }
+            guard !restricted.contains(target.bodyId) else {
+                throw SketchError.invalid("A selected body is driven by or supports an assembly placement. Edit its placement relationship.")
+            }
+            let move = Feature(.transform(transform), inputs: [.target(target)], name: "Move Body with Group")
+            let result = BodyVersion(target.bodyId, move.id)
+            package.manifest.features.append(move)
+            expected[target.bodyId] = result
+            steps.append((target, result))
+        }
+        var candidate = try await prepare(package)
+        try Task.checkCancellation()
+        guard candidate.generation == generation else {
+            throw SketchError.invalid("The document changed during the group move preview.")
+        }
+        let after = candidate.result
+        for step in steps {
+            if let failure = after.geometryFailures[step.result.featureId] { throw failure }
+            if let message = after.states[step.result.featureId]?.message { throw SketchError.invalid(message) }
+        }
+        guard after.active == expected, candidate.downstreamProblems.isEmpty,
+              before.states.allSatisfy({ after.states[$0.key] == $0.value }),
+              before.assembly.diagnostics == after.assembly.diagnostics,
+              before.assembly.screwDriveDiagnostics == after.assembly.screwDriveDiagnostics,
+              before.assembly.fittedDiagnostics == after.assembly.fittedDiagnostics else {
+            throw SketchError.invalid("The group move could not preserve all existing solids and placement relationships.")
+        }
+        for step in steps {
+            guard after.states[step.result.featureId] == .valid,
+                  let source = before.versions[step.source], let moved = after.versions[step.result],
+                  let native = after.resolvedAxisMoves[step.result.featureId],
+                  pose.matches(.init(rotation: native.rotation, translation: native.translation)),
+                  pose.composed(with: before.resolvedPlacement(for: step.source)).matches(after.resolvedPlacement(for: step.result)),
+                  moved.rgba == source.rgba else {
+                throw SketchError.invalid("A selected body could not keep the common rigid placement.")
+            }
+            let original = source.scene.properties, result = moved.scene.properties
+            guard result.solidCount == original.solidCount, result.volume.isFinite,
+                  abs(result.volume - original.volume) <= max(1e-8, original.volume * 1e-8) else {
+                throw SketchError.invalid("A selected body could not keep its native volume.")
+            }
+        }
+        for (body, version) in before.active where !selected.contains(body) {
+            guard before.resolvedPlacement(for: version).matches(after.resolvedPlacement(for: version)),
+                  before.versions[version]?.scene.solid === after.versions[version]?.scene.solid else {
+                throw SketchError.invalid("The group move would change an unselected body.")
+            }
+        }
+        candidate.bodyGroupMoveCount = steps.count
+        return candidate
     }
 
     public func prepareParameterEdit(_ package: PartPackage) async throws -> Candidate {
@@ -668,7 +754,7 @@ public final class PartHistory {
         guard let candidate, candidate.generation == previousGeneration else { return nil }
         var result = candidate.result; result.reidentify(id)
         return Candidate(generation: generation, result: result, downstreamProblems: candidate.downstreamProblems,
-                         insertionContinuation: candidate.insertionContinuation)
+                         insertionContinuation: candidate.insertionContinuation, bodyGroupMoveCount: candidate.bodyGroupMoveCount)
     }
 
     public func commit(_ candidate: Candidate) throws {

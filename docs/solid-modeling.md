@@ -243,6 +243,12 @@ Select one visible solid and start **Move / Rotate → By Axes**. Drag an **X**,
 
 Press Escape during a drag to restore the previous draft. Orbit to expose an end-on arrow or an edge-on ring. Use the inspector fields while Blueprint or Section is open. After typing a move, choose **Preview** to place the handles on the current native result. For a **Body Centroid** pivot, Preview calculates the exact center of mass before the rings appear.
 
+## Move bodies together
+
+1. Choose **Model → Move Bodies…** or search for **Move Bodies** with Command-K. Check at least two visible solids. The checklist identifies bodies whose placement is controlled by an assembly relationship.
+2. Choose **World Origin** or enter a shared **World Point**. Enter rotations in degrees and signed translations in the document units. MacCad rotates every solid about that point in X, Y, Z order, then applies the same translation.
+3. Choose **Preview**, compare **Current** and **Proposed**, then choose **Apply Move**. MacCad creates one editable Move / Rotate feature for each body. One Undo reverses the entire placement.
+
 ## Place a linked instance
 
 Select a source solid and choose **Create Linked Instance…** in its inspector or **Model → Linked Instance…**. Each feature creates one placed copy. Enter its rotation, pivot, and signed displacement, using named parameters if needed. Choose **Preview** and **Fit Source and Instance**, then **Apply**. Each instance has its own body name, visibility, and placement. Select its **Linked Instance** feature to change its placement or find the source in **References**.

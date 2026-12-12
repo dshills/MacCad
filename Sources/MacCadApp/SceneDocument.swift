@@ -732,6 +732,8 @@ final class SceneDocument: ObservableObject {
         }
     }
     private var pendingNativeInsertionPicker = false
+    private var pendingBodyGroupMove = false
+    @Published private(set) var isPreparingBodyGroupMove = false
     private var pendingPartLibrary: Bool?
     private var pendingPartsList = false
     private var pendingModelingWorkflows = false
@@ -2593,6 +2595,60 @@ final class SceneDocument: ObservableObject {
         return pendingNativeInsertionPicker && canInsertReusablePart
     }
 
+    private var bodyGroupMoveVisibleIDs: Set<CADID> {
+        let visible = visibleBodyIDs.subtracting(temporarilyHiddenBodyIDs)
+        if showsBodyIsolation, let isolation = bodyIsolation { return visible.intersection(isolation.ids) }
+        return visible
+    }
+
+    var canBeginBodyGroupMove: Bool {
+        guard canInsertReusablePart, workspace == .solid, !showsStudio, workflowRecording == nil else { return false }
+        let available = bodyGroupMoveVisibleIDs.subtracting(part.bodyGroupMoveRestrictedIDs)
+        return part.active.keys.lazy.filter { available.contains($0) }.prefix(2).count == 2
+    }
+
+    var suggestedBodyGroupMoveBodies: [CADID] {
+        let selected = Set(focusedBodies.map(\.id) + picks.map(\.version.bodyId))
+        let available = selected.intersection(bodyGroupMoveVisibleIDs).subtracting(part.bodyGroupMoveRestrictedIDs)
+        return part.package.manifest.bodies.map(\.id).filter { available.contains($0) && part.active[$0] != nil }
+    }
+
+    func bodyGroupMoveIssue(for body: CADID) -> String? {
+        guard part.active[body] != nil else { return "This body is unavailable." }
+        guard bodyGroupMoveVisibleIDs.contains(body) else { return "Show this body in Solid view to include it." }
+        return part.bodyGroupMoveRestrictedIDs.contains(body) ? "This body participates in an assembly placement." : nil
+    }
+
+    func requestBodyGroupMove() {
+        if canBeginBodyGroupMove { pendingBodyGroupMove = true }
+    }
+
+    func takeBodyGroupMoveRequest() -> Bool {
+        defer { pendingBodyGroupMove = false }
+        return pendingBodyGroupMove && canBeginBodyGroupMove
+    }
+
+    @discardableResult
+    func previewBodyGroupMove(_ targets: [BodyVersion], transform: RigidTransform,
+                              revision: UInt64) -> Task<Void, Never>? {
+        guard canBeginBodyGroupMove, !commandSearch, revision == part.package.manifest.revision,
+              targets.allSatisfy({ bodyGroupMoveIssue(for: $0.bodyId) == nil }) else {
+            report(SketchError.invalid("The document or available bodies changed. Choose the bodies again."))
+            return nil
+        }
+        finishMeasurement()
+        let operation = run(previewing: true, then: { $0.isPreparingBodyGroupMove = false }) { document in
+            let candidate = try await document.history.prepareBodyGroupMove(targets, transform: transform)
+            try Task.checkCancellation()
+            guard document.part.package.manifest.revision == revision else {
+                throw SketchError.invalid("The document changed during the group move preview.")
+            }
+            document.review(candidate, fitComparison: true)
+        }
+        isPreparingBodyGroupMove = true
+        return operation
+    }
+
     @discardableResult
     func beginNativeInsertion(from url: URL) -> Task<Void, Never>? {
         guard canInsertReusablePart, !commandSearch else { return nil }
@@ -3463,7 +3519,7 @@ final class SceneDocument: ObservableObject {
         retireIntersectingProfileTargetCapture()
         cancelHolePointPlacement()
         revision += 1; load?.cancel(); load = nil
-        openingNativeFile = false; importingSTEP = false; pendingPreview = nil
+        openingNativeFile = false; importingSTEP = false; pendingPreview = nil; isPreparingBodyGroupMove = false
         if isPreviewing {
             transientPreview = nil
             if !keepingPreview { settledPreview = nil }

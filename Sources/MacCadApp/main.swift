@@ -91,7 +91,8 @@ final class MacCadWindow: NSWindow, NSDraggingDestination {
            event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
            attachedSheet == nil, let document = sceneDocument {
             if document.canInspectTimelineChange, document.timelineBuildStory.dismiss() { return }
-            if document.sketch != nil || document.command != nil || document.modelingPlan?.isActive == true {
+            if document.sketch != nil || document.command != nil || document.modelingPlan?.isActive == true
+                || document.isPreparingBodyGroupMove || (document.confirmation?.bodyGroupMoveCount ?? 0) > 0 {
                 if !event.isARepeat, document.isRebuildingSketch || !ModelDimensionField.cancelFocusedValue(in: self) {
                     document.cancelCommand()
                 }

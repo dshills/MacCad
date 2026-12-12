@@ -3275,6 +3275,14 @@ Mixed and multiple items, nonlocal URLs, STEP, canceled drops, and stale drag se
 
 The full Xcode suite for package drops and feature comparisons passed 1,180 tests with three opt-in skips and zero failures in 309.71 seconds of testing. Build input checksums and the recovery inventory matched their baselines. The test hosts exited, and both managed scratch and MacCad entries in `/tmp` were empty.
 
+## Move Bodies with a shared world pivot
+
+The hosted MacCad app read bare lengths in centimeters, explicit millimeter values, and a 90° Z rotation from the Move Bodies panel parser. Native review showed Current and Proposed at the same scale. Applying the rotation about (10, 20, 0) mm and translation (7, −3, 2) mm placed the first plate at bounds (7, 17, 2)–(17, 37, 6) mm and the second at (12, 47, 2)–(17, 57, 8) mm. OCCT retained their 800 and 300 mm³ volumes and exact 10 mm separation. A third solid stayed stationary.
+
+Cancel preserved the original package. Save a Copy wrote the original placements and kept the two-body review ready to apply in the copy. Apply added two editable Move / Rotate features in one revision and one Undo. Redo and a native save and reopen kept both body identities and placements. Editing the first plate's upstream thickness rebuilt its moved shape. A move beyond the modeling envelope, a stale body version, and a body controlled by a fixed joint were refused. All three focused tests passed.
+
+The final Xcode suite covered Move Bodies, Slate Gradient, and hosted window lifecycle with 1,185 passes, three opt-in skips, and zero failures in 307.80 seconds. The grouped-hole window case passed three focused repetitions and the integrated run. Source and recovery checksums matched. The hosted app exited after testing, and managed scratch, MacCad entries in `/tmp`, and the temporary test window state were cleared.
+
 ## Compare a modeling feature
 
 The hosted Solid workspace opened **Four Counterbored Holes** on the Counterbored Mounting Plate while **10 mm Plate Blank** stayed selected. The comparison showed one solid in each frame. The updated cyan plate showed all four new counterbores. Stock volume decreased from 44,000 mm³ to 42,462.882 mm³. The exact difference matched −489.28π mm³. Both views used the same isometric framing.

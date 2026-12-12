@@ -59,6 +59,10 @@ For feature comparisons, show the mounting plate before and after its four count
 
 For native package drops, open a valid Finder item from a dirty document and edit the newly opened project. Preserve the original document and Undo. Verify duplicate focus and rejection of invalid, mixed, and multiple items. [Native file guide](docs/inspection-and-exchange.md#open-export-and-recover-files)
 
+For shared rigid placement, rotate two solids about one world point, translate them, and compare Current and Proposed at the same scale. Verify exact volumes, bounds, and clearance, leave a third solid stationary, and check one Undo, Redo, package reopening, and replay after an upstream edit. If one body cannot move, preserve both original bodies. [Move Bodies guide](docs/solid-modeling.md#move-bodies-together)
+
+For component ownership, create two named components, activate each, and construct a sketch and solid in each local workspace. Verify scope in both the pickers and native validation, preserve stable ownership through body updates and Undo, and save and reopen with both solids editable. Then verify component placement changes world geometry and exchange bounds while preserving local sketch coordinates. Placed projections shall use the relative component pose and report unsupported oblique links.
+
 For contextual sketch relations, preview the solved geometry and downstream solids before applying. Verify a skewed plate's changed exact volume, grouped constraints in one Sketch Undo, and rejection of conflicts, stale selections, and failed native rebuilds. [Sketch relation guide](docs/sketching.md#preview-a-sketch-relation)
 
 For analytic sketch snaps, use finite lines and arcs at two zooms, draw from an external anchor to a circular tangent, and hold Option to place the raw point. Verify that a retained Horizontal guide survives sketch Undo and Redo, a driving dimension edit, native replay, and reopening. [Drawing snap guide](docs/sketching.md#snap-while-drawing)
