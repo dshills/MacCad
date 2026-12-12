@@ -7,7 +7,7 @@ public enum ModelDiagnostics {
     public enum Command: String {
         case sketch, extrude, revolve, loft, sweep, cut, hole, boolean, fillet, chamfer, shell, draft
         case transform, bodyScale, bodyPattern, bodyMirror, bodySplit, bodyInstance, fittedPart, thread, leadScrew, matchingNut, socketHeadFastener
-        case stepImport, open, save
+        case repeatFeature, stepImport, open, save
     }
     public enum Phase: String { case solve, evaluate, read, write }
     public enum Code: String { case badInput, missingReference, kernel, file, solver }
@@ -65,6 +65,19 @@ public struct ScopedJoinResult: Sendable {
     public let primary: BodyVersion
     public let absorbed: [BodyVersion]
     public let addedVolume: Double
+}
+
+public struct FeatureRepeatResult: Sendable {
+    public let target: BodyVersion
+    /// Zero-based pattern ordinals with new material change. Index zero is the existing source.
+    public let positions: Set<Int>
+    public let volumeChange: Double
+}
+
+private extension AssemblyRigidPose {
+    func repeatFrame(_ frame: SketchFrame) -> SketchFrame {
+        SketchFrame(origin: point(frame.origin), xDirection: rotation.act(frame.xDirection), yDirection: rotation.act(frame.yDirection))
+    }
 }
 
 public enum BodyCopyPlacement: Sendable {
@@ -135,6 +148,8 @@ public struct PartEvaluation: Sendable {
     public fileprivate(set) var holeEndPlanes: [CADID: (origin: SIMD3<Double>, normal: SIMD3<Double>)] = [:]
     /// Zero-based authored positions with proved material removal on each grouped Hole output.
     public fileprivate(set) var holeCutPositionOffsets: [BodyVersion: Set<Int>] = [:]
+    public fileprivate(set) var repeatSourceFrames: [CADID: SketchFrame] = [:]
+    public fileprivate(set) var repeatResults: [CADID: [FeatureRepeatResult]] = [:]
     public fileprivate(set) var patternCutDiagnostics: [CADID: CutPatternDiagnostics] = [:]
     public fileprivate(set) var scopedCutRemovals: [CADID: [ScopedCutRemoval]] = [:]
     public fileprivate(set) var scopedJoinResults: [CADID: ScopedJoinResult] = [:]
@@ -364,6 +379,96 @@ public struct PartEvaluation: Sendable {
         return package.manifest.bodies.compactMap { available[$0.id] }
     }
 
+    /// The live, explicitly descended stocks of a supported earlier operation, in source order.
+    public func repeatTargetVersions(source: CADID, mode: FeatureRepeatParameters.Mode,
+                                     before: CADID? = nil) throws -> [BodyVersion] {
+        guard let feature = feature(id: source), states[source] == .valid,
+              let index = featureIndices[source], before.flatMap({ featureIndices[$0] }).map({ index < $0 }) ?? true else {
+            throw GeometryFailure.unavailableInput("Choose an available earlier Hole or Extrude as the repeat source.",
+                                                   producer: source, field: .profile)
+        }
+        guard feature.repeatSourceMode == mode else {
+            throw GeometryFailure(.reference, "Choose a source operation with the original Cut or Join mode and a supported depth.",
+                                  fields: .profile, blockingReference: .init(featureID: source, field: .profile, reason: .missingReference))
+        }
+        let available = before.map { Dictionary(uniqueKeysWithValues: bodies(before: $0).map { ($0.id, $0.version) }) } ?? active
+        let targets = try feature.outputs.enumerated().map { offset, output in
+            let original = BodyVersion(output.bodyId, source)
+            guard output.disposition == .update, versions[original] != nil, let target = available[output.bodyId],
+                  followsRepeatSource(target, from: original) else {
+                throw GeometryFailure(.reference, "Repeat stock \(offset + 1) no longer follows the selected source. Move the repeat earlier or repair the source.",
+                                      fields: .target, inputIndex: offset,
+                                      blockingReference: .init(featureID: source, field: .target, reason: .missingReference))
+            }
+            return target
+        }
+        guard !targets.isEmpty else {
+            throw GeometryFailure.unavailableInput("The selected source has no published stock to repeat.", producer: source, field: .profile)
+        }
+        _ = try repeatPlacement(from: source, to: targets)
+        return targets
+    }
+
+    /// Source plane as carried by any intervening rigid moves of the stock.
+    public func repeatSourceFrame(source: CADID, before: CADID? = nil) -> SketchFrame? {
+        guard let seed = feature(id: source), let mode = seed.repeatSourceMode,
+              let targets = try? repeatTargetVersions(source: source, mode: mode, before: before),
+              let placement = try? repeatPlacement(from: source, to: targets) else { return nil }
+        let frame: SketchFrame?
+        if case .extrude(let parameters) = seed.parameters, case .profile(let id)? = seed.inputs.first,
+           let sketch = sketches[id] {
+            frame = try? ExtrudeParameters.startFrame(from: sketch.frame, offset: parameters.startOffset)
+        } else { frame = holeLayoutFrames[source] }
+        return frame.map { placement.repeatFrame($0) }
+    }
+
+    /// Drawing diagnostics for new Hole copies. The original is drawn under its source feature.
+    public func repeatDrawingCutDiagnostics(for feature: CADID, on stock: BodyVersion? = nil) -> CutPatternDiagnostics? {
+        guard let repeatFeature = self.feature(id: feature), case .repeatFeature(let parameters) = repeatFeature.parameters,
+              parameters.mode == .cut, let source = repeatFeature.repeatSourceID,
+              case .hole? = self.feature(id: source)?.parameters,
+              let results = repeatResults[feature], results.map(\.target) == repeatFeature.repeatTargets,
+              !results.isEmpty else { return nil }
+        let proved: Set<Int>
+        if let stock {
+            guard let result = results.first(where: { $0.target == stock || BodyVersion($0.target.bodyId, feature) == stock }) else { return nil }
+            proved = result.positions
+        } else { proved = Set(results.flatMap(\.positions)) }
+        guard !proved.isEmpty, proved.isSubset(of: 1..<parameters.count) else { return nil }
+        return CutPatternDiagnostics(positionsWithoutMaterial: (2...parameters.count).filter { !proved.contains($0 - 1) },
+                                     coincidentPositions: [], omittedPositions: [1])
+    }
+
+    private func followsRepeatSource(_ current: BodyVersion, from source: BodyVersion) -> Bool {
+        var version = current, visited: Set<BodyVersion> = []
+        while version != source {
+            guard visited.insert(version).inserted, let writer = feature(id: version.featureId),
+                  let prior = writer.updatedTargets.first(where: { $0.bodyId == version.bodyId }) else { return false }
+            if case .bodyScale = writer.parameters { return false }
+            version = prior
+        }
+        return true
+    }
+
+    fileprivate func repeatPlacement(from source: CADID, to targets: [BodyVersion]) throws -> AssemblyRigidPose {
+        var delta: AssemblyRigidPose?
+        for (index, target) in targets.enumerated() {
+            let original = BodyVersion(target.bodyId, source)
+            let current = authoredPlacement(for: target), initial = authoredPlacement(for: original)
+            let same = current.rotation.vector == initial.rotation.vector && current.translation == initial.translation
+            let composed: AssemblyRigidPose = same ? .identity : current.composed(with: initial.inverse)
+            if let first = delta {
+                let relative = first.rotation.inverse * composed.rotation
+                guard simd_length(relative.imag) <= 1e-10,
+                      simd_distance(first.translation, composed.translation) <= 1e-7 else {
+                    throw GeometryFailure(.invalidInput, "The source stocks moved separately. Repeat before those moves or place the stocks together.",
+                                          fields: .target, inputIndex: index)
+                }
+            } else { delta = composed }
+        }
+        return delta ?? .identity
+    }
+
     /// A historical view for choosing geometry and profiles before inserting a feature.
     public func historyPrefix(before anchor: CADID) -> PartEvaluation? {
         guard let boundary = featureIndices[anchor] else { return nil }
@@ -393,6 +498,8 @@ public struct PartEvaluation: Sendable {
         result.holeOutwardNormals = holeOutwardNormals.filter { featureIDs.contains($0.key) }
         result.holeEndPlanes = holeEndPlanes.filter { featureIDs.contains($0.key) }
         result.holeCutPositionOffsets = holeCutPositionOffsets.filter { featureIDs.contains($0.key.featureId) }
+        result.repeatSourceFrames = repeatSourceFrames.filter { featureIDs.contains($0.key) }
+        result.repeatResults = repeatResults.filter { featureIDs.contains($0.key) }
         result.patternCutDiagnostics = patternCutDiagnostics.filter { featureIDs.contains($0.key) }
         result.scopedCutRemovals = scopedCutRemovals.filter { featureIDs.contains($0.key) }
         result.scopedJoinResults = scopedJoinResults.filter { featureIDs.contains($0.key) }
@@ -653,6 +760,10 @@ public struct PartEvaluation: Sendable {
             let produced = feature.outputs.compactMap { previous.versions[BodyVersion($0.bodyId, feature.id)] }
             guard !produced.isEmpty else { return false }
             if feature.isScopedProfileCut, produced.count != feature.profileCutTargets.count { return false }
+            if case .repeatFeature = feature.parameters {
+                guard produced.count == feature.repeatTargets.count,
+                      previous.repeatResults[feature.id]?.count == produced.count else { return false }
+            }
             if feature.isScopedHole {
                 guard produced.count == feature.holeTargets.count,
                       produced.allSatisfy({ previous.holeCutPositionOffsets[$0.version] != nil }) else { return false }
@@ -670,6 +781,8 @@ public struct PartEvaluation: Sendable {
         holeLayoutFrames[feature.id] = previous.holeLayoutFrames[feature.id]
         holeOutwardNormals[feature.id] = previous.holeOutwardNormals[feature.id]
         holeEndPlanes[feature.id] = previous.holeEndPlanes[feature.id]
+        repeatSourceFrames[feature.id] = previous.repeatSourceFrames[feature.id]
+        repeatResults[feature.id] = previous.repeatResults[feature.id]
         patternCutDiagnostics[feature.id] = previous.patternCutDiagnostics[feature.id]
         scopedCutRemovals[feature.id] = previous.scopedCutRemovals[feature.id]
         scopedJoinResults[feature.id] = previous.scopedJoinResults[feature.id]
@@ -1230,6 +1343,8 @@ public struct PartEvaluator: Sendable {
             if parameters.pattern != nil || sketchLocations != nil {
                 result.patternCutDiagnostics[feature.id] = geometry.cutPatternDiagnostics(of: solid, omittingPositions: omittedPositions)
             }
+        case .repeatFeature(let parameters):
+            try await publishFeatureRepeat(parameters, feature: feature, index: index, result: &result)
         case .shell(let parameters):
             let target = try requireTarget(feature, in: result, message: "Select a body to shell.")
             guard case .face(let owner, let opening)? = feature.inputs.dropFirst().first, owner == target.version else {
@@ -1596,6 +1711,122 @@ public struct PartEvaluator: Sendable {
         let through = ExtrudeParameters(distance: 1, direction: .reverse, mode: .cut, extent: .throughAll)
         let inward = -through.sweepRange(frame: frame, targets: targets).distance
         return max(inward, (parameters.seat?.depth ?? 0) + 0.01)
+    }
+
+    private func repeatSeed(_ seed: Feature, for id: CADID, posedBy pose: AssemblyRigidPose,
+                            stocks: [SolidProperties], in result: PartEvaluation) async throws -> (Solid, SketchFrame) {
+        switch seed.parameters {
+        case .extrude(let parameters):
+            let prepared = try extrudeProfile(for: seed, parameters: parameters, in: result)
+            let tools = try await extrudeProfileTools(prepared.draft, frame: prepared.frame, parameters: parameters,
+                                                      targets: [], outputs: [])
+            guard tools.count == 1, let tool = tools.first else {
+                throw GeometryFailure(.unsupportedTopology, "Select an Extrude source that builds one swept tool. Its profile may include inner loops.",
+                                      fields: .profile)
+            }
+            let placed = if pose.rotation.imag != .zero || pose.translation != .zero {
+                try await geometry.transform(tool.solid, by: ResolvedFaceMove(rotation: pose.rotation, translation: pose.translation))
+            } else { tool.solid }
+            return (placed, pose.repeatFrame(prepared.frame))
+        case .hole(let parameters):
+            let inputs = try seed.validatedHoleInputs(parameters)
+            guard let stock = result.versions[inputs.owner] else {
+                throw GeometryFailure.unavailableInput("The original Hole entry stock is unavailable.", producer: seed.id, field: .profile)
+            }
+            let frames = try await geometry.holeFrames(of: inputs.entry, on: stock.scene.solid, preserving: parameters)
+            let cutter: SketchFrame
+            if let layout = inputs.sketch, let centers = parameters.sketchCenters {
+                let locations = try await holeSketchLocations(centers, sketchID: layout, on: frames.layout, requiringEntry: nil, in: result)
+                cutter = SketchFrame(origin: locations[0].center, xDirection: frames.cutter.xDirection, yDirection: frames.cutter.yDirection)
+            } else { cutter = frames.cutter }
+            // Every copy starts in the posed entry plane and keeps its inward axis.
+            // Bound the temporary drilling tool by the current stocks; the original Hole is never reapplied.
+            let placedCutter = pose.repeatFrame(cutter)
+            let length = holeCutterLength(parameters, in: placedCutter, targets: stocks)
+            return (try await geometry.holeTool(parameters, frame: placedCutter, length: length, id: id), pose.repeatFrame(frames.layout))
+        default:
+            throw GeometryFailure(.invalidInput, "Choose an earlier single-position Hole or distance Extrude.", fields: .profile)
+        }
+    }
+
+    private func publishFeatureRepeat(_ parameters: FeatureRepeatParameters, feature: Feature, index: Int,
+                                      result: inout PartEvaluation) async throws {
+        let inputs = try feature.validatedRepeatInputs(mode: parameters.mode)
+        let currentTargets = try result.repeatTargetVersions(source: inputs.source, mode: parameters.mode)
+        guard let source = result.package.manifest.features.first(where: { $0.id == inputs.source }) else {
+            throw GeometryFailure.unavailableInput("The source operation is unavailable.", producer: inputs.source, field: .profile)
+        }
+        let savedTargets = try scopedTargets(for: inputs.targets, in: result)
+        guard currentTargets == inputs.targets else {
+            throw GeometryFailure(.reference, "The repeat stock no longer matches the source. Reselect its source to repair the scope.",
+                                  fields: .target,
+                                  blockingReference: .init(featureID: inputs.source, field: .target, reason: .missingReference))
+        }
+        let pose = try result.repeatPlacement(from: inputs.source, to: currentTargets)
+        let (seed, placedFrame) = try await repeatSeed(source, for: feature.id, posedBy: pose,
+                                                       stocks: savedTargets.map { $0.body.scene.properties }, in: result)
+        if case .circular(let circle) = parameters.cutPattern, case .extrude = source.parameters,
+           case .profile(let id)? = source.inputs.first, let sketch = result.sketches[id] {
+            try circle.validateCenter(in: sketch.solution.sketch.coordinateSpace)
+        }
+        let placements = repeatPlacements(parameters.cutPattern, in: placedFrame)
+        let mode: ExtrudeParameters.Mode = parameters.mode == .cut ? .cut : .join
+        let repeated: (solids: [Solid], positions: [Set<Int>])
+        do {
+            repeated = try await geometry.repeatFeature(stocks: savedTargets.map { $0.body.scene.solid }, seed: seed,
+                                                        placements: placements, mode: mode, id: feature.id)
+        } catch let failure as GeometryFailure {
+            if failure.fields == [.profile], let slot = failure.inputIndex {
+                throw GeometryFailure(failure.kind, "Position \(slot + 1). \(failure.message)", fields: parameters.countField, inputIndex: slot)
+            }
+            if failure.fields == [.target], let slot = failure.inputIndex, savedTargets.indices.contains(slot) {
+                throw GeometryFailure(failure.kind, "Could not repeat on \(savedTargets[slot].label). \(failure.message)", fields: .target, inputIndex: slot)
+            }
+            throw failure
+        }
+        let copies = Set(1..<parameters.count)
+        guard repeated.solids.count == savedTargets.count, repeated.positions.count == savedTargets.count,
+              repeated.positions.allSatisfy({ !$0.isEmpty && $0.isSubset(of: copies) }),
+              Set(repeated.positions.flatMap { $0 }) == copies else {
+            throw GeometryFailure(.kernel, "The repeat proof does not match its selected stocks and positions.")
+        }
+        var updates: [EvaluatedBody] = [], changes: [FeatureRepeatResult] = []
+        for (offset, selected) in savedTargets.enumerated() {
+            try Task.checkCancellation()
+            let target = selected.body
+            let scene = try await geometry.scene(for: repeated.solids[offset])
+            let volume = scene.properties.volume - target.scene.properties.volume
+            guard scene.properties.solidCount == 1, volume.isFinite, parameters.mode == .cut ? volume < 0 : volume > 0 else {
+                throw GeometryFailure(.invalidShape, "Repeat on \(selected.label) must change material and leave one solid.",
+                                      fields: .target, inputIndex: offset)
+            }
+            updates.append(EvaluatedBody(version: BodyVersion(target.id, feature.id), scene: scene, rgba: target.rgba))
+            changes.append(FeatureRepeatResult(target: target.version, positions: repeated.positions[offset], volumeChange: volume))
+        }
+        try Task.checkCancellation()
+        result.package.manifest.features[index].outputs = inputs.targets.map { .updating($0.bodyId) }
+        result.publish(updates, replacing: inputs.targets, by: feature.id)
+        result.repeatSourceFrames[feature.id] = placedFrame
+        result.repeatResults[feature.id] = changes
+    }
+
+    private func repeatPlacements(_ pattern: CutPattern, in frame: SketchFrame) -> [ResolvedFaceMove] {
+        let identity = AssemblyRigidPose.identity.rotation
+        switch pattern {
+        case .rectangular(let grid):
+            return (0..<grid.rows).flatMap { row in
+                (0..<grid.columns).map { column in
+                    ResolvedFaceMove(rotation: identity, translation: Double(row) * grid.rowSpacing * frame.yDirection
+                                     + Double(column) * grid.columnSpacing * frame.xDirection)
+                }
+            }
+        case .circular(let circle):
+            let center = frame.world(circle.center)
+            return (0..<circle.count).map { index in
+                let rotation = simd_quatd(angle: circle.angle(at: index), axis: frame.normal)
+                return ResolvedFaceMove(rotation: rotation, translation: center - rotation.act(center))
+            }
+        }
     }
 
     private typealias GroupedHolePosition = (offset: Int, location: GeometryService.HoleSketchLocation)
@@ -1984,7 +2215,7 @@ private extension Feature {
         case .sweep(let p) where p.mode != .newBody: break
         case .bodyPattern(let p) where p.result == .joinSource: break
         case .bodyMirror(let p) where p.result == .joinSource: break
-        case .loftOnBody, .bodySplit, .hole, .thread, .shell, .draft, .boolean, .bodyScale,
+        case .loftOnBody, .bodySplit, .hole, .repeatFeature, .thread, .shell, .draft, .boolean, .bodyScale,
              .fillet, .variableFillet, .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: break
         default: return []
         }
@@ -1995,6 +2226,7 @@ private extension Feature {
         switch parameters {
         case .sketch: .sketch; case .extrude(let p): p.mode == .cut ? .cut : .extrude
         case .revolve: .revolve; case .loft, .hollowLoft, .loftOnBody: .loft; case .sweep: .sweep; case .hole: .hole
+        case .repeatFeature: .repeatFeature
         case .boolean: .boolean; case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: .chamfer
         case .shell: .shell; case .draft: .draft; case .transform: .transform
         case .thread: .thread

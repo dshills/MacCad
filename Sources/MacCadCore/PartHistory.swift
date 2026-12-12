@@ -410,6 +410,7 @@ public final class PartHistory {
         if feature.isScopedProfileCut { return feature.profileCutTargets }
         if feature.isScopedProfileJoin { return Array(feature.profileJoinTargets.prefix(1)) }
         if feature.isScopedHole { return feature.holeTargets }
+        if case .repeatFeature = feature.parameters { return feature.repeatTargets }
         switch feature.parameters {
         case .extrude(let p) where p.mode != .newBody: break
         case .revolve(let p) where p.mode != .newBody: break

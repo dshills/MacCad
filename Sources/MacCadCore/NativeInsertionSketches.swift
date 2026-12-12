@@ -64,7 +64,7 @@ struct NativeInsertionSketches {
         case .loft, .hollowLoft, .loftOnBody, .thread, .socketHeadFastener, .leadScrew, .matchingNut,
              .boolean, .fillet, .chamfer, .shell, .draft, .variableFillet,
              .twoDistanceChamfer, .distanceAngleChamfer, .transform, .bodyScale, .bodyPattern, .bodyMirror, .bodySplit,
-             .bodyInstance, .fittedPart, .importSTEP:
+             .bodyInstance, .fittedPart, .importSTEP, .repeatFeature:
             return sourceFeature.parameters
         }
     }

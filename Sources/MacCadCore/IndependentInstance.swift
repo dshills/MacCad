@@ -68,6 +68,7 @@ struct IndependentInstance {
             supported = extrusion.mode == .newBody ? extrusion.extent == .distance : extrusion.mode == .cut
         case .hole, .socketHeadFastener, .fillet, .chamfer, .variableFillet, .twoDistanceChamfer, .distanceAngleChamfer:
             supported = true
+        case .repeatFeature(let repeatParameters): supported = repeatParameters.mode == .cut
         case .transform(let move): supported = move.faceAlignment == nil
         case .importSTEP(_, let parts): supported = parts.count == 1
         default: supported = false
@@ -218,6 +219,9 @@ struct IndependentInstance {
             } else if case .profile(let profile) = input {
                 guard let replacement = featureIDs[profile] else { throw cannotReplay(original, "A source sketch is missing.") }
                 inputs.append(.profile(replacement))
+            } else if case .featureSource(let source) = input {
+                guard let replacement = featureIDs[source] else { throw cannotReplay(original, "A source operation is missing.") }
+                inputs.append(.featureSource(replacement))
             } else { inputs.append(input) }
         }
         let fields = try original.expressions.map { expression in

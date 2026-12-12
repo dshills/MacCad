@@ -15,6 +15,16 @@ private extension RigidTransform.FaceAlignment.NormalRelation {
     var label: String { self == .opposed ? "Opposed" : "Same Direction" }
 }
 
+private extension FeatureRepeatParameters.Mode {
+    var repeatTitle: String { self == .cut ? "Cut" : "Join" }
+}
+
+private extension FeatureRepeatParameters.Arrangement {
+    var repeatTitle: String {
+        switch self { case .linearX: "Linear X"; case .linearY: "Linear Y"; case .circular: "Circular" }
+    }
+}
+
 private extension SweepParameters.SectionProfile {
     func summary(unit: LengthUnit) -> String {
         switch self {
@@ -241,12 +251,14 @@ struct FeatureReferences {
 
     private enum Role: String {
         case datum = "Sketch plane", profile = "Profile", target = "Target body", source = "Source body", tool = "Tool body"
+        case featureSource = "Source feature"
         case face = "Support face", edge = "Edge", pathNormal = "Path-normal plane", projectedEdge = "Projected edge"
         case vertex = "Sketch plane vertex", holeLayout = "Layout sketch"
         init(_ input: FeatureInput, for parameters: Feature.Parameters) {
             self = switch input {
             case .datum: .datum; case .pathNormal: .pathNormal
             case .profile: if case .hole = parameters { .holeLayout } else { .profile }
+            case .featureSource: .featureSource
             case .target:
                 switch parameters { case .fittedPart, .matchingNut: .source; default: .target }
             case .tool: .tool; case .face: .face; case .edge: .edge
@@ -296,6 +308,7 @@ struct FeatureReferences {
             case (.target, .revolve(let p)) where p.multipleTargets: "Target \(index)"
             case (.target, .hole(let p)) where p.multipleTargets:
                 index == 0 ? "Entry Body" : "Additional Stock \(index - 1)"
+            case (.target, .repeatFeature) where feature.repeatTargets.count > 1: "Target \(index)"
             case (.face, .hole): index == 2 ? "End face" : "Entry face"
             case (.tool, .boolean) where feature.booleanTools.count > 1: "Tool \(index)"
             case (.edge, _) where edgeInputs.count > 1: "\(edgeInputs.count) edge references"
@@ -314,7 +327,7 @@ struct FeatureReferences {
                 }
                 return "Path segment unavailable"
             }()
-            case .profile: nil
+            case .profile, .featureSource: nil
             case .target(let version), .tool(let version), .face(let version, _), .edge(let version, _),
                  .vertex(let version, _), .projectedEdge(let version, _, _):
                 Self.bodyInputDetail(input, version: version, bodyIDs: bodyIDs, names: names, mesh: part.versions[version]?.scene.mesh,
@@ -1244,6 +1257,10 @@ struct WorkspaceView: View {
                 let blocked = part.states[feature.id]?.title == "Blocked"
                 Button(blocked ? "Replace Reference" : "Edit Feature", action: document.editSelected)
                     .buttonStyle(.borderedProminent).disabled(document.editing)
+                if document.canRepeatFeature(feature.id) {
+                    Button("Repeat Feature…", systemImage: "square.on.square") { document.beginFeatureRepeat(from: feature.id) }
+                        .accessibilityIdentifier("repeat-selected-feature")
+                }
                 if blocked { blockingTrail(for: feature.id) }
                 if !blocked && feature.isAngledSketch { Button("Edit Angled Plane", action: document.editAngledPlane).disabled(document.editing) }
                 else if !blocked && feature.isMidplaneSketch { Button("Replace Midplane Faces", action: document.replaceSketchMidplane).disabled(document.editing) }
@@ -1512,6 +1529,28 @@ struct WorkspaceView: View {
             return profileGeometryValues(r.profileCurveIDs)
                 + [.init("Axis", .text(axis)), .init("Angle", .angle(r.angle), input: .amount), .init("Result", .text(r.mode.title))]
                 + profileScopeValues(feature) + patternValues(r.pattern)
+        case .repeatFeature(let repeatParameters):
+            let sourceName = feature.repeatSourceID.flatMap { id in
+                document.authoringPart.package.manifest.features.first(where: { $0.id == id })?.name
+            }
+            let countField: ModelInputError.Field = switch repeatParameters.arrangement {
+            case .linearX: .columns; case .linearY: .rows; case .circular: .instances
+            }
+            let values: [FeatureValue] = [
+                .init("Source Feature", .text(sourceName ?? "Source unavailable")),
+                .init("Operation", .text(repeatParameters.mode.repeatTitle)),
+                .init("Arrangement", .text(repeatParameters.arrangement.repeatTitle)),
+                .init("Count", .count(repeatParameters.count), input: countField)
+            ]
+            switch repeatParameters.arrangement {
+            case .linearX, .linearY:
+                let field: ModelInputError.Field = repeatParameters.arrangement == .linearX ? .columnSpacing : .rowSpacing
+                return values + [.init("Spacing", .length(repeatParameters.spacing), input: field)]
+            case .circular:
+                return values + [.init("Center X", .length(repeatParameters.center.x), input: .patternCenterX),
+                                 .init("Center Y", .length(repeatParameters.center.y), input: .patternCenterY),
+                                 .init("Sweep", .angle(repeatParameters.sweep), input: .sweep)]
+            }
         case .hole(let h):
             var values: [FeatureValue] = [.init("Diameter", .length(h.diameter), input: .diameter)]
             if let preset = h.preset { values.insert(.init("Hole Size Preset", .text(preset.label)), at: 0) }
@@ -2096,6 +2135,11 @@ private struct NavigatorSidebarView: View {
                         .buttonStyle(.borderless).disabled(!document.canStartFeature)
                         .accessibilityLabel("\(feature.name), \(part.states[feature.id]?.title ?? "Pending")")
                         .accessibilityAddTraits(selected ? .isSelected : [])
+                        .contextMenu {
+                            if document.canRepeatFeature(feature.id) {
+                                Button("Repeat Feature…", systemImage: "square.on.square") { document.beginFeatureRepeat(from: feature.id) }
+                            }
+                        }
                         Spacer(minLength: 0)
                         if case .sketch = feature.parameters {
                             let visible = part.sketchVisible(feature.id)
@@ -2273,6 +2317,7 @@ private struct ModelingInspectorView: View {
                         else if command.kind == .fittedPart { fittedPartFields }
                         else if command.kind == .bodyScale { bodyScaleFields }
                         else if command.kind == .bodyPattern { bodyPatternPlaneFields }
+                        else if command.kind == .repeatFeature { featureRepeatFields }
                         else if command.kind.usesSolidPlane { solidPlaneFields }
                         else if command.kind == .shell { shellFields }
                         else if command.kind == .draft { draftFields }
@@ -2296,8 +2341,12 @@ private struct ModelingInspectorView: View {
                         }
                         if command.supportsPattern { patternFields.disabled(document.isPickingHoleStock) }
                         if document.preview != nil { previewGeometry }
-                        if !document.previewScopedCutRemovals.isEmpty { scopedCutPreviewFeedback }
-                        if let join = document.previewScopedProfileJoin { scopedJoinPreviewFeedback(join) }
+                        if !document.previewFeatureRepeats.isEmpty {
+                            featureRepeatPreviewFeedback(document.previewFeatureRepeats)
+                        } else {
+                            if !document.previewScopedCutRemovals.isEmpty { scopedCutPreviewFeedback }
+                            if let join = document.previewScopedProfileJoin { scopedJoinPreviewFeedback(join) }
+                        }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .onChange(of: document.inputIssue, initial: true) { previous, issue in
@@ -2318,6 +2367,10 @@ private struct ModelingInspectorView: View {
                         } else if command.isScopedHole && issue.subshapeKey == nil {
                             scroll.scrollTo("hole-stock", anchor: .center)
                         } else { scroll.scrollTo("hole-entry", anchor: .center) }
+                    } else if command.kind == .repeatFeature, let issue, issue.fields.contains(.target) {
+                        if let target = command.repeatTargets.first(where: { $0.bodyId.description == issue.subshapeKey }) {
+                            scroll.scrollTo(target, anchor: .center)
+                        } else { scroll.scrollTo("feature-repeat-stock", anchor: .center) }
                     } else if let key = issue?.subshapeKey, command.hole?.sketchCenters.contains(where: { $0.description == key }) == true {
                         scroll.scrollTo("hole-layout-centers", anchor: .center)
                     } else if let field = issue?.fields.first, field != previous?.fields.first {
@@ -2370,7 +2423,7 @@ private struct ModelingInspectorView: View {
         if command.isScopedProfileCut { return "Fit Cut Targets" }
         if command.isScopedProfileJoin { return "Fit Join Bodies" }
         return switch command.kind {
-        case .bodyPattern: "Fit Pattern"
+        case .bodyPattern, .repeatFeature: "Fit Pattern"
         case .bodyMirror: "Fit Mirror"
         case .bodyInstance: "Fit Source and Instance"
         case .fittedPart: "Fit Source and Part"
@@ -2880,6 +2933,21 @@ private struct ModelingInspectorView: View {
         }
     }
 
+    private func featureRepeatPreviewFeedback(_ results: [FeatureRepeatResult]) -> some View {
+        let names = document.bodyDisplayNames, unit = document.unit
+        return VStack(alignment: .leading, spacing: 5) {
+            Text(command.repeatMode == .cut ? "Repeated Cuts by Body" : "Repeated Joins by Body").font(.callout.weight(.medium))
+            ForEach(results, id: \.target) { result in
+                let count = result.positions.count
+                let copies = count == 1 ? "1 copy" : "\(count) copies"
+                let sign = result.volumeChange < 0 ? "−" : "+"
+                LabeledContent(names.label(for: result.target.bodyId),
+                               value: "\(copies) · \(sign)\(unit.formatVolume(abs(result.volumeChange)))")
+                    .font(.caption).monospacedDigit()
+            }
+        }.accessibilityIdentifier("feature-repeat-preview-results")
+    }
+
     private var loftFields: some View {
         let positions = document.loftPlanePositions(in: command), issue = document.inputIssue
         return VStack(alignment: .leading, spacing: 9) {
@@ -3123,6 +3191,100 @@ private struct ModelingInspectorView: View {
 
     private func labeledDimension(_ title: String, label: String, input: ModelInputError.Field, maxWidth: CGFloat = 112) -> some View {
         LabeledContent(title) { commandDimension(label, input: input).frame(maxWidth: maxWidth) }
+    }
+
+    private var featureRepeatFields: some View {
+        let saved = document.part.package.manifest.features.contains { $0.id == command.id }
+        let unit = document.unit.rawValue
+        return VStack(alignment: .leading, spacing: 8) {
+            Picker("Operation", selection: Binding(get: { command.repeatMode }, set: document.setRepeatMode)) {
+                Text("Cut").tag(FeatureRepeatParameters.Mode.cut)
+                Text("Join").tag(FeatureRepeatParameters.Mode.join)
+            }.pickerStyle(.segmented).disabled(saved)
+            repeatSourceField
+            repeatStockFields
+            Picker("Arrangement", selection: Binding(get: { command.repeatArrangement }, set: { arrangement in
+                document.changeCommand { $0.setRepeatArrangement(arrangement) }
+            })) {
+                ForEach(FeatureRepeatParameters.Arrangement.allCases, id: \.self) { arrangement in
+                    Text(arrangement.repeatTitle).tag(arrangement)
+                }
+            }.accessibilityIdentifier("feature-repeat-arrangement")
+            labeledDimension("Count", label: "Repeat count", input: command.repeatCountField)
+                .help("The count includes the existing source feature.")
+            if command.repeatArrangement == .circular {
+                repeatCircularFields
+            } else {
+                let axis = command.repeatArrangement == .linearX ? "X" : "Y"
+                let input: ModelInputError.Field = command.repeatArrangement == .linearX ? .columnSpacing : .rowSpacing
+                labeledDimension("Spacing (\(unit))", label: "Repeat spacing", input: input)
+                    .help("A negative step reverses the source plane’s \(axis) axis.")
+            }
+            Button("Look at Source Plane", systemImage: "viewfinder") { document.lookAtRepeatSource() }
+                .disabled(!document.canLookAtRepeatSource)
+            Text("Count includes the original. Use the source plane’s axes for spacing and rotation.")
+                .font(.caption).foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var repeatSourceField: some View {
+        let choices = document.repeatSourceChoices(in: command)
+        let links = FeatureReferences.links(in: document.authoringPart)
+        return VStack(alignment: .leading, spacing: 5) {
+            Picker("Source Feature", selection: Binding(get: { command.repeatSource }, set: document.setRepeatSource)) {
+                Text("Choose a feature").tag(CADID?.none)
+                if let selected = command.repeatSource, !choices.contains(where: { $0.id == selected }) {
+                    Text(links[selected].map { "Unavailable · \($0.title)" } ?? "Source unavailable")
+                        .tag(Optional(selected)).disabled(true)
+                }
+                ForEach(choices) { feature in
+                    Text(links[feature.id]?.title ?? feature.name).tag(Optional(feature.id))
+                }
+            }.accessibilityIdentifier("feature-repeat-source")
+            if document.canRefreshRepeatStock(for: command) {
+                Button("Refresh Source Stock", systemImage: "arrow.clockwise") { document.setRepeatSource(command.repeatSource) }
+            }
+            if command.repeatSource == nil, choices.isEmpty {
+                Text(command.repeatMode == .cut
+                     ? "Choose an earlier single-center Hole or fixed-depth Extrude Cut with available targets."
+                     : "Choose an earlier fixed-depth Extrude Join with one available target.")
+                    .font(.caption).foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }.modelInput(.profile, issue: document.inputIssue, tint: style.invalid)
+    }
+
+    @ViewBuilder private var repeatStockFields: some View {
+        let issue = document.inputIssue
+        if !command.repeatTargets.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(command.repeatTargets.enumerated()), id: \.element) { index, version in
+                    LabeledContent(command.repeatTargets.count == 1 ? "Target Body" : "Target \(index + 1)",
+                                   value: document.repeatTargetLabel(for: version, in: command))
+                        .inputFeedback(issue?.subshapeKey == version.bodyId.description ? issue?.message : nil, tint: style.invalid)
+                        .id(version)
+                }
+            }.modelInput(.target, issue: issue?.subshapeKey == nil ? issue : nil, tint: style.invalid)
+                .id("feature-repeat-stock")
+        }
+    }
+
+    private var repeatCircularFields: some View {
+        let unit = document.unit.rawValue
+        return VStack(alignment: .leading, spacing: 8) {
+            labeledDimension("Center X (\(unit))", label: "Repeat center X", input: .patternCenterX)
+            labeledDimension("Center Y (\(unit))", label: "Repeat center Y", input: .patternCenterY)
+            labeledDimension("Sweep (°)", label: "Repeat sweep", input: .sweep)
+                .help("A negative sweep reverses the rotation. A full turn never duplicates the original.")
+            if command.repeatCenterHasExpressions {
+                Toggle("Replace center formulas when picking", isOn: Binding(get: { command.allowsRepeatLiteralPlacement }, set: { allowed in
+                    document.changeCommand { $0.allowsRepeatLiteralPlacement = allowed }
+                })).toggleStyle(.checkbox)
+            }
+            PickToggleButton(active: document.isPickingPatternCenter, title: "Pick Center on Source Plane",
+                             activeTitle: "Cancel Center Pick", icon: "scope", action: document.togglePatternCenterPicking)
+                .disabled(!document.canPickPatternCenter)
+                .accessibilityIdentifier("feature-repeat-pick-center")
+        }
     }
 
     private func holeFields(_ hole: HoleCommandDraft) -> some View {

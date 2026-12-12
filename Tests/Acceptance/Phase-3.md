@@ -707,6 +707,14 @@ OCCT accepted an explicitly selected face-only connection and a stock connected 
 
 Changing the primary on a feature with downstream references flagged a Move and an assembly joint tied to the former output. Explicit reference repair restored the Move. The 23 focused tests passed in 1.67 seconds. The full Xcode suite passed 994 tests with three opt-in skips and zero failures in 285.02 seconds. Source checksums matched, the host exited, managed scratch was empty, and all 97 recovery entries matched the baseline. The test-generated macOS window state was removed.
 
+## Associative Repeat Feature
+
+The hosted MacCad workflow selected an existing through Hole and used the timeline’s **Repeat Feature** action. A 15 mm Linear X pattern added two holes to the same plate and reported 64π mm³ of material removed. A 40 mm step missed stock at the last position and kept the previous preview. The pattern and its source survived Undo, Redo, and reopen. Editing the original diameter from 4 to 6 mm updated the whole pattern and preserved the body ID. The drawing retained the original callout and placed a separate two-hole callout on the verified repeated openings.
+
+The native viewport picked the center of a new circular arrangement in the source plane. A −180° sweep retained the original and produced two new cuts. Geometry tests also exercised a signed YZ pocket pattern, ordered connected joins, source repair, and a Through All Hole repeated after the stock grew from 8 to 18 mm and moved rigidly.
+
+All 14 focused tests passed in 0.75 seconds. The full Xcode suite passed 1,024 tests with three opt-in skips and zero failures in 282.88 seconds. Source checksums matched. No test hosts or managed scratch remained, the 96 recovery paths matched their baseline, and the test-generated macOS window state was removed.
+
 ## Offset start planes for Extrude and Cut
 
 ### Native workflow

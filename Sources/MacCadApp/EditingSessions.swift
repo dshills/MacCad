@@ -95,6 +95,10 @@ struct NumericFieldStore: Equatable {
     mutating func setLoaded(_ value: Double, for field: ModelInputError.Field, ofAngle: Bool = false, unit: LengthUnit) {
         originals[field] = value; texts[field] = format(value, ofAngle: ofAngle, unit: unit)
     }
+    mutating func copy(_ source: ModelInputError.Field, to destination: ModelInputError.Field) {
+        texts[destination] = texts[source]; formulas[destination] = formulas[source]
+        originals[destination] = originals[source]; exactValues[destination] = exactValues[source]
+    }
     mutating func reset(_ fields: [ModelInputError.Field]) { for field in fields { exactValues[field] = nil; originals[field] = nil } }
     private func format(_ value: Double, ofAngle: Bool, unit: LengthUnit) -> String {
         ofAngle ? ModelCommand.angleText(value) : Dimensions.format(value, unit: unit)
@@ -840,6 +844,7 @@ struct ModelCommand: Equatable {
         case extrude = "Extrude", cut = "Cut", hole = "Hole", thread = "Thread", revolve = "Revolve", boolean = "Boolean"
         case fillet = "Fillet", chamfer = "Chamfer", transform = "Move / Rotate"
         case bodyScale = "Scale Body", bodyPattern = "Body Pattern", bodyMirror = "Mirror Body", bodySplit = "Split Body"
+        case repeatFeature = "Repeat Feature"
         case bodyInstance = "Linked Instance", fittedPart = "Build Fitted Part"
         case shell = "Shell", draft = "Draft Faces", loft = "Loft", sweep = "Sweep"
         case leadScrew = "Lead Screw", matchingNut = "Matching Nut"
@@ -903,6 +908,10 @@ struct ModelCommand: Equatable {
     var usesMultipleCutTargets = false, profileCutTargets: [BodyVersion] = []
     var usesMultipleJoinTargets = false, profileJoinTargets: [BodyVersion] = []
     var usesMultipleHoleTargets = false, additionalHoleTargets: [BodyVersion] = []
+    var repeatSource: CADID?, repeatTargets: [BodyVersion] = []
+    var repeatMode = FeatureRepeatParameters.Mode.cut
+    var repeatArrangement = FeatureRepeatParameters.Arrangement.linearX
+    var allowsRepeatLiteralPlacement = false
     private var displacedSweepDirection: ExtrudeParameters.Direction?
     var usesThinWall = false, usesStartOffset = false
     var edgeSlots: [EdgeSlot] = [], replacingEdgeIndex: Int?
@@ -963,6 +972,7 @@ struct ModelCommand: Equatable {
             .pivot(0): "0", .pivot(1): "0", .pivot(2): "0",
             .alignmentGap: "0", .alignmentTwist: "0", .threadStartOffset: "0",
         ], originals: originals)
+        if kind == .repeatFeature { fields[.rows] = "2" }
     }
 
     var storedAmount: Double? { get { fields.originals[.amount] } set { fields.originals[.amount] = newValue } }
@@ -1187,7 +1197,9 @@ struct ModelCommand: Equatable {
         kind != .leadScrew && kind != .fastenerBlank && (!kind.usesProfile || kind == .cut || mode != .newBody)
     }
 
-    func accepts(_ role: BodyRole) -> Bool { role == .target ? needsTarget && kind != .hole && !isScopedProfileOperation : kind == .boolean }
+    func accepts(_ role: BodyRole) -> Bool {
+        role == .target ? needsTarget && kind != .hole && kind != .repeatFeature && !isScopedProfileOperation : kind == .boolean
+    }
 
     mutating func loadProfileCutScope(_ feature: Feature) {
         usesMultipleCutTargets = feature.isScopedProfileCut
@@ -1202,6 +1214,82 @@ struct ModelCommand: Equatable {
     mutating func loadHoleScope(_ feature: Feature) {
         usesMultipleHoleTargets = feature.isScopedHole
         additionalHoleTargets = usesMultipleHoleTargets ? Array(feature.holeTargets.dropFirst()) : []
+    }
+
+    mutating func loadFeatureRepeat(_ feature: Feature, unit: LengthUnit) {
+        guard case .repeatFeature(let parameters) = feature.parameters else { return }
+        repeatSource = feature.repeatSourceID
+        repeatTargets = feature.repeatTargets
+        repeatMode = parameters.mode
+        repeatArrangement = parameters.arrangement
+        let count = String(parameters.count)
+        switch parameters.arrangement {
+        case .linearX:
+            patternColumns = count
+            fields.setLoaded(parameters.spacing, for: .columnSpacing, unit: unit)
+        case .linearY:
+            patternRows = count
+            fields.setLoaded(parameters.spacing, for: .rowSpacing, unit: unit)
+        case .circular:
+            circularCount = count
+            fields.setLoaded(parameters.center.x, for: .patternCenterX, unit: unit)
+            fields.setLoaded(parameters.center.y, for: .patternCenterY, unit: unit)
+            fields.setLoaded(parameters.sweep, for: .sweep, ofAngle: true, unit: unit)
+        }
+    }
+
+    var repeatCountField: ModelInputError.Field {
+        switch repeatArrangement { case .linearX: .columns; case .linearY: .rows; case .circular: .instances }
+    }
+
+    var repeatCenterHasExpressions: Bool {
+        let coordinates: [ModelInputError.Field] = [.patternCenterX, .patternCenterY]
+        return coordinates.contains { field in
+            if fields.formula(for: fields[field], field: field) != nil { return true }
+            var referencesParameter = false
+            _ = try? Dimensions.evaluateFormula(fields[field], kind: .length, unit: .mm) { _ in
+                referencesParameter = true
+                throw SketchError.invalid("The center references a named parameter.")
+            }
+            return referencesParameter
+        }
+    }
+
+    mutating func placeRepeatCenter(_ center: Point2, unit: LengthUnit) {
+        guard kind == .repeatFeature, repeatArrangement == .circular,
+              !repeatCenterHasExpressions || allowsRepeatLiteralPlacement,
+              SketchCoordinateSpace.planarFace.contains(center) else { return }
+        let coordinates: [(ModelInputError.Field, Double)] = [(.patternCenterX, center.x), (.patternCenterY, center.y)]
+        for (field, value) in coordinates {
+            if let previous = try? dimensionValue(field, unit: unit),
+               abs(previous - value) <= 4 * max(1, abs(previous), abs(value)).ulp { continue }
+            fields.formulas[field] = nil
+            fields[field] = fields.setExact(value, for: field, ofAngle: false, unit: unit)
+        }
+        allowsRepeatLiteralPlacement = false
+    }
+
+    mutating func setRepeatArrangement(_ arrangement: FeatureRepeatParameters.Arrangement) {
+        guard arrangement != repeatArrangement else { return }
+        let previousCount = repeatCountField
+        if repeatArrangement == .linearX && arrangement == .linearY { fields.copy(.columnSpacing, to: .rowSpacing) }
+        if repeatArrangement == .linearY && arrangement == .linearX { fields.copy(.rowSpacing, to: .columnSpacing) }
+        repeatArrangement = arrangement
+        fields.copy(previousCount, to: repeatCountField)
+        allowsRepeatLiteralPlacement = false
+    }
+
+    func featureRepeatParameters(unit: LengthUnit) throws -> FeatureRepeatParameters {
+        let field = repeatCountField
+        let count = try patternCount(fields[field], field: field, unit: unit)
+        switch repeatArrangement {
+        case .linearX, .linearY:
+            let spacing = try dimensionValue(repeatArrangement == .linearX ? .columnSpacing : .rowSpacing, unit: unit)
+            return try .init(mode: repeatMode, arrangement: repeatArrangement, count: count, spacing: spacing)
+        case .circular:
+            return try .init(mode: repeatMode, arrangement: .circular, count: count,
+                             center: patternCenter(unit: unit), sweep: dimensionValue(.sweep, unit: unit))
+        }
     }
 
     func body(in role: BodyRole) -> BodyVersion? { role == .target ? target : tool }
@@ -1287,7 +1375,7 @@ struct ModelCommand: Equatable {
         if selectedCurves?.isEmpty == true { throw ModelInputError("Choose at least one closed contour.", fields: .profile) }
         let multipleTargets = isScopedProfileOperation && !capturingProfileTargets
         let targetInput: FeatureInput?
-        if capturingProfileTargets {
+        if capturingProfileTargets || kind == .repeatFeature {
             targetInput = nil
         } else if multipleTargets {
             let targets = profileOperationTargets
@@ -1460,6 +1548,19 @@ struct ModelCommand: Equatable {
                                          followsSource: fittedPartFollowsSource, fixedPlacement: fittedPartFixedPlacement))
         case .bodyScale:
             return .bodyScale(try .init(factor: scaleFactor(unit: unit), pivot: pivotValue(unit: unit)))
+        case .repeatFeature:
+            guard let repeatSource, repeatSource != id else {
+                throw ModelInputError("Choose an earlier feature to repeat.", fields: .profile)
+            }
+            guard !repeatTargets.isEmpty else {
+                throw ModelInputError("Choose a source with available target stock.", fields: .target)
+            }
+            var seen: Set<CADID> = []
+            for version in repeatTargets where !seen.insert(version.bodyId).inserted {
+                throw ModelInputError("Each target body can appear once.", fields: [.target], subshapeKey: version.bodyId.description)
+            }
+            inputs = [.featureSource(repeatSource)] + repeatTargets.map(FeatureInput.target)
+            return .repeatFeature(try featureRepeatParameters(unit: unit))
         case .bodyPattern:
             guard let pattern = try repetitionPattern(unit: unit) else { throw ModelInputError("Choose a rectangular or circular pattern.") }
             if let patternFace {
@@ -1929,13 +2030,21 @@ struct ModelNumericInput {
         let length = 0.001...100_000.0, diameter = 0.002...100_000.0, sweep = 1e-6...(2 * Double.pi)
         let faceLimit = SketchCoordinateSpace.planarFace.coordinateLimit
         let patternLimit = switch command.kind {
-        case .hole: faceLimit; case .bodyPattern: command.bodyPatternCoordinateSpace.coordinateLimit; default: sketchSpace.coordinateLimit
+        case .hole, .repeatFeature: faceLimit
+        case .bodyPattern: command.bodyPatternCoordinateSpace.coordinateLimit
+        default: sketchSpace.coordinateLimit
         }
         let unrestricted = -Double.greatestFiniteMagnitude...Double.greatestFiniteMagnitude
         func count(_ pairedWith: String) -> ClosedRange<Double> {
             let other: ModelInputError.Field = field == .columns ? .rows : .columns
             let paired = min(CutPattern.maximumInstances, max(1, (try? command.patternCount(pairedWith, field: other)) ?? 1))
             return Double(paired == 1 ? 2 : 1)...Double(CutPattern.maximumInstances / paired)
+        }
+        if command.kind == .repeatFeature, [.columns, .rows, .instances].contains(field) {
+            guard field == command.repeatCountField else { return nil }
+            let limits = FeatureRepeatParameters.instanceCount
+            self.init(field, .count, Double(limits.lowerBound)...Double(limits.upperBound))
+            return
         }
         switch field {
         case .amount:

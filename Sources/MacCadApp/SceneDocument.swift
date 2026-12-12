@@ -1399,6 +1399,10 @@ final class SceneDocument: ObservableObject {
         case .command(let command) where showsModelInputs:
             // The edited result can occlude its own profile or axis.
             let available = authoringPart.bodies(before: command.id)
+            if command.kind == .repeatFeature {
+                let targets = Set(command.repeatTargets)
+                return available.filter { visible.contains($0.id) || targets.contains($0.version) }
+            }
             if command.isScopedProfileOperation || command.isScopedHole {
                 let targets = Set(command.isScopedHole ? command.holeTargetVersions : command.profileOperationTargets)
                 let axisOwner = command.kind == .revolve && command.revolveAxisSource == .referenceEdge && !isPickingRevolveAxisEdge
@@ -1474,6 +1478,9 @@ final class SceneDocument: ObservableObject {
 
     var previewRemovedVolume: Double? {
         guard let command else { return nil }
+        if command.kind == .repeatFeature, command.repeatMode == .cut, !previewFeatureRepeats.isEmpty {
+            return -previewFeatureRepeats.reduce(0) { $0 + $1.volumeChange }
+        }
         if command.isScopedProfileCut || command.isScopedHole {
             let removals = previewScopedCutRemovals
             return removals.isEmpty ? nil : removals.reduce(0) { $0 + $1.removedVolume }
@@ -1492,8 +1499,14 @@ final class SceneDocument: ObservableObject {
         return preview?.result.scopedCutRemovals[command.id] ?? []
     }
 
+    var previewFeatureRepeats: [FeatureRepeatResult] {
+        guard canApplyPreview, let command, command.kind == .repeatFeature else { return [] }
+        return preview?.result.repeatResults[command.id] ?? []
+    }
+
     var modelTargetVersions: Set<BodyVersion> {
         guard let command else { return [] }
+        if command.kind == .repeatFeature { return Set(command.repeatTargets) }
         if command.isScopedProfileCut { return Set(command.profileCutTargets) }
         if command.isScopedProfileJoin { return Set(command.profileJoinTargets.prefix(1)) }
         return Set((command.needsTarget ? command.target : nil).map { [$0] } ?? [])
@@ -1513,7 +1526,8 @@ final class SceneDocument: ObservableObject {
 
     var previewAddedVolume: Double? {
         if command?.isScopedProfileJoin == true { return previewScopedProfileJoin?.addedVolume }
-        guard let command, (command.supportsProfilePattern && command.mode == .join && command.patternKind != .none)
+        guard let command, (command.kind == .repeatFeature && command.repeatMode == .join)
+            || (command.supportsProfilePattern && command.mode == .join && command.patternKind != .none)
             || ((command.kind == .sweep || command.kind == .loft) && command.mode == .join)
             || (command.kind == .boolean && command.operation == .union) || command.joinsCopySource else { return nil }
         return previewTargetVolumeChange(for: command)
@@ -1619,7 +1633,9 @@ final class SceneDocument: ObservableObject {
     }
 
     var viewportSketchPatternLayout: SketchPatternLayout? {
-        guard showsModelInputs, let command, command.supportsProfilePattern, let profile = command.profile,
+        guard showsModelInputs, let command else { return nil }
+        if command.kind == .repeatFeature { return repeatLayout(for: command) }
+        guard command.supportsProfilePattern, let profile = command.profile,
               let sketch = authoringPart.sketches[profile], let frame = profilePatternFrame(for: command, from: sketch.frame),
               let pattern = try? command.repetitionPattern(unit: unit) else { return nil }
         let draft = sketch.solution.sketch
@@ -4722,6 +4738,7 @@ final class SceneDocument: ObservableObject {
         case .sweep: return authoringPart.sketches.count >= 2
         case .cut: return !authoringPart.sketches.isEmpty && !authoringPart.bodies.isEmpty
         case .hole: return planarSupport != nil
+        case .repeatFeature: return !eligibleRepeatSources(limit: 1).isEmpty
         case .thread: return authoringPart.bodies.contains { !threadWallChoices(on: $0.version).isEmpty }
         case .shell: return authoringPart.bodies.contains { canShell($0.version) }
         case .boolean: return authoringPart.bodies.count >= 2
@@ -4985,10 +5002,154 @@ final class SceneDocument: ObservableObject {
         setCommandBody(authoringPart.active[bodyID], for: .target)
     }
 
+    private func eligibleRepeatSources(mode: FeatureRepeatParameters.Mode? = nil, before boundary: CADID? = nil,
+                                       limit: Int = .max)
+        -> [(feature: Feature, mode: FeatureRepeatParameters.Mode, targets: [BodyVersion])] {
+        let source = authoringPart
+        let candidates = source.package.manifest.features.prefix { $0.id != boundary }.reversed().lazy.compactMap { feature
+            -> (feature: Feature, mode: FeatureRepeatParameters.Mode, targets: [BodyVersion])? in
+            guard let candidateMode = feature.repeatSourceMode, mode == nil || mode == candidateMode,
+                  let targets = try? source.repeatTargetVersions(source: feature.id, mode: candidateMode, before: boundary) else { return nil }
+            return (feature, candidateMode, targets)
+        }
+        return Array(candidates.prefix(limit))
+    }
+
+    func repeatSourceChoices(in command: ModelCommand) -> [Feature] {
+        eligibleRepeatSources(mode: command.repeatMode, before: command.id).map(\.feature)
+    }
+
+    func canRefreshRepeatStock(for command: ModelCommand) -> Bool {
+        guard let source = command.repeatSource,
+              let current = try? authoringPart.repeatTargetVersions(source: source, mode: command.repeatMode, before: command.id) else { return false }
+        return current != command.repeatTargets
+    }
+
+    func canRepeatFeature(_ id: CADID) -> Bool {
+        guard canStartFeature, let feature = authoringPart.package.manifest.features.first(where: { $0.id == id }),
+              let mode = feature.repeatSourceMode else { return false }
+        return (try? authoringPart.repeatTargetVersions(source: id, mode: mode)) != nil
+    }
+
+    func beginFeatureRepeat(from id: CADID) {
+        guard canRepeatFeature(id) else { return }
+        finishMeasurement()
+        beginFeatureRepeat(preferring: id)
+    }
+
+    private func beginFeatureRepeat(preferring source: CADID? = nil) {
+        let choices = eligibleRepeatSources()
+        let selected = choices.first { $0.feature.id == (source ?? selectedFeature) }
+            ?? choices.first { candidate in focusedBody?.version.featureId == candidate.feature.id }
+            ?? (choices.count == 1 ? choices.first : nil)
+        let mode = selected?.mode ?? choices.first?.mode ?? .cut
+        guard let parameters = try? FeatureRepeatParameters(mode: mode, arrangement: .linearX, count: 3, spacing: 15) else { return }
+        var draft = ModelCommand(kind: .repeatFeature, target: selected?.targets.first, amount: "")
+        let inputs: [FeatureInput] = selected.map { [.featureSource($0.feature.id)] + $0.targets.map(FeatureInput.target) } ?? []
+        draft.loadFeatureRepeat(Feature(.repeatFeature(parameters), inputs: inputs, id: draft.id), unit: unit)
+        command = draft.usingParameters(parameterValues)
+        error = nil
+        viewportGeneration = UUID()
+    }
+
+    func setRepeatSource(_ id: CADID?) {
+        guard let command, command.kind == .repeatFeature, !fileFinalizing, confirmation == nil,
+              !isWorking || isPreviewing else { return }
+        let targets: [BodyVersion]
+        if let id {
+            do {
+                targets = try authoringPart.repeatTargetVersions(source: id, mode: command.repeatMode, before: command.id)
+            } catch let failure as GeometryFailure {
+                let issue = ModelInputError(failure.message, fields: failure.fields.isEmpty ? [.profile] : failure.fields)
+                self.error = issue.message
+                inputIssue = issue
+                return
+            } catch {
+                reportInputIssue(error.localizedDescription, field: .profile)
+                return
+            }
+        } else { targets = [] }
+        changeCommand {
+            $0.repeatSource = id
+            $0.repeatTargets = targets
+            $0.target = targets.first
+        }
+    }
+
+    func setRepeatMode(_ mode: FeatureRepeatParameters.Mode) {
+        guard let command, command.kind == .repeatFeature, command.repeatMode != mode,
+              !part.package.manifest.features.contains(where: { $0.id == command.id }) else { return }
+        let choices = eligibleRepeatSources(mode: mode, before: command.id)
+        let available = choices.count == 1 ? choices.first : nil
+        changeCommand {
+            $0.repeatMode = mode
+            $0.repeatSource = available?.feature.id
+            $0.repeatTargets = available?.targets ?? []
+            $0.target = available?.targets.first
+        }
+    }
+
+    func repeatTargetLabel(for version: BodyVersion, in command: ModelCommand) -> String {
+        let name = bodyDisplayNames.label(for: version.bodyId, includingVisibility: true)
+        return authoringPart.bodies(before: command.id).contains(where: { $0.version == version })
+            ? name : "\(name) · Unavailable"
+    }
+
+    func repeatSourceFrame(for command: ModelCommand) -> SketchFrame? {
+        guard let source = command.repeatSource else { return nil }
+        return authoringPart.repeatSourceFrame(source: source, before: command.id)
+    }
+
+    var canLookAtRepeatSource: Bool {
+        command.flatMap(repeatSourceFrame(for:)) != nil && confirmation == nil
+    }
+
+    func lookAtRepeatSource(animated: Bool = true) {
+        guard let command, let frame = repeatSourceFrame(for: command), confirmation == nil else { return }
+        var bounds = ViewBounds()
+        for body in bodiesForFitSelection(picks: []) { bounds.include(body.scene.properties) }
+        let extents = bounds.minimum.flatMap { minimum in bounds.maximum.map { (minimum, $0) } }
+        var direction = frame.normal
+        if let id = command.repeatSource, let original = authoringPart.holeLayoutFrames[id],
+           let outward = authoringPart.holeOutwardNormals[id], simd_dot(original.normal, outward) < 0 {
+            direction = -direction
+        }
+        lookAt(normal: direction, fitting: extents, animated: animated)
+    }
+
+    private func repeatLayout(for command: ModelCommand) -> SketchPatternLayout? {
+        guard confirmation == nil, let id = command.repeatSource, let frame = repeatSourceFrame(for: command),
+              let source = authoringPart.package.manifest.features.first(where: { $0.id == id }),
+              let parameters = try? command.featureRepeatParameters(unit: unit) else { return nil }
+        let entities: [SketchEntity]
+        switch source.parameters {
+        case .hole(let hole):
+            guard let center = authoringPart.repeatHoleSeedCenter(hole, source: source) else { return nil }
+            let diameter = switch hole.entrance {
+            case .standard: hole.diameter
+            case .counterbore(let diameter, _), .countersink(let diameter, _): diameter
+            }
+            entities = [SketchEntity(.circle(center: center, radius: diameter * 0.5), id: id)]
+        case .extrude(let extrusion):
+            guard case .profile(let sketchID)? = source.inputs.first, let sketch = authoringPart.sketches[sketchID] else { return nil }
+            let selected = extrusion.thinWallThickness == nil ? extrusion.profileCurveIDs.map(Set.init) : nil
+            entities = sketch.solution.sketch.entities.filter { !$0.construction && (selected?.contains($0.id) ?? true) }
+        default: return nil
+        }
+        guard !entities.isEmpty else { return nil }
+        let snapPoints: [Point2]
+        if !isPickingPatternCenter { snapPoints = [] }
+        else if case .sketch(let draft, _, _) = patternCenterPlane { snapPoints = sketchPatternSnapPoints(in: draft) }
+        else { snapPoints = [.zero] }
+        return SketchPatternLayout(profile: id, frame: frame, entities: entities, pattern: parameters.cutPattern,
+                                   snapPoints: snapPoints, maximumVertices: 16_384)
+    }
+
     func beginCommand(_ kind: ModelCommand.Kind) {
         guard canBegin(kind) else { return }
         finishMeasurement()
         if kind == .hole { beginHole(); return }
+        if kind == .repeatFeature { beginFeatureRepeat(); return }
         if kind == .fastenerBlank {
             var draft = ModelCommand(kind: kind, amount: "").usingParameters(parameterValues)
             draft.loadFastenerBlank(nil, unit: unit)
@@ -5643,6 +5804,9 @@ final class SceneDocument: ObservableObject {
                 } else if draft.isScopedHole, issue.fields.contains(.target),
                           let index = part.blockedInputIndex(for: feature.id), draft.holeTargetVersions.indices.contains(index) {
                     inputIssue = ModelInputError(issue.message, fields: issue.fields, subshapeKey: draft.holeTargetVersions[index].bodyId.description)
+                } else if draft.kind == .repeatFeature, issue.fields.contains(.target),
+                          let index = part.blockedInputIndex(for: feature.id), draft.repeatTargets.indices.contains(index) {
+                    inputIssue = ModelInputError(issue.message, fields: issue.fields, subshapeKey: draft.repeatTargets[index].bodyId.description)
                 } else { inputIssue = issue }
                 if draft.kind == .hole, issue.fields.contains(.endFace), canPickSweepEndFaceInViewport {
                     toggleModelPlaneFacePicking()
@@ -5709,6 +5873,10 @@ final class SceneDocument: ObservableObject {
         case .hole(let p):
             guard let target, let support = feature.inputs.dropFirst().first, let layout = part.holeLayoutFrames[feature.id] else { return nil }
             return holeDraft(feature, p, layoutFrame: layout, support: support, target: target)
+        case .repeatFeature:
+            var draft = editor(.repeatFeature)
+            draft.loadFeatureRepeat(feature, unit: unit)
+            return ready(draft)
         case .thread(let parameters):
             var draft = editor(.thread, amount: "")
             if case .face(_, let key)? = feature.inputs.dropFirst().first { draft.threadWall = key }
@@ -5956,6 +6124,8 @@ final class SceneDocument: ObservableObject {
             || (stockScopeBeingPicked.map { !$0.isActive(in: value) } ?? false)
             || (isPickingPatternCenter && (previous.profile != value.profile || previous.bodyPatternFrame != value.bodyPatternFrame
                 || previous.usesStartOffset != value.usesStartOffset || previous.startOffset != value.startOffset || !canPickPatternCenter))
+            || (isPickingPatternCenter && value.kind == .repeatFeature
+                && (previous.repeatSource != value.repeatSource || previous.repeatArrangement != value.repeatArrangement))
             || ((isPickingModelPlaneFace || isPickingDraftWalls) && (value.kind == .shell || value.kind == .draft) && previous.target != value.target)
             || (isPickingModelPlaneFace && value.kind == .chamfer && (previous.target != value.target || previous.edgeSlots != value.edgeSlots))
             || (isPickingModelPlaneFace && !value.picksModelFace)
@@ -5970,6 +6140,7 @@ final class SceneDocument: ObservableObject {
                               previous.isScopedProfileCut != value.isScopedProfileCut || previous.profileCutTargets != value.profileCutTargets ||
                               previous.isScopedProfileJoin != value.isScopedProfileJoin || previous.profileJoinTargets != value.profileJoinTargets ||
                               previous.isScopedHole != value.isScopedHole || previous.additionalHoleTargets != value.additionalHoleTargets ||
+                              previous.repeatSource != value.repeatSource || previous.repeatTargets != value.repeatTargets ||
                               previous.edgeSlots != value.edgeSlots || previous.profile != value.profile || previous.axis != value.axis
                               || previous.revolveAxisSource != value.revolveAxisSource || previous.revolveAxisEdge != value.revolveAxisEdge
                               || previous.profileCurveIDs != value.profileCurveIDs || previous.usesThinWall != value.usesThinWall
@@ -6388,7 +6559,19 @@ final class SceneDocument: ObservableObject {
     }
 
     private var patternCenterPlane: PatternCenterPlane? {
-        guard let command, command.patternKind == .circular, confirmation == nil, !isWorking || isPreviewing else { return nil }
+        guard let command, confirmation == nil, !isWorking || isPreviewing else { return nil }
+        if command.kind == .repeatFeature {
+            guard command.repeatArrangement == .circular,
+                  !command.repeatCenterHasExpressions || command.allowsRepeatLiteralPlacement,
+                  let frame = repeatSourceFrame(for: command) else { return nil }
+            if let source = authoringPart.package.manifest.features.first(where: { $0.id == command.repeatSource }),
+               case .extrude(let extrusion) = source.parameters, case .profile(let id)? = source.inputs.first,
+               let sketch = authoringPart.sketches[id] {
+                return .sketch(sketch.solution.sketch, frame: frame, usesStartOffset: extrusion.startOffset != nil)
+            }
+            return .face(frame)
+        }
+        guard command.patternKind == .circular else { return nil }
         if command.kind == .bodyPattern {
             return command.patternFace != nil ? command.patternFaceFrame.map(PatternCenterPlane.face) : .datum(command.patternPlane)
         }
@@ -7062,8 +7245,12 @@ final class SceneDocument: ObservableObject {
         guard abs(center.x) <= limit, abs(center.y) <= limit else { error = "The center is outside the \(plane.label) coordinate range."; return }
         error = nil
         commitPlacementChange {
-            $0.circularCenterX = $0.exactDimensionText(center.x, for: .patternCenterX, unit: unit)
-            $0.circularCenterY = $0.exactDimensionText(center.y, for: .patternCenterY, unit: unit)
+            if $0.kind == .repeatFeature {
+                $0.placeRepeatCenter(center, unit: unit)
+            } else {
+                $0.circularCenterX = $0.exactDimensionText(center.x, for: .patternCenterX, unit: unit)
+                $0.circularCenterY = $0.exactDimensionText(center.y, for: .patternCenterY, unit: unit)
+            }
         }
     }
 
@@ -7105,9 +7292,20 @@ final class SceneDocument: ObservableObject {
         if case .circular(let pattern)? = profilePattern, let profile = command.profile, let sketch = part.sketches[profile] {
             try pattern.validateCenter(in: sketch.solution.sketch.coordinateSpace)
         }
-        let available = command.needsTarget || command.isToFace ? authoringPart.bodies(before: command.id) : []
+        let available = command.needsTarget || command.isToFace || command.kind == .repeatFeature
+            ? authoringPart.bodies(before: command.id) : []
         for (index, input) in feature.inputs.enumerated() {
             switch input {
+            case .featureSource(let id):
+                let expected: [BodyVersion]
+                do {
+                    expected = try authoringPart.repeatTargetVersions(source: id, mode: command.repeatMode, before: command.id)
+                } catch let failure as GeometryFailure {
+                    throw ModelInputError(failure.message, fields: failure.fields.isEmpty ? [.profile] : failure.fields)
+                }
+                guard expected == command.repeatTargets else {
+                    throw ModelInputError("Refresh the source stock to use its current body versions.", fields: .target)
+                }
             case .profile(let profile) where part.sketches[profile] == nil:
                 if command.kind == .sweep && index == 1 { throw ModelInputError("Choose an available sweep path sketch.", fields: .path) }
                 if command.usesHoleSketchCenters { throw ModelInputError("Choose an available layout sketch.", fields: .profile) }
@@ -7215,6 +7413,9 @@ final class SceneDocument: ObservableObject {
                     } else if feature.isScopedHole, failure.fields.contains(.target), let index = failure.inputIndex,
                               feature.holeTargets.indices.contains(index) {
                         key = feature.holeTargets[index].bodyId.description
+                    } else if feature.repeatSourceID != nil, failure.fields.contains(.target), let index = failure.inputIndex,
+                              feature.repeatTargets.indices.contains(index) {
+                        key = feature.repeatTargets[index].bodyId.description
                     } else if case .hole(let p) = feature.parameters, let centers = p.sketchCenters {
                         if let entity = failure.affectedSketchEntities.first { key = entity }
                         else if failure.fields.contains(.endFace), let index = failure.inputIndex, centers.indices.contains(index) {
@@ -9284,7 +9485,7 @@ final class SceneDocument: ObservableObject {
             case .bodyPattern(let pattern): pattern.result == .joinSource
             default: true
             }
-            if feature.isScopedProfileOperation || feature.isScopedHole {
+            if feature.isScopedProfileOperation || feature.isScopedHole || feature.repeatSourceID != nil {
                 edited.outputs = []
             } else {
                 edited.outputs = package.manifest.features[index].outputs.filter {

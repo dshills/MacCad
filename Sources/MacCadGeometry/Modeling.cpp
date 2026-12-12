@@ -9001,27 +9001,35 @@ MCGStatus joinProfileStocks(const MCGShape *const *stocks, size_t stockCount,
 }
 
 constexpr auto groupedHoleCanceled = "Hole was canceled.";
+constexpr auto featureRepeatCanceled = "Repeat Feature was canceled.";
+
+struct ScopedBooleanPolicy {
+    const char *canceled;
+    bool allowsOrientationWarnings;
+};
+constexpr ScopedBooleanPolicy groupedHoleBoolean{groupedHoleCanceled, true};
+constexpr ScopedBooleanPolicy featureRepeatBoolean{featureRepeatCanceled, false};
 
 template <typename Operation>
-MCGStatus buildGroupedHoleBoolean(Operation &operation, const NCollection_List<TopoDS_Shape> &stock,
-                                  const NCollection_List<TopoDS_Shape> &tools, bool history,
-                                  const occ::handle<LeadProgress> &progress, MCGInputRole role,
-                                  size_t number, const char *message) {
-    if (leadCancelled(progress)) { return status(MCG_CANCELLED, groupedHoleCanceled); }
+MCGStatus buildScopedBoolean(Operation &operation, const NCollection_List<TopoDS_Shape> &stock,
+                             const NCollection_List<TopoDS_Shape> &tools, bool history,
+                             const occ::handle<LeadProgress> &progress, MCGInputRole role,
+                             size_t number, const char *message, ScopedBooleanPolicy policy = groupedHoleBoolean) {
+    if (leadCancelled(progress)) { return status(MCG_CANCELLED, policy.canceled); }
     operation.SetArguments(stock);
     operation.SetTools(tools);
     operation.SetNonDestructive(true);
     operation.SetRunParallel(false);
     operation.SetToFillHistory(history);
     operation.Build(Message_ProgressIndicator::Start(progress));
-    if (leadCancelled(progress)) { return status(MCG_CANCELLED, groupedHoleCanceled); }
+    if (leadCancelled(progress)) { return status(MCG_CANCELLED, policy.canceled); }
     const auto &warnings = operation.GetReport()->GetAlerts(Message_Warning);
-    const bool unknownWarning = std::any_of(warnings.cbegin(), warnings.cend(), [](const auto &warning) {
-        return !warning->IsInstance(STANDARD_TYPE(BOPAlgo_AlertUnableToOrientTheShape));
+    const bool unexpectedWarning = std::any_of(warnings.cbegin(), warnings.cend(), [&](const auto &warning) {
+        return !policy.allowsOrientationWarnings || !warning->IsInstance(STANDARD_TYPE(BOPAlgo_AlertUnableToOrientTheShape));
     });
     // An exact side breakout may emit orientation alerts for discarded pieces.
     // Callers cross-check any warned positive region against its complement.
-    if (!operation.IsDone() || operation.HasErrors() || unknownWarning || operation.Shape().IsNull()) {
+    if (!operation.IsDone() || operation.HasErrors() || unexpectedWarning || operation.Shape().IsNull()) {
         return status(MCG_KERNEL_ERROR, message, role, number);
     }
     return status();
@@ -9047,12 +9055,13 @@ bool complementaryGroupedHoleVolumes(double before, double removed, double commo
     return removed > minimum && common > minimum && std::abs(removed - common) <= tolerance;
 }
 
-MCGStatus groupedHoleCommonVolume(const TopoDS_Shape &shape, MCGInputRole role, size_t number, double &volume) {
+MCGStatus scopedCommonVolume(const TopoDS_Shape &shape, MCGInputRole role, size_t number, double &volume,
+                             double envelope = 2 * kEnvelopeLimit) {
     const auto solids = mapShapes(shape, TopAbs_SOLID);
     if (solids.IsEmpty()) { volume = 0; return status(); }
     const auto region = solids.Extent() > 1 ? TopoDS_Shape(makeCompound(solids)) : solids(1);
     MCGProperties measured{};
-    if (const auto check = properties(region, measured, 2 * kEnvelopeLimit); check.code != MCG_OK) {
+    if (const auto check = properties(region, measured, envelope); check.code != MCG_OK) {
         return status(check.code, check.message, role, number);
     }
     volume = measured.volume;
@@ -9066,16 +9075,16 @@ MCGStatus groupedHoleOverlap(const NCollection_List<TopoDS_Shape> &stock, const 
     NCollection_List<TopoDS_Shape> tools;
     tools.Append(BRepBuilderAPI_Copy(location, false, false).Shape());
     BRepAlgoAPI_Common operation;
-    if (const auto check = buildGroupedHoleBoolean(operation, stock, tools, false, progress, MCG_INPUT_PROFILE, tool.position + 1,
+    if (const auto check = buildScopedBoolean(operation, stock, tools, false, progress, MCG_INPUT_PROFILE, tool.position + 1,
                                                    "OCCT could not prove material overlap at this hole position.");
         check.code != MCG_OK) { return check; }
     double common = 0;
-    if (const auto check = groupedHoleCommonVolume(operation.Shape(), MCG_INPUT_PROFILE, tool.position + 1, common);
+    if (const auto check = scopedCommonVolume(operation.Shape(), MCG_INPUT_PROFILE, tool.position + 1, common);
         check.code != MCG_OK) { return check; }
     if (operation.HasWarnings()) {
         constexpr auto message = "OCCT could not confirm the volume at this hole position.";
         BRepAlgoAPI_Cut complement;
-        if (const auto check = buildGroupedHoleBoolean(complement, stock, tools, false, progress, MCG_INPUT_PROFILE,
+        if (const auto check = buildScopedBoolean(complement, stock, tools, false, progress, MCG_INPUT_PROFILE,
                                                        tool.position + 1, message);
             check.code != MCG_OK) { return check; }
         MCGProperties remaining{};
@@ -9108,7 +9117,7 @@ MCGStatus buildGroupedHoleStock(const MCGShape &stock, const GroupedHoleStock &p
         cutterShapes.Append(placed.back().solid);
     }
     BRepAlgoAPI_Cut operation;
-    if (const auto check = buildGroupedHoleBoolean(operation, arguments, cutterShapes, true, progress, MCG_INPUT_TARGET, number,
+    if (const auto check = buildScopedBoolean(operation, arguments, cutterShapes, true, progress, MCG_INPUT_TARGET, number,
                                                    "OCCT could not cut the hole layout into this body.");
         check.code != MCG_OK) { return check; }
     MCGProperties after{};
@@ -9136,11 +9145,11 @@ MCGStatus buildGroupedHoleStock(const MCGShape &stock, const GroupedHoleStock &p
         constexpr auto message = "OCCT could not verify the removed volume on this body.";
         BRepAlgoAPI_Common complement;
         // Common intersects stock with the union represented by the tool group.
-        if (const auto check = buildGroupedHoleBoolean(complement, arguments, cutterShapes, false, progress,
+        if (const auto check = buildScopedBoolean(complement, arguments, cutterShapes, false, progress,
                                                        MCG_INPUT_TARGET, number, message);
             check.code != MCG_OK) { return check; }
         double common = 0;
-        if (const auto check = groupedHoleCommonVolume(complement.Shape(), MCG_INPUT_TARGET, number, common);
+        if (const auto check = scopedCommonVolume(complement.Shape(), MCG_INPUT_TARGET, number, common);
             check.code != MCG_OK) { return check; }
         if (!complementaryGroupedHoleVolumes(proof.properties.volume, removed, common)) {
             return status(MCG_KERNEL_ERROR, message, MCG_INPUT_TARGET, number);
@@ -9244,6 +9253,214 @@ MCGStatus cutGroupedHole(const MCGShape *const *targets, size_t targetCount, con
     }
     return status();
 }
+
+struct FeatureRepeatTool {
+    MCGShape shape;
+    Bnd_Box bounds;
+};
+
+// A box with zero shared thickness cannot contain a positive common volume.
+bool repeatBoundsCanOverlap(const Bnd_Box &a, const Bnd_Box &b) {
+    const auto al = a.CornerMin(), ah = a.CornerMax(), bl = b.CornerMin(), bh = b.CornerMax();
+    for (int axis = 1; axis <= 3; ++axis) {
+        if (std::min(ah.Coord(axis), bh.Coord(axis)) <= std::max(al.Coord(axis), bl.Coord(axis))) { return false; }
+    }
+    return true;
+}
+
+MCGStatus featureRepeatCommon(const TopoDS_Shape &stock, const TopoDS_Shape &tool, const TopLoc_Location &local,
+                              double upper, double envelope, const occ::handle<LeadProgress> &progress,
+                              size_t position, double &volume) {
+    NCollection_List<TopoDS_Shape> stocks, tools;
+    stocks.Append(BRepBuilderAPI_Copy(stock.Moved(local), false, false).Shape());
+    tools.Append(BRepBuilderAPI_Copy(tool.Moved(local), false, false).Shape());
+    BRepAlgoAPI_Common common;
+    if (const auto check = buildScopedBoolean(common, stocks, tools, false, progress, MCG_INPUT_PROFILE, position,
+                                              "OCCT could not prove overlap at this Repeat position.", featureRepeatBoolean);
+        check.code != MCG_OK) { return check; }
+    if (const auto check = scopedCommonVolume(common.Shape(), MCG_INPUT_PROFILE, position, volume, envelope);
+        check.code != MCG_OK) { return check; }
+    if (volume > upper + std::max(1e-7, upper * 1e-7)) {
+        return status(MCG_INVALID_SHAPE, "The measured overlap exceeds its Repeat operands.", MCG_INPUT_PROFILE, position);
+    }
+    return status();
+}
+
+template <typename Operation>
+MCGStatus updateFeatureRepeatStock(const MCGShape &stock, const MCGProperties &before, const std::vector<const MCGShape *> &tools,
+                                   double expected, const occ::handle<LeadProgress> &progress, size_t number,
+                                   std::unique_ptr<MCGShape> &out, MCGProperties &after) {
+    constexpr bool joining = std::is_same_v<Operation, BRepAlgoAPI_Fuse>;
+    const auto role = joining ? MCG_INPUT_PROFILE : MCG_INPUT_TARGET;
+    if (leadCancelled(progress)) { return status(MCG_CANCELLED, featureRepeatCanceled); }
+    const auto toLocal = localCenterLocation(roundedCenter(before.minimum, before.maximum));
+    auto localStock = copyRelocated(stock, toLocal);
+    NCollection_List<TopoDS_Shape> arguments, profiles;
+    arguments.Append(localStock.solid);
+    std::vector<MCGShape> placed;
+    placed.reserve(tools.size());
+    std::vector<const MCGShape *> inputs{&localStock};
+    for (const auto *tool : tools) {
+        placed.push_back(copyRelocated(*tool, toLocal));
+        inputs.push_back(&placed.back());
+        profiles.Append(placed.back().solid);
+    }
+    Operation operation;
+    if (const auto check = buildScopedBoolean(operation, arguments, profiles, true, progress, role, number,
+                                              "OCCT could not apply this Repeat operation.", featureRepeatBoolean);
+        check.code != MCG_OK) { return check; }
+    const auto toWorld = toLocal.Inverted();
+    if (const auto check = oneValidSolid(operation.Shape(), after, 2 * kEnvelopeLimit); check.code != MCG_OK) {
+        if (joining && (check.code == MCG_MULTIPLE_RESULTS || check.code == MCG_EMPTY_RESULT)) {
+            return status(MCG_MULTIPLE_RESULTS, "This Repeat copy must connect to the current target as one solid.", role, number);
+        }
+        return status(check.code, check.message, role, number);
+    }
+    const auto worldPoint = [&](MCGPoint point) { return toPoint(toPnt(point).Transformed(toWorld.Transformation())); };
+    after.minimum = worldPoint(after.minimum);
+    after.maximum = worldPoint(after.maximum);
+    if (!inEnvelope(after.minimum) || !inEnvelope(after.maximum)) {
+        return status(MCG_INVALID_SHAPE, "The Repeat result exceeds the modeling envelope.", role, number);
+    }
+    const double change = (joining ? after.volume - before.volume : before.volume - after.volume);
+    const double minimum = std::max(1e-6, before.volume * 1e-9);
+    if (change <= minimum) {
+        return status(MCG_NO_MATERIAL_EFFECT, joining ? "This Repeat copy adds no measurable material."
+                                                    : "The Repeat copies remove no measurable material from this body.", role, number);
+    }
+    const double tolerance = std::max(minimum, expected * 1e-7);
+    if (change > expected + tolerance || (!joining && change < expected - tolerance)) {
+        return status(MCG_INVALID_SHAPE, "The changed volume is inconsistent with the Repeat tools.", role, number);
+    }
+    auto result = makeResultShape(soleSolid(operation.Shape()), stock.bodyKey);
+    if (hasNonManifoldBoundaryEdge(result->solid) || boundaryShellsShareVertex(result->solid)) {
+        return status(MCG_INVALID_SHAPE, "The Repeat copies create a zero-thickness edge or point.", role, number);
+    }
+    if (leadCancelled(progress)) { return status(MCG_CANCELLED, featureRepeatCanceled); }
+    mapHistory(*result, operation, inputs);
+    mapTaperWalls(*result, operation, inputs, true);
+    aliasBooleanSource(*result, operation, localStock);
+    if (!toWorld.IsIdentity()) { relocateBooleanGeometry(*result, toWorld); }
+    out = std::move(result);
+    return status();
+}
+
+MCGStatus applyFeatureRepeatCuts(const MCGShape *const *stocks, size_t stockCount, const std::vector<FeatureRepeatTool> &tools,
+                                 double toolVolume, const occ::handle<LeadProgress> &progress,
+                                 std::vector<std::unique_ptr<MCGShape>> &results, std::vector<uint8_t> &proved) {
+    std::vector<bool> hitsAnywhere(tools.size());
+    std::vector<MCGProperties> measures(stockCount);
+    std::vector<double> removed(stockCount);
+    std::vector<std::vector<const MCGShape *>> effective(stockCount);
+    for (size_t row = 0; row < stockCount; ++row) {
+        if (leadCancelled(progress)) { return status(MCG_CANCELLED, featureRepeatCanceled); }
+        auto &stock = measures[row];
+        if (const auto check = oneValidSolid(stocks[row]->solid, stock); check.code != MCG_OK) {
+            return status(check.code, check.message, MCG_INPUT_TARGET, row + 1);
+        }
+        Bnd_Box bounds;
+        bounds.Update(stock.minimum.x, stock.minimum.y, stock.minimum.z, stock.maximum.x, stock.maximum.y, stock.maximum.z);
+        const auto local = localCenterLocation(roundedCenter(stock.minimum, stock.maximum));
+        for (size_t position = 1; position < tools.size(); ++position) {
+            if (!repeatBoundsCanOverlap(bounds, tools[position].bounds)) { continue; }
+            double common = 0;
+            if (const auto check = featureRepeatCommon(stocks[row]->solid, tools[position].shape.solid, local,
+                                                       std::min(stock.volume, toolVolume), 2 * kEnvelopeLimit, progress,
+                                                       position + 1, common);
+                check.code != MCG_OK) { return check; }
+            if (common > std::max(1e-6, stock.volume * 1e-9)) {
+                effective[row].push_back(&tools[position].shape);
+                removed[row] += common;
+                proved[row * tools.size() + position] = 1;
+                hitsAnywhere[position] = true;
+            }
+        }
+        if (effective[row].empty()) {
+            return status(MCG_NO_MATERIAL_EFFECT, "No Repeat copy removes material from this target body.", MCG_INPUT_TARGET, row + 1);
+        }
+    }
+    for (size_t position = 1; position < tools.size(); ++position) {
+        if (!hitsAnywhere[position]) {
+            return status(MCG_NO_MATERIAL_EFFECT, "This Repeat copy does not remove material from any target.", MCG_INPUT_PROFILE, position + 1);
+        }
+    }
+    for (size_t row = 0; row < stockCount; ++row) {
+        MCGProperties after{};
+        if (const auto check = updateFeatureRepeatStock<BRepAlgoAPI_Cut>(*stocks[row], measures[row], effective[row], removed[row],
+                                                                       progress, row + 1, results[row], after);
+            check.code != MCG_OK) { return check; }
+    }
+    return status();
+}
+
+MCGStatus applyFeatureRepeatJoins(const MCGShape &stock, const std::vector<FeatureRepeatTool> &tools,
+                                  double toolVolume, const occ::handle<LeadProgress> &progress,
+                                  std::unique_ptr<MCGShape> &result, std::vector<uint8_t> &proved) {
+    MCGProperties before{};
+    if (const auto check = oneValidSolid(stock.solid, before); check.code != MCG_OK) {
+        return status(check.code, check.message, MCG_INPUT_TARGET, 1);
+    }
+    for (size_t position = 1; position < tools.size(); ++position) {
+        std::unique_ptr<MCGShape> joined;
+        MCGProperties after{};
+        const auto &current = result ? *result : stock;
+        if (const auto check = updateFeatureRepeatStock<BRepAlgoAPI_Fuse>(current, before, {&tools[position].shape},
+                                                                        toolVolume, progress, position + 1, joined, after);
+            check.code != MCG_OK) { return check; }
+        result = std::move(joined);
+        before = after;
+        proved[position] = 1;
+    }
+    return status();
+}
+
+MCGStatus placeFeatureRepeatTools(const MCGShape &seed, const MCGFeatureRepeatPlacement *placements, size_t count,
+                                  const char *featureKey, double envelope, double toolVolume,
+                                  const occ::handle<LeadProgress> &progress, std::vector<FeatureRepeatTool> &tools) {
+    tools.reserve(count);
+    for (size_t index = 0; index < count; ++index) {
+        if (leadCancelled(progress)) { return status(MCG_CANCELLED, featureRepeatCanceled); }
+        const auto &placement = placements[index];
+        const auto q = placement.rotation;
+        const double scale = std::max({std::abs(q.x), std::abs(q.y), std::abs(q.z), std::abs(q.w)});
+        if (scale == 0 || !std::isfinite(q.x) || !std::isfinite(q.y) || !std::isfinite(q.z)
+            || !std::isfinite(q.w) || !isFinite(placement.translation)) {
+            return status(MCG_INVALID_INPUT, "This Repeat position needs a finite rigid placement.", MCG_INPUT_PROFILE, index + 1);
+        }
+        if (index == 0 && (q.x != 0 || q.y != 0 || q.z != 0 || toVec(placement.translation).SquareMagnitude() != 0)) {
+            return status(MCG_INVALID_INPUT, "Position 1 must retain the original tool.", MCG_INPUT_PROFILE, 1);
+        }
+        gp_Quaternion rotation(q.x / scale, q.y / scale, q.z / scale, q.w / scale);
+        rotation.Normalize();
+        gp_Trsf transform;
+        transform.SetRotation(rotation);
+        transform.SetTranslationPart(toVec(placement.translation));
+        const auto key = "repeat/" + std::string(featureKey) + "/" + std::to_string(index + 1);
+        auto placed = index == 0 ? seed : placePatternProfile(seed, TopLoc_Location(transform), key);
+        Bnd_Box bounds;
+        BRepBndLib::AddOptimal(placed.solid, bounds, false, false);
+        if (bounds.IsVoid() || bounds.IsOpen() || !inEnvelope(toPoint(bounds.CornerMin()), envelope)
+            || !inEnvelope(toPoint(bounds.CornerMax()), envelope)) {
+            return status(MCG_INVALID_SHAPE, "This Repeat position exceeds the geometry envelope.", MCG_INPUT_PROFILE, index + 1);
+        }
+        const auto local = localCenterLocation(roundedCenter(toPoint(bounds.CornerMin()), toPoint(bounds.CornerMax())));
+        for (size_t earlier = 0; earlier < tools.size(); ++earlier) {
+            if (leadCancelled(progress)) { return status(MCG_CANCELLED, featureRepeatCanceled); }
+            if (!repeatBoundsCanOverlap(bounds, tools[earlier].bounds)) { continue; }
+            double common = 0;
+            if (const auto check = featureRepeatCommon(placed.solid, tools[earlier].shape.solid, local, toolVolume, 2 * envelope,
+                                                       progress, index + 1, common);
+                check.code != MCG_OK) { return check; }
+            if (common > std::max(1e-12, toolVolume * 1e-12)) {
+                const auto message = "Repeat position " + std::to_string(index + 1)
+                    + " overlaps position " + std::to_string(earlier + 1) + ".";
+                return status(MCG_NO_MATERIAL_EFFECT, message.c_str(), MCG_INPUT_PROFILE, index + 1);
+            }
+        }
+        tools.push_back({std::move(placed), bounds});
+    }
+    return status();
+}
 }
 
 MCGStatus mcg_profile_cut_overlap_volumes(const MCGShape *const *targets, size_t targetCount,
@@ -9319,6 +9536,52 @@ MCGStatus mcg_join_profile_stocks(const MCGShape *const *stocks, size_t stockCou
         }
         if (circle) { return circularPositions(*circle, join); }
         return join(1, [](uint32_t) { return ProfilePlacement{}; });
+    });
+}
+
+MCGStatus mcg_repeat_feature(const MCGShape *const *stocks, size_t stockCount, const MCGShape *seed,
+                             const MCGFeatureRepeatPlacement *placements, size_t placementCount, MCGSweepMode mode,
+                             const char *featureKey, MCGShouldCancel shouldCancel, const void *context,
+                             MCGShape **outputs, uint8_t *hits) {
+    if (stockCount < 1 || stockCount > 64 || placementCount < 2 || placementCount > 32 || !outputs || !hits) {
+        return status(MCG_INVALID_INPUT, "Repeat Feature needs 1 to 64 targets and 2 to 32 positions.");
+    }
+    std::fill_n(outputs, stockCount, nullptr);
+    std::fill_n(hits, stockCount * placementCount, 0);
+    if (mode != MCG_SWEEP_CUT && mode != MCG_SWEEP_JOIN) {
+        return status(MCG_INVALID_INPUT, "Repeat Feature requires a Cut or Join source.");
+    }
+    if (!stocks || (mode == MCG_SWEEP_JOIN && stockCount != 1)) {
+        return status(MCG_INVALID_INPUT, "Repeat Join requires one target body.", MCG_INPUT_TARGET);
+    }
+    for (size_t row = 0; row < stockCount; ++row) {
+        if (!stocks[row]) { return status(MCG_MISSING_INPUT, "A Repeat target body is missing.", MCG_INPUT_TARGET, row + 1); }
+    }
+    if (!seed || !placements || !featureKey || !*featureKey) {
+        return status(MCG_INVALID_INPUT, "Repeat Feature requires its source tool, placements, and feature identity.", MCG_INPUT_PROFILE);
+    }
+    return guarded([&] {
+        const auto progress = shouldCancel ? occ::handle<LeadProgress>(new LeadProgress(shouldCancel, context)) : occ::handle<LeadProgress>{};
+        if (leadCancelled(progress)) { return status(MCG_CANCELLED, featureRepeatCanceled); }
+        const double envelope = sweepCoordinateLimit(mode);
+        MCGProperties tool{};
+        if (const auto check = oneValidSolid(seed->solid, tool, envelope); check.code != MCG_OK) {
+            return status(check.code, check.message, MCG_INPUT_PROFILE, 1);
+        }
+        std::vector<FeatureRepeatTool> tools;
+        if (const auto check = placeFeatureRepeatTools(*seed, placements, placementCount, featureKey, envelope, tool.volume,
+                                                      progress, tools);
+            check.code != MCG_OK) { return check; }
+        std::vector<uint8_t> proved(stockCount * placementCount);
+        std::vector<std::unique_ptr<MCGShape>> results(stockCount);
+        const auto check = mode == MCG_SWEEP_JOIN
+            ? applyFeatureRepeatJoins(*stocks[0], tools, tool.volume, progress, results[0], proved)
+            : applyFeatureRepeatCuts(stocks, stockCount, tools, tool.volume, progress, results, proved);
+        if (check.code != MCG_OK) { return check; }
+        if (leadCancelled(progress)) { return status(MCG_CANCELLED, featureRepeatCanceled); }
+        std::copy(proved.cbegin(), proved.cend(), hits);
+        for (size_t row = 0; row < stockCount; ++row) { outputs[row] = results[row].release(); }
+        return status();
     });
 }
 

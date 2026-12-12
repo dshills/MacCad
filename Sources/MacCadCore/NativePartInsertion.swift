@@ -280,6 +280,9 @@ public struct NativePartInsertion: Sendable {
         switch input {
         case .datum: return input
         case .profile(let id): return .profile(featureIDs[id]!)
+        case .featureSource(let id):
+            guard let source = featureIDs[id] else { throw cannotReplay(feature, "The source operation is missing.") }
+            return .featureSource(source)
         case .pathNormal(let id, let curve, let endpoint):
             return .pathNormal(featureIDs[id]!, try sketches.entity(curve, in: id), endpoint)
         default: break

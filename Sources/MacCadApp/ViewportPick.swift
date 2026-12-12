@@ -23,6 +23,7 @@ struct BodyPatternGuide {
 struct SketchPatternLayout: Equatable {
     let profile: CADID; let frame: SketchFrame; let entities: [SketchEntity]; let pattern: CutPattern
     var snapPoints: [Point2] = []
+    var maximumVertices: Int? = nil
 
     func outlines(in projection: ViewportSketchProjection) -> [ViewportSketchPath] {
         let frames: [SketchFrame] = switch pattern {
@@ -42,10 +43,17 @@ struct SketchPatternLayout: Equatable {
                 return SketchFrame(origin: pivot - pattern.center.x * x - pattern.center.y * y, xDirection: x, yDirection: y)
             }
         }
-        var paths = frames.flatMap { placement in
-            entities.map { entity in
-                ViewportSketch(reference: .init(profile: profile, entity: entity.id, isAxis: entity.construction),
-                               curve: entity.curve, frame: placement).tessellated(in: projection)
+        var paths: [ViewportSketchPath] = []
+        var vertexCount = 0
+        for placement in frames {
+            for entity in entities {
+                let path = ViewportSketch(reference: .init(profile: profile, entity: entity.id, isAxis: entity.construction),
+                                          curve: entity.curve, frame: placement).tessellated(in: projection)
+                if let limit = maximumVertices {
+                    vertexCount += path.spans.reduce(0) { $0 + $1.count }
+                    if vertexCount > limit { return [] }
+                }
+                paths.append(path)
             }
         }
         if case .circular(let pattern) = pattern, let seed = entities.first {

@@ -465,9 +465,11 @@ struct SolidViewportWorkspace: View {
     private func featureAnnotation(_ id: CADID, in part: PartEvaluation, bodies: [EvaluatedBody]) -> BlueprintAnnotation? {
         guard part.states[id] == .valid,
               let feature = part.package.manifest.features.first(where: { $0.id == id }) else { return nil }
-        if case .hole(let parameters) = feature.parameters {
-            let versions = feature.holeTargets.map { BodyVersion($0.bodyId, id) }
-            guard let source = BlueprintHoleCallout.Source(hole: parameters, from: versions, bodies: bodies, in: part) else { return nil }
+        if let parameters = part.drawingHoleParameters(for: feature) {
+            let targets = feature.repeatSourceID == nil ? feature.holeTargets : feature.repeatTargets
+            let versions = targets.map { BodyVersion($0.bodyId, id) }
+            guard let source = BlueprintHoleCallout.Source(hole: parameters, from: versions, bodies: bodies, in: part,
+                                                           includesExistingSeed: feature.repeatSourceID != nil) else { return nil }
             return BlueprintAnnotation(source: .feature(id), feature: .hole(source))
         }
         guard let source = BlueprintFaceCallout.Source(feature: feature, bodies: bodies, in: part) else { return nil }
@@ -1130,9 +1132,9 @@ struct BlueprintHolePath: Sendable {
             let radius: Double
             let usesAuthoredDimensions: Bool
 
-            func measuredLines(count: Int, unit: LengthUnit) -> [String] {
+            func measuredLines(count: Int, unit: LengthUnit, label: String = "Stacked Hole") -> [String] {
                 let diameter = Dimensions.format(2 * radius, unit: unit)
-                return ["\(count > 1 ? "\(count)× " : "")Entry Ø\(diameter) \(unit.rawValue)", "Stacked Hole"]
+                return ["\(count > 1 ? "\(count)× " : "")Entry Ø\(diameter) \(unit.rawValue)", label]
             }
         }
 
@@ -1197,14 +1199,24 @@ struct BlueprintHolePath: Sendable {
         guard let index = history.steps.firstIndex(where: { $0.body.version == source }) else { return nil }
         let drilled = history.steps[index].body, feature = history.steps[index].feature
         let steps = history.steps[..<index].reversed()
-        guard case .hole(let hole) = feature.parameters,
-              let frame = part.holeLayoutFrames[source.featureId], let outward = part.holeOutwardNormals[source.featureId] else { return nil }
-        guard let target = feature.holeTargets.first(where: { $0.bodyId == source.bodyId }),
+        guard let hole = part.drawingHoleParameters(for: feature) else { return nil }
+        let frame: SketchFrame, outward: SIMD3<Double>
+        if let seed = feature.repeatSourceID {
+            guard let posedFrame = part.repeatSourceFrames[feature.id],
+                  let layout = part.holeLayoutFrames[seed], let normal = part.holeOutwardNormals[seed] else { return nil }
+            frame = posedFrame
+            outward = simd_dot(layout.normal, normal) >= 0 ? frame.normal : -frame.normal
+        } else {
+            guard let layout = part.holeLayoutFrames[source.featureId], let normal = part.holeOutwardNormals[source.featureId] else { return nil }
+            frame = layout
+            outward = normal
+        }
+        let targets = feature.repeatSourceID == nil ? feature.holeTargets : feature.repeatTargets
+        guard let target = targets.first(where: { $0.bodyId == source.bodyId }),
               let stock = part.versions[target] else { return nil }
-        stackedStock = hole.multipleTargets ? StackedStock(original: stock.scene.mesh, drilled: drilled.scene.mesh) : nil
-        diagnostics = if hole.multipleTargets {
-            part.scopedCutRemovals[feature.id]?.first(where: { $0.target == target })?.patternDiagnostics
-        } else { part.patternCutDiagnostics[feature.id] }
+        let requiresLocalMouth = hole.multipleTargets || feature.repeatSourceID != nil
+        stackedStock = requiresLocalMouth ? StackedStock(original: stock.scene.mesh, drilled: drilled.scene.mesh) : nil
+        diagnostics = part.drawingHoleDiagnostics(for: feature, on: target)
         self.body = body
         placementKey = BodyFeatureHistory.placementKey(for: steps, joinedCopies: joinedSelections)
         if let ids = hole.sketchCenters {
@@ -1308,11 +1320,14 @@ struct BlueprintHolePath: Sendable {
         self.frame = placedFrame; self.outward = placedOutward; lengthScale = scale; angularSense = sense
         self.copies = copies; self.copyLabels = copyLabels
         requiresCavityEvidence = requiresEvidence
-        if !requiresEvidence && hole.preset == nil && !hole.multipleTargets { evidence = nil; return }
+        if !requiresEvidence && hole.preset == nil && !requiresLocalMouth { evidence = nil; return }
         let guide = HolePlacementGuide(parameters: hole, frame: frame, sketchCenters: sketchCenters)
         let positions = HoleCutPositions(hole: hole, diagnostics: diagnostics)
         let offsets: [Int]
-        if hole.multipleTargets {
+        if feature.repeatSourceID != nil {
+            guard let proved = part.repeatResults[feature.id]?.first(where: { $0.target == target })?.positions else { return nil }
+            offsets = guide.centers.indices.filter(proved.contains)
+        } else if hole.multipleTargets {
             guard let proved = part.holeCutPositionOffsets[source] else { return nil }
             offsets = guide.centers.indices.filter(proved.contains)
         } else {
@@ -1529,7 +1544,7 @@ struct BlueprintHolePath: Sendable {
 
     private static func canInspectCavityAfter(_ parameters: Feature.Parameters) -> Bool {
         switch parameters {
-        case .hole, .thread, .boolean(.cut, _), .fillet, .variableFillet,
+        case .hole, .repeatFeature, .thread, .boolean(.cut, _), .fillet, .variableFillet,
              .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: true
         case .extrude(let e): e.mode != .newBody
         case .revolve(let r): r.mode != .newBody
@@ -1545,6 +1560,7 @@ struct BlueprintHolePath: Sendable {
         case .revolve(let r): r.mode == .join
         case .sweep(let s): s.mode == .join
         case .loftOnBody(let p): p.mode == .join
+        case .repeatFeature(let p): p.mode == .join
         default: false
         }
     }
@@ -1866,6 +1882,7 @@ struct BlueprintHoleCallout: Sendable {
         private let hole: HoleParameters
         private let part: PartEvaluation
         private let versions: [BodyVersion]
+        private let includesExistingSeed: Bool
 
         var meshes: [UUID] { bodies.map { $0.scene.mesh.id } }
 
@@ -1873,7 +1890,8 @@ struct BlueprintHoleCallout: Sendable {
             self.init(hole: hole, from: [version], bodies: bodies, in: part)
         }
 
-        init?(hole: HoleParameters, from versions: [BodyVersion], bodies: [EvaluatedBody], in part: PartEvaluation) {
+        init?(hole: HoleParameters, from versions: [BodyVersion], bodies: [EvaluatedBody], in part: PartEvaluation,
+              includesExistingSeed: Bool = false) {
             guard !bodies.isEmpty, let version = versions.first,
                   versions.allSatisfy({ part.versions[$0] != nil }) else { return nil }
             if let index = bodies.firstIndex(where: { $0.id == version.bodyId }), index > 0 {
@@ -1887,6 +1905,7 @@ struct BlueprintHoleCallout: Sendable {
             self.hole = hole
             self.part = part
             self.versions = versions
+            self.includesExistingSeed = includesExistingSeed
         }
 
         func verify(using geometry: GeometryService) async throws -> BlueprintHoleCallout? {
@@ -1953,7 +1972,7 @@ struct BlueprintHoleCallout: Sendable {
             }
             try Task.checkCancellation()
             guard !openings.isEmpty else { return nil }
-            return BlueprintHoleCallout(hole: hole, openings: openings)
+            return BlueprintHoleCallout(hole: hole, openings: openings, includesExistingSeed: includesExistingSeed)
         }
     }
 
@@ -1972,6 +1991,7 @@ struct BlueprintHoleCallout: Sendable {
 
     private let hole: HoleParameters
     private let openings: [Opening]
+    private let includesExistingSeed: Bool
 
     func label(in projection: BlueprintProjection, bodies: [EvaluatedBody], unit: LengthUnit) -> (point: CGPoint, lines: [String])? {
         let eye = SIMD3<Double>(projection.camera.eyeDirection)
@@ -1979,9 +1999,11 @@ struct BlueprintHoleCallout: Sendable {
             guard let point = opening.anchors.visiblePoint(in: projection, on: opening.version, bodies: bodies) else { continue }
             let annotation = BlueprintHoleAnnotation(hole: hole, unit: unit, diagnostics: opening.diagnostics,
                                                      lengthScale: opening.lengthScale, angularSense: opening.angularSense,
-                                                     retainedCount: opening.retainedCount, verifiedPreset: opening.verifiedPreset)
+                                                     retainedCount: opening.retainedCount, verifiedPreset: opening.verifiedPreset,
+                                                     includesExistingSeed: includesExistingSeed)
             let measuredLines = if let style = opening.stackedStyle, !style.usesAuthoredDimensions {
-                style.measuredLines(count: opening.retainedCount ?? 1, unit: unit)
+                style.measuredLines(count: opening.retainedCount ?? 1, unit: unit,
+                                    label: includesExistingSeed ? "Repeated Hole" : "Stacked Hole")
             } else { annotation.lines }
             let lines = opening.copyLabels.isEmpty ? measuredLines
                 : [opening.copyLabels.joined(separator: " · ")] + measuredLines
@@ -2406,6 +2428,7 @@ extension Feature.Parameters {
         case .transform: "move.3d"
         case .bodyScale: "arrow.up.left.and.arrow.down.right"
         case .bodyPattern: "square.grid.2x2"
+        case .repeatFeature: "square.dashed.inset.filled"
         case .bodyMirror: "rectangle.split.2x1"
         case .bodyInstance: "link"
         case .fittedPart: "shippingbox"

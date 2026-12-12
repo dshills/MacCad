@@ -1042,6 +1042,54 @@ public final class GeometryService: Sendable {
         }
     }
 
+    /// Replays only the new positions. The identity at index zero proves separation from the source tool.
+    func repeatFeature(stocks: [Solid], seed: Solid, placements: [ResolvedFaceMove], mode: ExtrudeParameters.Mode,
+                       id: CADID) async throws -> (solids: [Solid], positions: [Set<Int>]) {
+        guard (1...64).contains(stocks.count), mode != .join || stocks.count == 1 else {
+            throw GeometryFailure(.invalidInput, "Choose one target for Repeat Join or up to 64 for Repeat Cut.", fields: .target)
+        }
+        guard (2...32).contains(placements.count) else {
+            throw GeometryFailure(.invalidInput, "Choose 2 to 32 positions including the original.", fields: .profile)
+        }
+        let nativePlacements = placements.map { placement in
+            let q = placement.rotation.vector
+            return MCGFeatureRepeatPlacement(rotation: MCGQuaternion(x: q.x, y: q.y, z: q.z, w: q.w),
+                                             translation: MCGPoint(placement.translation))
+        }
+        return try await runCancellable { cancellation in
+            try withUnsafePointer(to: cancellation) { context in
+                try Self.withSolidPointers(stocks) { targets in
+                    try nativePlacements.withUnsafeBufferPointer { positions in
+                        var handles = [OpaquePointer?](repeating: nil, count: targets.count)
+                        var hits = [UInt8](repeating: 0, count: targets.count * positions.count)
+                        let status = id.description.withCString { featureKey in
+                            handles.withUnsafeMutableBufferPointer { outputs in
+                                hits.withUnsafeMutableBufferPointer { proof in
+                                    mcg_repeat_feature(targets.baseAddress, targets.count, seed.pointer,
+                                                       positions.baseAddress, positions.count, mode.nativeSweepMode,
+                                                       featureKey, WorkerCancellation.nativeCheck, context,
+                                                       outputs.baseAddress, proof.baseAddress)
+                                }
+                            }
+                        }
+                        if status.code == MCG_CANCELLED { throw CancellationError() }
+                        try Self.check(status)
+                        let owned = handles.compactMap { $0 }
+                        guard owned.count == targets.count else {
+                            for handle in owned { mcg_release_shape(handle) }
+                            throw GeometryFailure(.kernel, "OCCT did not return a repeated solid for each body.", fields: .target)
+                        }
+                        let solids = owned.map { Solid($0, didRelease: self.didRelease) }
+                        let hitsByStock = targets.indices.map { row in
+                            Set(positions.indices.filter { hits[row * positions.count + $0] == 1 })
+                        }
+                        return (solids: solids, positions: hitsByStock)
+                    }
+                }
+            }
+        }
+    }
+
     private static func withHoleSketchPlacements<Result>(_ locations: [HoleSketchLocation], origin: SIMD3<Double>,
         _ perform: (UnsafeBufferPointer<MCGHolePlacement>) throws -> Result) throws -> Result {
         try withCStrings(locations.map(\.id.description)) { keys in

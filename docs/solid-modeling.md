@@ -165,6 +165,15 @@ When you replace a reference edge after Preview, the picker shows the input geom
 2. Choose **Rectangular** or **Circular** in **Pattern**. Set the signed spacings or circular center and sweep. The viewport shows all positions before Preview. Use **To Face** on a sloped face to give each copy the height it needs to reach the same plane.
 3. Check **Material added**, then choose **Apply**. The same target body contains the complete array. Edit the extrusion to change the layout, pitch, or depth together.
 
+## Repeat an existing machining feature
+
+1. Select a single-center **Hole**, a fixed-depth **Extrude Cut**, or a fixed-depth **Extrude Join** in the timeline. Choose **Repeat Feature** from its menu or the **Model** menu. A Join source updates one body. Cut sources retain their original stock scope.
+2. Choose **Linear X**, **Linear Y**, or **Circular**. Count includes the original and ranges from 2 to 32. Linear spacing follows the source plane’s axes and can be negative. A full circular sweep spaces positions evenly. A partial sweep puts the last position at the signed angle.
+3. Enter dimensions or named parameters. **Look at Source Plane** faces the layout. For a circular pattern, **Pick Center on Source Plane** lets you place the center in the viewport. Enable **Replace center formulas when picking** if you want the pick to replace the formulas for the coordinates it changes.
+4. Select **Preview** to see the exact solid and how much material each body gains or loses. If a copy overlaps the original or another copy, misses the stock, or makes an invalid solid, adjust the arrangement. The previous valid preview remains visible until the new layout succeeds. Choose **Apply** to save the pattern as one timeline feature.
+
+Changing the source sketch or source machining dimensions updates the copies. Suppress the Repeat Feature to inspect the source alone. If the source is suppressed, deleted, or changes to a different operation, restore it or open **Edit Feature** and select another compatible source. The layout follows shared rigid moves of the source stock.
+
 ## Pattern a solid
 
 1. Select a body and choose **Model → Body Pattern**. Choose **XY**, **XZ**, or **YZ**, or use **Pick Planar Face**. A face can belong to the source or a separate body. **Choose Face** also lists earlier faces on hidden bodies.

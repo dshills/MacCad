@@ -479,6 +479,9 @@ extension Feature.Parameters {
             if p.draftAngle != nil { fields.append((.extrudeDraftAngle, .angle)) }
             return fields + patternFields(p.pattern)
         case .bodyPattern(let p): return patternFields(p.pattern)
+        case .repeatFeature(let p):
+            let count = (p.countField, ParameterKind.number)
+            return p.arrangement == .circular ? patternFields(p.cutPattern) : [count, (p.spacingField, .length)]
         case .bodyScale(let p):
             var fields: [(ModelInputError.Field, ParameterKind)] = [(.amount, .number)]
             if case .custom? = p.pivot { fields += (0..<3).map { (.pivot($0), .length) } }
@@ -659,6 +662,10 @@ extension Feature.Parameters {
             if let plane = p.plane { return .bodyPattern(try BodyPatternParameters(plane: plane, pattern: pattern, result: p.result)) }
             guard let frame = p.faceFrame else { throw SketchError.invalid("The body pattern plane is missing.") }
             return .bodyPattern(try BodyPatternParameters(faceFrame: frame, pattern: pattern, result: p.result))
+        case .repeatFeature(let p):
+            return .repeatFeature(try FeatureRepeatParameters(mode: p.mode, arrangement: p.arrangement,
+                count: count(p.countField, p.count), spacing: value(p.spacingField, p.spacing),
+                center: Point2(value(.patternCenterX, p.center.x), value(.patternCenterY, p.center.y)), sweep: value(.sweep, p.sweep)))
         case .bodyScale(let p):
             var pivot = p.pivot
             if case .custom(var point)? = pivot {

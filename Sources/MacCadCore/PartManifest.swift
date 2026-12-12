@@ -1240,6 +1240,9 @@ public struct PartManifest: Codable, Equatable, Sendable {
                 guard feature.outputs.isEmpty || feature.outputs == inputs.targets.map({ .updating($0.bodyId) }) else { throw invalidRoles() }
                 // A removed layout sketch remains a repairable reference.
                 if let id = inputs.sketch { try requireSketch(id, "Hole centers require an upstream sketch.", field: .profile) }
+            case .repeatFeature(let parameters):
+                let inputs = try feature.validatedRepeatInputs(mode: parameters.mode)
+                guard feature.outputs.isEmpty || feature.outputs == inputs.targets.map({ .updating($0.bodyId) }) else { throw invalidRoles() }
             case .shell:
                 guard feature.inputs.count == 2, case .target(let target) = feature.inputs[0],
                       case .face(let support, let key) = feature.inputs[1], support == target, key.isProvenanceKey,

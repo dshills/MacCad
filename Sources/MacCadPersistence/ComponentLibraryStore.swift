@@ -395,7 +395,7 @@ public actor ComponentLibraryStore {
         case .target(let version), .tool(let version), .face(let version, _), .edge(let version, _),
              .vertex(let version, _), .projectedEdge(let version, _, _):
             version.bodyId == body
-        case .datum, .profile, .pathNormal:
+        case .datum, .profile, .featureSource, .pathNormal:
             true
         }
     }

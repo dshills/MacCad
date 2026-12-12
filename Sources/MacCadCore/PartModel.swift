@@ -525,11 +525,12 @@ public enum FeatureInput: Equatable, Codable, Sendable {
     case vertex(BodyVersion, String)
     case pathNormal(CADID, CADID, SketchPathEndpoint)
     case projectedEdge(BodyVersion, String, CADID)
+    case featureSource(CADID)
 
     public var producer: CADID? {
         switch self {
         case .datum: return nil
-        case .profile(let id), .pathNormal(let id, _, _): return id
+        case .profile(let id), .featureSource(let id), .pathNormal(let id, _, _): return id
         case .target(let v), .tool(let v), .face(let v, _), .edge(let v, _), .vertex(let v, _), .projectedEdge(let v, _, _):
             return v.featureId
         }
@@ -554,6 +555,9 @@ public enum FeatureInput: Equatable, Codable, Sendable {
         case ("profile", "feature"):
             try object.requireKeys(base.union(["featureId"]))
             self = .profile(try object.get("featureId"))
+        case ("source", "feature"):
+            try object.requireKeys(base.union(["featureId"]))
+            self = .featureSource(try object.get("featureId"))
         case ("target", "body"), ("tool", "body"):
             try object.requireKeys(base.union(["featureId", "bodyId"]))
             let body = BodyVersion(try object.get("bodyId"), try object.get("featureId"))
@@ -590,6 +594,7 @@ public enum FeatureInput: Equatable, Codable, Sendable {
             try header("support", "pathNormal")
             try object.encode(path, forKey: "featureId"); try object.encode(entity, forKey: "entityId"); try object.encode(endpoint, forKey: "endpoint")
         case .profile(let id): try header("profile", "feature"); try object.encode(id, forKey: "featureId")
+        case .featureSource(let id): try header("source", "feature"); try object.encode(id, forKey: "featureId")
         case .target(let target), .tool(let target):
             try header({ if case .tool = self { "tool" } else { "target" } }(), "body"); try version(target)
         case .face(let target, let key): try subshape("support", "face", target, key)
@@ -826,6 +831,69 @@ public enum CutPattern: Codable, Equatable, Sendable {
 public enum BodyCopyResult: String, CaseIterable, Codable, Sendable {
     case newBody, joinSource
     public var title: String { self == .newBody ? "New Body" : "Join Source" }
+}
+
+public struct FeatureRepeatParameters: Codable, Equatable, Sendable {
+    public enum Mode: String, Codable, Equatable, Sendable { case cut, join }
+    public enum Arrangement: String, Codable, CaseIterable, Sendable { case linearX, linearY, circular }
+    public static let instanceCount = 2...32
+
+    public let mode: Mode
+    public let arrangement: Arrangement
+    public let count: Int
+    public let spacing: Double
+    public let center: Point2
+    public let sweep: Double
+    public let cutPattern: CutPattern
+
+    var countField: ModelInputError.Field {
+        switch arrangement { case .linearX: .columns; case .linearY: .rows; case .circular: .instances }
+    }
+
+    var spacingField: ModelInputError.Field { arrangement == .linearY ? .rowSpacing : .columnSpacing }
+
+    public init(mode: Mode, arrangement: Arrangement, count: Int, spacing: Double = 0,
+                center: Point2 = .zero, sweep: Double = 0) throws {
+        self.mode = mode; self.arrangement = arrangement; self.count = count
+        self.spacing = spacing; self.center = center; self.sweep = sweep
+        let linearY = arrangement == .linearY
+        guard Self.instanceCount.contains(count) else {
+            throw ModelInputError("Enter 2 to 32 positions, including the source.",
+                                  fields: arrangement == .circular ? .instances : (linearY ? .rows : .columns))
+        }
+        switch arrangement {
+        case .circular:
+            guard spacing == 0 else { throw ModelInputError("Linear spacing requires a linear arrangement.", fields: .columnSpacing) }
+            cutPattern = .circular(try CircularCutPattern(count: count, center: center, sweep: sweep))
+        case .linearX, .linearY:
+            guard center == .zero, sweep == 0 else {
+                throw ModelInputError("Pattern center and sweep require a circular arrangement.", fields: .patternCenterX, .patternCenterY, .sweep)
+            }
+            cutPattern = .rectangular(try RectangularCutPattern(columns: linearY ? 1 : count, rows: linearY ? count : 1,
+                                                               columnSpacing: linearY ? 0 : spacing, rowSpacing: linearY ? spacing : 0))
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let object = try decoder.container(keyedBy: WireKey.self)
+        let arrangement: Arrangement = try object.get("arrangement")
+        let keys: Set<String> = ["mode", "arrangement", "count"]
+        try object.requireKeys(arrangement == .circular ? keys.union(["center", "sweep"]) : keys.union(["spacing"]))
+        if arrangement == .circular {
+            try self.init(mode: object.get("mode"), arrangement: arrangement, count: object.get("count"),
+                          center: object.get("center"), sweep: object.get("sweep"))
+        } else {
+            try self.init(mode: object.get("mode"), arrangement: arrangement, count: object.get("count"), spacing: object.get("spacing"))
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var object = encoder.container(keyedBy: WireKey.self)
+        try object.encode(mode, forKey: "mode"); try object.encode(arrangement, forKey: "arrangement"); try object.encode(count, forKey: "count")
+        if arrangement == .circular {
+            try object.encode(center, forKey: "center"); try object.encode(sweep, forKey: "sweep")
+        } else { try object.encode(spacing, forKey: "spacing") }
+    }
 }
 
 public struct BodyPatternParameters: Codable, Equatable, Sendable {
@@ -2241,6 +2309,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case twoDistanceChamfer(TwoDistanceChamferParameters), distanceAngleChamfer(DistanceAngleChamferParameters)
         case transform(RigidTransform), bodyScale(BodyScaleParameters)
         case bodyPattern(BodyPatternParameters), bodyMirror(BodyMirrorParameters), bodySplit(BodySplitParameters), bodyInstance(RigidTransform)
+        case repeatFeature(FeatureRepeatParameters)
         case fittedPart(FittedPartParameters)
         case importSTEP(String, [ImportedPart])
         public var title: String {
@@ -2255,6 +2324,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: "Chamfer"
             case .shell: "Shell"; case .draft: "Draft Faces"; case .transform: "Move / Rotate"
             case .bodyPattern: "Body Pattern"; case .bodyMirror: "Mirror Body"; case .bodySplit: "Split Body"; case .bodyScale: "Scale Body"
+            case .repeatFeature: "Repeat Feature"
             case .bodyInstance: "Linked Instance"
             case .fittedPart: "Fitted Part"
             case .importSTEP: "Import STEP"
@@ -2313,6 +2383,40 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
     public var isScopedProfileCut: Bool { isScopedProfileOperation && profileScope?.mode == .cut }
     public var isScopedProfileJoin: Bool { isScopedProfileOperation && profileScope?.mode == .join }
     public var isScopedProfileOperation: Bool { profileScope?.multiple == true }
+
+    public var repeatSourceMode: FeatureRepeatParameters.Mode? {
+        switch parameters {
+        case .hole(let hole) where hole.depth != .toFace && hole.pattern == nil && (hole.sketchCenters?.count ?? 1) == 1:
+            return .cut
+        case .extrude(let extrusion) where extrusion.extent == .distance && extrusion.pattern == nil:
+            if extrusion.mode == .cut { return .cut }
+            if extrusion.mode == .join, !extrusion.multipleTargets { return .join }
+            return nil
+        default: return nil
+        }
+    }
+
+    public var repeatSourceID: CADID? {
+        guard case .repeatFeature = parameters, case .featureSource(let id)? = inputs.first else { return nil }
+        return id
+    }
+
+    public var repeatTargets: [BodyVersion] {
+        guard case .repeatFeature = parameters else { return [] }
+        return inputs.dropFirst().compactMap { if case .target(let version) = $0 { version } else { nil } }
+    }
+
+    func validatedRepeatInputs(mode: FeatureRepeatParameters.Mode) throws -> (source: CADID, targets: [BodyVersion]) {
+        guard let source = repeatSourceID, source != id else {
+            throw GeometryFailure(.invalidInput, "Choose an earlier Hole or Extrude to repeat.", fields: .profile)
+        }
+        let targets = repeatTargets
+        guard targets.count == inputs.count - 1, Set(targets.map(\.bodyId)).count == targets.count,
+              (mode == .join ? targets.count == 1 : (1...HoleParameters.targetCount.upperBound).contains(targets.count)) else {
+            throw GeometryFailure(.invalidInput, "Choose the source feature's distinct target bodies.", fields: .target)
+        }
+        return (source, targets)
+    }
 
     public var profileCutTargets: [BodyVersion] { profileScope?.mode == .cut ? profileOperationTargets : [] }
     public var profileJoinTargets: [BodyVersion] { profileScope?.mode == .join ? profileOperationTargets : [] }
@@ -2635,6 +2739,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             } else { parameters = .loft }
         case "sweep": parameters = .sweep(try object.get("parameters"))
         case "hole": parameters = .hole(try object.get("parameters"))
+        case "repeatFeature": parameters = .repeatFeature(try object.get("parameters"))
         case "thread": parameters = .thread(try object.get("parameters"))
         case "socketHeadFastener": parameters = .socketHeadFastener(try object.get("parameters"))
         case "leadScrew": parameters = .leadScrew(try object.get("parameters"))
@@ -2714,6 +2819,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             }
         case .sweep(let p): try encodePayload("sweep", p)
         case .hole(let p): try encodePayload("hole", p)
+        case .repeatFeature(let p): try encodePayload("repeatFeature", p)
         case .thread(let p): try encodePayload("thread", p)
         case .socketHeadFastener(let p): try encodePayload("socketHeadFastener", p)
         case .leadScrew(let p): try encodePayload("leadScrew", p)

@@ -366,7 +366,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 let checkingInterference = !exploded && document.measurementMode == .clearance
                 let showingRoles = checkingInterference || (!exploded && document.showsModelInputs
                     && (document.command?.accepts(.target) == true || document.command?.isScopedProfileOperation == true
-                        || document.command?.isScopedHole == true))
+                        || document.command?.isScopedHole == true || document.command?.kind == .repeatFeature))
                 let modelTargets = showingRoles ? document.modelTargetVersions : []
                 let modelOperands = showingRoles ? document.modelOperandVersions : []
                 let selection: IndexSet = if checkingInterference { indices { $0.id == document.clearanceBodies.first } }

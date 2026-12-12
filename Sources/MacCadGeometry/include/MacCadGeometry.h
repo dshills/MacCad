@@ -391,6 +391,15 @@ MCGStatus mcg_join_profile_stocks(const MCGShape *const *stocks, size_t stockCou
                                  const MCGCutGrid *grid, const MCGCutCircle *circle,
                                  MCGShouldCancel shouldCancel, const void *context,
                                  MCGShape **out, double *addedVolume);
+typedef struct { MCGQuaternion rotation; MCGPoint translation; } MCGFeatureRepeatPlacement;
+// Repeats one resolved sweep or Hole tool on ordered stock. Position zero is
+// the identity and participates only in overlap checks. On success outputs
+// contains one owned solid per stock and hits contains stockCount ×
+// placementCount row-major flags. Failure or cancellation publishes neither.
+MCGStatus mcg_repeat_feature(const MCGShape *const *stocks, size_t stockCount, const MCGShape *seed,
+                             const MCGFeatureRepeatPlacement *placements, size_t placementCount, MCGSweepMode mode,
+                             const char *featureKey, MCGShouldCancel shouldCancel, const void *context,
+                             MCGShape **outputs, uint8_t *hits);
 MCGStatus mcg_cut_circle(const MCGShape *target, const MCGShape *const *tools,
                          size_t count, MCGCutCircle circle, MCGShape **out);
 // Omitted positions are zero-based positions in sweep order. The seed remains active.
