@@ -203,6 +203,16 @@ The completed carousel has 49 solids and nine saved groups. Each roller moves ou
 2. Hide **Socket barrel 6** in the body navigator. Its copper sleeve is now exposed. Check the **Socket barrel** row again. The quantity stays at **6** and the hidden count becomes **1**.
 3. Choose **Export CSV…** and compare the hidden count with the sample CSV. Undo the visibility change to restore all six barrels.
 
+#### Turn one sleeve into a locating pin
+
+[Independent copies](../docs/solid-modeling.md#make-a-placed-instance-independent) · [Linked instances through MCP](../docs/mcp.md#place-and-separate-linked-instances)
+
+1. Open a fresh copy and select **Contact sleeve 6 → Make Independent…**. Review and accept the copied feature history.
+2. In **Contact sleeve 6 · Contact sleeve**, change the extrusion depth from **19 mm** to **31 mm**. Keep **Contact sleeve 6 · Contact bore** in place. Its sketch still sits at 19 mm and drills down, leaving a solid 12 mm tip.
+3. Rename the body **Locating pin**. The parts list now has five contact sleeves and one locating pin. The other 25 bodies keep their original shapes and placements.
+
+[![The sixth socket has a raised copper locating pin while five sleeves stay open](screenshots/29-pulsar-locating-pin.png)](screenshots/29-pulsar-locating-pin.png)
+
 ### 30 Eclipse Aperture Stack
 
 [Editable model](30%20Eclipse%20Aperture%20Stack.maccad) · [Repair a linked boundary](../docs/sketching.md#replace-or-detach-a-linked-boundary) · [Edit through MCP](../docs/mcp.md#project-and-repair-a-face-boundary)

@@ -185,6 +185,7 @@ def check(client, scratch):
     check_workflow(client, scratch)
     check_world_sketch_point_measurement(client, scratch)
     check_geometry_measurements(client, scratch)
+    check_linked_instances(client, scratch)
     check_parts_list(client, scratch)
     check_manufacturing(client, scratch)
     check_face_modeling(client, scratch)
@@ -217,6 +218,74 @@ def check(client, scratch):
     check_midplane_reference_repair(client, scratch)
     check_angled_reference_repair(client, scratch)
     assert client.call("list_documents") == {"documents": []}
+
+
+def check_linked_instances(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def edit(tool, **args):
+        return call(tool, revision=call("get_model")["document"]["revision"], **args)
+
+    def preview(tool, expected="ready", **args):
+        return wait_for_plan(client, doc, edit(tool, **args), expected)
+
+    def accept(plan):
+        return call("apply_plan", planId=plan["planId"])
+
+    def named(**values):
+        return edit("set_parameters", parameters=[dict(name=k, kind="length", formula=dict(text=f"{v} mm", lengthUnit="mm"))
+                                                 for k, v in values.items()])
+
+    named(height=4, pitch=30)
+    sketch = edit("create_sketch", plane="XY", shape="rectangle", width=8, height=6)
+    seed = edit("extrude", sketch=sketch["feature"]["id"], distance=4, distanceFormula="height")["bodies"][0]
+    source = dict(body=seed["id"], featureID=seed["featureID"])
+    placement = dict(**source, translationMM=[25, 0, 0], rotationDegrees=[0, 0, 90], pivot="centroid",
+                     formulas=dict(translationX="pitch"), name="Linked tab")
+    preview("linked_instance", "failed", **source, pivot="custom")
+    preview("linked_instance", "failed", body=seed["id"], featureID=sketch["feature"]["id"])
+    preview("linked_instance", "failed", **source, formulas=dict(pivotX="pitch"))
+    plan = preview("linked_instance", **placement)
+    link = plan["results"][0]
+    placed = link["bodyID"]
+    assert placed != seed["id"] and link["targetVersions"] == [dict(bodyID=seed["id"], featureID=seed["featureID"])]
+    initial = accept(plan)
+
+    def copy(model):
+        return next(b for b in model["bodies"] if b["id"] == placed)
+
+    assert_body_bounds(copy(initial), [31, -1, 0], [37, 7, 4])
+    update = dict(**source, replace=link["featureID"], translationMM=[40, 0, 0], pivot="custom",
+                  pivotMM=[0, 0, 0], rotationDegrees=[0, 0, 90])
+    preview("linked_instance", "failed", **update)
+    moved = accept(preview("linked_instance", **update, formulas={}))
+    assert_body_bounds(copy(moved), [34, 0, 0], [40, 8, 4])
+    assert_body_bounds(copy(named(height=7, pitch=32)), [34, 0, 0], [40, 8, 7])
+    before = call("get_model")["manifest"]
+    preview("make_independent", "failed", featureID=seed["featureID"])
+    branch = preview("make_independent", featureID=link["featureID"])
+    proof = branch["results"][0]
+    assert proof["bodyID"] == placed and len(proof["copiedFeatureIDs"]) == 2
+    assert proof["copiedParameters"] == ["height_copy"], proof
+    call("cancel_plan", planId=branch["planId"])
+    assert call("get_model")["manifest"] == before
+    accept(preview("make_independent", featureID=link["featureID"]))
+    assert len(call("parts_list")["rows"]) == 2
+    edit("history", action="undo")
+    assert call("get_model")["manifest"]["features"] == before["features"]
+    edit("history", action="redo")
+    changed = named(height=3, pitch=32, height_copy=9)
+    assert_body_bounds(copy(changed), [34, 0, 0], [40, 8, 9])
+    assert math.isclose(next(b["volumeMM3"] for b in changed["bodies"] if b["id"] == seed["id"]), 144)
+    path = str(scratch / "Independent tab.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    reopened = client.call("open_document", path=path)
+    assert reopened["bodies"] == changed["bodies"]
+    client.call("close_document", document=reopened["id"])
 
 
 def check_parts_list(client, scratch):
@@ -3313,4 +3382,4 @@ if __name__ == "__main__":
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
     if not benchmark_only:
-        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")

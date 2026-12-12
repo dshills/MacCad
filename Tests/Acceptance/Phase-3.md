@@ -3712,3 +3712,9 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 - Run `check_midplane_reference_repair` and `check_angled_reference_repair` over stdio. Create both supports through typed sketch plans. Reject coincident or nonparallel faces, conflicting supports, mismatched edges and stale hinge producers. Verify both pages of directed hinges on a rectangular cap.
 - Suppress the original supports and repair the resulting blocked sketches. Verify offsets, angle formula, rebuilt bounds, Undo, Redo and reopen.
 - On [Solstice](../../Examples/README.md#35-solstice-louver-bank), verify the frame moves from Z = 14 to 20 mm when post height rises from 28 to 40 mm. At 65° all five blade tops reach Z = 39.2525 mm after reopening.
+
+## Local MCP linked instances
+
+- Run `check_linked_instances` through stdio. Verify named translation and centroid rotation, replacement around a custom pivot, source rebuild and stale-source rejection. Check that clearing existing formulas requires an explicit choice.
+- Preview a separate history, cancel and compare the manifest. Apply, undo and redo. Edit source and copied heights independently and verify retained identities, dimensions and parts grouping after reopening.
+- On [Pulsar](../../Examples/README.md#turn-one-sleeve-into-a-locating-pin), keep the original bore and raise the copied extrusion to 31 mm. Verify the 12 mm closed tip, five remaining sleeves and unchanged bounds and volumes of the other 25 bodies after reopening.

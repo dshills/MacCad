@@ -4,6 +4,77 @@ import MacCadSketch
 import simd
 
 extension MacCadMCP {
+    private static var instanceFields: [String: ModelInputError.Field] {
+        var fields: [String: ModelInputError.Field] = [:]
+        for (i, axis) in ["X", "Y", "Z"].enumerated() {
+            fields["translation" + axis] = .translation(i)
+            fields["rotation" + axis] = .rotation(i)
+            fields["pivot" + axis] = .pivot(i)
+        }
+        return fields
+    }
+
+    static var linkedInstanceTool: Tool {
+        let xyz: Object = ["type": "array", "items": number, "minItems": 3, "maxItems": 3]
+        return tool("linked_instance", "Preview a linked copy of an active body. Use translationMM and rotationDegrees in XYZ order. Pivot defaults to origin, or choose centroid or custom with pivotMM. For a full placement replacement supply replace with the existing link's feature ID and the same source body. Review and apply the returned plan.",
+                    ["revision": integer, "body": string, "featureID": string, "componentID": string,
+                     "name": string, "replace": string, "translationMM": xyz, "rotationDegrees": xyz,
+                     "pivot": choice(["origin", "centroid", "custom"]), "pivotMM": xyz,
+                     "formulas": modelingObject(instanceFields.mapValues { _ in string }, requiring: [])],
+                    requiring: ["revision", "body"])
+    }
+
+    func linkedInstance(_ args: Arguments, in part: PartEvaluation) throws -> Feature {
+        let bodyID: CADID = try args.required("body")
+        let replaceID: CADID? = try args.optional("replace")
+        let expected: CADID? = try args.optional("featureID")
+        let pivotName: String = try args.optional("pivot") ?? "origin"
+        guard (pivotName == "custom") == (args.values["pivotMM"] != nil) else {
+            throw MCPFailure("A custom pivot requires pivotMM. Omit pivotMM for the origin or centroid.")
+        }
+        let pivot: RigidTransform.Pivot?
+        switch pivotName {
+        case "centroid": pivot = .bodyCentroid
+        case "custom": pivot = .custom(try args.required("pivotMM"))
+        case "origin": pivot = nil
+        default: throw MCPFailure("Choose origin, centroid or custom.")
+        }
+        let degrees: SIMD3<Double> = try args.optional("rotationDegrees") ?? .zero
+        let translation: SIMD3<Double> = try args.optional("translationMM") ?? .zero
+        let parameters = Feature.Parameters.bodyInstance(.init(rotation: degrees * (Double.pi / 180),
+                                                                translation: translation, pivot: pivot))
+        let formulas: [String: String] = try args.optional("formulas") ?? [:]
+        let fields = Self.instanceFields, active = Set(parameters.expressionFields.map(\.0))
+        let expressions = try formulas.sorted { $0.key < $1.key }.map { name, source -> FeatureExpression in
+            guard let field = fields[name], active.contains(field) else {
+                throw MCPFailure("Choose an active placement dimension for \(name).")
+            }
+            return .init(field: field, formula: try ParameterFormula(source, unit: .mm, locale: Locale(identifier: "en_US_POSIX")))
+        }
+        let name: String? = try args.optional("name")
+        if let replaceID {
+            guard args.values["componentID"] == nil,
+                  var link = part.package.manifest.features.first(where: { $0.id == replaceID }),
+                  case .bodyInstance = link.parameters, link.enabled, case .target(let source)? = link.inputs.first,
+                  bodyID == source.bodyId, expected == nil || expected == source.featureId else {
+                throw MCPFailure("Replace a linked instance on its saved source version and omit componentID.")
+            }
+            guard link.expressions.isEmpty || args.values["formulas"] != nil else {
+                throw MCPFailure("Resend the formulas to keep or explicitly pass an empty formulas object.")
+            }
+            link.parameters = parameters
+            link.expressions = expressions
+            if let name { link.name = name }
+            return link
+        }
+        let body = try activeBody(bodyID, in: part, authored: true)
+        guard expected == nil || expected == body.version.featureId else {
+            throw MCPFailure("The source body version has changed. Refresh the model.")
+        }
+        let owner = try componentOwner(args, in: part, fallback: part.package.manifest.componentOwner(ofBody: bodyID))
+        return Feature(parameters, inputs: [.target(body.version)], name: name, expressions: expressions, componentID: owner)
+    }
+
     static var placeComponentTool: Tool {
         let xyz: Object = ["type": "array", "items": number, "minItems": 3, "maxItems": 3]
         return tool("place_component", "Preview an absolute component placement. Rotate around the authored origin in X, Y, Z order, then translate in world millimeters. Supply one or both XYZ triples. An omitted triple stays unchanged. Apply or cancel the returned plan.",

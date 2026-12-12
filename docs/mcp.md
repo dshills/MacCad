@@ -587,6 +587,17 @@ Use `preview: true` to check the shape, `flatLength`, `allowances` and `bendCent
 
 For a full-scale blank, pass the returned `feature.id` as `featureID` to `maccad_export_flat_dxf` with the document, current revision and absolute `.dxf` path. Set `includeBends` to true to add centerlines on separate BEND_UP and BEND_DOWN layers. The default is a CUT outline only. Export uses the sheet feature before any later machining. See [Sheet Metal](solid-modeling.md#fold-and-unfold-sheet-metal).
 
+## Place and separate linked instances
+
+`maccad_linked_instance` previews a linked copy of an active `body`. Include the document and revision. Pin the source version with `featureID` if needed. The copy defaults to the source component. Specify `componentID` to place it in another component. Review the new `bodyID`, link `featureID` and source `targetVersions` in the ready plan before applying.
+
+- Enter XYZ triples for `rotationDegrees` and `translationMM`. The default `pivot` is `origin`. Use `centroid` for the center of the solid or `custom` with an XYZ `pivotMM` point. Optional `formulas` take keys like `rotationZ`, `translationX` and `pivotY`.
+- To change the full placement, pass the link feature ID as `replace` and the original source body as `body`. Omit `componentID`. Omitted rotation and translation default to zero. Resend formulas you want to keep or explicitly clear them with `formulas: {}`.
+
+To give one occurrence its own history, call `maccad_make_independent` with the link's `featureID`, document and revision. Inspect `copiedFeatureIDs`, `copiedParameters` and the retained `bodyID` in `maccad_plan_status`. Cancel leaves the relationship intact. Apply creates the independent history as one Undo action. A source with unsupported external dependencies stays linked.
+
+Try [Pulsar's locating pin](../Examples/README.md#turn-one-sleeve-into-a-locating-pin). After detaching **Contact sleeve 6**, use the copied extrusion ID with `maccad_set_extrusion_depth` and `distance: 31`. Rename the body with `maccad_set_body`. Look for five grouped sleeves and one pin in `maccad_parts_list`.
+
 ## Inspect and export a parts list
 
 Call `maccad_parts_list` with the document handle. Each row groups [linked instances](solid-modeling.md#place-a-linked-instance) of one design version. Use `memberIDs` to find the occurrences in the model. The row identifies its source with `sourceBodyID` and `sourceFeatureID`. Hidden bodies contribute to the quantity and volume.
