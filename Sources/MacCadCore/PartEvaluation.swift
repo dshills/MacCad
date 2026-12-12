@@ -2277,14 +2277,14 @@ private extension GeometryFailure {
     }
 }
 
-private extension Feature {
+extension Feature {
     var consumedOperands: [BodyVersion] {
         if isScopedProfileJoin { return Array(profileJoinTargets.dropFirst()) }
         guard case .boolean(_, keepTool: false) = parameters else { return [] }
         return booleanTools
     }
 
-    var updatedTargets: [BodyVersion] {
+    fileprivate var updatedTargets: [BodyVersion] {
         let bodyIDs = Set(outputs.filter { $0.disposition == .update }.map(\.bodyId))
         return inputs.compactMap {
             if case .target(let target) = $0, bodyIDs.contains(target.bodyId) { return target }
@@ -2292,7 +2292,7 @@ private extension Feature {
         }
     }
 
-    var materialChangeTargets: [BodyVersion] {
+    fileprivate var materialChangeTargets: [BodyVersion] {
         switch parameters {
         case .extrude(let p) where p.mode != .newBody: break
         case .revolve(let p) where p.mode != .newBody: break
@@ -2306,7 +2306,7 @@ private extension Feature {
         return inputs.compactMap { if case .target(let version) = $0 { version } else { nil } }
     }
 
-    var command: ModelDiagnostics.Command {
+    fileprivate var command: ModelDiagnostics.Command {
         switch parameters {
         case .sketch: .sketch; case .extrude(let p): p.mode == .cut ? .cut : .extrude
         case .revolve: .revolve; case .loft, .hollowLoft, .loftOnBody: .loft; case .sweep: .sweep; case .hole: .hole

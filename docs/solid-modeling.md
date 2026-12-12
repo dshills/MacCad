@@ -469,6 +469,14 @@ Drag the station distance, custom angle, or its arrows to move the section guide
 - For a constant-radius Fillet or any Chamfer, choose **Add Face Edges → Outer Perimeter** to select a planar face’s outer edges in one step. **All Boundary Loops** also includes hole rims and other openings. Click the face in the viewport or choose it by name. MacCad adds the edges to your current selection so you can review or remove individual edges before Preview.
 - After Preview, **Add Face Edges** shows the input solid while you pick. Escape restores the preview. If the added edges and current dimensions cannot produce a finish, the last valid result stays visible and **Apply** stays disabled until you adjust the selection or dimensions.
 
+## Trace dependencies
+
+Select a feature, a solid, or a curve in an open saved sketch and choose **Model → Dependency Inspector…**. You can also search for **Dependency Inspector** in Command Search, or choose **Trace Dependencies…** in the feature’s **References**, the body inspector, or a committed parameter’s **Uses**.
+
+Choose **Inputs** to trace the sketches, parameters, or earlier features that feed the selection. Choose **Affected Outputs** to see the features, bodies, drawings, or assembly links that use it. Rows show the relationship and shortest path through the feature history. Click an item to trace from it, then use the back and forward buttons to return to earlier selections. **Show in Workspace** opens an available feature, body, or parameter in its regular inspector.
+
+The panel follows committed history. A body’s inputs start at its latest authored writer. Missing, suppressed, and consumed items remain visible so broken references can be investigated. Browsing leaves the model and its Undo history intact.
+
 ## Edit feature history and repair references
 
 - Applying an unchanged preview closes the editor and keeps the existing revision and Redo history. This includes returning a linked dimension to its starting expression before applying.

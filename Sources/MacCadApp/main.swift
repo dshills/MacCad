@@ -70,8 +70,11 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     private var explodedDrawingPanel: NSPanel?
     private var partsListPanel: NSPanel?
     private var modelingWorkflowsPanel: NSPanel?
+    private(set) var dependencyInspectorPanel: NSPanel?
+    private(set) var dependencyBrowser: DependencyInspectorBrowser?
     var activeDocumentPanel: NSPanel? {
-        [drawingPanel, explodedDrawingPanel, partsListPanel, modelingWorkflowsPanel].compactMap { $0 }.first { $0 === NSApp.keyWindow }
+        [drawingPanel, explodedDrawingPanel, partsListPanel, modelingWorkflowsPanel, dependencyInspectorPanel]
+            .compactMap { $0 }.first { $0 === NSApp.keyWindow }
     }
 
     init(document: SceneDocument, openSTEP: @escaping () -> Void,
@@ -120,6 +123,12 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         document.$part.combineLatest(document.$savedRevision).sink { [weak window, weak document] part, saved in
             if document?.url == nil, let title = document?.recoveryTitle { window?.title = title + " — MacCad" }
             window?.isDocumentEdited = part.package.manifest.revision != saved
+        }.store(in: &observations)
+        document.$dependencyInspectorRequest.compactMap { $0 }.sink { [weak self] request in
+            self?.showDependencyInspector(request)
+        }.store(in: &observations)
+        document.$part.sink { [weak self] part in
+            self?.dependencyBrowser?.update(from: part)
         }.store(in: &observations)
     }
 
@@ -239,11 +248,15 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
             if closing === explodedDrawingPanel { explodedDrawingPanel = nil; return }
             if closing === partsListPanel { partsListPanel = nil; return }
             if closing === modelingWorkflowsPanel { modelingWorkflowsPanel = nil; return }
+            if closing === dependencyInspectorPanel {
+                dependencyInspectorPanel = nil; dependencyBrowser = nil; return
+            }
         }
         drawingPanel?.close()
         explodedDrawingPanel?.close()
         partsListPanel?.close()
         modelingWorkflowsPanel?.close()
+        dependencyInspectorPanel?.close()
         sceneDocument.cancelOperations()
         didClose?()
     }
@@ -299,6 +312,27 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         panel.makeKeyAndOrderFront(nil)
     }
 
+    private func showDependencyInspector(_ request: SceneDocument.DependencyInspectorRequest) {
+        guard window?.attachedSheet == nil else { return }
+        if let dependencyInspectorPanel, let dependencyBrowser {
+            dependencyBrowser.select(request.root, allowingMissing: true)
+            dependencyBrowser.setDirection(request.direction)
+            dependencyInspectorPanel.makeKeyAndOrderFront(nil)
+            return
+        }
+        let browser = DependencyInspectorBrowser(root: request.root, part: sceneDocument.part)
+        browser.setDirection(request.direction)
+        let content = DependencyInspector(browser: browser, document: sceneDocument) { [weak self] id in
+            self?.sceneDocument.revealDependency(id)
+            self?.window?.makeKeyAndOrderFront(nil)
+        }
+        let panel = makeDrawingPanel(title: "Dependency Inspector", content: content,
+                                     preferredSize: NSSize(width: 700, height: 510), minimumSize: NSSize(width: 530, height: 340))
+        dependencyBrowser = browser
+        dependencyInspectorPanel = panel
+        panel.makeKeyAndOrderFront(nil)
+    }
+
     private func makeDrawingPanel<Content: View>(title: String, content: Content,
                                                      preferredSize: NSSize = NSSize(width: 1050, height: 740),
                                                      minimumSize: NSSize = NSSize(width: 700, height: 510)) -> NSPanel {
@@ -329,7 +363,8 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        if sender === drawingPanel || sender === explodedDrawingPanel || sender === partsListPanel || sender === modelingWorkflowsPanel {
+        if sender === drawingPanel || sender === explodedDrawingPanel || sender === partsListPanel
+            || sender === modelingWorkflowsPanel || sender === dependencyInspectorPanel {
             return sender.attachedSheet == nil
         }
         if closeApproved { return true }
@@ -751,6 +786,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc private func cancelCommand() {
         guard let current else { return }
+        if let dependencyPanel = current.dependencyInspectorPanel, dependencyPanel === NSApp.keyWindow {
+            dependencyPanel.performClose(nil); return
+        }
         if !current.sceneDocument.isRebuildingSketch, current.sceneDocument.sketchTools.marquee == nil,
            let window = current.window, ModelDimensionField.cancelFocusedValue(in: window) { return }
         current.sceneDocument.cancelCommand()
@@ -972,6 +1010,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc private func measure() { current?.sceneDocument.measure() }
     @objc private func editParameters() { current?.sceneDocument.beginParameterEditing() }
+    @objc private func showDependencyInspector() { current?.sceneDocument.requestDependencyInspector() }
     @objc private func showModelingWorkflows() {
         if let current { presentModelingWorkflows(for: current) }
     }
@@ -1076,6 +1115,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return doc?.canToggleExplodedView == true
         case #selector(selectBodyFromNavigator): return doc.map { !$0.editing && !$0.part.bodies.isEmpty } ?? false
         case #selector(editParameters): return doc?.canEditParameters == true
+        case #selector(showDependencyInspector): return current?.window?.attachedSheet == nil && doc?.dependencySelection != nil
         case #selector(showModelingWorkflows): return current != nil
         case #selector(editProductConfigurations): return doc?.canEditProductConfigurations == true
         case #selector(manufacturingChecks): return doc?.canBeginManufacturingChecks == true
@@ -1173,6 +1213,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         let modeling = menu("Model")
         addItems([("Find Command…", #selector(findCommand), "k"), ("Parameters…", #selector(editParameters), ""),
+                  ("Dependency Inspector…", #selector(showDependencyInspector), ""),
                   ("Modeling Workflows…", #selector(showModelingWorkflows), ""),
                   ("Product Configurations…", #selector(editProductConfigurations), ""),
                   ("New Sketch", #selector(newSketch), ""), nil], to: modeling)

@@ -13,7 +13,7 @@ struct CommandSearch: View {
         case vertexPlaneSketch, explodedView, assemblyMotion, screwDrive
         case makeInstanceIndependent, insertReusablePart, partLibrary, saveBodyToLibrary, partsList
         case savedViews, studio, saveOrExport, imageExport(SceneDocument.ImageExportSubject)
-        case productConfigurations, manufacturingChecks, modelingWorkflows
+        case productConfigurations, manufacturingChecks, modelingWorkflows, dependencyInspector
         case sketchPattern, sketchCircularPattern, dimensionedRectangle, dimensionedSlot, regularPolygon, roundedRectangle
 
         private struct Spec {
@@ -149,6 +149,10 @@ struct CommandSearch: View {
             }) { $0.requestNativeInsertionPicker() }
             case .partLibrary: Spec("Part Library", "browse saved reusable components insert import export backup") { $0.requestPartLibrary(capturing: false) }
             case .modelingWorkflows: Spec("Modeling Workflows", "automation record macro adjustable repeat replay command plan") { $0.requestModelingWorkflows() }
+            case .dependencyInspector: Spec("Dependency Inspector", "trace references upstream downstream inputs affected outputs",
+                                            { $0.dependencySelection == nil ? "Finish a sketch or create a feature or parameter" : nil }) {
+                $0.requestDependencyInspector()
+            }
             case .saveBodyToLibrary: Spec("Save to Part Library", "save body to library capture reusable editable solid group component copy", {
                 $0.canCaptureLibraryPart ? nil : "Create or import a solid body"
             }) { $0.requestPartLibrary(capturing: true) }
@@ -217,7 +221,7 @@ struct CommandSearch: View {
                 entries = SketchTools.Tool.allCases.map(Self.sketchTool) + [
                     .sketchMove, .sketchRotate, .sketchScale, .sketchPattern, .sketchCircularPattern, .sketchFillet, .sketchChamfer,
                     .sketchMirror, .sketchOutline, .projectEdge, .projectFaceBoundary,
-                    .dimensionedRectangle, .dimensionedSlot, .regularPolygon, .roundedRectangle, .imageExport(.sketch)
+                    .dimensionedRectangle, .dimensionedSlot, .regularPolygon, .roundedRectangle, .imageExport(.sketch), .dependencyInspector
                 ]
             } else if document.canStartFeature {
                 let historyAndInspection: [Self] = document.featureInsertion == nil
@@ -225,7 +229,7 @@ struct CommandSearch: View {
                        .measureAngle, .measureFaceDistance, .measureEdgeDistance,
                        .measureEdgeFaceDistance, .measureVertexFaceDistance, .measureVertexEdgeDistance,
                        .measureCenterDistance, .measurePitchCircle, .measureWallThickness, .massProperties, .clearance, .explodedView,
-                       .assemblyMotion, .screwDrive, .productConfigurations, .manufacturingChecks, .modelingWorkflows, .savedViews, .studio,
+                       .assemblyMotion, .screwDrive, .productConfigurations, .manufacturingChecks, .modelingWorkflows, .dependencyInspector, .savedViews, .studio,
                        .saveOrExport, .imageExport(.viewport), .imageExport(.selectedPart), .imageExport(.sketch), .imageExport(.studio)] : []
                 entries = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch, .vertexPlaneSketch]
                     + ModelCommand.Kind.allCases.map(Self.modeling) + historyAndInspection

@@ -328,6 +328,8 @@ final class SceneDocument: ObservableObject {
     @Published private(set) var exportProgress: ExportProgress?
     @Published private(set) var exportActivity: String?
     @Published var exportRequest: ExportRequest?
+    @Published private(set) var dependencyInspectorRequest: DependencyInspectorRequest?
+    @Published private(set) var dependencyParameterReveal: DependencyParameterReveal?
     @Published private(set) var error: String?
     @Published private(set) var inputIssue: ModelInputError?
     @Published private(set) var edgeInspection: EdgeInspection?
@@ -854,8 +856,86 @@ final class SceneDocument: ObservableObject {
     var documentParameters: [DocumentParameter] { part.package.manifest.parameters ?? [] }
     var canEditParameters: Bool { !editing && !commandSearch }
 
+    struct DependencyParameterReveal: Equatable {
+        let name: String
+        private let request = UUID()
+
+        init(name: String) { self.name = name }
+    }
+
+    struct DependencyInspectorRequest {
+        let root: DependencyNode.ID
+        let direction: DependencyTrace.Direction
+    }
+
+    var dependencySelection: DependencyNode.ID? {
+        let manifest = part.package.manifest
+        if let sketch {
+            return manifest.features.contains(where: { $0.id == sketch.id }) ? .feature(sketch.id) : nil
+        }
+        if let selectedFeature, manifest.features.contains(where: { $0.id == selectedFeature }) { return .feature(selectedFeature) }
+        if let selectedBody, manifest.bodies.contains(where: { $0.id == selectedBody }) { return .body(selectedBody) }
+        if let last = manifest.features.last { return .feature(last.id) }
+        guard let first = manifest.parameters?.first else { return nil }
+        return dependencyParameter(named: first.name)
+    }
+
+    private func dependencyParameter(named name: String) -> DependencyNode.ID {
+        part.package.manifest.parameterIdentity(named: name).map(DependencyNode.ID.parameter) ?? .legacyParameter(name)
+    }
+
+    func requestParameterDependencies(named name: String) {
+        guard documentParameters.contains(where: { $0.name == name }) else { return }
+        requestDependencyInspector(dependencyParameter(named: name), direction: .outputs)
+    }
+
+    func requestDependencyInspector(_ target: DependencyNode.ID? = nil, direction: DependencyTrace.Direction = .inputs) {
+        guard !fileFinalizing, let selected = target ?? dependencySelection else { return }
+        dependencyInspectorRequest = DependencyInspectorRequest(root: selected, direction: direction)
+    }
+
+    func canRevealDependency(_ id: DependencyNode.ID) -> Bool {
+        guard !isWorking, !fileFinalizing, !commandSearch else { return false }
+        switch id {
+        case .parameter, .legacyParameter:
+            return canEditParameters && dependencyParameterName(id) != nil
+        case .feature(let feature):
+            return !editing && part.package.manifest.features.contains { $0.id == feature }
+        case .body(let body):
+            return !editing && part.active[body] != nil
+        default: return false
+        }
+    }
+
+    func revealDependency(_ id: DependencyNode.ID) {
+        guard canRevealDependency(id) else { return }
+        switch id {
+        case .parameter, .legacyParameter:
+            guard let name = dependencyParameterName(id) else { return }
+            beginParameterEditing()
+            dependencyParameterReveal = DependencyParameterReveal(name: name)
+        case .feature(let feature):
+            finishMeasurement(); selectFeature(feature)
+        case .body(let body):
+            finishMeasurement(); selectBody(body)
+        default: break
+        }
+    }
+
+    private func dependencyParameterName(_ id: DependencyNode.ID) -> String? {
+        let name: String?
+        switch id {
+        case .parameter(let parameter): name = part.package.manifest.parameterName(for: parameter)
+        case .legacyParameter(let legacy): name = legacy
+        default: return nil
+        }
+        guard let name, documentParameters.contains(where: { $0.name == name }) else { return nil }
+        return name
+    }
+
     func beginParameterEditing() {
         guard canEditParameters else { return }
+        dependencyParameterReveal = nil
         finishMeasurement(); error = nil; reviewView = .proposed; isEditingParameters = true; viewportGeneration = UUID()
     }
 

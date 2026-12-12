@@ -1468,6 +1468,9 @@ struct WorkspaceView: View {
                         }
                     }
                     if references.inputs.isEmpty && references.dependents.isEmpty { Text("No feature references").foregroundStyle(.secondary) }
+                    Button("Trace Dependencies…", systemImage: "point.3.connected.trianglepath.dotted") {
+                        document.requestDependencyInspector(.feature(feature.id))
+                    }.controlSize(.small)
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 10).padding(.top, 5)
             }
         }.font(.caption)
@@ -1880,6 +1883,9 @@ struct WorkspaceView: View {
             }
             Button("Shop Drawing…", systemImage: "doc.richtext", action: openShopDrawing)
                 .disabled(!document.canShowShopDrawing)
+            Button("Trace Dependencies…", systemImage: "point.3.connected.trianglepath.dotted") {
+                document.requestDependencyInspector(.body(body.id))
+            }
             if let instance = document.linkedInstanceFeatureID(for: body.id) { makeIndependentButton(for: instance) }
             Button("Create Linked Instance…", systemImage: "link") { document.beginCommand(.bodyInstance) }
                 .disabled(!document.canBegin(.bodyInstance))

@@ -3281,6 +3281,12 @@ The hosted native File menu opened an untitled Mounting Plate. The 80 × 50 × 5
 
 Two Parametric Box documents opened with independent IDs. Editing one from its 80 × 50 × 20 mm default left the other at its original dimensions. File → New still opened a blank document. Both focused template tests passed.
 
+## Dependency Inspector
+
+The hosted native panel traced a disposable Mounting Plate from `blank_width` through its derived `plate_width`, outline, extrusion, hole-center sketch, holes, and final body. The shortest paths and roles matched the authored links. Back and Forward returned to the same items, and tracing from the body reached the Hole as its current writer. Suppressing the Hole refreshed the open panel to the Extrude writer. Undo restored the Hole and its original exact volume.
+
+The test dispatched the registered Model menu action. In a host without a key or main document window it could open the same panel through the scene command. Inspecting a curve in an edited sketch kept the original draft and selection. Browsing left the committed revision, Undo/Redo, and exact OCCT shape intact. The graph tests also covered missing and suppressed inputs, a downstream producer, dormant Split output, cycle reporting, pagination, and the stable ID of a retired configuration binding. All seven focused tests passed.
+
 ## Native input acknowledgment
 
 On the development Mac, a native pointer press reached the first Metal frame showing the new viewport state in 211 ms for Hide Body and 232 ms for Cancel Preparation. The `plate-25-v1.maccad` recompute was in flight for both actions and both frames. The driver let five geometry requests complete and held the sixth at the worker boundary. Hide Body acted on a separate document. Cancel preserved the original committed revision and solid after the worker was released. The driver requests the changed frame when needed. Formal AT-10 acceptance uses unassisted playback on the reference Mac and its built-in display.

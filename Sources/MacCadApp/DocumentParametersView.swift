@@ -113,7 +113,13 @@ struct DocumentParametersView: View {
             }
         }
         .padding(14)
-        .onAppear(perform: refreshEvaluation)
+        .onAppear {
+            refreshEvaluation()
+            if let name = document.dependencyParameterReveal?.name { showDependentParameter(named: name) }
+        }
+        .onChange(of: document.dependencyParameterReveal) { _, reveal in
+            if let reveal { showDependentParameter(named: reveal.name) }
+        }
         .onChange(of: items) { refreshEvaluation() }
         .onChange(of: staged) { refreshEvaluation() }
         .onChange(of: document.unit) { refreshEvaluation() }
@@ -386,6 +392,10 @@ struct DocumentParametersView: View {
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
+            Button("Trace Dependencies…", systemImage: "point.3.connected.trianglepath.dotted") {
+                document.requestParameterDependencies(named: item.name)
+            }.controlSize(.small)
+                .disabled(!canOpenFeature)
         }.font(.caption)
     }
 

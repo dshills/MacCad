@@ -10,6 +10,7 @@ public struct ModelConfiguration: Codable, Equatable, Identifiable, Sendable {
         public var id: CADID { parameterID }
 
         private let bindings: [String: CADID]
+        var dependencyBindings: [String: CADID] { bindings }
         var referencedParameterIDs: Set<CADID> { Set(bindings.values).union([parameterID]) }
 
         private enum CodingKeys: String, CodingKey {

@@ -115,6 +115,7 @@
 		A1B629B8ADE57F7ED4244307 /* ShopDrawingPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9133E5990D61349BB7F3B14F /* ShopDrawingPanel.swift */; };
 		AF1DEE8874DAA4F4A0C820B5 /* SolidViewportWorkspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D824E4493C43D64EF1A8ADD /* SolidViewportWorkspace.swift */; };
 		B05C9D28E5DBE571766D69EA /* Parameters.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12168C6498232A640B889D60 /* Parameters.swift */; };
+		2EC2839799B910AF6C34B33E /* DependencyTrace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 518E114202406DA42EB520DA /* DependencyTrace.swift */; };
 		B1ABADDAE448D771F64F0725 /* ViewportSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 292CDD2234504673DAD8EA49 /* ViewportSection.swift */; };
 		B5842794C8C485F71B2CE403 /* DimensionScrubber.swift in Sources */ = {isa = PBXBuildFile; fileRef = D47AC6EFCE1FFAC3D6AC076B /* DimensionScrubber.swift */; };
 		BC93C5FEA5DD1BE483F30F1D /* Viewport.metal in Sources */ = {isa = PBXBuildFile; fileRef = 986544FC2CBD034A9657A990 /* Viewport.metal */; };
@@ -123,6 +124,7 @@
 		51A74C170000000000000332 /* SketchRegionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000331 /* SketchRegionTests.swift */; };
 		51A74C170000000000000334 /* SaveOrExportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000333 /* SaveOrExportTests.swift */; };
 		C7643B1179EBCC924608F0B8 /* SketchWorkspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DA8496FF7E1A43E94C8F503 /* SketchWorkspace.swift */; };
+		63E5F0991CAA0525694E225F /* DependencyInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B20438D640AE8527757B716 /* DependencyInspector.swift */; };
 		B3FD4802ABA53AFE7338A14C /* PartTemplates.swift in Sources */ = {isa = PBXBuildFile; fileRef = F26C10DD2C6953874BEAD39F /* PartTemplates.swift */; };
 		706732C263E82F981DC2D8C2 /* SketchDrawingInference.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7145E8CEDA6565F0E500E705 /* SketchDrawingInference.swift */; };
 		DA78400514D0167667A63A72 /* ViewportRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FBBD2A88680BE0E44B60436 /* ViewportRenderer.swift */; };
@@ -181,6 +183,8 @@
 		51A74C1700000000000001C2 /* GroupedHoleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C1700000000000001C1 /* GroupedHoleTests.swift */; };
 		51A74C170000000000000202 /* FeatureRepeatTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000201 /* FeatureRepeatTests.swift */; };
 		51A74C170000000000000252 /* SketchPointSolverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000251 /* SketchPointSolverTests.swift */; };
+		91DBB5648534D0F499676CDD /* DependencyInspectorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00636D8FC656EAD11FE56595 /* DependencyInspectorTests.swift */; };
+		766F259DEA28A8900304E4A1 /* DependencyTraceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC7550296EEE426D345A751F /* DependencyTraceTests.swift */; };
 		51A74C170000000000000262 /* SketchPointModelingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000261 /* SketchPointModelingTests.swift */; };
 		51A74C170000000000000272 /* SketchPointDraftTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C170000000000000271 /* SketchPointDraftTests.swift */; };
 		51A74C1700000000000002A2 /* PrintingSTLExportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A74C1700000000000002A1 /* PrintingSTLExportTests.swift */; };
@@ -280,10 +284,12 @@
 		C0F160010000000000000003 /* ConfigurationComparison.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationComparison.swift; sourceTree = "<group>"; };
 		F110A7101C23400000000003 /* FittedPartPlacement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FittedPartPlacement.swift; sourceTree = "<group>"; };
 		0DA8496FF7E1A43E94C8F503 /* SketchWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchWorkspace.swift; sourceTree = "<group>"; };
+		8B20438D640AE8527757B716 /* DependencyInspector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DependencyInspector.swift; sourceTree = "<group>"; };
 		F26C10DD2C6953874BEAD39F /* PartTemplates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartTemplates.swift; sourceTree = "<group>"; };
 		7145E8CEDA6565F0E500E705 /* SketchDrawingInference.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchDrawingInference.swift; sourceTree = "<group>"; };
 		0F3F6D3B21BADC3A21797C9F /* TestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestSupport.swift; sourceTree = "<group>"; };
 		12168C6498232A640B889D60 /* Parameters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Parameters.swift; sourceTree = "<group>"; };
+		518E114202406DA42EB520DA /* DependencyTrace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DependencyTrace.swift; sourceTree = "<group>"; };
 		1261A190C21F83C2573CD285 /* FaceReferenceInspector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaceReferenceInspector.swift; sourceTree = "<group>"; };
 		14D1EB0EE6871FF2222D6595 /* BlueprintDimensions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlueprintDimensions.swift; sourceTree = "<group>"; };
 		15EBFE741B6BC72B225F4610 /* Camera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Camera.swift; sourceTree = "<group>"; };
@@ -432,6 +438,8 @@
 		51A74C1700000000000001C1 /* GroupedHoleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupedHoleTests.swift; sourceTree = "<group>"; };
 		51A74C170000000000000201 /* FeatureRepeatTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeatureRepeatTests.swift; sourceTree = "<group>"; };
 		51A74C170000000000000251 /* SketchPointSolverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchPointSolverTests.swift; sourceTree = "<group>"; };
+		00636D8FC656EAD11FE56595 /* DependencyInspectorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DependencyInspectorTests.swift; sourceTree = "<group>"; };
+		EC7550296EEE426D345A751F /* DependencyTraceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DependencyTraceTests.swift; sourceTree = "<group>"; };
 		51A74C170000000000000261 /* SketchPointModelingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchPointModelingTests.swift; sourceTree = "<group>"; };
 		51A74C170000000000000271 /* SketchPointDraftTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchPointDraftTests.swift; sourceTree = "<group>"; };
 		51A74C1700000000000002A1 /* PrintingSTLExportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrintingSTLExportTests.swift; sourceTree = "<group>"; };
@@ -538,6 +546,8 @@
 				51A74C1700000000000001C1 /* GroupedHoleTests.swift */,
 				51A74C170000000000000201 /* FeatureRepeatTests.swift */,
 				51A74C170000000000000251 /* SketchPointSolverTests.swift */,
+				00636D8FC656EAD11FE56595 /* DependencyInspectorTests.swift */,
+				EC7550296EEE426D345A751F /* DependencyTraceTests.swift */,
 				51A74C170000000000000261 /* SketchPointModelingTests.swift */,
 				51A74C170000000000000271 /* SketchPointDraftTests.swift */,
 				51A74C1700000000000002A1 /* PrintingSTLExportTests.swift */,
@@ -602,6 +612,7 @@
 				5D2D81B24076A742F5335410 /* GeometryService.swift */,
 				7367C8E68C571AB3A6F96232 /* MeshPickIndex.swift */,
 				12168C6498232A640B889D60 /* Parameters.swift */,
+				518E114202406DA42EB520DA /* DependencyTrace.swift */,
 				759D7682E13042903F26C1CF /* PartEvaluation.swift */,
 				9C3C7545B7EB656C2AC99FBB /* PartHistory.swift */,
 				77935D5998FA4514839BCF2B /* IndependentInstance.swift */,
@@ -719,6 +730,7 @@
 				89C3D43FE97B52B4C60CC7B4 /* SketchConstraintMenu.swift */,
 				6780A1591083A379BD463D18 /* SketchNavigationInput.swift */,
 				0DA8496FF7E1A43E94C8F503 /* SketchWorkspace.swift */,
+				8B20438D640AE8527757B716 /* DependencyInspector.swift */,
 				F26C10DD2C6953874BEAD39F /* PartTemplates.swift */,
 				7145E8CEDA6565F0E500E705 /* SketchDrawingInference.swift */,
 				8D824E4493C43D64EF1A8ADD /* SolidViewportWorkspace.swift */,
@@ -1073,6 +1085,7 @@
 				E5AC1E53FB2CC700EDB4666F /* SketchConstraintMenu.swift in Sources */,
 				5E2E7395D96BA567EC3D7DA2 /* SketchNavigationInput.swift in Sources */,
 				C7643B1179EBCC924608F0B8 /* SketchWorkspace.swift in Sources */,
+				63E5F0991CAA0525694E225F /* DependencyInspector.swift in Sources */,
 				B3FD4802ABA53AFE7338A14C /* PartTemplates.swift in Sources */,
 				706732C263E82F981DC2D8C2 /* SketchDrawingInference.swift in Sources */,
 				AF1DEE8874DAA4F4A0C820B5 /* SolidViewportWorkspace.swift in Sources */,
@@ -1102,6 +1115,7 @@
 				343A4415188A30D51EE336CE /* GeometryService.swift in Sources */,
 				58CB86E304AAB5FF01495C46 /* MeshPickIndex.swift in Sources */,
 				B05C9D28E5DBE571766D69EA /* Parameters.swift in Sources */,
+				2EC2839799B910AF6C34B33E /* DependencyTrace.swift in Sources */,
 				305459D58F6D432E825A1C68 /* PartEvaluation.swift in Sources */,
 				FF61AB57EA39657FA8A183A1 /* PartHistory.swift in Sources */,
 				049117FAB4384529A754AD23 /* IndependentInstance.swift in Sources */,
@@ -1172,6 +1186,8 @@
 				51A74C1700000000000001C2 /* GroupedHoleTests.swift in Sources */,
 				51A74C170000000000000202 /* FeatureRepeatTests.swift in Sources */,
 				51A74C170000000000000252 /* SketchPointSolverTests.swift in Sources */,
+				91DBB5648534D0F499676CDD /* DependencyInspectorTests.swift in Sources */,
+				766F259DEA28A8900304E4A1 /* DependencyTraceTests.swift in Sources */,
 				51A74C170000000000000262 /* SketchPointModelingTests.swift in Sources */,
 				51A74C170000000000000272 /* SketchPointDraftTests.swift in Sources */,
 				51A74C1700000000000002A2 /* PrintingSTLExportTests.swift in Sources */,
