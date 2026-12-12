@@ -208,6 +208,14 @@ When you edit or replace the sketch's support plane, **Open Sketch** refreshes t
 
 Choose **Project Face Boundary** on a sketch parallel to an earlier planar face. Select the face and choose **Add Linked Boundary** to bring its outline and openings into the sketch together. The default **Profile** mode can form a new solid. The linked edges follow edits to the source. If an edge, such as the other end of an extrusion, would repeat an existing projected curve, the entire boundary is rejected and the sketch stays editable. Use the sketch ledger to switch any linked curve between Profile and Construction.
 
+## Close a gap in a profile
+
+Open the source sketch through **Edit Profile** on the failed feature, or edit the sketch directly. In **Select**, MacCad marks the two open endpoints and shows a dashed closing line when the profile is one continuous chain of straight lines or circular arcs. Construction geometry stays outside the profile.
+
+In **Missing Closing Edge**, choose **Preview** to check the proposed closure and any solid that uses the sketch. Choose **Add Missing Closing Edge** to join the ends in one Sketch Undo step, then choose **Finish Sketch** to rebuild the model. **Cancel** discards the preview so you can adjust the sketch before trying again.
+
+Branched or disconnected outlines, crossing closures, and sketches with circles or splines can be repaired with the regular sketch tools.
+
 ## Trim, extend, and finish corners
 
 Use **Trim** in the sketch toolbar to remove a line, arc, circle, or spline span at its intersections. The canvas highlights the span. Point on Curve follows the surviving guide if the point is on exactly one retained span. If the cut would remove a driving dimension or relation, choose **Trim and Remove Constraints** or **Keep Span**. After editing the sketch while a review is open, click the span again to review the cut against the current geometry.

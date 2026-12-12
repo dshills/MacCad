@@ -239,7 +239,16 @@ final class SceneDocument: ObservableObject {
     private enum SketchSubEditor {
         case projection(SketchEdgeProjectionDraft), mirror(SketchMirrorDraft), move(SketchMoveDraft)
         case pattern(SketchPatternDraft), paste(SketchPasteDraft), outline(SketchOutlineDraft), fillet(SketchFilletDraft)
-        case relation(SketchRelationDraft)
+        case relation(SketchRelationDraft), closingEdge(ClosingEdgeDraft)
+    }
+
+    private struct ClosingEdgeDraft {
+        let id = UUID()
+        let canvas: UUID
+        let evaluation: UUID
+        let proposal: SketchClosingEdgeProposal
+        let previousError: String?
+        var preview: SketchGeometryPreview?
     }
 
     private enum ModelPlacement: Equatable {
@@ -642,6 +651,7 @@ final class SceneDocument: ObservableObject {
     private var previewMatchesInputs = false, automaticPreview = false, revision = 0
     private var pendingSketchEdits: [SketchEdit] = [], sketchHistory = SketchDraftHistory(), sketchRevision = 0
     private var sketchCanvasGeneration = UUID()
+    private var closingEdgeProposalCache: (canvas: UUID, proposal: SketchClosingEdgeProposal?)?
     private var solvingSketchGesture: UUID?, canceledSketchGestures: Set<UUID> = []
     private var profileRepair: ProfileRepair?, previousView: EditingView?, reviewCamera: Camera?
     private var commandFraming: CommandFraming?
@@ -5641,6 +5651,7 @@ final class SceneDocument: ObservableObject {
         case .mirror(let d): d.preview; case .outline(let d): d.preview; case .fillet(let d): d.review?.preview
         case .paste(let d): d.preview; case .move(let d): d.presentedPreview; case .pattern(let d): d.preview
         case .relation(let d): sketchRelationIsCurrent ? d.preview : nil
+        case .closingEdge(let d): isCurrentClosingEdge(d) ? d.preview : nil
         default: nil
         }
     }
@@ -5669,6 +5680,7 @@ final class SceneDocument: ObservableObject {
         case .mirror(let mirror): mirror.previewIsCurrent
         case .pattern(let pattern): pattern.previewIsCurrent && !pattern.pickingCenter
         case .relation: sketchRelationIsCurrent
+        case .closingEdge: sketchClosingEdgeReady
         default: false
         }
     }
@@ -5863,6 +5875,98 @@ final class SceneDocument: ObservableObject {
     }
 
     func cancelSketchRelation() { if sketchRelation != nil { cancelSketchPreviewSubEditor() } }
+
+    private var closingEdgeDraft: ClosingEdgeDraft? {
+        if case .closingEdge(let draft) = sketchSubEditor { draft } else { nil }
+    }
+
+    private func isCurrentClosingEdge(_ draft: ClosingEdgeDraft) -> Bool {
+        draft.canvas == sketchCanvasGeneration && draft.evaluation == part.evaluationID && sketch != nil
+    }
+
+    var isReviewingSketchClosingEdge: Bool { closingEdgeDraft != nil }
+
+    var sketchClosingEdgeProposal: SketchClosingEdgeProposal? {
+        if let draft = closingEdgeDraft { return isCurrentClosingEdge(draft) ? draft.proposal : nil }
+        guard canBeginSketchPreviewCommand, !saving, !isExporting, !commandSearch, sketchProjectionVisit == nil,
+              sketchTools.tool == .select, sketchTools.marquee == nil, sketchEditFeedback.summary == nil,
+              let sketch, sketch.enabled, sketch.status?.accepted == true else { return nil }
+        if let cached = closingEdgeProposalCache, cached.canvas == sketchCanvasGeneration { return cached.proposal }
+        let proposal = sketch.draft.closingEdgeProposal()
+        closingEdgeProposalCache = (sketchCanvasGeneration, proposal)
+        return proposal
+    }
+
+    var isPreparingSketchClosingEdge: Bool { isReviewingSketchClosingEdge && isWorking }
+
+    var sketchClosingEdgeReady: Bool {
+        guard let draft = closingEdgeDraft, isCurrentClosingEdge(draft), !saving, !isExporting, !commandSearch else { return false }
+        return canApplySketchGeometry(draft.preview)
+    }
+
+    func previewSketchClosingEdge() {
+        guard let source = sketch, let proposal = sketchClosingEdgeProposal, !isWorking,
+              !saving, !isExporting, !fileFinalizing, !commandSearch, closingEdgeDraft?.preview == nil else { return }
+        let draft = closingEdgeDraft ?? ClosingEdgeDraft(canvas: sketchCanvasGeneration, evaluation: part.evaluationID,
+                                                        proposal: proposal, previousError: error)
+        sketchSubEditor = .closingEdge(draft)
+        runAutomaticSketchPreview { document in
+            let original = source.draft
+            let changed = try await document.runDetached { try original.addingClosingEdge(proposal) }
+            var proposed = source
+            proposed.draft = changed
+            let originalIDs = Set(original.entities.map(\.id))
+            let added = changed.entities.filter { !originalIDs.contains($0.id) }
+            guard added.count == 1, let edge = added.first else {
+                throw SketchError.invalid("The repair must add exactly one closing edge.")
+            }
+            let ends = Set([proposal.first.entityId, proposal.second.entityId].compactMap { $0 })
+            let (preview, candidate) = try await document.evaluateSketchGeometry(proposed, source: ends, created: [edge.id],
+                                                                                action: "closing edge")
+            let solved = preview.session.draft
+            try await document.runDetached {
+                let profile = Set(solved.entities.filter(\.contributesToProfile).map(\.id))
+                let contours = ProfileContour.closed(in: solved)
+                let regions = try SketchRegions.find(in: solved)
+                guard contours.count == 1, Set(contours[0].entities) == profile, regions.count == 1 else {
+                    throw SketchError.invalid("The proposed edge does not form one closed profile.")
+                }
+            }
+            for feature in document.part.package.manifest.features
+                where document.part.invalidProfile(for: feature.id)?.sketch == source.id {
+                guard candidate.result.states[feature.id] == .valid else {
+                    let detail = candidate.result.states[feature.id]?.message ?? "The solid is still unavailable."
+                    throw SketchError.invalid("\(feature.name) — \(detail)")
+                }
+            }
+            if preview.rebuiltBodies?.isEmpty != false {
+                // A standalone profile still needs an OCCT check before the sketch edit can be applied.
+                let proof = try await document.geometry.extrude(solved, frame: SketchFrame(.xy), distance: 1)
+                guard proof.count == 1, let solid = proof.first?.solid else {
+                    throw SketchError.invalid("The closed profile could not form one valid native solid.")
+                }
+                let properties = try await document.geometry.properties(of: solid)
+                guard properties.solidCount == 1, properties.volume.isFinite, properties.volume > 0 else {
+                    throw SketchError.invalid("The closed profile could not form one valid native solid.")
+                }
+            }
+            try Task.checkCancellation()
+            guard var current = document.closingEdgeDraft, current.id == draft.id, document.isCurrentClosingEdge(current) else { return }
+            current.preview = preview
+            document.sketchSubEditor = .closingEdge(current)
+        }
+    }
+
+    func applySketchClosingEdge() {
+        guard sketchClosingEdgeReady else { return }
+        applySketchGeometry(closingEdgeDraft?.preview)
+    }
+
+    func cancelSketchClosingEdge() {
+        guard let draft = closingEdgeDraft else { return }
+        cancelSketchPreviewSubEditor()
+        if isCurrentClosingEdge(draft) { error = draft.previousError }
+    }
 
     var canBeginSketchMirror: Bool {
         canBeginSketchPreviewCommand && sketchTools.selection.contains { $0.entityId != nil } && !sketchMirrorAxes.isEmpty
@@ -10454,6 +10558,7 @@ final class SceneDocument: ObservableObject {
             case .pattern(let p) where p.pickingCenter: toggleSketchPatternCenterPicking(); return
             case .move(let move) where move.pickingPivot: toggleSketchPivotPicking(); return
             case .projection: cancelSketchProjection(); return
+            case .closingEdge: cancelSketchClosingEdge(); return
             case .mirror, .move, .pattern, .paste, .outline, .fillet, .relation: cancelSketchPreviewSubEditor(); return
             case nil: break
             }

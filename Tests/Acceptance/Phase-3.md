@@ -2345,6 +2345,16 @@ Four focused hosted checks passed, covering the unordered profile, saved-failure
 
 The full hosted Xcode suite ran on an isolated snapshot of `1f51105` with the repair changes, excluding concurrent onboarding edits. It finished in 158.85 seconds with 762 passes, three opt-in skips, and zero failures. All test app instances closed. Project scratch was empty, and cleanup left no new entries in the system temporary or recovery directories.
 
+### Guided closing edge
+
+The hosted MacCad app reopened the broken plate and opened its source sketch through **Edit Profile**. It marked both open endpoints and showed the dashed candidate between them. **Preview** verified the closure without changing the sketch or committing a model edit. Cancel discarded the candidate. One **Add Missing Closing Edge** added the line and its two endpoint joins. One Sketch Undo restored the open profile, and Redo restored the same repair.
+
+**Finish Sketch** rebuilt the original extrusion feature as a 60 × 40 × 8 mm solid at 19,200 mm³. Saving and reopening retained the repaired geometry and the sketch's hidden visibility. Native STL retained its world bounds and signed volume of +19,200 mm³.
+
+Escape canceled the standalone sketch's preview while OCCT was held. A fresh check closed the triangle to 150 mm², and Finish Sketch saved it as editable geometry. Focused solver tests accepted unordered lines and arcs, preserved the existing geometry and constraints, enforced the 256-curve limit, and rejected branched, disconnected, crossing, and stale proposals. The two Thin Wall regressions passed on the shared path code.
+
+All six focused tests passed. The full hosted Xcode suite passed 1,203 tests with three opt-in skips and zero failures in 312.50 seconds of testing. The hosted app exited. Build-input and recovery inventories matched, managed scratch and MacCad entries in `/tmp` were empty, and the temporary AppKit window state was removed.
+
 ## Locate a failed profile during downstream review
 
 In a disposable 60 × 40 × 8 mm plate, deleting one sketch side and choosing **Finish Sketch** opened **Downstream Features** with Plate Extrusion marked Failed. **Current** showed the original solid. **Fit Profile Issue** switched to **Proposed**, revealed the hidden sketch, and framed the two red curves ending at the gap. Switching to Current and back displayed the same diagnosis. **Back to Sketch** reopened the draft with the same highlights and the open-profile message. Canceling the draft restored the original solid and left the saved manifest byte-for-byte unchanged.

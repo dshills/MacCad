@@ -73,6 +73,8 @@ For guided component alignment, pick source and destination geometry in Solid an
 
 For contextual sketch relations, preview the solved geometry and downstream solids before applying. Verify a skewed plate's changed exact volume, grouped constraints in one Sketch Undo, and rejection of conflicts, stale selections, and failed native rebuilds. [Sketch relation guide](docs/sketching.md#preview-a-sketch-relation)
 
+For guided sketch repair, reopen a solid with one missing profile edge and review the dashed closure and its endpoints. Cancel a preview, then add the verified line in one Sketch Undo step. Check the newly joined endpoints, exact rebuilt volume, saved geometry, and positive STL volume. Reject ambiguous or crossing closures. [Closing edge guide](docs/sketching.md#close-a-gap-in-a-profile)
+
 For analytic sketch snaps, use finite lines and arcs at two zooms, draw from an external anchor to a circular tangent, and hold Option to place the raw point. Verify that a retained Horizontal guide survives sketch Undo and Redo, a driving dimension edit, native replay, and reopening. [Drawing snap guide](docs/sketching.md#snap-while-drawing)
 
 For the unified file-output workflow, open Save or Export from File or Command Search. Verify that it hands off to native Save, verified STEP, printing STL, scoped PNG, and Part Library backup. Reject document and selection changes before the handoff. [Save or Export guide](docs/inspection-and-exchange.md#save-or-export)

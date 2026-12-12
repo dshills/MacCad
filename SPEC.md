@@ -162,6 +162,8 @@ The reference workload and response targets in Section 11 define the 1.0 size en
 
 **SK-50.** Sketch shall support temporary panning with a middle-button drag or Space plus a primary-button drag, alongside the existing right-button pan and context click. Release shall keep the new camera framing. Escape, lost capture, stale sketch state, or window focus loss shall restore the captured framing and release the gesture. Retain an established click anchor and typed size input during the pan.
 
+**SK-51.** Sketch Select shall suggest a missing closing edge for a single connected, unbranched chain of 2–256 profile lines or circular arcs with exactly two open endpoints. Show endpoint markers and a dashed straight segment. Reject self-intersection, overlapping spans, disconnected contours, branches, and unsupported profile curves. Preview shall solve and verify one closed profile and validate any affected solids before enabling Add Missing Closing Edge. Apply shall retain the existing curves and constraints, attach the new line at both endpoints, and add one Sketch Undo entry. Cancel and stale previews shall leave the edit session unchanged.
+
 ## 5. Modeling commands
 
 All operations shall require the inputs listed below. Normal orientation for a sketch comes from its frame. Result validity is defined in GEO-03. A profile feature in **New Body** mode shall accept one or more disjoint solids and assign a distinct body to each. Each other mode that targets one existing body shall publish exactly one resulting solid. Operations that fail to yield their required number of solids shall fail as a whole, with the previous document revision intact.

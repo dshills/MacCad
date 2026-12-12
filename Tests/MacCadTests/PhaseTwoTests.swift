@@ -5,6 +5,7 @@ import Foundation
 import MacCadPersistence
 import MacCadSketch
 import os
+import SwiftUI
 import XCTest
 import simd
 @testable import MacCad
@@ -9317,7 +9318,7 @@ final class PhaseTwoTests: XCTestCase {
         let frame = SketchFrame(.xy)
         let profile = try await add(.sketch(.init(frame: frame, draft: SketchDraft(entities: segments))),
                                     inputs: [.datum(.xy)], to: history)
-        let extrusion = try await add(Feature.extrude(profile.id, distance: 12), to: history)
+        let extrusion = try await add(Feature.extrude(profile.id, distance: 8), to: history)
         let original = try firstBody(in: history)
         let nearby = try await add(Feature.sketch(SketchDraft(entities: [SketchEntity(.circle(center: Point2(10, 10), radius: 4))])),
                                    to: history)
@@ -9359,8 +9360,46 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertEqual(document.profileIssues, affected)
 
         document.editCommandProfile()
-        let closingLine = SketchEntity(.line(corners[3], corners[0]))
-        document.editSketch { $0.entities.append(closingLine) }
+        let originalDraft = try XCTUnwrap(document.sketch?.draft)
+        let committed = document.part.package.manifest
+        let proposal = try XCTUnwrap(document.sketchClosingEdgeProposal)
+        XCTAssertEqual(Set([proposal.first, proposal.second]),
+                       [SketchRef(segments[0].id, .start), SketchRef(segments[2].id, .end)])
+        XCTAssertEqual(Set([proposal.start, proposal.end]), [corners[0], corners[3]])
+        XCTAssertFalse(document.canUndo)
+        for cancel in [true, false] {
+            document.previewSketchClosingEdge()
+            await document.waitUntilIdle()
+            XCTAssertFalse(document.isPreparingSketchClosingEdge)
+            XCTAssertTrue(document.sketchClosingEdgeReady, document.error ?? "")
+            XCTAssertEqual(document.sketch?.draft, originalDraft)
+            XCTAssertEqual(document.part.package.manifest, committed)
+            XCTAssertEqual(document.part.states[extrusion.id]?.title, "Failed")
+            XCTAssertFalse(document.canUndo)
+            if cancel {
+                document.cancelSketchClosingEdge()
+                XCTAssertFalse(document.sketchClosingEdgeReady)
+                XCTAssertEqual(document.sketch?.draft, originalDraft)
+                XCTAssertEqual(document.part.package.manifest, committed)
+            }
+        }
+        try await captureClosingEdgeIfRequested(document)
+        document.applySketchClosingEdge()
+        let repairedDraft = try XCTUnwrap(document.sketch?.draft)
+        XCTAssertEqual(repairedDraft.entities.count, 4)
+        let oldIDs = Set(originalDraft.entities.map(\.id))
+        let newLine = try XCTUnwrap(repairedDraft.entities.first { !oldIDs.contains($0.id) })
+        guard case .line(let start, let end) = newLine.curve else { return XCTFail("Expected one new line.") }
+        XCTAssertEqual(Set([start, end]), [corners[0], corners[3]])
+        XCTAssertTrue(document.canUndo)
+        XCTAssertEqual(document.part.package.manifest, committed)
+        document.undo()
+        XCTAssertEqual(document.sketch?.draft, originalDraft)
+        XCTAssertFalse(document.canUndo)
+        XCTAssertTrue(document.canRedo)
+        document.redo()
+        XCTAssertEqual(document.sketch?.draft, repairedDraft)
+        XCTAssertEqual(document.part.package.manifest, committed)
         await document.finishSketchAndWait()
         XCTAssertNil(document.confirmation)
         XCTAssertEqual(document.command?.id, extrusion.id)
@@ -9370,7 +9409,8 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertEqual(repaired.version.featureId, extrusion.id)
         XCTAssertNotEqual(repaired.id, original.id)
         XCTAssertNil(document.part.active[original.id])
-        XCTAssertEqual(repaired.scene.properties.volume, 28_800, accuracy: 1e-7)
+        XCTAssertEqual(repaired.scene.properties.volume, 19_200, accuracy: 1e-7)
+        assertBounds(repaired.scene.properties, min: SIMD3(120, 40, 0), max: SIMD3(180, 80, 8), accuracy: 1e-8)
         document.cancelCommand()
         XCTAssertEqual(document.part.package.manifest.revision, revision + 1)
         XCTAssertFalse(document.part.sketchVisible(profile.id))
@@ -9385,6 +9425,85 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertEqual(reopened.part.states[extrusion.id], .valid)
         XCTAssertEqual(try reopened.firstBody().id, repaired.id)
         XCTAssertFalse(reopened.part.sketchVisible(profile.id))
+        reopened.chooseExport(.stl)
+        let request = try XCTUnwrap(reopened.exportRequest)
+        let job = SceneDocument.ExchangeSaveJob(request: request, bodyIDs: [repaired.id], stlMode: .perBody,
+                                               review: nil, acknowledged: false)
+        reopened.exportRequest = nil
+        let output = try temporaryFolder().appendingPathComponent("Repaired Plate.stl")
+        let export = try XCTUnwrap(reopened.exportSelection(job, to: output), reopened.error ?? "")
+        await export.value
+        XCTAssertNil(reopened.error)
+        let mesh = try BinarySTL(contentsOf: output)
+        XCTAssertEqual(mesh.signedVolume, 19_200, accuracy: 1e-7)
+        assertDistance(mesh.bounds.minimum, SIMD3<Double>(120, 40, 0))
+        assertDistance(mesh.bounds.maximum, SIMD3<Double>(180, 80, 8))
+    }
+
+    @MainActor func testClosingEdgeCancelsAnInFlightNativeCheckAndRepairsAStandaloneSketch() async throws {
+        let gate = QualificationGate(resources: testResources, holdTimeout: .seconds(6))
+        let document = try makeDocument(geometry: gate.geometry)
+        defer {
+            gate.signal()
+            document.cancelOperations()
+        }
+        document.beginSketch(plane: .xy)
+        let id = try XCTUnwrap(document.sketch?.id)
+        let segments = [SketchEntity(.line(.zero, Point2(20, 0))), SketchEntity(.line(Point2(20, 0), Point2(0, 15)))]
+        document.editSketch { $0.entities = segments }
+        try await waitUntil { !document.isSolvingSketchDraft && document.sketchClosingEdgeProposal != nil }
+        let initial = try XCTUnwrap(document.sketch?.draft)
+        let committed = document.part.package.manifest
+
+        gate.arm()
+        document.previewSketchClosingEdge()
+        _ = try await waitForObservation("temporary OCCT closing-edge proof", timeout: .seconds(4)) {
+            gate.isEntered ? true : nil
+        }
+        XCTAssertTrue(document.isPreparingSketchClosingEdge)
+        document.cancelCommand()
+        gate.signal()
+        _ = try await waitForObservation("retired closing-edge proof", timeout: .seconds(4)) {
+            !gate.geometry.isWorkerBusy && !document.isWorking ? true : nil
+        }
+        XCTAssertFalse(document.sketchClosingEdgeReady)
+        XCTAssertEqual(document.sketch?.draft, initial)
+        XCTAssertEqual(document.part.package.manifest, committed)
+
+        document.previewSketchClosingEdge()
+        await document.waitUntilIdle()
+        XCTAssertTrue(document.sketchClosingEdgeReady, document.error ?? "")
+        document.applySketchClosingEdge()
+        let solved = try XCTUnwrap(document.sketch?.draft)
+        XCTAssertEqual(try SketchRegions.find(in: solved).first?.area, 150)
+        await document.finishSketchAndWait()
+        XCTAssertEqual(document.part.states[id], .valid)
+        XCTAssertTrue(document.part.bodies.isEmpty)
+    }
+
+    @MainActor private func captureClosingEdgeIfRequested(_ document: SceneDocument) async throws {
+        guard let path = ProcessInfo.processInfo.environment["MACCAD_CLOSING_EDGE_SCREENSHOT"] else { return }
+        let window = MacCadWindow(contentRect: NSRect(x: 80, y: 100, width: 1_100, height: 690),
+                                  styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.sceneDocument = document
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .darkAqua)
+        let host = NSHostingView(rootView: WorkspaceView(document: document, openSTEP: {}, exportToFile: { _ in },
+            openShopDrawing: {}, openExplodedDrawing: {}, openPartsList: {}, openModelingWorkflows: {},
+            chooseImageExport: { _ in }, completeSaveOrExport: { _, _ in }, openReusablePart: {},
+            openPartLibrary: { _ in }, dropLibraryPart: { _, _ in false }, chooseConfigurationSTLArchive: { _ in },
+            chooseConfigurationFabricationPackage: { _ in }))
+        window.contentView = host
+        window.orderFrontRegardless()
+        defer { window.close() }
+        host.layoutSubtreeIfNeeded()
+        document.fit()
+        try await Task.sleep(for: .milliseconds(160))
+        host.displayIfNeeded()
+        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let data = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        try data.write(to: URL(fileURLWithPath: path), options: .atomic)
     }
 
     @MainActor func testEditProfilePreservesAValidExtrusionDraft() async throws {

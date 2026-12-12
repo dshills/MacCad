@@ -922,7 +922,8 @@ struct WorkspaceView: View {
         else if let plane = document.vertexPlane { vertexPlaneInspector(plane) }
         else if let session = document.sketch {
             let offsetFocus = modelFocus?.feature == session.id && modelFocus?.field == .planeOffset ? modelFocus?.token : nil
-            let projection = document.sketchEdgeProjection, showsSketchInspector = projection == nil && !document.hasSketchPreviewCommand
+            let projection = document.sketchEdgeProjection
+            let showsSketchInspector = projection == nil && (!document.hasSketchPreviewCommand || document.isReviewingSketchClosingEdge)
             ZStack(alignment: .topLeading) {
                 SketchInspector(document: document, tools: document.sketchTools, session: session, planeOffsetFocus: offsetFocus).id(session.id)
                     .opacity(showsSketchInspector ? 1 : 0).allowsHitTesting(showsSketchInspector)

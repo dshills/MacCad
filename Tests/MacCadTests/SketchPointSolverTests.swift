@@ -5,6 +5,53 @@ import XCTest
 final class SketchPointSolverTests: XCTestCase {
     private let solver = SketchSolver()
 
+    func testClosingEdgePreservesLineAndArcIntentAndRejectsAStaleProposal() throws {
+        let arc = SketchEntity(.arc(center: .zero, radius: 10, startAngle: 0, sweep: .pi / 2))
+        let line = SketchEntity(.line(Point2(0, 10), .zero))
+        let guide = SketchEntity(.circle(center: Point2(2, 2), radius: 1), construction: true)
+        let fixed = SketchConstraint(.fixPoint, [SketchRef(line.id, .end)], .point(.zero))
+        let draft = SketchDraft(entities: [line, guide, arc], constraints: [fixed])
+        let proposal = try XCTUnwrap(draft.closingEdgeProposal())
+        XCTAssertEqual(Set([proposal.first, proposal.second]), [SketchRef(line.id, .end), SketchRef(arc.id, .start)])
+        XCTAssertEqual(SketchDraft(entities: [arc, line, guide], constraints: [fixed]).closingEdgeProposal(), proposal)
+        let updated = try draft.addingClosingEdge(proposal)
+        XCTAssertEqual(Array(updated.entities.dropLast()), draft.entities)
+        XCTAssertEqual(updated.constraints.first, fixed)
+        XCTAssertEqual(updated.constraints.dropFirst().map(\.kind), [.coincident, .coincident])
+        let solved = try solver.solve(updated)
+        XCTAssertTrue(solved.status.accepted)
+        let region = try XCTUnwrap(SketchRegions.find(in: solved.sketch).first)
+        XCTAssertEqual(region.area, 25 * Double.pi, accuracy: 1e-7)
+        XCTAssertNil(solved.sketch.closingEdgeProposal())
+
+        var stale = draft
+        stale.entities[0].curve = .line(Point2(0, 10), Point2(-1, 0))
+        XCTAssertThrowsError(try stale.addingClosingEdge(proposal))
+    }
+
+    func testClosingEdgeBoundsAndRejectsAmbiguousOrCrossingPaths() {
+        func path(_ points: [Point2]) -> [SketchEntity] {
+            zip(points, points.dropFirst()).map { SketchEntity(.line($0, $1)) }
+        }
+        let open = path([.zero, Point2(10, 0), Point2(10, 10)])
+        let branch = path([Point2(10, 0), Point2(20, 0)])
+        let detached = path([Point2(30, 20), Point2(40, 20)])
+        let circle = SketchEntity(.circle(center: Point2(30, 30), radius: 4))
+        XCTAssertNotNil(SketchDraft(entities: open).closingEdgeProposal())
+        for excluded in [open + branch, open + detached, open + [circle],
+                         path([.zero, Point2(6, 5), Point2(12, -5), Point2(18, 0)])] {
+            XCTAssertNil(SketchDraft(entities: excluded).closingEdgeProposal())
+        }
+        func arcChain(count: Int) -> [SketchEntity] {
+            path((0...count).map { index in
+                let angle = 2 * Double.pi * Double(index) / Double(count + 1)
+                return Point2(100 * cos(angle), 100 * sin(angle))
+            })
+        }
+        XCTAssertNotNil(SketchDraft(entities: arcChain(count: 256)).closingEdgeProposal())
+        XCTAssertNil(SketchDraft(entities: arcChain(count: 257)).closingEdgeProposal())
+    }
+
     func testPointCarriesTwoIndependentCoordinatesAndAStableRole() throws {
         var draft = SketchDraft()
         let id = try draft.addPoint(Point2(3, 5))

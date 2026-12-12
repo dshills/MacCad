@@ -2153,6 +2153,8 @@ struct SketchCanvas: View {
             ?? pasted?.session.draft ?? movePreview?.session.draft ?? patternPreview?.session.draft
         let previewCurves = editingMirror?.created ?? editingOffset?.created ?? pasted?.created ?? movePreview?.source ?? patternPreview?.created ?? []
         let extendBoundary = extensionPreview?.boundaryCurve?.entityId ?? extensionPreview?.boundaryEndpoint?.entityId
+        let closingEdge = active && directEdit == nil && marquee == nil ? document.sketchClosingEdgeProposal : nil
+        let closingInk = document.sketchClosingEdgeReady ? style.linear : style.count
         return Canvas { context, _ in
             drawGrid(context, plane)
             if let circular, let draft = patternPreview?.session.draft { drawCircularPatternGuide(circular, in: draft, plane: plane, context: context) }
@@ -2248,6 +2250,16 @@ struct SketchCanvas: View {
             } ?? handles
             for (ref, point) in markers where !emphasized.contains(ref) { drawHandle(ref, point, emphasized: false) }
             for (ref, point) in markers where emphasized.contains(ref) { drawHandle(ref, point, emphasized: true) }
+            if let closingEdge {
+                let start = plane.screen(closingEdge.start), end = plane.screen(closingEdge.end)
+                let line = Path { path in path.move(to: start); path.addLine(to: end) }
+                context.stroke(line, with: .color(closingInk), style: StrokeStyle(lineWidth: 2.4, lineCap: .round, dash: [5, 4]))
+                let radius = min(6, max(2, hypot(end.x - start.x, end.y - start.y) / 4))
+                for point in [start, end] {
+                    let ring = Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: 2 * radius, height: 2 * radius))
+                    context.stroke(ring, with: .color(closingInk), lineWidth: 1.6)
+                }
+            }
             if let inference = interaction.inference, let target = inference.target {
                 drawSnapMarker(target, at: inference.point, in: plane, context: context)
             }
@@ -2295,7 +2307,7 @@ struct SketchCanvas: View {
                 if active, document.showsSketchCanvas, !ViewportNavigation.spaceHeld { click($0.location, plane: plane, handles: handles) }
             }))
         .onContinuousHover { phase in
-            guard tools.marquee == nil else { return }
+            guard tools.marquee == nil, !document.isReviewingSketchClosingEdge else { return }
             switch phase {
             case .active(let location):
                 if document.sketchRelation != nil { return }
@@ -2727,7 +2739,7 @@ struct SketchCanvas: View {
     }
 
     private func click(_ location: CGPoint, plane: Paper, handles: [(SketchRef, Point2)]) {
-        if document.sketchRelation != nil { return }
+        if document.sketchRelation != nil || document.isReviewingSketchClosingEdge { return }
         if let pattern = document.sketchPattern {
             if pattern.pickingCenter { document.setSketchPatternCenter(drawingSnap(at: location, plane: plane)?.point ?? plane.world(location)) }
             return
@@ -3235,7 +3247,10 @@ struct SketchInspector: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             Text("Edit Sketch").font(.headline)
-            if let deletion = document.sketchSelectionDeletion { selectedCurveDeletion(deletion) }
+            if document.sketchClosingEdgeProposal != nil { closingEdgeAction }
+            if !document.isReviewingSketchClosingEdge, let deletion = document.sketchSelectionDeletion {
+                selectedCurveDeletion(deletion)
+            }
             ScrollViewReader { scroll in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
@@ -3285,18 +3300,19 @@ struct SketchInspector: View {
                     guard let field, field == inputIssue?.field else { return }
                     scroll.scrollTo(field)
                 }
-            }
+            }.disabled(document.isReviewingSketchClosingEdge)
             if let message = inputIssue?.message ?? document.error ?? document.rejectedSketchEdit?.message {
                 ErrorBanner(message: message, icon: "exclamationmark.circle.fill", tint: style.invalid)
             }
             if document.canFinishSketchAndModel {
                 Button("Finish & Model", systemImage: "cube") { finish(startModeling: true) }
-                    .disabled(document.isWorking)
+                    .disabled(document.isWorking || document.isReviewingSketchClosingEdge)
                     .help("Finish this sketch and open an extrusion preview or choose a region.")
                     .accessibilityIdentifier("finish-sketch-and-model")
             }
             InspectorFooter(cancelTitle: "Cancel Sketch", cancelShortcut: false, cancel: document.cancelSketchEditing,
                             primaryTitle: "Finish Sketch", primaryShortcut: false, primaryDisabled: document.isWorking) { finish() }
+                .disabled(document.isReviewingSketchClosingEdge)
         }
         .padding(13)
         .onChange(of: session.draft.constraints) { reconcileDimensions() }
@@ -3305,6 +3321,36 @@ struct SketchInspector: View {
         .onChange(of: document.sketchDraftRestore) { _, _ in
             dimensionDrafts = [:]; dimensionFailure = nil; inputIssue = nil; resetPlaneOffsetDraft()
         }
+    }
+
+    private var closingEdgeAction: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("Missing Closing Edge", systemImage: "line.diagonal").font(.callout.weight(.medium))
+            HStack(spacing: 8) {
+                if document.isPreparingSketchClosingEdge {
+                    ProgressView("Checking closing edge…")
+                } else if document.sketchClosingEdgeReady {
+                    Button("Add Missing Closing Edge", action: document.applySketchClosingEdge)
+                        .buttonStyle(.borderedProminent).disabled(document.isWorking)
+                        .accessibilityIdentifier("sketch-closing-edge-apply")
+                } else {
+                    Button("Preview", action: document.previewSketchClosingEdge)
+                        .buttonStyle(.borderedProminent).disabled(document.isWorking || document.isSolvingSketchDraft)
+                        .help("Check that the dashed segment closes this sketch profile.")
+                        .accessibilityLabel("Preview Missing Closing Edge")
+                        .accessibilityIdentifier("sketch-closing-edge-preview")
+                }
+                if document.isReviewingSketchClosingEdge {
+                    Button("Cancel", action: document.cancelSketchClosingEdge)
+                        .accessibilityLabel("Cancel Missing Closing Edge")
+                        .accessibilityIdentifier("sketch-closing-edge-cancel")
+                }
+            }
+            .controlSize(.small)
+        }
+        .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+        .background(style.paper, in: RoundedRectangle(cornerRadius: 6))
+        .accessibilityIdentifier("sketch-closing-edge-action")
     }
 
     private func selectedCurveDeletion(_ deletion: SketchDeletion) -> some View {
