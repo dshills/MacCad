@@ -508,15 +508,17 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         return ModelingWorkflowLibrary(file: support.appendingPathComponent("MacCad/Workflows-v1.json"))
     }()
-    private let componentLibrary: ComponentLibraryStore = {
+    static let temporaryLibraryRoot: URL? = {
         #if DEBUG
         if let scratch = ProcessInfo.processInfo.environment["MACCAD_TEST_SCRATCH"], !scratch.isEmpty {
-            let testRoot = URL(fileURLWithPath: scratch, isDirectory: true).appendingPathComponent("Part Library", isDirectory: true)
-            return ComponentLibraryStore(root: testRoot)
+            return URL(fileURLWithPath: scratch, isDirectory: true).appendingPathComponent("Part Library", isDirectory: true)
         }
         #endif
-        return ComponentLibraryStore()
+        return nil
     }()
+    let componentLibrary = ComponentLibraryStore(root: Application.temporaryLibraryRoot)
+    var mcpLibraryImport: (id: UUID, preview: ComponentLibraryStore.ImportPreview)?
+    var mcpLibraryRecovery: (id: UUID, reset: ComponentLibraryStore.ResetToken, rows: [ComponentLibraryStore.DamagedRow])?
     private var libraryController: PartLibraryWindow?
     private var partLibraryWindow: PartLibraryWindow {
         if let libraryController { return libraryController }

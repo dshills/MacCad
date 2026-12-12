@@ -9,6 +9,27 @@ import XCTest
 @testable import MacCadPersistence
 
 final class ComponentLibraryStoreTests: XCTestCase {
+    @MainActor func testLibraryConfirmationAndNewOnlyExportsProtectExistingCopies() async throws {
+        let folder = try temporaryFolder()
+        let store = ComponentLibraryStore(root: folder.appendingPathComponent("library"), geometry: geometry)
+        let entry = try await store.add(name: "Original", package: sample())
+        let pack = folder.appendingPathComponent("Parts.maccadlib")
+        let part = folder.appendingPathComponent("Plate.maccad")
+        try await store.exportPack(to: pack, replacingExisting: false)
+        try await store.exportPart(id: entry.id, to: part, replacingExisting: false)
+        let generation = try await NativePackage.load(part).generation
+        try await store.rename(id: entry.id, name: "Renamed")
+        await assertLibraryRejects { try await store.remove(id: entry.id, confirmingName: "Original") }
+        let remaining = try await store.list()
+        XCTAssertEqual(remaining.map(\.name), ["Renamed"])
+        await assertLibraryRejects { try await store.exportPack(to: pack, replacingExisting: false) }
+        await assertLibraryRejects { try await store.exportPart(id: entry.id, to: part, replacingExisting: false) }
+        let preview = try await store.previewImport(from: pack)
+        XCTAssertEqual(preview.names, ["Original"])
+        let preserved = try await NativePackage.load(part)
+        XCTAssertEqual(preserved.generation, generation)
+    }
+
     @MainActor func testPortableCopiesKeepTheEditablePartAndReceiveFreshIDs() async throws {
         let temporary = try temporaryFolder()
         let source = ComponentLibraryStore(root: temporary.appendingPathComponent("source"), geometry: geometry)

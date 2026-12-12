@@ -3564,6 +3564,14 @@ Run the [MCP harness](../../docs/mcp.md#verify-a-build). Verify component creati
 
 On a copy of [Orion Index Table](../../Examples/README.md#21-orion-index-table), rotate the index arm to 90° about Z. Its five bodies retain the 19 mm placement height. The handle insert’s center moves to XY (0, 54) mm. The eight fixed bodies and all 40 feature records stay unchanged.
 
+## Local MCP Part Library
+
+Run `ComponentLibraryStoreTests`, `PartLibraryGeometryTests`, `NativeComponentTests` and `ModelingPlanTests`. Verify that a stale name cannot confirm removal and that exporting to an occupied destination preserves the original package generation and pack contents.
+
+Run the stdio harness in an isolated Debug library. Verify damaged-row removal, stale recovery rejection, sketch-only and body captures, duplicate-name pack review, Cancel, single-use import and independent placement. Delete the saved test entries after the placement preview, apply the reviewed solids, Undo, Redo and reopen. The copied body IDs must survive.
+
+On a disposable [Vega Roller Carousel](../../Examples/README.md#26-vega-roller-carousel), capture **Guide roller**, then insert it at the origin. Verify seven new bodies, a locating pin from Z = −5.5 to 0 mm and 49 solids after Apply. Undo must restore 42.
+
 ## Local MCP product configurations
 
 Run `ModelConfigurationTests` and `ModelingPlanTests`. Capture two variants, edit the second through a parameter ID returned in the plan, compare and preview it. The 4 mm plate should appear 12.7 mm thick in Proposed. Apply must retain that solid and advance one revision. One Undo restores the original depth and configuration list.

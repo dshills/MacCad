@@ -230,11 +230,16 @@ struct MacCadMCP {
         tool("shop_drawing", "Show, save, or export a body-specific shop drawing. Set useCurrentSection to copy the assembled viewport section. Choose PDF, SVG, or DXF with the export path extension.",
              ["body": string, "action": choice(["show", "saveLayout", "export"]), "settings": object,
               "useCurrentSection": boolean, "revision": integer, "path": string, "overwrite": boolean], requiring: ["body", "action"])
-    ] + configurationTools
+    ] + configurationTools + libraryTools
 
     func call(_ name: String, _ values: Object) async throws -> Object {
         let args = Arguments(values: values)
         switch name {
+        case "maccad_list_library_parts", "maccad_rename_library_part", "maccad_remove_library_part",
+             "maccad_remove_damaged_library_part", "maccad_reset_library",
+             "maccad_export_library_part", "maccad_export_library_pack", "maccad_preview_library_import",
+             "maccad_apply_library_import", "maccad_cancel_library_import":
+            return try await libraryCall(name, args: args)
         case "maccad_list_documents": return ["documents": application.mcpWindows.map(summary)]
         case "maccad_new_document": return summary(try application.mcpNewWindow())
         case "maccad_open_document": return summary(try await application.mcpOpen(args.path(extensions: ["maccad"])))
@@ -295,6 +300,10 @@ struct MacCadMCP {
         case "maccad_get_sketch_regions": return try await sketchRegions(args, in: doc.part)
         case "maccad_edit_feature": return try await editFeature(args, in: doc)
         case "maccad_reference_repair": return try referenceRepair(args, in: doc)
+        case "maccad_save_library_part":
+            try requireRevision(args, in: doc)
+            return try await saveLibraryPart(args, from: doc)
+        case "maccad_insert_library_part": return try previewSingleStep(.insertLibraryPart, args, in: doc)
         case "maccad_insert_reusable_part": return try await insertReusablePart(args, into: doc)
         case "maccad_create_sketch": return try await append(sketch(args, in: doc.part), args: args, in: doc)
         case "maccad_create_face_sketch":
@@ -1119,6 +1128,8 @@ struct MacCadMCP {
                 case .pocket: edit = try await pocket(args, in: part, geometry: geometry)
                 case .setExtrusionDepth: edit = try extrusionDepth(args, in: part)
                 case .editFeature: edit = try nativeFeatureEdit(args, in: part)
+                case .insertLibraryPart:
+                    result = try await insertLibraryPart(args, history: history, componentID: componentID)
                 case .listConfigurations: result = configurationList(in: part.package.manifest)
                 case .compareConfigurations:
                     let comparison = try await history.compareConfigurations(args.required("configurationIDs"))
@@ -1260,16 +1271,22 @@ struct MacCadMCP {
         let preview: Bool = try args.optional("preview") ?? false
         let package = try await NativePackage.open(args.path(extensions: ["maccad"]))
         try Task.checkCancellation()
-        let existing = Set(doc.part.active.keys)
-        let previous = doc.part.package.manifest
+        let before = doc.part
         let result = try await doc.evaluateMCPModel(at: revision, preview: preview) { history in
             let source = try await history.prepareOpen(package)
             return try await history.prepareNativeInsertion(source, selection: selection)
         }
-        let manifest = result.package.manifest
-        var response: Object = ["revision": manifest.revision, "preview": preview,
-                                "insertedBodies": result.assembledBodies.filter { !existing.contains($0.id) }.map(Self.bodySummary)]
-        if component != nil {
+        var response = insertionSummary(before: before, result: result, includeComponents: component != nil)
+        response["revision"] = result.package.manifest.revision
+        response["preview"] = preview
+        return response
+    }
+
+    func insertionSummary(before: PartEvaluation, result: PartEvaluation, includeComponents: Bool) -> Object {
+        let previous = before.package.manifest, manifest = result.package.manifest
+        let bodies = result.assembledBodies.filter { before.active[$0.id] == nil }
+        var response: Object = ["insertedBodies": bodies.map(Self.bodySummary)]
+        if includeComponents {
             let existingOwners = Set(previous.components.map(\.id))
             response["insertedComponents"] = manifest.components.filter {
                 !existingOwners.contains($0.id) && $0.id != manifest.components.first?.id

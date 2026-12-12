@@ -275,10 +275,11 @@ public actor ComponentLibraryStore {
         }
     }
 
-    public func remove(id: UUID) async throws {
+    public func remove(id: UUID, confirmingName: String? = nil) async throws {
         try await withStoreLock { directory in
             let snapshot = try Self.recoverSnapshot(in: directory)
-            let (_, row) = try snapshot.usableRow(id)
+            let (saved, row) = try snapshot.usableRow(id)
+            if let confirmingName, confirmingName != saved.record.name { throw Failure.conflict }
             guard let data = snapshot.file.data, let version = snapshot.file.version else { throw Failure.conflict }
             try Self.removeBytes(row.removalRange, from: data, replacing: version, in: directory)
         }
@@ -302,24 +303,24 @@ public actor ComponentLibraryStore {
         }
     }
 
-    public func exportPart(id: UUID, to destination: URL) async throws {
+    public func exportPart(id: UUID, to destination: URL, replacingExisting: Bool = true) async throws {
         try requireExternalDestination(destination)
         let entry = try await withStoreLock { directory in
             let (row, _) = try Self.recoverSnapshot(in: directory).usableRow(id)
             return row.entry
         }
         try await verifyNative(entry)
-        _ = try await NativePackage.save(entry.package, to: destination)
+        _ = try await NativePackage.save(entry.package, to: destination, expecting: replacingExisting ? .unchecked : .absent)
     }
 
-    public func exportPack(to destination: URL) async throws {
+    public func exportPack(to destination: URL, replacingExisting: Bool = true) async throws {
         try requireExternalDestination(destination)
         let rows = try await withStoreLock { directory in try Self.readSnapshot(in: directory).rows }
         for row in rows {
             try await verifyNative(row.entry)
         }
         let data = try Self.encode(.init(format: .pack, entries: rows.map(\.record)))
-        try await STEPDestination.write(to: destination) { stage in try data.write(to: stage) }
+        try await STEPDestination.write(to: destination, replacingExisting: replacingExisting) { stage in try data.write(to: stage) }
     }
 
     public func previewImport(from source: URL) async throws -> ImportPreview {

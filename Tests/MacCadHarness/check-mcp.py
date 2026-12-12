@@ -83,6 +83,11 @@ def check(client, scratch):
             "maccad_create_screw_drive", "maccad_edit_screw_drive", "maccad_remove_screw_drive",
             "maccad_list_configurations", "maccad_capture_configuration", "maccad_edit_configuration",
             "maccad_remove_configuration", "maccad_compare_configurations", "maccad_preview_configuration",
+            "maccad_list_library_parts", "maccad_save_library_part", "maccad_insert_library_part",
+            "maccad_rename_library_part", "maccad_remove_library_part", "maccad_export_library_part",
+            "maccad_remove_damaged_library_part", "maccad_reset_library",
+            "maccad_export_library_pack", "maccad_preview_library_import", "maccad_apply_library_import",
+            "maccad_cancel_library_import",
             "maccad_boolean", "maccad_split_body", "maccad_body_pattern", "maccad_list_motions", "maccad_set_motion",
             "maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole",
             "maccad_create_sketch_geometry", "maccad_edit_sketch_geometry", "maccad_fillet", "maccad_chamfer"} <= {
@@ -180,6 +185,9 @@ def check(client, scratch):
     check_sheet_metal(client, scratch)
     check_solid_operations(client, scratch)
     check_component_insertion(client, scratch)
+    if client.call("list_library_parts")["temporary"]:
+        check_part_library(client, scratch)
+        print("MacCad MCP verified Part Library placement, independent copies and pack review")
     check_component_placement(client, scratch)
     check_component_alignment(client, scratch)
     check_joint_definitions(client, scratch)
@@ -226,6 +234,93 @@ def check_component_insertion(client, scratch):
     assert client.call("get_model", document=dest)["manifest"]["features"][0]["id"] == copy["id"]
     client.call("save_document", document=dest, path=str(scratch / "MCP Copied Sketch.maccad"))
     client.call("close_document", document=dest)
+
+
+def check_part_library(client, scratch):
+    call = client.call
+    if not call("list_library_parts")["temporary"]:
+        raise RuntimeError("The library exercise requires an isolated Debug library")
+    # Create only a new, disposable store. Never replace a library supplied by the caller.
+    fixture = Path(os.environ["MACCAD_TEST_SCRATCH"]) / "Part Library" / "library.json"
+    with fixture.open("x") as output:
+        json.dump({"format": "maccad-component-library-store", "version": 1, "entries": [{}, {}]}, output)
+    damaged = call("list_library_parts")
+    first, second = damaged["damaged"]
+    call("remove_damaged_library_part", damagedID=first["id"], confirmLabel="Wrong label", error=True)
+    call("remove_damaged_library_part", damagedID=first["id"], confirmLabel=first["label"])
+    call("reset_library", recoveryID=damaged["recoveryID"], confirmDeleteAll=True, error=True)
+    current = call("list_library_parts")
+    assert len(current["damaged"]) == 1 and second["id"] != current["damaged"][0]["id"]
+    call("reset_library", recoveryID=current["recoveryID"], confirmDeleteAll=False, error=True)
+    call("reset_library", recoveryID=current["recoveryID"], confirmDeleteAll=True)
+    assert "recoveryID" not in call("list_library_parts")
+    source = call("new_document")["id"]
+    sketch = call("create_sketch", document=source, revision=0, plane="XY", shape="circle", radius=4)
+    drawing = call("save_library_part", document=source, revision=sketch["revision"], componentID="root", name="Round profile")
+    stock = call("extrude", document=source, revision=sketch["revision"], sketch=sketch["feature"]["id"], distance=8)
+    body = stock["bodies"][0]["id"]
+    save = dict(document=source, revision=stock["revision"], name="Post")
+    call("save_library_part", **save, bodies=[body, body], error=True)
+    call("save_library_part", **save, bodies=[body], componentID="root", error=True)
+    post = call("save_library_part", **save, bodies=[body])
+    assert post["scope"] == "bodies" and drawing["scope"] == "component"
+    assert call("get_model", document=source)["document"]["revision"] == stock["revision"]
+    call("save_document", document=source, path=str(scratch / "Library source.maccad"))
+    call("close_document", document=source)
+    call("rename_library_part", partID=post["id"], name="Guide post")
+    call("remove_library_part", partID=post["id"], confirmName="Post", error=True)
+    saved, = call("list_library_parts", search="GUIDE")["parts"]
+    assert saved["id"] == post["id"]
+    exported = str(scratch / "Guide post.maccad")
+    call("export_library_part", partID=saved["id"], path=exported)
+    call("export_library_part", partID=saved["id"], path=exported, error=True)
+    opened = call("open_document", path=exported)
+    assert_body_bounds(opened["bodies"][0], [-4, -4, 0], [4, 4, 8])
+    call("close_document", document=opened["id"])
+    pack = str(scratch / "Guide.maccadlib")
+    call("export_library_pack", path=pack)
+    call("export_library_pack", path=pack, error=True)
+    review = call("preview_library_import", path=pack)
+    assert review["duplicateNames"] == 2 and set(review["names"]) == {"Round profile", "Guide post"}
+    call("cancel_library_import", importID=review["importID"])
+    call("apply_library_import", importID=review["importID"], error=True)
+    assert call("list_library_parts")["totalCount"] == 2
+    preview = call("preview_library_import", path=pack)
+    added = call("apply_library_import", importID=preview["importID"])["parts"]
+    call("apply_library_import", importID=preview["importID"], error=True)
+    assert len(added) == 2 and {p["id"] for p in added}.isdisjoint({post["id"], drawing["id"]})
+    dest = call("new_document")["id"]
+    request = dict(document=dest, revision=0, partID=saved["id"])
+    bad = call("insert_library_part", **request, originMM=[100001, 0, 0])
+    wait_for_plan(client, dest, bad, "failed")
+    plan = call("insert_library_part", **request, originMM=[-10, 0, 0])
+    proof = wait_for_plan(client, dest, plan, "ready")
+    assert_body_bounds(proof["bodies"][0], [-14, -4, 0], [-6, 4, 8])
+    call("cancel_plan", document=dest, planId=plan["planId"])
+    assert not call("get_model", document=dest)["manifest"]["features"]
+    steps = [{"command": "maccad_insert_library_part", "arguments": {"partID": p["id"], "originMM": [x, 0, 0]}}
+             for p, x in [(saved, -10), (saved, 10), (drawing, 0)]]
+    plan = call("preview_plan", document=dest, revision=0, steps=steps)
+    proof = wait_for_plan(client, dest, plan, "ready")
+    left, right, profile = proof["results"]
+    assert len(profile["insertedSketches"]) == 1 and not profile["insertedBodies"]
+    assert_body_bounds(right["insertedBodies"][0], [6, -4, 0], [14, 4, 8])
+    ids = {row["insertedBodies"][0]["id"] for row in (left, right)}
+    assert len(ids) == 2 and body not in ids
+    for item in [saved, drawing, *added]:
+        call("remove_library_part", partID=item["id"], confirmName=item["name"])
+    assert not call("list_library_parts")["parts"]
+    applied = call("apply_plan", document=dest, planId=plan["planId"])
+    assert {b["id"] for b in applied["bodies"]} == ids
+    undone = call("history", document=dest, revision=applied["revision"], action="undo")
+    assert not call("get_model", document=dest)["manifest"]["features"]
+    call("history", document=dest, revision=undone["revision"], action="redo")
+    path = str(scratch / "Guide assembly.maccad")
+    call("save_document", document=dest, path=path)
+    call("close_document", document=dest)
+    reopened = call("open_document", path=path)
+    assert {b["id"] for b in reopened["bodies"]} == ids
+    call("close_document", document=reopened["id"])
 
 
 def check_component_placement(client, scratch):

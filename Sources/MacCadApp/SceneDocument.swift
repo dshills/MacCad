@@ -3514,8 +3514,11 @@ final class SceneDocument: ObservableObject {
         return .init(package: saved.package, thumbnail: thumbnail)
     }
 
-    func captureLibraryComponent(_ componentID: CADID) async throws -> PartLibraryWindow.Capture {
-        guard !commandSearch, libraryComponentCaptureChoice?.id == componentID else {
+    func captureLibraryComponent(_ componentID: CADID, requireActive: Bool = true) async throws -> PartLibraryWindow.Capture {
+        func canCapture() -> Bool {
+            canInsertReusablePart && !commandSearch && (!requireActive || libraryComponentCaptureChoice?.id == componentID)
+        }
+        guard canCapture() else {
             throw SketchError.invalid("Activate a component with editable geometry before saving it to the library.")
         }
         let source = part.evaluationID, manifest = part.package.manifest
@@ -3525,7 +3528,7 @@ final class SceneDocument: ObservableObject {
         let thumbnail = bodies.isEmpty ? nil : try await PartLibraryThumbnail.render(bodies, presets: presets)
         try Task.checkCancellation()
         guard part.evaluationID == source, part.package.manifest.revision == manifest.revision,
-              part.package.manifest.documentId == manifest.documentId, libraryComponentCaptureChoice?.id == componentID else {
+              part.package.manifest.documentId == manifest.documentId, canCapture() else {
             throw SketchError.invalid("The source component changed. Choose its current version before saving.")
         }
         return .init(package: saved.part.package, thumbnail: thumbnail, componentID: saved.componentID)

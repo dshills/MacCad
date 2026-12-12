@@ -139,4 +139,18 @@ The blue fin is the source of the circular pattern. Two parameters control the d
 2. Choose **Preview** on **Low profile**. The fin count drops from 32 to 16 and overall height falls from 46 to 22 mm. The 116 mm flange and all eight mounting holes stay in place.
 3. Choose **Apply** to switch to the shorter cooler. **Undo** restores the tower in one step.
 
+### 26 Vega Roller Carousel
+
+[Open the editable model](26%20Vega%20Roller%20Carousel.maccad) · [Keep a reusable Part Library](../docs/solid-modeling.md#keep-a-reusable-part-library) · [Reuse a roller through MCP](../docs/mcp.md#reuse-a-part-library-component)
+
+| Five rollers and one empty socket | Sixth roller inserted at the origin |
+| --- | --- |
+| [![Vega with the front right socket open](screenshots/26-vega-five-stations.png)](screenshots/26-vega-five-stations.png) | [![Six blue and black rollers around the copper spindle collar](screenshots/26-vega-complete.png)](screenshots/26-vega-complete.png) |
+
+The empty socket sits at the world origin. Each roller is a seven-solid component, from the steel locating pin underneath to the drilled blue cheek and brass washer on top.
+
+1. Open a copy and click **Guide roller** in the navigator. Choose **File → Save Component to Part Library…** and name the copy **Vega spare**.
+2. In **File → Part Library…**, select **Vega spare** and choose **Insert at Origin**. The 8 mm locating pin should sit inside the empty 8.2 mm socket.
+3. Choose **Apply**. Look for **Guide roller 6** and 49 solids in total. **Undo** removes all seven new solids together. The spare stays in your library until you remove it.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

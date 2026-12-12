@@ -308,6 +308,33 @@ Call `maccad_insert_reusable_part` with the destination `document`, its current 
 
 Use `preview: true` to inspect `insertedBodies` before committing a change. Component insertion also returns `insertedComponents` and `insertedSketches`. Read the destination model after applying to get its final copied IDs and conflict-free parameter names.
 
+### Reuse a Part Library component
+
+Use a copy of [26 Vega Roller Carousel](../Examples/README.md#26-vega-roller-carousel) to fill its last socket. The library belongs to the local MacCad installation. Saving a library copy leaves the source document and its revision unchanged.
+
+1. Call `maccad_list_components` with the open `document`. Find **Guide roller** and keep its `id` and the response's `revision`.
+2. Call `maccad_save_library_part` with `document`, `revision`, `componentID` set to that ID, and `name` set to `Vega spare`. The returned `id` identifies the library copy. You can find it again with `maccad_list_library_parts` and optional `search`. Names can repeat, so use IDs to distinguish copies.
+3. Call `maccad_insert_library_part` with the destination `document`, its current `revision`, and the saved copy's ID as `partID`. Leave `originMM` at its default of `[0, 0, 0]`. This places the roller's authored origin at the empty socket while preserving its rotation.
+4. Read `maccad_plan_status` until ready. The first result contains `insertedComponents`, `insertedSketches` and seven `insertedBodies`. The locating pin spans Z = −5.5 to 0 mm. The proposed assembly has 49 solids. Pass `document` and `planId` to `maccad_apply_plan` or `maccad_cancel_plan`.
+
+To save a group of solids, supply `bodies` with distinct active body IDs instead of `componentID`. Include all dependencies and both ends of internal assembly relationships. The first saved body in source order anchors the group. A component capture also preserves unused sketches and can contain only sketches.
+
+You can repeat `maccad_insert_library_part` in a [modeling plan](#preview-and-apply-a-modeling-plan) at different world XYZ coordinates in millimeters. Each placement receives independent editable history. One Undo removes the entire batch. Library management happens outside the plan and document Undo.
+
+#### Manage and transfer saved parts
+
+| Task | MCP call |
+| --- | --- |
+| Rename a copy | `maccad_rename_library_part` with `partID` and `name`. |
+| Remove a copy | `maccad_remove_library_part` with `partID` and its current name as `confirmName`. Previously inserted parts remain independent. |
+| Export a single native model | `maccad_export_library_part` with `partID` and a new absolute `.maccad` path in `path`. |
+| Back up the whole library | `maccad_export_library_pack` with a new absolute `.maccadlib` path in `path`. |
+| Import a pack | Call `maccad_preview_library_import` with `path`. Review `names` and `duplicateNames`, then pass `importID` to `maccad_apply_library_import` or `maccad_cancel_library_import`. Each imported entry receives a fresh ID. |
+
+Only the latest successful pack preview is available. Apply uses the reviewed contents even if the file subsequently changes. Exports leave existing files untouched.
+
+If a listing reports damage, export the readable copies first. To remove one damaged row, use `maccad_remove_damaged_library_part` with its latest `id` as `damagedID` and its exact `label` as `confirmLabel`. List again after each change. **Reset permanently deletes all copies, including readable ones.** Only a library needing recovery offers a `recoveryID`. The last-resort `maccad_reset_library` call requires that current ID and `confirmDeleteAll: true`.
+
 ### Render a native Studio image
 
 To give a solid a lasting finish, call `maccad_set_body` with `document`, its current `revision`, a `body` ID and an `appearance`. Choices include `brushedAluminum`, `polishedSteel`, `anodizedBlue`, `brass`, `copper`, `castIron` and `rubber`. Use `default` to return control to the Studio finish.
