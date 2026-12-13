@@ -47,7 +47,7 @@ struct CommandSearch: View {
         case measureEdgeFaceDistance, measureVertexFaceDistance, measureVertexEdgeDistance, measureSketchPointDistance
         case tangentEdges, projectEdge, sketchMirror, sketchMove, sketchRotate, sketchScale, sketchOutline, sketchFillet, sketchChamfer, featureMove, featureInsert
         case alignFaces, alignCircularEdges, moveBodies, addComponent, startNamedPart, moveComponent
-        case thinExtrude, thinRevolve, symmetricRevolve, sketchPlaneHole, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
+        case thinExtrude, thinRevolve, symmetricRevolve, twoSidedRevolve, sketchPlaneHole, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
         case vertexPlaneSketch, explodedView, assemblyMotion, screwDrive
         case makeInstanceIndependent, insertReusablePart, partLibrary, saveBodyToLibrary, saveComponentToLibrary, partsList
         case savedViews, studio, blueprint, section, focusMode, saveOrExport, imageExport(SceneDocument.ImageExportSubject)
@@ -266,6 +266,8 @@ struct CommandSearch: View {
             case .thinRevolve: Spec("Thin Revolve", "thin wall open closed path circle sketch thickness turn spin lathe axis hollow revolution one sided inside outside left right", { $0.canBegin(.revolve) ? nil : "Finish a sketch to use as the wall path" }) { $0.beginThinRevolve() }
             case .symmetricRevolve: Spec("Symmetric Revolve", "centered centred both sides directions total angle half turn axis spin sweep",
                                          { $0.canBegin(.revolve) ? nil : "Finish a profile sketch" }) { $0.beginSymmetricRevolve() }
+            case .twoSidedRevolve: Spec("Two Sides Revolve", "two sided asymmetric unequal independent forward reverse angles both directions axis lathe sweep",
+                                        { $0.canBegin(.revolve) ? nil : "Finish a profile sketch" }) { $0.beginTwoSidedRevolve() }
             }
         }
 
@@ -277,7 +279,7 @@ struct CommandSearch: View {
             case .modeling(.hole), .sketchPlaneHole, .measurePitchCircle: "circle.dotted.circle"
             case .modeling(.fillet), .sketchFillet, .roundedRectangle: "rectangle.roundedtop"
             case .modeling(.chamfer), .sketchChamfer: "triangle"
-            case .modeling(.revolve), .thinRevolve, .symmetricRevolve, .sketchRotate: "arrow.trianglehead.clockwise.rotate.90"
+            case .modeling(.revolve), .thinRevolve, .symmetricRevolve, .twoSidedRevolve, .sketchRotate: "arrow.trianglehead.clockwise.rotate.90"
             case .modeling(.thread), .modeling(.leadScrew), .screwDrive: "cylinder"
             case .modeling(.spurGear): "gearshape"
             case .modeling(.gearRack): "arrow.left.and.right"
@@ -317,7 +319,7 @@ struct CommandSearch: View {
             case .modeling, .sketchTool(.point), .sketchTool(.line), .sketchTool(.rectangle), .sketchTool(.circle),
                  .sketchTool(.arc), .sketchTool(.spline), .dimensionedRectangle, .dimensionedSlot,
                  .regularPolygon, .roundedRectangle, .sketchPattern, .sketchCircularPattern,
-                 .sketchOutline, .thinExtrude, .thinRevolve, .symmetricRevolve: title
+                 .sketchOutline, .thinExtrude, .thinRevolve, .symmetricRevolve, .twoSidedRevolve: title
             default: nil
             }
         }
@@ -363,7 +365,7 @@ struct CommandSearch: View {
                        .saveOrExport, .imageExport(.viewport), .imageExport(.selectedPart), .imageExport(.sketch), .imageExport(.studio)] : []
                 entries = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch, .vertexPlaneSketch]
                     + ModelCommand.Kind.allCases.map(Self.modeling) + historyAndInspection
-                    + [.thinExtrude, .thinRevolve, .symmetricRevolve, .sketchPlaneHole, .alignFaces, .alignCircularEdges, .fit, .fitSelection, .tangentEdges]
+                    + [.thinExtrude, .thinRevolve, .symmetricRevolve, .twoSidedRevolve, .sketchPlaneHole, .alignFaces, .alignCircularEdges, .fit, .fitSelection, .tangentEdges]
             } else { return .init(rows: [], defaultCommand: nil) }
             let words = query.split(whereSeparator: \.isWhitespace)
             let titleQuery = words.joined(separator: " ")

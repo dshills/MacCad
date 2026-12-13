@@ -2282,8 +2282,8 @@ public struct PartEvaluator: Sendable {
         let draft = try parameters.thinWallThickness.map {
             try thinWallProfile(of: source, thickness: $0, placement: parameters.thinWallPlacement, anchor: parameters.thinWallAnchor)
         } ?? source
-        let startFrame = try parameters.startFrame(from: sketch.frame, about: axis)
-        let solids = try await geometry.revolve(draft, frame: startFrame, axis: axis, angle: parameters.angle,
+        let sweep = try parameters.sweep(from: sketch.frame, about: axis)
+        let solids = try await geometry.revolve(draft, frame: sweep.frame, axis: axis, angle: sweep.angle,
                                                mode: parameters.mode, outputs: parameters.mode == .newBody ? feature.outputs : [])
         return (solids, sketch.frame)
     }

@@ -201,6 +201,7 @@ def check(client, scratch):
     check_thin_extrude(client, scratch)
     check_thin_revolve(client, scratch)
     check_symmetric_revolve(client, scratch)
+    check_two_sides_revolve(client, scratch)
     check_body_alignment(client, scratch)
     check_dependencies(client, scratch)
     check_parameter_edits(client, scratch)
@@ -549,6 +550,55 @@ def check_symmetric_revolve(client, scratch):
     assert reopened["bodies"] == [half]
     saved = client.call("get_model", document=reopened["id"])["manifest"]["features"][-1]["parameters"]
     assert saved["symmetric"] is True and math.isclose(saved["angle"], -math.pi), saved
+    client.call("close_document", document=reopened["id"])
+
+
+def check_two_sides_revolve(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def angles(revision, forward, reverse):
+        return call("set_parameters", revision=revision, parameters=[
+            dict(name=name, kind="angle", formula=dict(text=f"{degrees} deg", lengthUnit="mm"))
+            for name, degrees in (("main_angle", forward), ("return_angle", reverse))])
+
+    profile = call("create_sketch", revision=0, plane="XZ", shape="rectangle", origin=[9, 0], width=2, height=8)
+    args = dict(sketch=profile["feature"]["id"], axis=dict(type="sketchY"), angleDegrees=90)
+    for invalid in (dict(reverseAngleDegrees=30, symmetric=True), dict(reverseAngleDegrees=-30),
+                    dict(reverseAngleDegrees=0.00001), dict(angleDegrees=-300, reverseAngleDegrees=61),
+                    dict(formulas={"reverseAngle": "30 deg"}),
+                    dict(reverseAngleDegrees=30, formulas={"reverseAngle": "271 deg"})):
+        step = {"command": "maccad_revolve", "arguments": dict(args, **invalid)}
+        failed = call("preview_plan", revision=profile["revision"], steps=[step])
+        assert wait_for_plan(client, doc, failed, "failed")["completedSteps"] == 0
+
+    volume = 8 * math.pi * (11**2 - 9**2)
+    full = call("revolve", revision=profile["revision"], **args, reverseAngleDegrees=270)
+    ring = wait_for_plan(client, doc, full, "ready")
+    assert math.isclose(ring["bodies"][0]["volumeMM3"], volume)
+    call("cancel_plan", planId=ring["planId"])
+
+    named = angles(profile["revision"], 90, 30)
+    preview = call("revolve", revision=named["revision"], **args, reverseAngleDegrees=15,
+                   angleFormula="main_angle", formulas={"reverseAngle": "return_angle"})
+    ready = wait_for_plan(client, doc, preview, "ready")
+    applied = call("apply_plan", planId=ready["planId"])
+    (sector,) = applied["bodies"]
+    assert_body_bounds(sector, [0, -5.5, 0], [11, 11, 8])
+    assert math.isclose(sector["volumeMM3"], volume / 3)
+    # A negative forward angle moves the positive reverse span to the other side of the sketch.
+    (flipped,) = angles(applied["revision"], -90, 45)["bodies"]
+    assert_body_bounds(flipped, [0, -11, 0], [11, 11 / math.sqrt(2), 8])
+    assert flipped["id"] == sector["id"] and math.isclose(flipped["volumeMM3"], volume * 135 / 360)
+    dest = str(scratch / "Two sides revolve.maccad")
+    call("save_document", path=dest)
+    call("close_document")
+    reopened = client.call("open_document", path=dest)
+    assert reopened["bodies"] == [flipped]
+    saved = client.call("get_model", document=reopened["id"])["manifest"]["features"][-1]["parameters"]
+    assert math.isclose(saved["angle"], -math.pi / 2) and math.isclose(saved["reverseAngle"], math.pi / 4), saved
     client.call("close_document", document=reopened["id"])
 
 

@@ -2099,6 +2099,8 @@ public struct RevolveParameters: Codable, Equatable, Sendable {
     public var angle: Double
     /// Center the total signed sweep on the sketch plane.
     public var symmetric: Bool
+    /// Magnitude swept opposite the signed forward angle in Two Sides mode.
+    public var reverseAngle: Double?
     public var mode: ExtrudeParameters.Mode
     public var axis: Axis
     public var profileCurveIDs: [CADID]?
@@ -2118,30 +2120,55 @@ public struct RevolveParameters: Codable, Equatable, Sendable {
     public init(angle: Double, mode: ExtrudeParameters.Mode = .newBody, axisEntityId: CADID,
                 profileCurveIDs: [CADID]? = nil, pattern: CutPattern? = nil, multipleTargets: Bool = false,
                 profileRegion: SketchRegionReference? = nil, thinWallThickness: Double? = nil,
-                thinWallPlacement: ThinWallPlacement = .centered, thinWallAnchor: CADID? = nil, symmetric: Bool = false) {
+                thinWallPlacement: ThinWallPlacement = .centered, thinWallAnchor: CADID? = nil, symmetric: Bool = false,
+                reverseAngle: Double? = nil) {
         self.init(angle: angle, mode: mode, axis: .constructionLine(axisEntityId),
                   profileCurveIDs: profileCurveIDs, pattern: pattern, multipleTargets: multipleTargets,
                   profileRegion: profileRegion, thinWallThickness: thinWallThickness,
-                  thinWallPlacement: thinWallPlacement, thinWallAnchor: thinWallAnchor, symmetric: symmetric)
+                  thinWallPlacement: thinWallPlacement, thinWallAnchor: thinWallAnchor, symmetric: symmetric,
+                  reverseAngle: reverseAngle)
     }
 
     public init(angle: Double, mode: ExtrudeParameters.Mode = .newBody, axis: Axis,
                 profileCurveIDs: [CADID]? = nil, pattern: CutPattern? = nil, multipleTargets: Bool = false,
                 profileRegion: SketchRegionReference? = nil, thinWallThickness: Double? = nil,
-                thinWallPlacement: ThinWallPlacement = .centered, thinWallAnchor: CADID? = nil, symmetric: Bool = false) {
+                thinWallPlacement: ThinWallPlacement = .centered, thinWallAnchor: CADID? = nil, symmetric: Bool = false,
+                reverseAngle: Double? = nil) {
         self.angle = angle; self.mode = mode; self.axis = axis; self.profileCurveIDs = profileCurveIDs; self.pattern = pattern
         self.multipleTargets = multipleTargets; self.profileRegion = profileRegion
         self.thinWallThickness = thinWallThickness
         self.thinWallPlacement = thinWallPlacement
         self.thinWallAnchor = thinWallAnchor
         self.symmetric = symmetric
+        self.reverseAngle = reverseAngle
     }
 
-    /// Rotate only the section being swept. Keep the original sketch frame for
-    /// pattern spacing and center coordinates, and the original seam for a full turn.
-    func startFrame(from frame: SketchFrame, about axis: (start: Point2, end: Point2)) throws -> SketchFrame {
-        guard symmetric, abs(angle) != 2 * .pi else { return frame }
-        return try Self.rotatedFrame(frame, about: axis, by: -angle / 2)
+    /// Directed angles from the sketch in radians. A complete turn keeps its seam on the sketch.
+    public static func angularLimits(angle: Double, symmetric: Bool, reverseAngle: Double?) throws
+        -> (start: Double, end: Double) {
+        try requireInRange(abs(angle), ModelLimits.sweepAngle, "Enter a nonzero angle up to 360°.", fields: .amount)
+        guard let reverseAngle else {
+            return symmetric && abs(angle) != 2 * .pi ? (-angle / 2, angle / 2) : (0, angle)
+        }
+        guard !symmetric else {
+            throw ModelInputError("Choose Two Sides to set a reverse angle.", fields: .reverseAngle)
+        }
+        try requireInRange(reverseAngle, ModelLimits.sweepAngle, "Enter a positive reverse angle.", fields: .reverseAngle)
+        // Two angles converted independently from degrees can sum to a few ulps over 2π.
+        let turn = 2 * Double.pi, total = abs(angle) + reverseAngle
+        if abs(total - turn) <= 8 * turn.ulp { return (0, angle < 0 ? -turn : turn) }
+        guard total < turn else {
+            throw ModelInputError("The forward and reverse angles together must fit within 360°.", fields: .amount, .reverseAngle)
+        }
+        return (angle < 0 ? reverseAngle : -reverseAngle, angle)
+    }
+
+    /// Keep the sketch frame for pattern spacing, rotating only the swept section.
+    func sweep(from frame: SketchFrame, about axis: (start: Point2, end: Point2)) throws
+        -> (frame: SketchFrame, angle: Double) {
+        let limits = try Self.angularLimits(angle: angle, symmetric: symmetric, reverseAngle: reverseAngle)
+        let start = limits.start == 0 ? frame : try Self.rotatedFrame(frame, about: axis, by: limits.start)
+        return (start, limits.end - limits.start)
     }
 
     /// Rotate a sketch frame about an in-plane axis by a signed angle in radians.
@@ -2196,7 +2223,7 @@ public struct RevolveParameters: Codable, Equatable, Sendable {
         guard !multipleTargets || mode != .newBody else {
             throw ModelInputError("Multiple targets require Revolve Join or Cut.", fields: .target)
         }
-        guard ModelLimits.sweepAngle.contains(abs(angle)) else { throw SketchError.invalid("Invalid revolve angle.") }
+        _ = try Self.angularLimits(angle: angle, symmetric: symmetric, reverseAngle: reverseAngle)
         try validatePattern()
         try ExtrudeParameters.validateThinWall(thinWallThickness, placement: thinWallPlacement, anchor: thinWallAnchor)
         if thinWallThickness != nil {
@@ -2220,7 +2247,7 @@ public struct RevolveParameters: Codable, Equatable, Sendable {
     }
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["angle", "mode", "axisEntityId", "axis", "profileCurveIDs", "pattern", "multipleTargets", "profileRegion", "thinWallThickness", "thinWallPlacement", "thinWallAnchor", "symmetric"])
+        let object = try decoder.wireContainer(requiring: ["angle", "mode", "axisEntityId", "axis", "profileCurveIDs", "pattern", "multipleTargets", "profileRegion", "thinWallThickness", "thinWallPlacement", "thinWallAnchor", "symmetric", "reverseAngle"])
         let axis: Axis
         if object.contains("axis") {
             guard !object.contains("axisEntityId") else { throw SketchError.invalid("A Revolve must have exactly one axis source.") }
@@ -2236,7 +2263,8 @@ public struct RevolveParameters: Codable, Equatable, Sendable {
                   multipleTargets: try object.getPresent("multipleTargets") ?? false, profileRegion: try object.getPresent("profileRegion"),
                   thinWallThickness: try object.getPresent("thinWallThickness"),
                   thinWallPlacement: try object.getPresent("thinWallPlacement") ?? .centered,
-                  thinWallAnchor: try object.getPresent("thinWallAnchor"), symmetric: try object.getPresent("symmetric") ?? false)
+                  thinWallAnchor: try object.getPresent("thinWallAnchor"), symmetric: try object.getPresent("symmetric") ?? false,
+                  reverseAngle: try object.getPresent("reverseAngle"))
         try validate()
     }
 
@@ -2244,6 +2272,7 @@ public struct RevolveParameters: Codable, Equatable, Sendable {
         var object = encoder.container(keyedBy: WireKey.self)
         try object.encode(angle, forKey: "angle"); try object.encode(mode, forKey: "mode")
         if symmetric { try object.encode(true, forKey: "symmetric") }
+        try object.encodeIfPresent(reverseAngle, forKey: "reverseAngle")
         switch axis {
         case .constructionLine(let id): try object.encode(id, forKey: "axisEntityId")
         case .sketchX: try object.encode("sketchX", forKey: "axis")

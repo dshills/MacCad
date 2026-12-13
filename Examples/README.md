@@ -13,6 +13,7 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | Fold and punch stock | [Drive the Phoenix bends](#47-phoenix-folded-heat-sink) | [Clip and notch Merope](#123-merope-roller-cradle) |
 | Form a return | [Fold Maia’s open hems](#126-maia-cassette-rack) | [Curl the Calypso hinge](#130-calypso-hinge) |
 | Hollow curved stock | [Shell the Polaris dome](#124-polaris-sensor-dome) | [Open both ends of Adhara](#127-adhara-spherical-coupling) |
+| Control both ends of a revolve | [Close a motor housing from one side](#145-dubhe-cutaway-motor) | [Two Sides Revolve](../docs/solid-modeling.md#set-independent-angles-on-a-revolve) |
 | Drive two racks | [Slide two racks past a pinion](#144-mintaka-opposed-racks) | [Gear Rack](../docs/solid-modeling.md#build-a-gear-rack) |
 | Adjust gear clearance | [Turn three satellites together](#143-procyon-satellite-gears) | [Tooth Thinning and Phase](../docs/solid-modeling.md#set-tooth-clearance-and-phase) |
 | Model a spur gear | [Widen a meshing pair](#142-mizar-spur-drive) | [Spur Gear](../docs/solid-modeling.md#build-a-spur-gear) |
@@ -1780,3 +1781,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. Open a copy and choose **Top**. The two racks start with their ends aligned.
 2. In **Model → Parameters…**, change `stroke` from **0 to 20 mm**. The front rack slides 20 mm right. The rear rack slides 20 mm left. The 24-tooth pinion turns about **47.75°** counterclockwise.
 3. Try **−20 mm**. The racks trade places along their guides. The pinion clears both racks by about **0.113 mm** in all three positions.
+
+### 145 Dubhe Cutaway Motor
+
+[Editable motor](145%20Dubhe%20Cutaway%20Motor.maccad) · [Two Sides Revolve](../docs/solid-modeling.md#set-independent-angles-on-a-revolve) · [MCP](../docs/mcp.md#set-two-independent-revolve-angles)
+
+| 180° opening | 60° opening |
+| --- | --- |
+| [![Half-open motor housing exposes the copper coils](screenshots/145-dubhe.png)](screenshots/145-dubhe.png) | [![The housing and fins wrap around all but a narrow opening](screenshots/145-dubhe-closed.png)](screenshots/145-dubhe-closed.png) |
+
+1. Open a copy. Edit **Guard sleeve** and choose **Show Inputs**. The forward angle is 130° and the reverse angle is 50°. Cancel the edit.
+2. In **Model → Parameters…**, change `return_arc` from **50° to 170°**. The sleeve, liner, rim, trim and five fins extend together around the copper coils.
+3. Look down from **Top**. One edge stays at 130° and the other moves 120°, leaving a **60° opening**.

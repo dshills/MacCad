@@ -30,7 +30,8 @@ struct InlineSolidDimension: Identifiable, Equatable {
             if let reverse = p.reverseDistance { return [(.amount, "Forward Depth", p.distance), (.reverseDistance, "Reverse Depth", reverse)] }
             return [(.amount, "Depth", p.distance)]
         case .revolve(let p):
-            var fields: [(ModelInputError.Field, String, Double)] = [(.amount, p.symmetric ? "Total Angle" : "Angle", p.angle)]
+            var fields: [(ModelInputError.Field, String, Double)] = [(.amount, ModelCommand.RevolveDirection(p).angleLabel, p.angle)]
+            if let reverse = p.reverseAngle { fields.append((.reverseAngle, "Reverse Angle", reverse)) }
             if let thickness = p.thinWallThickness { fields.append((.thinWallThickness, "Wall Thickness", thickness)) }
             return fields
         case .shell(let p) where p.method?.isThickening == true:

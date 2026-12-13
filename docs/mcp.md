@@ -1014,6 +1014,23 @@ Set `"symmetric":true` on `maccad_revolve` to split the total signed angle equal
 
 Omit `symmetric` or set it to `false` to start at the sketch and sweep the entire angle in one direction. Full turns of ±360° keep the seam at the sketch in either mode.
 
+#### Set two independent revolve angles
+
+For Two Sides, supply a signed `angleDegrees` and a positive `reverseAngleDegrees`. MacCad sweeps the second angle in the opposite direction from the sketch. Omit `symmetric` or set it to `false`. Each sweep must be at least 0.000001 radians (about 0.0000573°), and the absolute forward angle plus the reverse angle must fit within 360°.
+
+These steps in `maccad_preview_plan` make a 120° sector that runs from −30° to +90° about the Z axis.
+
+```json
+[
+  {"command":"maccad_create_sketch","as":"section",
+   "arguments":{"plane":"XZ","shape":"rectangle","origin":[9,0],"width":2,"height":8}},
+  {"command":"maccad_revolve",
+   "arguments":{"sketch":"$section","axis":{"type":"sketchY"},"angleDegrees":90,"reverseAngleDegrees":30}}
+]
+```
+
+For named angles, keep both numeric values and add `"angleFormula":"main_angle","formulas":{"reverseAngle":"return_angle"}` to the Revolve arguments. Setting `main_angle` to −90° and `return_angle` to 45° changes the sector to 135°, from +45° to −90°. Omit both `reverseAngleDegrees` and `formulas.reverseAngle` for a one-sided or symmetric revolve.
+
 #### Revolve a thin wall
 
 Set `thinWallThickness` on `maccad_revolve` for a wall along one open or closed chain of lines and tangent arcs, or one circle. Use the whole path and omit `profileCurves` and `profileRegion`. Keep the widened profile clear of the axis. Signed angles, axis choices and Join or Cut target selection work as above.

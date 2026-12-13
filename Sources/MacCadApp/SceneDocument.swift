@@ -3132,8 +3132,8 @@ final class SceneDocument: ObservableObject {
     }
 
     var viewportRevolveEndGuides: [ViewportSketch] {
-        guard showsModelInputs, let command, command.kind == .revolve, command.revolveSymmetric,
-              let angle = try? command.dimensionValue(.amount, unit: unit), (1e-6..<(2 * Double.pi)).contains(abs(angle)),
+        guard showsModelInputs, let command, command.kind == .revolve, command.revolveDirection != .oneSide,
+              let angles = try? command.revolveAngles(unit: unit), abs(angles.end - angles.start) < 2 * .pi,
               let profile = command.profile, let sketch = authoringPart.sketches[profile],
               let axis = revolveAxisGuide(for: command, sketch: sketch),
               case .line(let start, let end) = axis.curve else { return [] }
@@ -3141,8 +3141,8 @@ final class SceneDocument: ObservableObject {
         let owner = manifest.features.first { $0.id == profile }?.componentID
         let frame = viewportFrame(sketch.frame, owner: owner, manifest: manifest)
         let curves = commandProfileCurves(from: sketch.solution.sketch, command: command)
-        guard let first = try? RevolveParameters.rotatedFrame(frame, about: (start, end), by: -angle / 2),
-              let last = try? RevolveParameters.rotatedFrame(frame, about: (start, end), by: angle / 2) else { return [] }
+        guard let first = try? RevolveParameters.rotatedFrame(frame, about: (start, end), by: angles.start),
+              let last = try? RevolveParameters.rotatedFrame(frame, about: (start, end), by: angles.end) else { return [] }
         return [first, last].flatMap { limit in
             curves.map { ViewportSketch(reference: .init(profile: profile, entity: $0.id, isAxis: false), curve: $0.curve, frame: limit) }
         }
@@ -8208,6 +8208,12 @@ final class SceneDocument: ObservableObject {
         }
     }
 
+    func beginTwoSidedRevolve() {
+        guard canBegin(.revolve) else { return }
+        beginCommand(.revolve)
+        setRevolveDirection(.twoSides)
+    }
+
     func leadScrewParameters(for version: BodyVersion) -> LeadScrewParameters? {
         authoringPart.leadScrewParameters(for: version)
     }
@@ -9526,7 +9532,7 @@ final class SceneDocument: ObservableObject {
             return ready(draft)
         case .revolve(let p):
             var draft = editor(.revolve, amount: ModelCommand.angleText(p.angle), value: p.angle)
-            draft.revolveSymmetric = p.symmetric
+            draft.loadRevolveDirection(p, unit: unit)
             draft.loadThinWall(p.thinWallThickness, placement: p.thinWallPlacement, anchor: p.thinWallAnchor, unit: unit)
             draft.profileCurveIDs = p.profileCurveIDs; draft.mode = p.mode; draft.axis = p.axisEntityId; draft.revolveAxisSource = .init(p.axis)
             draft.profileRegion = p.profileRegion; draft.usesProfileRegion = p.profileRegion != nil
@@ -10247,6 +10253,10 @@ final class SceneDocument: ObservableObject {
     func setSweepExtent(_ extent: ExtrudeParameters.Extent) {
         guard let command, command.acceptsSweepExtent, extent != command.sweepExtent else { return }
         changeCommand { $0.setSweepExtent(extent, unit: unit) }
+    }
+    func setRevolveDirection(_ direction: ModelCommand.RevolveDirection) {
+        guard let command, command.kind == .revolve, command.revolveDirection != direction else { return }
+        changeCommand { $0.setRevolveDirection(direction, unit: unit) }
     }
     func setSweepDirection(_ direction: ExtrudeParameters.Direction) {
         guard let command, command.acceptsSweepExtent, direction.supports(command.sweepExtent) else { return }

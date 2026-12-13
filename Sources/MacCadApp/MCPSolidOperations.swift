@@ -39,10 +39,13 @@ extension MacCadMCP {
         "instances": .instances, "patternCenterX": .patternCenterX, "patternCenterY": .patternCenterY, "sweep": .sweep
     ]
 
-    static let revolveFields = patternFields.merging(["thinWallThickness": .thinWallThickness],
+    private static let profileFields = patternFields.merging(["thinWallThickness": .thinWallThickness],
+                                                            uniquingKeysWith: { _, value in value })
+
+    static let revolveFields = profileFields.merging(["reverseAngle": .reverseAngle],
                                                     uniquingKeysWith: { _, value in value })
 
-    static let extrusionFields: [String: ModelInputError.Field] = revolveFields.merging([
+    static let extrusionFields: [String: ModelInputError.Field] = profileFields.merging([
         "startOffset": .startOffset, "endOffset": .endOffset,
         "reverseDepth": .reverseDistance, "draftAngle": .extrudeDraftAngle
     ], uniquingKeysWith: { _, value in value })

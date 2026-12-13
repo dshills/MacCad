@@ -1887,9 +1887,16 @@ struct WorkspaceView: View {
             let axis = if r.axis == .referenceEdge, case .edge(let body, let key)? = feature.inputs.last {
                 document.revolveAxisEdgeLabel(.init(body: body, key: key))
             } else { ModelCommand.RevolveAxisSource(r.axis).rawValue }
-            let sweep: [FeatureValue] = [.init("Axis", .text(axis)), .init("Direction", .text(r.symmetric ? "Symmetric" : "One Direction")),
-                                         .init(r.symmetric ? "Total Angle" : "Angle", .angle(r.angle), input: .amount),
-                                         .init("Result", .text(r.mode.title))]
+            let direction = ModelCommand.RevolveDirection(r)
+            var sweep: [FeatureValue] = [.init("Axis", .text(axis)), .init("Direction", .text(direction.rawValue)),
+                                         .init(direction.angleLabel, .angle(r.angle), input: .amount)]
+            if let reverse = r.reverseAngle {
+                sweep.append(.init("Reverse Angle", .angle(reverse), input: .reverseAngle))
+                if let limits = try? RevolveParameters.angularLimits(angle: r.angle, symmetric: r.symmetric, reverseAngle: reverse) {
+                    sweep.append(.init("Total Angle", .angle(abs(limits.end - limits.start))))
+                }
+            }
+            sweep.append(.init("Result", .text(r.mode.title)))
             return thinWallValues(r.thinWallThickness, placement: r.thinWallPlacement) + profileGeometryValues(r.profileCurveIDs, region: r.profileRegion)
                 + sweep + profileScopeValues(feature) + patternValues(r.pattern)
         case .repeatFeature(let repeatParameters):
@@ -3522,9 +3529,10 @@ private struct ModelingInspectorView: View {
         }
         if command.kind == .revolve {
             revolveAxisFields
-            Picker("Direction", selection: field(\.revolveSymmetric)) {
-                Text("One Direction").tag(false)
-                Text("Symmetric").tag(true)
+            Picker("Direction", selection: Binding(get: { command.revolveDirection }, set: document.setRevolveDirection)) {
+                ForEach(ModelCommand.RevolveDirection.allCases, id: \.self) { direction in
+                    Text(direction.rawValue).tag(direction)
+                }
             }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("revolve-direction")
         } else {
             if command.acceptsSweepExtent {
@@ -4366,20 +4374,32 @@ private struct ModelingInspectorView: View {
     }
 
     private var revolveAngleFields: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            modelAmount
+        let angles = try? command.revolveAngles(unit: document.unit)
+        return VStack(alignment: .leading, spacing: 7) {
+            if command.usesTwoSidedRevolve {
+                labeledDimension("Forward Angle (°)", label: "Forward angle", input: .amount, maxWidth: 130)
+                labeledDimension("Reverse Angle (°)", label: "Reverse angle", input: .reverseAngle, maxWidth: 130)
+                Text("The forward sign sets the direction. Enter a positive reverse angle for the opposite side. Together they can sweep up to 360°.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                modelAmount
+            }
             if command.revolveSymmetric {
-                let angle = try? command.dimensionValue(.amount, unit: document.unit)
-                if let angle, abs(angle) == 2 * .pi {
+                Text("Half the angle sweeps to each side of the sketch. A negative angle swaps the start and end while keeping the same material.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if command.revolveDirection != .oneSide, let angles {
+                let total = abs(angles.end - angles.start)
+                if command.usesTwoSidedRevolve {
+                    LabeledContent("Total Angle", value: "\(ModelCommand.angleText(total))°")
+                        .monospacedDigit().foregroundStyle(style.count)
+                }
+                if total == 2 * .pi {
                     Text("A full turn keeps the seam on the sketch plane. Enter a smaller angle to see both ends.")
                         .font(.caption).foregroundStyle(.secondary)
                 } else {
-                    if let angle, (1e-6..<(2 * Double.pi)).contains(abs(angle)) {
-                        LabeledContent("Start → End", value: "\(ModelCommand.angleText(-angle / 2))° → \(ModelCommand.angleText(angle / 2))°")
-                            .monospacedDigit().foregroundStyle(style.count)
-                    }
-                    Text("Half the angle sweeps to each side of the sketch. A negative angle swaps the start and end while keeping the same material.")
-                        .font(.caption).foregroundStyle(.secondary)
+                    LabeledContent("Start → End", value: "\(ModelCommand.angleText(angles.start))° → \(ModelCommand.angleText(angles.end))°")
+                        .monospacedDigit().foregroundStyle(style.count)
                     if document.showsModelInputs, !document.viewportRevolveEndGuides.isEmpty {
                         Text("Amber outlines mark the two limits of the sweep.").font(.caption).foregroundStyle(.secondary)
                     }

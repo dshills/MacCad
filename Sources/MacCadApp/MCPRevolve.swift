@@ -13,9 +13,10 @@ extension MacCadMCP {
         let axis: Object = ["type": "object",
                             "properties": ["type": choice(RevolveAxisSource.allCases.map(\.rawValue)), "entity": string, "edge": edge],
                             "required": ["type"], "additionalProperties": false]
-        return tool("revolve", "Stage a native Revolve as a new body, Join, or Cut. Use signed degrees and a sketch or persistent straight edge axis. Set symmetric to true to sweep half the total angle on each side of the sketch. \(thinWallDescription) Omit profileCurves and profileRegion for a thin wall. Use angleFormula for the angle and formulas for enabled wall and pattern dimensions. Supply ordered targets or capture intersecting stock. Apply or cancel the returned modeling plan.",
+        return tool("revolve", "Stage a native Revolve as a new body, Join, or Cut. Use signed angleDegrees and a sketch or persistent straight edge axis. Set symmetric to true to split the total angle equally, or supply positive reverseAngleDegrees for a second sweep opposite the signed angle. The combined span cannot exceed 360°. Use angleFormula and formulas.reverseAngle for the two angles. \(thinWallDescription) Omit profileCurves and profileRegion for a thin wall. Formulas also accept active wall and pattern dimensions. Supply ordered targets or capture intersecting stock. Apply or cancel the returned modeling plan.",
                     ["revision": integer, "sketch": string, "axis": axis,
                      "angleDegrees": ["type": "number", "minimum": -360, "maximum": 360], "angleFormula": string, "symmetric": boolean,
+                     "reverseAngleDegrees": ["type": "number", "minimum": 1e-6 * 180 / Double.pi, "maximum": 360.0] as Object,
                      "thinWallThickness": number, "thinWallPlacement": thinWallPlacements, "thinWallAnchor": string,
                      "formulas": modelingObject(revolveFields.mapValues { _ in string }, requiring: []),
                      "mode": choice(["newBody", "join", "cut"]), "target": string, "targets": strings,
@@ -29,6 +30,7 @@ extension MacCadMCP {
         let mode: ExtrudeParameters.Mode = try args.optional("mode") ?? .newBody
         let degrees: Double = try args.required("angleDegrees")
         let symmetric: Bool = try args.optional("symmetric") ?? false
+        let reverseDegrees: Double? = try args.optional("reverseAngleDegrees")
         let (axis, axisInput) = try revolveAxis(Arguments(values: args.object("axis")), in: part)
         let curveIDs: [CADID]? = try args.optional("profileCurves")
         let region: SketchRegionReference? = try args.optional("profileRegion")
@@ -37,7 +39,8 @@ extension MacCadMCP {
         var parameters = RevolveParameters(angle: degrees * .pi / 180, mode: mode, axis: axis,
                                            profileCurveIDs: curveIDs, pattern: pattern, profileRegion: region,
                                            thinWallThickness: wall.thickness, thinWallPlacement: wall.placement,
-                                           thinWallAnchor: wall.anchor, symmetric: symmetric)
+                                           thinWallAnchor: wall.anchor, symmetric: symmetric,
+                                           reverseAngle: reverseDegrees.map { $0 * .pi / 180 })
         let profile = FeatureInput.profile(sketch)
         let axisInputs = axisInput.map { [$0] } ?? []
         let formula: String? = try args.optional("angleFormula")

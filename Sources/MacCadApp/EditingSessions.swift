@@ -42,7 +42,7 @@ private extension ModelInputError.Field {
 
     var isCommandDimension: Bool {
         switch self {
-        case .amount, .filletEndRadius, .filletMiddleRadius, .filletStationRadius, .thinWallThickness, .startOffset, .endOffset, .reverseDistance, .extrudeDraftAngle, .otherChamferDistance,
+        case .amount, .filletEndRadius, .filletMiddleRadius, .filletStationRadius, .thinWallThickness, .startOffset, .endOffset, .reverseDistance, .reverseAngle, .extrudeDraftAngle, .otherChamferDistance,
              .chamferAngle, .floorThickness, .outwardThickness, .rotation, .translation, .pivot, .alignmentGap, .alignmentTwist,
              .columnSpacing, .rowSpacing, .patternCenterX, .patternCenterY, .sweep,
              .threadDiameter, .threadPitch, .threadLength, .threadStartOffset, .fitClearance, .nutClearance,
@@ -1139,6 +1139,15 @@ struct ModelCommand: Equatable {
     enum PatternKind: String, CaseIterable, Hashable { case none = "None", rectangular = "Rectangular", circular = "Circular" }
     enum ChamferMethod: String, CaseIterable { case symmetric = "Symmetric", twoDistances = "Two Distances", distanceAngle = "Distance and Angle" }
     enum BodyRole: String { case target = "Target", tool = "Tool" }
+    enum RevolveDirection: String, CaseIterable {
+        case oneSide = "One Side", symmetric = "Symmetric", twoSides = "Two Sides"
+        init(_ parameters: RevolveParameters) {
+            self = parameters.reverseAngle != nil ? .twoSides : parameters.symmetric ? .symmetric : .oneSide
+        }
+        var angleLabel: String {
+            switch self { case .oneSide: "Angle"; case .symmetric: "Total Angle"; case .twoSides: "Forward Angle" }
+        }
+    }
     enum ThreadReference: Hashable { case wall, rim }
     enum RevolveAxisSource: String, CaseIterable {
         case constructionLine = "Construction Line", sketchX = "Sketch X", sketchY = "Sketch Y", referenceEdge = "Reference Edge"
@@ -1221,7 +1230,17 @@ struct ModelCommand: Equatable {
     var patternFaceFrame: SketchFrame?, authoredPatternFaceFrame: SketchFrame?, patternResult = BodyCopyResult.newBody
     fileprivate var fields: NumericFieldStore
     var axis: CADID?, revolveAxisSource = RevolveAxisSource.constructionLine, revolveAxisEdge: EdgeSlot?
-    var revolveSymmetric = false
+    private(set) var revolveDirection = RevolveDirection.oneSide
+    var revolveSymmetric: Bool {
+        get { revolveDirection == .symmetric }
+        set { setRevolveDirection(newValue ? .symmetric : .oneSide, unit: .mm) }
+    }
+    var usesTwoSidedRevolve: Bool { kind == .revolve && revolveDirection == .twoSides }
+    private struct SplitRevolveAngle: Equatable {
+        let original: String, value: Double, formula: ParameterFormula?
+        let forward: String, reverse: String
+    }
+    private var splitRevolveAngle: SplitRevolveAngle?
     var booleanTools: [BodyVersion] = [], operation = BooleanOperation.union, keepBooleanTool = false
     var storedTransform: RigidTransform? {
         didSet {
@@ -1456,6 +1475,7 @@ struct ModelCommand: Equatable {
     var startOffset: String { get { fields[.startOffset] } set { fields[.startOffset] = newValue } }
     var endOffset: String { get { fields[.endOffset] } set { fields[.endOffset] = newValue } }
     var reverseDistance: String { get { fields[.reverseDistance] } set { fields[.reverseDistance] = newValue } }
+    var reverseAngle: String { get { fields[.reverseAngle] } set { fields[.reverseAngle] = newValue } }
     var filletEndRadius: String { get { fields[.filletEndRadius] } set { fields[.filletEndRadius] = newValue } }
     var filletMiddleRadius: String { get { fields[.filletMiddleRadius] } set { fields[.filletMiddleRadius] = newValue } }
     var filletMiddlePercent: String { get { fields[.filletMiddlePercent] } set { fields[.filletMiddlePercent] = newValue } }
@@ -1830,6 +1850,7 @@ struct ModelCommand: Equatable {
         case .fillet: "Radius"
         case .chamfer where usesChamferReferenceFace: "Reference face distance"
         case .revolve where revolveSymmetric: "Total angle (degrees)"
+        case .revolve where usesTwoSidedRevolve: "Forward angle (degrees)"
         case .revolve, .draft: "Angle (degrees)"
         case .bodyMirror, .bodySplit: "Plane offset"
         case .bodyScale: "Scale factor"
@@ -2026,13 +2047,12 @@ struct ModelCommand: Equatable {
                 }
                 inputs.append(.edge(edge.body, edge.key)); revolveAxis = .referenceEdge
             }
-            let angle = try dimensionValue(.amount, unit: unit)
-            guard (1e-6...2 * Double.pi).contains(abs(angle)) else { throw ModelInputError("Enter a nonzero angle up to 360°.", fields: .amount) }
-            return .revolve(.init(angle: angle, mode: mode, axis: revolveAxis, profileCurveIDs: selectedCurves,
+            let angles = try revolveAngles(unit: unit)
+            return .revolve(.init(angle: angles.angle, mode: mode, axis: revolveAxis, profileCurveIDs: selectedCurves,
                                   pattern: try repetitionPattern(unit: unit), multipleTargets: multipleTargets, profileRegion: selectedRegion,
                                   thinWallThickness: try resolvedThinWallThickness(unit: unit),
                                   thinWallPlacement: activeThinWallPlacement, thinWallAnchor: activeThinWallAnchor,
-                                  symmetric: revolveSymmetric))
+                                  symmetric: revolveSymmetric, reverseAngle: angles.reverse))
         case .fillet, .chamfer:
             guard let target, !edgeSlots.isEmpty else { throw ModelInputError("Select at least one edge.", fields: .edges) }
             guard edgeSlots.allSatisfy({ $0.body == target }) else {
@@ -2207,7 +2227,8 @@ struct ModelCommand: Equatable {
             if let previous = fields.formula(for: text, field: field) {
                 expressions.append(.init(field: field, formula: previous))
             } else if fields.linksParameter(text, field: field, kind: type, unit: unit)
-                        || (kind == .repeatFeature || kind.usesGearDimensions) && !Dimensions.isDimensionLiteral(text, kind: type, unit: unit) {
+                        || (kind == .repeatFeature || kind.usesGearDimensions || (usesTwoSidedRevolve && (field == .amount || field == .reverseAngle)))
+                        && !Dimensions.isDimensionLiteral(text, kind: type, unit: unit) {
                 expressions.append(.init(field: field, formula: try ParameterFormula(text, unit: unit)))
             }
         }
@@ -2536,6 +2557,74 @@ struct ModelCommand: Equatable {
         }
     }
 
+    func revolveAngles(unit: LengthUnit) throws -> (angle: Double, reverse: Double?, start: Double, end: Double) {
+        let angle = try dimensionValue(.amount, unit: unit)
+        let reverse = usesTwoSidedRevolve ? try dimensionValue(.reverseAngle, unit: unit) : nil
+        let limits = try RevolveParameters.angularLimits(angle: angle, symmetric: revolveSymmetric, reverseAngle: reverse)
+        return (angle, reverse, limits.start, limits.end)
+    }
+
+    mutating func loadRevolveDirection(_ parameters: RevolveParameters, unit: LengthUnit) {
+        revolveDirection = .init(parameters)
+        if let reverse = parameters.reverseAngle {
+            fields.setLoaded(reverse, for: .reverseAngle, ofAngle: true, unit: unit)
+        }
+    }
+
+    mutating func setRevolveDirection(_ direction: RevolveDirection, unit: LengthUnit) {
+        guard kind == .revolve, revolveDirection != direction else { return }
+        if direction == .twoSides {
+            let angle = try? dimensionValue(.amount, unit: unit)
+            let magnitude = abs(angle ?? .pi / 2)
+            if let angle, magnitude >= 2e-6, (revolveSymmetric || magnitude > 2 * .pi - 1e-6) {
+                splitRevolveSweep(angle, unit: unit)
+            } else {
+                let reverse = max(1e-6, min(magnitude, 2 * .pi - magnitude))
+                fields.setLoaded(reverse, for: .reverseAngle, ofAngle: true, unit: unit)
+            }
+        } else if usesTwoSidedRevolve {
+            if let split = splitRevolveAngle, amount == split.forward, reverseAngle == split.reverse {
+                fields.reset([.amount])
+                fields.originals[.amount] = split.value
+                fields.formulas[.amount] = split.formula
+                amount = split.original
+            } else if direction == .symmetric, let angles = try? revolveAngles(unit: unit),
+                      [.amount, .reverseAngle].allSatisfy({ (field: ModelInputError.Field) in
+                          fields.formula(for: fields[field], field: field) == nil
+                              && Dimensions.isDimensionLiteral(fields[field], kind: .angle, unit: unit)
+                      }) {
+                amount = exactDimensionText(angles.end - angles.start, for: .amount, unit: unit)
+            }
+            splitRevolveAngle = nil
+            fields.reset([.reverseAngle])
+            fields.formulas[.reverseAngle] = nil
+            fields.texts[.reverseAngle] = nil
+        }
+        revolveDirection = direction
+    }
+
+    private mutating func splitRevolveSweep(_ angle: Double, unit: LengthUnit) {
+        let original = amount, saved = fields.formula(for: original, field: .amount)
+        if saved == nil && Dimensions.isDimensionLiteral(original, kind: .angle, unit: unit) {
+            amount = exactDimensionText(angle / 2, for: .amount, unit: unit)
+            reverseAngle = exactDimensionText(abs(angle) / 2, for: .reverseAngle, unit: unit)
+        } else {
+            // Keep parameter identities when splitting a saved formula, including signed angles.
+            func half(negate: Bool) throws -> ParameterFormula {
+                let text = (negate ? "-" : "") + "(\(original)) / 2"
+                let formula = try ParameterFormula(text, unit: saved?.lengthUnit ?? unit)
+                if let bindings = saved?.parameterBindings { return try formula.bindingParameters(to: bindings) }
+                return formula
+            }
+            guard let forward = try? half(negate: false), let reverse = try? half(negate: angle < 0) else { return }
+            fields.formulas[.amount] = forward
+            fields.formulas[.reverseAngle] = reverse
+            amount = forward.localized()
+            reverseAngle = reverse.localized()
+        }
+        splitRevolveAngle = .init(original: original, value: angle, formula: saved, forward: amount, reverse: reverseAngle)
+    }
+
     mutating func setSweepDirection(_ direction: ExtrudeParameters.Direction, unit: LengthUnit) {
         displacedSweepDirection = nil
         self.direction = direction
@@ -2643,7 +2732,7 @@ struct ModelCommand: Equatable {
     }
     private func isAngle(_ field: ModelInputError.Field) -> Bool {
         switch field {
-        case .rotation, .alignmentTwist, .chamferAngle, .extrudeDraftAngle, .sweep, .gearPhase: true
+        case .rotation, .alignmentTwist, .chamferAngle, .extrudeDraftAngle, .sweep, .gearPhase, .reverseAngle: true
         case .amount: kind == .revolve || kind == .draft
         default: false
         }
@@ -2699,6 +2788,13 @@ struct ModelNumericInput {
         default: sketchSpace.coordinateLimit
         }
         let unrestricted = -Double.greatestFiniteMagnitude...Double.greatestFiniteMagnitude
+        if command.usesTwoSidedRevolve, field == .amount || field == .reverseAngle {
+            let opposite: ModelInputError.Field = field == .amount ? .reverseAngle : .amount
+            let other = abs((try? command.dimensionValue(opposite, unit: unit)) ?? 0)
+            let available = max(sweep.lowerBound, sweep.upperBound - max(sweep.lowerBound, other))
+            self.init(field, .angle, sweep.lowerBound...available, keepSign: field == .amount)
+            return
+        }
         func count(_ pairedWith: String) -> ClosedRange<Double> {
             let other: ModelInputError.Field = field == .columns ? .rows : .columns
             let paired = min(CutPattern.maximumInstances, max(1, (try? command.patternCount(pairedWith, field: other)) ?? 1))

@@ -7,6 +7,115 @@ import XCTest
 @testable import MacCadCore
 
 final class ScopedRevolveCutTests: XCTestCase {
+    func testTwoSidedRevolveValidatesEachMagnitudeAndCombinedSweep() throws {
+        for sign in [-1.0, 1.0] {
+            let partial = try RevolveParameters.angularLimits(angle: sign * .pi / 3, symmetric: false, reverseAngle: .pi / 6)
+            XCTAssertEqual(partial.start, -sign * .pi / 6, accuracy: 1e-14)
+            XCTAssertEqual(partial.end, sign * .pi / 3, accuracy: 1e-14)
+            let full = try RevolveParameters.angularLimits(angle: sign * 11 * .pi / 180, symmetric: false,
+                                                          reverseAngle: 349 * .pi / 180)
+            XCTAssertEqual(full.start, 0)
+            XCTAssertEqual(full.end, sign * 2 * .pi)
+        }
+        let invalid: [(Double, Double, [ModelInputError.Field])] = [
+            (0, 1, [.amount]), (-1e-7, 1, [.amount]), (1, 0, [.reverseAngle]), (1, -1, [.reverseAngle]),
+            (1, 1e-7, [.reverseAngle]), (1, .nan, [.reverseAngle]), (-.pi, .pi + 1e-7, [.amount, .reverseAngle])
+        ]
+        for (angle, reverse, fields) in invalid {
+            XCTAssertThrowsError(try RevolveParameters.angularLimits(angle: angle, symmetric: false, reverseAngle: reverse)) {
+                XCTAssertEqual(($0 as? ModelInputError)?.fields, fields)
+            }
+        }
+        let conflict = RevolveParameters(angle: .pi, axis: .sketchY, symmetric: true, reverseAngle: .pi / 2)
+        let data = try JSONEncoder().encode(conflict)
+        XCTAssertThrowsError(try JSONDecoder().decode(RevolveParameters.self, from: data)) {
+            XCTAssertEqual(($0 as? ModelInputError)?.fields, [.reverseAngle])
+        }
+    }
+
+    @MainActor func testTwoSidedRevolveGuidesAndCapsFollowSignedFormulasThroughReopen() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        let profile = try await turningProfile(in: history)
+        func angles(_ forward: Int, _ reverse: Int) throws -> [DocumentParameter] {
+            [.init(name: "front_sweep", kind: .angle, formula: try .init("\(forward) deg", unit: .mm)),
+             .init(name: "back_sweep", kind: .angle, formula: try .init("\(reverse) deg", unit: .mm))]
+        }
+        try await setParameters(angles(60, 30), in: history)
+        let doc = try await openDocument(copyOf: history.current.package, geometry: service)
+        defer { doc.cancelOperations() }
+        doc.selectFeature(profile.id)
+        doc.beginTwoSidedRevolve()
+        doc.setRevolveAxisSource(.sketchY)
+        doc.changeCommand { $0.amount = "front_sweep"; $0.reverseAngle = "back_sweep" }
+        let limits = doc.viewportRevolveEndGuides
+        XCTAssertEqual(limits.count, 8)
+        // Sketch Y on XZ is world +Z. Each cap is a 2 × 7 rectangle centered at radius 8.
+        func centroid(_ angle: Double) -> SIMD3<Double> { SIMD3(8 * cos(angle), 8 * sin(angle), 2.5) }
+        assertDistance(try XCTUnwrap(limits.first).frame.world(Point2(8, 2.5)), centroid(-.pi / 6))
+        assertDistance(try XCTUnwrap(limits.last).frame.world(Point2(8, 2.5)), centroid(.pi / 3))
+        await doc.previewAndAssert()
+        let preview = try doc.firstPreviewBody()
+        await doc.changeAndWait { $0.reverseAngle = "301 deg" }
+        XCTAssertFalse(doc.canApplyPreview)
+        XCTAssertTrue(doc.previewBodies.first?.scene.solid === preview.scene.solid)
+        await doc.changeAndApply { $0.reverseAngle = "back_sweep" }
+        let turn = try XCTUnwrap(doc.selectedRecord)
+        XCTAssertEqual(Set(turn.expressions.map(\.field)), [.amount, .reverseAngle])
+        XCTAssertEqual(InlineSolidDimension.fields(of: turn.parameters).map { $0.0 }, [.amount, .reverseAngle])
+        let caps = try XCTUnwrap(turn.outputs.first?.sweepCaps)
+        func check(_ body: EvaluatedBody, start: Double, end: Double, volume: Double) async throws {
+            assertSolid(body.scene.properties, volume: volume)
+            for (key, angle) in [(caps.start, start), (caps.end, end)] {
+                let (area, point) = try await service.measure(body.scene.solid, key: key, kind: .area)
+                XCTAssertEqual(area, 14, accuracy: 1e-8)
+                assertDistance(point, centroid(angle))
+            }
+        }
+        let body = try doc.firstBody()
+        try await check(body, start: -.pi / 6, end: .pi / 3, volume: 56 * .pi)
+        doc.editFeature(turn.id)
+        XCTAssertEqual(doc.command?.usesTwoSidedRevolve, true)
+        XCTAssertEqual(doc.command?.amount, "front_sweep")
+        XCTAssertEqual(doc.command?.reverseAngle, "back_sweep")
+        doc.cancelCommand()
+
+        history.open(try await history.prepareOpen(doc.part.package))
+        try await setParameters(angles(-90, 45), in: history, checkDownstream: true)
+        let reopened = try await roundTrip(history, named: "Two Sides Sector.maccad")
+        let saved = try XCTUnwrap(reopened.package.manifest.features.last)
+        XCTAssertEqual(saved.parameters, .revolve(.init(angle: -.pi / 2, axis: .sketchY, reverseAngle: .pi / 4)))
+        XCTAssertEqual(saved.expressions, turn.expressions)
+        try await check(XCTUnwrap(reopened.versions[body.version]), start: .pi / 4, end: -.pi / 2, volume: 84 * .pi)
+    }
+
+    @MainActor func testTwoSidedRevolveMergesAFullTurnOnAOneSidedWall() async throws {
+        let history = makeHistory()
+        let line = SketchEntity(.line(Point2(12, 0), Point2(12, 30)))
+        let profile = try await add(Feature.sketch(.init(entities: [line])), to: history)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        doc.selectFeature(profile.id)
+        doc.beginThinRevolve()
+        doc.setRevolveAxisSource(.sketchY)
+        doc.setThinWallPlacement(.left)
+        doc.setRevolveDirection(.twoSides)
+        doc.changeCommand { $0.amount = "-240 deg"; $0.reverseAngle = "120 deg"; $0.thinWallThickness = "2 mm" }
+        XCTAssertTrue(doc.viewportRevolveEndGuides.isEmpty)
+        await doc.applyAndWait()
+        let turn = try XCTUnwrap(doc.selectedRecord)
+        XCTAssertNil(turn.outputs.first?.sweepCaps)
+        let sleeve = try doc.firstBody()
+        assertSolid(sleeve.scene.properties, volume: 1320 * .pi, min: SIMD3(-12, 0, -12), max: SIMD3(12, 30, 12))
+        let seam = sleeve.scene.mesh.corners.map(sleeve.scene.mesh.worldPoint)
+        XCTAssertTrue(seam.contains { simd_distance($0, SIMD3(12, 30, 0)) < 1e-7 })
+        doc.editFeature(turn.id)
+        await doc.applyCommand { $0.reverseAngle = "30 deg" }
+        let sector = try doc.firstBody()
+        XCTAssertEqual(sector.version, sleeve.version)
+        XCTAssertNotNil(doc.selectedRecord?.outputs.first?.sweepCaps)
+        assertSolid(sector.scene.properties, volume: 990 * .pi)
+    }
+
     @MainActor func testSymmetricRevolveSwapsDirectedCapsAndRestoresThemAfterAFullTurn() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         let axis = try await referenceAxis(in: history)
@@ -577,5 +686,28 @@ extension ScopedRevolveCutTests {
         XCTAssertTrue(doc.viewportRevolveEndGuides.isEmpty)
         doc.changeCommand { $0.amount = "90 deg"; $0.revolveSymmetric = false }
         XCTAssertTrue(doc.viewportRevolveEndGuides.isEmpty)
+    }
+}
+
+extension ScopedRevolveCutTests {
+    func testSplittingSignedSymmetricRevolveKeepsTheFormulaAndRestoresItOnReturn() throws {
+        var draft = ModelCommand(kind: .revolve, amount: "span")
+            .usingParameters(["span": ParameterValue(kind: .angle, value: -.pi / 2)])
+        draft.setRevolveDirection(.symmetric, unit: .mm)
+        draft.setRevolveDirection(.twoSides, unit: .mm)
+        let angles = try draft.revolveAngles(unit: .mm)
+        XCTAssertEqual(angles.start, .pi / 4, accuracy: 1e-12)
+        XCTAssertEqual(angles.end, -.pi / 4, accuracy: 1e-12)
+        XCTAssertTrue(draft.amount.contains("span"))
+        XCTAssertTrue(draft.reverseAngle.contains("span"))
+        draft.setRevolveDirection(.symmetric, unit: .mm)
+        XCTAssertEqual(draft.amount, "span")
+        XCTAssertNil(try draft.revolveAngles(unit: .mm).reverse)
+
+        var full = ModelCommand(kind: .revolve, amount: "360")
+        full.setRevolveDirection(.twoSides, unit: .mm)
+        let split = try full.revolveAngles(unit: .mm)
+        XCTAssertEqual(split.angle, .pi, accuracy: 1e-12)
+        XCTAssertEqual(try XCTUnwrap(split.reverse), .pi, accuracy: 1e-12)
     }
 }

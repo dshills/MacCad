@@ -303,6 +303,14 @@ For a symmetric sweep, changing the sign swaps the start and end faces while kee
 
 Try [Deneb Segmented Chuck](../Examples/README.md#141-deneb-segmented-chuck). Its six shoes are spaced every 60°. A **Total Angle** of 54° leaves a 6° gap between neighbors.
 
+### Set independent angles on a revolve
+
+Choose **Two Sides Revolve** in Command Search or set **Direction → Two Sides** in Revolve. The signed **Forward Angle** sets which way the profile turns from the sketch. Enter a positive **Reverse Angle** to sweep the other way. Both can use named angles.
+
+With 130° forward and 50° reverse, the solid runs from −50° to +130°. Changing just the reverse angle to 170° moves the start face to −170°. **Show Inputs** displays the two end outlines. At 360° total, the ends merge and the seam lies on the sketch. Larger totals are rejected.
+
+Try [Dubhe Cutaway Motor](../Examples/README.md#145-dubhe-cutaway-motor). Its sleeve, liner, rim, trim and five cooling fins share one reverse angle so the cutaway opens on one side. See [Two Sides through MCP](mcp.md#set-two-independent-revolve-angles).
+
 ## Revolve a thin wall
 
 Draw one path. MacCad creates the wall on the [chosen side](#choose-which-side-of-the-path-gets-material), closes the ends and turns the resulting section about your chosen axis.
