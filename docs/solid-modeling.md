@@ -439,6 +439,16 @@ Try the [Phoenix heat sink](../Examples/README.md#47-phoenix-folded-heat-sink). 
 
 The strip supports up to 16 parallel bends with a shared radius and thickness. The DXF describes this feature alone. Holes, cuts and other operations added later in the history are excluded.
 
+### Read a bend table
+
+Edit a Sheet Metal feature and open **Bend Table…** beneath the form selector. The table follows the current inputs and uses document units. Read rows from the start of the first straight run, the same edge as X = 0 in the flat DXF.
+
+- **Start** and **End** locate the two tangent lines of a bend on the blank. Their difference is the bend allowance.
+- **Center** is halfway between the tangent lines. It matches the DXF bend line. A positive angle corresponds to BEND_UP and a negative angle to BEND_DOWN.
+- Subtract one row’s end from the next row’s start to recover the intervening straight run.
+
+Choose **Export Bend CSV…** for a row per bend with distances in millimeters, signed angles in degrees, material thickness, inside radius, K-factor and blank dimensions. Rows describe positions along the strip. Plan the order of press operations separately for your tooling.
+
 ## Join several bodies with one profile
 
 1. Select a finished sketch and choose **Extrude** or **Revolve**. Set the result to **Join** and **Join Scope** to **Connected Bodies**. Use **Fixed Depth** for Extrude. For Revolve, choose the axis and signed angle.

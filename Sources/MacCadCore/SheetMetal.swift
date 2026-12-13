@@ -48,12 +48,35 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         bendDegrees.map { abs($0) * .pi / 180 * (insideRadius + kFactor * thickness) }
     }
     public var flatLength: Double { runs.reduce(0, +) + allowances.reduce(0, +) }
-    public var bendCenters: [Double] {
+    /// Positions follow the developed blank from the leading edge of the first run.
+    public struct BendStation: Sendable, Equatable {
+        public let number: Int
+        public let degrees, allowance, start, end: Double
+        public var center: Double { end - allowance / 2 }
+        public var direction: String { degrees > 0 ? "Up" : "Down" }
+    }
+
+    public var bendStations: [BendStation] {
         var x = 0.0
-        return zip(runs, allowances).map { length, allowance in
-            x += length + allowance
-            return x - allowance / 2
+        return allowances.enumerated().map { i, allowance in
+            let start = x + runs[i]
+            x += runs[i] + allowance
+            return BendStation(number: i + 1, degrees: bendDegrees[i], allowance: allowance, start: start, end: x)
         }
+    }
+    public var bendCenters: [Double] { bendStations.map(\.center) }
+
+    public func bendCSV() -> Data {
+        let header = "Bend,Direction,Angle_deg,Start_mm,Center_mm,End_mm,Allowance_mm,InsideRadius_mm,Thickness_mm,KFactor,FlatLength_mm,Width_mm"
+        let locale = Locale(identifier: "en_US_POSIX")
+        let length = flatLength
+        let rows = bendStations.map { bend in
+            let values = [bend.degrees, bend.start, bend.center, bend.end, bend.allowance,
+                          insideRadius, thickness, kFactor, length, width]
+            return ([String(bend.number), bend.direction] + values.map { String(format: "%.9f", locale: locale, $0) })
+                .joined(separator: ",")
+        }
+        return Data((([header] + rows).joined(separator: "\r\n") + "\r\n").utf8)
     }
 
     /// Construct both skins of a tangent line/arc chain. Neutral-axis allowance

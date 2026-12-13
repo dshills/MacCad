@@ -105,12 +105,19 @@ struct SheetMetalEditor: View {
     let unit: LengthUnit
     let sheet: SheetMetalParameters?
     @State private var exportError: String?
+    @State private var showsTable = false
 
     var body: some View {
         Picker("Form", selection: $draft.flat) {
             Text("Folded").tag(false)
             Text("Flat").tag(true)
         }.pickerStyle(.segmented)
+        if let sheet, !sheet.bendDegrees.isEmpty {
+            Button("Bend Table…", systemImage: "tablecells") { showsTable = true }
+                .popover(isPresented: $showsTable, arrowEdge: .leading) {
+                    bendTable(sheet)
+                }
+        }
         LabeledContent("Width") { entry("Width", $draft.width) }
         LabeledContent("Inside radius") { entry("Inside radius", $draft.radius) }
         LabeledContent("K-factor") { entry("K-factor", $draft.kFactor) }
@@ -141,7 +148,7 @@ struct SheetMetalEditor: View {
             let blank = "\(unit.formatEditableLength(sheet.flatLength)) × \(unit.formatEditableLength(sheet.width))"
             LabeledContent("Flat blank", value: blank).monospacedDigit()
             let centers = sheet.bendCenters.map { unit.formatEditableLength($0) }
-            if !centers.isEmpty {
+            if !centers.isEmpty, centers.count <= 3 {
                 Text("Bend centers from start · " + centers.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
             }
             Menu("Export Flat DXF…") {
@@ -152,18 +159,71 @@ struct SheetMetalEditor: View {
         if let exportError { Text(exportError).foregroundStyle(.red) }
     }
 
+    private func bendTable(_ sheet: SheetMetalParameters) -> some View {
+        let stations = sheet.bendStations
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Bend Table").font(.headline)
+                Spacer()
+                Text("\(unit.formatEditableLength(sheet.flatLength)) × \(unit.formatEditableLength(sheet.width))")
+                    .monospacedDigit()
+            }
+            Text("Stations from the start of the blank (\(unit.rawValue)). Centers match the DXF bend lines.")
+                .font(.callout).foregroundStyle(.secondary)
+            ScrollView([.horizontal, .vertical]) {
+                Grid(alignment: .trailing, horizontalSpacing: 16, verticalSpacing: 7) {
+                    GridRow {
+                        Text("#")
+                        Text("Turn").gridColumnAlignment(.leading)
+                        Text("Angle")
+                        Text("Start")
+                        Text("Center")
+                        Text("End")
+                        Text("Allowance")
+                    }.fontWeight(.semibold)
+                    Divider().gridCellUnsizedAxes(.horizontal)
+                    ForEach(stations, id: \.number) { bend in
+                        GridRow {
+                            Text("\(bend.number)").foregroundStyle(.secondary)
+                            Label(bend.direction, systemImage: bend.degrees > 0 ? "arrow.up" : "arrow.down")
+                            Text(Dimensions.formatAngle(bend.degrees * .pi / 180) + "°")
+                            Text(Dimensions.format(bend.start, unit: unit))
+                            Text(Dimensions.format(bend.center, unit: unit)).fontWeight(.semibold)
+                                .background(Color.accentColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 3).inset(by: -2))
+                            Text(Dimensions.format(bend.end, unit: unit))
+                            Text(Dimensions.format(bend.allowance, unit: unit))
+                        }.accessibilityElement(children: .combine)
+                    }
+                }.monospacedDigit().textSelection(.enabled).padding(.bottom, 8)
+            }.frame(height: 46 + CGFloat(stations.count) * 23)
+            HStack {
+                Button("Export Bend CSV…", systemImage: "square.and.arrow.up") {
+                    showsTable = false
+                    save("Sheet Metal Bends", extension: "csv") { sheet.bendCSV() }
+                }
+                Text("CSV uses mm and degrees.").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("Done") { showsTable = false }
+            }
+        }.padding(16).frame(width: 575)
+    }
+
     private func entry(_ title: String, _ text: Binding<String>) -> some View {
         TextField(title, text: text).labelsHidden().multilineTextAlignment(.trailing).frame(maxWidth: 130)
     }
 
     private func export(_ sheet: SheetMetalParameters, bends: Bool) {
+        save("Sheet Metal", extension: "dxf") { try sheet.flatDXF(includeBends: bends) }
+    }
+
+    private func save(_ name: String, extension ext: String, data: @escaping () throws -> Data) {
         exportError = nil
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "Sheet Metal.dxf"
-        if let type = UTType(filenameExtension: "dxf") { panel.allowedContentTypes = [type] }
+        panel.nameFieldStringValue = name + "." + ext
+        if let type = UTType(filenameExtension: ext) { panel.allowedContentTypes = [type] }
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
-            do { try sheet.flatDXF(includeBends: bends).write(to: url, options: .atomic) }
+            do { try data().write(to: url, options: .atomic) }
             catch { exportError = error.localizedDescription }
         }
     }

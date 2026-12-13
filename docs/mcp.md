@@ -954,6 +954,12 @@ Use `preview: true` to check the shape, `flatLength`, `width`, `allowances` and 
 
 For a full-scale blank, pass the returned `feature.id` as `featureID` to `maccad_export_flat_dxf` with the document, current revision and absolute `.dxf` path. Set `includeBends` to true to add centerlines on separate BEND_UP and BEND_DOWN layers. The default is a CUT outline only. Export uses the sheet feature before any later machining. See [Sheet Metal](solid-modeling.md#fold-and-unfold-sheet-metal).
 
+### Inspect and export bend stations
+
+Use `maccad_get_sheet_metal` with `document` and `featureID` to inspect the current sheet. The result includes the revision, dimensions, straight runs and a `bends` array in strip order. Each one-based row has `direction`, signed `degrees`, `start`, `center`, `end` and `allowance`. Stations are millimeters from the first edge of the flat blank, including for a folded model.
+
+Pass that revision, document, feature ID and an absolute `.csv` path to `maccad_export_bend_csv`. Specify `overwrite: true` only to replace an existing file. A straight strip returns an empty bend list and has no table to export. Compare [Phoenix’s table](../Examples/drawings/phoenix-bends.csv) with its [flat DXF](../Examples/drawings/phoenix-bends.dxf).
+
 ## Align a section to a face
 
 Call `maccad_set_view` with a `section` object. Supply its `offset` in mm with either a world `axis` (`x`, `y` or `z`) or a planar `face`. For a face, use a selector from `maccad_get_topology` in assembled space, or identify the start or end cap of an extrusion. The offset runs inward from the face in the current assembly pose. Changing the selection leaves the plane in place.

@@ -111,6 +111,23 @@ final class SheetMetalTests: XCTestCase {
         }
     }
 
+    func testBendTableAgreesWithTangentRunsAndSignedDXFStations() throws {
+        let sheet = try SheetMetalParameters(width: 40, thickness: 2, insideRadius: 3, kFactor: 0.5,
+                                             runs: [12, 25, 4], bendDegrees: [45, -90])
+        let stations = sheet.bendStations
+        XCTAssertEqual(stations.map(\.direction), ["Up", "Down"])
+        XCTAssertEqual(stations.map(\.degrees), [45, -90])
+        XCTAssertEqual(stations[0].start, 12)
+        XCTAssertEqual(stations[0].end, 12 + .pi, accuracy: 1e-9)
+        XCTAssertEqual(stations[1].start - stations[0].end, 25, accuracy: 1e-9)
+        XCTAssertEqual(stations[1].center, 37 + 2 * .pi, accuracy: 1e-9)
+        XCTAssertEqual(sheet.flatLength - stations[1].end, 4, accuracy: 1e-9)
+        let csv = String(decoding: sheet.bendCSV(), as: UTF8.self).components(separatedBy: "\r\n")
+        XCTAssertEqual(csv.count, 4)
+        XCTAssertEqual(csv[2].components(separatedBy: ",").count, 12)
+        XCTAssertTrue(csv[2].hasPrefix("2,Down,-90.000000000,40.141592654,43.283185307,46.424777961,6.283185307,"))
+    }
+
     func testRejectsDegenerateAndMiscountedBendsOnReadAndCreate() throws {
         for turn in [0.0, 180.0, -.infinity, .nan] {
             XCTAssertThrowsError(try SheetMetalParameters(width: 50, thickness: 2, insideRadius: 3, kFactor: 0.4,

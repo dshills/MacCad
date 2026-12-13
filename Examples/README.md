@@ -606,14 +606,14 @@ Start with a fresh [Argo link blank](#45-argo-transfer-link) before adding the t
 
 ### 47 Phoenix Folded Heat Sink
 
-[Editable heat sink](47%20Phoenix%20Folded%20Heat%20Sink.maccad) · [Sheet metal](../docs/solid-modeling.md#fold-and-unfold-sheet-metal) · [Flat DXF through MCP](../docs/mcp.md#sheet-metal-and-flat-dxf)
+[Editable heat sink](47%20Phoenix%20Folded%20Heat%20Sink.maccad) · [Sheet metal](../docs/solid-modeling.md#fold-and-unfold-sheet-metal) · [Bend table](../docs/solid-modeling.md#read-a-bend-table) · [CSV](drawings/phoenix-bends.csv) · [Flat DXF](drawings/phoenix-bends.dxf) · [MCP](../docs/mcp.md#inspect-and-export-bend-stations)
 
 | 22 mm straight walls | 34 mm straight walls |
 | --- | --- |
 | [![Four low copper fins above a silver spreader and blue carrier](screenshots/47-phoenix-low.png)](screenshots/47-phoenix-low.png) | [![Four taller copper fins on the same mounting hardware](screenshots/47-phoenix-tall.png)](screenshots/47-phoenix-tall.png) |
 
-1. In History, edit **Copper fins**. A single strip bends 16 times. Its original blank measures **296.255 × 72 mm**. Cancel the editor.
+1. In History, edit **Copper fins**. A single strip bends 16 times. Its original blank measures **296.255 × 72 mm**. Open **Bend Table…** and check the last center at **286.747 mm**. Cancel the editor.
 2. On a copy, change `fin_wall` from **22 mm** to **34 mm** in Parameters. The four fins grow from **27 mm** to **39 mm** above the spreader. The mounting holes and hardware stay put.
-3. Edit **Copper fins** again. The new blank measures **392.255 × 72 mm**. Each of the eight vertical walls uses 12 mm more copper. Choose **Export Flat DXF… → Outline and Bend Lines…** to see eight up bends and eight down bends.
+3. Edit **Copper fins** again. The new blank measures **392.255 × 72 mm**. Each of the eight vertical walls uses 12 mm more copper. In **Bend Table…** the last center has moved to **382.747 mm** while the first stays at **9.508 mm**. Choose **Export Flat DXF… → Outline and Bend Lines…** to see eight up bends and eight down bends.
 
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

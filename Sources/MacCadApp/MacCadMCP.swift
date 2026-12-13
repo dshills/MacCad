@@ -122,6 +122,10 @@ struct MacCadMCP {
               "runs": ["type": "array", "items": sheetDimension, "minItems": 1, "maxItems": SheetMetalParameters.maxBends + 1],
               "bendDegrees": ["type": "array", "items": sheetDimension, "maxItems": SheetMetalParameters.maxBends]],
              requiring: ["revision", "width", "thickness", "insideRadius", "kFactor", "runs", "bendDegrees"]),
+        tool("get_sheet_metal", "Inspect the saved sheet before downstream machining. Returns dimensions in mm, signed angles in degrees and tangent start, center and end stations from the leading edge of the blank.",
+             ["featureID": string], requiring: ["featureID"], readOnly: true),
+        tool("export_bend_csv", "Write a sheet’s bend table in mm and degrees to an absolute .csv path, in order from the start of the blank.",
+             ["featureID": string, "revision": integer, "path": string, "overwrite": boolean], requiring: ["revision", "featureID", "path"]),
         tool("export_flat_dxf", "Write the original sheet feature blank in mm before downstream cuts. Optionally add BEND_UP and BEND_DOWN centerlines separate from CUT.",
              ["revision": integer, "featureID": string, "path": string, "includeBends": boolean, "overwrite": boolean],
              requiring: ["revision", "featureID", "path"]),
@@ -365,20 +369,25 @@ struct MacCadMCP {
             result["bendCenters"] = sheet.bendCenters
             result["allowances"] = sheet.allowances
             return result
-        case "maccad_export_flat_dxf":
+        case "maccad_get_sheet_metal":
+            let sheet = try savedSheet(args, in: doc.part)
+            return sheetTable(sheet, revision: doc.part.package.manifest.revision)
+        case "maccad_export_flat_dxf", "maccad_export_bend_csv":
             try requireRevision(args, in: doc)
-            let id: CADID = try args.required("featureID")
-            guard doc.part.states[id] == .valid,
-                  let row = doc.part.package.manifest.features.first(where: { $0.id == id }),
-                  case .sheetMetal(let sheet) = row.parameters else {
-                throw MCPFailure("Choose a valid Sheet Metal feature.")
+            let sheet = try savedSheet(args, in: doc.part)
+            let csv = name == "maccad_export_bend_csv"
+            guard !csv || !sheet.bendDegrees.isEmpty else { throw MCPFailure("Add a bend before exporting a bend table.") }
+            let url = try args.path(extensions: [csv ? "csv" : "dxf"])
+            let data = csv ? sheet.bendCSV() : try sheet.flatDXF(includeBends: args.optional("includeBends") ?? false)
+            let overwrite: Bool = try args.optional("overwrite") ?? false
+            let revision = doc.part.package.manifest.revision
+            try await withModelExportTicket(in: window) { ticket in
+                try await STEPDestination.write(to: url, replacingExisting: overwrite, beforeReplacement: { try ticket.validate() }) { staged in
+                    try data.write(to: staged)
+                }
             }
-            let url = try args.path(extensions: ["dxf"])
-            let data = try sheet.flatDXF(includeBends: args.optional("includeBends") ?? false)
-            try await STEPDestination.write(to: url, replacingExisting: args.optional("overwrite") ?? false) { staged in
-                try data.write(to: staged)
-            }
-            return ["path": url.path, "flatLength": sheet.flatLength, "width": sheet.width, "bendCenters": sheet.bendCenters]
+            return ["path": url.path, "revision": revision, "flatLength": sheet.flatLength, "width": sheet.width,
+                    "bendCenters": sheet.bendCenters, "bendCount": sheet.bendDegrees.count]
         case "maccad_capture_targets": return try previewSingleStep(.captureTargets, args, in: doc)
         case "maccad_extrude":
             if try args.optional("captureTargets") == true {
@@ -918,6 +927,23 @@ struct MacCadMCP {
         default: throw MCPFailure("Choose rectangle or circle.")
         }
         return draft
+    }
+
+    private func savedSheet(_ args: Arguments, in part: PartEvaluation) throws -> SheetMetalParameters {
+        let id: CADID = try args.required("featureID")
+        guard part.states[id] == .valid,
+              let row = part.package.manifest.features.first(where: { $0.id == id }),
+              case .sheetMetal(let sheet) = row.parameters else { throw MCPFailure("Choose a valid Sheet Metal feature.") }
+        return sheet
+    }
+
+    private func sheetTable(_ sheet: SheetMetalParameters, revision: UInt64) -> Object {
+        let rows: [Object] = sheet.bendStations.map { bend in
+            ["number": bend.number, "direction": bend.direction, "degrees": bend.degrees,
+             "start": bend.start, "center": bend.center, "end": bend.end, "allowance": bend.allowance]
+        }
+        return ["revision": revision, "width": sheet.width, "thickness": sheet.thickness, "insideRadius": sheet.insideRadius,
+                "kFactor": sheet.kFactor, "runs": sheet.runs, "flat": sheet.flat, "flatLength": sheet.flatLength, "bends": rows]
     }
 
     private func sheetMetal(_ args: Arguments, in part: PartEvaluation) throws -> (feature: Feature, sheet: SheetMetalParameters) {

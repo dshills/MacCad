@@ -102,6 +102,7 @@ def check(client, scratch):
             "maccad_move_bodies",
             "maccad_measure_section",
             "maccad_get_sketch",
+            "maccad_get_sheet_metal", "maccad_export_bend_csv", "maccad_export_flat_dxf",
             "maccad_capture_targets", "maccad_boolean", "maccad_split_body", "maccad_body_mirror", "maccad_body_pattern", "maccad_list_motions", "maccad_set_motion",
             "maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole",
             "maccad_create_sketch_geometry", "maccad_edit_sketch_geometry", "maccad_fillet", "maccad_chamfer"} <= {
@@ -5041,6 +5042,28 @@ def check_sheet_metal(client, scratch):
                       featureID=made["feature"]["id"], path=str(scratch / "driven-strip.dxf"), includeBends=True)
     assert dxf["width"] == 80 and math.isclose(dxf["flatLength"], 70 + 3.8 * math.pi)
     assert math.isclose(dxf["bendCenters"][1], 50 + 2.85 * math.pi)
+    ref = dict(document=reopened["id"], featureID=made["feature"]["id"])
+    table = client.call("get_sheet_metal", **ref)
+    assert table["revision"] == reopened["revision"] and table["flatLength"] == dxf["flatLength"]
+    assert table["runs"] == [10, 40, 20] and [b["direction"] for b in table["bends"]] == ["Up", "Down"]
+    assert [b["center"] for b in table["bends"]] == dxf["bendCenters"]
+    dest = scratch / "bend-table.csv"
+    client.call("export_bend_csv", **ref, path=str(dest), revision=table["revision"] + 1, error=True)
+    assert not dest.exists()
+    out = client.call("export_bend_csv", **ref, path=str(dest), revision=table["revision"])
+    assert out["bendCount"] == 2
+    rows = list(csv.DictReader(dest.read_text().splitlines()))
+    assert len(rows) == 2 and float(rows[1]["Angle_deg"]) == -90
+    for row, bend in zip(rows, table["bends"]):
+        assert int(row["Bend"]) == bend["number"]
+        for key in ("start", "center", "end", "allowance"):
+            assert abs(float(row[key.title() + "_mm"]) - bend[key]) < 1e-8
+    dest.write_text("existing")
+    client.call("export_bend_csv", **ref, path=str(dest), revision=table["revision"], error=True)
+    assert dest.read_text() == "existing"
+    client.call("export_bend_csv", **ref, path=str(dest), revision=table["revision"], overwrite=True)
+    assert dest.read_text().startswith("Bend,Direction,")
+    assert client.call("get_sheet_metal", **ref) == table
     client.call("close_document", document=reopened["id"])
 
 
@@ -5175,4 +5198,4 @@ if __name__ == "__main__":
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
     if not benchmark_only:
-        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, thread discovery and machining, catalog hardware, Draft Faces, Sweep, Thin Wall Extrude, body alignment, dependency tracing, native before/after images, parameter edits, group placement, linked sketch patterns, sketch mirrors, outline offsets, sketch transforms, face-aligned sections, section areas, sketch corners, Trim and Extend, closing edge, adding sketch geometry, single-edge projection, solved sketch inspection, precision sketch profiles, rectangle resizing, Mirror Body, body placement and scale, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, thread discovery and machining, catalog hardware, Draft Faces, Sweep, Thin Wall Extrude, body alignment, dependency tracing, native before/after images, parameter edits, group placement, linked sketch patterns, sketch mirrors, outline offsets, sketch transforms, face-aligned sections, section areas, sketch corners, Trim and Extend, closing edge, adding sketch geometry, single-edge projection, solved sketch inspection, precision sketch profiles, rectangle resizing, sheet metal and bend tables, Mirror Body, body placement and scale, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
