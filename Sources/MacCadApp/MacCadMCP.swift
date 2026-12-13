@@ -1387,6 +1387,12 @@ struct MacCadMCP {
                     try Task.checkCancellation()
                     if let sketchValidation, let sketchID = edit.featureID {
                         switch sketchValidation {
+                        case .pasted(let created):
+                            guard let solved = candidate.result.sketches[sketchID]?.solution.sketch else {
+                                throw MCPFailure("The sketch with copied geometry could not be solved.")
+                            }
+                            let check = Task.detached(priority: .userInitiated) { try solved.validatePastedCurves(created) }
+                            try await withTaskCancellationHandler { try await check.value } onCancel: { check.cancel() }
                         case .closingEdge(let edge):
                             result["closingEdge"] = try await verifiedClosingEdge(edge, sketchID: sketchID,
                                 before: part, after: candidate.result, geometry: geometry)

@@ -464,6 +464,31 @@ struct SketchClipboardPayload: Codable, Sendable {
     let omittedConstraints: Int, detachedOffsets: Int, detachedProjections: Int
     var detachedPatterns: Int? = nil, detachedMirrors: Int? = nil
 
+    static func capture(_ selected: Set<CADID>, from draft: SketchDraft, projected: Set<CADID>,
+                        dimensionFormulas: [SketchDimensionField: ParameterFormula],
+                        in manifest: PartManifest) throws -> Self {
+        let projectionAnchors = Set(draft.constraints.filter { $0.anchorsProjectedCurve(in: projected) }.map(\.id))
+        let geometry = try draft.clipboardGeometry(for: selected, excludingConstraints: projectionAnchors)
+        let constraints = Set(geometry.constraints.map(\.id)), outlines = Set(geometry.outlineOffsets.map(\.id))
+        let omitted = draft.constraints.filter {
+            !projectionAnchors.contains($0.id) && !constraints.contains($0.id) && $0.refs.contains { $0.entityId.map(selected.contains) == true }
+        }
+        let detached = draft.outlineOffsets.filter { !outlines.contains($0.id) && !selected.isDisjoint(with: $0.outputIDs) }
+        let parameterIDs = manifest.parameterIDsByName
+        let formulas = try dimensionFormulas.filter { field, _ in
+            if case .outlineOffset(let id) = field { return outlines.contains(id) }
+            return constraints.contains(field.constraint)
+        }.mapValues { try $0.bindingParameters(to: parameterIDs) }
+        let detachedPatterns = draft.rectangularPatterns.filter { !selected.isDisjoint(with: $0.outputIDs) }.count
+            + draft.circularPatterns.filter { !selected.isDisjoint(with: $0.outputIDs) }.count
+        let detachedMirrors = draft.mirrorLinks.filter { !selected.isDisjoint(with: $0.outputIDs) }.count
+        return SketchClipboardPayload(formatVersion: SketchClipboardPayload.currentVersion,
+                                      sourceDocument: manifest.documentId, geometry: geometry,
+                                      dimensionFormulas: formulas, omittedConstraints: omitted.count, detachedOffsets: detached.count,
+                                      detachedProjections: selected.intersection(projected).count,
+                                      detachedPatterns: detachedPatterns, detachedMirrors: detachedMirrors)
+    }
+
     func formulas(for paste: SketchPaste, in manifest: PartManifest) throws -> [SketchDimensionField: ParameterFormula] {
         let constraints = Dictionary(uniqueKeysWithValues: geometry.constraints.map { ($0.id, $0) })
         var result: [SketchDimensionField: ParameterFormula] = [:]

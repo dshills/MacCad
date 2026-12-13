@@ -2215,26 +2215,8 @@ final class SceneDocument: ObservableObject {
     func copySketchCurves() throws -> SketchClipboardPayload {
         guard canCopySketchCurves, let sketch else { throw SketchError.invalid("Select whole sketch curves to copy.") }
         let selected = selectedSketchCurveIDs
-        let projectionAnchors = Set(sketch.draft.constraints.filter { $0.anchorsProjectedCurve(in: sketch.projectedEntities) }.map(\.id))
-        let geometry = try sketch.draft.clipboardGeometry(for: selected, excludingConstraints: projectionAnchors)
-        let constraints = Set(geometry.constraints.map(\.id)), outlines = Set(geometry.outlineOffsets.map(\.id))
-        let omitted = sketch.visibleConstraints.filter {
-            !constraints.contains($0.id) && $0.refs.contains { $0.entityId.map(selected.contains) == true }
-        }
-        let detached = sketch.draft.outlineOffsets.filter { !outlines.contains($0.id) && !selected.isDisjoint(with: $0.outputIDs) }
-        let parameterIDs = part.package.manifest.parameterIDsByName
-        let formulas = try sketch.dimensionFormulas.filter { field, _ in
-            if case .outlineOffset(let id) = field { return outlines.contains(id) }
-            return constraints.contains(field.constraint)
-        }.mapValues { try $0.bindingParameters(to: parameterIDs) }
-        let detachedPatterns = sketch.draft.rectangularPatterns.filter { !selected.isDisjoint(with: $0.outputIDs) }.count
-            + sketch.draft.circularPatterns.filter { !selected.isDisjoint(with: $0.outputIDs) }.count
-        let detachedMirrors = sketch.draft.mirrorLinks.filter { !selected.isDisjoint(with: $0.outputIDs) }.count
-        return SketchClipboardPayload(formatVersion: SketchClipboardPayload.currentVersion,
-                                      sourceDocument: part.package.manifest.documentId, geometry: geometry,
-                                      dimensionFormulas: formulas, omittedConstraints: omitted.count, detachedOffsets: detached.count,
-                                      detachedProjections: selected.intersection(sketch.projectedEntities).count,
-                                      detachedPatterns: detachedPatterns, detachedMirrors: detachedMirrors)
+        return try SketchClipboardPayload.capture(selected, from: sketch.draft, projected: sketch.projectedEntities,
+                                                   dimensionFormulas: sketch.dimensionFormulas, in: part.package.manifest)
     }
 
     var canFindCommand: Bool { !commandSearch && saveOrExportRequest == nil && (canStartFeature || canChooseSketchTool) }

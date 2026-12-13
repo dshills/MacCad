@@ -3939,3 +3939,8 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 
 - Run `SheetMetalTests` and `check_sheet_metal`. Reject intersecting spans, end overruns and a center distance on a round punch. Verify a slot along a return and another across a side, DXF endpoints, upright and flat volumes, named length edits, undo, reopen and removal of a span formula on conversion to round.
 - Open [Lynx](../../Examples/README.md#52-lynx-instrument-tray) on a copy. In Blank Layout inspect punches 7 and 25. Change `floor_span` from 40 to 66 mm. Verify ten 8 × 74 mm openings, eighteen 5 × 26 mm openings and six Ø7 mm holes. Folded volume decreases by 4,160 mm³. Compare DXF and SVG outlines before and after unfolding, then reopen and compare again.
+
+## Local MCP sketch copy
+
+- Run `check_sketch_copy` and the hosted paste tests. Copy a constrained circle across planes, then duplicate it within a profile. Reject stale IDs, repeated selections and coincident placement. Verify the live body stays unchanged until Apply, then check Undo, Redo, coordinate and radius formulas and saved geometry.
+- On [First Plate](../../Examples/README.md#copy-a-parameter-driven-bore-on-example-01), duplicate the first hole and then the pair. Change thickness to 12 mm. All four radii should be 6 mm after reopening.

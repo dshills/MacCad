@@ -36,6 +36,18 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 2. Close Section. Edit **Dimensioned Rectangle**, add an **8 mm radius** circle at **(15, 12) mm** and fix its center. Finish the sketch and repeat the section. Under **Area centroid**, enable **Mark in view and PNG**. The cyan marker at the center of the remaining material shifts away from the opening to **(31.372, 20.731, 4) mm**.
 3. Move the circle’s fixed X coordinate to **45 mm**. The cut keeps the same area and perimeter. Turn the marker back on. The centroid moves to **(28.628, 20.731, 4) mm**. Export a viewport PNG to keep the marker in the image.
 
+### Copy a parameter-driven bore on example 01
+
+[Editable First Plate](01%20First%20Plate.maccad) · [Copy through MCP](../docs/mcp.md#copy-constrained-sketch-geometry) · [Sketch selection](../docs/sketching.md#select-constrain-and-edit-geometry)
+
+| Two Ø8 mm bores | Four Ø12 mm bores |
+| --- | --- |
+| [![Two bores along one edge of First Plate](screenshots/01-copy-pair.png)](screenshots/01-copy-pair.png) | [![Four larger bores on the thicker plate](screenshots/01-copy-four.png)](screenshots/01-copy-four.png) |
+
+1. On a fresh copy, edit **Dimensioned Rectangle**. Draw a circle centered at (12, 10) mm. Fix the center and set its radius to `plate_thickness / 2`.
+2. Select the circle, press **⌘C** then **⌘V**, and place the copy at (48, 10) mm. Apply the paste. Copy both circles together and place their first center at (12, 30) mm.
+3. Finish the sketch. Increase `plate_thickness` from 8 to 12 mm. All four holes grow from 8 to 12 mm in diameter while their centers stay fixed. The new volume is 23,371.328 mm³.
+
 ### Reverse the counterbores on example 02
 
 Open a copy of [Counterbored Mounting Plate](02%20Counterbored%20Mounting%20Plate.maccad). Select **Four Counterbored Holes** in History and choose **Replace Face**. Pick the underside, then choose **Preview Repair → Apply Repair**. The four 10 mm recesses move to the bottom of the plate. Each shaft stays **5.2 mm** across and the pattern stays **56 × 31 mm**. Undo returns the recesses to the top.

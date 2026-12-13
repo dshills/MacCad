@@ -246,6 +246,20 @@ To [enlarge the pocket in Face-Offset Fixture](../Examples/README.md#enlarge-the
 
 Supply both dimensions in millimeters. If several rectangles qualify, include `entity` with one edge ID from `maccad_get_sketch`. The preview reports `rectangleResize.beforeMM`, `afterMM`, the four `edgeIDs` and `changedLengthIDs`. Check the rebuilt body before applying. The command preserves fixed anchors and refuses to overwrite named parameter links. For linked dimensions, change the parameter directly. Use four whole, axis-aligned lines without nested or shared boundaries.
 
+### Copy constrained sketch geometry
+
+Use `copyGeometry` as the only edit in a `maccad_edit_sketch_geometry` step. Give the destination sketch ID in `sketch`, supply the selected source entity IDs, and use `translationMM` for an XY shift in local sketch coordinates. Omit `sourceSketch` to copy within the destination. Supply another solved sketch in the same document to transfer a profile across planes. This uses the desktop paste rules without accessing the system clipboard.
+
+For [First Plate](../Examples/README.md#copy-a-parameter-driven-bore-on-example-01), start with the constrained bore from step 1 of the exercise. Read the circle ID with `maccad_get_sketch`. Use this edit to place a second bore 36 mm to its right.
+
+```json
+{"type":"copyGeometry","entities":["<circle ID>"],"translationMM":[36,0]}
+```
+
+The preview’s `copy` object maps original IDs to new IDs in `entityIDs`, `constraintIDs` and `outlineIDs`. Inspect `formulaCount`, `omittedConstraints` and the detached projection, pattern, mirror and offset counts. Only constraints internal to the selection travel with it. A complete outline offset keeps its link. Coordinate formulas include the new displacement. The copied curves have their own identities and can share named parameters with the originals.
+
+Apply the plan. Repeat with both circle IDs and `translationMM` of `[0,20]`. Check the four bores after changing the plate thickness. A coincident duplicate fails during preview.
+
 ### Repeat curves in a saved sketch
 
 Use `maccad_edit_sketch_geometry` to add a linked pattern. Select whole source curves. Counts include the original. Each layout field accepts a number or a formula string. Lengths are in millimeters and sweeps are in degrees. For a full turn, MacCad spaces the copies evenly. On a partial turn, the last copy sits at the end of the sweep.
