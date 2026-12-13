@@ -7,7 +7,8 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
     public static let maxBends = 16
     public static let maxPunches = 64
 
-    /// A round hole, straight slot or rounded window on a one-based straight run, measured from its incoming tangent and the Y = 0 edge.
+    /// The seed and its ring center share the same dimension references.
+    /// Pattern pitches and angles always use the developed sheet axes.
     public struct Punch: Identifiable, Equatable, Codable, Sendable {
         public enum Kind: String, Codable, Sendable { case round, slotAlong, slotAcross, window }
         /// Counts include the seed. Columns follow the run and rows follow sheet width.
@@ -69,6 +70,13 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             }
         }
 
+        public enum AlongReference: String, Codable, CaseIterable, Sendable { case start, end, outsideStart, outsideEnd }
+        public enum AcrossReference: String, Codable, CaseIterable, Sendable { case near, far }
+        private let alongFrom: AlongReference?
+        private let acrossFrom: AcrossReference?
+        public var alongReference: AlongReference { alongFrom ?? .start }
+        public var acrossReference: AcrossReference { acrossFrom ?? .near }
+
         public let ring: Ring?
         public let grid: Grid?
         public let id: CADID
@@ -90,7 +98,10 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         public init(id: CADID = CADID(), run: Int, along: Double, across: Double, diameter: Double,
                     kind: Kind = .round, centerDistance: Double? = nil,
                     windowLength: Double? = nil, windowWidth: Double? = nil, grid: Grid? = nil, ring: Ring? = nil,
-                    rotationDegrees: Double = 0, skippedPositions: [Int] = []) {
+                    rotationDegrees: Double = 0, skippedPositions: [Int] = [],
+                    alongFrom: AlongReference = .start, acrossFrom: AcrossReference = .near) {
+            self.alongFrom = alongFrom == .start ? nil : alongFrom
+            self.acrossFrom = acrossFrom == .near ? nil : acrossFrom
             self.skip = skippedPositions.isEmpty ? nil : skippedPositions.sorted()
             self.rotationDegrees = rotationDegrees == 0 ? nil : rotationDegrees
             self.ring = ring
@@ -107,12 +118,33 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         }
 
         public init(from decoder: Decoder) throws {
-            let c = try decoder.wireContainer(requiring: ["id", "run", "along", "across", "diameter", "shape", "centerDistance", "windowLength", "windowWidth", "grid", "ring", "rotationDegrees", "skip"])
+            let c = try decoder.wireContainer(requiring: ["id", "run", "along", "across", "diameter", "shape", "centerDistance", "windowLength", "windowWidth", "grid", "ring", "rotationDegrees", "skip", "alongFrom", "acrossFrom"])
             try self.init(id: c.get("id"), run: c.get("run"), along: c.get("along"), across: c.get("across"),
                           diameter: c.get("diameter"), kind: c.getPresent("shape") ?? .round,
                           centerDistance: c.getPresent("centerDistance"), windowLength: c.getPresent("windowLength"),
                           windowWidth: c.getPresent("windowWidth"), grid: c.getPresent("grid"), ring: c.getPresent("ring"),
-                          rotationDegrees: c.getPresent("rotationDegrees") ?? 0, skippedPositions: c.getPresent("skip") ?? [])
+                          rotationDegrees: c.getPresent("rotationDegrees") ?? 0, skippedPositions: c.getPresent("skip") ?? [],
+                          alongFrom: c.getPresent("alongFrom") ?? .start, acrossFrom: c.getPresent("acrossFrom") ?? .near)
+        }
+
+        /// Convert to physical tangent coordinates before making pattern
+        /// copies, checking web clearance or exporting the blank.
+        fileprivate func resolved(length: Double, width: Double, before: Double, after: Double) -> Punch {
+            guard alongFrom != nil || acrossFrom != nil else { return self }
+            func x(_ value: Double) -> Double {
+                switch alongReference {
+                case .start: value
+                case .end: length - value
+                case .outsideStart: value - before
+                case .outsideEnd: length + after - value
+                }
+            }
+            func y(_ value: Double) -> Double { acrossReference == .near ? value : width - value }
+            let center = ring.map { Ring(count: $0.count, centerAlong: x($0.centerAlong), centerAcross: y($0.centerAcross),
+                                         sweepDegrees: $0.sweep, rotateCopies: $0.rotateCopies == true) }
+            return Punch(id: id, run: run, along: x(along), across: y(across), diameter: diameter, kind: kind,
+                         centerDistance: centerDistance, windowLength: windowLength, windowWidth: windowWidth,
+                         grid: grid, ring: center, rotationDegrees: degrees, skippedPositions: skippedPositions)
         }
 
         fileprivate func copy(id: CADID, along: Double, across: Double, turn: Double = 0) -> Punch {
@@ -413,9 +445,11 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         dimensionBasis = runBasis == .tangent ? nil : runBasis
         runDimensions = runs
         var tangents = runs
+        let setbacks = bendDegrees.indices.map { i in
+            Self.outsideSetback(abs(bendDegrees[i]) * .pi / 180, bendRadii?[i] ?? insideRadius, thickness)
+        }
         if runBasis == .outside {
-            for i in bendDegrees.indices {
-                let offset = Self.outsideSetback(abs(bendDegrees[i]) * .pi / 180, bendRadii?[i] ?? insideRadius, thickness)
+            for (i, offset) in setbacks.enumerated() {
                 tangents[i] -= offset
                 tangents[i + 1] -= offset
             }
@@ -428,7 +462,14 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         allowanceOverrides = bendAllowances?.contains(where: { $0 != nil }) == true ? bendAllowances : nil
         kFactorOverrides = bendKFactors?.contains(where: { $0 != nil }) == true ? bendKFactors : nil
         radiusOverrides = bendRadii?.contains(where: { $0 != nil }) == true ? bendRadii : nil
-        cutouts = try Self.expanded(punches)
+        cutouts = try Self.expanded(punches.map { seed in
+            guard (1...tangents.count).contains(seed.run) else {
+                throw ModelInputError("Choose an existing straight run for each punch.", fields: .profile)
+            }
+            let i = seed.run - 1
+            return seed.resolved(length: tangents[i], width: width, before: i > 0 ? setbacks[i - 1] : 0,
+                                 after: i < setbacks.count ? setbacks[i] : 0)
+        })
         for (i, punch) in cutouts.enumerated() {
             if punch.kind == .window {
                 guard let length = punch.windowLength, let width = punch.windowWidth,

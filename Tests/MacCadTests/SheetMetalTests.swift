@@ -94,6 +94,31 @@ final class SheetMetalTests: XCTestCase {
         XCTAssertNoThrow(try panel([20, 44, 18], basis: .tangent, holes: [punch]))
     }
 
+    @MainActor func testPunchReferencesResolveBeforePatterningAndFollowChangesToBothBends() throws {
+        typealias Punch = SheetMetalParameters.Punch
+        let grid = Punch(run: 2, along: 12, across: 10, diameter: 3,
+                         grid: .init(columns: 2, rows: 1, alongPitch: 8), alongFrom: .outsideStart)
+        let ring = Punch(run: 2, along: 12, across: 12, diameter: 3,
+                         ring: .init(count: 4, centerAlong: 20, centerAcross: 12),
+                         alongFrom: .outsideEnd, acrossFrom: .far)
+        func panel(_ radius: Double, _ width: Double, _ seeds: [Punch]) throws -> SheetMetalParameters {
+            try SheetMetalParameters(width: width, thickness: 2, insideRadius: radius, kFactor: 0.4,
+                runs: [20, 60, 22], bendDegrees: [90, -90], punches: seeds, bendRadii: [nil, 4], runBasis: .outside)
+        }
+        let sheet = try panel(2, 50, [grid, ring])
+        XCTAssertEqual(sheet.cutouts.map { $0.along.rounded() }, [8, 16, 44, 36, 28, 36])
+        XCTAssertEqual(sheet.cutouts.map { $0.across.rounded() }, [10, 10, 38, 46, 38, 30])
+        XCTAssertEqual(try JSONDecoder().decode(SheetMetalParameters.self, from: JSONEncoder().encode(sheet)), sheet)
+        XCTAssertEqual(try SheetMetalDraft(sheet, unit: .inch).parameters(thickness: 2, unit: .inch), sheet)
+        let changed = try panel(4, 55, sheet.punchSeeds)
+        XCTAssertEqual(changed.cutouts.map(\.id), sheet.cutouts.map(\.id))
+        XCTAssertEqual(changed.cutouts[2].along, 42, accuracy: 1e-10)
+        XCTAssertEqual(changed.cutouts[3].across, 51, accuracy: 1e-10)
+        let end = Punch(run: 2, along: 12, across: 10, diameter: 3, alongFrom: .end)
+        XCTAssertEqual(try panel(2, 50, [end]).cutouts[0].along, 38, accuracy: 1e-10)
+        XCTAssertThrowsError(try panel(9, 50, [grid]))
+    }
+
     @MainActor func testOutsideDeductionsRecomputeAcrossToolAndAngleChanges() async throws {
         let cut = SheetMetalParameters.Punch(run: 3, along: 6, across: 15, diameter: 3)
         func stock(_ values: [Double?], radius: Double = 3, k: Double? = nil, ba: Double? = nil) throws -> SheetMetalParameters {

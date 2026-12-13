@@ -874,7 +874,8 @@ extension Feature.Parameters {
                                                      sweepDegrees: values[.punchSweep(punch.id)].map { $0 * (180 / .pi) } ?? ring.sweep,
                                                      rotateCopies: ring.rotateCopies == true)
                                            }, rotationDegrees: values[.punchRotation(punch.id)].map { $0 * (180 / .pi) } ?? punch.degrees,
-                                           skippedPositions: punch.skippedPositions)
+                                           skippedPositions: punch.skippedPositions, alongFrom: punch.alongReference,
+                                           acrossFrom: punch.acrossReference)
             }
             let deductions = p.bendDeductions.enumerated().map { i, length in
                 length.map { value(.sheetBendDeduction(i), $0) }

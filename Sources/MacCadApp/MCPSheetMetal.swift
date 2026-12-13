@@ -17,9 +17,10 @@ extension MacCadMCP {
         let punches = rows(["action": choice(["add", "update", "remove"]), "id": string, "run": index,
                             "along": modelDimension, "across": modelDimension, "diameter": modelDimension,
                             "kind": punchKind, "centerDistance": modelDimension, "rotationDegrees": modelDimension,
-                            "windowLength": modelDimension, "windowWidth": modelDimension, "grid": punchGrid, "ring": punchRing, "skip": punchSkip],
+                            "windowLength": modelDimension, "windowWidth": modelDimension, "grid": punchGrid, "ring": punchRing, "skip": punchSkip,
+                            "alongFrom": punchAlongFrom, "acrossFrom": punchAcrossFrom],
                            requiring: ["action"], limit: SheetMetalParameters.maxPunches)
-        return tool("edit_sheet_metal", "Preview changes to a saved sheet by featureID. Set flat, runBasis (tangent or outside), stock dimensions, one-based runEdits or bendEdits, or punchEdits by ID. Use numbers or formulas. Omitted dimensions retain their bindings. Changing runBasis reinterprets the entered lengths and formulas. Punch positions stay relative to tangencies. Set degrees, insideRadius and one of kFactor, allowance or deduction per bend. Setting one clears the other overrides. Set useDefaultRadius or useDefaultKFactor true to restore a sheet default. Choose slotAlong or slotAcross with centerDistance, window with overall windowLength, windowWidth and corner diameter, or round for a hole. Set rotationDegrees for a slot or window. Edit a pattern by seedID. Set skip to a list of positions from 2 onward or [] to restore all. Replacing a pattern clears skip unless included. Omit grid and ring to retain it. Supply a replacement grid or ring with optional signed sweepDegrees and rotateCopies. Set grid columns and rows to 1 to keep only the seed. Review the native plan before applying.",
+        return tool("edit_sheet_metal", "Preview changes to a saved sheet by featureID. Set flat, runBasis (tangent or outside), stock dimensions, one-based runEdits or bendEdits, or punchEdits by ID. Use numbers or formulas. Omitted dimensions retain their bindings. Changing runBasis reinterprets the entered lengths and formulas. Set alongFrom (start, end, outsideStart, outsideEnd) and acrossFrom (near, far) to reinterpret the seed and ring center without changing grid and rotation signs. Set degrees, insideRadius and one of kFactor, allowance or deduction per bend. Setting one clears the other overrides. Set useDefaultRadius or useDefaultKFactor true to restore a sheet default. Choose slotAlong or slotAcross with centerDistance, window with overall windowLength, windowWidth and corner diameter, or round for a hole. Set rotationDegrees for a slot or window. Edit a pattern by seedID. Set skip to a list of positions from 2 onward or [] to restore all. Replacing a pattern clears skip unless included. Omit grid and ring to retain it. Supply a replacement grid or ring with optional signed sweepDegrees and rotateCopies. Set grid columns and rows to 1 to keep only the seed. Review the native plan before applying.",
                     ["featureID": string, "revision": integer, "flat": boolean, "width": modelDimension,
                      "thickness": modelDimension, "insideRadius": modelDimension, "kFactor": modelDimension,
                      "runBasis": choice(["tangent", "outside"]), "runEdits": runs, "bendEdits": bends, "punchEdits": punches], requiring: ["featureID", "revision"])
@@ -56,6 +57,16 @@ extension MacCadMCP {
             }
             var row: Object = ["id": punch.id.description, "run": punch.run, "along": punch.along, "across": punch.across,
                                "diameter": punch.diameter, "kind": punch.kind.rawValue, "flatCenter": [center.x, center.y]]
+            if let seed = sheet.punchSeeds.first(where: { $0.id == punch.id }),
+               seed.alongReference != .start || seed.acrossReference != .near {
+                var input: Object = ["alongFrom": seed.alongReference.rawValue, "acrossFrom": seed.acrossReference.rawValue,
+                                     "along": seed.along, "across": seed.across]
+                if let circle = seed.ring {
+                    input["centerAlong"] = circle.centerAlong
+                    input["centerAcross"] = circle.centerAcross
+                }
+                row["input"] = input
+            }
             if let length = punch.windowLength, let width = punch.windowWidth {
                 row["windowLength"] = length
                 row["windowWidth"] = width
@@ -183,7 +194,7 @@ extension MacCadMCP {
         let rawPunches = try args.values["punches"] == nil ? [] : args.array("punches")
         guard rawPunches.count <= SheetMetalParameters.maxPunches else { throw MCPFailure("Use up to 64 punches.") }
         let punches = try rawPunches.map { raw -> SheetMetalParameters.Punch in
-            guard let item = raw as? Object, Set(item.keys).subtracting(["kind", "centerDistance", "rotationDegrees", "windowLength", "windowWidth", "grid", "ring", "skip"]) == ["run", "along", "across", "diameter"] else {
+            guard let item = raw as? Object, Set(item.keys).subtracting(["kind", "centerDistance", "rotationDegrees", "windowLength", "windowWidth", "grid", "ring", "skip", "alongFrom", "acrossFrom"]) == ["run", "along", "across", "diameter"] else {
                 throw MCPFailure("Each punch needs run, along, across and diameter.")
             }
             let id = CADID()
@@ -204,7 +215,9 @@ extension MacCadMCP {
                              windowLength: item["windowLength"].map { try dimension($0, .punchLength(id)) },
                              windowWidth: item["windowWidth"].map { try dimension($0, .punchWidth(id)) }, grid: grid, ring: ring,
                              rotationDegrees: item["rotationDegrees"].map { try dimension($0, .punchRotation(id), .angle) } ?? 0,
-                             skippedPositions: Arguments(values: item).optional("skip") ?? [])
+                             skippedPositions: Arguments(values: item).optional("skip") ?? [],
+                             alongFrom: Arguments(values: item).optional("alongFrom") ?? .start,
+                             acrossFrom: Arguments(values: item).optional("acrossFrom") ?? .near)
         }
         let sheet = try SheetMetalParameters(
             width: dimension(args.values["width"], .sheetWidth), thickness: dimension(args.values["thickness"], .amount),
@@ -363,7 +376,9 @@ extension MacCadMCP {
                 across: dimension(row.values["across"], .punchAcross(punchID), prior?.across),
                 diameter: dimension(row.values["diameter"], .punchDiameter(punchID), prior?.diameter), kind: kind,
                 centerDistance: span, windowLength: length, windowWidth: width, grid: grid, ring: ring, rotationDegrees: rotation,
-                skippedPositions: row.optional("skip") ?? skipped)
+                skippedPositions: row.optional("skip") ?? skipped,
+                alongFrom: row.optional("alongFrom") ?? prior?.alongReference ?? .start,
+                acrossFrom: row.optional("acrossFrom") ?? prior?.acrossReference ?? .near)
             if let i = punches.firstIndex(where: { $0.id == punchID }) { punches[i] = punch }
             else { punches.append(punch) }
         }

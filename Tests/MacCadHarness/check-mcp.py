@@ -2127,11 +2127,24 @@ def check_bend_radii(client, scratch):
     edit("set_parameters", parameters=drivers(10))
     assert table()["runs"] == [12, 30, 12] and table()["tangentRuns"] == [8, 22, 8]
     preview("edit_sheet_metal", "failed", featureID=feature, runEdits=[dict(run=2, length=8)])
-    feature = edit("sheet_metal", **stock, runBasis="outside")["feature"]["id"]
+    hole = dict(run=2, along="shoulder", across=7, diameter=3, alongFrom="outsideEnd", acrossFrom="far")
+    feature = edit("sheet_metal", **stock, punches=[hole], runBasis="outside")["feature"]["id"]
     call("save_document")
     call("close_document")
     doc = client.call("open_document", path=str(path))["id"]
     assert table()["runBasis"] == "outside" and table()["tangentRuns"] == [8, 17, 8]
+    pin = table()["punches"][0]
+    assert pin["along"] == 11 and pin["across"] == 33 and pin["input"] == dict(
+        alongFrom="outsideEnd", acrossFrom="far", along=10, across=7)
+    plan = preview("edit_sheet_metal", featureID=feature, width=45,
+                   punchEdits=[dict(action="update", id=pin["id"], alongFrom="outsideStart")])
+    call("apply_plan", planId=plan["planId"])
+    # The earlier deduction also uses shoulder and accepts 11 mm but not 12.
+    edit("set_parameters", parameters=drivers(11))
+    moved = table()["punches"][0]
+    assert moved["along"] == 7 and moved["across"] == 38 and moved["input"]["along"] == 11
+    edit("set_parameters", parameters=drivers(12), error=True)
+    assert table()["punches"][0] == moved
     call("save_document")
     call("close_document")
 

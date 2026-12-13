@@ -1174,7 +1174,7 @@ Set `runBasis` to `outside` in `maccad_sheet_metal` to enter outside leg lengths
 {"width":112,"thickness":2,"insideRadius":4,"kFactor":0.42,"runBasis":"outside","runs":[84,70,84],"bendDegrees":[90,90]}
 ```
 
-Call `maccad_get_sheet_metal` to compare `runs` (entered lengths), `tangentRuns` (straight material) and `outsideLengths` (legs to outside corners). Here the straight lengths are 78, 58 and 78 mm. At a 20 mm radius they become 62, 26 and 62 mm. Punch coordinates always start at the straight segment.
+Call `maccad_get_sheet_metal` to compare `runs` (entered lengths), `tangentRuns` (straight material) and `outsideLengths` (legs to outside corners). Here the straight lengths are 78, 58 and 78 mm. At a 20 mm radius they become 62, 26 and 62 mm. The default punch references are the start tangent and Y = 0.
 
 In `maccad_edit_sheet_metal`, changing `runBasis` reinterprets existing numbers and formulas. To preserve a shape when changing methods, supply the corresponding lengths or formulas in the same request using `runEdits`.
 
@@ -1208,7 +1208,7 @@ SVG measures Y from the top. Subtract each circle’s `cy` from the sheet width 
 
 ### Punch straight runs
 
-Add a `punches` array to `maccad_sheet_metal` or its plan step. Each entry uses a one-based `run`, an `along` distance measured from that straight segment’s start, an `across` distance from Y = 0 and a `diameter`. The three lengths take numbers in mm or expressions. For the bracket above with `span` set to 40 mm, try these holes.
+Add a `punches` array to `maccad_sheet_metal` or its plan step. Each entry uses a one-based `run`, an `along` distance, an `across` distance and a `diameter`. By default they measure from the starting tangent and Y = 0. The three lengths take numbers in mm or expressions. For the bracket above with `span` set to 40 mm, try these holes.
 
 ```json
 {"punches":[{"run":1,"along":5,"across":"span","diameter":4},{"run":2,"along":"span / 2","across":15,"diameter":5}]}
@@ -1233,6 +1233,18 @@ Set `kind` to `window`. Give `windowLength` along the run, `windowWidth` across 
 ```
 
 Use `maccad_get_sheet_metal` to read the punch ID and flat center. In `maccad_edit_sheet_metal`, pass an update in `punchEdits` with that ID and the dimensions to change. A change from slot to window requires both overall dimensions. Changing back to a slot requires its center distance. MacCad removes bindings that no longer apply.
+
+### Reference punch edges
+
+Set `alongFrom` to `start`, `end`, `outsideStart` or `outsideEnd` and `acrossFrom` to `near` or `far` on a punch or a `punchEdits` row. The defaults are `start` and `near`. Changing a reference reinterprets the existing values and formulas for the opening and any ring center. Pitch signs and angles continue to use sheet axes.
+
+This is the far shaft on [Castor](../Examples/README.md#105-castor-twin-dial).
+
+```json
+{"run":3,"along":68,"alongFrom":"outsideStart","across":50,"acrossFrom":"far","diameter":22}
+```
+
+In `maccad_get_sheet_metal`, the returned `along`, `across` and ring center describe physical locations from the starting tangent and Y = 0. A seed with alternate references also includes `input` with the reference names, evaluated dimensions and any `centerAlong` and `centerAcross`. Use those values for edits, or omit a dimension to preserve its formula.
 
 ### Repeat sheet punches
 

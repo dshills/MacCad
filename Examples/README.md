@@ -1253,3 +1253,13 @@ Recall **Balanced** from Saved Views. In **Photo Studio → Light Levels** set *
 Try [Manufacturing Checks](../docs/solid-modeling.md#run-manufacturing-checks) with **CNC**. The report should complete without interference. The 16 studs pass through the casing, rim trim and base with 0.5 mm of radial clearance.
 
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).
+
+### 105 Castor Twin Dial
+
+[Editable controls](105%20Castor%20Twin%20Dial.maccad) · [Dimension a punch from an edge](../docs/solid-modeling.md#dimension-a-punch-from-an-edge) · [MCP](../docs/mcp.md#reference-punch-edges)
+
+| 200 mm deck | 240 mm deck |
+| --- | --- |
+| [![Blue and orange encoder scales punched into a folded deck](screenshots/105-castor-compact.png)](screenshots/105-castor-compact.png) | [![Wider panel with the same margin at each dial](screenshots/105-castor-wide.png)](screenshots/105-castor-wide.png) |
+
+Change `deck_width` from **200 to 240 mm** and `tool_radius` from **5 to 15 mm**. The blue dial moves 40 mm with the far edge. Each shaft stays 50 mm from its nearest side and keeps 1 mm radial clearance. Edit **Dial deck → Punches…** to compare the **From** settings for the two 24-slot scales.

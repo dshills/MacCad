@@ -539,7 +539,7 @@ Under **Measure runs**, choose **Tangent** for lengths of straight stock or **Ou
 
 For an outside leg, MacCad subtracts the outside setback at every adjoining bend. The first and last legs each meet one bend. An interior leg meets two. A positive or negative 90° bend consumes the inside radius plus the sheet thickness at each end it touches. At other angles, use the [setback calculation](#use-a-bend-deduction). Each straight segment must retain at least 0.01 mm and enough room for its punches.
 
-**Along** still starts at the incoming tangency of each straight segment. To keep a punch a fixed distance from an outside corner, subtract that bend's setback in its formula. In the [Lupus wrap](../Examples/README.md#103-lupus-dual-choke), the top holes use `49 mm - tool_radius` to stay 51 mm from the rear outside face on 2 mm stock.
+Choose a [punch reference](#dimension-a-punch-from-an-edge) separately from the leg dimensions. Older designs can still use formulas with the default reference. In the [Lupus wrap](../Examples/README.md#103-lupus-dual-choke), the top holes use `49 mm - tool_radius` to stay 51 mm from the rear outside face on 2 mm stock.
 
 ### Set individual bend radii
 
@@ -581,12 +581,22 @@ On [Fomalhaut](../Examples/README.md#102-fomalhaut-fan-deck) the 3 mm inside rad
 
 Use **Punches… → Add Punch** in Sheet Metal for round holes that belong on the developed blank. Run 1 is the first straight segment. Each bend starts the next run at its outgoing tangent. For a 20 mm first run and 60 mm width, enter run 1, **Along** 10 mm, **Across** 30 mm and **Diameter** 6 mm to center a hole on that first panel.
 
-- **Along** measures from the start of the selected straight run. **Across** measures from the Y = 0 edge. Diameter and both positions accept named length formulas.
+- By default **Along** measures from the start of the selected straight run. **Across** measures from the Y = 0 edge. Diameter and both positions accept named length formulas.
 - A punch cuts through its own wall only. It follows that wall as you edit bend angles. When unfolded, its center moves by the lengths and allowances of all preceding runs and bends.
 - Place up to 64 punches. The minimum diameter is 0.02 mm. Keep 0.01 mm or more between hole edges and clear of sheet edges and bend tangencies. These are model limits. Check actual clearances against your tooling.
 - Move or remove the punches on a run before removing its preceding bend. To remove a single hole, click the minus beside its row. Click **Done**, preview the result and apply the feature.
 
 Both DXF options include these circles on CUT. Holes made by later operations stay outside the blank. Try the [Cygnus Vent Bridge](../Examples/README.md#48-cygnus-vent-bridge) to drive 35 holes from a single diameter.
+
+### Dimension a punch from an edge
+
+In **Sheet Metal → Punches…**, open **From** on the punch row. Changing a reference keeps the entered values and formulas, so preview the new locations.
+
+- For **Along**, choose the start or end tangent of that run, or the corresponding outside corner. At a free end the outside corner coincides with the sheet edge.
+- For **Across**, choose the near edge (Y = 0) or far edge (Y = sheet width).
+- Ring centers use the same references as their first opening. Grid pitches and rotation signs keep their directions on the blank. Use negative row pitch to step away from the far edge.
+
+On the [Castor deck](../Examples/README.md#105-castor-twin-dial), one shaft hole is 68 mm from the outside start corner and 50 mm from the far edge. With a 5 mm radius and 2 mm stock, its distance from the starting tangent is 61 mm. A 15 mm radius changes that distance to 51 mm. The corner dimension stays at 68 mm. **Punch CSV…** gives the resolved tangent and blank coordinates.
 
 ### Export punch coordinates
 

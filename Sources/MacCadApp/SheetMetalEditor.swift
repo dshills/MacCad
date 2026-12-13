@@ -25,6 +25,8 @@ struct SheetMetalDraft: Equatable {
         let source: SheetMetalParameters.Punch
         var id: CADID { source.id }
         var run: Int
+        var alongFrom: SheetMetalParameters.Punch.AlongReference
+        var acrossFrom: SheetMetalParameters.Punch.AcrossReference
         var along, across, diameter, span, windowLength, windowWidth: String
         var kind: SheetMetalParameters.Punch.Kind
         var skipped: Set<Int>
@@ -56,6 +58,8 @@ struct SheetMetalDraft: Equatable {
         init(_ source: SheetMetalParameters.Punch, unit: LengthUnit) {
             self.source = source
             run = source.run
+            alongFrom = source.alongReference
+            acrossFrom = source.acrossReference
             along = Dimensions.format(source.along, unit: unit)
             across = Dimensions.format(source.across, unit: unit)
             diameter = Dimensions.format(source.diameter, unit: unit)
@@ -261,11 +265,40 @@ struct SheetMetalDraft: Equatable {
                 windowWidth: p.kind == .window
                     ? read(p.windowWidth, .punchWidth(p.id), .length, p.source.windowWidth ?? p.source.diameter * 2) : nil, grid: grid, ring: ring,
                 rotationDegrees: p.kind == .round ? 0 : read(p.rotation, .punchRotation(p.id), .angle, p.source.degrees),
-                skippedPositions: Array(p.skipped))
+                skippedPositions: Array(p.skipped), alongFrom: p.alongFrom, acrossFrom: p.acrossFrom)
         }
         return (try SheetMetalParameters(width: w, thickness: thickness, insideRadius: r, kFactor: k,
                                          runs: runs, bendDegrees: angles, flat: flat, punches: cuts, bendRadii: radii,
                                          bendKFactors: factors, bendAllowances: allowances, bendDeductions: deductions, runBasis: runBasis), expressions)
+    }
+}
+
+private struct PunchReferences: View {
+    @Binding var punch: SheetMetalDraft.Punch
+    private var reference: String {
+        switch punch.alongFrom {
+        case .start: "Start"
+        case .end: "End"
+        case .outsideStart: "Outer start"
+        case .outsideEnd: "Outer end"
+        }
+    }
+
+    var body: some View {
+        Menu("\(reference) · \(punch.acrossFrom == .near ? "Near" : "Far")") {
+            Picker("Along from", selection: $punch.alongFrom) {
+                Text("Start tangent").tag(SheetMetalParameters.Punch.AlongReference.start)
+                Text("End tangent").tag(SheetMetalParameters.Punch.AlongReference.end)
+                Text("Outside start corner").tag(SheetMetalParameters.Punch.AlongReference.outsideStart)
+                Text("Outside end corner").tag(SheetMetalParameters.Punch.AlongReference.outsideEnd)
+            }.pickerStyle(.inline)
+            Divider()
+            Picker("Across from", selection: $punch.acrossFrom) {
+                Text("Near edge (Y = 0)").tag(SheetMetalParameters.Punch.AcrossReference.near)
+                Text("Far edge (Y = width)").tag(SheetMetalParameters.Punch.AcrossReference.far)
+            }.pickerStyle(.inline)
+        }.frame(width: 148)
+            .help("Change the reference edges for this opening and its ring center. Entered dimensions stay the same.")
     }
 }
 
@@ -358,7 +391,7 @@ struct SheetMetalEditor: View {
         }.pickerStyle(.segmented)
             .help("Switching changes how entered lengths and formulas are interpreted.")
         Text(draft.runBasis == .outside
-             ? "Measure legs to the outside corners. Punch positions still start at tangencies."
+             ? "Measure legs to the outside corners. Choose punch references in Punches…"
              : "Measure straight runs between bend tangencies.")
             .font(.caption).foregroundStyle(.secondary)
         Text("Choose K, bend allowance (BA) or bend deduction (BD). A blank value uses the sheet K-factor.")
@@ -427,7 +460,7 @@ struct SheetMetalEditor: View {
     private var punchEditor: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Holes, Slots and Windows").font(.headline)
-            Text("Measure along each straight run from its start, and across the sheet from Y = 0. Enter lengths in \(unit.rawValue) or use parameter names.")
+            Text("Choose where to measure Along and Across under From. Ring centers use the same references. Pitch and turn directions stay fixed. Enter lengths in \(unit.rawValue) or use parameter names.")
                 .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
             Text("For slots, diameter is the width and span is the distance between end centers. For windows, enter the corner diameter, length and width. Turn either shape about its center with a signed angle or parameter.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -436,6 +469,7 @@ struct SheetMetalEditor: View {
                     Text("#").frame(width: 22)
                     Text("Run").frame(width: 66)
                     Text("Shape").frame(width: 125)
+                    Text("From").frame(width: 148)
                     ForEach(["Along", "Across", "Diameter", "Span / Length", "Width", "Turn (°)"], id: \.self) { Text($0).frame(maxWidth: .infinity) }
                     Text("Pattern").frame(width: 74)
                     Spacer().frame(width: 24)
@@ -456,6 +490,7 @@ struct SheetMetalEditor: View {
                                         Text("Slot across").tag(SheetMetalParameters.Punch.Kind.slotAcross)
                                         Text("Window").tag(SheetMetalParameters.Punch.Kind.window)
                                     }.labelsHidden().frame(width: 125)
+                                    PunchReferences(punch: $punch)
                                     entry("Along run", $punch.along)
                                     entry("Across sheet", $punch.across)
                                     entry(punch.kind == .window ? "Corner diameter" : "Punch diameter", $punch.diameter)
@@ -506,7 +541,7 @@ struct SheetMetalEditor: View {
                 Spacer()
                 Button("Done") { showsPunches = false }
             }
-        }.padding(16).frame(width: 850)
+        }.padding(16).frame(width: 1006)
     }
 
     private func patternEditor(_ punch: Binding<SheetMetalDraft.Punch>, number: Int) -> some View {
@@ -518,7 +553,15 @@ struct SheetMetalEditor: View {
                     Picker("Pattern", selection: Binding(get: { p.circular }, set: { circular in
                         var updated = p
                         if circular, let sheet, sheet.runs.indices.contains(p.run - 1) {
-                            if p.centerAlong.isEmpty { updated.centerAlong = Dimensions.format(sheet.runs[p.run - 1] / 2, unit: unit) }
+                            if p.centerAlong.isEmpty {
+                                var distance = sheet.runs[p.run - 1] / 2
+                                if p.alongFrom == .outsideStart && p.run > 1 {
+                                    distance += sheet.bendStations[p.run - 2].outsideSetback
+                                } else if p.alongFrom == .outsideEnd && p.run <= sheet.bendDegrees.count {
+                                    distance += sheet.bendStations[p.run - 1].outsideSetback
+                                }
+                                updated.centerAlong = Dimensions.format(distance, unit: unit)
+                            }
                             if p.centerAcross.isEmpty { updated.centerAcross = Dimensions.format(sheet.width / 2, unit: unit) }
                         }
                         if updated.circular != circular { updated.skipped.removeAll() }
