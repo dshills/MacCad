@@ -12051,14 +12051,26 @@ final class SceneDocument: ObservableObject {
         } catch { report(error) }
     }
 
+    var customFinishSamples: [BodyRecord] {
+        var seen = Set<BodyFinish>()
+        return part.package.manifest.bodies.filter { record in
+            guard case .custom(let finish) = record.appearance, part.active[record.id] != nil else { return false }
+            return seen.insert(finish).inserted
+        }
+    }
+
     func bodyAppearance(for id: CADID) -> BodyAppearancePreset {
         part.package.manifest.bodies.first(where: { $0.id == id })?.appearance ?? .default
     }
 
     func setBodyAppearance(_ appearance: BodyAppearancePreset, for id: CADID) {
+        setBodyAppearance(appearance, for: [id])
+    }
+
+    func setBodyAppearance(_ appearance: BodyAppearancePreset, for ids: Set<CADID>) {
         guard canStartFeature else { return }
         do {
-            if try history.setBodyAppearance(appearance, for: id) {
+            if try history.setBodyAppearance(appearance, for: ids) {
                 error = nil
                 refresh()
             }

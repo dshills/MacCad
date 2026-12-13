@@ -1138,4 +1138,12 @@ On a Mac with ray tracing, recall **Direct light** in **Saved Views**. Raise **C
 
 Select **Selector**, the wide cyan ring at the center. Choose **Custom Finish…**, enter **#FFA811**, set **Metallic** to **90%** and **Roughness** to **27%**, then **Apply**. Recall **Spectrum** in Saved Views. Only the center ring turns gold. Undo restores cyan.
 
+### Match the Pictor samples
+
+[Editable dial](95%20Pictor%20Sample%20Dial.maccad) · [Match a finish across bodies](../docs/solid-modeling.md#match-a-finish-across-bodies)
+
+[![All twelve knobs match the cyan selector while the screw heads stay silver](screenshots/95-pictor-matched.png)](screenshots/95-pictor-matched.png)
+
+On a fresh copy, type **Sample** in the navigator and scroll to **Bodies**. Open the palette, check **12** matching bodies and choose **From Document → Selector · Custom #24DDD4**. Recall **Spectrum**. All twelve knobs match the selector, leaving the silver screws alone. Undo once to bring back the full spectrum.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

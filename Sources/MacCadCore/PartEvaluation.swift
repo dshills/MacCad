@@ -187,11 +187,16 @@ public struct PartEvaluation: Sendable {
         }
         return changed
     }
-    mutating func setBodyAppearance(_ appearance: BodyAppearancePreset, for id: CADID) -> Bool {
-        guard active[id] != nil, let index = package.manifest.bodies.firstIndex(where: { $0.id == id }),
-              package.manifest.bodies[index].appearance != appearance else { return false }
-        package.manifest.bodies[index].appearance = appearance
-        return true
+    mutating func setBodyAppearance(_ appearance: BodyAppearancePreset, for ids: Set<CADID>) -> Bool {
+        guard !ids.isEmpty, ids.allSatisfy({ active[$0] != nil }) else { return false }
+        var changed = false
+        for index in package.manifest.bodies.indices {
+            let record = package.manifest.bodies[index]
+            guard ids.contains(record.id), record.appearance != appearance else { continue }
+            package.manifest.bodies[index].appearance = appearance
+            changed = true
+        }
+        return changed
     }
     private func feature(id: CADID) -> Feature? { featureIndices[id].map { package.manifest.features[$0] } }
 

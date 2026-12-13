@@ -195,9 +195,11 @@ struct MacCadMCP {
              requiring: ["revision", "featureID", "distance"]),
         tool("set_parameters", "Replace the document's named parameter definitions using native {name, kind, formula} records. Read the manifest before changing a subset.",
              ["revision": integer, "parameters": ["type": "array", "items": object]], requiring: ["revision", "parameters"]),
-        tool("set_body", "Set a body's name, appearance, or visibility as one undoable edit. Choose appearance or customFinish with hex (#RRGGBB), metallic (0–1) and roughness (0.01–1).",
+        tool("set_body", "Set a body's name, appearance, or visibility as one undoable edit. Choose appearance or customFinish with hex (#RRGGBB), metallic (0–1) and roughness (0.01–1), or copyAppearanceFrom a body ID. additionalBodies receives only the finish.",
              ["revision": integer, "body": string, "name": string, "visible": boolean,
-              "appearance": choice(BodyAppearancePreset.allCases.map(\.rawValue)), "customFinish": customFinish], requiring: ["revision", "body"]),
+              "appearance": choice(BodyAppearancePreset.allCases.map(\.rawValue)), "customFinish": customFinish,
+              "copyAppearanceFrom": string, "additionalBodies": ["type": "array", "items": string, "maxItems": 255] as Object],
+             requiring: ["revision", "body"]),
         tool("set_sketch_visibility", "Show or hide a finished sketch in Solid.",
              ["revision": integer, "sketch": string, "visible": boolean], requiring: ["revision", "sketch", "visible"]),
         tool("set_units", "Set the document display length unit.", ["revision": integer, "unit": choice(["mm", "cm", "m", "in"])],
@@ -1242,11 +1244,30 @@ struct MacCadMCP {
             bodyID = body.id
             guard let index = package.manifest.bodies.firstIndex(where: { $0.id == body.id }) else { throw MCPFailure("Unknown body.") }
             let record = package.manifest.bodies[index]
+            let additional: [CADID] = try args.optional("additionalBodies") ?? []
+            let ids = Set(additional)
+            guard additional.count <= 255, ids.count == additional.count, !ids.contains(body.id),
+                  ids.allSatisfy({ part.active[$0] != nil }) else {
+                throw MCPFailure("Use up to 255 distinct additional active bodies, excluding the first body.")
+            }
+            let choices = ["appearance", "customFinish", "copyAppearanceFrom"].filter { args.values[$0] != nil }
+            guard choices.count == 1 || (choices.isEmpty && additional.isEmpty) else {
+                throw MCPFailure("Choose one finish using appearance, customFinish or copyAppearanceFrom.")
+            }
             let appearance: BodyAppearancePreset
-            if let finish: BodyFinish = try args.optional("customFinish") {
-                guard args.values["appearance"] == nil else { throw MCPFailure("Choose a preset or a custom finish.") }
+            if let source: CADID = try args.optional("copyAppearanceFrom") {
+                guard part.active[source] != nil, let origin = package.manifest.bodies.first(where: { $0.id == source }) else {
+                    throw MCPFailure("Choose an active body to copy its finish.")
+                }
+                appearance = origin.appearance
+            } else if let finish: BodyFinish = try args.optional("customFinish") {
                 appearance = .custom(finish)
             } else { appearance = try args.optional("appearance") ?? record.appearance }
+            if !ids.isEmpty {
+                for i in package.manifest.bodies.indices where ids.contains(package.manifest.bodies[i].id) {
+                    package.manifest.bodies[i].appearance = appearance
+                }
+            }
             package.manifest.bodies[index] = try BodyRecord(id: body.id, name: args.optional("name") ?? record.name,
                                                           visible: args.optional("visible") ?? record.visible,
                                                           appearance: appearance)

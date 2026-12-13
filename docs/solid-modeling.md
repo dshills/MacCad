@@ -138,6 +138,12 @@ Choose **Custom Finish…** to fine-tune a preset or edit an existing custom fin
 
 Try the [Pictor sample dial](../Examples/README.md#95-pictor-sample-dial) to compare twelve finishes side by side. The color and surface values travel with the document. STEP export retains any original imported colors.
 
+### Match a finish across bodies
+
+Filter the navigator by a body name or component. Scroll down to **Bodies** and open the palette beside the eye. Check the scope and count at the top. Clearing the filter can include **all** bodies, including hidden ones. Choose a preset or **From Document** to reuse a custom finish by its source body. The menu shows one source for each distinct combination of color, metallic and roughness.
+
+The finish is copied once. You can still adjust any of the bodies independently. **Undo** restores each one's previous finish in a single step. Try [matching all twelve samples on Pictor](../Examples/README.md#match-the-pictor-samples).
+
 New **Body Pattern**, **Mirror Body**, **Split Body** and linked instance outputs start with the source body's appearance. Each copy keeps its own setting after that. Editing the source finish later leaves existing copies alone. Temporarily removing a pattern row or hiding a split half preserves its finish for when it returns. **Default** still shows the original model or STEP color.
 
 ## Drill a hole or bolt circle

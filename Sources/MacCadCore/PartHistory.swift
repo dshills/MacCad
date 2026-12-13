@@ -1197,8 +1197,12 @@ public final class PartHistory {
     }
 
     public func setBodyAppearance(_ appearance: BodyAppearancePreset, for id: CADID) throws -> Bool {
+        try setBodyAppearance(appearance, for: [id])
+    }
+
+    public func setBodyAppearance(_ appearance: BodyAppearancePreset, for ids: Set<CADID>) throws -> Bool {
         var result = current
-        guard result.setBodyAppearance(appearance, for: id) else { return false }
+        guard result.setBodyAppearance(appearance, for: ids) else { return false }
         try commit(Candidate(generation: generation, result: result, downstreamProblems: [], insertionContinuation: nil))
         return true
     }

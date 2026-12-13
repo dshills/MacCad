@@ -2094,7 +2094,9 @@ def check_custom_finish(client, scratch):
 
     steps = [{"command": "maccad_create_sketch", "as": "sk",
               "arguments": dict(plane="XY", shape="rectangle", width=24, height=16)},
-             {"command": "maccad_extrude", "arguments": dict(sketch="$sk", distance=4)}]
+             {"command": "maccad_extrude", "as": "part", "arguments": dict(sketch="$sk", distance=4)},
+             {"command": "maccad_body_pattern", "arguments": dict(target="$part.bodyID", plane="XY",
+              pattern=dict(type="rectangular", columns=3, rows=1, columnSpacing=28))}]
     plan = wait_for_plan(client, doc, edit("preview_plan", steps=steps), "ready")
     stock = call("apply_plan", planId=plan["planId"])["bodies"][0]
     body = stock["id"]
@@ -2113,6 +2115,24 @@ def check_custom_finish(client, scratch):
     assert finish() is None
     edit("history", action="redo")
     assert finish() == expected
+    records = call("get_model")["manifest"]["bodies"]
+    first, second = [entry["id"] for entry in records if entry["id"] != body]
+    for options in [dict(copyAppearanceFrom=body, additionalBodies=[first]),
+                    dict(copyAppearanceFrom=body, additionalBodies=[second, second]),
+                    dict(appearance="steel", copyAppearanceFrom=body),
+                    dict(name="Ignored", additionalBodies=[second])]:
+        edit("set_body", body=first, error=True, **options)
+    assert call("get_model")["manifest"]["bodies"] == records
+    edit("set_body", body=first, name="First", copyAppearanceFrom=body, additionalBodies=[second])
+    assigned = call("get_model")["manifest"]["bodies"]
+    assert all(b.get("appearance") == expected for b in assigned)
+    assert [b["id"] for b in assigned if b["name"] == "First"] == [first]
+    edit("history", action="undo")
+    assert call("get_model")["manifest"]["bodies"] == records
+    edit("history", action="redo")
+    edit("set_body", body=body, appearance="plastic")
+    assert all(b["appearance"] == expected for b in call("get_model")["manifest"]["bodies"] if b["id"] != body)
+    edit("history", action="undo")
     path = str(scratch / "Gold sample.maccad")
     call("save_document", path=path)
     call("close_document")

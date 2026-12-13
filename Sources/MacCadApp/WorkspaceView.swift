@@ -3101,6 +3101,7 @@ private struct NavigatorSidebarView: View {
                         Spacer()
                         if hasAssemblies { Toggle("By Assembly", isOn: $groupBodiesByAssembly).toggleStyle(.button).controlSize(.small) }
                         if !part.bodies.isEmpty {
+                            bodyFinishMenu(matching: matchingBodyIDs, filtered: filter.isActive || componentScoped)
                             bodyVisibilityMenu(matching: matchingBodyIDs,
                                                filtered: (filter.isActive || componentScoped) && matchingBodyIDs.count < part.bodies.count)
                         }
@@ -3136,6 +3137,33 @@ private struct NavigatorSidebarView: View {
                 }
             }.padding(12).frame(maxWidth: .infinity, alignment: .topLeading)
         }
+    }
+
+    private func bodyFinishMenu(matching ids: Set<CADID>, filtered: Bool) -> some View {
+        let scope = filtered ? "Matching Bodies" : "All Bodies"
+        let title = "Finish \(scope) (\(ids.count))"
+        return Menu {
+            Text(title)
+            Divider()
+            ForEach(BodyAppearancePreset.allCases, id: \.self) { preset in
+                Button(preset.displayName) { document.setBodyAppearance(preset, for: ids) }
+            }
+            if !document.customFinishSamples.isEmpty {
+                Divider()
+                Menu("From Document") {
+                    ForEach(document.customFinishSamples) { sample in
+                        Button("\(sample.name) · \(sample.appearance.displayName)") {
+                            document.setBodyAppearance(sample.appearance, for: ids)
+                        }
+                    }
+                }
+            }
+        } label: {
+            Label(title, systemImage: "paintpalette").labelStyle(.iconOnly)
+        }
+        .menuStyle(.borderlessButton).fixedSize().controlSize(.small)
+        .help(title).accessibilityLabel(title)
+        .disabled(ids.isEmpty || !document.canStartFeature)
     }
 
     private func bodyVisibilityMenu(matching: Set<CADID>, filtered: Bool) -> some View {

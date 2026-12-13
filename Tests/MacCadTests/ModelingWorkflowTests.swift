@@ -1,3 +1,4 @@
+import MacCadCore
 import MacCadSketch
 import XCTest
 @testable import MacCad
@@ -40,6 +41,38 @@ final class ModelingWorkflowTests: XCTestCase {
         XCTAssertEqual(try destination.firstBody().id, proposed.id)
         await source.discardRecovery()
         await destination.discardRecovery()
+    }
+
+    @MainActor func testFilteredFinishRecordsOneStepAndRestoresDifferentMaterials() async throws {
+        let history = makeHistory()
+        let sketch = try Feature.rectSketch(.zero, Point2(20, 12))
+        let other = try Feature.rectSketch(Point2(40, 0), Point2(70, 12))
+        try await append([sketch, .extrude(sketch.id, distance: 8), other, .extrude(other.id, distance: 4)], to: history)
+        let a = try XCTUnwrap(history.current.bodies.first), b = try XCTUnwrap(history.current.bodies.last)
+        XCTAssertNotEqual(a.id, b.id)
+        XCTAssertTrue(try history.setBodyAppearance(.steel, for: a.id))
+        XCTAssertFalse(try history.setBodyAppearance(.brass, for: [a.id, CADID()]))
+        let doc = try await saveAndOpenDocument(history)
+        let gold = BodyAppearancePreset.custom(try BodyFinish(hex: "#FFA811", metallic: 0.9, roughness: 0.27))
+        try doc.startWorkflowRecording()
+        doc.setBodyAppearance(gold, for: [a.id, b.id])
+        let steps = try doc.stopWorkflowRecording()
+        XCTAssertEqual(steps.count, 1)
+        XCTAssertEqual(doc.customFinishSamples.count, 1)
+        XCTAssertEqual(doc.bodyAppearance(for: a.id), gold)
+        XCTAssertEqual(doc.bodyAppearance(for: b.id), gold)
+        doc.undo()
+        XCTAssertEqual(doc.bodyAppearance(for: a.id), .steel)
+        XCTAssertEqual(doc.bodyAppearance(for: b.id), .default)
+        let workflow = try ModelingWorkflow(name: "Gold finish", steps: steps)
+        let automation = MacCadMCP(application: Application())
+        try automation.beginPlan(workflow.plan(values: [:]), in: doc, revision: doc.part.package.manifest.revision)
+        try await waitUntil { doc.modelingPlan?.phase != .preparing }
+        XCTAssertEqual(doc.modelingPlan?.phase, .ready, doc.modelingPlan?.issue ?? "")
+        doc.keepChange()
+        XCTAssertEqual(doc.bodyAppearance(for: a.id), gold)
+        XCTAssertEqual(doc.bodyAppearance(for: b.id), gold)
+        await doc.discardRecovery()
     }
 
     @MainActor func testWorkflowLibraryReopensImportsNewIdentityAndPreservesDamagedFile() throws {

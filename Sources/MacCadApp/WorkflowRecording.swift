@@ -40,17 +40,39 @@ struct WorkflowRecording {
             try edited.add(.setUnits, ["unit": after.displayLengthUnit.rawValue])
         }
         let oldBodies = Dictionary(uniqueKeysWithValues: before.bodies.map { ($0.id, $0) })
+        func setFinish(_ preset: BodyAppearancePreset, in args: inout Object) {
+            if case .custom(let finish) = preset {
+                args["customFinish"] = ["hex": finish.hex, "metallic": finish.metallic, "roughness": finish.roughness] as Object
+            } else { args["appearance"] = preset.rawValue }
+        }
+        // Record a finish sweep as one command per color and set of targets.
+        var finishOrder: [BodyAppearancePreset] = []
+        var byFinish: [BodyAppearancePreset: [String]] = [:]
         for body in after.bodies where current.active[body.id] != nil {
             guard let prior = oldBodies[body.id], prior != body else { continue }
             var args: Object = ["body": body.id.description]
             if body.name != prior.name { args["name"] = body.name }
             if body.visible != prior.visible { args["visible"] = body.visible }
             if body.appearance != prior.appearance {
-                if case .custom(let finish) = body.appearance {
-                    args["customFinish"] = ["hex": finish.hex, "metallic": finish.metallic, "roughness": finish.roughness] as Object
-                } else { args["appearance"] = body.appearance.rawValue }
+                if body.name == prior.name && body.visible == prior.visible {
+                    if byFinish[body.appearance] == nil { finishOrder.append(body.appearance) }
+                    byFinish[body.appearance, default: []].append(body.id.description)
+                    continue
+                }
+                setFinish(body.appearance, in: &args)
             }
             try edited.add(.setBody, args)
+        }
+        for preset in finishOrder {
+            var targets = (byFinish[preset] ?? [])[...]
+            while let first = targets.popFirst() {
+                var args: Object = ["body": first]
+                let rest = targets.prefix(255)
+                if !rest.isEmpty { args["additionalBodies"] = Array(rest) }
+                targets = targets.dropFirst(rest.count)
+                setFinish(preset, in: &args)
+                try edited.add(.setBody, args)
+            }
         }
         for feature in after.features where before.sketchVisibility[feature.id.description] != after.sketchVisibility[feature.id.description] {
             guard case .sketch = feature.parameters else { continue }

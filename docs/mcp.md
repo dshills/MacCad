@@ -867,6 +867,14 @@ For a custom finish, omit `appearance` and send `customFinish` with an opaque sR
 
 Read the result in `manifest.bodies[].appearance`. A custom finish returns the three fields together, a preset returns its name, and Default omits the field.
 
+To finish a group in one edit, provide the first `body` and up to 255 distinct `additionalBodies`. Only the first body receives optional `name` or `visible` changes. Choose one of `appearance`, `customFinish` or `copyAppearanceFrom`. The latter copies another active body's setting once, including Default. It leaves an imported body's original color on that body.
+
+```json
+{"command":"maccad_set_body","arguments":{"body":"<Sample 01 ID>","additionalBodies":["<Sample 02 ID>","<Sample 03 ID>"],"copyAppearanceFrom":"<Selector ID>"}}
+```
+
+Use [Pictor](../Examples/README.md#match-the-pictor-samples) and include the remaining nine sample IDs to match the full dial. A repeated or unavailable target rejects the entire edit.
+
 Call `maccad_studio` with `action: "show"` to open Photo Studio in the chosen document. The following arguments apply the Showcase preset, adjust the reflected highlights and fit the housing to an isometric view.
 
 ~~~json
