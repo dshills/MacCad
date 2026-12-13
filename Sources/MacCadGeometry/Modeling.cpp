@@ -4174,7 +4174,7 @@ MCGStatus mcg_helical_gear(const MCGCurve *curves, size_t count, double width, d
     if (!out) { return status(MCG_INVALID_INPUT, "A gear output is required."); }
     *out = nullptr;
     if (!curves || count < 3 || count > 60 * 16 + 1 || !startKey || !*startKey || !endKey || !*endKey) {
-        return status(MCG_INVALID_INPUT, "Supply an external gear profile and both cap identifiers.", MCG_INPUT_PROFILE);
+        return status(MCG_INVALID_INPUT, "Supply a gear profile and both cap identifiers.", MCG_INPUT_PROFILE);
     }
     if (herringbone != 0 && herringbone != 1) { return status(MCG_INVALID_INPUT, "Choose a valid gear tooth layout."); }
     if (!(width >= 0.1 && width <= 1000 && std::abs(twist) <= kPi / 2 + 1e-12)) {
@@ -4190,7 +4190,7 @@ MCGStatus mcg_helical_gear(const MCGCurve *curves, size_t count, double width, d
                 if (edge.kind == MCG_ARC || edge.kind == MCG_CIRCLE) {
                     if (edge.center.x != 0 || edge.center.y != 0 || !dimension(edge.radius)
                         || (edge.kind == MCG_ARC && !(std::isfinite(edge.startAngle) && edge.sweep > 0 && edge.sweep < kPi / 2))) {
-                        return status(MCG_INVALID_INPUT, "Use concentric tooth arcs and a centered bore.", MCG_INPUT_PROFILE);
+                        return status(MCG_INVALID_INPUT, "Keep the tooth arcs and any circular bore or rim concentric.", MCG_INPUT_PROFILE);
                     }
                 } else if ((edge.kind != MCG_LINE && edge.kind != MCG_SPLINE)
                            || !localProfilePoint(edge.start) || !localProfilePoint(edge.end)) {
@@ -4198,26 +4198,32 @@ MCGStatus mcg_helical_gear(const MCGCurve *curves, size_t count, double width, d
                 }
                 section.push_back(profileCurve(edge));
             }
-            const auto loops = classifiedProfileLoops(section, base);
-            if (loops.empty() || loops.size() > 2 || !loops.front().containers.empty()
-                || (loops.size() == 2 && (!isImmediateHole(loops[1], loops[0], 0) || loops[1].curveIndices.size() != 1
-                    || !section[loops[1].curveIndices.front()].isFullCircle()))) {
-                return status(MCG_INVALID_INPUT, "Use one external tooth outline with an optional circular bore.", MCG_INPUT_PROFILE);
+            auto loops = classifiedProfileLoops(section, base);
+            const auto circular = [&](const Loop &loop) {
+                return loop.curveIndices.size() == 1 && section[loop.curveIndices.front()].isFullCircle();
+            };
+            const size_t outer = loops.size() == 2 && !loops.front().containers.empty() ? 1 : 0;
+            if (loops.empty() || loops.size() > 2 || !loops[outer].containers.empty()
+                || (loops.size() == 1 && circular(loops[0]))
+                || (loops.size() == 2 && (!isImmediateHole(loops[1 - outer], loops[outer], outer)
+                    || circular(loops[0]) == circular(loops[1])))) {
+                return status(MCG_INVALID_INPUT, "Use one tooth outline with an optional circular bore or outer rim.", MCG_INPUT_PROFILE);
             }
-            auto start = profileFace(loops, 0, base);
+            auto start = profileFace(loops, outer, base);
             GProp_GProps area;
             BRepGProp::SurfaceProperties(start, area, 1e-12);
             start.Reverse();
             gp_Trsf placement;
             placement.SetRotation(base.Axis(), herringbone ? 0 : twist);
             placement.SetTranslationPart(gp_Vec(0, 0, width));
-            const auto top = TopoDS::Wire(loops.front().wire.Moved(TopLoc_Location(placement)));
-            BRepBuilderAPI_MakeFace end(base.Translated(gp_Vec(0, 0, width)), top, true);
-            if (loops.size() == 2) {
-                // The bore seam is straight, independent of the tooth rotation.
-                end.Add(TopoDS::Wire(loops[1].wire.Reversed().Moved(translationLocation(gp_Vec(0, 0, width)))));
+            // Rotate only the teeth. The cylinder seam stays straight for
+            // both a pinion's inner bore and an internal gear's outer rim.
+            const auto lift = translationLocation(gp_Vec(0, 0, width));
+            for (auto &loop : loops) {
+                loop.wire = TopoDS::Wire(loop.wire.Moved(circular(loop) ? lift : TopLoc_Location(placement)));
             }
-            std::vector<AnalyticBoundaryFace> faces{{start, startKey, 0}, {end.Face(), endKey, 1}};
+            const auto end = profileFace(loops, outer, base.Translated(gp_Vec(0, 0, width)));
+            std::vector<AnalyticBoundaryFace> faces{{start, startKey, 0}, {end, endKey, 1}};
             std::vector<ProfileWallName> names;
             names.reserve(herringbone ? 2 * count : count);
             faces.reserve(names.capacity() + 2);
@@ -4226,9 +4232,9 @@ MCGStatus mcg_helical_gear(const MCGCurve *curves, size_t count, double width, d
             // ends to the shared mid-plane. Only the tooth walls split there.
             for (int returning = 0; returning <= herringbone; ++returning) {
                 for (size_t i = 0; i < count; ++i) {
-                    const bool bore = section[i].isFullCircle();
-                    if (returning && bore) { continue; }
-                    const double reach = herringbone && !bore ? width / 2 : width;
+                    const bool cylinder = section[i].isFullCircle();
+                    if (returning && cylinder) { continue; }
+                    const double reach = herringbone && !cylinder ? width / 2 : width;
                     auto wall = gearWall(curves[i], rotation, returning ? width : 0, reach, twist);
                     if (wall.IsNull()) { return status(MCG_INVALID_SHAPE, "Could not build a helical gear wall."); }
                     if (returning) { wall.Reverse(); }

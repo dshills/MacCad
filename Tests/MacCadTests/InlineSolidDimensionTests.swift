@@ -166,7 +166,17 @@ final class InlineSolidDimensionTests: XCTestCase {
         let maximum = angle.bounds(at: mirrored.helixAngle).upperBound
         XCTAssertEqual(maximum, atan(.pi * mirrored.pitchDiameter / (2 * mirrored.faceWidth)), accuracy: 1e-12)
         edit.setInternalGear(true, unit: .inch)
-        XCTAssertFalse(try edit.resolvedSpurGear(unit: .inch).herringbone)
+        let ring = try edit.resolvedSpurGear(unit: .inch)
+        XCTAssertTrue(ring.herringbone)
+        XCTAssertEqual(ring.helixAngle, mirrored.helixAngle)
+        XCTAssertEqual(ring.centerTwist * ring.pitchDiameter, mirrored.centerTwist * mirrored.pitchDiameter, accuracy: 1e-12)
+        XCTAssertEqual(ring.faceTwist, 0)
+        edit.setHerringbone(false, unit: .inch)
+        XCTAssertFalse(edit.herringbone)
+        let ringAngle = try XCTUnwrap(ModelNumericInput(.gearHelix, for: edit, sketchSpace: .datum, unit: .inch))
+        XCTAssertEqual(ringAngle.bounds(at: 0).upperBound, atan(.pi * ring.pitchDiameter / (4 * ring.faceWidth)), accuracy: 1e-12)
+        edit.setHerringbone(true, unit: .inch)
+        XCTAssertEqual(try edit.resolvedSpurGear(unit: .inch), ring)
         edit.setInternalGear(false, unit: .inch)
         XCTAssertEqual(try edit.resolvedSpurGear(unit: .inch), mirrored)
         edit.setHerringbone(false, unit: .inch)
@@ -174,11 +184,12 @@ final class InlineSolidDimensionTests: XCTestCase {
         XCTAssertEqual(edit.gearHelix, "lean")
     }
 
-    @MainActor func testHelixAngleKeepsItsDriverAcrossUnitsAndSuppressesItForRings() throws {
+    @MainActor func testHelixAngleKeepsItsDriverAcrossUnitsAndRingTypeChanges() throws {
         let doc = try makeDocument()
         defer { doc.cancelOperations() }
         let command = try XCTUnwrap(CommandSearch.Command.search("helical gear", in: doc).defaultCommand)
         XCTAssertEqual(command, .modeling(.spurGear))
+        XCTAssertEqual(CommandSearch.Command.search("herringbone ring", in: doc).defaultCommand, command)
         command.run(in: doc)
         let values: [String: ParameterValue] = ["tooth_lean": .init(kind: .angle, value: .pi / 6)]
         var draft = try XCTUnwrap(doc.command).usingParameters(values)
@@ -204,9 +215,21 @@ final class InlineSolidDimensionTests: XCTestCase {
         XCTAssertEqual(try edit.resolvedSpurGear(unit: .inch).faceTwist, -gear.faceTwist, accuracy: 1e-12)
         edit.setInternalGear(true, unit: .inch)
         let ring = try edit.feature(unit: .inch)
-        XCTAssertNil(ModelNumericInput(.gearHelix, for: edit, sketchSpace: .datum))
-        XCTAssertFalse(ring.expressions.contains { $0.field == .gearHelix })
-        XCTAssertFalse(InlineSolidDimension.fields(of: ring.parameters).contains { $0.0 == .gearHelix })
+        guard case .spurGear(let internalGear) = ring.parameters else { return XCTFail("Expected a ring gear.") }
+        XCTAssertTrue(internalGear.isInternal)
+        XCTAssertLessThan(internalGear.faceTwist, 0)
+        XCTAssertEqual(ring.expressions, left.expressions)
+        let ringFields = InlineSolidDimension.fields(of: ring.parameters)
+        XCTAssertEqual(try XCTUnwrap(ringFields.first { $0.0 == .gearHelix }?.2), -.pi / 6, accuracy: 1e-12)
+        XCTAssertFalse(ringFields.contains { $0.0 == .gearBore || $0.0 == .gearProfileShift })
+        var reopened = ModelCommand(id: ring.id, kind: .spurGear, amount: "")
+        reopened.loadSpurGear(internalGear, unit: .mm)
+        reopened = reopened.usingParameters(values, expressions: ring.expressions)
+        XCTAssertEqual(try reopened.feature(unit: .mm), ring)
+        let ringInput = try XCTUnwrap(ModelNumericInput(.gearHelix, for: reopened, sketchSpace: .datum, unit: .mm))
+        _ = try ringInput.scrub(to: .pi / 9, unit: .mm, gesture: nil, previous: nil, in: &reopened)
+        XCTAssertNotNil(ringInput.linkedExpression(in: reopened, unit: .mm))
+        XCTAssertEqual(try reopened.resolvedSpurGear(unit: .mm).helixAngle, .pi / 9, accuracy: 1e-12)
         edit.setInternalGear(false, unit: .inch)
         XCTAssertEqual(try edit.feature(unit: .inch), left)
 

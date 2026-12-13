@@ -688,7 +688,8 @@ extension Feature.Parameters {
                 (p.isInternal ? .gearRim : .gearBore, .length), (.gearThinning, .length), (.gearPhase, .angle),
                 (.gearPressure, .angle)
             ]
-            if !p.isInternal { fields += [(.gearProfileShift, .number), (.gearHelix, .angle)] }
+            if !p.isInternal { fields.append((.gearProfileShift, .number)) }
+            fields.append((.gearHelix, .angle))
             return fields
         case .socketHeadFastener(let p):
             return p.seatAlignment == nil ? [(.amount, .length)] :

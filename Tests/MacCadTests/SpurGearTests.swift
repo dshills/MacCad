@@ -31,7 +31,6 @@ final class SpurGearTests: XCTestCase {
         XCTAssertThrowsError(try SpurGearParameters(teeth: 20, module: 2, faceWidth: 80, helixAngle: limit))
         XCTAssertThrowsError(try SpurGearParameters(teeth: 20, module: 2, faceWidth: 80, helixAngle: limit + 0.01,
                                                     herringbone: true))
-        XCTAssertThrowsError(try SpurGearParameters(teeth: 40, module: 2, faceWidth: 6, rimThickness: 10, herringbone: true))
         let formula = FeatureExpression(field: .gearHelix, formula: try .init("hand", unit: .mm))
         var feature = Feature.Parameters.spurGear(gear)
         for angle in [0, -limit] {
@@ -104,7 +103,82 @@ final class SpurGearTests: XCTestCase {
             XCTAssertThrowsError(try SpurGearParameters(teeth: 20, module: 2, faceWidth: 80, helixAngle: angle))
         }
         XCTAssertThrowsError(try SpurGearParameters(teeth: 20, module: 2, faceWidth: 4, helixAngle: .pi / 4 + 0.01))
-        XCTAssertThrowsError(try SpurGearParameters(teeth: 40, module: 2, faceWidth: 4, rimThickness: 3, helixAngle: 0.1))
+    }
+
+    func testInternalHelixExpressionsPreserveRingDimensionsAndChoiceThroughZero() throws {
+        let formula = FeatureExpression(field: .gearHelix, formula: try .init("lean", unit: .mm))
+        let id = CADID()
+        for paired in [false, true] {
+            let ring = try SpurGearParameters(teeth: 40, module: 1, faceWidth: 80, phase: 0.22,
+                                              rimThickness: 3, herringbone: paired)
+            let limit = SpurGearParameters.maximumHelixAngle(pitchDiameter: 40, faceWidth: 80, herringbone: paired)
+            var feature = Feature.Parameters.spurGear(ring)
+            let fields = Dictionary(uniqueKeysWithValues: feature.expressionFields)
+            XCTAssertEqual(fields[.gearHelix], .angle)
+            XCTAssertNil(fields[.gearProfileShift])
+            XCTAssertNil(fields[.gearBore])
+            for angle in [limit, 0, -limit] {
+                feature = try feature.resolving([formula], parameters: ["lean": .init(kind: .angle, value: angle)])
+                guard case .spurGear(let gear) = feature else { return XCTFail("Lost ring gear.") }
+                XCTAssertEqual(gear.helixAngle, angle)
+                XCTAssertEqual(gear.herringbone, paired)
+                XCTAssertEqual(gear.spanTwist, angle == 0 ? 0 : copysign(.pi / 2, angle), accuracy: 1e-12)
+                XCTAssertEqual(try gear.profile(id: id), try ring.profile(id: id))
+                let data = try JSONEncoder().encode(gear)
+                if angle == 0 { XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("helixAngle")) }
+                feature = .spurGear(try JSONDecoder().decode(SpurGearParameters.self, from: data))
+                XCTAssertEqual(feature, .spurGear(gear))
+            }
+            XCTAssertThrowsError(try feature.resolving([formula], parameters: ["lean": .init(kind: .angle, value: limit + 0.01)]))
+            XCTAssertThrowsError(try SpurGearParameters(teeth: 40, module: 1, faceWidth: 8, boreDiameter: 1,
+                                                        rimThickness: 3, helixAngle: 0.3, herringbone: paired))
+            XCTAssertThrowsError(try SpurGearParameters(teeth: 40, module: 1, faceWidth: 8, rimThickness: 3,
+                                                        profileShift: 0.1, helixAngle: 0.3, herringbone: paired))
+        }
+    }
+
+    func testHelicalAndHerringboneRingsKeepOneOuterWallAndTurnAtPitch() async throws {
+        let service = geometry, id = CADID(), phase = -0.17
+        func ring(_ angle: Double, paired: Bool) throws -> SpurGearParameters {
+            try SpurGearParameters(teeth: 36, module: 1, faceWidth: 12, toothThinning: 0.075, phase: phase,
+                                   rimThickness: 3, helixAngle: angle, herringbone: paired)
+        }
+        let straight = try await service.spurGear(ring(0, paired: true), id: id)
+        let original = try await service.scene(for: straight)
+        let caps = Set(original.mesh.planarFaceKeys.compactMap { original.mesh.faceReferences[$0] })
+        XCTAssertEqual(caps.count, 2)
+        for (angle, paired) in [(0.34, false), (-0.34, true)] {
+            let gear = try ring(angle, paired: paired)
+            let solid = try await service.spurGear(gear, id: id)
+            let scene = try await service.scene(for: solid)
+            let mesh = scene.mesh, radius = gear.outsideDiameter / 2
+            assertSolid(scene.properties, volume: original.properties.volume, min: SIMD3(-radius, -radius, 0),
+                        max: SIMD3(radius, radius, 12), volumeAccuracy: 1e-4)
+            XCTAssertEqual(Set(mesh.planarFaceKeys.compactMap { mesh.faceReferences[$0] }), caps)
+            XCTAssertEqual(mesh.cylindricalFaceKeys.count, 1)
+            let rims = mesh.circularEdges.filter { abs($0.radius - radius) < 1e-7 }
+            XCTAssertEqual(rims.count, 2)
+            for (rim, z) in zip(rims.sorted(by: { $0.center.z < $1.center.z }), [0.0, 12]) {
+                assertDistance(mesh.worldPoint(rim.center), SIMD3(0, 0, z), accuracy: 1e-6)
+            }
+            // A real interior cut must match the same pitch travel as an
+            // external pinion of the same hand. Both flanks bound tooth zero.
+            let height = paired ? 9.0 : 6.0
+            let cut = try await service.section(of: solid, origin: SIMD3(0, 0, height), normal: SIMD3(0, 0, 1))
+            let section = try XCTUnwrap(cut)
+            XCTAssertEqual(section.area, original.properties.volume / 12, accuracy: 1e-4)
+            var samples = [(0.0, mesh), (height, section.mesh), (12.0, mesh)]
+            if paired { samples.append((6, mesh)) }
+            for (z, surface) in samples {
+                let advance = (paired ? min(z, 12 - z) : z) * tan(angle)
+                for sign in [-1.0, 1.0] {
+                    let bearing = phase + (advance + sign * (.pi / 2 - 0.075) / 2) / 18
+                    let target = SIMD3(18 * cos(bearing), 18 * sin(bearing), z)
+                    let error = surface.vertices.map { simd_distance($0.position + surface.origin, target) }.min()
+                    XCTAssertLessThan(try XCTUnwrap(error), 1e-4, "Pitch flank at height \(z), angle \(angle)")
+                }
+            }
+        }
     }
 
     func testHelicalGearTurnsAtConstantRateWithoutChangingSectionOrBore() async throws {
@@ -759,12 +833,13 @@ extension SpurGearTests {
 }
 
 extension SpurGearTests {
-    @MainActor func testRingGearCommandUsesOnlyTheRimFormulaAndResizesTheOutsideAfterReopen() async throws {
+    @MainActor func testRingGearCommandKeepsRimAndHelixFormulasThroughStraightTeethAndReopen() async throws {
         let history = makeHistory()
-        func parameters(_ rim: Int) throws -> [DocumentParameter] {
-            [.init(name: "ring_stock", kind: .length, formula: try .init("\(rim) mm", unit: .mm))]
+        func parameters(_ rim: Int, lean: Int) throws -> [DocumentParameter] {
+            [.init(name: "ring_stock", kind: .length, formula: try .init("\(rim) mm", unit: .mm)),
+             .init(name: "ring_lean", kind: .angle, formula: try .init("\(lean) deg", unit: .mm))]
         }
-        try await setParameters(parameters(4), in: history)
+        try await setParameters(parameters(4, lean: 0), in: history)
         let doc = try await openDocument(copyOf: history.current.package)
         defer { doc.cancelOperations() }
         doc.beginCommand(.spurGear)
@@ -775,6 +850,8 @@ extension SpurGearTests {
             $0.gearModule = "2"
             $0.amount = "5"
             $0.gearRim = "ring_stock"
+            $0.gearHelix = "ring_lean"
+            $0.setHerringbone(true, unit: .mm)
         }
         let original = try doc.firstPreviewBody()
         XCTAssertEqual(original.scene.properties.maximum.x, 42.5, accuracy: 1e-5)
@@ -785,19 +862,26 @@ extension SpurGearTests {
         await doc.changeAndApply { $0.gearRim = "ring_stock" }
         let ring = try XCTUnwrap(doc.selectedRecord)
         let body = try doc.firstBody()
-        XCTAssertEqual(ring.expressions.map(\.field), [.gearRim])
+        XCTAssertEqual(ring.expressions.map(\.field), [.gearRim, .gearHelix])
         let fields = InlineSolidDimension.fields(of: ring.parameters).map { $0.0 }
         XCTAssertTrue(fields.contains(.gearRim))
+        XCTAssertTrue(fields.contains(.gearHelix))
         XCTAssertFalse(fields.contains(.gearBore))
+        XCTAssertFalse(fields.contains(.gearProfileShift))
         doc.editFeature(ring.id)
         XCTAssertEqual(doc.command?.internalGear, true)
         XCTAssertEqual(doc.command?.gearRim, "ring_stock")
+        XCTAssertEqual(doc.command?.gearHelix, "ring_lean")
+        XCTAssertEqual(doc.command?.herringbone, true)
         doc.cancelCommand()
         history.open(try await history.prepareOpen(doc.part.package))
-        try await setParameters(parameters(7), in: history, checkDownstream: true)
+        try await setParameters(parameters(7, lean: -20), in: history, checkDownstream: true)
         let reopened = try await roundTrip(history, named: "Larger ring.maccad")
         let larger = try XCTUnwrap(reopened.versions[body.version])
         XCTAssertEqual(larger.scene.properties.maximum.x, 45.5, accuracy: 1e-5)
+        // The teeth split into two halves, while both caps and the rim remain whole.
+        XCTAssertEqual(larger.scene.mesh.faceReferences.count, 2 * body.scene.mesh.faceReferences.count - 3)
+        XCTAssertEqual(larger.scene.mesh.cylindricalFaceKeys.count, 1)
         let extraStock = Double.pi * (45.5 * 45.5 - 42.5 * 42.5) * 5
         XCTAssertEqual(larger.scene.properties.volume - body.scene.properties.volume, extraStock, accuracy: 1e-4)
     }

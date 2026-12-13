@@ -41,6 +41,7 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
     /// Signed, dimensionless rack displacement in modules. Positive shifts move the cutter outward.
     public let profileShift: Double
     /// Signed tooth inclination at the pitch cylinder, relative to the gear axis.
+    /// An internal ring and its external pinion use the same sign on parallel axes.
     public let helixAngle: Double
     /// Reverse tooth inclination at mid-width with no intervening groove.
     public let herringbone: Bool
@@ -85,9 +86,6 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
         self.helixAngle = try requireInRange(helixAngle, Self.helixAngleRange,
                                             "Enter a helix angle from −45° to 45°.", fields: .gearHelix)
         self.herringbone = herringbone
-        if isInternal && (herringbone || helixAngle != 0) {
-            throw ModelInputError("Choose external teeth for a helical gear.", fields: .gearHelix)
-        }
         if abs(spanTwist) > .pi / 2 + 1e-12 {
             let span = herringbone ? "twist to the center" : "total twist"
             throw ModelInputError("Reduce the helix angle or face width to keep the \(span) within 90°.",

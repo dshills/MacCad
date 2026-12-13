@@ -70,8 +70,8 @@ struct InlineSolidDimension: Identifiable, Equatable {
             ]
             if !p.isInternal {
                 fields.append((.gearProfileShift, "Profile Shift", p.profileShift))
-                fields.append((.gearHelix, "Helix Angle", p.helixAngle))
             }
+            fields.append((.gearHelix, "Helix Angle", p.helixAngle))
             return fields
         case .gearRack(let p):
             return [(.gearTeeth, "Teeth", Double(p.teeth)), (.gearModule, "Module", p.module),

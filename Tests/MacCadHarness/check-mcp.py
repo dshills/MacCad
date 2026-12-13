@@ -268,6 +268,7 @@ def check(client, scratch):
     check_herringbone_gears(client, scratch)
     check_gear_profile_shift(client, scratch)
     check_internal_spur_gear(client, scratch)
+    check_helical_ring_gear(client, scratch)
     check_gear_rack(client, scratch)
     check_gear_rack_extensions(client, scratch)
     check_helical_rack(client, scratch)
@@ -4256,7 +4257,9 @@ def assert_gear_tip(call, gear, z, turn, x=0):
     pressure = math.radians(gear["pressureAngleDegrees"])
     radius = gear["tipDiameterMM"] / 2
     tip = math.acos(gear["pitchDiameterMM"] * math.cos(pressure) / (2 * radius))
-    half = gear["pitchToothThicknessMM"] / gear["pitchDiameterMM"] + math.tan(pressure) - pressure - (math.tan(tip) - tip)
+    # The ring's involutes bound the space between teeth, so the correction changes sign.
+    roll = math.tan(pressure) - pressure - (math.tan(tip) - tip)
+    half = gear["pitchToothThicknessMM"] / gear["pitchDiameterMM"] + (-roll if gear["style"] == "internal" else roll)
     angle = math.radians(gear["phaseDegrees"]) + turn + half
     point = [x + radius * math.cos(angle), radius * math.sin(angle), z]
     call("get_topology", body=gear["bodyID"], kind="vertex", expectedCount=1,
@@ -4437,7 +4440,7 @@ def check_internal_spur_gear(client, scratch):
     ring = dict(blank, rimThickness=2)
     for bad in [dict(teeth=33), dict(boreDiameter=1), dict(formulas={"boreDiameter": "0 mm"}),
                 dict(profileShift=0.1), dict(formulas={"profileShift": "0"}),
-                dict(helixAngleDegrees=5), dict(formulas={"helixAngleDegrees": "0 deg"}), dict(herringbone=True),
+                dict(faceWidth=60, helixAngleDegrees=45), dict(formulas={"helixAngleDegrees": "5 mm"}),
                 dict(formulas={"rimThickness": "0.05 mm"})]:
         gear("failed", **dict(ring, **bad))
     gear("failed", **blank, formulas={"rimThickness": "3 mm"})
@@ -4450,8 +4453,8 @@ def check_internal_spur_gear(client, scratch):
     record = plan["results"][-1]
     assert record["style"] == "internal" and record["rimThicknessMM"] == 3
     assert "profileShift" not in record and "profileShiftMM" not in record
-    assert "helixAngleDegrees" not in record and "faceTwistDegrees" not in record
-    assert "herringbone" not in record and "centerTwistDegrees" not in record
+    assert record["helixAngleDegrees"] == record["faceTwistDegrees"] == record["centerTwistDegrees"] == 0
+    assert not record["herringbone"] and math.isclose(record["maximumHelixAngleDegrees"], 45)
     assert "boreDiameterMM" not in record and "maximumBoreDiameterMM" not in record
     assert record["pitchDiameterMM"] == 72 and record["tipDiameterMM"] == 68
     assert record["rootDiameterMM"] == 77 and record["outsideDiameterMM"] == 83
@@ -4483,6 +4486,57 @@ def check_internal_spur_gear(client, scratch):
     assert wheel["id"] == body["id"] and wheel["featureID"] == record["featureID"]
     feature = call("get_model")["manifest"]["features"][-1]
     assert "rimThickness" not in feature["parameters"] and not feature.get("expressions")
+    call("save_document")
+    call("close_document")
+
+
+def check_helical_ring_gear(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def parameters(degrees):
+        return [dict(name="helix", kind="angle", formula=dict(text=f"{degrees} deg", lengthUnit="mm"))]
+
+    common = dict(module=2, faceWidth=20, toothThinning=0.14, herringbone=True, formulas={"helixAngleDegrees": "helix"})
+    ring = dict(common, teeth=54, rimThickness=10.5)
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": dict(parameters=parameters(25))},
+        {"command": "maccad_spur_gear", "as": "ring", "arguments": ring},
+        {"command": "maccad_spur_gear", "as": "planet", "arguments": dict(common, teeth=18, boreDiameter=9, phaseDegrees=10)},
+        {"command": "maccad_move_body", "arguments": dict(body="$planet.bodyID", translationMM=[36, 0, 0])},
+        {"command": "maccad_spur_gear", "as": "sun", "arguments": dict(
+            common, teeth=18, boreDiameter=10, formulas={"helixAngleDegrees": "-helix"})},
+    ]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    _, rim, planet, _, sun = plan["results"]
+    assert rim["style"] == "internal" and rim["pitchDiameterMM"] == 108 and rim["outsideDiameterMM"] == 134
+    assert "boreDiameterMM" not in rim and "profileShift" not in rim
+    turn = 10 * math.tan(math.radians(25)) / 54
+    model = call("apply_plan", planId=plan["planId"])
+    assert len(model["bodies"]) == 3
+    for gear, factor, x in [(rim, 1, 0), (planet, 3, 36), (sun, -3, 0)]:
+        assert gear["herringbone"] and gear["faceTwistDegrees"] == 0
+        assert math.isclose(gear["helixAngleDegrees"], math.copysign(25, factor))
+        assert math.isclose(gear["centerTwistDegrees"], math.degrees(factor * turn))
+        assert_gear_tip(call, gear, 10, factor * turn, x=x)
+    assert_gear_tip(call, rim, 20, 0)
+    path = str(scratch / "Helical ring gear.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    opened = client.call("open_document", path=path)
+    doc = opened["id"]
+    flipped = call("set_parameters", revision=opened["revision"], parameters=parameters(-25))
+    assert_gear_tip(call, rim, 10, -turn)
+    assert_gear_tip(call, planet, 10, -3 * turn, x=36)
+    single = dict(ring, herringbone=False, helixAngleDegrees=-25, formulas={})
+    change = call("spur_gear", revision=flipped["revision"], replace=rim["featureID"], **single)
+    edited, = wait_for_plan(client, doc, change, "ready")["results"]
+    assert edited["bodyID"] == rim["bodyID"] and edited["featureID"] == rim["featureID"]
+    assert not edited["herringbone"] and math.isclose(edited["faceTwistDegrees"], -2 * math.degrees(turn))
+    call("apply_plan", planId=change["planId"])
+    assert_gear_tip(call, rim, 20, -2 * turn)
     call("save_document")
     call("close_document")
 

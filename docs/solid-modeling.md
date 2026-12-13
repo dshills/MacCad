@@ -327,7 +327,7 @@ The involute flanks use fitted curves with sharp roots. The default profile has 
 
 **Helix Angle** measures tooth inclination at the pitch cylinder. Positive angles give a right-hand helix. Viewed from +Z, the tooth turns counterclockwise from the start face to the end face. Negative angles give a left-hand helix. Enter **0°** for straight teeth.
 
-**Face Twist** is the rotation from end to end. It depends on face width and pitch radius, so the smaller gear turns farther over the same width. MacCad accepts helix angles up to **45°** in either direction and limits total face twist to **90°**. Reduce the angle or the width if the preview reaches that limit. Internal ring gears use straight teeth.
+**Face Twist** is the rotation from end to end. It depends on face width and pitch radius, so the smaller gear turns farther over the same width. MacCad accepts helix angles up to **45°** in either direction and limits total face twist to **90°**. Reduce the angle or the width if the preview reaches that limit. For an [internal ring](#build-a-helical-ring-gear), match the pinion’s signed helix angle.
 
 ### Make a herringbone gear
 
@@ -379,6 +379,17 @@ For a 54-tooth ring with a 2 mm module, the pitch diameter is 108 mm. The tips l
 For a pinion of the same module and pressure angle inside the ring, start with half the **difference** of their pitch diameters as the axis separation. Use **Phase** to face a gap toward a tooth. Check clearances at multiple positions, especially with small tooth counts. The fitted involute flanks and sharp roots describe nominal geometry.
 
 In [Ankaa Planetary Drive](../Examples/README.md#157-ankaa-planetary-drive), three pinions run on fixed centers between a sun and the ring. See [Internal ring gears through MCP](mcp.md#create-an-internal-ring-gear).
+
+### Build a helical ring gear
+
+In [Dabih Planetary Drive](../Examples/README.md#195-dabih-planetary-drive), three steel planets mesh with the blue ring and the brass sun. With all axes pointing along +Z, **the ring and planets use the same signed helix angle**. The sun uses the opposite angle.
+
+1. In **Model → Parameters…**, create an angle named `helix` set to **25 deg**. Choose **Model → Spur Gear** and set **Gear Type** to **Internal**. Set **54 teeth**, **2 mm** module, **20°** pressure angle, **20 mm** face width, **10.5 mm** rim thickness and **0.14 mm** tooth thinning. Enter `helix` for **Helix Angle**.
+2. For one continuous helix leave **Herringbone** off. To match Dabih, enable it on every gear. Align their center planes so the turns reverse at the same height. The outer rim stays cylindrical.
+3. Build an **External** planet with **18 teeth**, **9 mm** bore and **10°** phase. Keep the same module, pressure angle, width, thinning and `helix`. Move it **36 mm** in +X. For the full set, use a circular **Body Pattern** with **3** positions about the origin.
+4. Center an **18-tooth** sun with a **10 mm** bore at the origin. Set **Phase** to **0°** and **Helix Angle** to `-helix`. Use **Measure → Interference** to check the planet against each neighbor.
+
+Change `helix` to **−25°** in Dabih. The teeth reverse their lean between the end faces. Set it to **0°** to compare straight teeth. [Build the gear set through MCP](mcp.md#build-a-helical-ring-gear).
 
 ## Build a gear rack
 

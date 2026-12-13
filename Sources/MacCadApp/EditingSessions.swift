@@ -1601,7 +1601,7 @@ struct ModelCommand: Equatable {
     }
 
     mutating func setHerringbone(_ enabled: Bool, unit: LengthUnit) {
-        guard kind.usesGearDimensions, !internalGear, enabled != herringbone else { return }
+        guard kind.usesGearDimensions, enabled != herringbone else { return }
         herringbone = enabled
         if enabled {
             // Only seed a literal zero. A driving expression can pass through straight teeth.
@@ -1651,8 +1651,7 @@ struct ModelCommand: Equatable {
                                pressureAngleRadians: dimensionValue(.gearPressure, unit: unit),
                                profileShift: internalGear ? 0 : fields.evaluate(gearProfileShift, field: .gearProfileShift,
                                                                               kind: .number, unit: unit).value,
-                               helixAngle: internalGear ? 0 : dimensionValue(.gearHelix, unit: unit),
-                               herringbone: !internalGear && herringbone)
+                               helixAngle: dimensionValue(.gearHelix, unit: unit), herringbone: herringbone)
     }
 
     mutating func loadGearRack(_ parameters: GearRackParameters?, unit: LengthUnit) {
@@ -3448,7 +3447,7 @@ struct ModelNumericInput {
             guard command.kind == .spurGear else { return nil }
             self.init(field, .angle, SpurGearParameters.phaseRange)
         case .gearHelix:
-            guard command.kind.usesGearDimensions, !command.internalGear else { return nil }
+            guard command.kind.usesGearDimensions else { return nil }
             let limit = command.gearHelixLimit(unit: unit)
             self.init(field, .angle, -limit...limit)
         case .gearPressure:

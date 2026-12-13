@@ -20,10 +20,9 @@ private extension FeatureRepeatParameters.Mode {
 }
 
 private extension SpurGearParameters {
-    var gearTypeLabel: String {
-        if isInternal { return "Internal" }
+    var toothStyle: String {
         if herringbone { return "Herringbone" }
-        if helixAngle == 0 { return "External" }
+        if helixAngle == 0 { return "Straight" }
         return helixAngle > 0 ? "Right-hand helical" : "Left-hand helical"
     }
 }
@@ -2135,18 +2134,19 @@ struct WorkspaceView: View {
             return leadScrewValues(p, editable: true) + [.init("Shaft Length", .length(p.length), input: .threadLength)]
         case .spurGear(let p):
             var values: [FeatureValue] = [
-                .init("Gear Type", .text(p.gearTypeLabel)),
+                .init("Gear Type", .text(p.isInternal ? "Internal" : "External")),
+                .init("Tooth Style", .text(p.toothStyle)),
                 .init("Teeth", .count(p.teeth), input: .gearTeeth),
                 .init("Module", .length(p.module), input: .gearModule),
-                .init("Face Width", .length(p.faceWidth), input: .amount)
+                .init("Face Width", .length(p.faceWidth), input: .amount),
+                .init("Helix Angle", .angle(p.helixAngle), input: .gearHelix)
             ]
+            if p.herringbone { values.append(.init("Center Twist", .angle(p.centerTwist))) }
+            if p.herringbone || p.helixAngle != 0 { values.append(.init("Face Twist", .angle(p.faceTwist))) }
             if let rim = p.rimThickness {
                 values.append(.init("Rim Thickness", .length(rim), input: .gearRim))
             } else {
                 values.append(.init("Bore Diameter", .length(p.boreDiameter), input: .gearBore))
-                values.append(.init("Helix Angle", .angle(p.helixAngle), input: .gearHelix))
-                if p.herringbone { values.append(.init("Center Twist", .angle(p.centerTwist))) }
-                if p.herringbone || p.helixAngle != 0 { values.append(.init("Face Twist", .angle(p.faceTwist))) }
                 values.append(.init("Profile Shift", .number(p.profileShift), input: .gearProfileShift))
                 values.append(.init("Shift Distance", .length(p.profileShiftDistance)))
             }
@@ -3573,7 +3573,7 @@ private struct GearToothPreview: View {
         helixAngle = gear.helixAngle
         herringbone = gear.herringbone
         if helixAngle == 0 { heading = "Straight teeth" }
-        else if !herringbone { heading = gear.gearTypeLabel }
+        else if !herringbone { heading = gear.toothStyle }
         else { heading = helixAngle > 0 ? "Right-hand then left-hand" : "Left-hand then right-hand" }
         let face = "\(Dimensions.formatAngle(gear.faceTwist))° face twist"
         detail = herringbone ? "\(Dimensions.formatAngle(gear.centerTwist))° center twist · \(face)" : face
@@ -3595,7 +3595,7 @@ private struct GearToothPreview: View {
         let tint = style.linear
         HStack(spacing: 8) {
             Canvas { context, size in
-                // The unwrapped pinion and its mating rack both lean right for a positive angle.
+                // The unwrapped pitch cylinders of a pinion and ring both lean right for a positive angle.
                 let offset = size.height / 2 * slope
                 var teeth = Path()
                 for i in -5...5 {
@@ -6465,8 +6465,7 @@ private struct ModelingInspectorView: View {
             .help("Use \(unit.formatEditableLength(module.lowerBound)) to \(unit.formatEditableLength(module.upperBound)).")
         labeledDimension("Pressure Angle (°)", label: "Pressure angle", input: .gearPressure, maxWidth: 130)
             .help("Choose \(ModelCommand.angleText(pressure.lowerBound))° to \(ModelCommand.angleText(pressure.upperBound))°. Smaller angles require more gear teeth.")
-        Text(command.internalGear ? "Use the same module and pressure angle on both mating parts."
-             : "Match the transverse module and pressure angle of the mating gear. Both are measured in the XY plane.")
+        Text("Match the transverse module and pressure angle of the mating gear. Both are measured in the XY plane.")
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         labeledDimension("Face Width (\(unit.rawValue))", label: "Gear face width", input: .amount, maxWidth: 130)
             .help("Width along +Z.")
@@ -6671,7 +6670,12 @@ private struct ModelingInspectorView: View {
         if let gear, gear.herringbone || gear.helixAngle != 0 {
             GearToothPreview(gear: gear, style: style)
         }
-        if command.herringbone {
+        if command.internalGear {
+            Text(command.herringbone
+                 ? "For a +Z pinion, match the first half’s signed helix angle and align the center planes where the teeth reverse."
+                 : "With both axes along +Z, use the same signed helix angle for the ring and its pinion.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        } else if command.herringbone {
             Text("The angle sets the first half. The teeth reverse at the center and return to the starting phase.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
@@ -6691,18 +6695,18 @@ private struct ModelingInspectorView: View {
         let unit = document.unit
         let gear = Result { try command.resolvedSpurGear(unit: unit, includeBore: false) }
         return VStack(alignment: .leading, spacing: 8) {
-            Picker("Gear Type", selection: Binding(get: { command.internalGear }, set: document.setInternalGear)) {
+            Picker("Gear Type", selection: Binding(get: { command.internalGear }, set: { document.setInternalGear($0) })) {
                 Text("External").tag(false)
                 Text("Internal").tag(true)
             }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("spur-gear-type")
             gearSizeFields
+            gearHelixField(try? gear.get())
             if command.internalGear {
                 labeledDimension("Rim Thickness (\(unit.rawValue))", label: "Rim thickness", input: .gearRim, maxWidth: 130)
                     .help("Radial distance from the tooth roots to the outside of the ring.")
                 Text("The teeth point inward. A thicker rim increases the outside diameter.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
-                gearHelixField(try? gear.get())
                 labeledDimension("Profile Shift", label: "Profile shift coefficient", input: .gearProfileShift, maxWidth: 130)
                     .help("Enter a unitless coefficient from −0.5 to 0.5. Multiply by the module to get the radial shift.")
                 Text("Positive shift helps small pinions avoid undercut. The pitch diameter stays fixed.")

@@ -49,7 +49,7 @@ The tools available to a client come from the executable it starts. Use `tools/l
 | Task | Create or change | Verify or export |
 | --- | --- | --- |
 | Drive dimensions | [Parameter edits](#edit-a-single-parameter), [formula functions](#use-formula-functions) | [Trace dependencies](#trace-dependencies) |
-| Fit a transmission | [Belt paths](#sketch-a-belt-path), [spur gears](#create-and-edit-a-spur-gear), [helical gears](#mesh-two-helical-gears), [herringbone gears](#make-a-herringbone-gear), [profile shift](#shift-a-pinion-profile), [racks](#create-and-edit-a-gear-rack), [rack extensions](#extend-a-gear-rack), [pressure angle](#match-the-pressure-angle) | [Pair placement](#fit-two-spur-gears), [group clearances](#check-clearances-between-groups) |
+| Fit a transmission | [Belt paths](#sketch-a-belt-path), [spur gears](#create-and-edit-a-spur-gear), [helical gears](#mesh-two-helical-gears), [herringbone gears](#make-a-herringbone-gear), [helical rings](#build-a-helical-ring-gear), [profile shift](#shift-a-pinion-profile), [racks](#create-and-edit-a-gear-rack), [rack extensions](#extend-a-gear-rack), [pressure angle](#match-the-pressure-angle) | [Pair placement](#fit-two-spur-gears), [group clearances](#check-clearances-between-groups) |
 | Match a shaft and bore | [D profiles](#sketch-a-d-shaft-or-double-d-bore), [keyways](#sketch-a-keyed-shaft-and-matching-hub), [straight splines](#sketch-a-splined-shaft-or-bore) | [Profile dimensions](#inspect-a-solved-sketch), [measurements](#measure-trimmed-geometry) |
 | Wind wire, tube or strip | [Helical coil](#create-and-edit-a-helical-coil), [tube](#wind-a-hollow-tube), [strip](#wind-a-rectangular-strip), [taper](#taper-a-coil), [pitch](#vary-coil-pitch) | [Preview a change](#try-a-coil-edit), [compare the feature](#compare-a-feature) |
 | Repeat parts on a route | [Helical pattern](#pattern-a-body-along-a-helix), [path pattern](#copy-a-body-along-a-sketch-curve), [connected curves](#follow-connected-sketch-curves) | [Fixed pitch and seam gap](#set-a-fixed-pitch) |
@@ -1058,7 +1058,7 @@ To build a pair in an empty document, send these steps to `maccad_preview_plan`.
 ]
 ```
 
-Read each gear's `helixAngleDegrees` at the pitch circle. Positive angles give right-hand teeth that turn counterclockwise as Z increases, viewed from +Z. Negative angles give left-hand teeth. For two external gears on parallel shafts, match the angle magnitude and use opposite signs. Omit the angle and its formula on internal rings.
+Read each gear's `helixAngleDegrees` at the pitch circle. Positive angles give right-hand teeth that turn counterclockwise as Z increases, viewed from +Z. Negative angles give left-hand teeth. With +Z axes aligned, use opposite signs of the same angle on two external gears. Use the same signed angle on [an internal ring and its planet](#build-a-helical-ring-gear).
 
 The preview reports `faceTwistDegrees`, the signed rotation from one end of the tooth to the other. Here the drive turns +8.342° and its mate turns −8.342° across 8 mm. Keep the helix within ±45° and the total twist within ±90°. The preview's `maximumHelixAngleDegrees` accounts for both limits at the current width and pitch diameter.
 
@@ -1068,7 +1068,7 @@ After applying, look up each feature in `maccad_get_model`. The native `paramete
 
 Open a copy of [Rotanev Herringbone Drive](../Examples/README.md#182-rotanev-herringbone-drive). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to change `helix` from 28° to −28°. Apply the ready plan. The chevrons reverse direction while the teeth at both end faces stay in place.
 
-To build a single wheel, send these steps to `maccad_preview_plan` in an empty document. Set `herringbone: true` on an external gear. The two halves meet at the center of the face width without a gap.
+To build a single wheel, send these steps to `maccad_preview_plan` in an empty document. Set `herringbone: true` on an external gear or an [internal ring](#build-a-helical-ring-gear). The two halves meet at the center of the face width without a gap.
 
 ```json
 [
@@ -1133,6 +1133,35 @@ The preview reports `style: "internal"` and `rimThicknessMM: 3`. Read the diamet
 | `outsideDiameterMM` | 83 mm | Outside of the rim |
 
 Change `ring_wall` to 5 mm with `maccad_set_parameters`. The outside diameter grows to 87 mm while the tooth dimensions stay fixed. To switch the same feature to external teeth, send its `featureID` as `replace`, omit `rimThickness` and drop the rim formula. For example, use `"formulas":{}` and `"boreDiameter":10` for a 10 mm bore.
+
+#### Build a helical ring gear
+
+Open a copy of [Dabih Planetary Drive](../Examples/README.md#195-dabih-planetary-drive). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to change `helix` from 25° to −25°. The chevrons reverse throughout the drive while the teeth at both end faces stay in place.
+
+To build the gears in a new document, send these steps to `maccad_preview_plan`. With all +Z axes aligned, use the **same signed angle** on the [ring and planet](solid-modeling.md#build-a-helical-ring-gear) and the opposite angle on the sun. Match the transverse module and pressure angle. Align the midplanes of all three herringbone gears.
+
+```json
+[
+  {"command":"maccad_set_parameters","arguments":{"parameters":[
+    {"name":"helix","kind":"angle","formula":{"text":"25 deg","lengthUnit":"mm"}}]}},
+  {"command":"maccad_spur_gear","as":"ring","arguments":{
+    "teeth":54,"module":2,"faceWidth":20,"rimThickness":10.5,"toothThinning":0.14,
+    "herringbone":true,"formulas":{"helixAngleDegrees":"helix"}}},
+  {"command":"maccad_spur_gear","as":"planet","arguments":{
+    "teeth":18,"module":2,"faceWidth":20,"boreDiameter":9,"toothThinning":0.14,"phaseDegrees":10,
+    "herringbone":true,"formulas":{"helixAngleDegrees":"helix"}}},
+  {"command":"maccad_move_body","arguments":{"body":"$planet.bodyID","translationMM":[36,0,0]}},
+  {"command":"maccad_spur_gear","as":"sun","arguments":{
+    "teeth":18,"module":2,"faceWidth":20,"boreDiameter":10,"toothThinning":0.14,
+    "herringbone":true,"formulas":{"helixAngleDegrees":"-helix"}}}
+]
+```
+
+The ring's pitch diameter is 108 mm. Both smaller gears have a 36 mm pitch diameter. Moving the planet 36 mm along X puts it in contact with both pitch circles. Its 10° phase places a gap opposite each mating tooth at Z = 0.
+
+Check `centerTwistDegrees` at Z = 10 mm. Expect about **+4.948°** on the ring, **+14.843°** on the planet and **−14.843°** on the sun. All three report zero `faceTwistDegrees`. Apply the plan and reverse `helix` to reverse the signs.
+
+For single helices, set `herringbone: false` on all three gears. The ring turns about 9.895° across its full width at a 25° helix. Check `maximumHelixAngleDegrees` for each gear. Keep `rimThickness` on the ring and omit `boreDiameter`, `profileShift` and their formulas.
 
 #### Match the pressure angle
 

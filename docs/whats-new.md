@@ -44,6 +44,7 @@ The 34 new models in this release each pose a design question. Can you make a sp
 - Place screws or other solids with [Sketch Point Pattern](solid-modeling.md#pattern-a-body-at-sketch-points). In [Wezen](../Examples/README.md#192-wezen-valve-cover), one sketch drives both the counterbores and the screws.
 - [Control a polygon-to-circle loft with two guides](solid-modeling.md#control-a-polygon-to-circle-loft-with-two-guides). Adjust the width of [Sabik’s throat](../Examples/README.md#193-sabik-venturi) without moving either flange.
 - Choose [T-bone reliefs](sketching.md#cut-a-t-bone-pocket) along X or Y to protect the webs between adjacent slots. Compare the two layouts on [Saiph](../Examples/README.md#194-saiph-mortise-plate).
+- Cut [helical or herringbone teeth inside a ring](solid-modeling.md#build-a-helical-ring-gear). In [Dabih](../Examples/README.md#195-dabih-planetary-drive), one parameter reverses all five gears’ chevrons.
 
 ## Check a planetary drive
 

@@ -12,6 +12,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Mesh helical planets inside a ring | [Reverse Dabih’s chevrons](#195-dabih-planetary-drive) | [Helical ring gear](../docs/solid-modeling.md#build-a-helical-ring-gear) |
 | Cut square-ended mortises close together | [Change Saiph’s cutter](#194-saiph-mortise-plate) | [T-Bone Pocket](../docs/sketching.md#cut-a-t-bone-pocket) |
 | Vary the width between a hexagon and a circle | [Open Sabik’s throat](#193-sabik-venturi) | [Paired loft guides](../docs/solid-modeling.md#control-a-polygon-to-circle-loft-with-two-guides) |
 | Repeat a solid at irregular positions | [Move four screws on Wezen](#192-wezen-valve-cover) | [Sketch Point Pattern](../docs/solid-modeling.md#pattern-a-body-at-sketch-points) |
@@ -2443,3 +2444,15 @@ Open a copy and recall **Throat**. In **Model → Parameters…**, change `pinch
 | [![Four semicircles per mortise with a 2 mm radius](screenshots/194-saiph-4.png)](screenshots/194-saiph-4.png) | [![Larger reliefs leave the narrow webs intact](screenshots/194-saiph-6.png)](screenshots/194-saiph-6.png) |
 
 Open a copy and recall **Pockets**. In **Model → Parameters…**, change `cutter` from **4 mm** to **6 mm**, then **Preview** and **Apply**. The reliefs grow sideways in the left bank and vertically in the right bank. The **2 mm** webs between slots stay intact. Measure clearance from **Plate** to **Slide** or **Key** to check the **0.2 mm** fit.
+
+### 195 Dabih Planetary Drive
+
+[Editable planetary drive](195%20Dabih%20Planetary%20Drive.maccad) · [Helical ring gear](../docs/solid-modeling.md#build-a-helical-ring-gear) · [MCP](../docs/mcp.md#build-a-helical-ring-gear)
+
+[![Dabih with a blue herringbone ring, brass sun and three steel planets](screenshots/195-dabih.png)](screenshots/195-dabih.png)
+
+| +25° on the ring | −25° on the ring |
+| --- | --- |
+| [![The brass sun and blue ring turn opposite ways at the middle](screenshots/195-dabih-25.png)](screenshots/195-dabih-25.png) | [![The same teeth reverse their lean while the end faces stay aligned](screenshots/195-dabih-reverse.png)](screenshots/195-dabih-reverse.png) |
+
+Open a copy and recall **Teeth**. In **Model → Parameters…**, change `helix` from **25°** to **−25°**, then **Preview** and **Apply**. Follow one blue tooth halfway down the inside wall. Its bend reverses, while its ends stay put. Check **Ring** against **Planet** for about **0.116 mm** clearance in either pose. Recall **Drive** for the full assembly.
