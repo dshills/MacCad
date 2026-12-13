@@ -491,7 +491,18 @@ The pocket cuts inward from the sketch support. It verifies that the target rema
 
 ### Extrude a thin wall or cut a slot pattern
 
-Set `thinWallThickness` on `maccad_extrude` for a wall centered on a connected path of lines and tangent arcs, or a single circle. Enter the full width in mm. A circle of radius 5 with thickness 2 gives radii of 4 and 6 mm. Omit draft angle, profile regions and contour selections for a thin wall.
+Set `thinWallThickness` on `maccad_extrude` for a wall along one connected path of lines and tangent arcs, or a single circle. Enter the full width in mm. Omit draft angle, profile regions and contour selections for a thin wall.
+
+Both `maccad_extrude` and `maccad_revolve` accept `thinWallPlacement` with `thinWallThickness` for New Body, Join and Cut.
+
+| Placement | Path | Result at 2 mm thickness |
+| --- | --- | --- |
+| `centered` (default) | Open or closed | 1 mm on each side |
+| `inside` | Closed loop or circle | A 5 mm radius circle gives radii of 3 and 5 mm |
+| `outside` | Closed loop or circle | A 5 mm radius circle gives radii of 5 and 7 mm |
+| `left` or `right` | Open | 2 mm on the chosen side, looking along the anchor curve from start to end in sketch coordinates |
+
+For `left` and `right`, MacCad chooses and saves a direction anchor on the path. To choose the direction yourself, pass a sketch curve ID as `thinWallAnchor`, for example `"$path.entityIDs.rail"` in a plan. Omit the anchor for all other placements.
 
 For a Join or Cut, pass a rectangular or circular `pattern` to repeat the tool within the extrusion. Counts include the seed. In [Lyra](../Examples/README.md#40-lyra-radial-grille), this plan step cuts all the slots at once. The centerline sketch lies on the upper face. Define the length `slot_width` and number `slot_count` first.
 
@@ -940,7 +951,7 @@ For Revolve Join, Revolve Cut, or patterned face holes, pass a rectangular `patt
 
 #### Revolve a thin wall
 
-Set `thinWallThickness` on `maccad_revolve` to center a wall of that total width in millimeters on a single open or closed chain of lines and tangent arcs, or on one circle. Use the whole path and omit `profileCurves` and `profileRegion`. Keep the widened profile clear of the axis. Signed angles, axis choices and Join or Cut target selection work as above.
+Set `thinWallThickness` on `maccad_revolve` for a wall along one open or closed chain of lines and tangent arcs, or one circle. Use the whole path and omit `profileCurves` and `profileRegion`. Keep the widened profile clear of the axis. Signed angles, axis choices and Join or Cut target selection work as above.
 
 Pass these steps to `maccad_preview_plan` to make an 8 mm tall sleeve with a 9 mm inner radius and an 11 mm outer radius.
 
@@ -953,7 +964,9 @@ Pass these steps to `maccad_preview_plan` to make an 8 mm tall sleeve with a 9 m
 ]
 ```
 
-To drive thickness with a named length, define `wall` and add `"formulas":{"thinWallThickness":"wall"}` to the Revolve arguments. Changing `wall` from 2 to 4 mm moves the radii to 8 and 12 mm. Use `angleFormula` for the sweep angle. Patterned Join and Cut also accept the [Extrude pattern formula keys](#extrude-a-thin-wall-or-cut-a-slot-pattern).
+For [one-sided placement](#extrude-a-thin-wall-or-cut-a-slot-pattern), add `"thinWallPlacement":"left","thinWallAnchor":"$path.entityIDs.rail"` to the Revolve arguments. The rail runs upward, so left puts the wall toward the axis at radii of 8 and 10 mm. Right gives 10 and 12 mm. Reversing the sweep angle leaves the wall on the chosen side.
+
+To drive the centered wall with a named length, define `wall` and add `"formulas":{"thinWallThickness":"wall"}` to the Revolve arguments. Changing `wall` from 2 to 4 mm moves the radii to 8 and 12 mm. Use `angleFormula` for the sweep angle. Patterned Join and Cut also accept the [Extrude pattern formula keys](#extrude-a-thin-wall-or-cut-a-slot-pattern).
 
 ### Record and reuse a workflow
 

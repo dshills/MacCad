@@ -1818,9 +1818,9 @@ public struct PartEvaluator: Sendable {
         }
     }
 
-    private func thinWallProfile(of draft: SketchDraft, thickness: Double) throws -> SketchDraft {
+    private func thinWallProfile(of draft: SketchDraft, thickness: Double, placement: ThinWallPlacement, anchor: CADID?) throws -> SketchDraft {
         do {
-            return try draft.thinWallProfile(thickness: thickness)
+            return try draft.thinWallProfile(thickness: thickness, placement: placement, anchor: anchor)
         } catch ThinWallProfileError.path(let message) {
             throw GeometryFailure(.unsupportedTopology, message, fields: .profile)
         } catch ThinWallProfileError.thickness(let message) {
@@ -2246,7 +2246,9 @@ public struct PartEvaluator: Sendable {
         }
         let source = try selectedProfile(sketch.solution.sketch, selecting: parameters.profileCurveIDs,
                                          region: parameters.profileRegion, producer: producer)
-        let draft = try parameters.thinWallThickness.map { try thinWallProfile(of: source, thickness: $0) } ?? source
+        let draft = try parameters.thinWallThickness.map {
+            try thinWallProfile(of: source, thickness: $0, placement: parameters.thinWallPlacement, anchor: parameters.thinWallAnchor)
+        } ?? source
         return (draft, frame)
     }
 
@@ -2269,7 +2271,9 @@ public struct PartEvaluator: Sendable {
         let source = try selectedProfile(sketch.solution.sketch, selecting: parameters.profileCurveIDs,
                                         region: parameters.profileRegion, producer: producer)
         let axis = try await revolveAxis(for: feature, parameters: parameters, sketch: sketch, profileID: producer, in: result)
-        let draft = try parameters.thinWallThickness.map { try thinWallProfile(of: source, thickness: $0) } ?? source
+        let draft = try parameters.thinWallThickness.map {
+            try thinWallProfile(of: source, thickness: $0, placement: parameters.thinWallPlacement, anchor: parameters.thinWallAnchor)
+        } ?? source
         let solids = try await geometry.revolve(draft, frame: sketch.frame, axis: axis, angle: parameters.angle,
                                                mode: parameters.mode, outputs: parameters.mode == .newBody ? feature.outputs : [])
         return (solids, sketch.frame)

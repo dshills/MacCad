@@ -13,6 +13,7 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | Fold and punch stock | [Drive the Phoenix bends](#47-phoenix-folded-heat-sink) | [Clip and notch Merope](#123-merope-roller-cradle) |
 | Form a return | [Fold Maia’s open hems](#126-maia-cassette-rack) | [Curl the Calypso hinge](#130-calypso-hinge) |
 | Hollow curved stock | [Shell the Polaris dome](#124-polaris-sensor-dome) | [Open both ends of Adhara](#127-adhara-spherical-coupling) |
+| Keep both fits fixed | [Change six concentric tube pairs](#140-elara-heat-exchanger) | [Wall Side](../docs/solid-modeling.md#choose-which-side-of-the-path-gets-material) |
 | Revolve an open path | [Thicken a rolled inlet](#139-altair-rolled-bellmouth) | [Thin Revolve](../docs/solid-modeling.md#revolve-a-thin-wall) |
 | Control several radii on an edge | [Reshape both sides of a grip](#138-lyra-contour-grip) | [Add fillet stations](../docs/solid-modeling.md#vary-the-radius-at-several-stations) |
 | Shape an edge or surface | [Move a fillet’s middle radius](#131-vega-contour-rail) | [Thicken a sleeve and round a shell](#133-vela-sleeve-carrier) |
@@ -1715,3 +1716,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. Open a copy. Inspect **Rolled lip path**, the single open sketch that **Bellmouth** turns 360° about **Sketch Y**.
 2. In **Model → Parameters…**, change `lip_wall` from **2 to 6 mm** and apply. The inlet grows by 2 mm on each side of the sketch.
 3. Set **Section** to **Y = 0 mm**. The throat inside diameter shrinks from **46 to 42 mm**. At the straight neck, the radial clearance to **Guide collar** drops from **3 to 1 mm**.
+
+### 140 Elara Heat Exchanger
+
+[Editable exchanger](140%20Elara%20Heat%20Exchanger.maccad) · [Wall Side](../docs/solid-modeling.md#choose-which-side-of-the-path-gets-material) · [MCP](../docs/mcp.md#extrude-a-thin-wall-or-cut-a-slot-pattern)
+
+| 2 mm walls and 7 mm passages | 5 mm walls and 1 mm passages |
+| --- | --- |
+| [![Six copper feed tubes inside ribbed teal jackets](screenshots/140-elara.png)](screenshots/140-elara.png) | [![Thicker tubes with narrow passages between the feed tubes and jackets](screenshots/140-elara-thick.png)](screenshots/140-elara-thick.png) |
+
+1. Open a copy. **Fixed bore** revolves a vertical line with **Wall Side → Right**. **Fixed envelope** extrudes a circle with **Wall Side → Inside**.
+2. In **Model → Parameters…**, change `tube_wall` from **2 to 5 mm**. Each copper feed tube grows outward by 3 mm while its jacket grows inward by 3 mm.
+3. Inspect the six pairs from above. Each radial gap narrows from **7 to 1 mm**. The feed bore stays at **Ø14 mm** and the jacket stays at **Ø36 mm**. The exercise checks geometry and clearance only.

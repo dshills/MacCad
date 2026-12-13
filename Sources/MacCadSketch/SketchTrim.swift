@@ -143,6 +143,20 @@ public struct SketchClosingEdgeProposal: Equatable, Sendable {
     public let end: Point2
 }
 
+public enum ThinWallPlacement: String, Codable, CaseIterable, Sendable {
+    case centered, inside, outside, left, right
+
+    fileprivate func closedOffsets(thickness: Double, anchor: CADID?) throws -> (inside: Double, outside: Double) {
+        guard anchor == nil else { throw ThinWallProfileError.path("A closed wall does not use a direction anchor.") }
+        switch self {
+        case .centered: return (thickness / 2, thickness / 2)
+        case .inside: return (thickness, 0)
+        case .outside: return (0, thickness)
+        case .left, .right: throw ThinWallProfileError.path("Choose Centered, Inside, or Outside for a closed wall.")
+        }
+    }
+}
+
 public enum ThinWallProfileError: LocalizedError, Equatable, Sendable {
     case path(String), thickness(String)
     public var errorDescription: String? { switch self { case .path(let message), .thickness(let message): message } }
@@ -438,18 +452,33 @@ public extension SketchDraft {
         return draft
     }
 
-    /// Builds a closed section with the full wall thickness centered on the solved path.
-    func thinWallProfile(thickness: Double) throws -> SketchDraft {
+    private func thinWallCircle(in source: [SketchEntity]) throws -> (id: CADID, center: Point2, radius: Double)? {
+        guard source.count == 1, let circle = source.first,
+              case .circle(let center, let radius) = circle.curve else { return nil }
+        guard circle.curve.isValid(in: coordinateSpace), circle.curve.offsetFits(in: coordinateSpace) else {
+            throw ThinWallProfileError.path("The circle must fit inside the sketch bounds.")
+        }
+        return (circle.id, center, radius)
+    }
+
+    /// Save the suggested curve ID with Left or Right to preserve the authored direction across edits.
+    func thinWallPath() throws -> (closed: Bool, anchor: CADID?) {
+        let source = entities.filter(\.contributesToProfile)
+        if try thinWallCircle(in: source) != nil { return (true, nil) }
+        return try ConnectedSketchPath(entities: source, space: coordinateSpace).wallPath
+    }
+
+    /// Builds a closed section using the total wall thickness on the solved sketch path.
+    func thinWallProfile(thickness: Double, placement: ThinWallPlacement = .centered, anchor: CADID? = nil) throws -> SketchDraft {
         guard Self.thinWallThicknessRange.contains(thickness) else {
             throw ThinWallProfileError.thickness("Enter a wall thickness from 0.002 to 100,000 mm.")
         }
-        let source = entities.filter(\.contributesToProfile), half = thickness / 2
+        let source = entities.filter(\.contributesToProfile)
         let section: [SketchEntity]
-        if source.count == 1, let circle = source.first, case .circle(let center, let radius) = circle.curve {
-            guard circle.curve.isValid(in: coordinateSpace), circle.curve.offsetFits(in: coordinateSpace) else {
-                throw ThinWallProfileError.path("The circle must fit inside the sketch bounds.")
-            }
-            let outer = Curve.circle(center: center, radius: radius + half), inner = Curve.circle(center: center, radius: radius - half)
+        if let circle = try thinWallCircle(in: source) {
+            let offsets = try placement.closedOffsets(thickness: thickness, anchor: anchor)
+            let outer = Curve.circle(center: circle.center, radius: circle.radius + offsets.outside)
+            let inner = Curve.circle(center: circle.center, radius: circle.radius - offsets.inside)
             guard inner.isValid(in: coordinateSpace) else {
                 throw ThinWallProfileError.thickness("The wall closes the inside of the circle. Use a smaller thickness.")
             }
@@ -459,7 +488,8 @@ public extension SketchDraft {
             section = [ConnectedSketchPath.entity(outer, source: circle.id, role: "outer"),
                        ConnectedSketchPath.entity(inner, source: circle.id, role: "inner")]
         } else {
-            section = try ConnectedSketchPath(entities: source, space: coordinateSpace).section(halfThickness: half, space: coordinateSpace)
+            let path = try ConnectedSketchPath(entities: source, space: coordinateSpace)
+            section = try path.section(thickness: thickness, placement: placement, anchor: anchor, space: coordinateSpace)
         }
         return SketchDraft(entities: section, coordinateSpace: coordinateSpace)
     }
@@ -880,6 +910,8 @@ private struct ConnectedSketchPath {
     private let spans: [Span], closed: Bool
     private static let tolerance = SketchSolver.linearTolerance
 
+    var wallPath: (closed: Bool, anchor: CADID?) { (closed, closed ? nil : spans.first?.source) }
+
     private static func mappingError(_ error: ThinWallProfileError, _ body: () throws -> Void) throws {
         do { try body() } catch { throw error }
     }
@@ -936,6 +968,12 @@ private struct ConnectedSketchPath {
             next = joints[entry.opposite]
         }
         guard spans.count == sources.count, next == (closed ? first : nil) else { throw disconnected }
+        if purpose == .thinWall {
+            let crossed = "The path touches or crosses itself. Remove intersections and overlaps."
+            try Self.mappingError(.path(crossed)) {
+                try OffsetOutline.requireSimple(spans.map(\.curve), closed: closed, message: crossed)
+            }
+        }
         self.spans = spans; self.closed = closed
     }
 
@@ -954,22 +992,50 @@ private struct ConnectedSketchPath {
         return .init(first: SketchRef(first.source, first.entry), second: SketchRef(last.source, lastRole), start: start, end: end)
     }
 
-    func section(halfThickness: Double, space: SketchCoordinateSpace) throws -> [SketchEntity] {
-        let original = spans.map(\.curve), crossed = "The path touches or crosses itself. Remove intersections and overlaps."
-        try Self.mappingError(.path(crossed)) { try OffsetOutline.requireSimple(original, closed: closed, message: crossed) }
-        let left: [Curve], right: [Curve]
-        do {
-            left = try OffsetOutline.shifted(original, left: halfThickness, closed: closed, space: space)
-            right = try OffsetOutline.shifted(original, left: -halfThickness, closed: closed, space: space)
-        } catch let failure as OffsetOutline.ShiftFailure { throw failure.thinWallError }
-        let collision = "The wall touches or crosses the path or itself. Use a smaller thickness."
-        try Self.mappingError(.thickness(collision)) {
-            try OffsetOutline.requireClear(left, from: original, message: collision)
-            try OffsetOutline.requireClear(right, from: original, message: collision)
+    private func wallOffsets(thickness: Double, placement: ThinWallPlacement, anchor: CADID?,
+                             area: Double) throws -> (left: Double, right: Double) {
+        if closed {
+            let offsets = try placement.closedOffsets(thickness: thickness, anchor: anchor)
+            guard abs(area) > Self.tolerance * Self.tolerance else {
+                throw ThinWallProfileError.path("The closed path must enclose an area.")
+            }
+            return area > 0 ? (offsets.inside, offsets.outside) : (offsets.outside, offsets.inside)
         }
+        switch placement {
+        case .centered:
+            guard anchor == nil else { throw ThinWallProfileError.path("A centered wall does not use a direction anchor.") }
+            return (thickness / 2, thickness / 2)
+        case .left, .right:
+            guard let anchor, let span = spans.first(where: { $0.source == anchor }) else {
+                throw ThinWallProfileError.path("The wall direction needs a curve on this path. Choose the wall side again.")
+            }
+            // The path walk may enter the saved curve at its authored end.
+            let onLeft = (placement == .left) == (span.entry == .start)
+            return onLeft ? (thickness, 0) : (0, thickness)
+        case .inside, .outside:
+            throw ThinWallProfileError.path("Choose Centered, Left, or Right for an open wall.")
+        }
+    }
+
+    func section(thickness: Double, placement: ThinWallPlacement, anchor: CADID?, space: SketchCoordinateSpace) throws -> [SketchEntity] {
+        let original = spans.map(\.curve)
+        let area = closed ? OffsetOutline.signedArea(original) : 0
+        let offsets = try wallOffsets(thickness: thickness, placement: placement, anchor: anchor, area: area)
+        let collision = "The wall touches or crosses the path or itself. Use a smaller thickness."
+        func side(_ distance: Double) throws -> [Curve] {
+            guard distance != 0 else { return original }
+            let shifted: [Curve]
+            do { shifted = try OffsetOutline.shifted(original, left: distance, closed: closed, space: space) }
+            catch let failure as OffsetOutline.ShiftFailure { throw failure.thinWallError }
+            try Self.mappingError(.thickness(collision)) {
+                try OffsetOutline.requireClear(shifted, from: original, message: collision)
+            }
+            return shifted
+        }
+        let left = try side(offsets.left), right = try side(-offsets.right)
         let leftSide = zip(spans, left).map { $0.offset($1, left: true) }
         if closed {
-            try Self.validateLoops(path: original, left: left, right: right)
+            try Self.validateLoops(path: original, area: area, left: left, right: right, placement: placement)
             return leftSide + zip(spans, right).map { $0.offset($1, left: false) }
         }
         let tooShort = ThinWallProfileError.thickness("An end cap is too short. Increase the thickness.")
@@ -988,14 +1054,14 @@ private struct ConnectedSketchPath {
         return section
     }
 
-    private static func validateLoops(path: [Curve], left: [Curve], right: [Curve]) throws {
-        let area = OffsetOutline.signedArea(path), minArea = tolerance * tolerance
-        guard abs(area) > minArea else { throw ThinWallProfileError.path("The closed path must enclose an area.") }
+    private static func validateLoops(path: [Curve], area: Double, left: [Curve], right: [Curve], placement: ThinWallPlacement) throws {
         let (inner, outer) = area > 0 ? (left, right) : (right, left), orientation = area > 0 ? 1.0 : -1.0
         let innerArea = OffsetOutline.signedArea(inner) * orientation, outerArea = OffsetOutline.signedArea(outer) * orientation
-        guard innerArea > minArea, innerArea < abs(area), outerArea > abs(area),
+        // The stationary side coincides with the path. Each shifted side must be strictly nested.
+        guard innerArea > tolerance * tolerance, outerArea > innerArea,
               let inside = inner.first?.point(.start), let centerline = path.first?.point(.start),
-              OffsetOutline.contains(inside, inside: path), OffsetOutline.contains(centerline, inside: outer) else {
+              placement == .outside || (innerArea < abs(area) && OffsetOutline.contains(inside, inside: path)),
+              placement == .inside || (outerArea > abs(area) && OffsetOutline.contains(centerline, inside: outer)) else {
             throw ThinWallProfileError.thickness("The wall closes the inside of the path. Use a smaller thickness.")
         }
         let collision = "The wall touches or crosses itself. Use a smaller thickness."

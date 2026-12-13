@@ -387,3 +387,73 @@ final class ScopedRevolveCutTests: XCTestCase {
         return try await geometry.overlapVolume(between: solid, and: placed)
     }
 }
+
+extension ScopedRevolveCutTests {
+    func testThinWallInsideAndOutsideRespectBothClosedLoopWindings() async throws {
+        let corners = [Point2.zero, Point2(40, 0), Point2(40, 30), Point2(0, 30)]
+        for loop in [corners, Array(corners.reversed())] {
+            let path = SketchDraft.polygon(loop)
+            XCTAssertTrue(try path.thinWallPath().closed)
+            for (side, area) in [(ThinWallPlacement.inside, 1200 - 34 * 24), (.outside, 46 * 36 - 1200)] {
+                let face = try path.thinWallProfile(thickness: 3, placement: side)
+                let plate = try await geometry.extrude(face, frame: SketchFrame(.xy), distance: 5)[0].solid
+                assertSolid(try await geometry.properties(of: plate), volume: 5 * Double(area))
+            }
+            XCTAssertThrowsError(try path.thinWallProfile(thickness: 16, placement: .inside))
+            XCTAssertThrowsError(try path.thinWallProfile(thickness: 3, placement: .left, anchor: path.entities[0].id))
+        }
+    }
+
+    func testOpenThinWallFollowsAuthoredDirectionAcrossReversedSegmentsAndReordering() async throws {
+        let stem = SketchEntity(.line(Point2(10, 0), Point2(10, 10)))
+        let elbow = SketchEntity(.arc(center: Point2(15, 10), radius: 5, startAngle: .pi, sweep: -.pi / 2))
+        let lip = SketchEntity(.line(Point2(25, 15), Point2(15, 15)))
+        let path = SketchDraft(entities: [stem, elbow, lip])
+        let reordered = SketchDraft(entities: [lip, stem, elbow])
+        let left = try path.thinWallProfile(thickness: 2, placement: .left, anchor: stem.id)
+        let right = try reordered.thinWallProfile(thickness: 2, placement: .right, anchor: lip.id)
+        XCTAssertEqual(left.entities, right.entities)
+        let rib = try await geometry.extrude(left, frame: SketchFrame(.xy), distance: 5)[0].solid
+        assertSolid(try await geometry.properties(of: rib), volume: 5 * (40 + 6 * .pi),
+                    min: SIMD3(8, 0, 0), max: SIMD3(25, 17, 5))
+        XCTAssertThrowsError(try path.thinWallProfile(thickness: 2, placement: .right, anchor: CADID()))
+        XCTAssertThrowsError(try path.thinWallProfile(thickness: 2, placement: .outside))
+        XCTAssertThrowsError(try ExtrudeParameters(distance: 3, thinWallPlacement: .outside).validate())
+        XCTAssertThrowsError(try RevolveParameters(angle: .pi, axis: .sketchX, thinWallThickness: 2, thinWallPlacement: .left).validate())
+    }
+
+    @MainActor func testThinRevolveFlipsAndPersistsTheWallDirection() async throws {
+        let history = makeHistory()
+        let line = SketchEntity(.line(Point2(12, 0), Point2(12, 30)))
+        let path = try await add(Feature.sketch(.init(entities: [line])), to: history)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        doc.selectFeature(path.id)
+        doc.beginThinRevolve()
+        doc.setRevolveAxisSource(.sketchY)
+        XCTAssertEqual(doc.thinWallPlacementOptions, [.centered, .left, .right])
+        doc.setThinWallPlacement(.left)
+        let guide = try XCTUnwrap(doc.viewportThinWallGuide)
+        XCTAssertEqual(guide.center, SIMD3(12, 15, 0))
+        XCTAssertEqual(guide.left, SIMD3(-1, 0, 0))
+        XCTAssertEqual(guide.placement, .left)
+        await doc.previewCommand { $0.amount = "360 deg"; $0.thinWallThickness = "2 mm" }
+        assertSolid(try doc.firstPreviewBody().scene.properties, volume: 30 * 44 * .pi)
+        doc.flipThinWallPlacement()
+        await doc.applyAndWait()
+        let tube = try doc.firstBody()
+        assertSolid(tube.scene.properties, volume: 30 * 52 * .pi)
+        let turn = try XCTUnwrap(doc.selectedRecord)
+        doc.editFeature(turn.id)
+        XCTAssertEqual(doc.command?.thinWallAnchor, line.id)
+        XCTAssertEqual(doc.command?.thinWallPlacement, .right)
+        await doc.applyCommand { $0.thinWallThickness = "4 mm" }
+        history.open(try await history.prepareOpen(doc.part.package))
+        let reopened = try await roundTrip(history, named: "Fixed bore.maccad")
+        let edited = try XCTUnwrap(reopened.versions[tube.version])
+        assertSolid(edited.scene.properties, volume: 30 * 112 * .pi)
+        XCTAssertEqual(reopened.package.manifest.features.last?.parameters,
+                       .revolve(.init(angle: 2 * .pi, axis: .sketchY, thinWallThickness: 4,
+                                      thinWallPlacement: .right, thinWallAnchor: line.id)))
+    }
+}

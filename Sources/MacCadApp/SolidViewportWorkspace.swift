@@ -213,6 +213,9 @@ struct SolidViewportWorkspace: View {
                 if !exploded, !studio, document.showsVariableFilletGuide, let ends = document.orientedVariableFilletEndpoints {
                     variableFilletGuide(start: ends.start.point, end: ends.end.point, section: activeSection)
                 }
+                if !exploded, !studio, let guide = document.viewportThinWallGuide {
+                    thinWallGuide(guide, section: activeSection)
+                }
                 if let split = comparison {
                     if showBlueprintDimensions, let dimensions {
                         BlueprintDimensionsOverlay(dimensions: dimensions, scope: dimensionScope(dimensionBodies),
@@ -915,6 +918,42 @@ struct SolidViewportWorkspace: View {
                 }
             }
         }
+    }
+
+    private func thinWallGuide(_ guide: SceneDocument.ThinWallGuide, section: ViewportSection?) -> some View {
+        let camera = viewportCamera.value
+        return guideCanvas(section: section) { context, size, matrix, pane, _, project in
+            guard let point = project(guide.center) else { return }
+            // Project the local tangent and side at the same point, including in perspective.
+            let p = matrix * SIMD4<Float>(SIMD3<Float>(guide.center - camera.center), 1)
+            func direction(_ vector: SIMD3<Double>) -> SIMD2<Double> {
+                let d = matrix * SIMD4<Float>(SIMD3<Float>(vector), 0)
+                return SIMD2(Double(d.x * p.w - p.x * d.w) * size.width, Double(p.y * d.w - d.y * p.w) * size.height)
+            }
+            let tangent = direction(guide.tangent), left = direction(guide.left)
+            guard simd_length(tangent) > 0 else { return }
+            let along = simd_normalize(tangent)
+            var across = SIMD2(along.y, -along.x)
+            if simd_dot(across, left) < 0 { across = -across }
+            func offset(_ x: Double, _ y: Double) -> CGPoint {
+                let delta = along * x + across * y
+                return CGPoint(x: point.x + delta.x, y: point.y + delta.y)
+            }
+            var arrow = Path()
+            arrow.addLines([offset(-14, 0), offset(14, 0)])
+            arrow.move(to: offset(6, 5))
+            arrow.addLine(to: offset(14, 0))
+            arrow.addLine(to: offset(6, -5))
+            context.stroke(arrow, with: .color(style.paper), lineWidth: 5)
+            context.stroke(arrow, with: .color(style.linear), lineWidth: 2)
+            guard simd_dot(across, left) > 0.05 * simd_length(tangent) else { return }
+            for (side, title, y) in [(ThinWallPlacement.left, "L", 16.0), (.right, "R", -16.0)] {
+                let center = offset(0, y)
+                let rect = CGRect(x: center.x - 8, y: center.y - 8, width: 16, height: 16)
+                drawPill(title, font: .caption2.bold(), tint: guide.placement == side ? style.count : style.ink,
+                         in: rect, pane: pane, context: &context)
+            }
+        }.allowsHitTesting(false)
     }
 
     private func variableFilletGuide(start: SIMD3<Double>, end: SIMD3<Double>, section: ViewportSection?) -> some View {

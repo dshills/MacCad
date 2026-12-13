@@ -419,17 +419,28 @@ def check_thin_extrude(client, scratch):
     stage("failed", formulas=dict(instances="4"))
     stage("failed", thinWallThickness=0, formulas={})
     stage("failed", profileCurves=["$path.entityIDs.vent"])
+    stage("failed", thinWallPlacement="inside")
+    stage("failed", thinWallAnchor="$path.entityIDs.vent")
     plan = stage()
     call("cancel_plan", planId=plan["planId"])
     assert call("get_model")["document"]["bodies"] == [blank]
-    plan = stage()
+    plan = stage(thinWallPlacement="left")
     result = call("apply_plan", planId=plan["planId"])["bodies"][0]
     assert result["id"] == blank["id"] and math.isclose(result["volumeMM3"], 4 * (960 - 30 * 2 * 3))
+    saved = call("get_model")["manifest"]["features"][-1]["parameters"]
+    assert saved["thinWallPlacement"] == "left" and saved["thinWallAnchor"] == plan["results"][0]["entityIDs"]["vent"]
     changed = dimensions(3, 4)
     assert math.isclose(changed["bodies"][0]["volumeMM3"], 4 * (960 - 30 * 3 * 4))
     assert edit("history", action="undo")["bodies"] == [result]
     edit("history", action="redo")
     ring = edit("create_sketch", plane="XY", shape="circle", origin=[60, 0], radius=5)
+    annulus = dict(sketch=ring["feature"]["id"], distance=8, preview=True)
+    edit("extrude", **annulus, thinWallPlacement="outside", error=True)
+    edit("extrude", **annulus, thinWallPlacement="right", thinWallThickness=2, error=True)
+    for side, inner, outer in (("inside", 3, 5), ("outside", 5, 7)):
+        previewed = edit("extrude", **annulus, thinWallPlacement=side, thinWallThickness=2)
+        part = next(b for b in previewed["bodies"] if b["id"] != blank["id"])
+        assert math.isclose(part["volumeMM3"], 8 * math.pi * (outer**2 - inner**2)), part
     direct = edit("extrude", sketch=ring["feature"]["id"], distance=8, direction="symmetric", thinWallThickness=2)
     part = next(b for b in direct["bodies"] if b["id"] != blank["id"])
     assert_body_bounds(part, [54, -6, -4], [66, 6, 4])
@@ -465,6 +476,15 @@ def check_thin_revolve(client, scratch):
     stage("failed", thinWallThickness=0, formulas={})
     stage("failed", profileCurves=["$path.entityIDs.rail"])
     stage("failed", formulas=dict(rows="3"))
+    stage("failed", thinWallPlacement="outside")
+    stage("failed", thinWallPlacement="left", thinWallAnchor=str(uuid4()))
+    # Up the rail on XZ, left points toward the axis regardless of the sweep sign.
+    for side, angle, inner, outer in (("left", 180, 8, 10), ("right", -180, 10, 12)):
+        proposal = stage(angleDegrees=angle, thinWallPlacement=side, thinWallAnchor="$path.entityIDs.rail")
+        (half,) = proposal["bodies"]
+        assert math.isclose(half["volumeMM3"], 4 * math.pi * (outer**2 - inner**2)), half
+        assert_body_bounds(half, [-outer, -outer if angle < 0 else 0, 0], [outer, outer if angle > 0 else 0, 8])
+        call("cancel_plan", planId=proposal["planId"])
     plan = stage()
     sketch, sleeve = plan["results"]
     applied = call("apply_plan", planId=plan["planId"])

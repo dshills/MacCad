@@ -265,7 +265,7 @@ When you replace a reference edge after Preview, the picker shows the input geom
 
 ## Revolve a thin wall
 
-Draw the center of the wall once. MacCad offsets both sides of the path, closes the ends and turns the resulting section about your chosen axis.
+Draw one path. MacCad creates the wall on the [chosen side](#choose-which-side-of-the-path-gets-material), closes the ends and turns the resulting section about your chosen axis.
 
 1. Sketch a single connected path of lines and tangent arcs, open or closed, or one circle. Mark the axis and other guides as construction geometry. Use the whole path for the wall.
 2. Search for **Thin Revolve** or choose **Model → Revolve → Cross Section → Thin Wall**. Enter the total **Wall Thickness** as a length or a named parameter. Line corners are mitered.
@@ -961,8 +961,23 @@ Open **Blueprint** to see the draft angle on a visible tapered wall during Previ
 ## Extrude a thin wall from a sketch path
 
 1. Finish a sketch with one connected path of lines and tangent arcs, or a single circle. The path can be open or closed. Mark guides as construction.
-2. Open **Extrude** or **Cut** and choose **Thin Wall** in **Cross Section**. You can also search for **Thin Extrude** from Command Search. Set **Wall Thickness** to the total width centered on the path. It accepts a length or a named parameter. Line corners are mitered.
+2. Open **Extrude** or **Cut** and choose **Thin Wall** in **Cross Section**. You can also search for **Thin Extrude** from Command Search. Set **Wall Thickness** to the total width and choose [Wall Side](#choose-which-side-of-the-path-gets-material). It accepts a length or a named parameter. Line corners are mitered.
 3. Set the direction and extent, then choose **Preview** and **Apply**. Use **Edit Feature** to change the thickness or **Edit Path** to revise the sketch. A thickness that collapses the section keeps the previous preview visible.
+
+### Choose which side of the path gets material
+
+In **Extrude**, **Cut** or **Revolve**, choose **Cross Section → Thin Wall**. Use **Wall Side** to control which dimension stays fixed as you change the thickness.
+
+| Wall Side | Result |
+| --- | --- |
+| **Centered** | Half the thickness on each side of the path. This is the default. |
+| **Inside** | A closed path or circle becomes the outside boundary. Material grows inward. |
+| **Outside** | A closed path or circle becomes the inside boundary. Material grows outward. |
+| **Left** or **Right** | An open path becomes one boundary. Use **Show Inputs** to see the direction arrow and the side labels. |
+
+**Flip Side** swaps the two one-sided choices. With **Cut**, the same settings locate the material to remove. An open path keeps a reference to the curve used for direction. If that curve is deleted, check the replacement arrow before choosing **Use Current Direction**. You can also **Reset to Centered**.
+
+Try [Elara Heat Exchanger](../Examples/README.md#140-elara-heat-exchanger) to compare an open line in Revolve with a closed circle in Extrude.
 
 ## Fillet with two endpoint radii
 

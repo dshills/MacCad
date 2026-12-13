@@ -1,10 +1,14 @@
 # What’s new in MacCad
 
-[README](../README.md) · [All 139 examples](../Examples/README.md) · [MCP guide](mcp.md)
+[README](../README.md) · [All 140 examples](../Examples/README.md) · [MCP guide](mcp.md)
 
 These exercises use the models and app from the same [source checkout](development.md#build-and-test). The packaged release may be older. Duplicate the entire `.maccad` package in Finder and open the copy with **File → Open**. To change a named dimension, choose **Model → Parameters…**, edit the value, then **Preview → Apply**.
 
 [Sheet metal](#roll-a-hinge-and-check-its-blank) · [Loft and Shell](#change-a-passage-while-keeping-its-connections-fixed) · [Motion](#catch-a-tight-spot-between-sampled-positions) · [Variants](#compare-two-versions-of-a-part) · [Studio](#save-the-shot-and-reproduce-it) · [MCP](#automate-the-same-checks)
+
+## Hold a bore or outside dimension fixed
+
+[Wall Side](solid-modeling.md#choose-which-side-of-the-path-gets-material) controls where a thin wall grows in Extrude, Cut and Revolve. In [Elara Heat Exchanger](../Examples/README.md#140-elara-heat-exchanger), the feed tubes grow outward and the jackets grow inward. A single parameter adjusts all six passages.
 
 ## Turn an open path into a hollow part
 

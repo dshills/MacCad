@@ -31,6 +31,9 @@ struct NativeInsertionSketches {
             guard let sketch = copies[sourceFeature.id] else { throw missingSketch(for: sourceFeature) }
             return .sketch(sketch.parameters)
         case .extrude(var extrusion):
+            if let anchor = extrusion.thinWallAnchor {
+                extrusion.thinWallAnchor = try entity(anchor, in: profile(of: sourceFeature))
+            }
             if let curves = extrusion.profileCurveIDs {
                 let owner = try profile(of: sourceFeature)
                 extrusion.profileCurveIDs = try curves.map { try entity($0, in: owner) }
@@ -41,6 +44,9 @@ struct NativeInsertionSketches {
             }
             return .extrude(extrusion)
         case .revolve(var revolve):
+            if let anchor = revolve.thinWallAnchor {
+                revolve.thinWallAnchor = try entity(anchor, in: profile(of: sourceFeature))
+            }
             if let curves = revolve.profileCurveIDs {
                 let owner = try profile(of: sourceFeature)
                 revolve.profileCurveIDs = try curves.map { try entity($0, in: owner) }

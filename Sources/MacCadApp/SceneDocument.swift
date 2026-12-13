@@ -9449,7 +9449,7 @@ final class SceneDocument: ObservableObject {
             if let offset = p.endOffset { draft.loadEndOffset(offset, unit: unit) }
             if let reverse = p.reverseDistance { draft.reverseDistance = Dimensions.format(reverse, unit: unit); draft.storedReverseDistance = reverse }
             if let angle = p.draftAngle { draft.loadExtrudeDraftAngle(angle, unit: unit) }
-            draft.loadThinWall(p.thinWallThickness, unit: unit)
+            draft.loadThinWall(p.thinWallThickness, placement: p.thinWallPlacement, anchor: p.thinWallAnchor, unit: unit)
             if p.extent == .toFace {
                 draft.endFace = feature.inputs.last
                 draft.requiresEndFaceCoverage = p.requiresEndFaceCoverage
@@ -9490,7 +9490,7 @@ final class SceneDocument: ObservableObject {
             return ready(draft)
         case .revolve(let p):
             var draft = editor(.revolve, amount: ModelCommand.angleText(p.angle), value: p.angle)
-            draft.loadThinWall(p.thinWallThickness, unit: unit)
+            draft.loadThinWall(p.thinWallThickness, placement: p.thinWallPlacement, anchor: p.thinWallAnchor, unit: unit)
             draft.profileCurveIDs = p.profileCurveIDs; draft.mode = p.mode; draft.axis = p.axisEntityId; draft.revolveAxisSource = .init(p.axis)
             draft.profileRegion = p.profileRegion; draft.usesProfileRegion = p.profileRegion != nil
             if p.axis == .referenceEdge, case .edge(let b, let k)? = feature.inputs.last { draft.revolveAxisEdge = .init(body: b, key: k) }
@@ -10220,6 +10220,80 @@ final class SceneDocument: ObservableObject {
     }
     func setUsesThinWall(_ enabled: Bool) {
         if let command, command.acceptsThinWall, command.usesThinWall != enabled { changeCommand { $0.setUsesThinWall(enabled, unit: unit) } }
+    }
+
+    private var thinWallPath: (closed: Bool, anchor: CADID?)? {
+        guard let command, command.usesThinWall, let profile = command.profile,
+              let sketch = authoringPart.sketches[profile] else { return nil }
+        return try? sketch.solution.sketch.thinWallPath()
+    }
+
+    var thinWallPlacementOptions: [ThinWallPlacement] {
+        guard command?.usesThinWall == true else { return [] }
+        guard let path = thinWallPath else { return [.centered] }
+        return path.closed ? [.centered, .inside, .outside] : [.centered, .left, .right]
+    }
+
+    func setThinWallPlacement(_ placement: ThinWallPlacement) {
+        guard let command, thinWallPlacementOptions.contains(placement) else { return }
+        let anchor: CADID?
+        if placement == .left || placement == .right {
+            let saved = thinWallAnchorMissing ? nil : command.thinWallAnchor
+            guard let id = saved ?? thinWallPath?.anchor else { return }
+            anchor = id
+        } else { anchor = nil }
+        changeCommand {
+            $0.thinWallPlacement = placement
+            $0.thinWallAnchor = anchor
+        }
+    }
+
+    func flipThinWallPlacement() {
+        guard let command else { return }
+        switch command.thinWallPlacement {
+        case .centered: break
+        case .inside: setThinWallPlacement(.outside)
+        case .outside: setThinWallPlacement(.inside)
+        case .left: setThinWallPlacement(.right)
+        case .right: setThinWallPlacement(.left)
+        }
+    }
+
+    var thinWallAnchorMissing: Bool {
+        guard let command, command.usesThinWall, let id = command.thinWallAnchor,
+              let profile = command.profile, let sketch = authoringPart.sketches[profile] else { return false }
+        return !sketch.solution.sketch.entities.contains { $0.id == id && $0.contributesToProfile }
+    }
+
+    struct ThinWallGuide {
+        let center, tangent, left: SIMD3<Double>
+        let placement: ThinWallPlacement
+    }
+
+    var viewportThinWallGuide: ThinWallGuide? {
+        guard showsModelInputs, let command, command.usesThinWall, let profile = command.profile,
+              let sketch = authoringPart.sketches[profile], let path = thinWallPath, !path.closed,
+              let id = (thinWallAnchorMissing ? nil : command.thinWallAnchor) ?? path.anchor,
+              let entity = sketch.solution.sketch.entities.first(where: { $0.id == id && $0.contributesToProfile }),
+              let startFrame = profilePatternFrame(for: command, from: sketch.frame) else { return nil }
+        let center, tangent: Point2
+        switch entity.curve {
+        case .line(let a, let b):
+            center = (a + b) / 2
+            tangent = simd_normalize(b - a)
+        case .arc(let origin, let radius, let start, let sweep):
+            let angle = start + sweep / 2
+            let radial = Point2(cos(angle), sin(angle))
+            center = origin + radius * radial
+            tangent = (sweep > 0 ? 1.0 : -1.0) * Point2(-radial.y, radial.x)
+        default: return nil
+        }
+        let manifest = authoringPart.package.manifest
+        let owner = manifest.features.first { $0.id == profile }?.componentID
+        let frame = viewportFrame(startFrame, owner: owner, manifest: manifest)
+        let forward = tangent.x * frame.xDirection + tangent.y * frame.yDirection
+        return ThinWallGuide(center: frame.world(center), tangent: forward, left: simd_cross(frame.normal, forward),
+                             placement: command.thinWallPlacement)
     }
     func previewCommand() { guard let command, canPreviewCommand else { return }; automaticPreview = true; requestPreview(command) }
 

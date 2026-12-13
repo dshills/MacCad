@@ -280,8 +280,14 @@ private struct DependencyCatalog {
             connectEntities(parameters.sketchCenters ?? [], on: profiles.first, as: "Hole center", in: &self)
         case .extrude(let parameters):
             connectEntities(parameters.profileCurveIDs ?? [], on: profiles.first, as: "Selected contour", in: &self)
+            if let anchor = parameters.thinWallAnchor {
+                connectEntities([anchor], on: profiles.first, as: "Wall direction", in: &self)
+            }
         case .revolve(let parameters):
             connectEntities(parameters.profileCurveIDs ?? [], on: profiles.first, as: "Selected contour", in: &self)
+            if let anchor = parameters.thinWallAnchor {
+                connectEntities([anchor], on: profiles.first, as: "Wall direction", in: &self)
+            }
             if let axis = parameters.axisEntityId {
                 connectEntities([axis], on: profiles.first, as: "Axis line", in: &self)
             }

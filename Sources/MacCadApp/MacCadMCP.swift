@@ -18,6 +18,8 @@ struct MacCadMCP {
     static let object: Object = ["type": "object"]
     static let strings: Object = ["type": "array", "items": string]
     static let modelDimension: Object = ["type": ["number", "string"]]
+    static let thinWallPlacements = choice(ThinWallPlacement.allCases.map(\.rawValue))
+    static let thinWallDescription = "Use thinWallThickness in mm on a whole path or circle. thinWallPlacement defaults to centered. Use inside or outside for closed paths, left or right for open paths. For left or right, optional thinWallAnchor is a path curve ID whose authored direction defines the side."
     private static let shellMethods = choice(["enclosure"] + ShellParameters.Method.allCases.map(\.rawValue))
     static let cameraAngles = modelingObject([
         "azimuth": ["type": "number", "minimum": -180, "maximum": 180] as Object,
@@ -198,11 +200,12 @@ struct MacCadMCP {
              requiring: ["revision", "featureID", "path"]),
         tool("capture_targets", "Preview recapturing stock at a saved Extrude or Revolve Join or Cut, or a sketch-plane Hole. Includes hidden earlier bodies with measurable overlap. A Join keeps its primary if possible. Review targetVersions before applying.",
              ["revision": integer, "featureID": string, "primaryTarget": string], requiring: ["revision", "featureID"]),
-        tool("extrude", "Create a Fixed Depth or To Face Extrude, Join, or Cut, or a Through All Cut. Lengths are millimeters and draftAngle is degrees. Taper one circle, rounded rectangle or convex polygon with 3 to 16 sides. Use thinWallThickness for total width centered on a sketch path. Join and Cut accept rectangular or circular pattern. Use distanceFormula for depth and formulas for other active dimensions. Set captureTargets instead of explicit targets for a fixed-depth Join or a fixed-depth or Through All Cut. Capture returns a modeling plan for review, omit preview.",
+        tool("extrude", "Create a Fixed Depth or To Face Extrude, Join, or Cut, or a Through All Cut. Lengths are millimeters and draftAngle is degrees. Taper one circle, rounded rectangle or convex polygon with 3 to 16 sides. \(thinWallDescription) Join and Cut accept rectangular or circular pattern. Use distanceFormula for depth and formulas for other active dimensions. Set captureTargets instead of explicit targets for a fixed-depth Join or a fixed-depth or Through All Cut. Capture returns a modeling plan for review, omit preview.",
              ["revision": integer, "sketch": string, "distance": number, "direction": choice(["normal", "reverse", "symmetric", "twoSides"]),
               "mode": choice(["newBody", "join", "cut"]), "target": string, "targets": strings, "reverseDepth": number, "startOffset": number,
               "captureTargets": boolean, "primaryTarget": string,
-              "thinWallThickness": number, "pattern": cutPatternSelector,
+              "thinWallThickness": number, "thinWallPlacement": thinWallPlacements, "thinWallAnchor": string,
+              "pattern": cutPatternSelector,
               "formulas": modelingObject(extrusionFields.mapValues { _ in string }, requiring: []),
               "draftAngle": number, "distanceFormula": string, "name": string, "preview": boolean, "profileCurves": strings,
               "profileRegion": object,
@@ -1239,6 +1242,34 @@ struct MacCadMCP {
                            componentID: part.package.manifest.componentOwner(ofFeature: version.featureId))
     }
 
+    func thinWall(_ args: Arguments, sketch: CADID, in part: PartEvaluation) throws
+        -> (thickness: Double?, placement: ThinWallPlacement, anchor: CADID?) {
+        let thickness: Double? = try args.optional("thinWallThickness")
+        let placement: ThinWallPlacement? = try args.optional("thinWallPlacement")
+        let anchor: CADID? = try args.optional("thinWallAnchor")
+        guard thickness != nil || (placement == nil && anchor == nil) else {
+            throw MCPFailure("Supply thinWallThickness before choosing a wall placement or anchor.")
+        }
+        let side = placement ?? .centered
+        guard anchor == nil || side == .left || side == .right else {
+            throw MCPFailure("Supply thinWallAnchor only for left or right wall placement.")
+        }
+        guard side != .centered else { return (thickness, side, nil) }
+        guard let draft = part.sketches[sketch]?.solution.sketch else {
+            throw MCPFailure("Choose a solved sketch for Thin Wall.")
+        }
+        let path = try draft.thinWallPath()
+        if side == .inside || side == .outside {
+            guard path.closed else { throw MCPFailure("Use inside or outside on a closed path or circle.") }
+            return (thickness, side, nil)
+        }
+        guard !path.closed, let source = anchor ?? path.anchor,
+              draft.entities.contains(where: { $0.id == source && $0.contributesToProfile }) else {
+            throw MCPFailure("Use left or right on an open path and choose an anchor curve on that path.")
+        }
+        return (thickness, side, source)
+    }
+
     private func extrusion(_ args: Arguments, in part: PartEvaluation) throws -> Feature {
         let sketch: CADID = try args.required("sketch")
         let mode: ExtrudeParameters.Mode = try args.optional("mode") ?? .newBody
@@ -1275,12 +1306,14 @@ struct MacCadMCP {
             }
         }
         let angle: Double? = try args.optional("draftAngle")
+        let wall = try thinWall(args, sketch: sketch, in: part)
         let parameters = try ExtrudeParameters(distance: distance, direction: args.optional("direction") ?? .normal,
                                                mode: mode, extent: extent, pattern: cutPattern(args),
-                                               thinWallThickness: args.optional("thinWallThickness"), startOffset: args.optional("startOffset"),
+                                               thinWallThickness: wall.thickness, startOffset: args.optional("startOffset"),
                                                reverseDistance: args.optional("reverseDepth"), profileCurveIDs: args.optional("profileCurves"),
                                                draftAngle: angle.map { $0 * .pi / 180 }, endOffset: endOffset, multipleTargets: targets.count > 1,
-                                               profileRegion: args.optional("profileRegion"), requiresEndFaceCoverage: requiresEndFaceCoverage)
+                                               profileRegion: args.optional("profileRegion"), requiresEndFaceCoverage: requiresEndFaceCoverage,
+                                               thinWallPlacement: wall.placement, thinWallAnchor: wall.anchor)
         var expressions = try distanceExpression(args, in: part)
         expressions += try dimensionExpressions(args, parameters: .extrude(parameters), fields: Self.extrusionFields)
         return try Feature(.extrude(parameters), inputs: inputs, name: args.optional("name"),

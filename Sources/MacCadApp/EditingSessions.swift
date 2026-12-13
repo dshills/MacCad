@@ -1169,7 +1169,15 @@ struct ModelCommand: Equatable {
 
     var id = CADID(), name: String?, enabled = true
     let kind: Kind
-    var profile: CADID?, profileCurveIDs: [CADID]?, sweep = SweepCommandDraft()
+    var profile: CADID? {
+        didSet {
+            if profile != oldValue {
+                thinWallPlacement = .centered
+                thinWallAnchor = nil
+            }
+        }
+    }
+    var profileCurveIDs: [CADID]?, sweep = SweepCommandDraft()
     var usesProfileRegion = false
     var profileRegion: SketchRegionReference?
     enum SketchHandoff: Equatable { case plane, face(BodyVersion) }
@@ -1187,6 +1195,12 @@ struct ModelCommand: Equatable {
     var allowsRepeatLiteralPlacement = false
     private var displacedSweepDirection: ExtrudeParameters.Direction?
     var usesThinWall = false, usesStartOffset = false
+    var thinWallPlacement = ThinWallPlacement.centered
+    var thinWallAnchor: CADID?
+    private var activeThinWallPlacement: ThinWallPlacement { usesThinWall ? thinWallPlacement : .centered }
+    private var activeThinWallAnchor: CADID? {
+        activeThinWallPlacement == .left || activeThinWallPlacement == .right ? thinWallAnchor : nil
+    }
     var edgeSlots: [EdgeSlot] = [], replacingEdgeIndex: Int?
     var variableFillet = false, filletStartVertex: String?, filletEndVertex: String?
     private(set) var filletStationCount = 0
@@ -1890,7 +1904,8 @@ struct ModelCommand: Equatable {
                                   startOffset: try extrusionStartOffset(unit: unit), reverseDistance: reverse,
                                   profileCurveIDs: selectedCurves, draftAngle: try extrusionDraftAngle(unit: unit),
                                   endOffset: try resolvedEndOffset(unit: unit), multipleTargets: multipleTargets, profileRegion: selectedRegion,
-                                  requiresEndFaceCoverage: sweepExtent == .toFace && requiresEndFaceCoverage))
+                                  requiresEndFaceCoverage: sweepExtent == .toFace && requiresEndFaceCoverage,
+                                  thinWallPlacement: activeThinWallPlacement, thinWallAnchor: activeThinWallAnchor))
         case .hole:
             guard let hole else { throw ModelInputError("Select a planar face to place the hole.", fields: .support) }
             if isSketchPlaneHole {
@@ -1960,7 +1975,8 @@ struct ModelCommand: Equatable {
             guard (1e-6...2 * Double.pi).contains(abs(angle)) else { throw ModelInputError("Enter a nonzero angle up to 360°.", fields: .amount) }
             return .revolve(.init(angle: angle, mode: mode, axis: revolveAxis, profileCurveIDs: selectedCurves,
                                   pattern: try repetitionPattern(unit: unit), multipleTargets: multipleTargets, profileRegion: selectedRegion,
-                                  thinWallThickness: try resolvedThinWallThickness(unit: unit)))
+                                  thinWallThickness: try resolvedThinWallThickness(unit: unit),
+                                  thinWallPlacement: activeThinWallPlacement, thinWallAnchor: activeThinWallAnchor))
         case .fillet, .chamfer:
             guard let target, !edgeSlots.isEmpty else { throw ModelInputError("Select at least one edge.", fields: .edges) }
             guard edgeSlots.allSatisfy({ $0.body == target }) else {
@@ -2411,9 +2427,11 @@ struct ModelCommand: Equatable {
         fields.setLoaded(2, for: .thinWallThickness, unit: unit)
     }
 
-    mutating func loadThinWall(_ thickness: Double?, unit: LengthUnit) {
+    mutating func loadThinWall(_ thickness: Double?, placement: ThinWallPlacement, anchor: CADID?, unit: LengthUnit) {
         guard let thickness else { return }
         usesThinWall = true
+        thinWallPlacement = placement
+        thinWallAnchor = anchor
         fields.setLoaded(thickness, for: .thinWallThickness, unit: unit)
     }
 

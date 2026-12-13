@@ -305,6 +305,7 @@ struct FeatureReferences {
             case (.edge, .sketch) where feature.isAngledSketch: "Hinge edge"
             case (.edge, .revolve): "Axis edge"
             case (.profile, .revolve(let p)) where p.thinWallThickness != nil: "Wall path"
+            case (.profile, .extrude(let p)) where p.thinWallThickness != nil: "Wall path"
             case (.vertex, .sketch): VertexPlaneDraft.Slot(rawValue: index)?.label ?? role.rawValue
             case (.featureSource, .loft), (.featureSource, .hollowLoft), (.featureSource, .loftOnBody): "Guide rail"
             case (.profile, .loft), (.profile, .hollowLoft): "Section \(index + 1)"
@@ -1876,7 +1877,7 @@ struct WorkspaceView: View {
                  .init("Face Coverage", .text(e.requiresEndFaceCoverage ? "Required" : "Support Plane"))]
             }
             let dir = e.direction.title(for: e.extent)
-            let thin = thinWallValues(e.thinWallThickness)
+            let thin = thinWallValues(e.thinWallThickness, placement: e.thinWallPlacement)
             let start: [FeatureValue] = e.startOffset.map { [.init("Start Offset", .length($0), input: .startOffset)] } ?? []
             let draft: [FeatureValue] = e.draftAngle.map { [.init("Draft Angle", .angle($0), input: .extrudeDraftAngle)] } ?? []
             let end: [FeatureValue] = e.endOffset.map { [.init("End Offset", .length($0), input: .endOffset)] } ?? []
@@ -1886,7 +1887,7 @@ struct WorkspaceView: View {
             let axis = if r.axis == .referenceEdge, case .edge(let body, let key)? = feature.inputs.last {
                 document.revolveAxisEdgeLabel(.init(body: body, key: key))
             } else { ModelCommand.RevolveAxisSource(r.axis).rawValue }
-            return thinWallValues(r.thinWallThickness) + profileGeometryValues(r.profileCurveIDs, region: r.profileRegion)
+            return thinWallValues(r.thinWallThickness, placement: r.thinWallPlacement) + profileGeometryValues(r.profileCurveIDs, region: r.profileRegion)
                 + [.init("Axis", .text(axis)), .init("Angle", .angle(r.angle), input: .amount), .init("Result", .text(r.mode.title))]
                 + profileScopeValues(feature) + patternValues(r.pattern)
         case .repeatFeature(let repeatParameters):
@@ -2116,9 +2117,10 @@ struct WorkspaceView: View {
          .init("Reference Distance", .length(distance), input: .amount)]
     }
 
-    private func thinWallValues(_ thickness: Double?) -> [FeatureValue] {
+    private func thinWallValues(_ thickness: Double?, placement: ThinWallPlacement) -> [FeatureValue] {
         guard let thickness else { return [] }
-        return [.init("Cross Section", .text("Thin Wall")), .init("Wall Thickness", .length(thickness), input: .thinWallThickness)]
+        return [.init("Cross Section", .text("Thin Wall")), .init("Wall Side", .text(placement.rawValue.capitalized)),
+                .init("Wall Thickness", .length(thickness), input: .thinWallThickness)]
     }
 
     private func profileGeometryValues(_ ids: [CADID]?, region: SketchRegionReference?) -> [FeatureValue] {
@@ -3445,14 +3447,6 @@ private struct ModelingInspectorView: View {
             Picker("Cross Section", selection: Binding(get: { command.usesThinWall }, set: document.setUsesThinWall)) {
                 Text("Solid Profile").tag(false); Text("Thin Wall").tag(true)
             }
-            if command.usesThinWall {
-                labeledDimension("Wall Thickness (\(document.unit.rawValue))", label: "Thin wall thickness", input: .thinWallThickness, maxWidth: 130)
-                    .help("Thickness is centered on the sketch path")
-                if command.kind == .revolve {
-                    Text("The wall grows equally on both sides of the path before it revolves. Keep the full wall on one side of the axis.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }
         }
         VStack(alignment: .leading, spacing: 8) {
             if command.sketchHandoff != nil, let id = command.profile,
@@ -3480,6 +3474,7 @@ private struct ModelingInspectorView: View {
                 if command.usesProfileRegion { profileRegionFields }
             }
         }.modelInput(.profile, issue: document.inputIssue, tint: style.invalid)
+        if command.usesThinWall { thinWallFields }
         if command.sketchHandoff == nil && document.showsModelInputs && (command.usesThinWall || command.profileGeometryMode == .whole) {
             let prompt = command.usesThinWall ? "Pick one open or closed path of lines and tangent arcs, or one circle. Line corners are mitered."
                 : command.kind != .revolve || command.revolveAxisSource != .constructionLine ? "Pick a visible sketch to change the profile."
@@ -3512,6 +3507,47 @@ private struct ModelingInspectorView: View {
                 ForEach(ExtrudeParameters.Direction.allCases.filter { $0.supports(command.sweepExtent) }, id: \.self) { dir in
                     Text(dir.title(for: command.sweepExtent)).tag(dir)
                 }
+            }
+        }
+    }
+
+    private var thinWallFields: some View {
+        let options = document.thinWallPlacementOptions
+        let placement = command.thinWallPlacement
+        return VStack(alignment: .leading, spacing: 7) {
+            labeledDimension("Wall Thickness (\(document.unit.rawValue))", label: "Thin wall thickness", input: .thinWallThickness, maxWidth: 130)
+            if !options.contains(placement) || document.thinWallAnchorMissing {
+                Label("The saved wall direction is unavailable on this path.", systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(style.invalid)
+                HStack {
+                    if options.contains(placement), document.thinWallAnchorMissing {
+                        Button("Use Current Direction") { document.setThinWallPlacement(placement) }
+                    }
+                    Button("Reset to Centered") { document.setThinWallPlacement(.centered) }
+                }.controlSize(.small)
+            } else if options.count > 1 {
+                HStack {
+                    Text("Wall Side")
+                    Spacer()
+                    if placement != .centered {
+                        Button("Flip Side", systemImage: "arrow.left.arrow.right", action: document.flipThinWallPlacement)
+                            .buttonStyle(.borderless).controlSize(.small)
+                            .help("Move the full thickness to the other side of the path.")
+                    }
+                }
+                Picker("Wall Side", selection: Binding(get: { command.thinWallPlacement }, set: document.setThinWallPlacement)) {
+                    ForEach(options, id: \.self) { side in Text(side.rawValue.capitalized).tag(side) }
+                }.pickerStyle(.segmented).labelsHidden()
+                let hint = switch placement {
+                case .centered: "Half the thickness extends on each side of the path."
+                case .inside: "The sketch defines the outside boundary. The wall extends inward."
+                case .outside: "The sketch defines the inside boundary. The wall extends outward."
+                case .left, .right: "Left and right follow the arrow in Show Inputs, viewed from the sketch’s positive normal."
+                }
+                Text(hint).font(.caption).foregroundStyle(.secondary)
+            }
+            if command.kind == .revolve {
+                Text("Keep the full wall on one side of the revolve axis.").font(.caption).foregroundStyle(.secondary)
             }
         }
     }

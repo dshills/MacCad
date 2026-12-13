@@ -260,8 +260,8 @@ struct CommandSearch: View {
             case .moveComponent: Spec("Move Component", "place position rotate translate world axes component placement", {
                 $0.canBeginComponentPlacement($0.activeComponentID) ? nil : "Activate a component with a movable solid in Solid view"
             }) { $0.requestComponentPlacement() }
-            case .thinExtrude: Spec("Thin Extrude", "thin wall rib open path sketch profile thickness extrusion", { $0.canBegin(.extrude) ? nil : "Finish a sketch to use as the wall path" }) { $0.beginThinExtrude() }
-            case .thinRevolve: Spec("Thin Revolve", "thin wall open closed path circle sketch thickness turn spin lathe axis hollow revolution", { $0.canBegin(.revolve) ? nil : "Finish a sketch to use as the wall path" }) { $0.beginThinRevolve() }
+            case .thinExtrude: Spec("Thin Extrude", "thin wall rib open path sketch profile thickness extrusion one sided inside outside left right", { $0.canBegin(.extrude) ? nil : "Finish a sketch to use as the wall path" }) { $0.beginThinExtrude() }
+            case .thinRevolve: Spec("Thin Revolve", "thin wall open closed path circle sketch thickness turn spin lathe axis hollow revolution one sided inside outside left right", { $0.canBegin(.revolve) ? nil : "Finish a sketch to use as the wall path" }) { $0.beginThinRevolve() }
             }
         }
 
