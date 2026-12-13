@@ -554,7 +554,15 @@ Choose **Model → Shell → Method → Thicken Face** to turn one trimmed surfa
 2. Choose **Inward** to grow toward the original material or **Outward** to grow away from it. The thickness follows the surface normal.
 3. Enter **Wall Thickness** and choose **Preview**. Inspect the rim and bore in Section before applying. Reduce the thickness if the offset would collapse a curved surface.
 
-This operation starts from a single planar, cylindrical, conical or toroidal face with a persistent reference. A successful result must form one valid solid. The editable history retains the source face and thickness.
+Choose a single plane, cylinder, cone, torus, Bézier face or B-spline face with a persistent reference. A successful result must form one valid solid. The editable history retains the source face and thickness.
+
+### Thicken a freeform face
+
+1. Build a [guided rectangular loft](#guide-a-rectangular-loft) and select one bowed side. Choose **Model → Shell**. MacCad selects **Thicken Face** and labels the surface **Freeform**.
+2. Choose **Inward** to keep the outside skin fixed. Enter the thickness and preview. Use **Section** through a bend to inspect the gap between the two skins. Thickness is measured normal to the face, so the offset can move in several axes.
+3. Apply and pattern the resulting body. In [Tethys Vane Wheel](../Examples/README.md#134-tethys-vane-wheel) one thickness controls all 18 copies, including the original.
+
+Freeform thickening handles one face with up to 1,024 smooth patches. MacCad samples curvature on each patch and checks the completed solid for self-interference. Tight bends may fold at large offsets. Reduce the thickness or soften the guide if the preview fails. **General Offset** uses a separate list of eligible openings.
 
 ### Round the corners of an outward shell
 

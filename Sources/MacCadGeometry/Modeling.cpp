@@ -4,6 +4,7 @@
 #include <BOPAlgo_CellsBuilder.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
+#include <BRepAlgoAPI_Check.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepAlgoAPI_Common.hxx>
@@ -8930,6 +8931,51 @@ MCGStatus mcg_shell_offset_faces(const MCGShape *target, const char *const *open
     return mcg_shell_with_join(target, openingKeys, count, thickness, outward, 0, seed, out);
 }
 
+namespace {
+// A normal offset folds when a principal radius on the growing side is
+// reached. Sample each smooth span, including short spans on imported splines.
+// This is a preflight for local folds, separate from checking the finished solid.
+MCGStatus checkFreeformOffset(const TopoDS_Face &face, const BRepAdaptor_Surface &surface, double distance) {
+    const int nu = surface.NbUIntervals(GeomAbs_C2), nv = surface.NbVIntervals(GeomAbs_C2);
+    constexpr int maxPatches = 1024;
+    if (nu < 1 || nv < 1 || nu > maxPatches / nv) {
+        return status(MCG_INVALID_INPUT, "Choose a simpler surface with at most 1,024 smooth patches.", MCG_INPUT_SUPPORT);
+    }
+    NCollection_Array1<double> us(1, nu + 1), vs(1, nv + 1);
+    surface.UIntervals(us, GeomAbs_C2);
+    surface.VIntervals(vs, GeomAbs_C2);
+    const auto parameter = [](const NCollection_Array1<double> &knots, int index, int steps) {
+        const int span = std::min(index / steps + 1, knots.Upper() - 1);
+        const double t = double(index - (span - 1) * steps) / steps;
+        return (1 - t) * knots(span) + t * knots(span + 1);
+    };
+    const int du = std::max(4, 16 / nu), dv = std::max(4, 16 / nv);
+    for (int i = 0; i <= nu * du; ++i) {
+        for (int j = 0; j <= nv * dv; ++j) {
+            const double u = parameter(us, i, du), v = parameter(vs, j, dv);
+            gp_Pnt point;
+            gp_Vec a, b, aa, bb, ab;
+            surface.D2(u, v, point, a, b, aa, bb, ab);
+            const auto normal = a.Crossed(b);
+            const double area = normal.Magnitude();
+            if (area > gp::Resolution()) {
+                // The first fundamental form minus the signed offset times
+                // the second must remain positive definite in both directions.
+                const gp_Vec offsetNormal = normal * (distance / area);
+                const double e = a.SquareMagnitude() - offsetNormal.Dot(aa);
+                const double f = a.Dot(b) - offsetNormal.Dot(ab);
+                const double g = b.SquareMagnitude() - offsetNormal.Dot(bb);
+                if (e > 0 && e * g - f * f > 1e-10 * area * area) { continue; }
+            }
+            if (BRepClass_FaceClassifier(face, gp_Pnt2d(u, v), Precision::PConfusion()).State() != TopAbs_OUT) {
+                return status(MCG_INVALID_SHAPE, "The offset cannot follow this surface. Reduce the thickness or choose a smoother face.", MCG_INPUT_AMOUNT);
+            }
+        }
+    }
+    return status();
+}
+}
+
 MCGStatus mcg_thicken_face(const MCGShape *target, const char *faceKey, double thickness,
                            int32_t outward, const char *seed, MCGShape **out) {
     if (!out) { return status(MCG_INVALID_INPUT, "Thicken Face requires an output."); }
@@ -8962,8 +9008,12 @@ MCGStatus mcg_thicken_face(const MCGShape *target, const char *faceKey, double t
         const double distance = outward ? thickness : -thickness;
         const auto invalid = status(MCG_INVALID_SHAPE, "The surface offset failed. Reduce thickness or choose another face.", MCG_INPUT_AMOUNT);
         const auto type = surface.GetType();
-        if (type != GeomAbs_Plane && type != GeomAbs_Cylinder && type != GeomAbs_Cone && type != GeomAbs_Torus) {
-            return status(MCG_INVALID_INPUT, "Select a plane, cylinder, cone or torus.", MCG_INPUT_SUPPORT);
+        const bool freeform = type == GeomAbs_BezierSurface || type == GeomAbs_BSplineSurface;
+        if (freeform) {
+            const auto check = checkFreeformOffset(face, surface, face.Orientation() == TopAbs_REVERSED ? -distance : distance);
+            if (check.code != MCG_OK) { return check; }
+        } else if (type != GeomAbs_Plane && type != GeomAbs_Cylinder && type != GeomAbs_Cone && type != GeomAbs_Torus) {
+            return status(MCG_INVALID_INPUT, "Select a plane, cylinder, cone, torus, Bézier or B-spline face.", MCG_INPUT_SUPPORT);
         }
         const bool direct = type == GeomAbs_Cylinder ? surface.Cylinder().Direct()
                           : type == GeomAbs_Cone ? surface.Cone().Direct()
@@ -8988,6 +9038,7 @@ MCGStatus mcg_thicken_face(const MCGShape *target, const char *faceKey, double t
         auto solid = TopoDS::Solid(soleSolid(operation.Shape()));
         if (!BRepLib::OrientClosedSolid(solid) || oneValidSolid(solid, after).code != MCG_OK
             || mapShapes(solid, TopAbs_SHELL).Extent() != 1) { return invalid; }
+        if (freeform && !BRepAlgoAPI_Check(solid, false, true).IsValid()) { return invalid; }
         auto result = makeResultShape(solid, target->bodyKey);
         mapHistory(*result, operation, {&source});
         const auto faces = mapShapes(solid, TopAbs_FACE);

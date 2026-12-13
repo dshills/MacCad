@@ -293,7 +293,7 @@ struct FeatureReferences {
             case (.datum, .bodySplit): "Split plane"
             case (.face, .bodySplit): "Split face"
             case (.profile, .bodySplit): "Split sketch plane"
-            case (.face, .shell): "Opening face"
+            case (.face, .shell(let p)): p.method?.isThickening == true ? "Retained surface" : "Opening face"
             case (.face, .draft): index == 1 ? "Neutral face" : "Drafted wall"
             case (.face, .thread): "Cylindrical wall"
             case (.edge, .thread): "Start rim"
@@ -5159,17 +5159,7 @@ private struct ModelingInspectorView: View {
     private var shellFields: some View {
         let unit = document.unit
         return VStack(alignment: .leading, spacing: 8) {
-            Picker("Method", selection: Binding(get: { command.shellMode }, set: { mode in
-                document.changeCommand {
-                    $0.offsetShell = mode != .enclosure
-                    $0.thickenFace = mode == .surface
-                    $0.sealedShell = false
-                    $0.roundedShell = false
-                    $0.extraShellOpenings = []
-                    if mode == .enclosure { $0.shellOpening = nil }
-                    else { $0.setIndependentShellFloor(false, unit: unit) }
-                }
-            })) {
+            Picker("Method", selection: Binding(get: { command.shellMode }, set: { document.setShellMode($0) })) {
                 ForEach(ModelCommand.ShellMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
             if command.offsetShell {
@@ -5180,7 +5170,7 @@ private struct ModelingInspectorView: View {
                     Text("Outward").tag(true)
                 }.pickerStyle(.segmented)
                 if command.thickenFace {
-                    Text("Keep just the selected surface and thicken it along its normal. This replaces the solid. Duplicate it first to keep the original.")
+                    Text("Thicken a plane, cylinder, cone, torus or freeform face along its normal. This replaces the solid. Duplicate it first to keep the original.")
                         .font(.caption).foregroundStyle(.secondary)
                 } else {
                     Text(command.outwardShell ? "Keep the inside fit. Walls grow outside the original solid."
@@ -5221,7 +5211,7 @@ private struct ModelingInspectorView: View {
                 Picker(command.thickenFace ? "Surface" : "Opening", selection: Binding(get: { command.shellOpening }, set: { document.setShellOpening($0) })) {
                     if command.shellOpening == nil { Text("Select face").tag(nil as String?).disabled(true) }
                     else if !openings.contains(where: { $0.key == command.shellOpening }) {
-                        Text("Unavailable opening").tag(command.shellOpening).disabled(true)
+                        Text(command.thickenFace ? "Unavailable surface" : "Unavailable opening").tag(command.shellOpening).disabled(true)
                     }
                     ForEach(openings, id: \.key) { choice in
                         let suffix = choice.area.map { " · \(MeasurementReading(mode: .area, magnitude: $0).formatted(in: unit))" } ?? ""

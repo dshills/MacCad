@@ -5913,6 +5913,25 @@ def check_guided_loft_and_shell(client, scratch):
     assert math.isclose(curved["volumeMM3"], 36 * 30, abs_tol=1e-4)
     assert math.isclose(curved["maximumMM"][0], 15, abs_tol=1e-4)
     client.call("cancel_plan", document=document, planId=proof["planId"])
+
+    # A solid rectangular loft has two bowed walls and four planar faces.
+    sample = client.call("new_document")["id"]
+    solid = dict(steps[-1], arguments=dict(sections=["$a", "$b"], guideRail="$rail"))
+    plan = client.call("preview_plan", document=sample, revision=0, steps=steps[:3] + [solid])
+    ready = wait_for_plan(client, sample, plan, "ready")
+    stock = client.call("apply_plan", document=sample, planId=ready["planId"])
+    body = stock["bodies"][0]["id"]
+    faces = client.call("get_topology", document=sample, body=body, kind="face",
+                        filter={"surface": "freeform"}, expectedCount=2)["items"]
+    for face in faces:
+        args = dict(document=sample, revision=stock["revision"], opening=face["selector"], thickness=2, preview=True)
+        client.call("shell", method="offset", error=True, **args)
+        layer = client.call("shell", method="thickenOutward", **args)
+        assert layer["bodies"][0]["id"] == body
+        assert layer["bodies"][0]["solidCount"] == 1
+    client.call("save_document", document=sample, path=str(scratch / "Freeform loft.maccad"))
+    client.call("close_document", document=sample)
+
     mid["arguments"] = dict(shape="rectangle", plane="XY", origin=[-5, -6], width=20, height=12, offset=15)
     for y, expected in [(-4, "failed"), (-6, "ready")]:
         mid["arguments"]["origin"][1] = y

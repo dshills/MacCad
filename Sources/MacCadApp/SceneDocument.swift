@@ -12,6 +12,13 @@ extension DisplayMesh {
     var persistentPlanarFaceOrdinals: [UInt32] { planarFaceKeys.filter { faceReferences[$0] != nil } }
     func hasPersistentPlanarFace(for key: String) -> Bool { planarFaceKeys.contains { faceReferences[$0] == key } }
     func faceOrdinal(for key: String, hint: UInt32? = nil) -> UInt32? { ordinal(for: key, hint: hint, in: faceReferences) }
+    fileprivate func shellSurfaceLabel(_ ordinal: UInt32) -> String {
+        if cylindricalFaceKeys.contains(ordinal) { return "Cylinder \(ordinal)" }
+        if conicalFaceKeys.contains(ordinal) { return "Cone \(ordinal)" }
+        if toroidalFaceKeys.contains(ordinal) { return "Torus \(ordinal)" }
+        if freeformFaceKeys.contains(ordinal) { return "Freeform \(ordinal)" }
+        return "Face \(ordinal)"
+    }
     func edgeOrdinal(for key: String, hint: UInt32? = nil) -> UInt32? { ordinal(for: key, hint: hint, in: edgeReferences) }
     func vertexOrdinal(for key: String, hint: UInt32? = nil) -> UInt32? { ordinal(for: key, hint: hint, in: vertexReferences) }
 
@@ -526,7 +533,7 @@ final class SceneDocument: ObservableObject {
     @Published var massDensityText = ""
     @Published private(set) var isCheckingShellOpenings = false
     @Published private(set) var shellOpeningIssue: String?
-    private var offsetShellChoices: (mesh: UUID, choices: [ShellOpeningChoice])?
+    private var offsetShellChoices: (mesh: UUID, thicken: Bool, choices: [ShellOpeningChoice])?
     @Published private var resolvedShellOpenings: [UUID: [ShellOpeningChoice]] = [:]
     @Published private var chamferReferenceFaceOrdinals: [UInt32] = []
     @Published private(set) var isCheckingChamferReferenceFaces = false
@@ -8479,9 +8486,10 @@ final class SceneDocument: ObservableObject {
             if let target, let mesh = authoringPart.versions[target]?.scene.mesh,
                let picked = picks.first(where: { $0.version == target && $0.kind == .face }),
                let ordinal = mesh.faceOrdinal(for: picked.key),
-               mesh.isRoundWall(ordinal),
+               mesh.isRoundWall(ordinal) || mesh.freeformFaceKeys.contains(ordinal),
                let reference = mesh.faceReferences[ordinal] {
                 draft.offsetShell = true
+                draft.thickenFace = mesh.freeformFaceKeys.contains(ordinal)
                 draft.shellOpening = reference
             } else if requiresSealedShell(target) {
                 draft.offsetShell = true
@@ -8574,25 +8582,21 @@ final class SceneDocument: ObservableObject {
     }
 
     func shellOpeningChoices(for version: BodyVersion) -> [ShellOpeningChoice] {
-        if command?.offsetShell == true, let mesh = authoringPart.versions[version]?.scene.mesh {
-            if let cached = offsetShellChoices, cached.mesh == mesh.id { return cached.choices }
+        if let command, command.offsetShell, let mesh = authoringPart.versions[version]?.scene.mesh {
+            if let cached = offsetShellChoices, cached.mesh == mesh.id, cached.thicken == command.thickenFace { return cached.choices }
+            var ordinals = mesh.persistentPlanarFaceOrdinals.sorted() + mesh.cylindricalFaceKeys.sorted()
+            ordinals += mesh.conicalFaceKeys.sorted() + mesh.toroidalFaceKeys.sorted()
+            if command.thickenFace { ordinals += mesh.freeformFaceKeys.sorted() }
             var normals: [UInt32: SIMD3<Double>] = [:]
-            let eligible = mesh.planarFaceKeys.union(mesh.cylindricalFaceKeys).union(mesh.conicalFaceKeys).union(mesh.toroidalFaceKeys)
+            let eligible = Set(ordinals)
             for (triangle, ordinal) in mesh.faceKeys.enumerated() where eligible.contains(ordinal) && normals[ordinal] == nil {
                 normals[ordinal] = SIMD3<Double>(mesh.vertices[Int(mesh.indices[3 * triangle])].normal)
             }
-            let ordinals = mesh.persistentPlanarFaceOrdinals.sorted() + mesh.cylindricalFaceKeys.sorted() + mesh.conicalFaceKeys.sorted() + mesh.toroidalFaceKeys.sorted()
             let choices = ordinals.compactMap { ordinal -> ShellOpeningChoice? in
                 guard let key = mesh.faceReferences[ordinal], let normal = normals[ordinal] else { return nil }
-                let shape: String
-                if mesh.cylindricalFaceKeys.contains(ordinal) { shape = "Cylinder" }
-                else if mesh.conicalFaceKeys.contains(ordinal) { shape = "Cone" }
-                else if mesh.toroidalFaceKeys.contains(ordinal) { shape = "Torus" }
-                else { shape = "Face" }
-                let label = "\(shape) \(ordinal)"
-                return ShellOpeningChoice(key: key, label: label, area: nil, normal: normal, depth: 0)
+                return ShellOpeningChoice(key: key, label: mesh.shellSurfaceLabel(ordinal), area: nil, normal: normal, depth: 0)
             }
-            offsetShellChoices = (mesh.id, choices)
+            offsetShellChoices = (mesh.id, command.thickenFace, choices)
             return choices
         }
         if let meshID = authoringPart.versions[version]?.scene.mesh.id,
@@ -8657,9 +8661,11 @@ final class SceneDocument: ObservableObject {
     }
 
     func shellOpeningLabel(_ reference: String, on version: BodyVersion) -> String {
-        guard let body = authoringPart.versions[version], let key = shellOpeningKey(reference, on: version) else { return "Unavailable opening" }
+        guard let mesh = authoringPart.versions[version]?.scene.mesh else { return "Unavailable opening" }
+        let key = mesh.preferredFaceReference(reference)
         if let label = shellOpeningChoices(for: version).first(where: { $0.key == key })?.label { return label }
-        return body.scene.mesh.faceOrdinal(for: key).map { "Face \($0)" } ?? "Unavailable opening"
+        // The feature inspector also needs surface labels after the Shell editor closes.
+        return mesh.faceOrdinal(for: key).map { mesh.shellSurfaceLabel($0) } ?? "Unavailable opening"
     }
 
     private var shellOpeningView: (choice: ShellOpeningChoice, stock: SolidProperties, cavityDepth: Double?)? {
@@ -10914,6 +10920,24 @@ final class SceneDocument: ObservableObject {
         }
     }
 
+    func setShellMode(_ mode: ModelCommand.ShellMode) {
+        guard command?.kind == .shell else { return }
+        changeCommand { value in
+            value.offsetShell = mode != .enclosure
+            value.thickenFace = mode == .surface
+            value.sealedShell = false
+            value.roundedShell = false
+            value.extraShellOpenings = []
+            if mode == .enclosure { value.shellOpening = nil }
+            else { value.setIndependentShellFloor(false, unit: unit) }
+            if mode == .general, let target = value.target, let key = value.shellOpening,
+               let mesh = authoringPart.versions[target]?.scene.mesh,
+               let ordinal = mesh.faceOrdinal(for: mesh.preferredFaceReference(key)), mesh.freeformFaceKeys.contains(ordinal) {
+                value.shellOpening = nil
+            }
+        }
+    }
+
     func setShellOpening(_ reference: String?) {
         guard let command, command.kind == .shell, let target = command.target,
               let reference, let key = shellOpeningKey(reference, on: target), canPickModelPlaneFace else { return }
@@ -11128,7 +11152,8 @@ final class SceneDocument: ObservableObject {
                 }
             case .face(let version, let key) where command.kind == .shell:
                 guard version == command.target, shellOpeningKey(key, on: version) != nil else {
-                    throw ModelInputError("Choose an eligible opening on the target body.", fields: .support)
+                    throw ModelInputError(command.thickenFace ? "Choose a surface to thicken on the target body."
+                                          : "Choose an eligible opening on the target body.", fields: .support)
                 }
             case .face(let version, let key) where command.kind == .draft:
                 if key == command.draftNeutral {
@@ -12570,7 +12595,7 @@ final class SceneDocument: ObservableObject {
                 value.target = version
                 if let nutDefaultSource { value.suggestMatchingNutDimensions(for: nutDefaultSource, unit: unit) }
                 if value.kind == .shell {
-                    if requiresSealedShell(version) {
+                    if !value.thickenFace && requiresSealedShell(version) {
                         value.offsetShell = true
                         value.sealedShell = true
                         value.setIndependentShellFloor(false, unit: unit)
@@ -12915,7 +12940,9 @@ final class SceneDocument: ObservableObject {
         if command?.kind == .shell {
             guard let pick, pick.kind == .face, pick.version == command?.target,
                   let key = shellOpeningKey(pick.key, on: pick.version) else {
-                error = "Pick an eligible opening face on the target body."; return
+                error = command?.thickenFace == true ? "Pick a surface to thicken on the target body."
+                    : "Pick an eligible opening face on the target body."
+                return
             }
             if additive, command?.shellMode == .general { toggleExtraShellOpening(key) }
             else { setShellOpening(key) }

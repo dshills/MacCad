@@ -1,10 +1,14 @@
 # What’s new in MacCad
 
-[README](../README.md) · [All 133 examples](../Examples/README.md) · [MCP guide](mcp.md)
+[README](../README.md) · [All 134 examples](../Examples/README.md) · [MCP guide](mcp.md)
 
 These exercises use the models and app from the same [source checkout](development.md#build-and-test). The packaged release may be older. Duplicate the entire `.maccad` package in Finder and open the copy with **File → Open**. To change a named dimension, choose **Model → Parameters…**, edit the value, then **Preview → Apply**.
 
 [Sheet metal](#roll-a-hinge-and-check-its-blank) · [Loft and Shell](#change-a-passage-while-keeping-its-connections-fixed) · [Motion](#catch-a-tight-spot-between-sampled-positions) · [Variants](#compare-two-versions-of-a-part) · [Studio](#save-the-shot-and-reproduce-it) · [MCP](#automate-the-same-checks)
+
+## Turn a loft wall into 18 curved vanes
+
+Open [Tethys Vane Wheel](../Examples/README.md#134-tethys-vane-wheel) in the latest source build. One spline bends a loft, [Thicken Face](solid-modeling.md#thicken-a-freeform-face) retains its curved side and a circular pattern repeats the resulting vane. Triple `vane_wall` to see the passages narrow around the hub.
 
 ## Try the 0.5.0 workspace
 

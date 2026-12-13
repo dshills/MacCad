@@ -14,6 +14,7 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | Form a return | [Fold Maia’s open hems](#126-maia-cassette-rack) | [Curl the Calypso hinge](#130-calypso-hinge) |
 | Hollow curved stock | [Shell the Polaris dome](#124-polaris-sensor-dome) | [Open both ends of Adhara](#127-adhara-spherical-coupling) |
 | Shape an edge or surface | [Move a fillet’s middle radius](#131-vega-contour-rail) | [Thicken a sleeve and round a shell](#133-vela-sleeve-carrier) |
+| Build a curved vane | [Bend a rectangular loft](#49-antares-air-manifold) | [Thicken one face and repeat it](#134-tethys-vane-wheel) |
 | Combine rotation and lift | [Drive a helical joint](#132-carina-helical-dial) | [Move a matching nut](#try-the-meridian-screw-lift) |
 | Route a duct | [Sweep Izar’s trapezoid](#115-izar-radial-diffuser) | [Control Canopus with two rails](#129-canopus-offset-manifold) |
 | Check moving parts | [Set the minimum gap on Ara](#61-ara-clearance-tower) | [Find the closest approach on Acrux](#128-acrux-incline-gauge) |
@@ -1639,3 +1640,13 @@ Open **Model → Assembly Motion…** and select **Dial lift**. Change the angle
 
 1. Edit **Sleeve 1 skin** and increase **Wall Thickness** from **3 to 6 mm**. The bore narrows from Ø26 to Ø20 mm. The outside diameter stays at 32 mm and the band still fits.
 2. Edit **Roll outside corners** and increase **Wall Thickness** from **4 to 7 mm**. The tray grows from 128 to 134 mm wide. Its corner radius grows with the wall while the 120 mm cavity stays fixed.
+
+### 134 Tethys Vane Wheel
+
+[Editable wheel](134%20Tethys%20Vane%20Wheel.maccad) · [Thicken a freeform face](../docs/solid-modeling.md#thicken-a-freeform-face) · [MCP face selection](../docs/mcp.md#thicken-one-surface-or-round-an-outer-shell)
+
+| 1.6 mm vanes | 4.8 mm vanes |
+| --- | --- |
+| [![Eighteen curved copper vanes around a stepped hub](screenshots/134-tethys.png)](screenshots/134-tethys.png) | [![The same rotor with thicker vanes and narrower passages](screenshots/134-tethys-thick.png)](screenshots/134-tethys-thick.png) |
+
+In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Preview the wheel from above. The gaps between all 18 vanes narrow while the hub and mounting plate stay fixed. Each vane grows from **3,054.66 to 9,163.97 mm³**. To see how the pattern starts, edit **Vane skin** and inspect the selected curved wall of **Guided blank**.

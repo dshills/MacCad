@@ -4,6 +4,72 @@ import MacCadSketch
 @testable import MacCadCore
 
 final class SurfaceShellTests: XCTestCase {
+    @MainActor private func guidedStock(round: Bool) async throws -> PartHistory {
+        let history = makeHistory()
+        let sections = try [0.0, 30.0].map { z in
+            if round { return Feature.sketch(.circleDraft(radius: 6), offset: z) }
+            return try Feature.rectSketch(Point2(-6, -4), Point2(6, 4), offset: z)
+        }
+        let rail = Feature.sketch(SketchDraft(entities: [
+            SketchEntity(.spline(start: Point2(6, 0), control1: Point2(18, 10),
+                                 control2: Point2(18, 20), end: Point2(6, 30)))
+        ]), on: .xz)
+        var loft = ModelCommand(kind: .loft, amount: "")
+        loft.loftProfiles = sections.map(\.id)
+        loft.loftGuide = rail.id
+        try await append(sections + [rail, loft.feature(unit: .mm)], to: history)
+        return history
+    }
+
+    @MainActor func testBezierLoftFaceSelectionOffsetAndCurvatureLimit() async throws {
+        let history = try await guidedStock(round: false)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        let stock = try doc.firstBody()
+        let mesh = stock.scene.mesh
+        let triangle = try XCTUnwrap(mesh.faceKeys.indices.first { i in
+            mesh.freeformFaceKeys.contains(mesh.faceKeys[i]) && mesh.vertices[Int(mesh.indices[i * 3])].normal.x > 0.5
+        })
+        let key = try XCTUnwrap(mesh.faceReferences[mesh.faceKeys[triangle]])
+        doc.select(.init(kind: .face, version: stock.version, key: key), additive: false, generation: doc.viewportGeneration)
+        doc.beginCommand(.shell)
+        XCTAssertTrue(doc.command?.thickenFace == true)
+        XCTAssertEqual(doc.command?.shellOpening, key)
+        XCTAssertTrue(doc.shellOpeningLabel(key, on: stock.version).hasPrefix("Freeform"))
+        doc.setShellMode(.general)
+        XCTAssertNil(doc.command?.shellOpening)
+        XCTAssertFalse(doc.shellOpeningChoices(for: stock.version).contains { $0.key == key })
+        doc.setShellMode(.surface)
+        doc.setShellOpening(key)
+        await doc.applyCommand { $0.amount = "2"; $0.outwardShell = true }
+        let result = try doc.firstBody()
+        XCTAssertEqual(result.scene.properties.maximum.x, 17, accuracy: 1e-4)
+        XCTAssertEqual(result.scene.properties.maximum.z, 30 + 2 * 1.2 / hypot(1, 1.2), accuracy: 1e-4)
+        // At the crown x(z) = 15 - 0.04 (z - 15)², so an inward offset folds at 12.5 mm.
+        do {
+            _ = try await geometry.shell(stock.scene.solid, opening: key, frame: nil, thickness: 13,
+                                         method: .thickenInward, id: CADID())
+            XCTFail("A folded patch must not become a solid")
+        } catch let failure as GeometryFailure { XCTAssertEqual(failure.kind, .invalidShape) }
+    }
+
+    @MainActor func testGuidedBSplineSkinSurvivesReopenAndKeepsItsOuterRadius() async throws {
+        let history = try await guidedStock(round: true)
+        let stock = try firstBody(in: history)
+        let mesh = stock.scene.mesh
+        let key = try XCTUnwrap(mesh.freeformFaceKeys.compactMap { mesh.faceReferences[$0] }.first)
+        var command = ModelCommand(kind: .shell, target: stock.version, amount: "1")
+        command.offsetShell = true
+        command.thickenFace = true
+        command.shellOpening = key
+        try await append([command.feature(unit: .mm)], to: history)
+        let reopened = try await roundTrip(history)
+        let result = try firstBody(in: reopened)
+        XCTAssertEqual(result.scene.properties.maximum.x, 15, accuracy: 1e-4)
+        let section = try await geometry.section(of: result.scene.solid, origin: SIMD3(0, 0, 15), normal: SIMD3(0, 0, 1))
+        XCTAssertEqual(try XCTUnwrap(section).area, .pi * 11, accuracy: 0.001)
+    }
+
     @MainActor func testRetainedTrimmedFaceKeepsBoreAndChangesDirectionAfterReopening() async throws {
         let history = makeHistory()
         let sketch = Feature.sketch(SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 20)),

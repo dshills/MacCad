@@ -159,7 +159,7 @@ struct MacCadMCP {
               "linkFloor": boolean, "method": choice(["enclosure", "offset", "outward", "sealedInward", "sealedOutward", "thickenInward", "thickenOutward", "roundedOutward"]),
               "openings": ["type": "array", "items": faceSelector, "minItems": 1, "maxItems": ShellParameters.maxOpenings] as Object],
              requiring: ["revision", "featureID"]),
-        tool("shell", "Hollow a solid. For thickenInward or thickenOutward, supply exactly one opening to retain as a surface and thicken into a replacement solid. roundedOutward blends convex corners with the wall radius. Supply body alone for sealedInward (keep outside size) or sealedOutward (keep inside fit). Use a planar, cylindrical or conical opening for offset and outward. A hollow circular elbow under 180 degrees also accepts one torus opening without additionalOpenings. Choose enclosure for a planar opening in analytic stock, including straight or uniformly drafted convex polygons with 3 to 16 sides, with optional floorThickness or use offset (inward) or outward (preserve the cavity) for uniform thickness with up to 15 additionalOpenings on the same body. Lengths in mm. Bind thickness and an enabled floorThickness through formulas.",
+        tool("shell", "Hollow a solid. For thickenInward or thickenOutward, supply one plane, cylinder, cone, torus or freeform face as opening. This retains and thickens the surface into a replacement solid. Find B-spline and Bézier faces with the freeform surface filter in get_topology. roundedOutward blends convex corners with the wall radius. Supply body alone for sealedInward (keep outside size) or sealedOutward (keep inside fit). Use a planar, cylindrical or conical opening for offset and outward. A hollow circular elbow under 180 degrees also accepts one torus opening without additionalOpenings. Choose enclosure for a planar opening in analytic stock, including straight or uniformly drafted convex polygons with 3 to 16 sides, with optional floorThickness or use offset (inward) or outward (preserve the cavity) for uniform thickness with up to 15 additionalOpenings on the same body. Lengths in mm. Bind thickness and an enabled floorThickness through formulas.",
              ["revision": integer, "body": string, "opening": faceSelector, "thickness": number, "floorThickness": number,
               "formulas": modelingObject(["thickness": string, "floorThickness": string], requiring: []),
               "additionalOpenings": ["type": "array", "items": faceSelector, "maxItems": ShellParameters.maxOpenings - 1] as Object,
@@ -677,10 +677,10 @@ struct MacCadMCP {
     }
 
     func planarFace(_ args: Arguments, in part: PartEvaluation, authored: Bool = true) throws -> ResolvedFace {
-        try supportFace(args, in: part, authored: authored, allowRoundWall: false)
+        try supportFace(args, in: part, authored: authored, shellMethod: nil)
     }
 
-    private func supportFace(_ args: Arguments, in part: PartEvaluation, authored: Bool = true, allowRoundWall: Bool,
+    private func supportFace(_ args: Arguments, in part: PartEvaluation, authored: Bool = true, shellMethod: ShellParameters.Method?,
                              stock: EvaluatedBody? = nil) throws -> ResolvedFace {
         let body: EvaluatedBody
         if let stock {
@@ -703,14 +703,16 @@ struct MacCadMCP {
         default: throw MCPFailure("Choose one persistent face reference or one extrusion cap.")
         }
         let mesh = body.scene.mesh
-        if allowRoundWall, let key {
+        if let shellMethod, let key {
             let canonical = mesh.preferredFaceReference(key)
-            if mesh.cylindricalFaceKeys.union(mesh.conicalFaceKeys).union(mesh.toroidalFaceKeys).contains(where: { mesh.faceReferences[$0] == canonical }) {
+            if let ordinal = mesh.faceOrdinal(for: canonical),
+               mesh.isRoundWall(ordinal) || (shellMethod.isThickening && mesh.freeformFaceKeys.contains(ordinal)) {
                 return ResolvedFace(body: body, key: canonical)
             }
         }
         guard let key, let canonical = persistentPlanarReference(key, on: mesh) else {
-            if allowRoundWall { throw MCPFailure("Choose a current planar, cylindrical, conical or toroidal face.") }
+            if shellMethod?.isThickening == true { throw MCPFailure("Choose a current plane, cylinder, cone, torus or freeform face to thicken.") }
+            if shellMethod != nil { throw MCPFailure("Choose a current planar, cylindrical, conical or toroidal face.") }
             throw MCPFailure("The face is unavailable on the current body or is not planar.")
         }
         return ResolvedFace(body: body, key: canonical)
@@ -1162,7 +1164,7 @@ struct MacCadMCP {
             feature.inputs = [.target(prior.target)]
             for raw in selectors {
                 guard let values = raw as? Object else { throw MCPFailure("Supply a face selector for each opening.") }
-                let opening = try supportFace(Arguments(values: values), in: part, allowRoundWall: direction != nil, stock: stock)
+                let opening = try supportFace(Arguments(values: values), in: part, shellMethod: direction, stock: stock)
                 feature.inputs.append(opening.input)
             }
         }
@@ -1188,7 +1190,7 @@ struct MacCadMCP {
             inputs = [.target(version)]
         } else {
             guard args.values["body"] == nil else { throw MCPFailure("Select the body in opening for an open shell.") }
-            let opening = try supportFace(Arguments(values: args.object("opening")), in: part, allowRoundWall: direction != nil)
+            let opening = try supportFace(Arguments(values: args.object("opening")), in: part, shellMethod: direction)
             version = opening.body.version
             inputs = [.target(version), opening.input]
             if args.values["additionalOpenings"] != nil {
@@ -1199,7 +1201,7 @@ struct MacCadMCP {
                 var seen: Set<String> = [opening.key]
                 for raw in extra {
                     guard let object = raw as? Object else { throw MCPFailure("Supply a planar, cylindrical, conical or toroidal face selector for each opening.") }
-                    let face = try supportFace(Arguments(values: object), in: part, allowRoundWall: true)
+                    let face = try supportFace(Arguments(values: object), in: part, shellMethod: direction)
                     guard face.body.version == version, seen.insert(face.key).inserted else {
                         throw MCPFailure("Choose distinct opening faces on the same body.")
                     }

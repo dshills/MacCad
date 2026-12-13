@@ -787,6 +787,14 @@ For **Thicken Face**, pass one persistent face selector from `maccad_get_topolog
 {"opening":{"body":"<body ID>","reference":"<cylinder face key>"},"method":"thickenInward","thickness":3,"preview":true}
 ```
 
+For Bézier and B-spline faces, query `maccad_get_topology` with `filter.surface` set to `freeform`. On [Tethys](../Examples/README.md#134-tethys-vane-wheel), take the original vane body ID and the **Vane skin** feature ID from `maccad_get_model`. Add the document handle to this query. The centroid filter selects the bowed face on the original loft.
+
+```json
+{"body":"<vane body ID>","kind":"face","space":"authored","beforeFeatureID":"<Vane skin feature ID>","filter":{"surface":"freeform","nearPointMM":[0,-43,21],"withinMM":0.01},"expectedCount":1}
+```
+
+Pass the returned item's `selector` as `opening` when creating a feature or as the sole entry in `openings` when editing one. Freeform faces work with `thickenInward` and `thickenOutward`.
+
 For a shell with rounded convex corners, use `roundedOutward` and one or more openings. The blend radius follows the wall thickness. Supply the document handle and current revision with either example. Use `maccad_edit_shell` to revise the thickness or direction, supplying `openings` when changing the source faces.
 
 ```json
