@@ -396,6 +396,12 @@ struct CommandSearch: View {
             let titleQuery = words.joined(separator: " ")
             let insertionWords = words.count > 1 && ["add", "new"].contains(words[0].lowercased()) ? words.dropFirst() : []
             let insertedTitle = insertionWords.joined(separator: " ")
+            // Keep partial searches flexible. A named drawing tool should only
+            // find related words at their start (Circle vs. semicircle, Line vs. spline).
+            let toolName = (insertionWords.isEmpty ? titleQuery : insertedTitle).lowercased()
+            let exactTool = document.showsSketchCanvas && SketchTools.Tool.allCases.contains {
+                $0.rawValue.lowercased() == toolName
+            }
             let matches = entries.enumerated().compactMap { index, command -> (row: SearchResults.Row, order: (Int, Int, Int, Int))? in
                 let spec = command.spec
                 let text = "\(spec.title) \(spec.keywords)"
@@ -404,6 +410,10 @@ struct CommandSearch: View {
                 let isExactTitle = spec.title.localizedCaseInsensitiveCompare(titleQuery) == .orderedSame
                 let isExactInsertion = insertionTitle?.localizedCaseInsensitiveCompare(insertedTitle) == .orderedSame
                 guard isExactInsertion || terms.allSatisfy({ text.localizedCaseInsensitiveContains($0) }) else { return nil }
+                if exactTool && !isExactTitle && !isExactInsertion {
+                    let tokens = text.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+                    guard tokens.contains(where: { $0.hasPrefix(toolName) }) else { return nil }
+                }
                 let titleMatch = terms.allSatisfy { spec.title.localizedCaseInsensitiveContains($0) }
                 let group = isExactTitle ? 0 : isExactInsertion ? 1 : 2
                 let row = SearchResults.Row(command: command, prerequisite: spec.prerequisite(document))
