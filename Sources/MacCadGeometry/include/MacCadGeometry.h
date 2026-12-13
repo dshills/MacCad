@@ -232,6 +232,10 @@ MCGStatus mcg_make_matching_nut(const MCGShape *screw, double diameter, double p
 MCGStatus mcg_make_helical_coil_cancellable(double meanDiameter, double wireDiameter, double pitch, double turns,
                                            int32_t leftHand, double phase, double wallThickness, const char *seed,
                                            MCGShouldCancel shouldCancel, const void *context, MCGShape **out);
+/* Rectangular section normal to a cylindrical helix. Width is radial. */
+MCGStatus mcg_make_strip_coil_cancellable(double meanDiameter, double stripWidth, double stripThickness,
+                                         double pitch, double turns, int32_t leftHand, double phase, const char *seed,
+                                         MCGShouldCancel shouldCancel, const void *context, MCGShape **out);
 /* The mean diameter varies linearly along the helix, preserving normal circular sections. */
 MCGStatus mcg_make_conical_coil_cancellable(double meanDiameter, double endMeanDiameter, double wireDiameter,
                                            double pitch, double turns, int32_t leftHand, double phase,

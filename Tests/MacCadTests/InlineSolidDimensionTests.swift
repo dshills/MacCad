@@ -6,6 +6,55 @@ import XCTest
 @testable import MacCadCore
 
 final class InlineSolidDimensionTests: XCTestCase {
+    func testStripSectionKeepsRoundDriversAndRestoresStripDimensionsAcrossUnits() throws {
+        let values: [String: ParameterValue] = [
+            "stock": .init(kind: .length, value: 3), "gauge": .init(kind: .length, value: 0.5),
+            "nose": .init(kind: .length, value: 16), "opening": .init(kind: .length, value: 9),
+            "ribbon": .init(kind: .length, value: 5), "foil": .init(kind: .length, value: 1.2)
+        ]
+        var draft = ModelCommand(kind: .helicalCoil, amount: "").usingParameters(values)
+        draft.loadHelicalCoil(nil, unit: .mm)
+        draft.setCoilSection(.tube, unit: .mm)
+        draft.coilWire = "stock"
+        draft.coilWall = "gauge"
+        draft.setCoilTapered(true, unit: .mm)
+        draft.coilEndDiameter = "nose"
+        draft.setCoilVariablePitch(true, unit: .mm)
+        draft.coilEndPitch = "opening"
+        let tube = try draft.feature(unit: .mm)
+        draft.setCoilSection(.strip, unit: .mm)
+        XCTAssertTrue(try draft.feature(unit: .mm).expressions.isEmpty)
+        for hidden in [ModelInputError.Field.coilWall, .coilEndDiameter, .coilEndPitch] {
+            XCTAssertNil(ModelNumericInput(hidden, for: draft, sketchSpace: .datum))
+        }
+        draft.coilWire = "ribbon"
+        draft.coilStripThickness = "foil"
+        let feature = try draft.feature(unit: .mm)
+        XCTAssertEqual(Set(feature.expressions.map(\.field)), [.coilWire, .coilStripThickness])
+        guard case .helicalCoil(let strip) = feature.parameters else { return XCTFail("Expected a strip coil.") }
+        let inline = InlineSolidDimension.fields(of: feature.parameters)
+        XCTAssertEqual(inline.first { $0.0 == .coilWire }?.1, "Strip Width")
+        XCTAssertEqual(inline.first { $0.0 == .coilStripThickness }?.2, 1.2)
+        draft.setCoilSection(.tube, unit: .mm)
+        XCTAssertNil(ModelNumericInput(.coilStripThickness, for: draft, sketchSpace: .datum))
+        XCTAssertEqual(try draft.feature(unit: .mm), tube)
+        draft.setCoilSection(.strip, unit: .mm)
+        XCTAssertEqual(try draft.feature(unit: .mm), feature)
+
+        var edit = ModelCommand(id: feature.id, kind: .helicalCoil, amount: "")
+        edit.loadHelicalCoil(strip, unit: .inch)
+        edit = edit.usingParameters(values, expressions: feature.expressions)
+        XCTAssertEqual(edit.coilSection, .strip)
+        XCTAssertEqual(try edit.feature(unit: .inch), feature)
+        let thickness = try XCTUnwrap(ModelNumericInput(.coilStripThickness, for: edit, sketchSpace: .datum, unit: .inch))
+        XCTAssertEqual(thickness.bounds(at: 1.2), 0.2...12)
+        _ = try thickness.scrub(to: 1.5, unit: .inch, gesture: nil, previous: nil, in: &edit)
+        XCTAssertEqual(try edit.resolvedHelicalCoil(unit: .inch).stripThickness, 1.5)
+        XCTAssertNotNil(thickness.linkedExpression(in: edit, unit: .inch))
+        edit.setCoilSection(.wire, unit: .inch)
+        XCTAssertTrue(try edit.feature(unit: .inch).expressions.isEmpty)
+    }
+
     func testVariablePitchScrubPreservesLoopSeamAndLinkedEndPitchAcrossUnits() throws {
         let rail = SketchEntity(.circle(center: .zero, radius: 10))
         let sketch = SketchDraft(entities: [rail])

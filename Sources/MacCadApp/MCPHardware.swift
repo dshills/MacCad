@@ -30,7 +30,8 @@ extension MacCadMCP {
     private static let coilFields: [String: ModelInputError.Field] = [
         "meanDiameter": .coilDiameter, "endMeanDiameter": .coilEndDiameter, "wireDiameter": .coilWire,
         "pitch": .coilPitch, "endPitch": .coilEndPitch,
-        "turns": .coilTurns, "phaseDegrees": .coilPhase, "wallThickness": .coilWall
+        "turns": .coilTurns, "phaseDegrees": .coilPhase, "wallThickness": .coilWall,
+        "stripThickness": .coilStripThickness
     ]
 
     static var helicalCoilTool: Tool {
@@ -39,11 +40,12 @@ extension MacCadMCP {
         }
         let phase = HelicalCoilParameters.phaseRange
         let wall = HelicalCoilParameters.wallThicknessRange(wireDiameter: HelicalCoilParameters.wireDiameterRange.upperBound)
-        return tool("helical_coil", "Preview round wire or tubing wound about +Z. Enter the starting centerline diameter (meanDiameter), stock OD (wireDiameter) and starting pitch per turn in mm. Optional endPitch varies pitch linearly over the turns. Rise equals turns times the average of the two pitches. Optional endMeanDiameter independently tapers the coil. On a taper innerDiameterMM and outerDiameterMM are conservative limits. Keep wireDiameter at or below half the smaller mean diameter. Omit wallThickness for solid wire. For a tube, supply 0.01 mm through half the stock OD minus 0.01 mm. Fractional turns are allowed. The first center is at Z=0, with phaseDegrees counterclockwise from +X. A right-hand coil (default) winds counterclockwise as it rises when viewed from +Z. Both ends are normal to the path. Use formulas for numeric fields. Each endPitch, endMeanDiameter or wallThickness formula requires the matching numeric input. To edit, supply the saved coil feature ID as replace and resend its full definition, including formulas to retain or an empty formulas object to clear them.",
+        return tool("helical_coil", "Preview round wire, tubing or rectangular strip wound about +Z. Enter meanDiameter (starting centerline diameter), wireDiameter (stock OD or radial strip width) and pitch per turn in mm. Default solid wire. For tubing, set wallThickness from 0.01 mm through half the stock OD minus 0.01 mm. For strip, set stripThickness perpendicular to the radial width in the section normal to the path. Strip requires constant diameter and pitch. Omit wallThickness, endMeanDiameter and endPitch for strip. For round stock, endPitch varies pitch linearly over the turns and endMeanDiameter tapers the coil. Rise equals turns times average pitch. On a taper innerDiameterMM and outerDiameterMM are conservative limits. Keep wireDiameter and stripThickness at or below half the smaller mean diameter. Fractional turns are allowed. The first center is at Z=0, with phaseDegrees counterclockwise from +X. A right-hand coil (default) winds counterclockwise as it rises when viewed from +Z. Ends are normal to the path. Bind numeric fields in formulas. Formulas for stripThickness, wallThickness, endPitch and endMeanDiameter require matching numeric inputs. To edit, supply the saved feature ID as replace and resend the full definition, including formulas to retain or an empty formulas object to clear them.",
                     ["revision": integer, "name": string, "componentID": string, "replace": string,
                      "meanDiameter": range(HelicalCoilParameters.meanDiameterRange),
                      "endMeanDiameter": range(HelicalCoilParameters.meanDiameterRange),
                      "wireDiameter": range(HelicalCoilParameters.wireDiameterRange),
+                     "stripThickness": range(HelicalCoilParameters.wireDiameterRange),
                      "wallThickness": range(wall),
                      "pitch": range(HelicalCoilParameters.pitchRange), "endPitch": range(HelicalCoilParameters.pitchRange),
                      "turns": range(HelicalCoilParameters.turnsRange),
@@ -121,7 +123,8 @@ extension MacCadMCP {
                                              pitch: args.required("pitch"), turns: args.required("turns"),
                                              hand: args.optional("hand") ?? .right, phase: phase * .pi / 180,
                                              wallThickness: args.optional("wallThickness"),
-                                             endMeanDiameter: args.optional("endMeanDiameter"), endPitch: args.optional("endPitch"))
+                                             endMeanDiameter: args.optional("endMeanDiameter"), endPitch: args.optional("endPitch"),
+                                             stripThickness: args.optional("stripThickness"))
         return try hardwareFeature(.helicalCoil(coil), fields: Self.coilFields, args: args, in: part, componentID: componentID)
     }
 

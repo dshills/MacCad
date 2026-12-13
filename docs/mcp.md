@@ -50,7 +50,7 @@ The tools available to a client come from the executable it starts. Use `tools/l
 | --- | --- | --- |
 | Fit a transmission | [Spur gears](#create-and-edit-a-spur-gear), [profile shift](#shift-a-pinion-profile), [racks](#create-and-edit-a-gear-rack), [pressure angle](#match-the-pressure-angle) | [Pair placement](#fit-two-spur-gears), [group clearances](#check-clearances-between-groups) |
 | Match a shaft and bore | [D profiles](#sketch-a-d-shaft-or-double-d-bore), [keyways](#sketch-a-keyed-shaft-and-matching-hub), [straight splines](#sketch-a-splined-shaft-or-bore) | [Profile dimensions](#inspect-a-solved-sketch), [measurements](#measure-trimmed-geometry) |
-| Wind wire or tube | [Helical coil](#create-and-edit-a-helical-coil), [wall](#wind-a-hollow-tube), [taper](#taper-a-coil), [pitch](#vary-coil-pitch) | [Preview a change](#try-a-coil-edit), [compare the feature](#compare-a-feature) |
+| Wind wire, tube or strip | [Helical coil](#create-and-edit-a-helical-coil), [tube](#wind-a-hollow-tube), [strip](#wind-a-rectangular-strip), [taper](#taper-a-coil), [pitch](#vary-coil-pitch) | [Preview a change](#try-a-coil-edit), [compare the feature](#compare-a-feature) |
 | Repeat parts on a route | [Helical pattern](#pattern-a-body-along-a-helix), [path pattern](#copy-a-body-along-a-sketch-curve), [connected curves](#follow-connected-sketch-curves) | [Fixed pitch and seam gap](#set-a-fixed-pitch) |
 | Shape walls and edges | [Surface thickening](#thicken-one-surface-or-round-an-outer-shell), [thin revolutions](#revolve-a-thin-wall), [fillet stations](#vary-the-radius-at-several-stations) | [Section measurements](#measure-section-areas) |
 | Revise a sketch | [Dimensioned profiles](#build-dimensioned-profiles), [curve edits](#edit-a-saved-sketch), [projected edges](#project-a-single-edge) | [Solved geometry](#inspect-a-solved-sketch), [dependencies](#trace-dependencies), [before and after](#compare-a-feature) |
@@ -867,8 +867,9 @@ The **mean diameter** runs through the center of the wire. This coil has an 18 m
 | --- | --- |
 | `meanDiameter` | Starting diameter measured through the wire centerline, 2–500 mm |
 | [`endMeanDiameter`](#taper-a-coil) | Optional final centerline diameter, 2–500 mm. Omit for a cylindrical coil. |
-| `wireDiameter` | Outside diameter of the wire or tube, 0.2–50 mm and at most half the smaller mean diameter |
-| `wallThickness` | Omit for solid wire. For tubing, use 0.01 mm through `wireDiameter / 2 − 0.01` mm. |
+| `wireDiameter` | Outside diameter of the wire or tube, or radial strip width, 0.2–50 mm and at most half the smaller mean diameter |
+| `wallThickness` | For tubing only, use 0.01 mm through `wireDiameter / 2 − 0.01` mm. |
+| [`stripThickness`](#wind-a-rectangular-strip) | For rectangular strip only, use 0.2–50 mm and at most half the mean diameter. |
 | `pitch` | Starting axial advance, 0.25–500 mm per turn |
 | [`endPitch`](#vary-coil-pitch) | Optional final axial advance, 0.25–500 mm per turn. Omit for constant pitch. |
 | `turns` | 0.25–40, including fractions |
@@ -897,6 +898,27 @@ To use 2 mm tubing on the same path, add a 0.25 mm wall. Try this plan in an emp
 ```
 
 The coil result reports `section: "hollowTube"`, `wallThicknessMM: 0.25` and `tubeInnerDiameterMM: 1.5`. Increase `tube_wall` to 0.5 mm to narrow the bore to 1 mm. The space inside the winding (`innerDiameterMM`) stays at 18 mm and the coil's outside diameter stays at 22 mm. To return to `section: "solidWire"`, omit `wallThickness` on replacement and send `"formulas":{}` to remove the wall formula.
+
+#### Wind a rectangular strip
+
+For a flat spring, supply `stripThickness` and use `wireDiameter` as the radial width of the strip. Width points outward from the axis. Thickness runs across the other side of the rectangle, perpendicular to both the width and the helical path. Use a constant diameter and pitch. Omit `wallThickness`, `endMeanDiameter` and `endPitch`.
+
+Try these plan steps in an empty document. The 6 mm wide strip advances 4 mm per turn. The formula sets its thickness to 1.25 mm. Include a numeric `stripThickness` even when binding a formula.
+
+```json
+[
+  {"command":"maccad_set_parameters","arguments":{"parameters":[
+    {"name":"gauge","kind":"length","formula":{"text":"1.25 mm","lengthUnit":"mm"}}
+  ]}},
+  {"command":"maccad_helical_coil","as":"spring","arguments":{
+    "meanDiameter":30,"wireDiameter":6,"stripThickness":1,"pitch":4,"turns":1.25,
+    "formulas":{"stripThickness":"gauge"}}}
+]
+```
+
+Check for `section: "rectangularStrip"`, `stripWidthMM: 6`, `stripThicknessMM: 1.25`, `riseMM: 5` and `innerDiameterMM: 24`. The tilted outer corners make `outerDiameterMM` slightly larger than 36 mm. Increase `gauge` to 1.5 mm to thicken the strip while keeping the same centerline. The volume increases by 20%.
+
+To switch back to round wire, replace the feature with the same mean diameter, pitch and turns, set `wireDiameter` to 2, omit `stripThickness` and send `"formulas":{}`. For a complete model, open [Hamal Strip Spring](../Examples/README.md#167-hamal-strip-spring).
 
 #### Taper a coil
 

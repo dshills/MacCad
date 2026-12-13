@@ -80,7 +80,8 @@ struct InlineSolidDimension: Identifiable, Equatable {
                 (.coilDiameter, p.endMeanDiameter == nil ? "Mean Diameter" : "Start Mean Diameter", p.meanDiameter)
             ]
             if let end = p.endMeanDiameter { fields.append((.coilEndDiameter, "End Mean Diameter", end)) }
-            fields.append((.coilWire, p.wallThickness == nil ? "Wire Diameter" : "Tube Outer Diameter", p.wireDiameter))
+            fields.append((.coilWire, ModelCommand.CoilSection(p).sizeLabel, p.wireDiameter))
+            if let thickness = p.stripThickness { fields.append((.coilStripThickness, "Strip Thickness", thickness)) }
             if let wall = p.wallThickness { fields.append((.coilWall, "Wall Thickness", wall)) }
             fields.append((.coilPitch, p.endPitch == nil ? "Pitch" : "Start Pitch", p.pitch))
             if let end = p.endPitch { fields.append((.coilEndPitch, "End Pitch", end)) }

@@ -14,6 +14,7 @@ The 34 new models in this release each pose a design question. Can you make a sp
 
 - [Menkent Twin Pinion](../Examples/README.md#165-menkent-twin-pinion) uses opposite [profile shifts](solid-modeling.md#shift-an-external-gear-profile) to fit two 12-tooth pinions alongside a 36-tooth wheel. Turn the drive and measure the gaps without moving the shafts.
 - [Tarazed Spacing Track](../Examples/README.md#166-tarazed-spacing-track) uses [variable path pattern pitch](solid-modeling.md#vary-path-pattern-pitch). Reverse the spacing of 17 carriers around a U-turn while both ends stay in place.
+- [Hamal Strip Spring](../Examples/README.md#167-hamal-strip-spring) winds [rectangular stock](solid-modeling.md#wind-a-rectangular-strip) around a guide. Change the gauge, measure the gap under the retainer and compare the saved Studio view.
 
 ## Check a planetary drive
 

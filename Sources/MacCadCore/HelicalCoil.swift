@@ -1,6 +1,6 @@
 import Foundation
 
-/// A round wire or open tube following a cylindrical or conical helix about +Z. The first
+/// Wire, tube or rectangular stock following a helix about +Z. The first
 /// section is centered at z = 0. Both ends are normal to the centerline.
 public struct HelicalCoilParameters: Codable, Equatable, Sendable {
     public static let meanDiameterRange = 2.0...500.0
@@ -14,7 +14,7 @@ public struct HelicalCoilParameters: Codable, Equatable, Sendable {
     /// With an explicit end, the mean diameter varies linearly with turn count.
     /// Equal diameters keep the second control available for later edits.
     public let endMeanDiameter: Double?
-    /// Outside diameter of the wire or tube, independent of the wall thickness.
+    /// Outside diameter for round sections, radial width for a strip.
     public let wireDiameter: Double
     public let pitch: Double
     /// Final axial advance per turn. Pitch varies linearly with turn count.
@@ -24,6 +24,8 @@ public struct HelicalCoilParameters: Codable, Equatable, Sendable {
     /// Start azimuth in radians measured counterclockwise from +X.
     public let phase: Double
     public let wallThickness: Double?
+    /// A solid rectangle in the normal plane, with its width along the radius.
+    public let stripThickness: Double?
 
     public static func wallThicknessRange(wireDiameter: Double) -> ClosedRange<Double> {
         0.01...max(0.01, wireDiameter / 2 - 0.01)
@@ -56,22 +58,31 @@ public struct HelicalCoilParameters: Codable, Equatable, Sendable {
     }
 
     /// Conservative coaxial housing and shaft limits for a tapered winding.
-    public var outerDiameter: Double { max(meanDiameter, finalDiameter) + wireDiameter }
+    public var outerDiameter: Double {
+        guard let stripThickness else { return max(meanDiameter, finalDiameter) + wireDiameter }
+        // The outer corners project slightly beyond the radial center of the edge.
+        return hypot(meanDiameter + wireDiameter, stripThickness * pitch / hypot(.pi * meanDiameter, pitch))
+    }
     public var innerDiameter: Double { min(meanDiameter, finalDiameter) - wireDiameter }
 
     public var overallHeight: Double {
-        // Project each end circle onto Z using its own centerline tangent.
+        // Project the section onto Z using the centerline tangent at each end.
         func projection(_ d: Double, _ localPitch: Double) -> Double {
             let horizontal = hypot(.pi * d, radialChange / turns)
             return horizontal / hypot(horizontal, localPitch)
         }
-        return rise + wireDiameter / 2 * (projection(meanDiameter, pitch) + projection(finalDiameter, finalPitch))
+        let height = stripThickness ?? wireDiameter
+        return rise + height / 2 * (projection(meanDiameter, pitch) + projection(finalDiameter, finalPitch))
     }
 
     public init(meanDiameter: Double, wireDiameter: Double, pitch: Double, turns: Double,
                 hand: LeadScrewHand = .right, phase: Double = 0, wallThickness: Double? = nil,
-                endMeanDiameter: Double? = nil, endPitch: Double? = nil) throws {
-        let section = wallThickness == nil ? "wire diameter" : "tube outer diameter"
+                endMeanDiameter: Double? = nil, endPitch: Double? = nil, stripThickness: Double? = nil) throws {
+        if stripThickness != nil && (wallThickness != nil || endMeanDiameter != nil || endPitch != nil) {
+            throw ModelInputError("Use a cylindrical, constant-pitch coil for rectangular strip.",
+                                  fields: .coilStripThickness)
+        }
+        let section = stripThickness != nil ? "strip width" : (wallThickness == nil ? "wire diameter" : "tube outer diameter")
         self.meanDiameter = try requireInRange(meanDiameter, Self.meanDiameterRange,
                                                "Enter a mean diameter from 2 to 500 mm.", fields: .coilDiameter)
         self.endMeanDiameter = try endMeanDiameter.map {
@@ -90,6 +101,10 @@ public struct HelicalCoilParameters: Codable, Equatable, Sendable {
             try requireInRange($0, Self.wallThicknessRange(wireDiameter: wireDiameter),
                                "Use at least 0.01 mm of wall and leave a bore of at least 0.02 mm.", fields: .coilWall)
         }
+        self.stripThickness = try stripThickness.map {
+            try requireInRange($0, Self.wireDiameterRange, "Enter a strip thickness from 0.2 to 50 mm.",
+                               fields: .coilStripThickness)
+        }
         guard wireDiameter <= meanDiameter / 2 else {
             throw ModelInputError("Keep the \(section) at or below half the mean diameter.", fields: .coilWire, .coilDiameter)
         }
@@ -98,6 +113,22 @@ public struct HelicalCoilParameters: Codable, Equatable, Sendable {
         }
         guard rise <= Self.maximumRise else {
             throw ModelInputError("Reduce the pitch or turn count to keep the rise within 10,000 mm.", fields: .coilPitch, .coilTurns)
+        }
+        if let stripThickness {
+            guard stripThickness <= meanDiameter / 2 else {
+                throw ModelInputError("Keep the strip thickness at or below half the mean diameter.",
+                                      fields: .coilStripThickness, .coilDiameter)
+            }
+            // At the inner edge, the tilted corners span the largest azimuth.
+            // Deduct that fraction of a turn before comparing axial projections.
+            let length = hypot(.pi * meanDiameter, pitch)
+            let offset = atan2(stripThickness * pitch / length, meanDiameter - wireDiameter)
+            let height = stripThickness * .pi * meanDiameter / length
+            guard pitch * (1 - offset / .pi) >= height + 0.001 else {
+                throw ModelInputError("Increase the pitch or reduce the strip thickness to separate adjacent turns.",
+                                      fields: .coilPitch, .coilStripThickness)
+            }
+            return
         }
         // Bound the change in axial slope so the section stays below the local
         // radius of curvature and both Z extrema occur at the end circles.
@@ -135,10 +166,10 @@ public struct HelicalCoilParameters: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: ["meanDiameter", "wireDiameter", "pitch", "turns", "hand",
-                                                           "phase", "wallThickness", "endMeanDiameter", "endPitch"])
+                                                           "phase", "wallThickness", "endMeanDiameter", "endPitch", "stripThickness"])
         try self.init(meanDiameter: object.get("meanDiameter"), wireDiameter: object.get("wireDiameter"),
                       pitch: object.get("pitch"), turns: object.get("turns"), hand: object.get("hand"), phase: object.get("phase"),
                       wallThickness: object.getPresent("wallThickness"), endMeanDiameter: object.getPresent("endMeanDiameter"),
-                      endPitch: object.getPresent("endPitch"))
+                      endPitch: object.getPresent("endPitch"), stripThickness: object.getPresent("stripThickness"))
     }
 }

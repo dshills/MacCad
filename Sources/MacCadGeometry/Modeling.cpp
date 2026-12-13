@@ -7936,6 +7936,33 @@ MCGStatus mcg_thread_entry_radius(const MCGShape *threaded, MCGPoint startCenter
 }
 
 namespace {
+// A radial X and Y = tangent cross X give an affine image of the cylindrical
+// spine for each section pole. This transports straight and rational sections
+// in the same longitudinal basis without approximating a rotating pipe frame.
+struct CylindricalCoil {
+    double radius, rise, hand, phase, speed;
+
+    gp_Ax2 frame(double t) const {
+        const double a = phase + hand * t, x = std::cos(a), y = std::sin(a);
+        const gp_Dir tangent(-hand * radius * y, hand * radius * x, rise);
+        return gp_Ax2(gp_Pnt(radius * x, radius * y, rise * t), tangent, gp_Dir(x, y, 0));
+    }
+
+    bool fit(double angle, occ::handle<Geom_BSplineCurve> &spine, double &start, double &end) const {
+        const auto cylinder = new Geom_CylindricalSurface(gp_Ax3(gp_Pnt(), gp_Dir(0, 0, 1), frame(0).XDirection()), radius);
+        const auto helix = new Geom2d_Line(gp_Pnt2d(0, 0), gp_Dir2d(hand, rise));
+        auto path = BRepBuilderAPI_MakeEdge(helix, cylinder, 0, std::hypot(1.0, rise) * angle);
+        if (!path.IsDone() || !BRepLib::BuildCurve3d(path.Edge(), 1e-9, GeomAbs_C2, 14, 512)) { return false; }
+        spine = occ::down_cast<Geom_BSplineCurve>(BRep_Tool::Curve(path.Edge(), start, end));
+        return !spine.IsNull() && !spine->IsPeriodic() && !spine->IsRational();
+    }
+
+    gp_Pnt transport(const gp_Pnt &p, double x, double y) const {
+        const double along = 1 + x / radius, across = y * rise / (speed * radius);
+        return gp_Pnt(along * p.X() - across * p.Y(), along * p.Y() + across * p.X(), p.Z() - hand * radius * y / speed);
+    }
+};
+
 // Radius and local axial advance vary linearly in unsigned turn angle t.
 // X is horizontal and perpendicular to the XY projection of the tangent.
 // Y is T cross X, so the frame stays normal for either hand.
@@ -8034,6 +8061,86 @@ MCGStatus mcg_make_helical_coil_cancellable(double meanDiameter, double wireDiam
                                             phase, wallThickness, seed, shouldCancel, context, out);
 }
 
+MCGStatus mcg_make_strip_coil_cancellable(double meanDiameter, double stripWidth, double stripThickness,
+                                         double pitch, double turns, int32_t leftHand, double phase, const char *seed,
+                                         MCGShouldCancel shouldCancel, const void *context, MCGShape **out) {
+    if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
+    *out = nullptr;
+    if (!seed || !*seed) { return status(MCG_INVALID_INPUT, "A helical coil feature seed is required."); }
+    const double radius = meanDiameter / 2;
+    if (!(meanDiameter >= 2 && meanDiameter <= 500
+          && stripWidth >= 0.2 && stripWidth <= 50 && stripWidth <= radius
+          && stripThickness >= 0.2 && stripThickness <= 50 && stripThickness <= radius
+          && pitch >= 0.25 && pitch <= 500 && turns >= 0.25 && turns <= 40 && pitch * turns <= 10000
+          && std::abs(phase) <= kTwoPi && (leftHand == 0 || leftHand == 1))) {
+        return status(MCG_INVALID_INPUT, "The strip coil dimensions, hand or phase are invalid.", MCG_INPUT_AMOUNT);
+    }
+    // A section corner projects ahead of the centerline in azimuth. The
+    // innermost pair of corners consumes the most advance between turns.
+    const double circumference = kPi * meanDiameter, length = std::hypot(circumference, pitch);
+    const double sinAlpha = pitch / length, cosAlpha = circumference / length;
+    const double offset = std::atan2(stripThickness * sinAlpha, meanDiameter - stripWidth);
+    if (pitch * (1 - offset / kPi) < stripThickness * cosAlpha + 0.001) {
+        return status(MCG_INVALID_INPUT, "Increase the pitch or reduce strip thickness to separate adjacent turns.", MCG_INPUT_AMOUNT);
+    }
+    const auto cancelled = [&] { return shouldCancel && shouldCancel(context); };
+    const auto stopped = status(MCG_CANCELLED, "Helical coil generation was canceled.");
+    return guarded([&] {
+        if (cancelled()) { return stopped; }
+        const double angle = turns * kTwoPi, rise = pitch / kTwoPi;
+        const CylindricalCoil coil{radius, rise, leftHand ? -1.0 : 1.0, phase, std::hypot(radius, rise)};
+        occ::handle<Geom_BSplineCurve> spine;
+        double start, end;
+        if (!coil.fit(angle, spine, start, end)) {
+            return status(MCG_INVALID_SHAPE, "OCCT could not construct the helical centerline.");
+        }
+        const double x = stripWidth / 2, y = stripThickness / 2;
+        const auto cap = [&](double t) {
+            return BRepBuilderAPI_MakeFace(gp_Pln(gp_Ax3(coil.frame(t))), -x, x, -y, y).Face();
+        };
+        auto near = cap(0);
+        near.Reverse();
+        std::vector<AnalyticBoundaryFace> faces{
+            {near, subshapeKey("helical-coil", "start-cap", seed), 0},
+            {cap(angle), subshapeKey("helical-coil", "end-cap", seed), 1}
+        };
+        // Each side is linear across the strip and follows the same fitted
+        // spine along its length. Walk counterclockwise around the section.
+        const std::array<gp_Pnt2d, 4> corners{{{-x, -y}, {x, -y}, {x, y}, {-x, y}}};
+        const std::array<const char *, 4> roles{
+            leftHand ? "strip-bottom" : "strip-top", "strip-outer",
+            leftHand ? "strip-top" : "strip-bottom", "strip-inner"
+        };
+        NCollection_Array1<double> knots(1, 2);
+        knots(1) = 0; knots(2) = 1;
+        NCollection_Array1<int> multiplicities(1, 2);
+        multiplicities(1) = multiplicities(2) = 2;
+        NCollection_Array2<gp_Pnt> poles(1, 2, 1, spine->NbPoles());
+        for (size_t i = 0; i < corners.size(); ++i) {
+            if (cancelled()) { return stopped; }
+            for (int u = 1; u <= 2; ++u) {
+                const auto &corner = corners[(i + u - 1) % corners.size()];
+                for (int v = 1; v <= spine->NbPoles(); ++v) {
+                    poles(u, v) = coil.transport(spine->Pole(v), corner.X(), corner.Y());
+                }
+            }
+            const occ::handle<Geom_Surface> surface = new Geom_BSplineSurface(
+                poles, knots, spine->Knots(), multiplicities, spine->Multiplicities(), 1, spine->Degree());
+            BRepBuilderAPI_MakeFace wall(surface, 0, 1, start, end, Precision::Confusion());
+            if (!wall.IsDone()) { return status(MCG_INVALID_SHAPE, "OCCT could not construct the helical strip walls."); }
+            faces.push_back({wall.Face(), subshapeKey("helical-coil", roles[i], seed)});
+        }
+        MCGShape *built = nullptr;
+        const double volume = stripWidth * stripThickness * length * turns;
+        const auto check = finishAnalyticBody(faces, volume, "helical-coil", seed, &built, tolerance, 1e-6,
+                                              false, std::nullopt, false, true);
+        std::unique_ptr<MCGShape> result(built);
+        if (cancelled()) { return stopped; }
+        if (check.code == MCG_OK) { *out = result.release(); }
+        return check;
+    });
+}
+
 MCGStatus mcg_make_conical_coil_cancellable(double meanDiameter, double endMeanDiameter, double wireDiameter,
                                            double pitch, double turns, int32_t leftHand, double phase,
                                            double wallThickness, const char *seed, MCGShouldCancel shouldCancel,
@@ -8091,27 +8198,15 @@ MCGStatus mcg_make_progressive_coil_cancellable(double meanDiameter, double endM
     return guarded([&] {
         if (cancelled()) { return stopped; }
         VariableCoilFrame winding(radius, slope, rise, riseSlope, hand, phase, shouldCancel, context);
-        const auto frame = [&](double t) {
-            if (variable) { return winding.frame(t); }
-            const double a = phase + hand * t, x = std::cos(a), y = std::sin(a);
-            const gp_Dir tangent(-hand * radius * y, hand * radius * x, rise);
-            return gp_Ax2(gp_Pnt(radius * x, radius * y, rise * t), tangent, gp_Dir(x, y, 0));
-        };
+        const CylindricalCoil cylinder{radius, rise, hand, phase, speed};
+        const auto frame = [&](double t) { return variable ? winding.frame(t) : cylinder.frame(t); };
         const auto first = frame(0), last = frame(angle);
         const auto invalid = status(MCG_INVALID_SHAPE, "OCCT could not construct the helical centerline.");
         double start = 0, end = angle;
         occ::handle<Geom_BSplineCurve> spine, xAxis, yAxis;
         if (variable) {
             if (!winding.fit(angle, spine, xAxis, yAxis)) { return winding.interrupted ? stopped : invalid; }
-        } else {
-            const auto cylinder = new Geom_CylindricalSurface(gp_Ax3(gp_Pnt(), gp_Dir(0, 0, 1), first.XDirection()), radius);
-            const auto helix = new Geom2d_Line(gp_Pnt2d(0, 0), gp_Dir2d(hand, rise));
-            const double span = std::hypot(1.0, rise) * angle;
-            auto path = BRepBuilderAPI_MakeEdge(helix, cylinder, 0, span);
-            if (!path.IsDone() || !BRepLib::BuildCurve3d(path.Edge(), 1e-9, GeomAbs_C2, 14, 512)) { return invalid; }
-            spine = occ::down_cast<Geom_BSplineCurve>(BRep_Tool::Curve(path.Edge(), start, end));
-            if (spine.IsNull() || spine->IsPeriodic() || spine->IsRational()) { return invalid; }
-        }
+        } else if (!cylinder.fit(angle, spine, start, end)) { return invalid; }
         const int checks = static_cast<int>(std::ceil(turns * 16));
         for (int i = 0; i <= checks; ++i) {
             if (cancelled()) { return stopped; }
@@ -8124,10 +8219,6 @@ MCGStatus mcg_make_progressive_coil_cancellable(double meanDiameter, double endM
             }
         }
 
-        // For a cylinder X is radial and Y is
-        // (rise * azimuthal - hand * radius * Z) / speed. Each section
-        // pole thus follows an affine image of the same helix. Transport
-        // the exact rational circle without fitting a rotating pipe frame.
         const occ::handle<Geom_Circle> section = new Geom_Circle(gp_Circ(gp_Ax2(gp_Pnt(), gp_Dir(0, 0, 1),
                                                                                  gp_Dir(1, 0, 0)), wire));
         const auto rim = GeomConvert::CurveToBSplineCurve(section, Convert_QuasiAngular);
@@ -8147,15 +8238,13 @@ MCGStatus mcg_make_progressive_coil_cancellable(double meanDiameter, double endM
             for (int u = 1; u <= rim->NbPoles(); ++u) {
                 if (cancelled()) { return stopped; }
                 const auto &point = rim->Pole(u);
-                const double along = 1 + scale * point.X() / radius, across = scale * point.Y() * rise / (speed * radius);
-                const double z = -hand * radius * scale * point.Y() / speed;
+                const double x = scale * point.X(), y = scale * point.Y();
                 for (int v = 1; v <= spine->NbPoles(); ++v) {
                     const auto &p = spine->Pole(v);
                     if (variable) {
-                        poles(u, v) = gp_Pnt(p.XYZ() + xAxis->Pole(v).XYZ() * (scale * point.X())
-                                                      + yAxis->Pole(v).XYZ() * (scale * point.Y()));
+                        poles(u, v) = gp_Pnt(p.XYZ() + xAxis->Pole(v).XYZ() * x + yAxis->Pole(v).XYZ() * y);
                     } else {
-                        poles(u, v) = gp_Pnt(along * p.X() - across * p.Y(), along * p.Y() + across * p.X(), p.Z() + z);
+                        poles(u, v) = cylinder.transport(p, x, y);
                     }
                     weights(u, v) = rim->Weight(u);
                 }

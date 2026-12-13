@@ -1923,7 +1923,13 @@ struct MacCadMCP {
             receipt["meanDiameterMM"] = coil.meanDiameter
             receipt["endMeanDiameterMM"] = coil.endMeanDiameter
             receipt["wireDiameterMM"] = coil.wireDiameter
-            receipt["section"] = coil.wallThickness == nil ? "solidWire" : "hollowTube"
+            if let thickness = coil.stripThickness {
+                receipt["section"] = "rectangularStrip"
+                receipt["stripWidthMM"] = coil.wireDiameter
+                receipt["stripThicknessMM"] = thickness
+            } else {
+                receipt["section"] = coil.wallThickness == nil ? "solidWire" : "hollowTube"
+            }
             receipt["wallThicknessMM"] = coil.wallThickness
             receipt["tubeInnerDiameterMM"] = coil.tubeInnerDiameter
             receipt["pitchMM"] = coil.pitch

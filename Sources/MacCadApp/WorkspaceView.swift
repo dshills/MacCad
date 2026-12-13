@@ -2145,16 +2145,20 @@ struct WorkspaceView: View {
                     .init("Rack Length", .length(p.length)),
                     .init("Overall Height", .length(p.overallHeight))]
         case .helicalCoil(let p):
+            let section = ModelCommand.CoilSection(p)
             let hollow = p.wallThickness != nil, tapered = p.endMeanDiameter != nil
             var values: [FeatureValue] = [
-                .init("Section", .text(hollow ? "Hollow Tube" : "Solid Wire")),
+                .init("Section", .text(section.rawValue)),
                 .init("Diameter Mode", .text(tapered ? "Tapered" : "Cylindrical")),
                 .init(tapered ? "Start Mean Diameter" : "Mean Diameter", .length(p.meanDiameter), input: .coilDiameter)
             ]
             if let end = p.endMeanDiameter {
                 values.append(.init("End Mean Diameter", .length(end), input: .coilEndDiameter))
             }
-            values.append(.init(hollow ? "Tube Outer Diameter" : "Wire Diameter", .length(p.wireDiameter), input: .coilWire))
+            values.append(.init(section.sizeLabel, .length(p.wireDiameter), input: .coilWire))
+            if let thickness = p.stripThickness {
+                values.append(.init("Strip Thickness", .length(thickness), input: .coilStripThickness))
+            }
             if let wall = p.wallThickness, let bore = p.tubeInnerDiameter {
                 values.append(.init("Wall Thickness", .length(wall), input: .coilWall))
                 values.append(.init("Tube Inner Diameter", .length(bore)))
@@ -2174,7 +2178,7 @@ struct WorkspaceView: View {
                 .init(tapered ? "Outer Diameter Limit" : (hollow ? "Coil Outer Diameter" : "Outer Diameter"), .length(p.outerDiameter)),
                 .init("Rise", .length(p.rise)),
                 .init("Overall Height", .length(p.overallHeight)),
-                .init(hollow ? "Tube Length" : "Wire Length", .length(p.wireLength))
+                .init(section.lengthLabel, .length(p.wireLength))
             ]
         case .sheetMetal(let p):
             return [.init("Form", .text(p.flat ? "Flat" : "Folded")),
@@ -6016,12 +6020,14 @@ private struct ModelingInspectorView: View {
 
     @ViewBuilder private var coilDiameterFields: some View {
         let unit = document.unit
-        Picker("Diameter Mode", selection: Binding(get: { command.coilTapered }, set: { enabled in
-            document.changeCommand(livePreview: true) { $0.setCoilTapered(enabled, unit: unit) }
-        })) {
-            Text("Cylindrical").tag(false)
-            Text("Tapered").tag(true)
-        }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("coil-diameter-mode")
+        if command.coilSection != .strip {
+            Picker("Diameter Mode", selection: Binding(get: { command.coilTapered }, set: { enabled in
+                document.changeCommand(livePreview: true) { $0.setCoilTapered(enabled, unit: unit) }
+            })) {
+                Text("Cylindrical").tag(false)
+                Text("Tapered").tag(true)
+            }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("coil-diameter-mode")
+        }
         if command.coilTapered {
             labeledDimension("Start Mean Diameter (\(unit.rawValue))", label: "Start mean diameter", input: .coilDiameter, maxWidth: 130)
                 .help("Centerline diameter at the first section, at Z = 0.")
@@ -6031,18 +6037,20 @@ private struct ModelingInspectorView: View {
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         } else {
             labeledDimension("Mean Diameter (\(unit.rawValue))", label: "Coil mean diameter", input: .coilDiameter, maxWidth: 130)
-                .help("Diameter measured through the center of the round section.")
+                .help("Diameter measured through the center of the section.")
         }
     }
 
     @ViewBuilder private var coilPitchFields: some View {
         let unit = document.unit
-        Picker("Pitch", selection: Binding(get: { command.coilVariablePitch }, set: { enabled in
-            document.changeCommand(livePreview: true) { $0.setCoilVariablePitch(enabled, unit: unit) }
-        })) {
-            Text("Constant").tag(false)
-            Text("Variable").tag(true)
-        }.pickerStyle(.segmented).accessibilityIdentifier("coil-pitch-mode")
+        if command.coilSection != .strip {
+            Picker("Pitch", selection: Binding(get: { command.coilVariablePitch }, set: { enabled in
+                document.changeCommand(livePreview: true) { $0.setCoilVariablePitch(enabled, unit: unit) }
+            })) {
+                Text("Constant").tag(false)
+                Text("Variable").tag(true)
+            }.pickerStyle(.segmented).accessibilityIdentifier("coil-pitch-mode")
+        }
         if command.coilVariablePitch {
             labeledDimension("Start Pitch (\(unit.rawValue))", label: "Start pitch", input: .coilPitch, maxWidth: 130)
                 .help("Local rise per turn at the first section, at Z = 0.")
@@ -6056,28 +6064,42 @@ private struct ModelingInspectorView: View {
         }
     }
 
+    @ViewBuilder private var coilSectionFields: some View {
+        let unit = document.unit
+        Picker("Section", selection: Binding(get: { command.coilSection }, set: { section in
+            document.changeCommand(livePreview: true) { $0.setCoilSection(section, unit: unit) }
+        })) {
+            ForEach(ModelCommand.CoilSection.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+        }.pickerStyle(.menu).accessibilityIdentifier("coil-section")
+        if command.coilSection == .strip {
+            Text("Rectangular strip winds at a constant diameter and pitch. Width runs radially across the coil.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        coilDiameterFields
+        switch command.coilSection {
+        case .strip:
+            labeledDimension("Strip Width (\(unit.rawValue))", label: "Strip width", input: .coilWire, maxWidth: 130)
+                .help("Radial width from the inner edge to the outer edge. Use up to half the mean diameter.")
+            labeledDimension("Strip Thickness (\(unit.rawValue))", label: "Strip thickness", input: .coilStripThickness, maxWidth: 130)
+                .help("Thickness perpendicular to the width and the coil centerline. Leave clearance between turns.")
+        case .tube:
+            labeledDimension("Tube Outer Diameter (\(unit.rawValue))", label: "Tube outer diameter", input: .coilWire, maxWidth: 130)
+                .help("The tube’s outer diameter stays fixed when you change wall thickness.")
+            labeledDimension("Wall Thickness (\(unit.rawValue))", label: "Wall thickness", input: .coilWall, maxWidth: 130)
+                .help("Leave an opening of at least 0.02 mm inside the tube.")
+        case .wire:
+            labeledDimension("Wire Diameter (\(unit.rawValue))", label: "Wire diameter", input: .coilWire, maxWidth: 130)
+                .help(command.coilTapered ? "Use round wire up to half the smaller mean diameter." : "Use round wire up to half the mean diameter.")
+        }
+    }
+
     private var helicalCoilFields: some View {
         let unit = document.unit
         let hollow = command.coilHollow
         let winding = command.coilHand == .right ? "counterclockwise" : "clockwise"
         let coil = Result { try command.resolvedHelicalCoil(unit: unit) }
         return VStack(alignment: .leading, spacing: 8) {
-            Picker("Section", selection: Binding(get: { command.coilHollow }, set: { enabled in
-                document.changeCommand { $0.setCoilHollow(enabled, unit: unit) }
-            })) {
-                Text("Solid Wire").tag(false)
-                Text("Hollow Tube").tag(true)
-            }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("coil-section")
-            coilDiameterFields
-            if hollow {
-                labeledDimension("Tube Outer Diameter (\(unit.rawValue))", label: "Tube outer diameter", input: .coilWire, maxWidth: 130)
-                    .help("The tube’s outer diameter stays fixed when you change wall thickness.")
-                labeledDimension("Wall Thickness (\(unit.rawValue))", label: "Wall thickness", input: .coilWall, maxWidth: 130)
-                    .help("Leave an opening of at least 0.02 mm inside the tube.")
-            } else {
-                labeledDimension("Wire Diameter (\(unit.rawValue))", label: "Wire diameter", input: .coilWire, maxWidth: 130)
-                    .help(command.coilTapered ? "Use round wire up to half the smaller mean diameter." : "Use round wire up to half the mean diameter.")
-            }
+            coilSectionFields
             coilPitchFields
             labeledDimension("Turns", label: "Coil turns", input: .coilTurns, maxWidth: 130)
                 .help("Use 0.25 to 40 turns. Fractional turns set the end position.")
@@ -6110,7 +6132,7 @@ private struct ModelingInspectorView: View {
                     LabeledContent("Rise", value: unit.formatEditableLength(p.rise))
                         .help("Axial distance between the centers of the end faces.")
                     LabeledContent("Overall Height", value: unit.formatEditableLength(p.overallHeight))
-                    LabeledContent(hollow ? "Tube Length" : "Wire Length", value: unit.formatEditableLength(p.wireLength))
+                    LabeledContent(command.coilSection.lengthLabel, value: unit.formatEditableLength(p.wireLength))
                         .help("Length along the helical centerline.")
                 }.font(.caption).monospacedDigit()
             case .failure(let error):

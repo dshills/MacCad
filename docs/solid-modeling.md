@@ -11,7 +11,7 @@ Press **⌘K** in the Solid workspace to find a command. For an existing part, s
 | Design task | Start here | Decide what moves or stays fixed |
 | --- | --- | --- |
 | Mesh two gears or drive a rack | [Spur Gear](#build-a-spur-gear), [Internal](#build-an-internal-ring-gear) or [Gear Rack](#build-a-gear-rack) | Match [module and pressure angle](#match-pressure-angles). Position the axes, adjust [phase and tooth thinning](#set-tooth-clearance-and-phase), then [measure interference](inspection-and-exchange.md#choose-a-clearance-check). |
-| Wind continuous wire or tubing | [Helical Coil](#wind-a-helical-coil) | [Taper](#taper-a-coil) changes diameter. [Variable pitch](#vary-the-pitch-of-a-coil) changes spacing. [Hollow Tube](#wind-a-hollow-tube) sets the bore. |
+| Wind wire, tubing or strip | [Helical Coil](#wind-a-helical-coil) | [Taper](#taper-a-coil) changes diameter. [Variable pitch](#vary-the-pitch-of-a-coil) changes spacing. [Hollow Tube](#wind-a-hollow-tube) sets the bore. [Rectangular Strip](#wind-a-rectangular-strip) gives independent width and thickness. |
 | Repeat separate parts | [Body Pattern → Helical](#pattern-bodies-along-a-helix) or [Path Pattern](#pattern-a-body-along-a-sketch-curve) | Use angular and axial steps around an axis, or distribute a count along a [connected path](#follow-connected-curves). Use [Fixed Pitch](#set-a-fixed-pitch) to keep earlier copies in place. |
 | Form a wall from a finished face | [Shell → Thicken Face](#thicken-a-face) | Duplicate the original first to keep it. Choose [Symmetric](#center-a-wall-on-a-surface) for a centered wall or [Two Sides](#set-independent-wall-distances) for separate offsets. |
 | Form a wall from a sketch | [Thin Extrude](#extrude-a-thin-wall-from-a-sketch-path), [Thin Revolve](#revolve-a-thin-wall) or [Sweep](#sweep-a-solid-tube-or-duct) | Choose which [side of the path](#choose-which-side-of-the-path-gets-material) or [side of the swept section](#choose-which-side-of-the-sweep-section-grows) grows. |
@@ -308,6 +308,17 @@ The rack has straight flanks and sharp roots. A parameter edit sets one position
 5. Choose **Preview**, then **Apply**. Use **Edit Feature** to change a dimension or bind it to a parameter. Keep the wire at most half the mean diameter. If adjacent turns would touch, increase pitch or decrease wire diameter. A pitch just above the wire diameter can still put the sloping turns in contact.
 
 The ends are cut perpendicular to the wire. The tool models the winding with plain ends. It does not simulate forces or calculate spring rates. In [Capella Spring Press](../Examples/README.md#149-capella-spring-press) the two coils and the moving crosshead share one pitch parameter. See [Helical Coil through MCP](mcp.md#create-and-edit-a-helical-coil) for a fractional-turn example.
+
+### Wind a rectangular strip
+
+A strip spring can have a wide radial face and closely spaced turns. Try [Hamal Strip Spring](../Examples/README.md#167-hamal-strip-spring) in a build after 0.5.0.
+
+1. Choose **Helical Coil → Section → Rectangular Strip**. This section uses a cylindrical winding with constant pitch.
+2. Set **Mean Diameter** to **36 mm**, **Strip Width** to **8 mm** and **Strip Thickness** to **2 mm**. Width runs radially. Thickness runs across the other side of the rectangle, perpendicular to the winding’s centerline. The center opening measures **28 mm** across.
+3. Enter **6 mm** for **Pitch** and **5.25** for **Turns**. The end centers are **31.5 mm** apart. **Strip Length** measures about **594.60 mm** along the centerline.
+4. Increase **Strip Thickness** to **3.5 mm**. **Overall Height** grows from about **33.50 mm** to **35.00 mm**. Check the end clearance against the retainer before applying.
+
+Width and thickness each accept 0.2 to 50 mm, up to half the mean diameter. The ends are square to the winding, so the outer corners project slightly beyond the nominal outside diameter. MacCad checks for contact between turns at the inside corners. If the pitch is too small, increase it or reduce thickness. [Wind a strip through MCP](mcp.md#wind-a-rectangular-strip).
 
 ### Vary the pitch of a coil
 

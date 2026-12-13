@@ -252,6 +252,7 @@ def check(client, scratch):
     check_hollow_coil(client, scratch)
     check_conical_coil(client, scratch)
     check_variable_pitch_coil(client, scratch)
+    check_strip_coil(client, scratch)
     check_fitted_parts(client, scratch)
     check_historical_insertion(client, scratch)
     check_linked_instances(client, scratch)
@@ -3839,8 +3840,14 @@ def check_hollow_coil(client, scratch):
 def assert_coil_geometry(call, model, definition, receipt=None):
     (body,) = model["bodies"]
     assert body["solidCount"] == 1
-    turns, radius = definition["turns"], definition["wireDiameter"] / 2
-    bore = radius - definition.get("wallThickness", radius)
+    turns, width = definition["turns"], definition["wireDiameter"]
+    if "stripThickness" in definition:
+        depth = definition["stripThickness"]
+        area = width * depth
+    else:
+        depth = width
+        bore = width / 2 - definition.get("wallThickness", width / 2)
+        area = math.pi * ((width / 2)**2 - bore**2)
     start_d = definition["meanDiameter"]
     end_d = definition.get("endMeanDiameter", start_d)
     pitch = definition["pitch"]
@@ -3856,11 +3863,11 @@ def assert_coil_geometry(call, model, definition, receipt=None):
 
     samples = 2048
     length = turns * math.fsum(speed((i + 0.5) / samples) for i in range(samples)) / samples
-    assert math.isclose(body["volumeMM3"], math.pi * (radius**2 - bore**2) * length, rel_tol=2e-4), body
+    assert math.isclose(body["volumeMM3"], area * length, rel_tol=2e-4), body
 
     # Each end is cut normal to the local tangent.
-    lower = -radius * math.hypot(math.pi * start_d, radial) / speed(0)
-    upper = rise + radius * math.hypot(math.pi * end_d, radial) / speed(1)
+    lower = -depth / 2 * math.hypot(math.pi * start_d, radial) / speed(0)
+    upper = rise + depth / 2 * math.hypot(math.pi * end_d, radial) / speed(1)
     assert math.isclose(body["minimumMM"][2], lower, abs_tol=0.002)
     assert math.isclose(body["maximumMM"][2], upper, abs_tol=0.002)
     sign = -1 if definition.get("hand") == "left" else 1
@@ -3976,6 +3983,59 @@ def check_variable_pitch_coil(client, scratch):
     assert restored["id"] == original["id"] and restored["featureID"] == record["featureID"]
     feature = call("get_model")["manifest"]["features"][-1]
     assert "endPitch" not in feature["parameters"] and not feature.get("expressions")
+    call("save_document")
+    call("close_document")
+
+
+def check_strip_coil(client, scratch):
+    doc = client.call("new_document")["id"]
+    coil = dict(meanDiameter=30, wireDiameter=6, pitch=4, turns=1.25)
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def gauge(value):
+        return dict(name="gauge", kind="length", formula=dict(text=f"{value} mm", lengthUnit="mm"))
+
+    # A strip can be wider than the pitch. Its thickness still needs clearance.
+    strip = dict(coil, stripThickness=1)
+    for bad in [dict(wallThickness=0.5), dict(endPitch=4), dict(endMeanDiameter=30),
+                dict(formulas={"stripThickness": "4 mm"})]:
+        trial = call("helical_coil", revision=0, **strip, **bad)
+        wait_for_plan(client, doc, trial, "failed")
+    wire = dict(coil, wireDiameter=2)
+    trial = call("helical_coil", revision=0, **wire, formulas={"stripThickness": "1 mm"})
+    wait_for_plan(client, doc, trial, "failed")
+
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": dict(parameters=[gauge(1.25)])},
+        {"command": "maccad_helical_coil", "arguments": dict(strip, formulas={"stripThickness": "gauge"})}]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    record = plan["results"][-1]
+    assert record["section"] == "rectangularStrip" and record["stripThicknessMM"] == 1.25
+    assert record["stripWidthMM"] == record["wireDiameterMM"] == 6 and record["innerDiameterMM"] == 24
+    assert "wallThicknessMM" not in record and "tubeInnerDiameterMM" not in record
+    corner = math.hypot(36, 1.25 * 4 / math.hypot(30 * math.pi, 4))
+    assert math.isclose(record["outerDiameterMM"], corner)
+    applied = call("apply_plan", planId=plan["planId"])
+    original = assert_coil_geometry(call, applied, dict(coil, stripThickness=1.25), record)
+    path = str(scratch / "Strip coil.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    saved = client.call("open_document", path=path)
+    doc = saved["id"]
+    thicker = call("set_parameters", revision=saved["revision"], parameters=[gauge(1.5)])
+    changed = assert_coil_geometry(call, thicker, dict(coil, stripThickness=1.5))
+    assert changed["id"] == original["id"] == record["bodyID"]
+
+    preview = call("helical_coil", revision=thicker["revision"], replace=record["featureID"], **wire, formulas={})
+    reset = wait_for_plan(client, doc, preview, "ready")
+    receipt = reset["results"][0]
+    assert receipt["section"] == "solidWire" and "stripWidthMM" not in receipt and "stripThicknessMM" not in receipt
+    restored = assert_coil_geometry(call, call("apply_plan", planId=reset["planId"]), wire, receipt)
+    assert restored["id"] == original["id"] and restored["featureID"] == record["featureID"]
+    feature = call("get_model")["manifest"]["features"][-1]
+    assert "stripThickness" not in feature["parameters"] and not feature.get("expressions")
     call("save_document")
     call("close_document")
 

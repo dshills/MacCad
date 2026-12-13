@@ -28,6 +28,7 @@
 | Build an internal ring gear | [Turn the sun of a planetary drive](#157-ankaa-planetary-drive) | [Internal gears](../docs/solid-modeling.md#build-an-internal-ring-gear) |
 | Drive a curved guide with dimensions | [Extend a gauge beyond a half turn](#156-suhail-travel-gauge) | [Dimensioned Arc](../docs/sketching.md#sketch-a-dimensioned-arc) |
 | Sweep a long circular bend | [Trim three curved pipes in one edit](#155-elnath-cooling-plate) | [Sweep](../docs/solid-modeling.md#sweep-around-a-half-turn-or-longer-bend) |
+| Wind flat stock | [Change the gauge on Hamal](#167-hamal-strip-spring) | [Rectangular strip](../docs/solid-modeling.md#wind-a-rectangular-strip) |
 | Spread parts through a bend | [Vary the gaps on Tarazed](#166-tarazed-spacing-track) | [Vary Pitch](../docs/solid-modeling.md#vary-path-pattern-pitch) |
 | Set a fixed distance between copies | [Adjust the contact spacing on a rotor](#154-electra-contact-rotor) | [Fixed Pitch](../docs/solid-modeling.md#set-a-fixed-pitch) |
 | Follow a connected route | [Fit more shoes around an oval track](#153-bellatrix-indexing-loop) | [Connected Curves](../docs/solid-modeling.md#follow-connected-curves) |
@@ -2071,3 +2072,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. Open a copy and follow the track from the lower left, around the bend, and back along the upper run. The 17 silver shoes and their rollers share the same pitch parameters.
 2. In **Model → Parameters…**, change `entry_pitch` from **11 mm** to **24 mm**. The exit pitch drops to **11 mm**. Watch the middle shoe cross the bend while the first and last stay in place.
 3. Edit **Shoe spacing**. The pitches still average **17.5 mm**, so **Travel** stays **280 mm** across 16 intervals. The path has **2.947 mm** left after the last position.
+
+### 167 Hamal Strip Spring
+
+[Editable spring assembly](167%20Hamal%20Strip%20Spring.maccad) · [Rectangular strip](../docs/solid-modeling.md#wind-a-rectangular-strip) · [MCP](../docs/mcp.md#wind-a-rectangular-strip)
+
+| 2 mm gauge | 3.5 mm gauge |
+| --- | --- |
+| [![A copper strip winding around a dark sleeve between teal retainers](screenshots/167-hamal.png)](screenshots/167-hamal.png) | [![Thicker stock closing the gap between adjacent turns](screenshots/167-hamal-heavy.png)](screenshots/167-hamal-heavy.png) |
+
+1. On a copy, recall **Saved Views → Copper winding**. Look for the flat end of the copper strip just above the lower saddle.
+2. Return to the model and change `gauge` from **2 mm** to **3.5 mm** in **Model → Parameters…**. Recall the saved view again. The gaps narrow while the width stays **8 mm** and the pitch stays **6 mm**.
+3. Use **Measure → Interference** on **Flat winding** and **Retainer**. Clearance falls from about **1.001 mm** to **0.252 mm**. The sleeve still has **1.3 mm** of radial clearance.

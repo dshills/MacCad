@@ -6,6 +6,62 @@ import XCTest
 @testable import MacCadCore
 
 final class HelicalCoilTests: XCTestCase {
+    func testStripClearanceAccountsForTiltedInnerCornersAndRejectsMixedSections() throws {
+        // A 10 mm wide strip can fit a pitch far smaller than its width.
+        func strip(_ pitch: Double) throws -> HelicalCoilParameters {
+            try .init(meanDiameter: 20, wireDiameter: 10, pitch: pitch, turns: 3, stripThickness: 4)
+        }
+        XCTAssertThrowsError(try strip(4.01)) { error in
+            XCTAssertEqual((error as? ModelInputError)?.fields, [.coilPitch, .coilStripThickness])
+        }
+        let safe = try strip(4.04)
+        XCTAssertEqual(safe.innerDiameter, 10)
+        XCTAssertGreaterThan(safe.outerDiameter, 30)
+        let encoded = try JSONEncoder().encode(safe)
+        XCTAssertEqual(try JSONDecoder().decode(HelicalCoilParameters.self, from: encoded), safe)
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        for (key, value) in ["wallThickness": 1, "endMeanDiameter": 20, "endPitch": 4.04, "stripThickness": 0.1] {
+            var invalid = fields
+            invalid[key] = value
+            let data = try JSONSerialization.data(withJSONObject: invalid)
+            XCTAssertThrowsError(try JSONDecoder().decode(HelicalCoilParameters.self, from: data))
+        }
+    }
+
+    func testStripCoilKeepsSixFacesAndExportsClosedFacetsAcrossHandAndGaugeEdits() async throws {
+        let service = geometry, id = CADID()
+        var references: Set<String>?
+        for (hand, thickness) in [(LeadScrewHand.right, 2.0), (.left, 3.5)] {
+            let coil = try HelicalCoilParameters(meanDiameter: 36, wireDiameter: 8, pitch: 6, turns: 5.25,
+                                                 hand: hand, phase: .pi / 3, stripThickness: thickness)
+            let solid = try await service.helicalCoil(coil, id: id)
+            let mesh = try await service.mesh(for: solid)
+            let faces = Set(mesh.faceReferences.values)
+            XCTAssertEqual(faces.count, 6)
+            if let references { XCTAssertEqual(faces, references) }
+            references = faces
+            XCTAssertEqual(mesh.planarFaceKeys.count, 2)
+            for key in mesh.planarFaceKeys {
+                let ref = try XCTUnwrap(mesh.faceReferences[key])
+                let cap = try await service.planarFaceCentroid(of: ref, on: solid)
+                let start = cap.centroid.z < coil.rise / 2
+                let sign = hand == .right ? 1.0 : -1.0
+                let angle = coil.phase + (start ? 0 : sign * 2 * .pi * coil.turns)
+                let center = SIMD3(18 * cos(angle), 18 * sin(angle), start ? 0 : coil.rise)
+                let tangent = simd_normalize(SIMD3(-sign * center.y, sign * center.x, coil.pitch / (2 * .pi)))
+                XCTAssertLessThan(simd_distance(cap.centroid, center), 1e-5)
+                XCTAssertLessThan(simd_distance(cap.normal, start ? -tangent : tangent), 1e-5)
+            }
+            let properties = try await service.properties(of: solid)
+            let volume = 8 * thickness * hypot(36 * Double.pi, 6) * 5.25
+            assertSolid(properties, volume: volume, volumeAccuracy: volume * 1e-5)
+            XCTAssertEqual(properties.maximum.z - properties.minimum.z, coil.overallHeight, accuracy: 0.001)
+            XCTAssertEqual(properties.maximum.x - properties.minimum.x, coil.outerDiameter, accuracy: 0.001)
+            let stl = try await service.verifiedSTL(for: solid)
+            XCTAssertEqual(stl.volume, volume, accuracy: volume * 0.01)
+        }
+    }
+
     func testTwinHelixWallsFollowTheirNormalsAndExportAsClosedTubes() async throws {
         let service = geometry
         for phase in [0.0, Double.pi] {
