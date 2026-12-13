@@ -279,6 +279,38 @@ final class SheetMetalTests: XCTestCase {
         }
     }
 
+    @MainActor func testSharpWindowPreservesStraightSidesAndCutsFourLinesAfterUnfolding() async throws {
+        let sheet = try SheetMetalParameters(width: 68, thickness: 2, insideRadius: 3, kFactor: 0.5,
+            runs: [30, 32, 30], bendDegrees: [90, 90], punches: [
+                .init(run: 2, along: 16, across: 15, diameter: 4, kind: .window, windowLength: 16, windowWidth: 20, rotationDegrees: 20)])
+        let history = makeHistory()
+        let (rounded, feature) = try await addBody(.sheetMetal(sheet), inputs: [], to: history)
+        var draft = SheetMetalDraft(sheet, unit: .mm)
+        draft.punches[0].diameter = "0"
+        let sharp = try draft.parameters(thickness: 2, unit: .mm)
+        let next = sharp.suggestedPunch()
+        XCTAssertEqual(next.kind, .window)
+        XCTAssertGreaterThanOrEqual(next.edgeGap(to: sharp.cutouts[0]), 0.01)
+        try await editFeature(feature.id, in: history) { $0.parameters = .sheetMetal(sharp) }
+        let body = try firstBody(in: history)
+        let expected = (sheet.flatLength * 68 - 16 * 20) * 2
+        XCTAssertEqual(body.scene.properties.volume, expected, accuracy: 1e-5)
+        let original = Set(rounded.scene.mesh.faceReferences.values)
+        XCTAssertTrue(Set(body.scene.mesh.faceReferences.values).isSubset(of: original))
+        draft.flat = true
+        let flat = try draft.parameters(thickness: 2, unit: .mm)
+        try await editFeature(feature.id, in: history) { $0.parameters = .sheetMetal(flat) }
+        let replay = try await roundTrip(history, named: "Sharp Window.maccad")
+        XCTAssertEqual(try firstBody(in: replay).scene.properties.volume, expected, accuracy: 1e-5)
+        let outline = try SketchDXF.decode(flat.flatDXF(includeBends: false)).entities
+        XCTAssertEqual(outline.count, 8)
+        XCTAssertTrue(outline.allSatisfy { $0.curve.kind == .line })
+        let svg = String(decoding: flat.flatSVG(includeBends: false), as: UTF8.self)
+        XCTAssertTrue(svg.contains(#"rx="0.0" ry="0.0""#))
+        draft.punches[0].kind = .round
+        XCTAssertThrowsError(try draft.parameters(thickness: 2, unit: .mm))
+    }
+
     @MainActor func testRoundedWindowFollowsFoldAndExportsFourCircularCorners() async throws {
         let sheet = try SheetMetalParameters(width: 50, thickness: 2, insideRadius: 3, kFactor: 0.5,
             runs: [30, 24, 30], bendDegrees: [90, 90], punches: [

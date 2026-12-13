@@ -1335,3 +1335,13 @@ Change `sole` from 3 to 18 mm. All 19 floors rise by 15 mm. Change `web` from 1.
 | [![Seven flared octagonal hoods in the circular mount](screenshots/111-pleiades-flare.png)](screenshots/111-pleiades-flare.png) | [![Top view through the narrow octagonal openings](screenshots/111-pleiades-hood.png)](screenshots/111-pleiades-hood.png) |
 
 Change `pull` from −12° to 6°. The openings shrink from 56.44 to 27.30 mm across the inside flats. Slice through the central lens. The sloping walls stay 2.5 mm thick and the floor remains 9 mm above the mounting face.
+
+### 112 Lyric Pad Controller
+
+[Editable controller](112%20Lyric%20Pad%20Controller.maccad) · [Punch square corners](../docs/solid-modeling.md#punch-square-corners) · [MCP](../docs/mcp.md#square-sheet-windows)
+
+| Square windows · [SVG](drawings/lyric-square.svg) · [DXF](drawings/lyric-square.dxf) | R4 windows · [SVG](drawings/lyric-round.svg) · [DXF](drawings/lyric-round.dxf) |
+| --- | --- |
+| [![Folded controller with eight columns of six pads and four dials](screenshots/112-lyric-sharp.png)](screenshots/112-lyric-sharp.png) | [![Controller with rounded cutouts viewed from above](screenshots/112-lyric-round.png)](screenshots/112-lyric-round.png) |
+
+Change `corner_dia` from 0 to 8 mm. Edit **Switch matrix** and open **Blank Layout…**. All 48 square openings gain 4 mm corner radii. The pads, four round shaft holes and bend line stay in place.

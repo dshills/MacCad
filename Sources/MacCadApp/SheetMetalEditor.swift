@@ -76,8 +76,9 @@ struct SheetMetalDraft: Equatable {
             rows = source.grid?.rows ?? 1
             gridAngle = Dimensions.formatAngle((source.grid?.angle ?? 0) * .pi / 180)
             rowOffset = source.grid?.rowOffset.map { Dimensions.format($0, unit: unit) } ?? ""
-            alongPitch = Dimensions.format(source.grid?.alongPitch ?? 2 * (source.halfSpan.x + source.diameter), unit: unit)
-            acrossPitch = Dimensions.format(source.grid?.acrossPitch ?? 2 * (source.halfSpan.y + source.diameter), unit: unit)
+            let spacing = source.diameter == 0 ? 1 : source.diameter
+            alongPitch = Dimensions.format(source.grid?.alongPitch ?? 2 * (source.halfSpan.x + spacing), unit: unit)
+            acrossPitch = Dimensions.format(source.grid?.acrossPitch ?? 2 * (source.halfSpan.y + spacing), unit: unit)
             windowLength = Dimensions.format(source.windowLength ?? source.diameter * 3, unit: unit)
             windowWidth = Dimensions.format(source.windowWidth ?? source.diameter * 2, unit: unit)
             span = Dimensions.format(source.centerDistance ?? source.diameter, unit: unit)
@@ -462,7 +463,7 @@ struct SheetMetalEditor: View {
             Text("Holes, Slots and Windows").font(.headline)
             Text("Choose where to measure Along and Across under From. Ring centers use the same references. Pitch and turn directions stay fixed. Enter lengths in \(unit.rawValue) or use parameter names.")
                 .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
-            Text("For slots, diameter is the width and span is the distance between end centers. For windows, enter the corner diameter, length and width. Turn either shape about its center with a signed angle or parameter.")
+            Text("For slots, diameter is the width and span is the distance between end centers. For windows, enter the corner diameter, length and width. Use zero diameter for square corners. Turn either shape about its center with a signed angle or parameter.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if !draft.punches.isEmpty {
                 HStack {
@@ -732,10 +733,11 @@ extension SheetMetalParameters {
         let previous = cutouts.last
         let run = previous?.run ?? 1
         let length = runs[run - 1]
-        let diameter = previous?.diameter ?? max(0.02, min(4, min(length, width) / 3))
+        let defaultDiameter = max(0.02, min(4, min(length, width) / 3))
+        let diameter = previous?.diameter ?? defaultDiameter
+        let gap = diameter == 0 ? defaultDiameter : diameter
         let along = previous?.along ?? length / 2
-        let margin = diameter / 2 + 0.01
-        var candidates = [Point2(along, previous.map { $0.across + 2 * diameter } ?? width / 2)]
+        var candidates = [Point2(along, previous.map { $0.across + 2 * gap } ?? width / 2)]
         let existing = cutouts.filter { $0.run == run }
         let rows = existing.map(\.across).sorted()
         let gaps = zip(rows, rows.dropFirst()).map { ($0 + $1) / 2 }
@@ -744,8 +746,8 @@ extension SheetMetalParameters {
             candidates += across.map { Point2(x, $0) }
         }
         if let previous, let width = previous.windowWidth, let length = previous.windowLength {
-            candidates.insert(Point2(along + length + diameter, previous.across), at: 0)
-            candidates.insert(Point2(along, previous.across + width + diameter), at: 0)
+            candidates.insert(Point2(along + length + gap, previous.across), at: 0)
+            candidates.insert(Point2(along, previous.across + width + gap), at: 0)
         }
         if let previous, previous.kind == .slotAcross {
             candidates.insert(Point2(along + 2 * diameter, previous.across), at: 0)
@@ -754,8 +756,9 @@ extension SheetMetalParameters {
         // Continue an existing row first. Offer a round hole if there is only a short gap.
         let preferred = previous?.kind ?? .round
         for kind in preferred == .round ? [.round] : [preferred, .round] {
+            let margin = (kind == .round ? gap : diameter) / 2 + 0.01
             for point in candidates {
-                let cut = Punch(id: id, run: run, along: point.x, across: point.y, diameter: diameter,
+                let cut = Punch(id: id, run: run, along: point.x, across: point.y, diameter: kind == .round ? gap : diameter,
                                 kind: kind, centerDistance: kind == .round ? nil : previous?.centerDistance,
                                 windowLength: kind == .window ? previous?.windowLength : nil,
                                 windowWidth: kind == .window ? previous?.windowWidth : nil,
@@ -765,6 +768,6 @@ extension SheetMetalParameters {
                     existing.allSatisfy({ cut.edgeGap(to: $0) >= 0.01 }) { return cut }
             }
         }
-        return Punch(id: id, run: run, along: length / 2, across: width / 2, diameter: diameter)
+        return Punch(id: id, run: run, along: length / 2, across: width / 2, diameter: gap)
     }
 }

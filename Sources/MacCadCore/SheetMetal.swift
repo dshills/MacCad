@@ -215,6 +215,7 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             if kind == .window {
                 let opposite = rotated(Point2(halfSpan.x, -halfSpan.y))
                 let c = center + opposite, d = center - opposite
+                if r == 0 { return [.line(a, c), .line(c, b), .line(b, d), .line(d, a)] }
                 let x = rotated(Point2(r, 0)), y = rotated(Point2(0, r))
                 return [.line(a - y, c - y), .arc(center: c, radius: r, startAngle: rotation - .pi / 2, sweep: .pi / 2),
                         .line(c + x, b + x), .arc(center: b, radius: r, startAngle: rotation, sweep: .pi / 2),
@@ -486,10 +487,11 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             let margin = punch.diameter / 2 + 0.01
             let span = punch.axisSpan
             let x = margin + span.x, y = margin + span.y
-            guard (1...runs.count).contains(punch.run), punch.diameter >= 0.02,
+            let squareCorners = punch.kind == .window && punch.diameter == 0
+            guard (1...runs.count).contains(punch.run), squareCorners || punch.diameter >= 0.02,
                   punch.along >= x, punch.along <= tangents[punch.run - 1] - x,
                   punch.across >= y, punch.across <= width - y else {
-                throw ModelInputError("Punch \(i + 1) needs a diameter of at least 0.02 mm and 0.01 mm clearance to edges and bend tangencies.", fields: .profile)
+                throw ModelInputError("Punch \(i + 1) needs 0.01 mm clearance to edges and bend tangencies. Use a diameter of at least 0.02 mm, or zero for square window corners.", fields: .profile)
             }
             for other in cutouts.prefix(i) where other.run == punch.run {
                 guard punch.edgeGap(to: other) >= 0.01 - 1e-10 else {
@@ -641,7 +643,9 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             let key = "sheet/\(id)/punch/\(punch.id)"
             let shapeKey = punch.kind == .window ? "window" : "slot"
             let entities = punch.boundary(at: center).enumerated().map { index, curve in
-                SketchEntity(curve, id: .derived(from: punch.kind == .round ? key : "\(key)/\(shapeKey)/\(index)"))
+                // Preserve the four straight wall references when the corner arcs disappear.
+                let slot = punch.kind == .window && punch.diameter == 0 ? 2 * index : index
+                return SketchEntity(curve, id: .derived(from: punch.kind == .round ? key : "\(key)/\(shapeKey)/\(slot)"))
             }
             // Stop at the two skins so a close return flange cannot be punched through as well.
             let solids = try await geometry.extrude(SketchDraft(entities: entities), frame: frame, distance: thickness)

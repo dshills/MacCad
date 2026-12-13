@@ -1283,6 +1283,14 @@ Set `kind` to `window`. Give `windowLength` along the run, `windowWidth` across 
 
 Use `maccad_get_sheet_metal` to read the punch ID and flat center. In `maccad_edit_sheet_metal`, pass an update in `punchEdits` with that ID and the dimensions to change. A change from slot to window requires both overall dimensions. Changing back to a slot requires its center distance. MacCad removes bindings that no longer apply.
 
+### Square sheet windows
+
+Use `diameter: 0` for [square corners](solid-modeling.md#punch-square-corners) on a `window`. The [Lyric](../Examples/README.md#112-lyric-pad-controller) controller uses the following punch with `corner_dia` set to 0 mm. Set that parameter to 8 mm to round the entire grid. Compare the CUT layer with `maccad_export_flat_dxf`.
+
+```json
+{"kind":"window","run":1,"along":14,"across":14,"windowLength":15,"windowWidth":15,"diameter":"corner_dia","grid":{"columns":8,"rows":6,"alongPitch":18,"acrossPitch":18}}
+```
+
 ### Reference punch edges
 
 Set `alongFrom` to `start`, `end`, `outsideStart` or `outsideEnd` and `acrossFrom` to `near` or `far` on a punch or a `punchEdits` row. The defaults are `start` and `near`. Changing a reference reinterprets the existing values and formulas for the opening and any ring center. Pitch signs and angles continue to use sheet axes.

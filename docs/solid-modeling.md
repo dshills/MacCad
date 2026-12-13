@@ -707,11 +707,17 @@ Choose **Punches… → Add Punch**. Set **Shape** to **Slot along** for a slot 
 
 Choose **Punches… → Add Punch** and set **Shape** to **Window**. Pick a straight run and locate the center with **Along** and **Across**. For a 52 × 42 mm opening with 5 mm corner radii, enter **10** for **Diameter**, **52** for **Span / Length** and **42** for **Width** in a millimeter document.
 
-- Length follows the straight run and width follows the bend lines. Both include the corners. Each dimension must exceed the corner diameter by at least 0.02 mm. The minimum corner diameter is 0.02 mm.
+- Length follows the straight run and width follows the bend lines. Both include the corners. Each dimension must exceed the corner diameter by at least 0.02 mm. Use a corner diameter of at least 0.02 mm for rounded corners or exactly zero for square corners.
 - Maintain at least 0.01 mm of material to nearby cuts, edges and bend tangencies. MacCad accounts for the actual rounded corners.
 - **Blank Layout…** shows the developed opening and its radius. The flat DXF writes four lines and four quarter arcs per window on CUT. A full sheet can export up to 532 curves. The sketch importer still accepts at most 180 curves per sketch.
 
 Use the [Rigel shield](../Examples/README.md#54-rigel-inverter-shield) to try a shared length on three windows.
+
+### Punch square corners
+
+In **Sheet Metal → Punches…**, set **Shape** to **Window** and enter **0** in **Diameter**. Set the overall **Span / Length** and **Width**. The four straight sides can rotate and repeat like a rounded window. Keep 0.01 mm clear at every corner, including near a bend. Round holes and slots still need a positive diameter.
+
+The flat DXF uses four lines per sharp window. The [Lyric controller](../Examples/README.md#112-lyric-pad-controller) uses one diameter parameter for all 48 openings. Change it to 8 mm to add four R4 arcs per opening while keeping each opening 15 × 15 mm.
 
 ### Inspect the blank layout
 

@@ -24,7 +24,7 @@ struct SheetBlankLayout: View {
             let punch = sheet.cutouts[i], center = sheet.flatPunchCenters[i]
             let shape: String
             if let l = punch.windowLength, let w = punch.windowWidth {
-                shape = "\(length(l)) × \(length(w)) R\(length(punch.diameter / 2))"
+                shape = "\(length(l)) × \(length(w))" + (punch.diameter == 0 ? " · Square corners" : " R\(length(punch.diameter / 2))")
             } else {
                 shape = punch.centerDistance.map { "\(length(punch.diameter)) × \(length($0 + punch.diameter))" } ?? "Ø\(length(punch.diameter))"
             }

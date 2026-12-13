@@ -1995,7 +1995,10 @@ def check_sheet_windows(client, scratch):
     call("close_document")
     doc = client.call("open_document", path=str(path))["id"]
     assert table()[0]["windowWidth"] == 24
-    change(dict(ref, kind="slotAlong", centerDistance=8))
+    change(dict(ref, diameter=0))
+    assert table()[0] == dict(original[0], windowLength=28, windowWidth=24, diameter=0)
+    change(dict(ref, kind="round"), "failed")
+    change(dict(ref, kind="slotAlong", diameter=4, centerDistance=8))
     assert "windowWidth" not in table()[0] and "windowLength" not in table()[0]
     manifest = json.dumps(call("get_model")["manifest"])
     assert "punchLength" not in manifest and "punchWidth" not in manifest
