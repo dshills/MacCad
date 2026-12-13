@@ -1202,4 +1202,14 @@ On a fresh copy, edit **Feed duct**. Remove the guide and keep only **Feed inlet
 
 On a fresh copy, edit **Open the taper**. Replace the conical opening with the cylindrical bore and keep the 2 mm inward offset. All three rollers now have continuous tapered outer walls. Section at **Z = 30 mm** and increase **web** from **2 to 7 mm**. Each wall section grows from **323.43 to 1,015.17 mm²** and the pin clearance stays **0.2 mm**.
 
+### 100 Centauri Comparator
+
+[Editable comparator](100%20Centauri%20Comparator.maccad) · [Check a transverse slide](../docs/solid-modeling.md#check-a-transverse-slide) · [MCP](../docs/mcp.md#check-assembly-travel)
+
+| 8 mm start | 62.37 mm closest approach |
+| --- | --- |
+| [![Centauri shuttle at the left end of its two ground rails](screenshots/100-centauri-start.png)](screenshots/100-centauri-start.png) | [![Steel probe beside the rounded gold gauge shoe](screenshots/100-centauri-aligned.png)](screenshots/100-centauri-aligned.png) |
+
+Set **Scan** to **132 mm**, **Gap against** to **Gauge shoe** and **Minimum gap** to **0.21 mm**. Compare **Quick** and **Adaptive** in **Check Travel**. Only Adaptive finds the shortfall. Inspect **62.37 mm** to see the probe pass the gold corner with **0.2 mm** to spare. Lower the minimum to **0.19 mm** and check again to clear the whole slide.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

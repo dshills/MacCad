@@ -11806,11 +11806,11 @@ double directedOrbitAngle(double angle, double sweep) {
 }
 
 // Axial separation is constant. Minimize the planar distance between
-// the center arc of a solid pin and the complete boundary of the cap.
+// the center path of a solid pin and the complete boundary of the cap.
 // Entering the cap crosses a boundary, and a center that stays within
 // material for the whole sweep already realizes zero planar gap at start.
 double pinPrismStation(const RoundStock &pin, const TopoDS_Shape &stop, const gp_Pnt &base,
-                         const gp_Dir &axis, double sweep) {
+                         const gp_Dir &axis, double sweep, gp_Vec slide = {}) {
     if (pin.bore || !pin.axis.IsParallel(axis, 1e-14)) { return -1; }
     const auto prism = axialPrism(stop, axis, 1e-14);
     if (!prism) { return -1; }
@@ -11819,19 +11819,23 @@ double pinPrismStation(const RoundStock &pin, const TopoDS_Shape &stop, const gp
         const gp_Vec offset(base, point);
         return offset - u * offset.Dot(u);
     };
+    const bool linear = sweep == 0;
     const auto p = planar(pin.start);
-    const double radius = p.Magnitude();
-    if (radius <= Precision::Confusion()) { return -1; }
+    const double radius = p.Magnitude(), stroke = slide.Magnitude();
+    if (linear) {
+        if (stroke <= Precision::Confusion() || std::abs(slide.Dot(u)) > 1e-14 * stroke) { return -1; }
+        slide /= stroke;
+    } else if (radius <= Precision::Confusion()) { return -1; }
     const auto q = u.Crossed(p);
-    const auto end = p * std::cos(sweep) + q * std::sin(sweep);
+    const auto end = linear ? slide * stroke : p * std::cos(sweep) + q * std::sin(sweep);
     double minimum = std::numeric_limits<double>::infinity(), fraction = 0;
     for (TopExp_Explorer it(prism->trailing, TopAbs_EDGE); it.More(); it.Next()) {
         const BRepAdaptor_Curve curve(TopoDS::Edge(it.Current()));
         if (curve.GetType() != GeomAbs_Line && curve.GetType() != GeomAbs_Circle) { return -1; }
         const auto a = planar(curve.Value(curve.FirstParameter()));
         const auto b = planar(curve.Value(curve.LastParameter()));
-        // If the nearest point is a trimmed endpoint, its radial line
-        // supplies the minimum. Each support adds at most four more rays.
+        // A nearest trimmed endpoint supplies a radial line for an
+        // orbit, or a projection onto the stroke for a transverse slide.
         std::array<gp_Vec, 6> rays{a, b};
         size_t count = 2;
         const auto examine = [&](const auto &squareDistance) {
@@ -11846,6 +11850,13 @@ double pinPrismStation(const RoundStock &pin, const TopoDS_Shape &stop, const gp
             measure(end, 0);
             for (size_t index = 0; index < count; ++index) {
                 const auto &ray = rays[index];
+                if (linear) {
+                    const double distance = ray.Dot(slide);
+                    if (distance > 1e-14 * stroke && distance < (1 - 1e-14) * stroke) {
+                        measure(slide * distance, distance / stroke);
+                    }
+                    continue;
+                }
                 if (ray.SquareMagnitude() == 0) { continue; }
                 const double turn = directedOrbitAngle(std::atan2(q.Dot(ray), p.Dot(ray)), sweep);
                 if (turn <= 0 || turn >= std::abs(sweep) - 1e-14) { continue; }
@@ -11861,7 +11872,18 @@ double pinPrismStation(const RoundStock &pin, const TopoDS_Shape &stop, const gp
             if (!(r > Precision::Confusion())) { return -1; }
             // The arc interior is closest on the line of centers or at
             // an intersection. Check both alignments for internal bores.
-            if (d > 0) {
+            if (linear) {
+                // Foot of the perpendicular and both circle crossings.
+                // The local origin is the pin center at the start pose.
+                const double foot = c.Dot(slide);
+                const double offset = c.Crossed(slide).Magnitude();
+                rays[count++] = c;
+                if (offset <= r) {
+                    const double chord = std::sqrt((r - offset) * (r + offset));
+                    rays[count++] = slide * (foot - chord);
+                    rays[count++] = slide * (foot + chord);
+                }
+            } else if (d > 0) {
                 const auto radial = c / d;
                 rays[count++] = radial;
                 rays[count++] = -radial;
@@ -11890,10 +11912,17 @@ double pinPrismStation(const RoundStock &pin, const TopoDS_Shape &stop, const gp
         if (!(length > Precision::Confusion())) { return -1; }
         const auto tangent = (b - a) / length;
         const auto normal = u.Crossed(tangent);
-        rays[count++] = normal;
-        rays[count++] = -normal;
         const double offset = a.Dot(normal);
-        if (std::abs(offset) <= radius) {
+        if (linear) {
+            const double rate = slide.Dot(normal);
+            if (rate != 0 && std::abs(offset) <= std::abs(rate) * stroke) {
+                rays[count++] = slide * (offset / rate);
+            }
+        } else {
+            rays[count++] = normal;
+            rays[count++] = -normal;
+        }
+        if (!linear && std::abs(offset) <= radius) {
             const double chord = std::sqrt((radius - offset) * (radius + offset));
             rays[count++] = normal * offset + tangent * chord;
             rays[count++] = normal * offset - tangent * chord;
@@ -11905,6 +11934,22 @@ double pinPrismStation(const RoundStock &pin, const TopoDS_Shape &stop, const gp
     }
     return std::isfinite(minimum) ? fraction : -1;
 }
+}
+
+MCGStatus mcg_pin_slide_station(const MCGShape *moving, const MCGShape *fixed, MCGPoint travel, double *fraction) {
+    if (!moving || !fixed || !fraction || !isFinite(travel)) {
+        return status(MCG_INVALID_INPUT, "Choose two solids and a finite translation.");
+    }
+    *fraction = -1;
+    return guarded([&] {
+        const auto pin = rightCylinderStock(moving->solid);
+        if (pin && !pin->bore) {
+            *fraction = pinPrismStation(*pin, fixed->solid, pin->start, pin->axis, 0, toVec(travel));
+        } else if (const auto post = rightCylinderStock(fixed->solid)) {
+            *fraction = pinPrismStation(*post, moving->solid, post->start, post->axis, 0, -toVec(travel));
+        }
+        return status();
+    });
 }
 
 // For pins and annular races parallel to the hinge the axial gap is

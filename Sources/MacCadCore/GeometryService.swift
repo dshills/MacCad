@@ -1985,6 +1985,15 @@ public final class GeometryService: Sendable {
         }
     }
 
+    /// As for an orbit, zero means an already checked endpoint realizes the minimum.
+    func pinSlideStation(_ moving: Solid, past fixed: Solid, travel: SIMD3<Double>) async throws -> Double? {
+        try await run {
+            var fraction = -1.0
+            try Self.check(mcg_pin_slide_station(moving.pointer, fixed.pointer, MCGPoint(travel), &fraction))
+            return fraction >= 0 ? fraction : nil
+        }
+    }
+
     func sliderEnvelope(of moving: Solid, travel: SIMD3<Double>) async throws -> Solid? {
         do {
             return try await run {

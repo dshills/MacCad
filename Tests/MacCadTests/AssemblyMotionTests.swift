@@ -282,6 +282,47 @@ final class AssemblyMotionTests: XCTestCase {
         }
     }
 
+    func testTransverseSlideChecksTheInteriorOfAFilletAndAThroughBore() async throws {
+        let service = geometry
+        let axis = AssemblyAxis(origin: .zero, direction: simd_normalize(SIMD3(1, -1, 0)))
+        let closest = 47.37
+        func body(_ draft: SketchDraft) async throws -> EvaluatedBody {
+            let stock = try await service.extrude(draft, frame: SketchFrame(.xy), distance: 2)
+            let scene = try await service.scene(for: XCTUnwrap(stock.first?.solid))
+            return EvaluatedBody(version: BodyVersion(CADID(), CADID()), scene: scene)
+        }
+        let pin = try await body(.circleDraft(.zero, radius: 0.25))
+        let center = Point2(closest + 2.35, -closest + 2.35) / sqrt(2.0)
+        var draft = SketchDraft()
+        _ = try draft.positionedRoundedRectangle(lowerLeft: center - Point2(2, 2), width: 13, height: 6, radius: 2)
+        let corner = try await body(draft)
+        func slide(_ moving: EvaluatedBody, _ fixed: EvaluatedBody, from: Double, to: Double,
+                   minimum: Double) async throws -> [AssemblyInterference.Sample] {
+            try await AssemblyInterference.checkMotion(from: from, to: to, moving: [moving.id],
+                sampling: .linear, gapRule: .init(minimum: minimum, bodyID: nil), using: service) { x in
+                let pose = AssemblyRigidPose(rotation: simd_quatd(angle: 0, axis: axis.direction), translation: x * axis.direction)
+                return ([try await pose.placed(moving, using: service), fixed],
+                        .init(axis: axis, placements: [moving.id: pose], translating: [], axialPosition: x))
+            }
+        }
+        let clear = try await slide(pin, corner, from: 0, to: 100, minimum: 0.1)
+        XCTAssertEqual(AssemblyInterference.travelCoverage(clear), .clear)
+        XCTAssertTrue(clear.contains { abs($0.value - closest) < 1e-10 })
+        let tight = try await slide(corner, pin, from: -100, to: 0, minimum: 0.101)
+        XCTAssertEqual(AssemblyInterference.travelCoverage(tight), .belowMinimum)
+        XCTAssertTrue(tight.contains { abs($0.value + closest) < 1e-10 && !$0.report.shortfalls.isEmpty })
+        let ring = try await body(SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 8.1)),
+                                                       SketchEntity(.circle(center: .zero, radius: 8))]))
+        let crossed = try await slide(pin, ring, from: 0, to: 200, minimum: 0)
+        XCTAssertEqual(AssemblyInterference.travelCoverage(crossed), .observedOverlap)
+        // Either cap boundary gives the same minimum distance of zero.
+        XCTAssertTrue(crossed.contains {
+            min(abs($0.value - 8), abs($0.value - 8.1)) < 1e-10 && !$0.report.overlaps.isEmpty
+        }, String(describing: crossed.map { $0.value }))
+        let skew = try await service.pinSlideStation(pin.scene.solid, past: ring.scene.solid, travel: SIMD3(80, 0, 0.1))
+        XCTAssertNil(skew)
+    }
+
     func testOrbitingPinChecksClosestApproachBetweenStationsInEitherDirection() async throws {
         let service = geometry
         let axis = AssemblyAxis(origin: SIMD3(24, -16, 0), direction: SIMD3(0, 0, 1))

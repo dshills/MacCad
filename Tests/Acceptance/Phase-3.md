@@ -4149,3 +4149,7 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 ## Multi-section lofts with paired guides
 
 - Open [Pollux](../../Examples/README.md#99-pollux-flow-cell). Change swell, section both passages at Z = 48 mm and compare their wall areas. Reopen and export STEP. Move one intermediate circle off the opposite guide and confirm Preview rejects the mismatch.
+
+### Transverse slide clearance
+
+- On [Centauri](../../Examples/README.md#100-centauri-comparator), compare Quick and Adaptive from 8 to 132 mm against Gauge shoe with a 0.21 mm minimum. Only Adaptive finds a shortfall. Verify a 0.2 mm gap at 62.37 mm, reopen there and clear the return at 0.19 mm.

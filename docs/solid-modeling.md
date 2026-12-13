@@ -342,6 +342,12 @@ For a straight extrusion moving along its axis past a stationary part, Adaptive 
 
 Try [Tucana](../Examples/README.md#65-tucana-linear-stage) with **Traverse** set to 106 mm. The shuttle slides along a 20 mm spindle inside a 20.2 mm bore. At a 0.1 mm minimum the four intervals clear. At 0.11 mm the gap already falls short in the starting position.
 
+#### Check a transverse slide
+
+When a solid round pin slides sideways past a parallel extrusion, Adaptive checks where the pin center passes closest to each line, circular arc and corner of the end profile. It also checks crossings of thin walls and through holes. Either the pin or the extrusion can move. The motion must be perpendicular to the pin axis. Skew travel and more general profiles use the broader interval checks.
+
+On the [Centauri comparator](../Examples/README.md#100-centauri-comparator), set **Scan** to 132 mm and check a 0.21 mm gap against **Gauge shoe**. The five Quick poses miss the rounded nose. In **Sampled Positions**, the first shortfall is near 61.919 mm. The tightest gap occurs a little later, at 62.37 mm.
+
 **Concentric rotation.** A turn preserves the gap between a rotating and stationary body if either body is rotationally symmetric around the motion axis. MacCad recognizes centered circular walls, cones, toroidal faces and end planes normal to the axis. A keyway or off-center hole breaks that symmetry. A translating screw nut still needs its own travel check.
 
 Try the [Circinus dial](../Examples/README.md#66-circinus-rotary-dial). Choose **Gap against → Bezel**. The perforated rotor has a constant 0.2 mm radial gap to the smooth bezel even as the holes rotate. The remaining assembly still participates in collision checks.

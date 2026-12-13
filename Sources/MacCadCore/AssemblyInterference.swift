@@ -494,6 +494,16 @@ public enum AssemblyInterference {
                             continue
                         }
                     }
+                    // The axial gap is constant when a round post crosses
+                    // a parallel extrusion sideways. Probe the critical pose
+                    // even if it falls between the broad-phase samples.
+                    if a.body.motion == .translate, b.body.motion == .fixed,
+                       let fraction = try await geometry.pinSlideStation(a.body.solid, past: b.body.solid,
+                                                                        travel: travel * axis.direction) {
+                        if fraction == 0 { continue }
+                        station = fraction
+                        return .unresolved
+                    }
                     // Mesh complexity only limits work. The distance comes from
                     // the native solids, never from the display tessellation.
                     remaining -= 1 + (a.body.indexCount + b.body.indexCount) / 1000
