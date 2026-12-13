@@ -270,6 +270,21 @@ struct SketchDirectGesture {
     let revision: UInt64
 }
 
+extension SketchSolver {
+    func solve(_ draft: SketchDraft, drag: Drag? = nil, suggestedJoints: [SketchConstraint]) throws -> SketchSolution {
+        var solution = try solve(draft, drag: drag)
+        guard solution.status.accepted else { return solution }
+        // Keep automatic joints only when each adds an independent relation.
+        for joint in suggestedJoints {
+            try Task.checkCancellation()
+            var joined = solution.sketch; joined.constraints.append(joint)
+            let attempt = try solve(joined)
+            if attempt.status.accepted { solution = attempt }
+        }
+        return solution
+    }
+}
+
 extension SketchTranslation {
     /// Keep the same named dimensions when transforming curves in either sketch editor.
     func transportingSketchFormulas(_ originals: [SketchDimensionField: ParameterFormula], from source: SketchDraft,

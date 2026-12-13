@@ -11,6 +11,7 @@ extension MacCadMCP {
         case offsetOutline, editOutline, detachOutline, removeOutline
         case translate, rotate, scale
         case filletCorner, chamferCorner
+        case trim, extend
 
         var fields: Set<String> {
             switch self {
@@ -21,6 +22,8 @@ extension MacCadMCP {
             case .deleteEntities, .detachProjections: ["entities"]
             case .rectangularPattern, .circularPattern: ["entities", "patternID", "layout"]
             case .detachPattern, .removePattern: ["patternID"]
+            case .trim: ["entity", "nearMM"]
+            case .extend: ["entity", "endpoint"]
             case .filletCorner: ["entities", "radius"]
             case .chamferCorner: ["entities", "firstSetback", "secondSetback"]
             case .translate: ["entities", "translationMM"]
@@ -48,6 +51,7 @@ extension MacCadMCP {
         let pair: Object = ["type": "array", "items": number, "minItems": 2, "maxItems": 2]
         let edit = modelingObject([
             "translationMM": pair, "pivotMM": pair, "angleDegrees": number, "factor": number,
+            "nearMM": pair, "endpoint": choice(["start", "end"]),
             "radius": dimension, "firstSetback": dimension, "secondSetback": dimension,
             "distance": dimension, "outward": boolean, "outlineID": string,
             "mirrorID": string, "axis": string, "linked": boolean,
@@ -57,7 +61,7 @@ extension MacCadMCP {
             "entity": string, "construction": boolean, "face": faceSelector, "definition": sketchConstraintDefinition,
             "entities": ["type": "array", "items": string, "minItems": 1, "uniqueItems": true]
         ], requiring: ["type"])
-        return tool("edit_sketch_geometry", "Stage an edit to a solved sketch by stable identity. Set a driving dimension or construction flag, add or remove a constraint, or delete entities with their dependent sketch geometry. Use projectFaceBoundary with face and optional construction, replaceFaceBoundary with face and linked entities, or detachProjections with linked entities. For rectangularPattern supply layout {columns,rows,columnSpacing,rowSpacing}. For circularPattern use {instances,centerX,centerY,sweep}. Use numbers in mm and degrees or formula strings. Counts include the original. Select source entities for creation or patternID to replace a layout. detachPattern keeps copies and removePattern drops them. Use mirror with entities and a line axis, linked by default. Use mirrorID to replaceMirrorAxis, detachMirror or removeMirror. Use offsetOutline with a boundary entity, distance and outward flag, linked by default. Use outlineID to editOutline, detachOutline or removeOutline. To transform entities use translate with translationMM, rotate with angleDegrees or scale with factor. Rotation and scaling accept pivotMM in sketch coordinates, default [0,0]. Pick two meeting lines in entities. Use filletCorner with radius or chamferCorner with firstSetback and optional secondSetback. Check corners for released constraints before Apply.",
+        return tool("edit_sketch_geometry", "Stage an edit to a solved sketch by stable identity. Set a driving dimension or construction flag, add or remove a constraint, or delete entities with their dependent sketch geometry. Use projectFaceBoundary with face and optional construction, replaceFaceBoundary with face and linked entities, or detachProjections with linked entities. For rectangularPattern supply layout {columns,rows,columnSpacing,rowSpacing}. For circularPattern use {instances,centerX,centerY,sweep}. Use numbers in mm and degrees or formula strings. Counts include the original. Select source entities for creation or patternID to replace a layout. detachPattern keeps copies and removePattern drops them. Use mirror with entities and a line axis, linked by default. Use mirrorID to replaceMirrorAxis, detachMirror or removeMirror. Use offsetOutline with a boundary entity, distance and outward flag, linked by default. Use outlineID to editOutline, detachOutline or removeOutline. To transform entities use translate with translationMM, rotate with angleDegrees or scale with factor. Rotation and scaling accept pivotMM in sketch coordinates, default [0,0]. Pick two meeting lines in entities. Use filletCorner with radius or chamferCorner with firstSetback and optional secondSetback. Use trim with entity and nearMM on a span, extend with entity and endpoint. Check corners and spanEdits for released constraints before Apply.",
                     ["revision": integer, "sketch": string, "edits": ["type": "array", "items": edit, "minItems": 1]],
                     requiring: ["revision", "sketch", "edits"])
     }
@@ -80,6 +84,7 @@ extension MacCadMCP {
         var draft = solved.solution.sketch, formulas = priorFormulas
         var aliases: [String: CADID] = [:], relations: Set<CADID> = [], deletions: [SketchDeletion] = []
         var independentMirrors: [Object] = [], independentOutlines: [Object] = [], corners: [Object] = []
+        var spanEdits: [Object] = []
         for (index, object) in edits.enumerated() {
             try Task.checkCancellation()
             let change = Arguments(values: object)
@@ -157,6 +162,14 @@ extension MacCadMCP {
                     guard draft.outlineOffsets.contains(where: { $0.id == id }) else { throw MCPFailure("Choose a current outlineID.") }
                     draft.makeOutlineOffsetIndependent(id)
                     formulas[.outlineOffset(id)] = nil
+                case .trim, .extend:
+                    let entity: CADID = try change.required("entity")
+                    guard !projected.contains(entity), !draft.linkedGeneratedEntities.contains(entity) else {
+                        throw MCPFailure("Make this curve independent before trimming or extending it.")
+                    }
+                    let span = try await sketchSpanChange(change, entity: entity, draft: draft, formulas: formulas)
+                    draft = span.draft
+                    spanEdits.append(span.receipt)
                 case .filletCorner, .chamferCorner:
                     let ids: [CADID] = try change.required("entities")
                     guard ids.count == 2, ids[0] != ids[1], projected.isDisjoint(with: ids),
@@ -193,10 +206,7 @@ extension MacCadMCP {
                             formulas[.scalar(id)] = second?.formula
                         }
                     }
-                    let losses = released.map { constraint -> Object in
-                        let expressions = SketchDimensionField.fields(of: constraint).compactMap { formulas[$0]?.text }
-                        return ["id": constraint.id.description, "kind": constraint.kind.rawValue, "formulas": expressions]
-                    }
+                    let losses = releasedSketchConstraints(released, formulas: formulas)
                     let spans = removed.compactMap { curve -> Object? in
                         guard case .line(let start, let end) = curve else { return nil }
                         return ["start": [start.x, start.y], "end": [end.x, end.y]]
@@ -300,6 +310,7 @@ extension MacCadMCP {
         var receipt = sketchEditReceipt(for: feature, constraintIDs: aliases.filter { remainingConstraints.contains($0.value) },
                                         deletions: deletions, independentMirrors: independentMirrors, independentOutlines: independentOutlines)
         if !corners.isEmpty { receipt["corners"] = corners }
+        if !spanEdits.isEmpty { receipt["spanEdits"] = spanEdits }
         return (feature, baseline, receipt)
     }
 

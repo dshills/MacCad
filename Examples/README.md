@@ -526,4 +526,16 @@ On a fresh copy of [Carina](42%20Carina%20Index%20Dial.maccad), edit **Index win
 
 On a fresh copy of [Gemini](43%20Gemini%20Port%20Bridge.maccad), edit **Inlaid perimeter** to see how one linked [outline offset](../docs/sketching.md#mirror-curves-and-offset-outlines) follows all 16 edges. Finish the sketch and change `rim_width` from **1.5 mm** to **3.5 mm**. The inner edge moves toward the couplings while the outer edge stays flush. Measure **6.5 mm** from **Raised rim** to either brass shoulder. [Try the offset through MCP](../docs/mcp.md#offset-a-closed-sketch-outline).
 
+### 44 Vesper Inlay Gauge
+
+[Editable model](44%20Vesper%20Inlay%20Gauge.maccad) · [Unfinished sketch](screenshots/44-vesper-unfinished.png) · [Trim and Extend](../docs/sketching.md#trim-extend-and-finish-corners) · [Try it through MCP](../docs/mcp.md#trim-and-extend-sketch-curves)
+
+| Machined bed | Fitted brass insert |
+| --- | --- |
+| [![Blue bed with three locating posts](screenshots/44-vesper-bed.png)](screenshots/44-vesper-bed.png) | [![Brass inlay around all three posts](screenshots/44-vesper-fitted.png)](screenshots/44-vesper-fitted.png) |
+
+1. On a copy, edit **Inlay layout**. Use **Trim** on the 10 mm overhang at the lower right, near **(53, −23) mm**.
+2. Use **Extend** on the left endpoint of the top edge. Confirm **Extend Endpoint** to reach the left wall. Finish the sketch.
+3. Extrude the region around all three circles **3 mm** as a **New Body** and set its appearance to **Brass**. The 96 × 46 mm insert sits flush with the bed. Check for **1 mm** of clearance around each post and along all four outside edges.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

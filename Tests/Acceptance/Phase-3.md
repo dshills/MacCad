@@ -3853,3 +3853,8 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 - Run `check_sketch_corners` through stdio. Review a lost driving constraint, cancel, preview an equal setback and reject invalid dimensions, missing parameters and disconnected lines.
 - Combine named fillet and chamfer edits. Verify removed spans, changed outer-boundary identity, Undo, Redo, new dimensions, volume and reopening with stable arc, bevel and body IDs.
 - In [First Plate](../../Examples/README.md#finish-opposite-corners-on-example-01) confirm a 12 mm fillet and 15 × 8 mm chamfer rebuild the plate to 18,472.779 mm³.
+
+## Local MCP sketch spans
+
+- Run `check_sketch_spans` over stdio. Inspect the two changes and released dimension, cancel, reject invalid edits, then apply both edits with an extrusion. Verify Undo, Redo and the reopened 19,200 mm³ plate.
+- Repair [Vesper Inlay Gauge](../../Examples/README.md#44-vesper-inlay-gauge) on a copy. Check the 3 mm insert measures 11,438.443 mm³ and clears all three posts by 1 mm before and after reopening.

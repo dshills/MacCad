@@ -6173,16 +6173,7 @@ final class SceneDocument: ObservableObject {
                                  suggestedJoints: [SketchConstraint] = []) async throws -> SketchSolution {
         let solver = sketchSolver
         return try await runDetached {
-            var solution = try solver.solve(draft, drag: drag)
-            guard solution.status.accepted else { return solution }
-            // Keep automatic joints only when each adds an independent relation.
-            for joint in suggestedJoints {
-                try Task.checkCancellation()
-                var joined = solution.sketch; joined.constraints.append(joint)
-                let attempt = try solver.solve(joined)
-                if attempt.status.accepted { solution = attempt }
-            }
-            return solution
+            try solver.solve(draft, drag: drag, suggestedJoints: suggestedJoints)
         }
     }
 

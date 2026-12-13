@@ -267,6 +267,21 @@ Review `corners` in the preview. Each entry lists the new `entityID`, the ordere
 
 Changing the outer boundary can give a New Body extrusion a new identity. Check the sketch edit’s `inactiveBodyIDs` and `newBodyIDs` before referencing that body again. A later step in the same plan can use `$corners.newBodyIDs.0` if the step has alias `corners` and produced one new body. Review the rebuilt solid and apply or cancel.
 
+### Trim and extend sketch curves
+
+In [Vesper Inlay Gauge](../Examples/README.md#44-vesper-inlay-gauge), find **Inlay layout** with `maccad_get_model`. Pass its sketch ID, current revision, document and these ordered `edits` to `maccad_edit_sketch_geometry`. Substitute the bottom and top line IDs from the sketch.
+
+```json
+[
+  {"type":"trim","entity":"<bottom>","nearMM":[53,-23]},
+  {"type":"extend","entity":"<top>","endpoint":"end"}
+]
+```
+
+`trim` removes the span containing the selected point in sketch coordinates. It works on lines, arcs, circles and splines. `extend` follows a line or arc from its `start` or `end` to the first unambiguous boundary. Linked and projected curves can serve as boundaries.
+
+Inspect `spanEdits` before applying. Each entry reports the removed or added curve in `spanMM`, surviving `retainedIDs`, accepted `joints` and any `releasedConstraints` with their formulas. Cancel to preserve the original. In Vesper, both changes span 10 mm and create coincident endpoints. Extrude the repaired profile 3 mm as a new body, then use `maccad_measure` with `kind` set to `clearance` against each locator. Expect 1 mm and zero overlap.
+
 ### Project and repair a face boundary
 
 Use `maccad_create_sketch_geometry` with a plane or support, a `boundaryFace` selector and `entities: []` to start a sketch from a parallel face with its openings. To add the same geometry to an existing sketch use `projectFaceBoundary` with `face` in `maccad_edit_sketch_geometry`. Review the plan's `projectedEntityIDs`. A saved sketch also records these IDs in its inputs with `role: "projection"` and `entityId`.
