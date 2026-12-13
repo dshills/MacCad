@@ -624,7 +624,15 @@ If an earlier edit makes a wall ineligible, choose **Replace Reference**. Keep t
 2. On XZ, draw a single cubic spline from (6, 0) to (6, 30) with control points (18, 10) and (18, 20). Finish the sketch. Construction geometry can remain.
 3. Choose **Model → Loft**. Pick the two circles for the sections and the spline sketch for **Guide Rail**. Turn on **Hollow Loft** with a 1 mm wall for a curved duct. At mid-height the center shifts 9 mm to the right. Edit the spline controls to change that bend.
 
-For a round loft, use two circular sections on parallel planes. The radii may differ. The spline must meet both outer rims in the same radial direction, with its controls ordered strictly between the planes. Either drawing direction works. Cross sections stay parallel to the sketch planes, with radius changing linearly along the spline parameter. The outer wall follows the spline between the ends. For sections perpendicular to the route, use Sweep.
+With a single guide, use two circular sections on parallel planes. The radii may differ. The spline must meet both outer rims in the same radial direction, with its controls ordered strictly between the planes. Either drawing direction works. Cross sections stay parallel to the sketch planes, with radius changing linearly along the spline parameter. The outer wall follows the spline between the ends. For sections perpendicular to the route, use Sweep.
+
+### Vary a round loft with paired guides
+
+To control the diameter between two circles, draw **two cubic splines in the same sketch**. Select that sketch in **Model → Loft → Guide Rail**. Each spline connects matching rim points. Place the two starts at opposite ends of a diameter and use the same diameter direction on the other circle. Match the heights of the first controls and of the second controls, measured from the same end. Either spline can be drawn backward.
+
+The distance between the rails gives the diameter. Their midpoint gives the center. Moving both controls together bends the passage. Moving them apart widens it. **Hollow Loft** maintains the specified radial inset in every parallel section and checks that even the narrowest opening remains clear.
+
+Try one tube from the [Carillon flow bench](../Examples/README.md#63-carillon-flow-bench). Draw circles of radius 16 mm centered at (−81, 0) on XY at Z = 0 and 90 mm. In XZ, join the two leftmost points at X = −97 and the rightmost points at X = −65. Set the left controls at (−79, 30) and (−79, 60), and the right controls at (−71, 30) and (−71, 60). With a 2 mm wall, the midsection at Z = 45 mm has an outside diameter of 14 mm and a 10 mm bore.
 
 ### Guide a rectangular loft
 

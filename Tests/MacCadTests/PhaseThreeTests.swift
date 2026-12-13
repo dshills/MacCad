@@ -10221,6 +10221,74 @@ final class PhaseThreeTests: XCTestCase {
         assertSolid(duct.scene.properties, volume: .pi * 11 * 30, volumeAccuracy: 1e-4)
     }
 
+    @MainActor func testPairedGuidesVaryRadiusAndRetainRadialThicknessOnReversal() async throws {
+        let history = makeHistory()
+        let start = Feature.sketch(.circleDraft(radius: 6))
+        let end = Feature.sketch(.circleDraft(radius: 6), offset: 30)
+        let guide = Feature.sketch(SketchDraft(entities: [
+            SketchEntity(.spline(start: Point2(6, 0), control1: Point2(18, 10), control2: Point2(18, 20), end: Point2(6, 30))),
+            SketchEntity(.spline(start: Point2(-6, 30), control1: Point2(-6, 20), control2: Point2(-6, 10), end: Point2(-6, 0)))
+        ]), on: .xz)
+        var command = ModelCommand(kind: .loft, amount: "")
+        command.loftProfiles = [start.id, end.id]
+        command.loftGuide = guide.id
+        let loft = try command.feature(unit: .mm)
+        try await append([start, end, guide, loft], to: history)
+        let solid = try firstBody(in: history)
+        // r(t) = 6 + 18t(1-t). Its mean square is 82.8, and mean radius is 9.
+        assertSolid(solid.scene.properties, volume: .pi * 82.8 * 30, volumeAccuracy: 1e-4)
+        XCTAssertEqual(solid.scene.properties.minimum.x, -6, accuracy: 1e-4)
+        XCTAssertEqual(solid.scene.properties.maximum.x, 15, accuracy: 1e-4)
+        XCTAssertEqual(solid.scene.properties.maximum.y, 10.5, accuracy: 1e-4)
+        try await editFeature(loft.id, in: history) {
+            $0.inputs.swapAt(0, 1)
+            $0.parameters = .hollowLoft(wallThickness: 1)
+        }
+        let reopened = try await roundTrip(history, named: "Paired rails.maccad")
+        let duct = try firstBody(in: reopened)
+        XCTAssertEqual(duct.id, solid.id)
+        assertSolid(duct.scene.properties, volume: .pi * 17 * 30, volumeAccuracy: 1e-4)
+    }
+
+    func testPairedGuideBoundsCatchShallowExtremumAcrossSTEPAndTranslation() async throws {
+        let service = geometry
+        for x in [-81.0, -27.0] {
+            let rim = SketchDraft.circleDraft(Point2(x, 0), radius: 16)
+            let sections = [(CADID(), rim, SketchFrame(.xy)), (CADID(), rim, SketchFrame(.xy).offsetAlongNormal(by: 90))]
+            let rails = SketchDraft(entities: [-1.0, 1.0].map { sign in
+                let edge = x + sign * 16, control = x + 6 + sign * 24
+                return SketchEntity(.spline(start: Point2(edge, 0), control1: Point2(control, 30),
+                                            control2: Point2(control, 60), end: Point2(edge, 90)))
+            })
+            let tube = try await service.loft(sections, id: CADID(), wallThickness: 2, rail: (rails, SketchFrame(.xz)))
+            let imported = try await roundTripSTEP(tube, geometry: service)
+            for body in [tube, imported] {
+                let bounds = try await service.properties(of: body)
+                XCTAssertEqual(bounds.minimum.x, x - 17.5, accuracy: 2e-6)
+                XCTAssertEqual(bounds.maximum.x, x + 26.5, accuracy: 2e-6)
+                XCTAssertEqual(bounds.maximum.y, 22, accuracy: 2e-6)
+            }
+        }
+    }
+
+    func testPairedGuidesRejectMismatchedStationsAndInteriorCollapse() async throws {
+        let service = geometry
+        let sections = [(CADID(), SketchDraft.circleDraft(radius: 6), SketchFrame(.xy)),
+                        (CADID(), SketchDraft.circleDraft(radius: 6), SketchFrame(.xy).offsetAlongNormal(by: 30))]
+        func spline(_ x: Double, _ control: Double, _ z: Double) -> SketchEntity {
+            SketchEntity(.spline(start: Point2(x, 0), control1: Point2(control, z), control2: Point2(control, 20), end: Point2(x, 30)))
+        }
+        let invalid: [(Double, Double, Double, ModelInputError.Field)] = [
+            (6, 11, -6, .path), (6, 10, 6, .path), (-3, 10, -6, .path), (-1, 10, -6, .amount)
+        ]
+        for (control, height, other, field) in invalid {
+            let rail = SketchDraft(entities: [spline(6, control, 10), spline(other, -control, height)])
+            try await expectGeometryFailure("Accepted invalid paired guides.") {
+                _ = try await service.loft(sections, id: CADID(), wallThickness: 1, rail: (rail, SketchFrame(.xz)))
+            } verify: { failure in XCTAssertEqual(failure.fields, [field]) }
+        }
+    }
+
     func testGuideRailRejectsDisconnectedAndReversingSplines() async throws {
         let service = geometry
         let sections = [(CADID(), SketchDraft.circleDraft(radius: 6), SketchFrame(.xy)),

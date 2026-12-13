@@ -9898,8 +9898,8 @@ final class SceneDocument: ObservableObject {
 
     func isLoftRail(_ id: CADID) -> Bool {
         guard let curves = authoringPart.sketches[id]?.solution.sketch.entities.filter(\.contributesToProfile),
-              curves.count == 1, case .spline = curves[0].curve else { return false }
-        return true
+              (1...2).contains(curves.count) else { return false }
+        return curves.allSatisfy { if case .spline = $0.curve { return true }; return false }
     }
 
     func loftProfileAvailable(_ id: CADID, at index: Int, in command: ModelCommand) -> Bool {
@@ -11025,7 +11025,7 @@ final class SceneDocument: ObservableObject {
             switch input {
             case .featureSource(let id) where command.kind == .loft:
                 guard isLoftRail(id), hasComponentProfile(id) else {
-                    throw ModelInputError("Choose a guide sketch with one cubic spline.", fields: .path)
+                    throw ModelInputError("Choose one guide spline or two opposite splines for circles.", fields: .path)
                 }
             case .featureSource(let id):
                 let expected: [BodyVersion]

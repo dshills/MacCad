@@ -812,4 +812,14 @@ Restore **1 mm** and set **Gap against** to **Plinth**. The 106 mm move clears b
 
 Change `stagger` from **9 mm** to **0 mm**. Rows 2, 4 and 6 slide into line with their neighbors. The four side slots and four mounting holes stay put. Edit **Vent cover** and inspect **Blank Layout**. The first vent in row 2 now sits 9 mm along run 3, matching the first vent in row 1. The sheet still has 64 openings.
 
+### 63 Carillon Flow Bench
+
+[Editable assembly](63%20Carillon%20Flow%20Bench.maccad) · [Paired loft guides](../docs/solid-modeling.md#vary-a-round-loft-with-paired-guides) · [MCP](../docs/mcp.md#loft-along-a-guide-and-shell-a-solid)
+
+| Narrow center | Expanded center |
+| --- | --- |
+| [![Four copper tubes with narrow throats between two plates](screenshots/63-carillon-narrow.png)](screenshots/63-carillon-narrow.png) | [![Four bowed copper tubes with wider middle sections in the same frame](screenshots/63-carillon-wide.png)](screenshots/63-carillon-wide.png) |
+
+Change `throat_radius` from **7 mm** to **22 mm**. All four tubes expand in the middle while their 32 mm ends stay seated. Inspect **Section** at **Z = 45 mm**. Each bore grows from 10 to 40 mm across. The wall stays 2 mm thick in this plane. Open **Paired guides** to see the two splines driving the shape.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

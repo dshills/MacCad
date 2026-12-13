@@ -157,6 +157,9 @@ MCGStatus mcg_loft(const MCGCurve *curves, size_t curveCount, const MCGLoftSecti
                    size_t sectionCount, const char *seed, MCGShape **out);
 MCGStatus mcg_loft_guided(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
                           size_t sectionCount, MCGCurve rail, MCGFrame frame, double thickness, const char *seed, MCGShape **out);
+MCGStatus mcg_loft_paired(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
+                          size_t sectionCount, MCGCurve first, MCGCurve opposite, MCGFrame frame,
+                          double thickness, const char *seed, MCGShape **out);
 MCGStatus mcg_loft_hollow(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
                           size_t sectionCount, double wallThickness, const char *seed, MCGShape **out);
 MCGStatus mcg_sweep(MCGCurve section, MCGFrame sectionFrame, MCGFrame pathFrame, const MCGCurve *path,

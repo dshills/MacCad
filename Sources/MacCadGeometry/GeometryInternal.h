@@ -105,6 +105,22 @@ std::optional<std::array<MCGPoint, 4>> splineEdgePoles(const BRepAdaptor_Curve &
 bool supportPlane(const TopoDS_Face &face, gp_Pln &plane);
 void tagImportedShape(MCGShape &shape, const uint8_t *data, size_t count);
 
+inline std::array<double, 2> cubicStationaryParameters(const std::array<double, 4> &poles) {
+    const auto first = poles[1] - poles[0], middle = poles[2] - poles[1], last = poles[3] - poles[2];
+    const double a = (last - middle) - (middle - first), b = 2 * (middle - first), c = first;
+    if (a == 0) { return {b == 0 ? 0 : -c / b, 0}; }
+    const double discriminant = std::fma(b, b, -4 * a * c);
+    if (discriminant < 0) { return {0, 0}; }
+    const double q = -0.5 * (b + std::copysign(std::sqrt(discriminant), b));
+    return q == 0 ? std::array<double, 2>{-b / (2 * a), 0} : std::array<double, 2>{q / a, c / q};
+}
+
+inline double cubicValue(const std::array<double, 4> &poles, double t) {
+    const auto mix = [t](double a, double b) { return std::fma(t, b - a, a); };
+    const auto a = mix(poles[0], poles[1]), b = mix(poles[1], poles[2]), c = mix(poles[2], poles[3]);
+    return mix(mix(a, b), mix(b, c));
+}
+
 inline gp_Pnt toPnt(MCGPoint p) { return {p.x, p.y, p.z}; }
 inline gp_Vec toVec(MCGPoint p) { return {p.x, p.y, p.z}; }
 inline MCGPoint toPoint(const gp_XYZ &v) { return {v.X(), v.Y(), v.Z()}; }

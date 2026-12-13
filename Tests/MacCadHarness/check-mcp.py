@@ -5283,6 +5283,15 @@ def check_guided_loft_and_shell(client, scratch):
     assert math.isclose(duct["volumeMM3"], math.pi * 11 * 30, abs_tol=1e-4), duct
     assert math.isclose(duct["maximumMM"][0], 15, abs_tol=1e-4), duct
     client.call("cancel_plan", document=document, planId=proof["planId"])
+    rails = steps[2]["arguments"]["entities"]
+    rails.append(dict(id="opposite", type="spline", start=[-6, 30], control1=[-6, 20], control2=[-6, 10], end=[-6, 0]))
+    preview = client.call("preview_plan", document=document, revision=0, steps=steps)
+    paired = wait_for_plan(client, document, preview, "ready")
+    (bulge,) = paired["bodies"]
+    assert math.isclose(bulge["volumeMM3"], math.pi * 17 * 30, abs_tol=1e-4)
+    assert math.isclose(bulge["maximumMM"][1], 10.5, abs_tol=1e-4)
+    client.call("cancel_plan", document=document, planId=paired["planId"])
+    rails.pop()
     for section in steps[:2]:
         args = section["arguments"]
         args.pop("radius")

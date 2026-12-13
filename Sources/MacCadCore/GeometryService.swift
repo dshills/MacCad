@@ -942,10 +942,10 @@ public final class GeometryService: Sendable {
         try await run {
             let guide = try rail.map { rail in
                 let curves = rail.draft.entities.compactMap(\.nativeProfileCurve)
-                guard curves.count == 1, let curve = curves.first else {
-                    throw GeometryFailure(.invalidInput, "Use one spline in the guide sketch.", fields: .path)
+                guard (1...2).contains(curves.count) else {
+                    throw GeometryFailure(.invalidInput, "Use one guide spline or two opposite splines for circles.", fields: .path)
                 }
-                return (curve, rail.frame.native)
+                return (curves, rail.frame.native)
             }
             return try Self.withCStrings(sections.map(\.id.description)) { names in
                 var curves: [MCGCurve] = []
@@ -959,8 +959,12 @@ public final class GeometryService: Sendable {
                         try id.description.withCString { seed in
                             try self.makeSolid { out in
                                 if let guide {
+                                    if guide.0.count == 2 {
+                                        return mcg_loft_paired(profileBuffer.baseAddress, profileBuffer.count, stationBuffer.baseAddress,
+                                                               stationBuffer.count, guide.0[0], guide.0[1], guide.1, wallThickness ?? 0, seed, out)
+                                    }
                                     return mcg_loft_guided(profileBuffer.baseAddress, profileBuffer.count, stationBuffer.baseAddress,
-                                                           stationBuffer.count, guide.0, guide.1, wallThickness ?? 0, seed, out)
+                                                           stationBuffer.count, guide.0[0], guide.1, wallThickness ?? 0, seed, out)
                                 }
                                 if let wallThickness {
                                     return mcg_loft_hollow(profileBuffer.baseAddress, profileBuffer.count, stationBuffer.baseAddress,

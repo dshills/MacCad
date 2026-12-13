@@ -390,12 +390,16 @@ std::optional<Bnd_Box> exactRuledCircleBounds(const TopoDS_Face &face) {
     return found[0] && found[1] ? std::optional(result) : std::nullopt;
 }
 
+std::optional<Bnd_Box> guidedCircleBounds(const TopoDS_Face &face);
+
 Bnd_Box solidGeometryBounds(const TopoDS_Shape &solid) {
     Bnd_Box bounds;
     ShapeMap exactFaces;
     for (TopExp_Explorer faces(solid, TopAbs_FACE); faces.More(); faces.Next()) {
         const auto &face = TopoDS::Face(faces.Current());
-        if (const auto exact = exactRuledCircleBounds(face)) {
+        auto exact = exactRuledCircleBounds(face);
+        if (!exact) { exact = guidedCircleBounds(face); }
+        if (exact) {
             bounds.Add(*exact);
             exactFaces.Add(face);
         }
@@ -495,6 +499,70 @@ occ::handle<Geom_BSplineSurface> naturalRoundLoftSurface(const TopoDS_Face &face
     return {};
 } catch (const Standard_Failure &) {
     return {};
+}
+
+// OCCT's numerical surface bounds can miss a shallow extremum on a guided
+// wall. Each world-axis support value for a complete circular section is
+// center(t) +/- projectedRadius(t), a cubic with known stationary parameters.
+std::optional<Bnd_Box> guidedCircleBounds(const TopoDS_Face &face) try {
+    TopLoc_Location location;
+    const auto wall = occ::down_cast<Geom_BSplineSurface>(BRep_Tool::Surface(face, location));
+    if (wall.IsNull() || wall->VDegree() != 3 || wall->NbVPoles() != 4 || wall->NbVKnots() != 2
+        || wall->IsVPeriodic() || !wall->IsUClosed()) { return std::nullopt; }
+    RuledSectionRims rims;
+    if (!coversNaturalRuledDomain(TopoDS::Face(face.Oriented(TopAbs_FORWARD)), *wall, rims)) { return std::nullopt; }
+
+    // Recognize the exact rational circle and verify that every row is a
+    // translation and uniform scaling of it, with weights constant down V.
+    const auto &circle = rims[0].circle;
+    const auto localCircle = circle.Transformed(location.Transformation().Inverted());
+    const auto rim = occ::down_cast<Geom_BSplineCurve>(wall->VIso(wall->VKnot(1)));
+    if (rim.IsNull() || !matchesRationalCircle(*rim, localCircle, 8e-13)) { return std::nullopt; }
+    const int across = 1 + wall->NbUPoles() / 2;
+    const gp_Vec chord(wall->Pole(1, 1), wall->Pole(across, 1));
+    if (chord.Magnitude() < circle.Radius()) { return std::nullopt; }
+    const gp_Vec toCenter(wall->Pole(1, 1), localCircle.Location());
+    std::array<gp_Pnt, 4> centers;
+    std::array<double, 4> radii;
+    for (int j = 1; j <= 4; ++j) {
+        const gp_Vec current(wall->Pole(1, j), wall->Pole(across, j));
+        const double scale = current.Dot(chord) / chord.SquareMagnitude();
+        if (!std::isfinite(scale)) { return std::nullopt; }
+        for (int i = 1; i <= wall->NbUPoles(); ++i) {
+            const auto pole = wall->Pole(1, j).Translated(gp_Vec(wall->Pole(1, 1), wall->Pole(i, 1)) * scale);
+            if (pole.Distance(wall->Pole(i, j)) > Precision::Confusion()
+                || wall->Weight(i, j) != wall->Weight(i, 1)) { return std::nullopt; }
+        }
+        centers[j - 1] = wall->Pole(1, j).Translated(toCenter * scale).Transformed(location.Transformation());
+        radii[j - 1] = scale * circle.Radius();
+    }
+
+    const auto normal = circle.Axis().Direction();
+    std::array<double, 3> low, high;
+    for (int axis = 0; axis < 3; ++axis) {
+        const double project = std::hypot(normal.Coord(1 + (axis + 1) % 3), normal.Coord(1 + (axis + 2) % 3));
+        low[axis] = std::numeric_limits<double>::infinity();
+        high[axis] = -low[axis];
+        for (double sign : {-1.0, 1.0}) {
+            std::array<double, 4> poles;
+            for (int j = 0; j < 4; ++j) { poles[j] = centers[j].Coord(axis + 1) + sign * project * radii[j]; }
+            const auto include = [&](double x) {
+                low[axis] = std::min(low[axis], x);
+                high[axis] = std::max(high[axis], x);
+            };
+            include(poles.front());
+            include(poles.back());
+            for (double t : cubicStationaryParameters(poles)) {
+                if (t > 0 && t < 1) { include(cubicValue(poles, t)); }
+            }
+        }
+    }
+    Bnd_Box bounds;
+    bounds.Update(low[0], low[1], low[2], high[0], high[1], high[2]);
+    bounds.Enlarge(Precision::Confusion());
+    return bounds;
+} catch (const Standard_Failure &) {
+    return std::nullopt;
 }
 
 bool hasCircularCap(const TopoDS_Shape &cap, const TopoDS_Edge &rim, const gp_Dir &outward) {

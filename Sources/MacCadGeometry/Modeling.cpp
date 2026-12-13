@@ -245,22 +245,6 @@ std::array<MCGPoint2, 4> splinePoles(const MCGCurve &curve) {
     return {curve.start, curve.control1, curve.control2, curve.end};
 }
 
-std::array<double, 2> cubicStationaryParameters(const std::array<double, 4> &poles) {
-    const auto first = poles[1] - poles[0], middle = poles[2] - poles[1], last = poles[3] - poles[2];
-    const double a = (last - middle) - (middle - first), b = 2 * (middle - first), c = first;
-    if (a == 0) { return {b == 0 ? 0 : -c / b, 0}; }
-    const double discriminant = std::fma(b, b, -4 * a * c);
-    if (discriminant < 0) { return {0, 0}; }
-    const double q = -0.5 * (b + std::copysign(std::sqrt(discriminant), b));
-    return q == 0 ? std::array<double, 2>{-b / (2 * a), 0} : std::array<double, 2>{q / a, c / q};
-}
-
-double cubicValue(const std::array<double, 4> &poles, double t) {
-    const auto mix = [t](double a, double b) { return std::fma(t, b - a, a); };
-    const auto a = mix(poles[0], poles[1]), b = mix(poles[1], poles[2]), c = mix(poles[2], poles[3]);
-    return mix(mix(a, b), mix(b, c));
-}
-
 template <typename Projection>
 std::array<double, 4> projectSpline(const MCGCurve &spline, Projection project) {
     std::array<double, 4> projected;
@@ -1839,23 +1823,29 @@ bool replaceEdgeCurve(BRep_Builder &builder, const TopoDS_Edge &edge, const occ:
 struct LoftRail {
     std::array<gp_Pnt, 4> centers;
     std::array<double, 4> heights;
+    // Deviations from the linear radius law. A parallel inset uses the same
+    // deviations, so a hollow duct retains its radial thickness at every t.
+    std::array<double, 4> radiusOffsets{};
 
     template <typename Area>
     double integrate(Area area) const {
-        // Linear dimensions give a quadratic area. Area(t) * height'(t) is quartic.
+        // A pair of rails gives a cubic radius. Five Gauss-Legendre points
+        // integrate area(t) * height'(t) exactly through degree eight.
         const auto integrand = [&](double t) {
             const double u = 1 - t;
             const double dz = 3 * (u*u * heights[1] + 2*u*t * (heights[2] - heights[1])
                                    + t*t * (heights[3] - heights[2]));
             return area(t) * dz;
         };
-        const double d = std::sqrt(0.15);
-        return (5 * (integrand(0.5 - d) + integrand(0.5 + d)) + 8 * integrand(0.5)) / 18;
+        const auto pair = [&](double d) { return integrand(0.5 - d) + integrand(0.5 + d); };
+        return (64.0 / 225) * integrand(0.5)
+             + 0.23931433524968324 * pair(0.26923465505284155)
+             + 0.11846344252809454 * pair(0.45308992296933199);
     }
 
     double volume(double first, double last, double thickness) const {
         return integrate([&](double t) {
-            const double r = (1 - t) * first + t * last;
+            const double r = (1 - t) * first + t * last + cubicValue(radiusOffsets, t);
             return kPi * (thickness ? thickness * (2*r - thickness) : r*r);
         });
     }
@@ -1883,7 +1873,7 @@ struct LoftRail {
         NCollection_Array2<double> weights(1, rim->NbPoles(), 1, 4);
         for (int i = 1; i <= rim->NbPoles(); ++i) {
             for (int j = 0; j < 4; ++j) {
-                const auto radius = first + (last - first) * (j / 3.0);
+                const auto radius = first + (last - first) * (j / 3.0) + radiusOffsets[j];
                 poles(i, j + 1) = gp_Pnt(rim->Pole(i).XYZ() * (radius / first) + gp_Vec(centers[0], centers[j]).XYZ());
                 weights(i, j + 1) = rim->Weight(i);
             }
@@ -1902,7 +1892,7 @@ MCGStatus loftRailPoints(const MCGCurve &curve, MCGFrame frame, const gp_Vec &ax
     const auto poles = splinePoles(curve);
     if (curve.kind != MCG_SPLINE || !readSketchPlane(plane, frame)
         || !std::all_of(poles.begin(), poles.end(), localProfilePoint)) {
-        return status(MCG_INVALID_INPUT, "Choose a sketch containing a single cubic spline as the guide rail.", MCG_INPUT_PATH);
+        return status(MCG_INVALID_INPUT, "Use cubic splines for the loft guides.", MCG_INPUT_PATH);
     }
     std::transform(poles.begin(), poles.end(), points.begin(), [&](auto p) { return plane.pointAt(p); });
     if (gp_Vec(points.front(), points.back()).Dot(axis) < 0) { std::reverse(points.begin(), points.end()); }
@@ -1923,6 +1913,52 @@ MCGStatus readLoftRail(const MCGCurve &curve, MCGFrame frame, const gp_Ax2 &star
     rail.centers[0] = start.Location(); rail.centers[3] = end.Location();
     for (int i : {1, 2}) {
         rail.centers[i] = points[i].Translated(-radial.Normalized() * (a + (b - a) * (i / 3.0)));
+    }
+    return rail.checkHeights(axis);
+}
+
+// An opposing pair describes the diameter at every parameter value. Check
+// the two control pairs as well as the endpoints to keep all sections parallel.
+MCGStatus readPairedLoftRails(const MCGCurve &first, const MCGCurve &opposite, MCGFrame frame,
+                              const gp_Ax2 &start, const gp_Ax2 &end, double a, double b,
+                              double thickness, LoftRail &rail) {
+    const gp_Vec axis(start.Direction());
+    std::array<gp_Pnt, 4> left, right;
+    if (auto s = loftRailPoints(first, frame, axis, left); s.code != MCG_OK) { return s; }
+    if (auto s = loftRailPoints(opposite, frame, axis, right); s.code != MCG_OK) { return s; }
+    const gp_Vec radial(start.Location(), left.front());
+    const auto projected = radial - axis * radial.Dot(axis);
+    const auto ends = status(MCG_INVALID_INPUT, "Join opposite points of both circles along the same diameter direction.", MCG_INPUT_PATH);
+    if (projected.Magnitude() <= Precision::Confusion()) { return ends; }
+    const auto unit = projected.Normalized();
+    rail.centers[0] = start.Location();
+    rail.centers[3] = end.Location();
+    std::array<double, 4> radii{a, 0, 0, b};
+    for (int i : {0, 3}) {
+        const auto r = unit * radii[i];
+        if ((gp_Vec(rail.centers[i], left[i]) - r).Magnitude() > tolerance
+            || (gp_Vec(rail.centers[i], right[i]) + r).Magnitude() > tolerance) { return ends; }
+    }
+    for (int i : {1, 2}) {
+        const auto span = gp_Vec(right[i], left[i]) * 0.5;
+        radii[i] = span.Dot(unit);
+        if ((span - unit * radii[i]).Magnitude() > tolerance) {
+            return status(MCG_INVALID_INPUT, "Align opposite spline controls at equal heights along the same diameter.", MCG_INPUT_PATH);
+        }
+        rail.centers[i] = right[i].Translated(span);
+        rail.radiusOffsets[i] = radii[i] - (a + (b - a) * (i / 3.0));
+    }
+    // Control polygons can cross even when the curves do not. Check the true
+    // extrema of the signed radius, including narrow throats between stations.
+    for (double t : cubicStationaryParameters(radii)) {
+        if (t <= 0 || t >= 1) { continue; }
+        const auto radius = cubicValue(radii, t);
+        if (!dimension(radius)) {
+            return status(MCG_INVALID_INPUT, "Keep opposite guides apart throughout the loft with a radius of at least 0.001 mm.", MCG_INPUT_PATH);
+        }
+        if (thickness && !loftOpeningFits(radius - thickness)) {
+            return status(MCG_INVALID_INPUT, "Reduce wall thickness to leave an opening between the guides.", MCG_INPUT_AMOUNT);
+        }
     }
     return rail.checkHeights(axis);
 }
@@ -2979,7 +3015,7 @@ MCGStatus loftPolygonalBody(const std::vector<LoftSection> &stations, double thi
 
 MCGStatus loftSections(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
                        size_t sectionCount, std::optional<double> requestedThickness, const char *seed, MCGShape **out,
-                       const MCGCurve *guide = nullptr, MCGFrame guideFrame = {}) {
+                       const MCGCurve *guide = nullptr, MCGFrame guideFrame = {}, const MCGCurve *opposite = nullptr) {
     if (!out) { return status(MCG_INVALID_INPUT, "A solid output is required."); }
     *out = nullptr;
     if (requestedThickness && !dimension(*requestedThickness)) {
@@ -3043,6 +3079,9 @@ MCGStatus loftSections(const MCGCurve *curves, size_t curveCount, const MCGLoftS
         if (guide && sectionCount != 2) {
             return status(MCG_UNSUPPORTED_TOPOLOGY, "Use exactly two loft sections for a guide rail.", MCG_INPUT_PROFILE);
         }
+        if (opposite && (hasPolygons || hasRounded || hasRectangles)) {
+            return status(MCG_UNSUPPORTED_TOPOLOGY, "Use two circles for paired guides, or draw one guide spline.", MCG_INPUT_PATH);
+        }
         if (hasPolygons) { return loftPolygonalBody(stations, thickness, seed, out, guide, guideFrame); }
         if (hasRounded) { return loftRoundedBody(stations, hasCircles, thickness, seed, out, guide, guideFrame); }
         if (hasRectangles && hasCircles) { return loftMixedBody(stations, thickness, seed, out, guide, guideFrame); }
@@ -3073,7 +3112,9 @@ MCGStatus loftSections(const MCGCurve *curves, size_t curveCount, const MCGLoftS
             const bool straight = (gp_Vec(start.Location(), end.Location()) - gp_Vec(direction) * height).Magnitude() <= Precision::Confusion();
             LoftRail rail{};
             if (guide) {
-                const auto checked = readLoftRail(*guide, guideFrame, start, end, a, b, rail);
+                const auto checked = opposite
+                    ? readPairedLoftRails(*guide, *opposite, guideFrame, start, end, a, b, thickness, rail)
+                    : readLoftRail(*guide, guideFrame, start, end, a, b, rail);
                 if (checked.code != MCG_OK) { return checked; }
             }
             const auto makeWall = [&](double r0, double r1) {
@@ -3103,6 +3144,12 @@ MCGStatus mcg_loft_guided(const MCGCurve *curves, size_t curveCount, const MCGLo
                           size_t sectionCount, MCGCurve rail, MCGFrame frame, double thickness, const char *seed, MCGShape **out) {
     return loftSections(curves, curveCount, sections, sectionCount,
                         thickness ? std::optional<double>(thickness) : std::nullopt, seed, out, &rail, frame);
+}
+MCGStatus mcg_loft_paired(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
+                          size_t sectionCount, MCGCurve first, MCGCurve opposite, MCGFrame frame,
+                          double thickness, const char *seed, MCGShape **out) {
+    return loftSections(curves, curveCount, sections, sectionCount,
+                        thickness ? std::optional<double>(thickness) : std::nullopt, seed, out, &first, frame, &opposite);
 }
 MCGStatus mcg_loft_hollow(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
                           size_t sectionCount, double wallThickness, const char *seed, MCGShape **out) {
