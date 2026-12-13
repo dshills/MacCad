@@ -130,6 +130,10 @@ targets:
     postBuildScripts:
       - name: Embed OCCT and geometry bridge
         script: '"$SRCROOT/Scripts/embed-occt.sh"'
+        inputFiles:
+          - "$(BUILT_PRODUCTS_DIR)/libMacCadGeometry.dylib"
+        outputFiles:
+          - "$(TARGET_BUILD_DIR)/$(FRAMEWORKS_FOLDER_PATH)/libMacCadGeometry.dylib"
         basedOnDependencyAnalysis: false
   MacCadTests:
     type: bundle.unit-test
