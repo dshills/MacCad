@@ -10849,6 +10849,40 @@ final class PhaseThreeTests: XCTestCase {
         return height * (endAreas / 3 + crossTerm / 6)
     }
 
+    func testPairedSharpToCircleGuidesScaleTheTransitionAndItsOpening() async throws {
+        let service = geometry
+        let k = sqrt(2.0) * (Double.pi / 4 + 0.5)
+        let rails = SketchDraft(entities: [1.0, -1.0].map { sign in
+            SketchEntity(.spline(start: Point2(sign * 12, 0), control1: Point2(6 + sign * 16, 10),
+                                control2: Point2(6 + sign * 14, 20), end: Point2(sign * 6, 30)))
+        })
+        // Half-span 12 - 6t + 18t(1-t) integrated against each basis term.
+        func volume(_ inset: Double) -> Double {
+            let start = (4.4 - inset / 3) * (32 - 4 * inset)
+            let blend = (2.1 - inset / 6) * (28 - 4 * inset) * k
+            let end = (3.4 - inset / 3) * (6 - inset) * Double.pi
+            return 30 * (start + blend + end)
+        }
+        for width in [true, false] {
+            let d = width ? Point2(12, 8) : Point2(8, 12)
+            let rectangle = try SketchDraft.rectangle(Point2(-d.x, -d.y), d)
+            let circle = SketchDraft.circleDraft(radius: 6)
+            let sections = [(CADID(), rectangle, SketchFrame(.xy)), (CADID(), circle, SketchFrame(.xy).offsetAlongNormal(by: 30))]
+            let pair = (rails, SketchFrame(width ? .xz : .yz))
+            let stock = try await service.loft(sections, id: CADID(), rail: pair)
+            assertSolid(try await service.properties(of: stock), volume: volume(0), volumeAccuracy: 1e-4)
+            let duct = try await service.loft(Array(sections.reversed()), id: CADID(), wallThickness: 1, rail: pair)
+            assertSolid(try await service.properties(of: duct), volume: volume(0) - volume(1), volumeAccuracy: 1e-4)
+            let slice = try await service.section(of: duct, origin: SIMD3(0, 0, 15), normal: SIMD3(0, 0, 1))
+            let cut = try XCTUnwrap(slice)
+            let outside = 13.5 * (32 + 28*k + 6 * Double.pi)
+            let inside = 12.5 * (28 + 24*k + 5 * Double.pi)
+            XCTAssertEqual(cut.area, (outside - inside) / 4, accuracy: 1e-4)
+            XCTAssertEqual(cut.centroid.x, width ? 4.5 : 0, accuracy: 1e-4)
+            XCTAssertEqual(cut.centroid.y, width ? 0 : 4.5, accuracy: 1e-4)
+        }
+    }
+
     func testMixedGuideRailBendsAnOpenTransitionWithExactQuarterRims() async throws {
         let service = geometry, frame = SketchFrame(.xy)
         let rectangle = try SketchDraft.rectangle(Point2(-12, -8), Point2(12, 8))

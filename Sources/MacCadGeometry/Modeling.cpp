@@ -1945,6 +1945,7 @@ struct PairedGuideEnd {
     double halfWidth, halfDepth;
     std::optional<std::pair<gp_Vec, gp_Vec>> axes;
     double corner = 0;
+    bool circular = false;
 
     PairedGuideEnd(const gp_Pnt &origin, double radius) : center(origin), halfWidth(radius), halfDepth(radius) {}
     explicit PairedGuideEnd(const LoftRectangle &section)
@@ -1952,9 +1953,9 @@ struct PairedGuideEnd {
           halfWidth(0.5 * section.width), halfDepth(0.5 * section.depth),
           axes(std::make_pair(gp_Vec(section.corners[0], section.corners[1]).Normalized(),
                               gp_Vec(section.corners[0], section.corners[3]).Normalized())) {}
-    PairedGuideEnd(const SketchPlaneGeometry &plane, double width, double depth, double radius)
+    PairedGuideEnd(const SketchPlaneGeometry &plane, double width, double depth, double radius, bool round)
         : center(plane.pointAt({width / 2, depth / 2})), halfWidth(width / 2), halfDepth(depth / 2),
-          axes(std::make_pair(plane.x, plane.y)), corner(radius) {}
+          axes(std::make_pair(plane.x, plane.y)), corner(radius), circular(round) {}
 };
 
 struct PolygonGuide {
@@ -1985,7 +1986,7 @@ MCGStatus readPairedLoftRails(const MCGCurve &first, const MCGCurve &opposite, M
     if (auto s = loftRailPoints(opposite, frame, axis, right); s.code != MCG_OK) { return s; }
     const gp_Vec radial(start.center, left.front());
     const auto projected = radial - axis * radial.Dot(axis);
-    const auto endpointHint = start.halfWidth == start.corner || end.halfWidth == end.corner
+    const auto endpointHint = start.circular || end.circular
                             ? "Join opposite straight-side midpoints to the matching ends of a circle diameter."
                             : polygon ? "Join matching polygon rim points on opposite rays through each center."
                             : start.axes ? "Join opposite side midpoints on both rectangles along the same dimension."
@@ -2507,6 +2508,11 @@ struct LoftTransitionLoop {
         return boundary.IsDone() ? boundary.Wire() : TopoDS_Wire{};
     }
 
+    double halfSpan(LoftRail::Span span) const {
+        if (!rectangle) { return radius; }
+        return (span == LoftRail::Span::width ? rectangle->width : rectangle->depth) * 0.5;
+    }
+
     LoftTransitionLoop inset(double thickness) const {
         auto result = *this;
         if (result.rectangle) {
@@ -2519,6 +2525,23 @@ struct LoftTransitionLoop {
         return result;
     }
 };
+
+// Interpolate the two rims at unit half-span along the driven axis, then
+// apply the cubic span law. Multiplying the linear blend by the cubic gives
+// five exact Bernstein poles. The perpendicular coordinate stays linear.
+gp_Pnt pairedTransitionPole(const LoftRail &rail, const gp_Pnt &first, const gp_Pnt &last,
+                            double a, double b, int j) {
+    if (j == 0) { return gp_Pnt(gp_Vec(rail.centers[0], first).XYZ()); }
+    if (j == 4) { return gp_Pnt(gp_Vec(rail.centers[0], last).XYZ()); }
+    const auto column = [&](int k, const gp_Vec &offset, double scale) {
+        const double span = a + (b - a) * (k / 3.0) + rail.halfSpanOffsets[k];
+        return gp_Vec(rail.centers[0], rail.centers[k]) + offset
+             + rail.across * (offset.Dot(rail.across) * (span / scale - 1));
+    };
+    const double t = j / 4.0;
+    return gp_Pnt((column(j, gp_Vec(rail.centers[0], first), a) * (1 - t)
+                 + column(j - 1, gp_Vec(rail.centers[3], last), b) * t).XYZ());
+}
 
 TopoDS_Face loftTransitionWall(const LoftTransitionLoop &a, const LoftTransitionLoop &b,
                                size_t side, double height, const gp_Dir &normal, const LoftRail *rail = nullptr) {
@@ -2536,15 +2559,20 @@ TopoDS_Face loftTransitionWall(const LoftTransitionLoop &a, const LoftTransition
     }
     const auto start = a.poles(side), end = b.poles(side);
     const gp_Vec offset(rail ? rail->centers[0].XYZ() : start.front().XYZ());
-    const int columns = rail ? 4 : 2;
+    const bool paired = rail && rail->span != LoftRail::Span::radial && (a.rectangle || b.rectangle);
+    const int columns = paired ? 5 : rail ? 4 : 2;
     NCollection_Array2<gp_Pnt> poles(1, 3, 1, columns);
     NCollection_Array2<double> weights(1, 3, 1, columns);
     for (int i = 0; i < 3; ++i) {
-        // Identical weights at each column preserve exact circular quarters
-        // as their centers follow the cubic and the radii vary linearly.
+        // Identical weights at each column preserve the circular end quarters.
         for (int j = 0; j < columns; ++j) {
-            poles(i + 1, j + 1) = rail ? rail->pole(start[i], end[i], j)
-                                       : (j == 0 ? start[i] : end[i]).Translated(-offset);
+            if (paired) {
+                poles(i + 1, j + 1) = pairedTransitionPole(*rail, start[i], end[i],
+                    a.halfSpan(rail->span), b.halfSpan(rail->span), j);
+            } else {
+                poles(i + 1, j + 1) = rail ? rail->pole(start[i], end[i], j)
+                                           : (j == 0 ? start[i] : end[i]).Translated(-offset);
+            }
             weights(i + 1, j + 1) = i == 1 ? std::sqrt(0.5) : 1;
         }
     }
@@ -2590,6 +2618,21 @@ double loftTransitionVolume(const LoftTransitionLoop &a, const LoftTransitionLoo
     const double radius = a.rectangle ? b.radius : a.radius, sides = rectangle.width + rectangle.depth;
     // Integrating the mixed area term over four side-centered rational quarters gives this coefficient.
     const double coefficient = std::sqrt(2.0) * (kPi / 4 + 0.5) / 6;
+    if (rail && rail->span != LoftRail::Span::radial) {
+        const double depth = rail->span == LoftRail::Span::width ? rectangle.depth : rectangle.width;
+        const double first = a.halfSpan(rail->span), last = b.halfSpan(rail->span);
+        return rail->integrate([&](double t) {
+            const double r = a.rectangle ? 1 - t : t, c = 1 - r;
+            const double span = first * (1 - t) + last * t + cubicValue(rail->halfSpanOffsets, t);
+            // Unit half-span section area scales linearly with the span.
+            const auto area = [&](double d, double rad) {
+                return r*r * 2*d + r*c * 6 * coefficient * (d + 2*rad) + c*c * kPi * rad;
+            };
+            const double outer = area(depth, radius);
+            if (!thickness) { return span * outer; }
+            return thickness * outer + (span - thickness) * area(2 * thickness, thickness);
+        });
+    }
     if (rail) {
         // Section area is quadratic in the spline parameter, even when height is not.
         const double rectArea = thickness ? 2 * thickness * (sides - 2 * thickness) : rectangle.width * rectangle.depth;
@@ -2662,7 +2705,7 @@ MCGStatus mixedLoftRail(const MCGCurve &guide, MCGFrame frame, const LoftTransit
 }
 
 MCGStatus loftMixedBody(const std::vector<LoftSection> &stations, double thickness, const char *seed, MCGShape **out,
-                        const MCGCurve *guide, MCGFrame guideFrame) {
+                        const MCGCurve *guide, MCGFrame guideFrame, const MCGCurve *opposite) {
     // Anchor the four side/quarter correspondences to persistent sketch and line IDs.
     const auto *anchor = earliestLoftSection(stations, 4);
     const auto basis = loftTransitionBasis(*anchor, loftLineBasis(*anchor, true));
@@ -2714,7 +2757,18 @@ MCGStatus loftMixedBody(const std::vector<LoftSection> &stations, double thickne
         const auto &a = ascending ? previous : next, &b = ascending ? next : previous;
         const double height = b.position - a.position;
         LoftRail rail{};
-        if (guide) {
+        if (opposite) {
+            const auto endpoint = [&](const LoftTransitionLoop &loop) {
+                if (loop.rectangle) { return PairedGuideEnd(*loop.rectangle); }
+                PairedGuideEnd rim(loop.circle.Location(), loop.radius);
+                rim.circular = true;
+                rim.axes = std::make_pair(basis->x, basis->y);
+                return rim;
+            };
+            const auto checked = readPairedLoftRails(*guide, *opposite, guideFrame, basis->normal,
+                                                     endpoint(a.outer), endpoint(b.outer), thickness, rail);
+            if (checked.code != MCG_OK) { return checked; }
+        } else if (guide) {
             const auto checked = mixedLoftRail(*guide, guideFrame, a.outer, b.outer, basis->normal, rail);
             if (checked.code != MCG_OK) { return checked; }
         }
@@ -2925,8 +2979,8 @@ MCGStatus loftRoundedBody(const std::vector<LoftSection> &stations, bool hasCirc
         const auto axis = basis->normal * (profiles.front().position < profiles.back().position ? 1 : -1);
         const auto &a = profiles.front().outer, &b = profiles.back().outer;
         const auto checked = opposite
-            ? readPairedLoftRails(*guide, *opposite, guideFrame, axis, {a.plane, a.width, a.depth, a.radius},
-                                  {b.plane, b.width, b.depth, b.radius}, thickness, rail)
+            ? readPairedLoftRails(*guide, *opposite, guideFrame, axis, {a.plane, a.width, a.depth, a.radius, a.circular},
+                                  {b.plane, b.width, b.depth, b.radius, b.circular}, thickness, rail)
             : roundedLoftRail(*guide, guideFrame, a, b, axis, rail);
         if (checked.code != MCG_OK) { return checked; }
     }
@@ -3186,12 +3240,9 @@ MCGStatus loftSections(const MCGCurve *curves, size_t curveCount, const MCGLoftS
         if (guide && sectionCount != 2) {
             return status(MCG_UNSUPPORTED_TOPOLOGY, "Use exactly two loft sections for a guide rail.", MCG_INPUT_PROFILE);
         }
-        if (opposite && hasRectangles && hasCircles) {
-            return status(MCG_UNSUPPORTED_TOPOLOGY, "Use a rounded rectangle for paired guides to a circle, or a single spline from a sharp rectangle.", MCG_INPUT_PATH);
-        }
         if (hasPolygons) { return loftPolygonalBody(stations, thickness, seed, out, guide, guideFrame, opposite); }
         if (hasRounded) { return loftRoundedBody(stations, hasCircles, thickness, seed, out, guide, guideFrame, opposite); }
-        if (hasRectangles && hasCircles) { return loftMixedBody(stations, thickness, seed, out, guide, guideFrame); }
+        if (hasRectangles && hasCircles) { return loftMixedBody(stations, thickness, seed, out, guide, guideFrame, opposite); }
         if (hasRectangles) { return loftRectangularBody(stations, thickness, seed, out, guide, guideFrame, opposite); }
         const auto &first = stations.front(), &last = stations.back();
         const auto startKey = loftCapKey(seed, first);

@@ -4065,3 +4065,7 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 ## Paired guides from rounded rectangles to circles
 
 - Open a copy of [Cetus](../../Examples/README.md#75-cetus-twin-intake). Change `mid_width` from 32 to 64 mm. Both sections at Z = 48 mm gain 128 mm² of material. Confirm the two section centers remain 92 mm apart and the intakes clear one another. Export STEP and reopen.
+
+## Paired guides from sharp rectangles to circles
+
+- On a disposable [Hadar](../../Examples/README.md#76-hadar-air-scoop), increase `mid_width` from 44 to 100 mm. Both sections at Z = 54 mm should center on (18, 0) with unchanged body ID. Verify interference, STEP export and reopening.

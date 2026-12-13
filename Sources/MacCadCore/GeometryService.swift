@@ -943,7 +943,7 @@ public final class GeometryService: Sendable {
             let guide = try rail.map { rail in
                 let curves = rail.draft.entities.compactMap(\.nativeProfileCurve)
                 guard (1...2).contains(curves.count) else {
-                    throw GeometryFailure(.invalidInput, "Use one guide spline or two opposite splines joining matching profiles or a rounded rectangle and a circle.", fields: .path)
+                    throw GeometryFailure(.invalidInput, "Use one guide spline or two opposite splines joining matching profiles or a rectangle and a circle.", fields: .path)
                 }
                 return (curves, rail.frame.native)
             }

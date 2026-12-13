@@ -5438,6 +5438,14 @@ def check_guided_loft_and_shell(client, scratch):
     cross = math.sqrt(2) * (math.pi / 4 + 0.5) * (6 * 20 - 5 * 16)
     assert math.isclose(adapter["volumeMM3"], 30 * (ends / 3 + cross / 6), abs_tol=1e-4)
     client.call("cancel_plan", document=document, planId=proof["planId"])
+    rails.append(dict(id="opposite", type="spline", start=[-6, 0], control1=[-6, 10], control2=[-6, 20], end=[-6, 30]))
+    preview = client.call("preview_plan", document=document, revision=0, steps=steps)
+    proof = wait_for_plan(client, document, preview, "ready")
+    (flared_adapter,) = proof["bodies"]
+    k = math.sqrt(2) * (math.pi / 4 + 0.5)
+    increase = 30 * (0.9 * (4 + math.pi) + 0.6 * 4 * k)
+    assert math.isclose(flared_adapter["volumeMM3"], adapter["volumeMM3"] + increase, abs_tol=1e-4)
+    client.call("cancel_plan", document=document, planId=proof["planId"])
     sketch = client.call("create_sketch", document=document, revision=0, shape="rectangle", plane="XY", width=20, height=14)
     blank = client.call("extrude", document=document, revision=sketch["revision"], sketch=sketch["feature"]["id"], distance=8)
     (stock,) = blank["bodies"]

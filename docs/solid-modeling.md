@@ -714,6 +714,12 @@ Loft between a sharp rectangle and a circle on parallel planes in either order. 
 
 Recreate a [Fornax](../Examples/README.md#53-fornax-intake-bank) runner with a 48 × 34 mm rectangle centered at the XY origin and a Ø30 mm circle centered at (36, 0) mm on a parallel plane 90 mm above it. On XZ, join (24, 0) to (51, 90) using controls (57, 30) and (18, 60). Select **Hollow Loft** and enter 1.5 mm. MacCad insets both end profiles and blends the inner wall along the same route. Inspect the changing wall in Section.
 
+### Control a sharp transition with paired guides
+
+Draw two splines connecting the opposite side midpoints of a sharp rectangle to the ends of the corresponding circle diameter. Use one sketch, matching control heights and two parallel section planes. The separation of the splines controls the outside span. MacCad blends the other axis from the flat sides to circular quarters. With **Hollow Loft**, the opening is inset at both ends and follows the varying span. Inspect the blended wall between the ends in Section.
+
+In [Hadar](../Examples/README.md#76-hadar-air-scoop), a 108 × 42 mm rectangular intake feeds a Ø40 mm outlet. Change `mid_width` to widen the middle from 44 to 100 mm. Both edges move 28 mm from their original positions. The section stays centered at X = 18 mm.
+
 ### Guide a rounded rectangle to a circle
 
 Use **Model → Loft** with two parallel sections in either order. For a simple guide, join the midpoint of a straight side of the rounded rectangle to the circle point facing the same direction. For a corner guide, use a point on a rounded corner and the point at the same angle on the circle. The four straight sides taper to points. Every intermediate section parallel to the ends retains four circular corner arcs.

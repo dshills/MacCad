@@ -940,4 +940,14 @@ Change `waist` from **5.5 mm** to **15 mm**. The five columns bow outward betwee
 
 Change `mid_width` from **32 mm** to **64 mm**. Both mirrored intakes widen while their collars stay fixed. Use **Section** at **Z = 48 mm** to see the openings grow from **28 × 37 mm** to **60 × 37 mm**.
 
+### 76 Hadar Air Scoop
+
+[Editable assembly](76%20Hadar%20Air%20Scoop.maccad) · [Paired transition guides](../docs/solid-modeling.md#control-a-sharp-transition-with-paired-guides) · [MCP](../docs/mcp.md#loft-along-a-guide-and-shell-a-solid)
+
+| 44 mm midpoint | 100 mm midpoint |
+| --- | --- |
+| [![Narrow air scoop below a rectangular grille](screenshots/76-hadar-narrow.png)](screenshots/76-hadar-narrow.png) | [![Wider air scoop on the same circular flange](screenshots/76-hadar-wide.png)](screenshots/76-hadar-wide.png) |
+
+Change `mid_width` from **44 mm** to **100 mm**. Inspect **Section** at **Z = 54 mm**. The section widens by **28 mm** on each side. The grille and circular mounting flange stay fixed.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).
