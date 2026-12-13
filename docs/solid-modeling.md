@@ -484,6 +484,8 @@ Open **Sheet Metal → Punches…** and add a hole, slot or rounded window. Posi
 2. The counts include the first opening. Use one row or one column for a line. Keep all openings on the same straight run. The total shown beside **Add Punch** includes copies, up to 64 across the whole sheet.
 3. Click **Done** and check the individual openings in **Blank Layout**. Adjust the source row to change every copy. **Single** keeps just the first opening. The minus button removes the entire row and its copies.
 
+**Row offset** shifts rows 2, 4, 6 and so on along the run. A positive distance moves those rows forward, and a negative one moves them back. Leave it blank to align the columns. For a staggered grille like the [Lyra amplifier](../Examples/README.md#62-lyra-amplifier), use 18 mm between columns and a 9 mm offset. If a parameter drives the column pitch, use half that parameter as the offset to keep the vents centered between neighbors.
+
 Try the [Pavo patch bay](../Examples/README.md#58-pavo-patch-bay). The two vent grids share a pitch parameter. Changing it moves the slots on both flanges while the top sockets stay aligned.
 
 ### Punch slots in a folded sheet

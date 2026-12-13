@@ -199,7 +199,7 @@ final class SheetMetalTests: XCTestCase {
         let sheet = try SheetMetalParameters(width: 60, thickness: 2, insideRadius: 3, kFactor: 0.5,
             runs: [20, 50], bendDegrees: [90], punches: [
                 .init(run: 2, along: 7, across: 8, diameter: 4, kind: .slotAlong, centerDistance: 5,
-                      grid: .init(columns: 2, rows: 3, alongPitch: 13, acrossPitch: 15))])
+                      grid: .init(columns: 2, rows: 3, alongPitch: 13, acrossPitch: 15, rowOffset: 6.5))])
         let history = makeHistory()
         let (body, feature) = try await addBody(.sheetMetal(sheet), inputs: [], to: history)
         let slot = 20 + 4 * Double.pi
@@ -219,6 +219,16 @@ final class SheetMetalTests: XCTestCase {
         let centers = flat.flatPunchCenters
         XCTAssertEqual(centers[8].x, 53 + 2 * Double.pi, accuracy: 1e-6)
         XCTAssertEqual(centers[8].y, 38)
+        XCTAssertEqual(centers[3].x - centers[0].x, 6.5, accuracy: 1e-8)
+        XCTAssertEqual(centers[6].x, centers[0].x)
+        draft.punches[0].rowOffset = "-0.05 in"
+        let reversed = try draft.parameters(thickness: 2, unit: .inch)
+        XCTAssertEqual(reversed.flatPunchCenters[3].x - centers[0].x, -1.27, accuracy: 1e-8)
+        XCTAssertEqual(reversed.cutouts.map(\.id), flat.cutouts.map(\.id))
+        draft.punches[0].rowOffset = ""
+        let aligned = try draft.parameters(thickness: 2, unit: .inch)
+        XCTAssertNil(aligned.punchSeeds[0].grid?.rowOffset)
+        XCTAssertEqual(aligned.flatPunchCenters[3].x, centers[0].x)
         XCTAssertEqual(try SketchDXF.decode(flat.flatDXF(includeBends: false)).entities.count, 40)
         let svg = String(decoding: flat.flatSVG(includeBends: false), as: UTF8.self)
         XCTAssertEqual(svg.components(separatedBy: "<rect ").count - 1, 10)
@@ -237,6 +247,11 @@ final class SheetMetalTests: XCTestCase {
             try .init(width: 90, thickness: 1, insideRadius: 2, kFactor: 0.5, runs: [90], bendDegrees: [],
                       punches: [.init(run: 1, along: 5, across: 5, diameter: 4, grid: grid)] + extra)
         }
+        XCTAssertThrowsError(try check(.init(columns: 2, rows: 1, alongPitch: 10, rowOffset: 3)))
+        XCTAssertThrowsError(try check(.init(columns: 1, rows: 2, acrossPitch: 10, rowOffset: -4)))
+        XCTAssertThrowsError(try check(.init(columns: 1, rows: 2, acrossPitch: 3, rowOffset: 1)))
+        let close = try check(.init(columns: 1, rows: 4, acrossPitch: 3, rowOffset: 4))
+        XCTAssertEqual(close.cutouts.map(\.along), [5, 9, 5, 9])
         let full = Punch.Grid(columns: 8, rows: 8, alongPitch: 10, acrossPitch: 10)
         XCTAssertEqual(try check(full).cutouts.count, 64)
         XCTAssertThrowsError(try check(full, extra: [.init(run: 1, along: 85, across: 85, diameter: 2)]))

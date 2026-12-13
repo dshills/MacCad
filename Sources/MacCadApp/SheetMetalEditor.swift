@@ -26,7 +26,7 @@ struct SheetMetalDraft: Equatable {
         var along, across, diameter, span, windowLength, windowWidth: String
         var kind: SheetMetalParameters.Punch.Kind
         var columns, rows: Int
-        var alongPitch, acrossPitch: String
+        var alongPitch, acrossPitch, rowOffset: String
         var count: Int { columns * rows }
 
         init(_ source: SheetMetalParameters.Punch, unit: LengthUnit) {
@@ -38,6 +38,7 @@ struct SheetMetalDraft: Equatable {
             kind = source.kind
             columns = source.grid?.columns ?? 1
             rows = source.grid?.rows ?? 1
+            rowOffset = source.grid?.rowOffset.map { Dimensions.format($0, unit: unit) } ?? ""
             alongPitch = Dimensions.format(source.grid?.alongPitch ?? 2 * (source.halfSpan.x + source.diameter), unit: unit)
             acrossPitch = Dimensions.format(source.grid?.acrossPitch ?? 2 * (source.halfSpan.y + source.diameter), unit: unit)
             windowLength = Dimensions.format(source.windowLength ?? source.diameter * 3, unit: unit)
@@ -89,6 +90,8 @@ struct SheetMetalDraft: Equatable {
             switch expression.field {
             case .punchAlongPitch(let id):
                 if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].alongPitch = text }
+            case .punchRowOffset(let id):
+                if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].rowOffset = text }
             case .punchAcrossPitch(let id):
                 if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].acrossPitch = text }
             case .punchAlong(let id):
@@ -165,7 +168,9 @@ struct SheetMetalDraft: Equatable {
             let grid: SheetMetalParameters.Punch.Grid? = p.count == 1 ? nil : try .init(
                 columns: p.columns, rows: p.rows,
                 alongPitch: p.columns > 1 ? read(p.alongPitch, .punchAlongPitch(p.id), .length, p.source.grid?.alongPitch ?? 0) : nil,
-                acrossPitch: p.rows > 1 ? read(p.acrossPitch, .punchAcrossPitch(p.id), .length, p.source.grid?.acrossPitch ?? 0) : nil)
+                acrossPitch: p.rows > 1 ? read(p.acrossPitch, .punchAcrossPitch(p.id), .length, p.source.grid?.acrossPitch ?? 0) : nil,
+                rowOffset: p.rows > 1 && !p.rowOffset.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? read(p.rowOffset, .punchRowOffset(p.id), .length, p.source.grid?.rowOffset ?? 0) : nil)
             return try SheetMetalParameters.Punch(id: p.id, run: p.run,
                 along: read(p.along, .punchAlong(p.id), .length, p.source.along),
                 across: read(p.across, .punchAcross(p.id), .length, p.source.across),
@@ -348,7 +353,7 @@ struct SheetMetalEditor: View {
         let p = punch.wrappedValue
         return GroupBox {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Punch \(number) · Rectangular grid").font(.headline)
+                Text("Punch \(number) · Punch grid").font(.headline)
                 Text("Counts include the first opening. Set pitch from center to center, in \(unit.rawValue) or by parameter.")
                     .font(.caption).foregroundStyle(.secondary)
                 HStack {
@@ -364,6 +369,14 @@ struct SheetMetalEditor: View {
                         single.rows = 1
                         punch.wrappedValue = single
                     }.disabled(p.count == 1)
+                }
+                if p.rows > 1 {
+                    HStack {
+                        Text("Row offset")
+                        entry("Row offset", punch.rowOffset).frame(width: 104)
+                        Text("Shift rows 2, 4, … along the run. Use a negative value to go back or leave blank to align.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
             }.padding(4)
         }

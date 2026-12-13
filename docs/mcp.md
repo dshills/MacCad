@@ -1044,6 +1044,8 @@ Use `maccad_get_sheet_metal` to read the punch ID and flat center. In `maccad_ed
 
 Add a `grid` to a punch in `maccad_sheet_metal` or to an add or update row in `maccad_edit_sheet_metal`. Counts include the first opening. Set `alongPitch` for multiple columns and `acrossPitch` for multiple rows. Omit pitch on an axis with count 1. All copies must fit the run and the 64-opening sheet limit.
 
+For two or more rows, set `rowOffset` to a signed length or formula. It shifts only even-numbered rows along the run. The [Lyra amplifier](../Examples/README.md#62-lyra-amplifier) uses `{"columns":8,"rows":7,"alongPitch":18,"acrossPitch":16,"rowOffset":"stagger"}` with a 9 mm parameter. Set it to 0 mm to align the vents. Replacing the grid without `rowOffset` removes its binding.
+
 This row drives one side of [Pavo](../Examples/README.md#58-pavo-patch-bay). Define `vent_pitch` as a 7 mm length first.
 
 ```json

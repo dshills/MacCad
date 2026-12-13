@@ -71,6 +71,7 @@ extension MacCadMCP {
                     var definition: Object = ["columns": pattern.columns, "rows": pattern.rows]
                     if let pitch = pattern.alongPitch { definition["alongPitch"] = pitch }
                     if let pitch = pattern.acrossPitch { definition["acrossPitch"] = pitch }
+                    if let offset = pattern.rowOffset { definition["rowOffset"] = offset }
                     row["grid"] = definition
                 }
                 index += 1
@@ -84,7 +85,7 @@ extension MacCadMCP {
 
     private func punchGrid(_ raw: Any, id: CADID, dimension: (Any, ModelInputError.Field) throws -> Double) throws
         -> SheetMetalParameters.Punch.Grid? {
-        guard let item = raw as? Object, Set(item.keys).isSubset(of: ["rows", "columns", "alongPitch", "acrossPitch"]) else {
+        guard let item = raw as? Object, Set(item.keys).isSubset(of: ["rows", "columns", "alongPitch", "acrossPitch", "rowOffset"]) else {
             throw MCPFailure("Supply grid counts and pitches for the repeated axes.")
         }
         let args = Arguments(values: item)
@@ -92,7 +93,8 @@ extension MacCadMCP {
         if columns == 1, rows == 1, item.count == 2 { return nil }
         return try .init(columns: columns, rows: rows,
                          alongPitch: item["alongPitch"].map { try dimension($0, .punchAlongPitch(id)) },
-                         acrossPitch: item["acrossPitch"].map { try dimension($0, .punchAcrossPitch(id)) })
+                         acrossPitch: item["acrossPitch"].map { try dimension($0, .punchAcrossPitch(id)) },
+                         rowOffset: item["rowOffset"].map { try dimension($0, .punchRowOffset(id)) })
     }
 
     func sheetMetal(_ args: Arguments, in part: PartEvaluation) throws -> (feature: Feature, sheet: SheetMetalParameters) {
@@ -217,7 +219,7 @@ extension MacCadMCP {
                     punches.remove(at: i)
                     let fields: Set<ModelInputError.Field> = [.punchAlong(punchID), .punchAcross(punchID), .punchDiameter(punchID),
                                                                 .punchSpan(punchID), .punchLength(punchID), .punchWidth(punchID),
-                                                                .punchAlongPitch(punchID), .punchAcrossPitch(punchID)]
+                                                                .punchAlongPitch(punchID), .punchAcrossPitch(punchID), .punchRowOffset(punchID)]
                     expressions.removeAll { fields.contains($0.field) }
                     continue
                 }
@@ -248,7 +250,8 @@ extension MacCadMCP {
             }
             var grid = prior?.grid
             if let raw = row.values["grid"] {
-                expressions.removeAll { $0.field == .punchAlongPitch(punchID) || $0.field == .punchAcrossPitch(punchID) }
+                let gridFields: Set<ModelInputError.Field> = [.punchAlongPitch(punchID), .punchAcrossPitch(punchID), .punchRowOffset(punchID)]
+                expressions.removeAll { gridFields.contains($0.field) }
                 grid = try punchGrid(raw, id: punchID) { try dimension($0, $1, nil) }
             }
             let punch = try SheetMetalParameters.Punch(id: punchID, run: run,

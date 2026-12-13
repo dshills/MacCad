@@ -802,4 +802,14 @@ In **Model → Assembly Motion…**, choose **Lift**, enter **106 mm** and set *
 
 Restore **1 mm** and set **Gap against** to **Plinth**. The 106 mm move clears because the carriage moves away from the base. Choose **Brass feeler** to bring the warning back. To measure the closest gap yourself, apply **44 mm** on a copy and check **Carriage** against **Brass feeler** in **Measure → Interference**. Expect **0.4 mm** and zero shared volume.
 
+### 62 Lyra Amplifier
+
+[Editable assembly](62%20Lyra%20Amplifier.maccad) · [Punch grids](../docs/solid-modeling.md#repeat-a-punch-in-a-grid) · [MCP](../docs/mcp.md#repeat-sheet-punches)
+
+| Staggered vents | Aligned vents |
+| --- | --- |
+| [![Lyra amplifier with staggered holes above a copper heat sink](screenshots/62-lyra-staggered.png)](screenshots/62-lyra-staggered.png) | [![Lyra with all eight columns aligned](screenshots/62-lyra-aligned.png)](screenshots/62-lyra-aligned.png) |
+
+Change `stagger` from **9 mm** to **0 mm**. Rows 2, 4 and 6 slide into line with their neighbors. The four side slots and four mounting holes stay put. Edit **Vent cover** and inspect **Blank Layout**. The first vent in row 2 now sits 9 mm along run 3, matching the first vent in row 1. The sheet still has 64 openings.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

@@ -1791,7 +1791,7 @@ def check_punch_grids(client, scratch):
 
     edit("set_parameters", parameters=parameters(12))
     seed = dict(kind="window", run=2, along=7, across=8, diameter=2, windowLength=8, windowWidth=6,
-                grid=dict(columns=2, rows=3, alongPitch="span", acrossPitch="span + 2 mm"))
+                grid=dict(columns=2, rows=3, alongPitch="span", acrossPitch="span + 2 mm", rowOffset="span / 2"))
     single = dict(run=1, along=7, across=8, diameter=5)
     stock = dict(width=60, thickness=2, insideRadius=2, kFactor=0.5, runs=[14, 46], bendDegrees=[90])
     made = edit("sheet_metal", punches=[seed, single], **stock)
@@ -1807,21 +1807,26 @@ def check_punch_grids(client, scratch):
 
     openings = table()
     assert len(openings) == 7 and "seedID" not in openings[-1]
+    assert [p["along"] for p in openings[:-1]] == [7, 19, 13, 25, 7, 19]
     key = openings[0]["id"]
     assert all(row["seedID"] == key for row in openings[:-1])
     ref = dict(action="update", id=key)
     change(dict(ref, id=openings[1]["id"], diameter=3), "failed")
     for bad in [dict(columns=2, rows=1, alongPitch=7), dict(columns=12, rows=7, alongPitch=12, acrossPitch=14),
+                dict(columns=1, rows=2, acrossPitch=12, rowOffset=-4), dict(columns=2, rows=1, alongPitch=12, rowOffset=3),
                 dict(columns=2, rows=2, alongPitch=12), dict(columns=2, rows=1, alongPitch=40)]:
         change(dict(ref, grid=bad), "failed")
     assert table() == openings
     change(dict(ref, diameter=3))
     edit("set_parameters", parameters=parameters(14))
     updated = table()
-    assert updated[0]["grid"] == dict(columns=2, rows=3, alongPitch=14, acrossPitch=16)
+    assert updated[0]["grid"] == dict(columns=2, rows=3, alongPitch=14, acrossPitch=16, rowOffset=7)
+    assert [p["along"] for p in updated[:-1]] == [7, 21, 14, 28, 7, 21]
     assert [row["id"] for row in updated] == [row["id"] for row in openings]
     assert updated[5]["along"] == 21 and updated[5]["across"] == 40
     change(dict(ref, grid=dict(columns=3, rows=2, alongPitch="span", acrossPitch=19)))
+    assert "punchRowOffset" not in json.dumps(call("get_model")["manifest"])
+    assert table()[4]["along"] == 21
     assert table()[4]["id"] == updated[3]["id"] and table()[4]["column"] == 2 and table()[4]["row"] == 2
     change(dict(ref, grid=dict(columns=1, rows=1)))
     assert len(table()) == 2 and table()[0]["id"] == key and "grid" not in table()[0]

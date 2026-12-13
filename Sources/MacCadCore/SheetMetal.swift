@@ -15,7 +15,12 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             public let columns, rows: Int
             public let alongPitch, acrossPitch: Double?
 
-            public init(columns: Int, rows: Int, alongPitch: Double? = nil, acrossPitch: Double? = nil) {
+            /// Signed shift along the run for rows 2, 4, 6, … (one-based). Never accumulates.
+            public let rowOffset: Double?
+
+            public init(columns: Int, rows: Int, alongPitch: Double? = nil, acrossPitch: Double? = nil,
+                        rowOffset: Double? = nil) {
+                self.rowOffset = rowOffset
                 self.columns = columns
                 self.rows = rows
                 self.alongPitch = alongPitch
@@ -23,9 +28,10 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             }
 
             public init(from decoder: Decoder) throws {
-                let c = try decoder.wireContainer(requiring: ["columns", "rows", "alongPitch", "acrossPitch"])
+                let c = try decoder.wireContainer(requiring: ["columns", "rows", "alongPitch", "acrossPitch", "rowOffset"])
                 try self.init(columns: c.get("columns"), rows: c.get("rows"),
-                              alongPitch: c.getPresent("alongPitch"), acrossPitch: c.getPresent("acrossPitch"))
+                              alongPitch: c.getPresent("alongPitch"), acrossPitch: c.getPresent("acrossPitch"),
+                              rowOffset: c.getPresent("rowOffset"))
             }
         }
 
@@ -124,12 +130,16 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
                   rows == 1 ? grid.acrossPitch == nil : (grid.acrossPitch ?? 0) > 0 else {
                 throw ModelInputError("Repeat a punch at least twice. Enter a positive pitch only on each repeated axis.", fields: .profile)
             }
+            if let offset = grid.rowOffset, rows == 1 || !offset.isFinite {
+                throw ModelInputError("Use a finite row offset with at least two rows.", fields: .punchRowOffset(seed.id))
+            }
             for row in 0..<rows {
+                let shift = row.isMultiple(of: 2) ? 0 : (grid.rowOffset ?? 0)
                 for column in 0..<columns where row != 0 || column != 0 {
                     // Address by grid position so adding a column preserves later rows' face keys.
                     let id = CADID.derived(from: "sheet/grid/\(seed.id)/\(row)/\(column)")
                     cuts.append(.init(id: id, run: seed.run,
-                                      along: seed.along + Double(column) * (grid.alongPitch ?? 0),
+                                      along: seed.along + Double(column) * (grid.alongPitch ?? 0) + shift,
                                       across: seed.across + Double(row) * (grid.acrossPitch ?? 0),
                                       diameter: seed.diameter, kind: seed.kind, centerDistance: seed.centerDistance,
                                       windowLength: seed.windowLength, windowWidth: seed.windowWidth))

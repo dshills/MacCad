@@ -20,7 +20,7 @@ struct MacCadMCP {
     static let sheetDimension: Object = ["type": ["number", "string"]]
     static let punchKind = choice(["round", "slotAlong", "slotAcross", "window"])
     static let punchGrid = modelingObject(["columns": integer, "rows": integer, "alongPitch": sheetDimension,
-                                           "acrossPitch": sheetDimension], requiring: ["columns", "rows"])
+                                           "acrossPitch": sheetDimension, "rowOffset": sheetDimension], requiring: ["columns", "rows"])
     static let sheetPunch = modelingObject(["run": integer, "along": sheetDimension, "across": sheetDimension,
                                             "diameter": sheetDimension, "kind": punchKind, "centerDistance": sheetDimension,
                                             "windowLength": sheetDimension, "windowWidth": sheetDimension, "grid": punchGrid],
