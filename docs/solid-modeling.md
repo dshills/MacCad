@@ -958,6 +958,12 @@ For one horn from [Capella](../Examples/README.md#50-capella-acoustic-crown), us
 
 In [Mensa](../Examples/README.md#89-mensa-prism-bank), both end hexagons have a 10 mm radius. The XZ spline joins (10, 0) to (10, 90) with controls at (26, 30) and (26, 60). It passes through (22, 45). At Z = 45 mm, set the middle hexagon’s diameter to `2 * prism_radius` and its center X to `22 mm - prism_radius`. The right vertex stays on the guide as the other five move. Choose a wall of 1.5 mm and repeat the duct on a 34 mm grid.
 
+### Vary the width of a clipped rectangle
+
+Draw eight lines for each rectangle, clipping all four corners by the same distance at 45°. Keep the sides parallel to their matches. The cuts can change size from one section to the next. Draw two splines in one sketch through opposite straight-side midpoints, with each pair of controls at the same height. Pick that sketch under **Guide Rail**. The rails set the width and center. The depth and corner cuts interpolate between the sections. Leave enough space for a flat between the inside corners, including at the narrowest point between sketches.
+
+In [Nereid](../Examples/README.md#118-nereid-jet-bank), the inlet measures 20 × 24 mm with 4 mm cuts. The mouth measures 32 × 32 mm with 6 mm cuts. At Z = 48 mm, set `waist` to 52 mm. The outside section measures 52 × 28 mm with 5 mm cuts and a 2 mm wall. A loft made entirely of regular octagons follows the regular polygon rule below.
+
 ### Shape a polygon with two guides
 
 For a variable section, draw two cubic splines in one sketch. At each end, the line between the two endpoints must cross the polygon center. Keep that direction constant and match the two control heights at each station. Select this sketch as **Guide Rail**. The loft varies the size of the whole regular polygon and offsets each inside flat by the requested wall thickness. Squares follow the rectangle rules.
@@ -1005,7 +1011,7 @@ In [Cetus](../Examples/README.md#75-cetus-twin-intake), the 40 × 48 mm ports ha
 
 ### Straight transitions and hollow sections
 
-For a **polygon loft**, use matching parallel sides on every plane. Convex outlines with unequal sides support up to 16 edges, straight transitions and one guide. Keep every edge of the inside opening at least 0.001 mm long. Regular polygons can also use paired guides. The Polygon tool creates 3–16 sides. Loft also accepts regular outlines drawn with up to 32 straight sides. Squares follow the rectangle rules. An eight-sided polygon uses eight straight lines, while a rounded rectangle uses lines and arcs.
+For a **polygon loft**, use matching parallel sides on every plane. Convex outlines with unequal sides support up to 16 edges, straight transitions and one guide. Keep every edge of the inside opening at least 0.001 mm long. Regular polygons and [rectangles with clipped corners](#vary-the-width-of-a-clipped-rectangle) can also use paired guides. The Polygon tool creates 3–16 sides. Loft also accepts regular outlines drawn with up to 32 straight sides. Squares follow the rectangle rules. An eight-sided polygon uses eight straight lines, while a rounded rectangle uses lines and arcs.
 
 Try an offset hexagonal duct. Draw two **Flat bottom** hexagons on parallel planes 30 mm apart with radii of 16 and 10 mm. Offset the smaller center by 5 mm. Loft both sketches and set **Hollow Loft** to 1.5 mm. **Section** shows the opening and six flat walls. Edit either sketch radius to resize the duct.
 

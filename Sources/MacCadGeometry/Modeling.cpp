@@ -2201,7 +2201,7 @@ MCGStatus readPairedLoftRails(const MCGCurve &first, const MCGCurve &opposite, M
         }
         for (double t : cubicStationaryParameters(straight)) {
             if (t > 0 && t < 1 && !loftOpeningFits(2 * cubicValue(straight, t))) {
-                return status(MCG_INVALID_INPUT, "Keep the guides far enough apart for both rounded corners throughout the loft.", MCG_INPUT_PATH);
+                return status(MCG_INVALID_INPUT, "Keep the guides far enough apart to preserve a straight edge between the corners throughout the loft.", MCG_INPUT_PATH);
             }
         }
     }
@@ -3364,6 +3364,42 @@ double polygonSpanArea(const PolygonLoftRing &a, const PolygonLoftRing &b, const
     return area * 0.5;
 }
 
+// A clipped rectangle keeps four equal 45-degree cuts while the rails
+// move the two ends apart. Use the rail chord as X, independent of sketch
+// winding, the first edge or the orientation of the section planes.
+std::optional<PairedGuideEnd> clippedGuideEnd(const PolygonLoftRing &ring, const gp_Vec &x,
+                                               const gp_Vec &y, double thickness) {
+    const auto &points = ring.corners;
+    if (points.size() != 8) { return std::nullopt; }
+    const gp_Pnt center((points[0].XYZ() + points[4].XYZ()) * 0.5);
+    double w = 0, d = 0;
+    for (const auto &p : points) {
+        const gp_Vec v(center, p);
+        w = std::max(w, std::abs(v.Dot(x)));
+        d = std::max(d, std::abs(v.Dot(y)));
+    }
+    const gp_Vec first(center, points[0]);
+    const double cut = w + d - std::abs(first.Dot(x)) - std::abs(first.Dot(y));
+    if (!loftOpeningFits(cut * std::sqrt(2.0)) || std::min(w, d) - cut <= tolerance) { return std::nullopt; }
+    for (int u : {-1, 1}) {
+        for (int v : {-1, 1}) {
+            const auto corner = center.Translated(x * (u * w) + y * (v * d));
+            for (const auto &target : {corner.Translated(x * (-u * cut)), corner.Translated(y * (-v * cut))}) {
+                if (std::none_of(points.begin(), points.end(), [&](const auto &p) { return p.Distance(target) <= tolerance; })) {
+                    return std::nullopt;
+                }
+            }
+        }
+    }
+    PairedGuideEnd end(center, w);
+    end.axes = std::make_pair(x, y);
+    end.halfDepth = d;
+    // The inside flat loses t * tan(22.5 degrees) at each end. Check
+    // that shorter flat at the actual extrema of the cubic separation.
+    end.corner = cut + thickness * (std::sqrt(2.0) - 1);
+    return end;
+}
+
 MCGStatus loftPolygonalBody(const std::vector<LoftSection> &stations, double thickness,
                             const char *seed, MCGShape **out, const LoftGuides &guide, bool unequal = false) {
     const auto &basis = stations.front();
@@ -3455,7 +3491,29 @@ MCGStatus loftPolygonalBody(const std::vector<LoftSection> &stations, double thi
     for (size_t i = 1; i < profiles.size(); ++i) {
         const auto &a = profiles[i - 1], &b = profiles[i];
         LoftRail rail{};
-        if (guide) {
+        double firstDepth = 0, lastDepth = 0;
+        if (unequal && guide.paired()) {
+            const auto axis = basis.normal * (stations.back().position > 0 ? 1 : -1);
+            const auto &first = guide.first[i - 1], &other = guide.opposite[i - 1];
+            std::array<gp_Pnt, 4> left, right;
+            if (auto s = loftRailPoints(first, guide.frame, axis, left); s.code != MCG_OK) { return s; }
+            if (auto s = loftRailPoints(other, guide.frame, axis, right); s.code != MCG_OK) { return s; }
+            const gp_Vec chord(right.front(), left.front());
+            const auto across = chord - axis * chord.Dot(axis);
+            if (across.Magnitude() <= tolerance) {
+                return status(MCG_INVALID_INPUT, "Choose opposite flat midpoints for the two guides.", MCG_INPUT_PATH);
+            }
+            const auto x = across.Normalized(), y = axis.Crossed(x);
+            const auto start = clippedGuideEnd(a.outer, x, y, thickness);
+            const auto end = clippedGuideEnd(b.outer, x, y, thickness);
+            if (!start || !end) {
+                return status(MCG_INVALID_INPUT, "For two guides on unequal polygons, join opposite flat midpoints on rectangles with four equal 45-degree corner cuts.", MCG_INPUT_PATH);
+            }
+            const auto checked = readPairedLoftRails(first, other, guide.frame, axis, *start, *end, thickness, rail);
+            if (checked.code != MCG_OK) { return checked; }
+            firstDepth = 2 * start->halfDepth;
+            lastDepth = 2 * end->halfDepth;
+        } else if (guide) {
             const auto axis = basis.normal * (stations.back().position > 0 ? 1 : -1);
             const PolygonGuide polygon{sides, angle, basis};
             const auto &span = guide.first[i - 1];
@@ -3479,10 +3537,14 @@ MCGStatus loftPolygonalBody(const std::vector<LoftSection> &stations, double thi
         const double height = std::abs(stations[i].position - stations[i - 1].position);
         if (unequal) {
             const auto area = [&](double t) {
+                // Paired guides add a strip between the two moving ends.
+                // Only two wall thicknesses of that strip survive in a duct.
+                const double depth = hollow ? 2 * thickness : firstDepth * (1 - t) + lastDepth * t;
                 return polygonSpanArea(a.outer, b.outer, basis.normal, t)
-                    - (hollow ? polygonSpanArea(a.inner, b.inner, basis.normal, t) : 0);
+                    - (hollow ? polygonSpanArea(a.inner, b.inner, basis.normal, t) : 0)
+                    + 2 * cubicValue(rail.halfSpanOffsets, t) * depth;
             };
-            // Each side changes linearly, so the area is quadratic.
+            // Without the guides each side changes linearly, so the area is quadratic.
             volume += guide ? rail.integrate(area) : height * (area(0) + 4 * area(0.5) + area(1)) / 6;
             continue;
         }
@@ -3571,7 +3633,7 @@ MCGStatus loftSections(const MCGCurve *curves, size_t curveCount, const MCGLoftS
         if (hasPolygons || (hasRectangles && !hasCircles && !hasRounded)) {
             const auto result = hasPolygons ? loftPolygonalBody(stations, thickness, seed, out, rails)
                                             : loftRectangularBody(stations, thickness, seed, out, rails);
-            if (rails.paired() || stations.front().count > 16
+            if ((rails.paired() && stations.front().count != 8) || stations.front().count > 16
                 || result.code != MCG_UNSUPPORTED_TOPOLOGY || result.input != MCG_INPUT_PROFILE) { return result; }
             return loftPolygonalBody(stations, thickness, seed, out, rails, true);
         }

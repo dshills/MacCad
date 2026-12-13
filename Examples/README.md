@@ -1429,3 +1429,13 @@ Change `notch_depth` from **18 to 30 mm**. All 16 notches reach farther toward t
 | [![Six millimeter flat between two corner arcs behind each cable](screenshots/117-aurora-round.png)](screenshots/117-aurora-round.png) | [![A single circular arc wraps around each cable](screenshots/117-aurora-u.png)](screenshots/117-aurora-u.png) |
 
 With `notch_depth` at **18 mm**, change `corner_diameter` from **0 to 6 mm**, then to **12 mm**. In **Blank Layout…**, the short flat between the two corner arcs disappears. The mouth and depth stay fixed. The U-slot files above show the final cut path.
+
+### 118 Nereid Jet Bank
+
+[Editable jet bank](118%20Nereid%20Jet%20Bank.maccad) · [Paired guides on clipped rectangles](../docs/solid-modeling.md#vary-the-width-of-a-clipped-rectangle) · [MCP](../docs/mcp.md#loft-along-a-guide-and-shell-a-solid)
+
+| 16 mm waist | 52 mm waist |
+| --- | --- |
+| [![Two banks of narrow copper and teal ducts on either side of the center bridge](screenshots/118-nereid-throat.png)](screenshots/118-nereid-throat.png) | [![The ten ducts flare outward while their inlet and outlet rims stay fixed](screenshots/118-nereid-plenum.png)](screenshots/118-nereid-plenum.png) |
+
+Change `waist` from **16 to 52 mm**. The ten ducts widen around the center bridge while both ends stay fixed. Open **Section** at **Z = 48 mm**. The area of metal in each duct grows from **139.31 to 283.31 mm²**. The four clipped corners and the 2 mm wall are easiest to see on the wider section.

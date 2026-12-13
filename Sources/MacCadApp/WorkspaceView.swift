@@ -4002,7 +4002,7 @@ private struct ModelingInspectorView: View {
                 ForEach(ExtrudeParameters.Mode.allCases, id: \.self) { Text($0.title).tag($0) }
             }.help("Create a new body, add lofted material, or cut a tapered opening")
             if command.accepts(.target) { bodyRoleField(.target) }
-            Text("Use parallel planes. Match parallel sides on convex polygons, or combine circles and aligned rectangles with a common corner style. Unequal polygon sides support one guide.")
+            Text("Use parallel planes. Match parallel sides on convex polygons, or combine circles and aligned rectangles with a common corner style. For two guides on a clipped rectangle, use four equal 45° cuts and opposite flat midpoints.")
                 .font(.caption).foregroundStyle(.secondary)
             Picker("Guide Rail", selection: field(\.loftGuide)) {
                 Text("None").tag(nil as CADID?)

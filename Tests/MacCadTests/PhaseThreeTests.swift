@@ -11024,6 +11024,40 @@ final class PhaseThreeTests: XCTestCase {
         assertSolid(reverse.scene.properties, volume: factor * 2 * (18 + 16), volumeAccuracy: 1e-6)
     }
 
+    func testPairedRailsKeepClippedCornersAndRejectAnInteriorPinch() async throws {
+        let service = geometry
+        let profile = SketchDraft.polygon([Point2(10, -5), Point2(10, 5), Point2(7, 8), Point2(-7, 8),
+                                           Point2(-10, 5), Point2(-10, -5), Point2(-7, -8), Point2(7, -8)])
+        let plane = SketchFrame(.xy)
+        let sections = [(CADID(), profile, plane), (CADID(), profile, plane.offsetAlongNormal(by: 30))]
+        func guides(_ right: Double, _ left: Double) -> (SketchDraft, SketchFrame) {
+            let first = SketchEntity(.spline(start: Point2(10, 0), control1: Point2(right, 10),
+                                             control2: Point2(right, 20), end: Point2(10, 30)))
+            let second = SketchEntity(.spline(start: Point2(-10, 30), control1: Point2(left, 20),
+                                              control2: Point2(left, 10), end: Point2(-10, 0)))
+            return (SketchDraft(entities: [second, first]), SketchFrame(.xz))
+        }
+        // At the midpoint the outer span grows from 20 to 32 mm. Over
+        // the full stroke the extra width averages 8 mm.
+        for hollow in [false, true] {
+            let body = try await service.loft(hollow ? Array(sections.reversed()) : sections, id: CADID(),
+                                               wallThickness: hollow ? 2 : nil, rail: guides(22, -14))
+            let insideCut = 3 - 2 * (2 - sqrt(2.0))
+            func area(_ width: Double) -> Double {
+                width * 16 - 18 - (hollow ? (width - 4) * 12 - 2 * insideCut * insideCut : 0)
+            }
+            assertSolid(try await service.properties(of: body), volume: 30 * area(28), volumeAccuracy: 1e-4)
+            let slice = try await service.section(of: body, origin: SIMD3(0, 0, 15), normal: SIMD3(0, 0, 1))
+            let section = try XCTUnwrap(slice)
+            XCTAssertEqual(section.area, area(32), accuracy: 1e-4)
+            XCTAssertEqual(section.centroid.x, 3, accuracy: 1e-4)
+        }
+        // Minimum half-width 3.25 fits the outer clip but consumes the inner flat.
+        try await expectGeometryFailure("The inner bevels crossed between stations.") {
+            _ = try await service.loft(sections, id: CADID(), wallThickness: 2, rail: guides(1, -1))
+        } verify: { error in XCTAssertEqual(error.fields, [.path]) }
+    }
+
     @MainActor func testTrapezoidalLoftKeepsIndependentOffsetsThroughAGuideAndReversal() async throws {
         let history = makeHistory()
         let lower = Feature.sketch(.polygon([Point2(-12, -3), Point2(12, -3), Point2(6, 3), Point2(-6, 3)]))
