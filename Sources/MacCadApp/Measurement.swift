@@ -193,7 +193,19 @@ extension SceneDocument {
 
 struct ClearanceReport {
     static let limit = 256
-    enum Status: String { case overlap, contact, belowMinimum, clear }
+    enum Status: String {
+        case overlap, contact, belowMinimum, clear
+
+        init(_ reading: BodyClearance, minimum: Double) {
+            if reading.overlapVolume > 0 { self = .overlap; return }
+            if reading.distance == 0 { self = .contact; return }
+            // Subtracting world points can lose a few bits even for a nominally exact gap.
+            // Retain the raw OCCT distance and absorb only coordinate-scale rounding at equality.
+            let magnitude = max(simd_reduce_max(simd_abs(reading.firstPoint)), simd_reduce_max(simd_abs(reading.secondPoint)))
+            let roundoff = max(1e-12, 8 * magnitude.ulp)
+            self = minimum - reading.distance > roundoff ? .belowMinimum : .clear
+        }
+    }
     struct Pair {
         let first: CADID, second: CADID
         let reading: BodyClearance
@@ -239,11 +251,7 @@ struct ClearanceReport {
                 try Task.checkCancellation()
                 let reading = try await geometry.clearance(between: first.scene.solid, and: second.scene.solid,
                                                            includeOverlapMesh: false)
-                let status: Status
-                if reading.overlapVolume > 0 { status = .overlap }
-                else if reading.distance == 0 { status = .contact }
-                else if reading.distance < minimum { status = .belowMinimum }
-                else { status = .clear }
+                let status = Status(reading, minimum: minimum)
                 pairs.append(Pair(first: first.id, second: second.id, reading: reading, status: status))
             }
         }

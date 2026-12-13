@@ -1083,6 +1083,8 @@ Pass `fit` with the document and revision to the tool. Read `passed`, `issueCoun
 | `belowMinimum` | Positive gap smaller than the requested minimum. |
 | `clear` | Positive gap that meets the minimum, which defaults to zero. |
 
+The check preserves the measured distance. At a positive gap equal to the threshold, it allows for floating-point rounding in the closest-point coordinates. Contact and overlap still fail.
+
 Except for overlap, each item also gives a closest pair of world points in `firstPointMM` and `secondPointMM`. Distances use the assembled solids, independent of camera, section and exploded display. This checks a single position. Check the motion separately for travel between positions.
 
 To enforce the gap during a proposed edit, pass these steps to `maccad_preview_plan`.

@@ -3204,6 +3204,20 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertFalse(positions.contains { $0 > 2 + 1e-8 && $0 < 6 - 1e-8 })
     }
 
+    func testClearanceAtTheMinimumAllowsCoordinateRoundoffButRejectsRealShortfalls() {
+        func status(_ distance: Double, origin: Double) -> ClearanceReport.Status {
+            let gap = BodyClearance(distance: distance, overlapVolume: 0,
+                                    firstPoint: SIMD3(origin, 0, 0), secondPoint: SIMD3(origin + distance, 0, 0),
+                                    overlapMesh: nil)
+            return ClearanceReport.Status(gap, minimum: 0.5)
+        }
+        XCTAssertEqual(status(0.4999999999999793, origin: 149), .clear)
+        XCTAssertEqual(status(0.5 - 1e-11, origin: 99_000), .clear)
+        XCTAssertEqual(status(0.5 - 1e-9, origin: 99_000), .belowMinimum)
+        XCTAssertEqual(status(0.499999, origin: 149), .belowMinimum)
+        XCTAssertEqual(status(0, origin: 149), .contact)
+    }
+
     @MainActor func testClearanceGroupsUseActiveBodiesAndInspectTheSelectedPair() async throws {
         let history = makeHistory()
         for x in [0.0, 8, 24] {
