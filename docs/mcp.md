@@ -669,6 +669,24 @@ For `maccad_shell` with `method: "offset"` or `method: "outward"`, pass up to 15
 
 Omit `formulas` for fixed dimensions. For the single-opening `enclosure` method, you can also bind `floorThickness` when a numeric floor thickness is enabled. Inspect [Hydra](../Examples/README.md#56-hydra-flow-straightener) to see patterned through shells. In [Borealis](../Examples/README.md#57-borealis-gauge-carousel), set `jacket` to 3 mm and use `maccad_measure` with `kind: "clearance"` on **Sleeve 1** and **Gauge 1**. The outward walls preserve the 0.25 mm gap.
 
+### Shell a closed solid
+
+For a sealed cavity, supply a body ID in `maccad_shell` and omit `opening`, `additionalOpenings` and `floorThickness`. Use `sealedInward` to keep the outside size or `sealedOutward` to preserve the inside fit. This plan step assumes a previous solid named `blank` and a length parameter named `skin`.
+
+```json
+{
+  "command": "maccad_shell",
+  "arguments": {
+    "body": "$blank.bodyID",
+    "method": "sealedInward",
+    "thickness": 2,
+    "formulas": {"thickness": "skin"}
+  }
+}
+```
+
+In [Delphinus](../Examples/README.md#68-delphinus-float-gauge), call `maccad_measure_section` with the **Float chamber** ID in `bodyIDs` and `"section":{"axis":"y","offset":0}`. Changing `skin` from 2 to 5 mm increases the cut material area from 592 to 1,360 mm².
+
 ### Revolve and drill holes
 
 `maccad_revolve` and `maccad_hole` open a native modeling-plan preview. Call either with the current `revision`, or put both in `maccad_preview_plan` and pass body and feature aliases between steps. Use `maccad_plan_status` to review the geometry. Apply commits the complete plan in one Undo step. Each step reports `targetVersions` in authored stock order.

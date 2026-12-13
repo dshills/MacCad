@@ -4998,14 +4998,13 @@ private struct ModelingInspectorView: View {
     }
 
     private var shellFields: some View {
-        let openings = command.target.map { document.shellOpeningChoices(for: $0) } ?? [], unit = document.unit
-        let canChooseOpening = document.canPickModelPlaneFace && !openings.isEmpty && !document.isCheckingShellOpenings
+        let unit = document.unit
         return VStack(alignment: .leading, spacing: 8) {
             Picker("Method", selection: Binding(get: { command.offsetShell }, set: { enabled in
                 document.changeCommand {
                     $0.offsetShell = enabled
                     if enabled { $0.setIndependentShellFloor(false, unit: unit) }
-                    else { $0.shellOpening = nil; $0.extraShellOpenings = [] }
+                    else { $0.sealedShell = false; $0.shellOpening = nil; $0.extraShellOpenings = [] }
                 }
             })) {
                 Text("Enclosure").tag(false)
@@ -5021,9 +5020,31 @@ private struct ModelingInspectorView: View {
                 Text(command.outwardShell ? "Keep the inside fit. Walls grow outside the original solid."
                                           : "Keep the outside size. Walls grow into the original solid.")
                     .font(.caption).foregroundStyle(.secondary)
-                Text("Add openings by menu or Shift-click during face picking.")
+                Toggle("Sealed cavity", isOn: Binding(get: { command.sealedShell }, set: { enabled in
+                    document.changeCommand { $0.sealedShell = enabled }
+                }))
+                Text(command.sealedShell ? "Keep every face. Use Section to inspect the enclosed space."
+                                         : "Add openings by menu or Shift-click during face picking.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            if !command.sealedShell { shellOpeningFields }
+            labeledDimension("Wall Thickness (\(unit.rawValue))", label: "Wall thickness", input: .amount, maxWidth: 130)
+                .help("Measure perpendicular to the outside wall, including on tapered faces.")
+            if !command.offsetShell {
+                Toggle("Independent Floor Thickness", isOn: Binding(get: { command.hasIndependentShellFloor }, set: { enabled in
+                    document.changeCommand { $0.setIndependentShellFloor(enabled, unit: unit) }
+                }))
+                if command.hasIndependentShellFloor {
+                    labeledDimension("Floor Thickness (\(unit.rawValue))", label: "Floor thickness", input: .floorThickness, maxWidth: 130)
+                } else { Text("The floor uses the wall thickness.").font(.caption).foregroundStyle(.secondary) }
+            }
+        }
+    }
+
+    private var shellOpeningFields: some View {
+        let openings = command.target.map { document.shellOpeningChoices(for: $0) } ?? [], unit = document.unit
+        let canChooseOpening = document.canPickModelPlaneFace && !openings.isEmpty && !document.isCheckingShellOpenings
+        return Group {
             HStack(spacing: 7) {
                 Picker("Opening", selection: Binding(get: { command.shellOpening }, set: { document.setShellOpening($0) })) {
                     if command.shellOpening == nil { Text("Select opening face").tag(nil as String?).disabled(true) }
@@ -5066,16 +5087,6 @@ private struct ModelingInspectorView: View {
                 if let cavity = depths.cavity {
                     LabeledContent("Cavity Depth", value: unit.formatEditableLength(cavity))
                 }
-            }
-            labeledDimension("Wall Thickness (\(unit.rawValue))", label: "Wall thickness", input: .amount, maxWidth: 130)
-                .help("Measure perpendicular to the outside wall, including on tapered faces.")
-            if !command.offsetShell {
-                Toggle("Independent Floor Thickness", isOn: Binding(get: { command.hasIndependentShellFloor }, set: { enabled in
-                    document.changeCommand { $0.setIndependentShellFloor(enabled, unit: unit) }
-                }))
-                if command.hasIndependentShellFloor {
-                    labeledDimension("Floor Thickness (\(unit.rawValue))", label: "Floor thickness", input: .floorThickness, maxWidth: 130)
-                } else { Text("The floor uses the wall thickness.").font(.caption).foregroundStyle(.secondary) }
             }
         }
     }

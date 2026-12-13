@@ -1521,7 +1521,7 @@ public struct PartEvaluator: Sendable {
             let caps = stock.map { result.shellOpenings(for: target.version, stock: $0) }
             let frame = caps?.start != nil || caps?.end != nil ? stock?.frame : nil
             let solid = try await resolvingReference(from: target.version.featureId, role: .support) {
-                try await geometry.shell(target.scene.solid, opening: input.openings[0], frame: frame,
+                try await geometry.shell(target.scene.solid, opening: input.openings.first, frame: frame,
                                          additionalOpenings: Array(input.openings.dropFirst()),
                                          thickness: parameters.thickness, floorThickness: parameters.floorThickness,
                                          method: parameters.method, id: feature.id)

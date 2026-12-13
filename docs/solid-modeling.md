@@ -435,6 +435,12 @@ Choose **Model → Shell → Method → General Offset** for other solids with a
 
 For a hexagonal socket, extrude a regular hexagon 20 mm, choose **General Offset**, pick the top face and enter 2 mm. The interior floor sits 2 mm above the bottom. Edit the wall thickness to move it along with the side walls.
 
+### Make a sealed cavity
+
+Choose **Model → Shell → General Offset**, enable **Sealed cavity**, then enter **Wall Thickness**. **Inward** preserves the exterior and any through bores. **Outward** treats the chosen solid as the enclosed space and builds around it. The shell uses a uniform thickness on every face. Use **Section** to inspect it.
+
+Start with one solid without a sealed pocket. The offset must leave one connected cavity with no collapsed walls. If it fails, try a smaller thickness. For example, in [Delphinus](../Examples/README.md#68-delphinus-float-gauge) the center bore stays open while a sealed chamber runs around the guide.
+
 ### Keep a fixed inside fit
 
 Use **General Offset → Direction → Outward** to build a wall around an existing solid. Start with the space you need inside, including clearance for mating parts. Open the top and enter a wall thickness. On a straight prism the floor extends below the original base, while its inner surface stays put. Open both ends to keep the original length.

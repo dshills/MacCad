@@ -2019,6 +2019,21 @@ def check_multi_shell(client, scratch):
     call("close_document")
 
 
+    for method, volume, middle, cap in [("sealedInward", 20*14*8 - 18*12*6, 64, 280),
+                                         ("sealedOutward", 22*16*10 - 20*14*8, 72, 352)]:
+        doc = client.call("new_document")["id"]
+        sealed = dict(body="$blank.bodyID", method=method, thickness=1, formulas=dict(thickness="skin"))
+        for conflict in [dict(opening=primary), dict(additionalOpenings=[base]), dict(floorThickness=1), dict(method="offset")]:
+            stage(dict(sealed, **conflict), "failed")
+        ready = stage(sealed, "ready")
+        body = call("apply_plan", planId=ready["planId"])["bodies"][0]
+        assert math.isclose(body["volumeMM3"], volume)
+        for z, area in [(4, middle), (0.5 if method == "sealedInward" else -0.5, cap)]:
+            assert math.isclose(edit("measure_section", section=dict(axis="z", offset=z))["sumAreaMM2"], area)
+        call("save_document", path=str(scratch / (method + ".maccad")))
+        call("close_document")
+
+
 def check_body_mirror(client, scratch):
     doc = client.call("new_document")["id"]
 

@@ -8129,8 +8129,8 @@ MCGStatus mcg_shell_offset_faces(const MCGShape *target, const char *const *open
     if (!out || !seed || !*seed) { return status(MCG_INVALID_INPUT, "Shell requires an output and feature ID."); }
     *out = nullptr;
     if (!target) { return status(MCG_MISSING_INPUT, "Choose a solid to shell.", MCG_INPUT_TARGET); }
-    if (!openingKeys || count == 0 || count > 16) {
-        return status(MCG_INVALID_INPUT, "Pick one to sixteen planar opening faces.", MCG_INPUT_SUPPORT);
+    if ((!openingKeys && count) || count > 16) {
+        return status(MCG_INVALID_INPUT, "Pick up to sixteen planar opening faces.", MCG_INPUT_SUPPORT);
     }
     if (!dimension(thickness)) { return status(MCG_INVALID_INPUT, "Enter a positive wall thickness.", MCG_INPUT_AMOUNT); }
     return guarded([&] {
@@ -8164,20 +8164,59 @@ MCGStatus mcg_shell_offset_faces(const MCGShape *target, const char *const *open
         }
         BRepOffsetAPI_MakeThickSolid operation;
         const auto invalid = status(MCG_INVALID_SHAPE, "The offset could not form one closed shell. Reduce the thickness or choose another face.", MCG_INPUT_AMOUNT);
-        operation.MakeThickSolidByJoin(stock.solid, remove, outward ? thickness : -thickness, tolerance, BRepOffset_Skin,
-                                       false, false, GeomAbs_Intersection, true);
-        if (!operation.IsDone() || operation.Shape().IsNull()
-            || oneValidSolid(operation.Shape(), after).code != MCG_OK) { return invalid; }
-        if (outward) {
+        // With no openings, offset the complete boundary and subtract the
+        // smaller volume. A valid sealed part has exactly two disjoint skins.
+        const auto distance = outward ? thickness : -thickness;
+        if (!count) {
+            if (mapShapes(stock.solid, TopAbs_SHELL).Extent() != 1) {
+                return status(MCG_INVALID_INPUT, "Choose a solid without existing sealed cavities.", MCG_INPUT_TARGET);
+            }
+            operation.PerformByJoin(stock.solid, distance, tolerance, BRepOffset_Skin, false, false, GeomAbs_Intersection, true);
+        } else {
+            operation.MakeThickSolidByJoin(stock.solid, remove, distance, tolerance, BRepOffset_Skin,
+                                           false, false, GeomAbs_Intersection, true);
+        }
+        if (!operation.IsDone() || operation.Shape().IsNull()) { return invalid; }
+        if (const auto measured = oneValidSolid(operation.Shape(), after); measured.code != MCG_OK) {
+            return count ? invalid : measured;
+        }
+        auto solid = soleSolid(operation.Shape());
+        BRepAlgoAPI_Cut hollow;
+        if (!count) {
+            const double expected = outward ? after.volume - before.volume : before.volume - after.volume;
+            if (!(expected > 0)) { return status(MCG_INVALID_SHAPE, "The offset would invert the cavity.", MCG_INPUT_AMOUNT); }
+            if (!runBoolean(hollow, outward ? solid : stock.solid, outward ? stock.solid : solid)
+                || hollow.HasWarnings() || hollow.Shape().IsNull()) {
+                return status(MCG_INVALID_SHAPE, "Could not subtract the enclosed cavity.", MCG_INPUT_AMOUNT);
+            }
+            MCGProperties wall{};
+            if (const auto cut = oneValidSolid(hollow.Shape(), wall); cut.code != MCG_OK) { return cut; }
+            if (std::abs(wall.volume - expected) > std::max(1e-6, expected * 1e-7)) {
+                return status(MCG_INVALID_SHAPE, "The offset would leave part of the cavity exposed.", MCG_INPUT_AMOUNT);
+            }
+            after = wall;
+            solid = soleSolid(hollow.Shape());
+        } else if (outward) {
             // A thick outer wall can exceed the stock volume. Instead check that
             // none of the new material intrudes into the specified cavity.
             BRepAlgoAPI_Common overlap;
             if (!runBoolean(overlap, stock.solid, operation.Shape()) || overlap.HasWarnings()
                 || overlap.Shape().IsNull() || TopExp_Explorer(overlap.Shape(), TopAbs_SOLID).More()) { return invalid; }
         } else if (!(after.volume < before.volume)) { return invalid; }
-        auto result = makeResultShape(soleSolid(operation.Shape()), target->bodyKey);
+        auto result = makeResultShape(solid, target->bodyKey);
         const auto shells = mapShapes(result->solid, TopAbs_SHELL);
-        if (shells.Extent() != 1 || !BRep_Tool::IsClosed(shells(1))) { return invalid; }
+        if (shells.Extent() != (count ? 1 : 2) || !BRep_Tool::IsClosed(shells(1))) { return invalid; }
+        if (!count) {
+            if (!BRep_Tool::IsClosed(shells(2))) { return status(MCG_INVALID_SHAPE, "The inner shell is open.", MCG_INPUT_AMOUNT); }
+            // Offsetting past a narrow section can produce an inverted but
+            // otherwise valid inner solid. Reject a collapsed wall.
+            BRepExtrema_DistShapeShape gap(shells(1), shells(2), Precision::Confusion());
+            if (!gap.IsDone() || !(gap.Value() >= thickness - tolerance)) {
+                return status(MCG_INVALID_SHAPE, "The sealed shell has a thin spot. Reduce wall thickness.", MCG_INPUT_AMOUNT);
+            }
+        }
+        // The disjoint cut retains both skins. Use the offset history to
+        // identify generated faces on the wall opposite each stock face.
         mapHistory(*result, operation, {&stock});
         const auto faces = mapShapes(result->solid, TopAbs_FACE);
         for (const auto &source : preferredTags(stock)) {

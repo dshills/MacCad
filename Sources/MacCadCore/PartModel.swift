@@ -1115,7 +1115,11 @@ public struct ShellParameters: Codable, Equatable, Sendable {
     public var effectiveFloorThickness: Double { floorThickness ?? thickness }
 
     /// Absent on the original analytic enclosure feature.
-    public enum Method: String, Codable, Sendable { case offset, outward }
+    public enum Method: String, Codable, Sendable {
+        case offset, outward, sealedInward, sealedOutward
+        public var isSealed: Bool { self == .sealedInward || self == .sealedOutward }
+        public var isOutward: Bool { self == .outward || self == .sealedOutward }
+    }
     public let method: Method?
 
     public init(thickness: Double, floorThickness: Double? = nil, method: Method? = nil) throws {
@@ -2824,6 +2828,12 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
     func validatedShellInputs() throws -> (target: BodyVersion, openings: [String]) {
         guard case .shell(let shell) = parameters, case .target(let target)? = inputs.first else {
             throw GeometryFailure(.invalidInput, "Select a body to shell.", fields: .target)
+        }
+        if shell.method?.isSealed == true {
+            guard inputs.count == 1 else {
+                throw GeometryFailure(.invalidInput, "A sealed shell cannot remove faces.", fields: .support)
+            }
+            return (target, [])
         }
         let limit = shell.method != nil ? ShellParameters.maxOpenings : 1
         guard (1...limit).contains(inputs.count - 1) else {

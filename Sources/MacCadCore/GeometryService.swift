@@ -1694,27 +1694,31 @@ public final class GeometryService: Sendable {
         }
     }
 
-    func shell(_ solid: Solid, opening: String, frame: SketchFrame?, additionalOpenings: [String] = [], thickness: Double,
+    func shell(_ solid: Solid, opening: String?, frame: SketchFrame?, additionalOpenings: [String] = [], thickness: Double,
                floorThickness: Double? = nil, method: ShellParameters.Method? = nil, id: CADID) async throws -> Solid {
         if let method {
             guard floorThickness == nil else {
                 throw GeometryFailure(.invalidInput, "General Offset uses one thickness on all faces.", fields: .floorThickness)
             }
+            let openings = [opening].compactMap { $0 } + additionalOpenings
+            guard method.isSealed ? openings.isEmpty : opening != nil else {
+                throw GeometryFailure(.invalidInput, "Check the opening faces for this shell method.", fields: .support)
+            }
             return try await run {
-                try Self.withCStrings([opening] + additionalOpenings) { keys in
+                try Self.withCStrings(openings) { keys in
                     try keys.withUnsafeBufferPointer { buffer in
                         try id.description.withCString { seed in
                             try self.makeSolid {
                                 mcg_shell_offset_faces(solid.pointer, buffer.baseAddress, buffer.count, thickness,
-                                                       method == .outward ? 1 : 0, seed, $0)
+                                                       method.isOutward ? 1 : 0, seed, $0)
                             }
                         }
                     }
                 }
             }
         }
-        guard additionalOpenings.isEmpty else {
-            throw GeometryFailure(.invalidInput, "General Offset is required for multiple openings.", fields: .support)
+        guard let opening, additionalOpenings.isEmpty else {
+            throw GeometryFailure(.invalidInput, "Enclosure requires one opening.", fields: .support)
         }
         return try await runWithCString(opening) { key in
             try id.description.withCString { seed in

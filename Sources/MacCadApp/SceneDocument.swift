@@ -7864,11 +7864,10 @@ final class SceneDocument: ObservableObject {
             || selectedFeature.map(canDrillSketchPlane) == true
         case .repeatFeature: return !eligibleRepeatSources(limit: 1).isEmpty
         case .thread: return componentBodies().contains { !threadWallChoices(on: $0.version).isEmpty }
-        case .shell: return componentBodies().contains { canShell($0.version) }
         case .boolean: return authoringPart.bodies.count >= 2 && !componentBodies().isEmpty
         case .bodyInstance, .fittedPart:
             return !authoringPart.bodies.isEmpty
-        case .chamfer, .fillet, .transform, .bodyScale, .bodyPattern, .bodyMirror, .bodySplit, .draft:
+        case .chamfer, .fillet, .transform, .bodyScale, .bodyPattern, .bodyMirror, .bodySplit, .draft, .shell:
             return !componentBodies().isEmpty
         }
     }
@@ -8440,9 +8439,9 @@ final class SceneDocument: ObservableObject {
         } else { nil }
         let focused = componentFocusedBodies
         let suggested = focused.first?.version ?? support ?? componentVisibleBodies.first {
-            (kind != .shell || canShell($0.version)) && (kind != .thread || !threadWallChoices(on: $0.version).isEmpty)
+            kind != .thread || !threadWallChoices(on: $0.version).isEmpty
         }?.version
-        let target = focused.count > 1 || (kind == .shell && !canShell(suggested)) ? nil : suggested
+        let target = focused.count > 1 ? nil : suggested
         let otherVisible = kind == .boolean ? authoringPart.visibleBodies.filter { $0.id != target?.bodyId } : []
         let tools = otherVisible.count == 1 ? otherVisible.map(\.version) : []
         let splitOffset = kind == .bodySplit ? centeredSplitOffset(target, on: .yz) : nil
@@ -8473,6 +8472,7 @@ final class SceneDocument: ObservableObject {
                     ? modelPlaneFaceKey(face.key, on: body) : shellOpeningKey(face.key, on: face.version)
             }
             draft.shellOpening = selectedOpening ?? defaultShellOpening(for: target)
+            if requiresSealedShell(target) { draft.offsetShell = true; draft.sealedShell = true }
         }
         if kind == .bodyPattern {
             draft.patternKind = .rectangular
@@ -8540,7 +8540,9 @@ final class SceneDocument: ObservableObject {
         return body.scene.mesh.hasPersistentPlanarFace(for: key) ? key : nil
     }
 
-    private func canShell(_ version: BodyVersion?) -> Bool { version.flatMap { authoringPart.versions[$0]?.scene.mesh.hasPersistentPlanarFace } == true }
+    private func requiresSealedShell(_ version: BodyVersion?) -> Bool {
+        version.flatMap { authoringPart.versions[$0]?.scene.mesh.hasPersistentPlanarFace } == false
+    }
 
     private func defaultShellOpening(for version: BodyVersion?) -> String? {
         guard let version else { return nil }
@@ -9521,7 +9523,8 @@ final class SceneDocument: ObservableObject {
         case .shell(let p):
             var draft = editor(.shell, amount: Dimensions.format(p.thickness, unit: unit), value: p.thickness)
             draft.offsetShell = p.method != nil
-            draft.outwardShell = p.method == .outward
+            draft.outwardShell = p.method?.isOutward == true
+            draft.sealedShell = p.method?.isSealed == true
             if let floor = p.floorThickness {
                 draft.hasIndependentShellFloor = true; draft.shellFloorThickness = draft.exactDimensionText(floor, for: .floorThickness, unit: unit)
             }
@@ -10268,7 +10271,7 @@ final class SceneDocument: ObservableObject {
     var canPickModelPlaneFace: Bool {
         guard let command, command.picksModelFace, confirmation == nil, !fileFinalizing, !isWorking || isPreviewing else { return false }
         switch command.kind {
-        case .shell: return command.target.map { !shellOpeningChoices(for: $0).isEmpty } ?? false
+        case .shell: return !command.sealedShell && (command.target.map { !shellOpeningChoices(for: $0).isEmpty } ?? false)
         case .chamfer: return !chamferReferenceFaces.isEmpty
         case .draft: return command.target != nil
         case .bodyPattern: return !midplaneBodies(before: command.id).isEmpty
@@ -12132,7 +12135,6 @@ final class SceneDocument: ObservableObject {
         }
         let bodies = componentBodies(before: command.id)
         switch command.kind {
-        case .shell: return bodies.filter { canShell($0.version) }
         case .thread: return bodies.filter { !threadWallChoices(on: $0.version).isEmpty }
         default: return bodies
         }
@@ -12494,7 +12496,7 @@ final class SceneDocument: ObservableObject {
             reportInputIssue("Choose an available Lead Screw as the source.", field: .target); return
         }
         if command.kind == .shell, let version, !commandBodies(for: command).contains(where: { $0.version == version }) {
-            reportInputIssue("Select a body with a persistent planar face.", field: .target); return
+            reportInputIssue("Select a body available before this shell.", field: .target); return
         }
         if role == .tool, let version {
             if version.bodyId == command.target?.bodyId { reportInputIssue("Choose a different body as the tool.", field: .tool); return }
@@ -12515,7 +12517,15 @@ final class SceneDocument: ObservableObject {
                 guard value.target != version else { return }
                 value.target = version
                 if let nutDefaultSource { value.suggestMatchingNutDimensions(for: nutDefaultSource, unit: unit) }
-                if value.kind == .shell { value.shellOpening = defaultShellOpening(for: version); value.extraShellOpenings = [] }
+                if value.kind == .shell {
+                    if requiresSealedShell(version) {
+                        value.offsetShell = true
+                        value.sealedShell = true
+                        value.setIndependentShellFloor(false, unit: unit)
+                    }
+                    value.shellOpening = value.sealedShell ? nil : defaultShellOpening(for: version)
+                    value.extraShellOpenings = []
+                }
                 if value.kind == .draft { value.draftNeutral = nil; value.draftWalls = []; value.draftWallChoices = [] }
                 if value.kind == .thread {
                     let walls = version.map(threadWallChoices(on:)) ?? []

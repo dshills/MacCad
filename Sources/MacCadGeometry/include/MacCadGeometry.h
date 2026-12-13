@@ -358,6 +358,7 @@ typedef struct {
 MCGStatus mcg_shell_face_options(const MCGShape *target, MCGShellOpening *openings, size_t capacity, size_t *count);
 MCGStatus mcg_shell_offset(const MCGShape *target, const char *openingKey, double thickness,
                            const char *seed, MCGShape **out);
+// Zero openings explicitly requests a sealed shell with one interior cavity.
 MCGStatus mcg_shell_offset_faces(const MCGShape *target, const char *const *openingKeys, size_t count,
                                  double thickness, int32_t outward, const char *seed, MCGShape **out);
 MCGStatus mcg_shell_from_face(const MCGShape *target, const char *openingKey, double wallThickness,

@@ -862,4 +862,14 @@ Open **Model → Assembly Motion…**. Set **Dial** to **360°**, enter **0.19 m
 
 Change `outer_radius` from **55 mm** to **64 mm**. Only the outer 24 vents move. Edit **Air screen → Punches (64)…** and click **Ring 24**. Choose **Single** to reduce the total to 41. Choose **Ring** again to restore all 64 before leaving the editor.
 
+### 68 Delphinus Float Gauge
+
+[Editable assembly](68%20Delphinus%20Float%20Gauge.maccad) · [Sealed shells](../docs/solid-modeling.md#make-a-sealed-cavity) · [MCP](../docs/mcp.md#shell-a-closed-solid)
+
+| Float gauge | 2 mm wall | 5 mm wall |
+| --- | --- | --- |
+| [![Blue float gauge and graduated center guide](screenshots/68-delphinus-gauge.png)](screenshots/68-delphinus-gauge.png) | [![Two cuts through the thin annular chamber](screenshots/68-delphinus-cut.png)](screenshots/68-delphinus-cut.png) | [![Thicker walls inside the same envelope](screenshots/68-delphinus-thick.png)](screenshots/68-delphinus-thick.png) |
+
+Set **Section** to **Y = 0 mm**. The two empty rectangles belong to the same ring-shaped cavity. Change `skin` from **2 mm** to **5 mm**. Each opening in the cut shrinks from **42 × 28 mm** to **36 × 22 mm**. The outside diameter stays at **136 mm** and the center bore stays at **44 mm**.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

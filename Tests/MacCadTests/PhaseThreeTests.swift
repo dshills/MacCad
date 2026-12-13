@@ -6767,6 +6767,45 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(importedProperties.volume, expectedVolume(outlet: 11, depth: 30, floor: 5), accuracy: 1e-6)
     }
 
+    @MainActor func testSealedShellKeepsClosedCavityAndFaceIdentityAcrossEdits() async throws {
+        let history = makeHistory()
+        let sketch = Feature.sketch(try SketchDraft.rectangle(Point2(250, 120), Point2(270, 134)))
+        try await append([sketch, .extrude(sketch.id, distance: 8)], to: history)
+        let stock = try firstBody(in: history)
+        let top = try await stock.planarFace(normal: SIMD3(0, 0, 1), geometry: geometry)
+        var command = ModelCommand(kind: .shell, target: stock.version, amount: "1")
+        command.offsetShell = true
+        command.shellOpening = top
+        command.sealedShell = true
+        XCTAssertFalse(command.picksModelFace)
+        let shell = try command.feature(unit: .mm)
+        XCTAssertEqual(shell.inputs, [.target(stock.version)])
+        try await append([shell], to: history)
+        let result = try firstBody(in: history)
+        assertSolid(result.scene.properties, volume: 20 * 14 * 8 - 18 * 12 * 6, volumeAccuracy: 1e-5)
+        let inside = try await result.planarFace(normal: SIMD3(0, 0, -1), offset: -7, geometry: geometry)
+        try await editFeature(shell.id, in: history) { $0.parameters = .shell(try .init(thickness: 2, method: .sealedInward)) }
+        let reopened = try await roundTrip(history, named: "Closed shell.maccad")
+        let body = try firstBody(in: reopened)
+        let ceiling = try await geometry.plane(ofFace: inside, on: body.scene.solid)
+        XCTAssertEqual(ceiling.origin.z, 6, accuracy: 1e-6)
+        let doc = try await openDocument(copyOf: reopened.package)
+        defer { doc.cancelOperations() }
+        doc.editFeature(shell.id)
+        XCTAssertEqual(doc.command?.sealedShell, true)
+        doc.changeCommand { $0.outwardShell = true }
+        await doc.applyCommand { _ in }
+        let outer = try doc.firstBody()
+        assertSolid(outer.scene.properties, volume: 24 * 18 * 12 - 20 * 14 * 8, volumeAccuracy: 1e-5)
+        XCTAssertEqual(outer.scene.properties.minimum.x, 248, accuracy: 1e-6)
+        let retained = try await geometry.plane(ofFace: top, on: outer.scene.solid)
+        XCTAssertEqual(retained.origin.z, 8, accuracy: 1e-6)
+        do {
+            _ = try await geometry.shell(stock.scene.solid, opening: nil, frame: nil, thickness: 5, method: .sealedInward, id: CADID())
+            XCTFail("An inward wall exceeding half the height collapses the cavity")
+        } catch is GeometryFailure {}
+    }
+
     @MainActor func testOutwardShellKeepsCavityWhenTheWallExceedsStockVolume() async throws {
         let history = makeHistory()
         let sketch = Feature.sketch(try SketchDraft.rectangle(.zero, Point2(20, 14)))

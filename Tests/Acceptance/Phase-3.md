@@ -4032,3 +4032,8 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 
 - On a disposable [Selene](../../Examples/README.md#67-selene-fan-guard) change `outer_radius` from 55 to 64 mm. Compare all 64 DXF and SVG centers with the flat punch table. Confirm the 24 outer holes move, all IDs survive reopening and the folded volume stays constant. Check for interference with the fan.
 - In **Punches**, switch **Ring 24** to **Single** and back. Verify the count changes from 64 to 41 and returns to 64. Replace a ring with a grid over MCP and confirm that center formulas are removed.
+
+## Sealed offset shells
+
+- Open a disposable [Delphinus](../../Examples/README.md#68-delphinus-float-gauge) and inspect **Sealed float**. Check that the editor shows **Sealed cavity** and no opening picker. Change `skin` from 2 to 5 mm. At Y = 0, the float chamber alone should cut 592 then 1,360 mm² of material. Save and reopen the edit.
+- On a fresh 20 × 14 × 8 mm block try a sealed 2 mm outward offset. Expect 24 × 18 × 12 mm overall and the original block as a cavity. An inward wall of 5 mm must fail without modifying the block.

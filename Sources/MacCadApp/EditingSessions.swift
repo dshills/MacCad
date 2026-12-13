@@ -1212,7 +1212,7 @@ struct ModelCommand: Equatable {
     var usesTransformPivot: Bool { kind == .bodyScale || (kind.usesRigidPlacement && !alignsReferences) }
     var alignmentNormalRelation = RigidTransform.FaceAlignment.NormalRelation.opposed
     var extraShellOpenings: [String] = []
-    var hole: HoleCommandDraft?, shellOpening: String?, hasIndependentShellFloor = false, offsetShell = false, outwardShell = false
+    var hole: HoleCommandDraft?, shellOpening: String?, hasIndependentShellFloor = false, offsetShell = false, outwardShell = false, sealedShell = false
     private var inactiveHoleOmissions: [PatternKind: Set<HolePatternPosition>] = [:]
     private var retainsInactiveHoleOrbit = false
     private var restoresPitchCircle = false
@@ -1419,7 +1419,7 @@ struct ModelCommand: Equatable {
     var modelFaceSupport: FeatureInput? {
         if kind.usesSolidPlane { return solidPlane }
         if kind == .bodyPattern { return patternFace }
-        if kind == .shell, let target, let shellOpening { return .face(target, shellOpening) }
+        if kind == .shell, !sealedShell, let target, let shellOpening { return .face(target, shellOpening) }
         if kind == .draft, let target, let draftNeutral { return .face(target, draftNeutral) }
         if usesChamferReferenceFace, let target, let chamferReferenceFace { return .face(target, chamferReferenceFace) }
         return isToFace ? endFace : hole?.support
@@ -1479,7 +1479,7 @@ struct ModelCommand: Equatable {
     var isToFace: Bool { (acceptsSweepExtent && sweepExtent == .toFace) || (!isSketchPlaneHole && hole?.depthKind == .toFace) }
     var endFaceField: ModelInputError.Field { kind == .hole ? .endFace : .support }
     var picksModelFace: Bool {
-        kind.usesSolidPlane || kind == .bodyPattern || kind == .shell || kind == .draft || isToFace
+        kind.usesSolidPlane || kind == .bodyPattern || (kind == .shell && !sealedShell) || kind == .draft || isToFace
             || (kind == .transform && alignsReferences) || usesChamferReferenceFace
     }
     var usesHoleSketchCenters: Bool { kind == .hole && hole?.usesSketchCenters == true }
@@ -1937,6 +1937,10 @@ struct ModelCommand: Equatable {
             return kind == .bodyMirror ? .bodyMirror(try .init(offset: offset, result: mirrorResult))
                 : .bodySplit(try .init(offset: offset, result: splitResult))
         case .shell:
+            if offsetShell && sealedShell {
+                return .shell(try .init(thickness: dimensionValue(.amount, unit: unit),
+                                        method: outwardShell ? .sealedOutward : .sealedInward))
+            }
             guard let support = modelFaceSupport else { throw ModelInputError("Choose a planar opening face.", fields: .support) }
             inputs.append(support)
             if offsetShell, let target {
