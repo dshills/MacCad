@@ -2409,15 +2409,7 @@ struct WorkspaceView: View {
                     if mode == .angle {
                         enumPicker("Pick", selection: Binding(get: { document.angleSource }, set: { document.setAngleSource($0) })).pickerStyle(.segmented)
                     }
-                    if mode == .massProperties {
-                        let names = document.bodyDisplayNames
-                        Picker("Body", selection: Binding(get: { document.focusedBody?.id }, set: { body in
-                            if let body { document.selectBody(body) } else { document.clearMeasurementSelection() }
-                        })) {
-                            Text("Select a body").tag(nil as CADID?)
-                            ForEach(document.part.bodies) { Text(names.label(for: $0.id, includingVisibility: true)).tag(Optional($0.id)) }
-                        }
-                    }
+                    if mode == .massProperties { massPropertiesScopeControls }
                     if mode == .clearance {
                         let names = document.bodyDisplayNames
                         ForEach(ClearanceBodyPair.Role.allCases, id: \.self) { role in
@@ -2442,6 +2434,8 @@ struct WorkspaceView: View {
                             case .distance where document.measuresSketchPoints: return nil
                             case .distance: return document.distanceSource.hint(after: document.picks.first?.kind)
                             case .angle: return document.angleSource.hint(selectingSecond: document.picks.count == 1)
+                            case .massProperties where document.massPropertiesScope == .visible:
+                                return "Show a body in the navigator or choose Body to inspect a hidden part."
                             case .pitchCircle where document.picks.count == 1: return "Shift-click two more rims on the same plane."
                             case .pitchCircle where document.picks.count == 2: return "Shift-click a third rim on the same plane."
                             default: return mode.hint
@@ -2496,6 +2490,24 @@ struct WorkspaceView: View {
                 Button("Done", action: document.finishMeasurement).keyboardShortcut(.cancelAction)
             }
         }.padding(14)
+    }
+
+    @ViewBuilder private var massPropertiesScopeControls: some View {
+        enumPicker("Scope", selection: Binding(get: { document.massPropertiesScope }, set: { document.setMassPropertiesScope($0) }))
+            .pickerStyle(.segmented)
+        if document.massPropertiesScope == .visible {
+            LabeledContent("Visible bodies", value: document.visibleMassBodyCount.formatted()).monospacedDigit()
+            Text("All bodies use the same density. Each body contributes its full volume and area, including overlaps and contact faces.")
+                .font(.caption).foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
+        } else {
+            let names = document.bodyDisplayNames
+            Picker("Body", selection: Binding(get: { document.focusedBody?.id }, set: { body in
+                if let body { document.selectBody(body) } else { document.clearMeasurementSelection() }
+            })) {
+                Text("Select a body").tag(nil as CADID?)
+                ForEach(document.part.bodies) { Text(names.label(for: $0.id, includingVisibility: true)).tag(Optional($0.id)) }
+            }
+        }
     }
 
     @ViewBuilder private var clearanceActions: some View {

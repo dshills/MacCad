@@ -4,6 +4,66 @@ import MacCadSketch
 import simd
 
 extension MacCadMCP {
+    static var measureTool: Tool {
+        let ids: Object = ["type": "array", "items": string, "minItems": 1, "uniqueItems": true]
+        return tool("measure", "Measure exact assembled B-rep geometry in millimeters. Supply body for edge length, face area, vertex position or clearance to otherBody. For mass choose exactly one of body, distinct bodyIDs or visible:true. Each placed solid counts separately, including overlaps. Optional uniform densityKgM3 adds mass in kg and centroidal inertia in kg·m². Supply revision to reject stale inputs.",
+                    ["revision": integer, "body": string, "kind": choice(["mass", "length", "area", "vertex", "clearance"]),
+                     "reference": string, "otherBody": string, "bodyIDs": ids, "visible": boolean,
+                     "densityKgM3": ["type": "number", "exclusiveMinimum": 0] as Object], requiring: ["kind"], readOnly: true)
+    }
+
+    func measureMass(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
+        let part = doc.part
+        let body: CADID? = try args.optional("body")
+        let selected: [CADID]? = try args.optional("bodyIDs")
+        let visible: Bool? = try args.optional("visible")
+        let density: Double? = try args.optional("densityKgM3")
+        guard args.values["reference"] == nil, args.values["otherBody"] == nil else {
+            throw MCPFailure("Mass measurements do not accept reference or otherBody.")
+        }
+        if let density, !density.isFinite || density <= 0 {
+            throw MCPFailure("Enter a positive finite density in kg/m³.")
+        }
+        let bodies: [EvaluatedBody]
+        switch (body, selected, visible) {
+        case (let id?, nil, nil): bodies = [try activeBody(id, in: part, authored: false)]
+        case (nil, let ids?, nil):
+            guard Set(ids).count == ids.count else { throw MCPFailure("Choose distinct active bodies.") }
+            bodies = try ids.map { try activeBody($0, in: part, authored: false) }
+        case (nil, nil, true?):
+            guard !doc.editing, doc.displayPart.evaluationID == part.evaluationID else {
+                throw MCPFailure("Finish the current edit before measuring visible bodies.")
+            }
+            bodies = doc.visibleGeometry
+        default: throw MCPFailure("Choose exactly one of body, bodyIDs or visible:true.")
+        }
+        guard !bodies.isEmpty else { throw MCPFailure("Choose at least one active body.") }
+        let p = try await doc.geometry.combinedMassProperties(of: bodies.map(\.scene.solid))
+        guard doc.part.evaluationID == part.evaluationID,
+              visible == nil || (!doc.editing && bodies.elementsEqual(doc.visibleGeometry, by: {
+                  $0.id == $1.id && $0.scene.solid === $1.scene.solid
+              })) else {
+            throw MCPFailure("The assembly or its visibility changed. Read the current model and measure again.")
+        }
+        var result: Object = ["volumeMM3": p.volume, "surfaceAreaMM2": p.surfaceArea, "centroidMM": vector(p.centroid),
+                              "inertiaDiagonalMM5": vector(p.inertiaDiagonal), "inertiaOffDiagonalMM5": vector(p.inertiaOffDiagonal)]
+        if body == nil {
+            result["bodyIDs"] = bodies.map(\.id.description)
+            result["bodyCount"] = bodies.count
+            result["revision"] = part.package.manifest.revision
+        }
+        if let density {
+            guard let weighted = p.weighted(densityKgM3: density) else {
+                throw MCPFailure("The mass or inertia is outside the supported range at this density.")
+            }
+            result["densityKgM3"] = density
+            result["massKg"] = weighted.mass
+            result["inertiaDiagonalKgM2"] = vector(weighted.diagonal)
+            result["inertiaOffDiagonalKgM2"] = vector(weighted.offDiagonal)
+        }
+        return result
+    }
+
     static var sectionSelector: Object {
         modelingObject(["axis": choice(["x", "y", "z"]), "face": faceSelector, "offset": number, "keepPositive": boolean],
                        requiring: ["offset"])

@@ -105,6 +105,66 @@ public struct BodyMassProperties: Equatable, Sendable {
         volume = value.volume; surfaceArea = value.surfaceArea; centroid = value.centroid.vector
         inertiaDiagonal = value.inertiaDiagonal.vector; inertiaOffDiagonal = value.inertiaOffDiagonal.vector
     }
+
+    /// Mass in kg and centroidal inertia in kg·m² at one uniform density.
+    public func weighted(densityKgM3: Double) -> (mass: Double, diagonal: SIMD3<Double>, offDiagonal: SIMD3<Double>)? {
+        guard densityKgM3.isFinite, densityKgM3 > 0 else { return nil }
+        let mass = (volume / 1e9) * densityKgM3
+        let diagonal = (inertiaDiagonal / 1e15) * densityKgM3
+        let offDiagonal = (inertiaOffDiagonal / 1e15) * densityKgM3
+        guard mass.isFinite, mass > 0, (0..<3).allSatisfy({
+            diagonal[$0].isFinite && diagonal[$0] > 0 && offDiagonal[$0].isFinite
+        }) else { return nil }
+        return (mass, diagonal, offDiagonal)
+    }
+
+    /// Keep small parts' contributions when a heavy component dominates the assembly.
+    private struct Sum<Vector: SIMD> where Vector.Scalar == Double {
+        var value = Vector(repeating: 0)
+        private var correction = Vector(repeating: 0)
+
+        mutating func add(_ contribution: Vector) {
+            let adjusted = contribution - correction
+            let next = value + adjusted
+            correction = (next - value) - adjusted
+            value = next
+        }
+    }
+
+    fileprivate init(combining parts: [Self], checkCancellation: () throws -> Void) throws {
+        guard let first = parts.first else { throw GeometryFailure(.missingInput, "Choose at least one solid body.") }
+        // Work relative to one part throughout. Never subtract two moments
+        // about a distant world origin to get the small centroidal tensor.
+        let origin = first.centroid
+        var totals = Sum<SIMD2<Double>>(), firstMoment = Sum<SIMD3<Double>>()
+        for part in parts {
+            try checkCancellation()
+            totals.add(SIMD2(part.volume, part.surfaceArea))
+            firstMoment.add(part.volume * (part.centroid - origin))
+        }
+        volume = totals.value.x
+        surfaceArea = totals.value.y
+        let center = firstMoment.value / volume
+        centroid = origin + center
+        var diagonal = Sum<SIMD3<Double>>(), offDiagonal = Sum<SIMD3<Double>>()
+        for part in parts {
+            try checkCancellation()
+            let d = (part.centroid - origin) - center
+            let square = d * d
+            diagonal.add(part.inertiaDiagonal)
+            diagonal.add(part.volume * SIMD3(square.y + square.z, square.x + square.z, square.x + square.y))
+            // The tensor stores negative products of inertia in XY, XZ, YZ order.
+            offDiagonal.add(part.inertiaOffDiagonal)
+            offDiagonal.add(-part.volume * SIMD3(d.x * d.y, d.x * d.z, d.y * d.z))
+        }
+        inertiaDiagonal = diagonal.value
+        inertiaOffDiagonal = offDiagonal.value
+        guard volume.isFinite, volume > 0, surfaceArea.isFinite, surfaceArea > 0,
+              (0..<3).allSatisfy({ centroid[$0].isFinite && inertiaDiagonal[$0].isFinite &&
+                  inertiaDiagonal[$0] > 0 && inertiaOffDiagonal[$0].isFinite }) else {
+            throw GeometryFailure(.invalidShape, "The combined mass properties could not be measured.")
+        }
+    }
 }
 
 public struct PitchCircleMeasurement: Equatable, Sendable {
@@ -672,10 +732,32 @@ public final class GeometryService: Sendable {
     }
 
     public func massProperties(of solid: Solid) async throws -> BodyMassProperties {
-        try await run {
-            var result = MCGMassProperties()
-            try Self.check(mcg_mass_properties(solid.pointer, &result))
-            return BodyMassProperties(result)
+        try await run { try Self.measureMassProperties(solid) }
+    }
+
+    private static func measureMassProperties(_ solid: Solid) throws -> BodyMassProperties {
+        var result = MCGMassProperties()
+        try check(mcg_mass_properties(solid.pointer, &result))
+        return BodyMassProperties(result)
+    }
+
+    /// Treat each solid as a separate uniform-density component, counting
+    /// shared surfaces and overlapping material once per component.
+    public func combinedMassProperties(of solids: [Solid]) async throws -> BodyMassProperties {
+        if solids.count == 1 { return try await massProperties(of: solids[0]) }
+        return try await runCancellable { cancellation in
+            // A Solid is immutable. Measure a shared handle only once but
+            // keep each occurrence in the assembly totals.
+            var measured = [ObjectIdentifier: BodyMassProperties]()
+            let parts = try solids.map { solid -> BodyMassProperties in
+                try cancellation()
+                let id = ObjectIdentifier(solid)
+                if let prior = measured[id] { return prior }
+                let properties = try Self.measureMassProperties(solid)
+                measured[id] = properties
+                return properties
+            }
+            return try BodyMassProperties(combining: parts) { try cancellation() }
         }
     }
 

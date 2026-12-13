@@ -393,6 +393,77 @@ final class PhaseOneTests: XCTestCase {
         try await assertBox(geometry.properties(of: replay))
     }
 
+    func testCombinedMassPropertiesPreserveCentroidAndSignedTensorFarFromOrigin() async throws {
+        let service = geometry
+        let first = try await service.box(width: 2, depth: 3, height: 4)
+        let second = try await service.box(width: 8, depth: 3, height: 2)
+        let rotation = SIMD3<Double>(0, 0, .pi / 4)
+        let rotatedCenter = SIMD3(2.5 / sqrt(2.0), 5.5 / sqrt(2.0), 1)
+        let separation = SIMD3<Double>(12, -9, 6)
+        for offset in [SIMD3<Double>.zero, SIMD3(72_000, -56_000, 41_000)] {
+            let a = try await service.transform(first, by: .init(translation: offset - SIMD3(1, 1.5, 2)))
+            let b = try await service.transform(second, by: .init(rotation: rotation, translation: offset + separation - rotatedCenter))
+            let measured = try await service.combinedMassProperties(of: [a, b])
+            XCTAssertEqual(measured.volume, 72, accuracy: 1e-7)
+            XCTAssertEqual(measured.surfaceArea, 144, accuracy: 1e-7)
+            assertDistance(measured.centroid, offset + SIMD3(8, -6, 4))
+            // The two volumes give reduced mass 16. Rotating the second box
+            // adds −110 to Ixy in addition to the parallel-axis contribution.
+            let diagonal = SIMD3<Double>(2084, 3082, 3918), products = SIMD3<Double>(1618, -1152, 864)
+            assertDistance(measured.inertiaDiagonal, diagonal, accuracy: 1e-5)
+            assertDistance(measured.inertiaOffDiagonal, products, accuracy: 1e-5)
+            let weighted = try XCTUnwrap(measured.weighted(densityKgM3: 7800))
+            XCTAssertEqual(weighted.mass, 0.0005616, accuracy: 1e-12)
+            assertDistance(weighted.diagonal, diagonal * 7.8e-12, accuracy: 1e-16)
+            assertDistance(weighted.offDiagonal, products * 7.8e-12, accuracy: 1e-16)
+        }
+    }
+
+    func testCombinedMassPropertiesValidateDensitySelectionAndCancellation() async throws {
+        let service = geometry
+        do {
+            _ = try await service.combinedMassProperties(of: [])
+            XCTFail("An empty selection has no center of mass.")
+        } catch let error as GeometryFailure { XCTAssertEqual(error.kind, .missingInput) }
+        let box = try await service.box(width: 10, depth: 12, height: 14)
+        let single = try await service.massProperties(of: box)
+        let unchanged = try await service.combinedMassProperties(of: [box])
+        XCTAssertEqual(unchanged, single)
+        for density in [0.0, -1, .nan, .infinity, .leastNonzeroMagnitude] {
+            XCTAssertNil(single.weighted(densityKgM3: density))
+        }
+        // Repeated instances count once each, even with coincident geometry.
+        let copies = Array(repeating: box, count: 257)
+        let combined = try await service.combinedMassProperties(of: copies)
+        XCTAssertEqual(combined.volume, single.volume * 257, accuracy: 1e-7)
+        XCTAssertEqual(combined.surfaceArea, single.surfaceArea * 257, accuracy: 1e-7)
+        assertDistance(combined.centroid, single.centroid)
+        assertDistance(combined.inertiaDiagonal, single.inertiaDiagonal * 257, accuracy: 1e-6)
+        let cancelled = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await service.combinedMassProperties(of: copies)
+        }
+        do {
+            _ = try await cancelled.value
+            XCTFail("A cancelled measurement should not return properties.")
+        } catch is CancellationError {}
+    }
+
+    func testBodyMassPropertiesOfQuarterTurnExtrudedBracket() async throws {
+        let service = geometry
+        let profile = try SketchDraft.rectangle(Point2(3, 2), Point2(23, 12))
+        let parts = try await service.extrude(profile, frame: SketchFrame(.xy), distance: 4)
+        let bracket = try XCTUnwrap(parts.first?.solid)
+        let pose = RigidTransform(rotation: SIMD3(0, 0, .pi / 2), translation: SIMD3(40, 10, 3))
+        let placed = try await service.transform(bracket, by: pose)
+        let properties = try await service.massProperties(of: placed)
+        XCTAssertEqual(properties.volume, 800, accuracy: 1e-7)
+        XCTAssertEqual(properties.surfaceArea, 640, accuracy: 1e-7)
+        assertDistance(properties.centroid, SIMD3(33, 23, 5))
+        assertDistance(properties.inertiaDiagonal, SIMD3<Double>(416, 116, 500) * (800.0 / 12), accuracy: 1e-6)
+        assertDistance(properties.inertiaOffDiagonal, .zero, accuracy: 1e-6)
+    }
+
     func testBodyMassPropertiesRotateTheCentroidalTensorAndIgnoreTranslation() async throws {
         let stock = try await geometry.box(width: 60, depth: 40, height: 25)
         let volume = 60_000.0

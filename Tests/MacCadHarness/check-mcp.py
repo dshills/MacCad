@@ -199,6 +199,7 @@ def check(client, scratch):
     check_workflow(client, scratch)
     check_world_sketch_point_measurement(client, scratch)
     check_geometry_measurements(client, scratch)
+    check_assembly_mass(client, scratch)
     check_draft_faces(client, scratch)
     check_sweep(client, scratch)
     check_major_arc_sweep(client, scratch)
@@ -4721,6 +4722,56 @@ def check_manufacturing(client, scratch):
     assert not final["report"]["findings"]
     check("cancel", sessionID=final["sessionID"])
     client.call("close_document", document=doc)
+
+
+def check_assembly_mass(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def mass(**args):
+        return call("measure", kind="mass", **args)
+
+    mass(visible=True, error=True)
+    square = dict(plane="XY", shape="rectangle", width=10, height=10)
+    steps = [
+        {"command": "maccad_create_sketch", "as": "base", "arguments": square},
+        {"command": "maccad_extrude", "arguments": dict(sketch="$base", distance=10)},
+        {"command": "maccad_create_component", "as": "arm", "arguments": dict(name="Arm")},
+        {"command": "maccad_create_sketch", "as": "pad", "arguments": dict(square, componentID="$arm")},
+        {"command": "maccad_extrude", "arguments": dict(sketch="$pad", distance=10)},
+        {"command": "maccad_place_component", "arguments": dict(componentID="$arm", translationMM=[20, 8, -6])},
+    ]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    a, b = [plan["results"][i]["bodyID"] for i in (1, 4)]
+    revision = call("apply_plan", planId=plan["planId"])["revision"]
+    single = mass(body=b)
+    assert set(single) == {"volumeMM3", "surfaceAreaMM2", "centroidMM", "inertiaDiagonalMM5", "inertiaOffDiagonalMM5"}
+    assert math.dist(single["centroidMM"], [25, 13, -1]) < 1e-8
+    pair = mass(visible=True, revision=revision, densityKgM3=2700)
+    assert set(pair["bodyIDs"]) == {a, b} and pair["bodyCount"] == 2 and pair["revision"] == revision
+    assert math.isclose(pair["volumeMM3"], 2000) and math.isclose(pair["surfaceAreaMM2"], 1200)
+    assert pair["densityKgM3"] == 2700 and math.isclose(pair["massKg"], 0.0054)
+    assert math.dist(pair["centroidMM"], [15, 9, 2]) < 1e-8
+    # Each cube sits ±(10, 4, -3) mm from the shared center. Include the cube's own side²/6 moment.
+    for component, moments in [("Diagonal", [100/6 + d for d in (25, 109, 116)]),
+                               ("OffDiagonal", [-40, 30, 12])]:
+        assert math.dist(pair[f"inertia{component}MM5"], [2000 * m for m in moments]) < 1e-6
+        assert math.dist(pair[f"inertia{component}KgM2"], [0.0054e-6 * m for m in moments]) < 1e-15
+    hidden = call("set_body", body=b, visible=False, revision=revision)
+    visible = mass(visible=True, revision=hidden["revision"], densityKgM3=2700)
+    assert visible["bodyIDs"] == [a] and math.isclose(visible["massKg"], 0.0027)
+    selected = mass(bodyIDs=[b, a])
+    assert selected["bodyIDs"] == [b, a] and "massKg" not in selected
+    assert math.dist(selected["centroidMM"], pair["centroidMM"]) < 1e-8
+    for invalid in [{}, dict(visible=False), dict(body=a, visible=True), dict(visible=True, bodyIDs=[a]),
+                    dict(bodyIDs=[a, a]), dict(bodyIDs=[a, str(uuid4())]), dict(body=a, densityKgM3=0),
+                    dict(visible=True, densityKgM3=-1), dict(visible=True, revision=revision)]:
+        mass(error=True, **invalid)
+    call("measure", kind="clearance", body=a, otherBody=b, densityKgM3=2700, error=True)
+    call("save_document", path=str(scratch / "Assembly mass.maccad"))
+    call("close_document")
 
 
 def check_geometry_measurements(client, scratch):

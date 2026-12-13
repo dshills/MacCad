@@ -23,6 +23,7 @@ The 34 new models in this release each pose a design question. Can you make a sp
 - [Gacrux Mounting Rail](../Examples/README.md#173-gacrux-mounting-rail) carries [keyhole punches](solid-modeling.md#punch-a-keyhole) from a folded sheet to the DXF, SVG and punch schedule. Change six slots together without moving their entries.
 - [Algedi Belt Drive](../Examples/README.md#174-algedi-belt-drive) uses a [tangent belt path](sketching.md#sketch-a-belt-path). Slide the carriage and swap pulley sizes to see the wrap and contact length change.
 - [Alula Scissor Lift](../Examples/README.md#175-alula-scissor-lift) turns one angle into horizontal and vertical travel. Try [eight new formula functions](solid-modeling.md#drive-a-mechanism-with-formulas) and copy examples from the Parameters editor.
+- [Wasat Balance Beam](../Examples/README.md#176-wasat-balance-beam) demonstrates [assembly mass properties](inspection-and-exchange.md#measure-assembly-mass). Move a weight and track the combined centroid and inertia.
 
 ## Check a planetary drive
 

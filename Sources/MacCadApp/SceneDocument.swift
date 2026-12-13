@@ -425,9 +425,15 @@ final class SceneDocument: ObservableObject {
         get { viewportCamera.value }
         set { viewportCamera.value = newValue }
     }
-    @Published private var bodyIsolation: BodyIsolation?
-    @Published private var temporarilyHiddenBodyIDs: Set<CADID> = []
-    @Published private var hiddenComponentIDs: Set<CADID?> = []
+    @Published private var bodyIsolation: BodyIsolation? {
+        didSet { if measuresVisibleMass { queueMeasurement() } }
+    }
+    @Published private var temporarilyHiddenBodyIDs: Set<CADID> = [] {
+        didSet { if measuresVisibleMass { queueMeasurement() } }
+    }
+    @Published private var hiddenComponentIDs: Set<CADID?> = [] {
+        didSet { if measuresVisibleMass { queueMeasurement() } }
+    }
     @Published private(set) var componentViewReset = UUID()
     @Published private(set) var sketchFitRequest = SketchFitRequest.all(UUID())
     @Published var sketchDatum = DatumPlane.xy
@@ -528,6 +534,7 @@ final class SceneDocument: ObservableObject {
     }
     private var canvasPartSelectionRevision = UUID()
     @Published private(set) var measurementMode: MeasurementMode?
+    @Published private(set) var massPropertiesScope = MassPropertiesScope.body
     @Published private(set) var diameterSource: GeometryService.DiameterSource = .edge
     @Published private(set) var distanceSource = DistanceMeasurementSource.vertices
     @Published private(set) var angleSource = AngleMeasurementSource.faces
@@ -708,6 +715,7 @@ final class SceneDocument: ObservableObject {
     private var profileRegionCache: (evaluation: UUID, profile: CADID, result: Result<[SketchRegion], Error>)?
     private var resumesPreviewAfterPlacement = false
     private var measurementTask: Task<Void, Never>?, shellOpeningTask: Task<Void, Never>?
+    private var visibleMassInputs: [ObjectIdentifier]?
     private var chamferReferenceTask: Task<Void, Never>?, variableFilletEndpointTask: Task<Void, Never>?
     private var waitingForInitialContents = false
     private let history: PartHistory, sketchSolver: SketchSolver
@@ -13412,6 +13420,7 @@ final class SceneDocument: ObservableObject {
         guard let previous = measurementMode, previous != mode, !editing else { return }
         let first = focusedBody?.id
         measurementMode = mode; viewportGeneration = UUID()
+        if previous == .massProperties { massPropertiesScope = .body }
         sketchPointMeasurementEndpoints = [nil, nil]
         if mode == .clearance {
             picks = []; clearanceBodies = ClearanceBodyPair(first: first)
@@ -13591,9 +13600,20 @@ final class SceneDocument: ObservableObject {
         }
     }
 
+    private var measuresVisibleMass: Bool { measurementMode == .massProperties && massPropertiesScope == .visible }
+    var visibleMassBodyCount: Int { visibleMassInputs?.count ?? 0 }
+
+    func setMassPropertiesScope(_ scope: MassPropertiesScope) {
+        guard measurementMode == .massProperties, massPropertiesScope != scope else { return }
+        massPropertiesScope = scope
+        viewportGeneration = UUID()
+        queueMeasurement()
+    }
+
     var viewportMassCentroid: SIMD3<Double>? {
-        guard measurementMode == .massProperties, case .massProperties(let result) = measurement,
-              let version = focusedBody?.version, visibleGeometry.contains(where: { $0.version == version }) else { return nil }
+        guard measurementMode == .massProperties, case .massProperties(let result) = measurement else { return nil }
+        if measuresVisibleMass { return result.centroid }
+        guard let version = focusedBody?.version, visibleGeometry.contains(where: { $0.version == version }) else { return nil }
         return result.centroid
     }
 
@@ -13630,14 +13650,27 @@ final class SceneDocument: ObservableObject {
     func finishMeasurement() {
         guard measurementMode != nil else { return }
         measurementTask?.cancel(); measurementTask = nil
+        if measurementMode == .massProperties { massPropertiesScope = .body; visibleMassInputs = nil }
         if measurementMode == .clearance { clearanceBodies = ClearanceBodyPair() }
         sketchPointMeasurementEndpoints = [nil, nil]
         measurementMode = nil; measurement = .ready; viewportGeneration = UUID()
     }
 
     private func queueMeasurement() {
-        measurementTask?.cancel()
         guard let mode = measurementMode else { return }
+        // Selection changes don't affect a visible assembly. Compare placed solids, not body
+        // IDs, because a move or parameter edit can preserve every body and feature ID.
+        let visibleSolids = measuresVisibleMass ? visibleGeometry.map(\.scene.solid) : nil
+        if let visibleSolids {
+            let inputs = visibleSolids.map(ObjectIdentifier.init)
+            guard visibleMassInputs != inputs else { return }
+            visibleMassInputs = inputs
+        } else { visibleMassInputs = nil }
+        measurementTask?.cancel()
+        if visibleSolids?.isEmpty == true {
+            measurementTask = nil; measurement = .ready
+            return
+        }
         if measuresSketchPoints {
             measurementTask = nil
             if let first = sketchPointMeasurementEndpoints[0], let second = sketchPointMeasurementEndpoints[1] {
@@ -13645,7 +13678,7 @@ final class SceneDocument: ObservableObject {
             } else { measurement = .ready }
             return
         }
-        measurement = .ready
+        measurement = visibleSolids == nil ? .ready : .working
         // Read after the selection transaction so the body and subshape list
         // describe the same click. A subsequent click cancels this request.
         measurementTask = Task { [weak self] in
@@ -13660,9 +13693,13 @@ final class SceneDocument: ObservableObject {
                     self.measurement = .working
                     state = .clearance(try await self.geometry.clearance(between: first, and: second))
                 case .massProperties:
-                    guard let body = self.focusedBody else { return }
-                    self.measurement = .working
-                    state = .massProperties(try await self.geometry.massProperties(of: body.scene.solid))
+                    if let visibleSolids {
+                        state = .massProperties(try await self.geometry.combinedMassProperties(of: visibleSolids))
+                    } else {
+                        guard let body = self.focusedBody else { return }
+                        self.measurement = .working
+                        state = .massProperties(try await self.geometry.massProperties(of: body.scene.solid))
+                    }
                 case .pitchCircle:
                     let selection = self.picks
                     guard selection.count >= 3 else { return }
@@ -14102,6 +14139,7 @@ final class SceneDocument: ObservableObject {
 
     private func refreshMeasurement(from previous: PartEvaluation, focused priorBody: BodyVersion?) {
         let sameDocument = previous.package.manifest.documentId == part.package.manifest.documentId
+        if measuresVisibleMass { queueMeasurement(); return }
         if measuresSketchPoints {
             refreshSketchPointMeasurement(sameDocument: sameDocument)
             return

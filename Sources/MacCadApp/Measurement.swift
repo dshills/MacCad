@@ -333,6 +333,10 @@ enum MeasurementState: Equatable {
     case massProperties(BodyMassProperties), clearance(BodyClearance), failed(String)
 }
 
+enum MassPropertiesScope: String, CaseIterable {
+    case body = "Body", visible = "Visible"
+}
+
 struct MassPropertiesInspector: View {
     let properties: BodyMassProperties
     let unit: LengthUnit
@@ -350,7 +354,7 @@ struct MassPropertiesInspector: View {
                 geometryRow("Surface area", .area, properties.surfaceArea)
                 Divider()
                 Text("Center of Mass").font(.subheadline.weight(.semibold))
-                    .help("World coordinates for a body with uniform density.")
+                    .help("World coordinates at uniform density.")
                 ForEach(0..<3, id: \.self) { geometryRow(Self.axes[$0], .length, properties.centroid[$0]) }
             }
             .padding(10).background(style.window, in: RoundedRectangle(cornerRadius: 7))
@@ -385,14 +389,8 @@ struct MassPropertiesInspector: View {
         let density = try? Dimensions.evaluateFormula(densityText, kind: .number, unit: .mm) { _ in
             throw SketchError.invalid("Enter a numeric density.")
         }.value
-        guard let density, density.isFinite, density > 0 else { return nil }
-        let mass = (properties.volume / 1e9) * density
-        let diagonal = (properties.inertiaDiagonal / 1e15) * density
-        let offDiagonal = (properties.inertiaOffDiagonal / 1e15) * density
-        guard mass.isFinite, mass > 0, (0..<3).allSatisfy({
-            diagonal[$0].isFinite && diagonal[$0] > 0 && offDiagonal[$0].isFinite
-        }) else { return nil }
-        return (mass, diagonal, offDiagonal)
+        guard let density else { return nil }
+        return properties.weighted(densityKgM3: density)
     }
 
     private func geometryRow(_ label: String, _ mode: MeasurementMode, _ value: Double) -> some View {

@@ -708,6 +708,74 @@ final class NativeComponentTests: XCTestCase {
         XCTAssertEqual(document.visibleGeometry.map(\.id), [stock.id])
     }
 
+    @MainActor func testVisibleMassPropertiesFollowPlacementVisibilityAndIsolation() async throws {
+        let fixture = try await componentPlacementFixture()
+        let document = try await openDocument(copyOf: fixture.history.current.package)
+        defer { document.cancelOperations() }
+        document.beginComponentPlacement(fixture.component)
+        let draft = try XCTUnwrap(document.componentPlacementDraft)
+        let placement = try XCTUnwrap(document.previewComponentPlacement(SIMD3(40, 10, 3), rotation: SIMD3(0, 0, .pi / 2),
+                                                                        draftID: draft.id))
+        await placement.value
+        document.keepChange()
+        let placed = document.part.package.manifest
+        let bracket = SIMD3<Double>(33, 23, 5), neighbor = SIMD3<Double>(49, 20, 3)
+        let combined = (bracket * 800 + neighbor * 576) / 1376
+        func check(_ count: Int, volume: Double, area: Double, center: SIMD3<Double>,
+                   file: StaticString = #filePath, line: UInt = #line) async throws {
+            try await waitUntil {
+                switch document.measurement { case .massProperties, .failed: true; default: false }
+            }
+            guard case .massProperties(let properties) = document.measurement else {
+                return XCTFail("Mass measurement failed \(document.measurement)", file: file, line: line)
+            }
+            XCTAssertEqual(document.visibleMassBodyCount, count, file: file, line: line)
+            XCTAssertEqual(properties.volume, volume, accuracy: 1e-7, file: file, line: line)
+            XCTAssertEqual(properties.surfaceArea, area, accuracy: 1e-7, file: file, line: line)
+            assertDistance(properties.centroid, center, file: file, line: line)
+            assertDistance(try XCTUnwrap(document.viewportMassCentroid), center, file: file, line: line)
+        }
+
+        document.selectBody(fixture.neighbor.id)
+        document.measureMassProperties()
+        XCTAssertEqual(document.massPropertiesScope, .body)
+        document.massDensityText = "2700"
+        document.setMassPropertiesScope(.visible)
+        try await check(2, volume: 1376, area: 1072, center: combined)
+        document.selectBody(fixture.bracket.id)
+        XCTAssertNotNil(document.viewportMassCentroid)
+        XCTAssertEqual(document.part.package.manifest, placed)
+        document.undo() // Both IDs survive the placement change.
+        XCTAssertNil(document.viewportMassCentroid)
+        let original = (SIMD3<Double>(13, 7, 2) * 800 + neighbor * 576) / 1376
+        try await check(2, volume: 1376, area: 1072, center: original)
+        document.redo()
+        try await check(2, volume: 1376, area: 1072, center: combined)
+
+        document.isolateBodies([fixture.bracket.id])
+        try await check(1, volume: 800, area: 640, center: bracket)
+        document.exitBodyIsolation()
+        document.setComponentVisible(false, for: fixture.component)
+        try await check(1, volume: 576, area: 432, center: neighbor)
+        document.showAllComponents()
+        document.setBodyVisibility(false, for: [fixture.neighbor.id, fixture.bracket.id])
+        XCTAssertEqual(document.visibleMassBodyCount, 0)
+        XCTAssertEqual(document.measurement, .ready)
+        XCTAssertNil(document.viewportMassCentroid)
+        document.undo()
+        try await check(2, volume: 1376, area: 1072, center: combined)
+        document.selectBody(fixture.neighbor.id)
+        document.setMassPropertiesScope(.body)
+        try await waitUntil { document.viewportMassCentroid != nil }
+        assertDistance(try XCTUnwrap(document.viewportMassCentroid), neighbor)
+        XCTAssertEqual(document.massDensityText, "2700")
+        document.setMassPropertiesScope(.visible)
+        document.finishMeasurement()
+        await Task.yield()
+        XCTAssertEqual(document.measurement, .ready)
+        XCTAssertNil(document.viewportMassCentroid)
+    }
+
     @MainActor func testComponentPlacementPreviewsAndRebuildsInWorldSpaceWithoutChangingLocalHistory() async throws {
         let fixture = try await componentPlacementFixture()
         let document = try await openDocument(copyOf: fixture.history.current.package)

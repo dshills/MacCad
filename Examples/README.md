@@ -12,6 +12,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Check a balance point | [Slide the red weight on Wasat](#176-wasat-balance-beam) | [Assembly mass](../docs/inspection-and-exchange.md#measure-assembly-mass) |
 | Drive a mechanism with one angle | [Raise the Alula table](#175-alula-scissor-lift) | [Formula functions](../docs/solid-modeling.md#drive-a-mechanism-with-formulas) |
 | Resize a belt drive | [Swap the larger pulley on Algedi](#174-algedi-belt-drive) | [Dimensioned Belt Path](../docs/sketching.md#sketch-a-belt-path) |
 | Lay out a folded mounting rail | [Lengthen six keyholes on Gacrux](#173-gacrux-mounting-rail) | [Keyhole punch](../docs/solid-modeling.md#punch-a-keyhole) |
@@ -2189,3 +2190,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. Open a copy and recall **Scissor action**. In **Model → Parameters…**, find `span` and `rise`. Both use the same **130 mm** arm length and **24°** tilt.
 2. Change only `tilt` to **54 deg**. Choose **Preview → Apply**, then recall **Raised table**. The view sets the camera. The formulas set the height.
 3. The distance between the lower pins falls from **118.761 mm** to **76.412 mm**. The gap from **Base** to **Table** grows from **74.876 mm** to **127.172 mm**. Check **Lower slide pin** against **Front Lower track** for **0.1 mm** clearance in either position.
+
+### 176 Wasat Balance Beam
+
+[Editable balance](176%20Wasat%20Balance%20Beam.maccad) · [Assembly mass](../docs/inspection-and-exchange.md#measure-assembly-mass) · [MCP](../docs/mcp.md#measure-assembly-mass)
+
+| Weights at ±84 mm | Red weight at +40 mm |
+| --- | --- |
+| [![Matching blue and red weights at equal distances from the brass pivot](screenshots/176-wasat.png)](screenshots/176-wasat.png) | [![The red weight moves inward on the slotted beam](screenshots/176-wasat-moved.png)](screenshots/176-wasat-moved.png) |
+
+1. Open a copy and recall **Balance**. Choose **Measure → Mass Properties → Visible**. With all **34** bodies visible, enter **2700 kg/m³** for a uniform-density comparison. Check for **0.781675 kg** and **X = 0 mm**.
+2. Close Measure. In **Model → Parameters…**, set `slider` to **40 mm** and choose **Preview → Apply**. The red weight moves **44 mm** toward the pivot.
+3. Measure the visible assembly again. The center moves to **X = −4.559 mm** and the mass stays constant. For just the two weights, the [MCP exercise](../docs/mcp.md#measure-assembly-mass) gives **X = −22 mm**.

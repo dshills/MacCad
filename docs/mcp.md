@@ -57,7 +57,7 @@ The tools available to a client come from the executable it starts. Use `tools/l
 | Revise a sketch | [Dimensioned profiles](#build-dimensioned-profiles), [curve edits](#edit-a-saved-sketch), [projected edges](#project-a-single-edge) | [Solved geometry](#inspect-a-solved-sketch), [dependencies](#trace-dependencies), [before and after](#compare-a-feature) |
 | Shape a solid | [Sweeps](#sweep-a-section-along-a-route), [lofts](#edit-an-existing-loft), [shells](#edit-an-existing-shell), [patterns](#pattern-cutters-cut-a-plate-and-split-the-result) | [Section areas and moments](#measure-section-areas), [trimmed geometry](#measure-trimmed-geometry) |
 | Develop sheet metal | [Bends and punches](#edit-a-saved-sheet), [keyholes](#punch-a-keyhole), [hems](#make-an-open-hem), [curls](#roll-an-edge-around-a-shaft) | [Flat DXF](#sheet-metal-and-flat-dxf), [SVG](#export-the-developed-blank-as-svg), [bend and punch CSV](#inspect-and-export-bend-stations) |
-| Assemble parts | [Part Library](#reuse-a-part-library-component), [joints](#define-and-edit-assembly-joints), [screw drives](#build-and-connect-a-screw-drive) | [Group clearances](#check-clearances-between-groups), [travel](#check-assembly-travel), [parts list](#inspect-and-export-a-parts-list) |
+| Assemble parts | [Part Library](#reuse-a-part-library-component), [joints](#define-and-edit-assembly-joints), [screw drives](#build-and-connect-a-screw-drive) | [Assembly mass](#measure-assembly-mass), [group clearances](#check-clearances-between-groups), [travel](#check-assembly-travel), [parts list](#inspect-and-export-a-parts-list) |
 | Prepare variants | [Product configurations](#compare-and-switch-product-configurations), [manufacturing corrections](#review-manufacturing-corrections) | [Fabrication packages](#export-configuration-archives), [shop drawings](#export-a-shop-drawing) |
 | Present a design | [Body finishes](#compare-body-finishes), [camera angles](#set-exact-camera-angles), [highlights](#shape-studio-highlights), [light filters](#filter-studio-lights) | [Zebra stripes](#inspect-zebra-stripes), [Studio PNG](#render-a-native-studio-image), [exploded PDF](#edit-an-exploded-layout-and-export-a-pdf) |
 
@@ -2490,6 +2490,28 @@ For [Altair](../Examples/README.md#inspect-the-tilted-plate-at-mid-thickness), s
 ```
 
 Read the resulting `section.originMM`, `normal`, `offset` and `keepPositive`. Set `keepPositive: false` inside the section to flip the kept side. Use either `lookAtSection` or a named orientation. For a split comparison, keep the existing cut and send `orientation: "Isometric"`, `blueprintSplit: 0.5` and `fit: "all"`. Pass `section: null` to clear it. Oblique sections can be exported as viewport PNGs. Shop drawing sections require a world axis.
+
+## Measure assembly mass
+
+Open a copy of [Wasat Balance Beam](../Examples/README.md#176-wasat-balance-beam). Use `maccad_measure` to weigh all 34 visible bodies at a uniform density of 2,700 kg/m³. Add the optional `revision` from `maccad_get_model` to reject a stale request.
+
+```json
+{"document":"<document>","kind":"mass","visible":true,"densityKgM3":2700}
+```
+
+Choose exactly one scope. `visible:true` respects hiding and isolation. `bodyIDs` accepts a nonempty list of distinct active IDs, including hidden bodies. Use `body` for one solid. Each solid contributes its full volume and area in the assembled pose. Overlaps and shared faces count once per solid. Appearance presets have no effect on density.
+
+To track just the two counterweights, use the `maccad_get_model` response to select their 16 body IDs. Both group scopes return `revision`, `bodyCount` and `bodyIDs`.
+
+```python
+weights = [b["id"] for b in model["manifest"]["bodies"] if b["name"].startswith(("Left ", "Right "))]
+request = dict(document=model["document"]["id"], revision=model["document"]["revision"],
+               kind="mass", bodyIDs=weights, densityKgM3=2700)
+```
+
+At the original `slider` setting of 84 mm, the counterweights balance at X = 0. Use [`maccad_edit_parameter`](#edit-a-single-parameter) with `action: "set"`, `name: "slider"` and `formula: {"text":"40 mm","lengthUnit":"mm"}`. Apply the ready plan and repeat both measurements with the new revision. The counterweights' `centroidMM` moves to X = −22 mm. The full assembly's center shifts less because the supporting structure stays fixed. Both masses stay constant.
+
+Every scope returns `volumeMM3`, `surfaceAreaMM2`, `centroidMM`, `inertiaDiagonalMM5` and `inertiaOffDiagonalMM5`. Supply a positive `densityKgM3` to also get `massKg`, `inertiaDiagonalKgM2` and `inertiaOffDiagonalKgM2`. The inertia tensor uses world axes through the combined centroid. Diagonal entries are XX, YY, ZZ and signed off-diagonal entries are XY, XZ, YZ.
 
 ## Check clearances between groups
 

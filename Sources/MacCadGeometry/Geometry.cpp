@@ -802,7 +802,26 @@ SolidMoments worldMoments(const GProp_GProps &props, const gp_Trsf &toWorld) {
             rotation * props.MatrixOfInertia() * rotation.Transposed()};
 }
 
-std::optional<SolidMoments> integrateSolidMoments(const TopoDS_Shape &solid, const Bnd_Box &bounds) {
+// OCCT integrates trims in surface coordinates. Require straight pcurves
+// as well as planar supports before using fixed-order Gaussian quadrature.
+bool hasPlanarPolygonFaces(const TopoDS_Shape &solid) try {
+    for (TopExp_Explorer faces(solid, TopAbs_FACE); faces.More(); faces.Next()) {
+        const auto &face = TopoDS::Face(faces.Current());
+        if (BRepAdaptor_Surface(face, false).GetType() != GeomAbs_Plane) { return false; }
+        for (TopExp_Explorer edges(face, TopAbs_EDGE); edges.More(); edges.Next()) {
+            const auto &edge = TopoDS::Edge(edges.Current());
+            double first, last;
+            const auto curve = BRep_Tool::CurveOnSurface(edge, face, first, last);
+            if (curve.IsNull() || !std::isfinite(first) || !std::isfinite(last) || first >= last ||
+                Geom2dAdaptor_Curve(curve, first, last).GetType() != GeomAbs_Line) { return false; }
+        }
+    }
+    return true;
+} catch (const Standard_Failure &) {
+    return false;
+}
+
+std::optional<SolidMoments> integrateSolidMoments(const TopoDS_Shape &solid, const Bnd_Box &bounds, bool polygonal) {
     const auto minimum = bounds.CornerMin(), maximum = bounds.CornerMax();
     const auto toLocal = localCenterLocation(gp_Vec((minimum.XYZ() + maximum.XYZ()) * 0.5));
     // Keep OCCT's inertia accumulator root location at the local origin.
@@ -811,6 +830,15 @@ std::optional<SolidMoments> integrateSolidMoments(const TopoDS_Shape &solid, con
     builder.MakeCompound(local);
     builder.Add(local, solid.Moved(toLocal));
     const auto toWorld = toLocal.Transformation().Inverted();
+    if (polygonal) {
+        // The four Gauss nodes per direction used on planes integrate the
+        // polynomial moments exactly. Relative Kronrod refinement can stall
+        // on nearly zero projected flux after a quarter-turn placement.
+        GProp_GProps exact;
+        BRepGProp::VolumeProperties(local, exact, true);
+        const auto result = worldMoments(exact, toWorld);
+        if (validSolidMoments(result, bounds)) { return result; }
+    }
     // Project perpendicular to the shortest dimension to avoid cancellation on thin stock.
     const auto span = maximum.XYZ() - minimum.XYZ();
     const gp_Dir axis = span.X() < span.Z() && span.X() <= span.Y() ? gp_Dir(1, 0, 0)
@@ -1489,10 +1517,12 @@ MCGStatus mcg_mass_properties(const MCGShape *shape, MCGMassProperties *out) {
         }
         bounds.Enlarge(Precision::Confusion());
         const auto sections = circularRuledSections(solid);
+        const bool polygonal = !sections && hasPlanarPolygonFaces(solid);
         const auto moments = sections ? std::optional<SolidMoments>(circularRuledMoments(*sections))
-                                      : integrateSolidMoments(solid, bounds);
+                                      : integrateSolidMoments(solid, bounds, polygonal);
         GProp_GProps area;
-        BRepGProp::SurfaceProperties(solid, area, 1e-10, true);
+        if (polygonal) { BRepGProp::SurfaceProperties(solid, area, true); }
+        else { BRepGProp::SurfaceProperties(solid, area, 1e-10, true); }
         if (!moments || !validSolidMoments(*moments, bounds) || !std::isfinite(area.Mass()) || area.Mass() <= 0) {
             return status(MCG_INVALID_SHAPE, "The body's mass properties could not be measured.");
         }

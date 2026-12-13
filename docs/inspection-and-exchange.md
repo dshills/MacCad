@@ -117,10 +117,21 @@ For travel, a minimum of zero allows contact. Enter a positive minimum when the 
 - In **Distance**, choose **Circle Centers** or search for **Measure Center Distance** with Command-K. Click a hole rim or circular arc, then Shift-click another, even on a different body. Crosshairs mark the centers of the supporting circles. The inspector gives the center spacing and signed world-axis differences in the current units.
 - Choose **Distance → Sketch Points** in Measure or search for **Measure Sketch Points** with Command-K. Click two point marks on visible, finished sketches. Use **First Point** and **Second Point** to select points by name when their marks overlap. A third click starts a new pair. MacCad measures in world coordinates across sketch planes and placed components, including in documents with no solids. The distance and signed X, Y, and Z differences follow parameter edits. Hiding a point's sketch clears that endpoint.
 - Choose **Pitch Circle** in Measure or search for **Measure Pitch Circle** with Command-K. Click one hole rim and Shift-click two more at the same depth to see the pitch circle diameter and center. Spread the picks around the circle for a stable reading. When several picks are clustered, pick rims farther around the circle so MacCad can fit through a wider triangle and check all selected centers. Remove a rim with the button beside it in the inspector. The tool works on modeled solids and imported STEP geometry with circular rims.
-- Choose **Mass Properties** in **Measure** to find a body’s volume, total surface area, and center of mass. Select a body in the viewport or from the named menu. Enter a uniform density in kg/m³ to calculate mass and reveal the inertia tensor about the center of mass, aligned with world X, Y, and Z. Density is an inspection input for the window.
+- Choose **Mass Properties** in **Measure**. Select **Body** to inspect one solid or **Visible** to [weigh an assembly](#measure-assembly-mass).
 - Choose **Interference** in **Measure**, or find **Check Interference** with Command-K. Select two named bodies from the menus, or click one body in the viewport and Shift-click the other. MacCad reports the minimum clearance, contact within the modeling tolerance, or shared solid volume. **Fit Pair** frames the visible bodies in the pair. The viewport shows a closest-point span for clearance and red outlines for the shared volume when both bodies are visible. The check leaves the part history intact.
 - Distance endpoints stay selected when unrelated bodies change. Hiding or replacing an endpoint’s geometry drops that endpoint so you can pick a new one.
 - Use **Fit Reading** to zoom to the measured span for Distance, Wall Thickness, or a positive clearance. In a single-pane Section, it frames the part of the span that the cut leaves visible. With Blueprint open, it frames the full span in the shaded pane. **Fit** returns to the model view.
+
+### Measure assembly mass
+
+Open [Wasat Balance Beam](../Examples/README.md#176-wasat-balance-beam) to see how moving a weight changes the balance point without changing total mass.
+
+1. Choose **Measure → Mass Properties**. In **Body**, click a solid in the viewport or choose its name. Switch **Scope** to **Visible** to include every visible solid at its assembled position.
+2. Check **Visible bodies** before reading the result. Hide or isolate parts to narrow the selection. The center marker and the world coordinates under **Center of Mass** follow the new selection.
+3. Enter **2700** in **Density (kg/m³)**. With all 34 bodies visible, Wasat weighs about **0.781675 kg** and balances at **X = 0 mm**. Expand **Centroidal Inertia (kg·m²)** to see the tensor at the combined center, with axes parallel to world X, Y and Z.
+4. Close Measure, change `slider` from **84 mm** to **40 mm** and measure the visible assembly again. X moves to **−4.559 mm**. The moment about Z falls from **0.00299349** to **0.00253530 kg·m²**.
+
+This calculation assumes one uniform density for the selection. Surface finishes do not set density. Each solid contributes its entire volume and surface area, including material in overlaps and faces in contact. Use [Interference](#compare-groups-of-bodies) to check the fit first. To measure a list of bodies by ID, use [MCP](mcp.md#measure-assembly-mass).
 
 ### Compare groups of bodies
 

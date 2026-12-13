@@ -293,9 +293,7 @@ struct MacCadMCP {
              ["revision": integer, "path": string, "sketch": string, "units": choice(sketchDXFUnits),
               "profileCurves": ["type": "array", "items": string, "minItems": 1, "maxItems": SketchDXF.maximumCurveCount],
               "profileRegion": object, "overwrite": boolean], requiring: ["revision", "path", "sketch", "units"]),
-        tool("measure", "Measure exact B-rep mass properties, edge length, face area, vertex position, or body clearance. Results use millimeters.",
-             ["body": string, "kind": choice(["mass", "length", "area", "vertex", "clearance"]),
-              "reference": string, "otherBody": string], requiring: ["body", "kind"], readOnly: true),
+        measureTool,
         tool("measure_sketch_points", "Measure two visible solved sketch points in world coordinates, including sketches on different planes. Results use millimeters.",
              ["first": sketchPointSelector, "second": sketchPointSelector], requiring: ["first", "second"], readOnly: true),
         tool("select", "Select a feature, body, or persistent subshape in the visible MacCad window.",
@@ -2099,13 +2097,14 @@ struct MacCadMCP {
     }
 
     private func measure(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
-        let body = try activeBody(args, in: doc), solid = body.scene.solid, geometry = doc.geometry
         let kind: String = try args.required("kind")
+        if args.values["revision"] != nil { try requireRevision(args, in: doc) }
+        if kind == "mass" { return try await measureMass(args, in: doc) }
+        guard args.values["bodyIDs"] == nil, args.values["visible"] == nil, args.values["densityKgM3"] == nil else {
+            throw MCPFailure("Only mass measurements accept bodyIDs, visible or densityKgM3.")
+        }
+        let body = try activeBody(args, in: doc), solid = body.scene.solid, geometry = doc.geometry
         switch kind {
-        case "mass":
-            let p = try await geometry.massProperties(of: solid)
-            return ["volumeMM3": p.volume, "surfaceAreaMM2": p.surfaceArea, "centroidMM": vector(p.centroid),
-                    "inertiaDiagonalMM5": vector(p.inertiaDiagonal), "inertiaOffDiagonalMM5": vector(p.inertiaOffDiagonal)]
         case "clearance":
             let second = try activeBody(args, "otherBody", in: doc)
             guard second.id != body.id else { throw MCPFailure("Choose two different bodies.") }
