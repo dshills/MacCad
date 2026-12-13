@@ -270,6 +270,35 @@ struct SketchDirectGesture {
     let revision: UInt64
 }
 
+extension SketchTranslation {
+    /// Keep the same named dimensions when transforming curves in either sketch editor.
+    func transportingSketchFormulas(_ originals: [SketchDimensionField: ParameterFormula], from source: SketchDraft,
+                                     parameters: [String: ParameterValue], parameterIdentities: [String: CADID]) throws
+        -> [SketchDimensionField: ParameterFormula] {
+        if rotation != nil {
+            return try transportingRotationFormulas(originals, from: source, parameters: parameters,
+                                                   parameterIdentities: parameterIdentities)
+        }
+        if scale != nil {
+            return try transportingScaleFormulas(originals, from: source, parameters: parameters,
+                                                parameterIdentities: parameterIdentities)
+        }
+        guard !originals.isEmpty, !translatedFixedConstraints.isEmpty else { return originals }
+        var updated = originals
+        let destinations = Dictionary(uniqueKeysWithValues: draft.constraints.map { ($0.id, $0.value) })
+        for constraint in source.constraints where translatedFixedConstraints.contains(constraint.id) {
+            guard case .point(let before) = constraint.value, case .point(let after)? = destinations[constraint.id] else { continue }
+            for axis in 0..<2 {
+                let field = SketchDimensionField.coordinate(constraint.id, axis)
+                if let formula = originals[field] {
+                    updated[field] = try formula.adjusted(from: before[axis], to: after[axis], as: .length)
+                }
+            }
+        }
+        return updated
+    }
+}
+
 struct SketchMoveDraft {
     enum Mode: Sendable {
         case translate, rotate, scale

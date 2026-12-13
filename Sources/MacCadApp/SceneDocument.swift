@@ -6912,26 +6912,8 @@ final class SceneDocument: ObservableObject {
             }
             try Task.checkCancellation()
             var proposed = source; proposed.draft = transform.draft
-            switch mode {
-            case .rotate:
-                proposed.dimensionFormulas = try transform.transportingRotationFormulas(
-                    source.dimensionFormulas, from: draft, parameters: document.parameterValues,
-                    parameterIdentities: document.part.package.manifest.parameterIDsByName)
-            case .scale:
-                proposed.dimensionFormulas = try transform.transportingScaleFormulas(
-                    source.dimensionFormulas, from: draft, parameters: document.parameterValues,
-                    parameterIdentities: document.part.package.manifest.parameterIDsByName)
-            case .translate:
-                for constraint in draft.constraints where transform.translatedFixedConstraints.contains(constraint.id) {
-                    guard case .point(let oldPoint) = constraint.value else { continue }
-                    for axis in 0..<2 {
-                        let field = SketchDimensionField.coordinate(constraint.id, axis)
-                        if let formula = proposed.dimensionFormulas[field] {
-                            proposed.dimensionFormulas[field] = try formula.adjusted(from: oldPoint[axis], to: oldPoint[axis] + point[axis], as: .length)
-                        }
-                    }
-                }
-            }
+            proposed.dimensionFormulas = try transform.transportingSketchFormulas(source.dimensionFormulas, from: draft,
+                parameters: document.parameterValues, parameterIdentities: document.part.package.manifest.parameterIDsByName)
             let baseline = document.part
             var (preview, candidate) = try await document.evaluateSketchGeometry(proposed, source: transform.moved, created: [], action: move.mode.action)
             preview.selectionAfterApply = move.selection.subtracting(transform.derived)

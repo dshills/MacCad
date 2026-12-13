@@ -236,6 +236,20 @@ The default link follows its source and the named dimension. Read `outlines` for
 - Use `detachOutline` with `outlineID` to release the copied curves. Use `removeOutline` to delete them and review the dependent geometry in `deletions`.
 - Set `linked: false` at creation to get independent copies. A circle can carry compatible radius, center and distance formulas. For independent line and arc boundaries use a distance without parameter names. See `independentOutlines` for the new curve IDs.
 
+### Transform sketch curves
+
+Use `translate`, `rotate` and `scale` in `maccad_edit_sketch_geometry`. Select whole curves by ID. Use coordinates in the local sketch plane, millimeters for length and degrees for rotation. The default pivot is the sketch origin. Edits run in order. This plan step uses the source IDs from a circular pattern receipt to reshape all [Carina windows](../Examples/README.md#angle-the-index-windows).
+
+```json
+{"command":"maccad_edit_sketch_geometry","arguments":{"sketch":"$slots","edits":[
+  {"type":"translate","entities":"$windows.patterns.0.sourceIDs","translationMM":[0.5,0]},
+  {"type":"rotate","entities":"$windows.patterns.0.sourceIDs","angleDegrees":35,"pivotMM":[47,0]},
+  {"type":"scale","entities":"$windows.patterns.0.sourceIDs","factor":1.2,"pivotMM":[47,0]}
+]}}
+```
+
+Here `$slots` is the source sketch and `$windows` is the result of adding its circular pattern. For a saved sketch, take the IDs from its pattern’s `sourceIDs`. The original IDs survive a transform. Compatible dimensions and formulas follow the changed geometry. Linked offsets keep their authored distances. Select the complete source boundary of an offset and release projections before moving them. If a constraint prevents a move, review that constraint before trying again.
+
 ### Project and repair a face boundary
 
 Use `maccad_create_sketch_geometry` with a plane or support, a `boundaryFace` selector and `entities: []` to start a sketch from a parallel face with its openings. To add the same geometry to an existing sketch use `projectFaceBoundary` with `face` in `maccad_edit_sketch_geometry`. Review the plan's `projectedEntityIDs`. A saved sketch also records these IDs in its inputs with `role: "projection"` and `entityId`.

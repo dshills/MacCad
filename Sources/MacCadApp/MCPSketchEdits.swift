@@ -9,6 +9,7 @@ extension MacCadMCP {
         case rectangularPattern, circularPattern, detachPattern, removePattern
         case mirror, replaceMirrorAxis, detachMirror, removeMirror
         case offsetOutline, editOutline, detachOutline, removeOutline
+        case translate, rotate, scale
 
         var fields: Set<String> {
             switch self {
@@ -19,6 +20,9 @@ extension MacCadMCP {
             case .deleteEntities, .detachProjections: ["entities"]
             case .rectangularPattern, .circularPattern: ["entities", "patternID", "layout"]
             case .detachPattern, .removePattern: ["patternID"]
+            case .translate: ["entities", "translationMM"]
+            case .rotate: ["entities", "pivotMM", "angleDegrees"]
+            case .scale: ["entities", "pivotMM", "factor"]
             case .offsetOutline: ["entity", "distance", "outward", "linked"]
             case .editOutline: ["outlineID", "distance", "outward"]
             case .detachOutline, .removeOutline: ["outlineID"]
@@ -38,7 +42,9 @@ extension MacCadMCP {
     static var sketchEditsTool: Tool {
         let dimension: Object = ["type": ["number", "string"]]
         let fields = Dictionary(uniqueKeysWithValues: SketchPatternDimension.allCases.map { ($0.rawValue, dimension) })
+        let pair: Object = ["type": "array", "items": number, "minItems": 2, "maxItems": 2]
         let edit = modelingObject([
+            "translationMM": pair, "pivotMM": pair, "angleDegrees": number, "factor": number,
             "distance": dimension, "outward": boolean, "outlineID": string,
             "mirrorID": string, "axis": string, "linked": boolean,
             "patternID": string, "layout": modelingObject(fields, requiring: []),
@@ -47,7 +53,7 @@ extension MacCadMCP {
             "entity": string, "construction": boolean, "face": faceSelector, "definition": sketchConstraintDefinition,
             "entities": ["type": "array", "items": string, "minItems": 1, "uniqueItems": true]
         ], requiring: ["type"])
-        return tool("edit_sketch_geometry", "Stage an edit to a solved sketch by stable identity. Set a driving dimension or construction flag, add or remove a constraint, or delete entities with their dependent sketch geometry. Use projectFaceBoundary with face and optional construction, replaceFaceBoundary with face and linked entities, or detachProjections with linked entities. For rectangularPattern supply layout {columns,rows,columnSpacing,rowSpacing}. For circularPattern use {instances,centerX,centerY,sweep}. Use numbers in mm and degrees or formula strings. Counts include the original. Select source entities for creation or patternID to replace a layout. detachPattern keeps copies and removePattern drops them. Use mirror with entities and a line axis, linked by default. Use mirrorID to replaceMirrorAxis, detachMirror or removeMirror. Use offsetOutline with a boundary entity, distance and outward flag, linked by default. Use outlineID to editOutline, detachOutline or removeOutline. Apply or cancel the returned native modeling plan.",
+        return tool("edit_sketch_geometry", "Stage an edit to a solved sketch by stable identity. Set a driving dimension or construction flag, add or remove a constraint, or delete entities with their dependent sketch geometry. Use projectFaceBoundary with face and optional construction, replaceFaceBoundary with face and linked entities, or detachProjections with linked entities. For rectangularPattern supply layout {columns,rows,columnSpacing,rowSpacing}. For circularPattern use {instances,centerX,centerY,sweep}. Use numbers in mm and degrees or formula strings. Counts include the original. Select source entities for creation or patternID to replace a layout. detachPattern keeps copies and removePattern drops them. Use mirror with entities and a line axis, linked by default. Use mirrorID to replaceMirrorAxis, detachMirror or removeMirror. Use offsetOutline with a boundary entity, distance and outward flag, linked by default. Use outlineID to editOutline, detachOutline or removeOutline. To transform entities use translate with translationMM, rotate with angleDegrees or scale with factor. Rotation and scaling accept pivotMM in sketch coordinates, default [0,0]. Apply or cancel the returned native modeling plan.",
                     ["revision": integer, "sketch": string, "edits": ["type": "array", "items": edit, "minItems": 1]],
                     requiring: ["revision", "sketch", "edits"])
     }
@@ -147,6 +153,24 @@ extension MacCadMCP {
                     guard draft.outlineOffsets.contains(where: { $0.id == id }) else { throw MCPFailure("Choose a current outlineID.") }
                     draft.makeOutlineOffsetIndependent(id)
                     formulas[.outlineOffset(id)] = nil
+                case .translate, .rotate, .scale:
+                    let entities: [CADID] = try change.required("entities")
+                    let selected = Set(entities)
+                    guard !selected.isEmpty, selected.count == entities.count else { throw MCPFailure("Select distinct sketch curves.") }
+                    let pivot = try object["pivotMM"] == nil ? Point2.zero : point2(change, "pivotMM")
+                    let transform: SketchTranslation
+                    if type == .translate {
+                        transform = try draft.translating(selected, by: point2(change, "translationMM"), excludingProjected: projected)
+                    } else if type == .rotate {
+                        let degrees: Double = try change.required("angleDegrees")
+                        transform = try draft.rotating(selected, by: degrees * (.pi / 180), around: pivot, excludingProjected: projected)
+                    } else {
+                        transform = try draft.scaling(selected, by: change.required("factor"), around: pivot, excludingProjected: projected)
+                    }
+                    let manifest = part.package.manifest
+                    formulas = try transform.transportingSketchFormulas(formulas, from: draft,
+                        parameters: manifest.parameterResolution().values, parameterIdentities: manifest.parameterIDsByName)
+                    draft = transform.draft
                 case .setDimension:
                     let index = try editableConstraint(change, in: draft, projected: projected)
                     try setSketchDimension(change, on: &draft.constraints[index], formulas: &formulas)

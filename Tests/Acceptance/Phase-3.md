@@ -3823,3 +3823,9 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 - Run `check_sketch_outline` through stdio. Use linked circle radii and named wall thickness, preview switching from inward to outward, verify the curve IDs and cancel. Reject a collapsed outline, negative distance and missing name.
 - Detach the wall, change the parent radius and measure the volume. Undo, remove the offset and inspect the deletion. Build an independent copy with a named distance and check volume after Undo, Redo and reopening.
 - In [Gemini](../../Examples/README.md#widen-the-perimeter-rim), widen the 16-edge rim to 3.5 mm. Expect 6.5 mm clearance to each brass shoulder and a volume of about 1,700.38 mm³ after reopening.
+
+## Local MCP sketch transforms
+
+- Run `check_sketch_transforms` through stdio. Translate, rotate and scale a driven circle with a 1 mm linked offset. Verify cancellation, stable IDs and exact bounds through Undo, Redo and reopening. Change both named dimensions and confirm the 1 mm offset remains intact.
+- Reject a zero translation, whole turn, negative scale, duplicate sources and moving the linked outline alone.
+- On [Carina](../../Examples/README.md#angle-the-index-windows) verify 48 angled slots, then reopen with 60 divisions and confirm an index disc volume of 15,745.28 mm³.

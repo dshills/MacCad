@@ -468,6 +468,16 @@ Start with the saved fixture. Choose [Model → Move Bodies](../docs/solid-model
 2. In **Parameters**, change `divisions` from **48** to **60** and `grid_pitch` from **5 mm** to **4 mm**. The brass disc loses another **748.8 mm³**. The 36 holes stay centered because the first hole’s X and Y coordinates both use `-2.5 * grid_pitch`.
 3. Measure the center spacing between the first and last holes in one row. It drops from **25 mm** to **20 mm**. Undo once to recover the wider spacing and 48 slots.
 
+#### Angle the index windows
+
+[![Carina with 48 slanted windows on the brass disc](screenshots/42-carina-twisted.png)](screenshots/42-carina-twisted.png)
+
+On a fresh copy of [Carina](42%20Carina%20Index%20Dial.maccad), edit **Index windows**. Select all four lines of the original slot on the positive X axis. Apply each operation to those source lines only.
+
+1. **Move** by **+0.5 mm** in X and **0 mm** in Y.
+2. [Rotate](../docs/sketching.md#rotate-curves-in-a-sketch) **35°** around **(47, 0) mm**. [Scale](../docs/sketching.md#scale-curves-in-a-sketch) by **1.2** about that same pivot.
+3. Finish the sketch. The disc now has 48 slanted **15.6 × 2.88 mm** slots. Change `divisions` to **60** and check that the extra slots keep the new angle. [Repeat through MCP](../docs/mcp.md#transform-sketch-curves).
+
 ### 43 Gemini Port Bridge
 
 [Editable model](43%20Gemini%20Port%20Bridge.maccad) · [Sketch mirrors](../docs/sketching.md#mirror-curves-and-offset-outlines) · [Mirrors through MCP](../docs/mcp.md#mirror-sketch-curves)
