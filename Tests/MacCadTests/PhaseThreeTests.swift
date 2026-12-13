@@ -6767,6 +6767,43 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(importedProperties.volume, expectedVolume(outlet: 11, depth: 30, floor: 5), accuracy: 1e-6)
     }
 
+    @MainActor func testOutwardShellKeepsCavityWhenTheWallExceedsStockVolume() async throws {
+        let history = makeHistory()
+        let sketch = Feature.sketch(try SketchDraft.rectangle(.zero, Point2(20, 14)))
+        try await append([sketch, .extrude(sketch.id, distance: 8)], to: history)
+        let stock = try firstBody(in: history)
+        var command = ModelCommand(kind: .shell, target: stock.version, amount: "5")
+        command.offsetShell = true
+        command.outwardShell = true
+        command.shellOpening = try await stock.planarFace(normal: SIMD3(0, 0, 1), geometry: geometry)
+        let base = try await stock.planarFace(normal: SIMD3(0, 0, -1), geometry: geometry)
+        let shell = try command.feature(unit: .mm)
+        try await append([shell], to: history)
+        let cup = try firstBody(in: history)
+        assertSolid(cup.scene.properties, volume: 30 * 24 * 13 - 20 * 14 * 8, volumeAccuracy: 1e-5)
+        XCTAssertEqual(cup.scene.properties.minimum.z, -5, accuracy: 1e-6)
+        XCTAssertEqual(cup.scene.properties.maximum.z, 8, accuracy: 1e-6)
+        let floor = try await cup.planarFace(normal: SIMD3(0, 0, 1), offset: 0, geometry: geometry)
+        try await editFeature(shell.id, in: history) { $0.parameters = .shell(try .init(thickness: 2, method: .outward)) }
+        let reopened = try await roundTrip(history, named: "Outside cup.maccad")
+        let result = try firstBody(in: reopened)
+        let plane = try await geometry.plane(ofFace: floor, on: result.scene.solid)
+        XCTAssertEqual(plane.origin.z, 0, accuracy: 1e-6)
+        assertSolid(result.scene.properties, volume: 24 * 18 * 10 - 20 * 14 * 8, volumeAccuracy: 1e-5)
+        let doc = try await openDocument(copyOf: reopened.package)
+        defer { doc.cancelOperations() }
+        doc.editFeature(shell.id)
+        XCTAssertEqual(doc.command?.outwardShell, true)
+        doc.toggleExtraShellOpening(base)
+        await doc.applyCommand { _ in }
+        let sleeve = try doc.firstBody()
+        XCTAssertEqual(sleeve.id, stock.id)
+        assertSolid(sleeve.scene.properties, volume: 1216, volumeAccuracy: 1e-5)
+        doc.undo()
+        XCTAssertEqual(try doc.firstBody().scene.properties.volume, result.scene.properties.volume, accuracy: 1e-5)
+        XCTAssertThrowsError(try ShellParameters(thickness: 1, floorThickness: 2, method: .outward))
+    }
+
     @MainActor func testGeneralOffsetShellThroughTwoCapsKeepsBothReferencesAndReopens() async throws {
         let history = makeHistory()
         var polygon = SketchDraft()

@@ -8031,11 +8031,11 @@ MCGStatus mcg_shell_face_options(const MCGShape *target, MCGShellOpening *openin
 }
 MCGStatus mcg_shell_offset(const MCGShape *target, const char *openingKey, double thickness,
                            const char *seed, MCGShape **out) {
-    return mcg_shell_offset_faces(target, &openingKey, 1, thickness, seed, out);
+    return mcg_shell_offset_faces(target, &openingKey, 1, thickness, 0, seed, out);
 }
 
 MCGStatus mcg_shell_offset_faces(const MCGShape *target, const char *const *openingKeys, size_t count,
-                                 double thickness, const char *seed, MCGShape **out) {
+                                 double thickness, int32_t outward, const char *seed, MCGShape **out) {
     if (!out || !seed || !*seed) { return status(MCG_INVALID_INPUT, "Shell requires an output and feature ID."); }
     *out = nullptr;
     if (!target) { return status(MCG_MISSING_INPUT, "Choose a solid to shell.", MCG_INPUT_TARGET); }
@@ -8073,11 +8073,18 @@ MCGStatus mcg_shell_offset_faces(const MCGShape *target, const char *const *open
             return status(MCG_INVALID_INPUT, "Leave at least one wall on the shell.", MCG_INPUT_SUPPORT);
         }
         BRepOffsetAPI_MakeThickSolid operation;
-        const auto invalid = status(MCG_INVALID_SHAPE, "The inward offset could not form one closed shell. Reduce the thickness or choose another face.", MCG_INPUT_AMOUNT);
-        operation.MakeThickSolidByJoin(stock.solid, remove, -thickness, tolerance, BRepOffset_Skin,
+        const auto invalid = status(MCG_INVALID_SHAPE, "The offset could not form one closed shell. Reduce the thickness or choose another face.", MCG_INPUT_AMOUNT);
+        operation.MakeThickSolidByJoin(stock.solid, remove, outward ? thickness : -thickness, tolerance, BRepOffset_Skin,
                                        false, false, GeomAbs_Intersection, true);
         if (!operation.IsDone() || operation.Shape().IsNull()
-            || oneValidSolid(operation.Shape(), after).code != MCG_OK || !(after.volume < before.volume)) { return invalid; }
+            || oneValidSolid(operation.Shape(), after).code != MCG_OK) { return invalid; }
+        if (outward) {
+            // A thick outer wall can exceed the stock volume. Instead check that
+            // none of the new material intrudes into the specified cavity.
+            BRepAlgoAPI_Common overlap;
+            if (!runBoolean(overlap, stock.solid, operation.Shape()) || overlap.HasWarnings()
+                || overlap.Shape().IsNull() || TopExp_Explorer(overlap.Shape(), TopAbs_SOLID).More()) { return invalid; }
+        } else if (!(after.volume < before.volume)) { return invalid; }
         auto result = makeResultShape(soleSolid(operation.Shape()), target->bodyKey);
         const auto shells = mapShapes(result->solid, TopAbs_SHELL);
         if (shells.Extent() != 1 || !BRep_Tool::IsClosed(shells(1))) { return invalid; }

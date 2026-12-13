@@ -643,7 +643,7 @@ Call `maccad_loft` with the document, revision and an ordered `sections` array o
 {"sections":["<inlet sketch ID>","<outlet sketch ID>"],"guideRail":"<spline sketch ID>","wallThickness":1,"preview":true}
 ```
 
-Call `maccad_shell` with the document, revision and the following fields to offset inward from one planar opening. Get the opening reference from `maccad_get_topology`. For an extrusion you can replace `reference` with `"cap":"end"`. The default `enclosure` method allows a separate `floorThickness`. The `offset` method uses the same thickness throughout.
+Call `maccad_shell` with the document, revision and the following fields to offset inward from one planar opening. Get the opening reference from `maccad_get_topology`. For an extrusion you can replace `reference` with `"cap":"end"`. The default `enclosure` method allows a separate `floorThickness`. The `offset` method uses the same thickness throughout. Set `method: "outward"` to grow walls away from the original solid and preserve the cavity. Both uniform methods accept multiple openings and wall formulas.
 
 ```json
 {"opening":{"body":"<body ID>","reference":"<planar face key>"},"thickness":2,"method":"offset","preview":true}
@@ -653,7 +653,7 @@ Both tools accept lengths in millimeters. A direct call with `preview: true` ret
 
 ### Shell through several openings
 
-For `maccad_shell` with `method: "offset"`, pass up to 15 more planar face selectors in `additionalOpenings`. Choose distinct faces on the same current body. The following plan arguments turn an extrusion with alias `blank` into an open tube. Define the length parameter `foil` first.
+For `maccad_shell` with `method: "offset"` or `method: "outward"`, pass up to 15 more planar face selectors in `additionalOpenings`. Choose distinct faces on the same current body. The following plan arguments turn an extrusion with alias `blank` into an open tube. Define the length parameter `foil` first.
 
 ```json
 {
@@ -665,7 +665,7 @@ For `maccad_shell` with `method: "offset"`, pass up to 15 more planar face selec
 }
 ```
 
-Omit `formulas` for fixed dimensions. For the single-opening `enclosure` method, you can also bind `floorThickness` when a numeric floor thickness is enabled. Inspect [Hydra](../Examples/README.md#56-hydra-flow-straightener) to see patterned through shells.
+Omit `formulas` for fixed dimensions. For the single-opening `enclosure` method, you can also bind `floorThickness` when a numeric floor thickness is enabled. Inspect [Hydra](../Examples/README.md#56-hydra-flow-straightener) to see patterned through shells. In [Borealis](../Examples/README.md#57-borealis-gauge-carousel), set `jacket` to 3 mm and use `maccad_measure` with `kind: "clearance"` on **Sleeve 1** and **Gauge 1**. The outward walls preserve the 0.25 mm gap.
 
 ### Revolve and drill holes
 

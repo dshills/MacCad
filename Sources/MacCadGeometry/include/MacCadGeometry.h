@@ -356,7 +356,7 @@ MCGStatus mcg_shell_face_options(const MCGShape *target, MCGShellOpening *openin
 MCGStatus mcg_shell_offset(const MCGShape *target, const char *openingKey, double thickness,
                            const char *seed, MCGShape **out);
 MCGStatus mcg_shell_offset_faces(const MCGShape *target, const char *const *openingKeys, size_t count,
-                                 double thickness, const char *seed, MCGShape **out);
+                                 double thickness, int32_t outward, const char *seed, MCGShape **out);
 MCGStatus mcg_shell_from_face(const MCGShape *target, const char *openingKey, double wallThickness,
                               double floorThickness, int32_t independentFloor, const char *seed, MCGShape **out);
 // Pass NULL and zero capacity to query the number of selectable wall ordinals.

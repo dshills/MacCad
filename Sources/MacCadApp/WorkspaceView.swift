@@ -2003,12 +2003,13 @@ struct WorkspaceView: View {
                     .init("Plane offset", .length(offset), input: .amount)]
         case .shell(let p):
             let opening = if case .face(let v, let k)? = feature.inputs.dropFirst().first { document.shellOpeningLabel(k, on: v) } else { "Unavailable opening" }
-            if p.method == .offset {
+            if let method = p.method {
                 let openings = feature.inputs.dropFirst().compactMap { input -> String? in
                     guard case .face(let owner, let key) = input else { return nil }
                     return document.shellOpeningLabel(key, on: owner)
                 }
-                return [.init("Method", .text("General Offset")), .init("Openings", .text(openings.joined(separator: ", "))),
+                return [.init("Method", .text("General Offset")), .init("Direction", .text(method == .outward ? "Outward" : "Inward")),
+                        .init("Openings", .text(openings.joined(separator: ", "))),
                         .init("Wall Thickness", .length(p.thickness), input: .amount)]
             }
             return [.init("Opening", .text(opening)),
@@ -5011,7 +5012,16 @@ private struct ModelingInspectorView: View {
                 Text("General Offset").tag(true)
             }
             if command.offsetShell {
-                Text("Choose one opening, then add more planar faces by menu or Shift-click during face picking.")
+                Picker("Direction", selection: Binding(get: { command.outwardShell }, set: { outward in
+                    document.changeCommand { $0.outwardShell = outward }
+                })) {
+                    Text("Inward").tag(false)
+                    Text("Outward").tag(true)
+                }.pickerStyle(.segmented)
+                Text(command.outwardShell ? "Keep the inside fit. Walls grow outside the original solid."
+                                          : "Keep the outside size. Walls grow into the original solid.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Text("Add openings by menu or Shift-click during face picking.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             HStack(spacing: 7) {

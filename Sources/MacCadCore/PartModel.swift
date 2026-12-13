@@ -1115,11 +1115,11 @@ public struct ShellParameters: Codable, Equatable, Sendable {
     public var effectiveFloorThickness: Double { floorThickness ?? thickness }
 
     /// Absent on the original analytic enclosure feature.
-    public enum Method: String, Codable, Sendable { case offset }
+    public enum Method: String, Codable, Sendable { case offset, outward }
     public let method: Method?
 
     public init(thickness: Double, floorThickness: Double? = nil, method: Method? = nil) throws {
-        guard method != .offset || floorThickness == nil else {
+        guard method == nil || floorThickness == nil else {
             throw ModelInputError("General Offset uses one thickness on all faces.", fields: .floorThickness)
         }
         self.method = method
@@ -2825,7 +2825,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         guard case .shell(let shell) = parameters, case .target(let target)? = inputs.first else {
             throw GeometryFailure(.invalidInput, "Select a body to shell.", fields: .target)
         }
-        let limit = shell.method == .offset ? ShellParameters.maxOpenings : 1
+        let limit = shell.method != nil ? ShellParameters.maxOpenings : 1
         guard (1...limit).contains(inputs.count - 1) else {
             throw GeometryFailure(.invalidInput, "Choose one opening for Enclosure or up to 16 for General Offset.", fields: .support)
         }

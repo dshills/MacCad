@@ -1517,7 +1517,7 @@ public struct PartEvaluator: Sendable {
         case .shell(let parameters):
             let input = try feature.validatedShellInputs()
             let target = try requireTarget(feature, in: result, message: "Select a body to shell.")
-            let stock = result.shellStock(for: target.version)
+            let stock = parameters.method == nil ? result.shellStock(for: target.version) : nil
             let caps = stock.map { result.shellOpenings(for: target.version, stock: $0) }
             let frame = caps?.start != nil || caps?.end != nil ? stock?.frame : nil
             let solid = try await resolvingReference(from: target.version.featureId, role: .support) {

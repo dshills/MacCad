@@ -1212,7 +1212,7 @@ struct ModelCommand: Equatable {
     var usesTransformPivot: Bool { kind == .bodyScale || (kind.usesRigidPlacement && !alignsReferences) }
     var alignmentNormalRelation = RigidTransform.FaceAlignment.NormalRelation.opposed
     var extraShellOpenings: [String] = []
-    var hole: HoleCommandDraft?, shellOpening: String?, hasIndependentShellFloor = false, offsetShell = false
+    var hole: HoleCommandDraft?, shellOpening: String?, hasIndependentShellFloor = false, offsetShell = false, outwardShell = false
     private var inactiveHoleOmissions: [PatternKind: Set<HolePatternPosition>] = [:]
     private var retainsInactiveHoleOrbit = false
     private var restoresPitchCircle = false
@@ -1948,7 +1948,7 @@ struct ModelCommand: Equatable {
             }
             let floor = hasIndependentShellFloor ? try dimensionValue(.floorThickness, unit: unit) : nil
             return .shell(try .init(thickness: dimensionValue(.amount, unit: unit), floorThickness: floor,
-                                    method: offsetShell ? .offset : nil))
+                                    method: offsetShell ? (outwardShell ? .outward : .offset) : nil))
         case .draft:
             guard let target, let support = modelFaceSupport else { throw ModelInputError("Choose the planar face that stays fixed.", fields: .support) }
             guard !draftWalls.isEmpty else { throw ModelInputError("Choose at least one wall to taper.", fields: .faces) }

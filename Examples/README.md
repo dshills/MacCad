@@ -750,4 +750,14 @@ On a copy, change `shoulder` from **20 mm** to **6 mm**. Open **Saddle → Edit 
 
 Edit **Through shell 5** to see both end faces selected. Cancel the edit. On a copy, change `foil` from **0.55 mm** to **1.35 mm**. All nine patterned columns rebuild. The openings shrink from **10.9 mm** to **9.3 mm** across the flats. Take an XY section at Z = 9 mm to see the 61 through passages. Their combined internal area drops from **6,276.44** to **4,569.05 mm²**, excluding the space outside the honeycomb.
 
+### 57 Borealis Gauge Carousel
+
+[Editable assembly](57%20Borealis%20Gauge%20Carousel.maccad) · [Keep a fixed inside fit](../docs/solid-modeling.md#keep-a-fixed-inside-fit) · [MCP](../docs/mcp.md#shell-through-several-openings)
+
+| 0.8 mm walls | 3 mm walls |
+| --- | --- |
+| [![Ten thin brass sleeves on a blue and aluminum carousel](screenshots/57-borealis-slim.png)](screenshots/57-borealis-slim.png) | [![The same carousel with thicker sleeves around the five gauges](screenshots/57-borealis-thick.png)](screenshots/57-borealis-thick.png) |
+
+Open **Outside wall 1 → Edit Feature** and check **Outward** and the two selected faces. Cancel. On a copy, change `jacket` from **0.8 mm** to **3 mm**. **Sleeve 1** grows from **13.6 to 18 mm** across its outer flats. The opening stays **12 mm** across. In **Measure → Interference**, check **Sleeve 1** against **Gauge 1**. Expect **0.25 mm** clearance. Try the other installed gauges at stations 3, 5, 7 and 9.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

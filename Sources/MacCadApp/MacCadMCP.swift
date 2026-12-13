@@ -117,11 +117,11 @@ struct MacCadMCP {
              ["revision": integer, "sections": ["type": "array", "items": string, "minItems": 2, "maxItems": 8, "uniqueItems": true],
               "guideRail": string, "wallThickness": number, "mode": choice(["newBody", "join", "cut"]),
               "target": string, "name": string, "preview": boolean], requiring: ["revision", "sections"]),
-        tool("shell", "Hollow a solid through one planar opening. Choose enclosure for analytic stock with optional floorThickness or offset for uniform thickness with up to 15 additionalOpenings on the same body. Lengths in mm. Bind thickness and an enabled floorThickness through formulas.",
+        tool("shell", "Hollow a solid through one planar opening. Choose enclosure for analytic stock with optional floorThickness or use offset (inward) or outward (preserve the cavity) for uniform thickness with up to 15 additionalOpenings on the same body. Lengths in mm. Bind thickness and an enabled floorThickness through formulas.",
              ["revision": integer, "opening": faceSelector, "thickness": number, "floorThickness": number,
               "formulas": modelingObject(["thickness": string, "floorThickness": string], requiring: []),
               "additionalOpenings": ["type": "array", "items": faceSelector, "maxItems": ShellParameters.maxOpenings - 1] as Object,
-              "method": choice(["enclosure", "offset"]), "name": string, "preview": boolean],
+              "method": choice(["enclosure", "offset", "outward"]), "name": string, "preview": boolean],
              requiring: ["revision", "opening", "thickness"]),
         tool("sheet_metal", "Create a constant-width strip with circular bends. Pass numbers or parameter expressions in mm, degrees and unitless K. One signed bend per pair of tangent runs, positive toward +Z. Optional bendRadii rows override insideRadius by one-based bend number. Punches use one-based run, along from its start, across from Y=0 and diameter. For slotAlong or slotAcross set kind and centerDistance between the semicircular ends. For window pass overall windowLength along the run, windowWidth across it and diameter for the corner arcs. Returns flat length, width and bend stations in mm.",
              ["revision": integer, "name": string, "preview": boolean, "width": sheetDimension, "thickness": sheetDimension,
@@ -981,15 +981,16 @@ struct MacCadMCP {
     private func shell(_ args: Arguments, in part: PartEvaluation) throws -> Feature {
         let opening = try planarFace(Arguments(values: args.object("opening")), in: part)
         let method: String = try args.optional("method") ?? "enclosure"
-        guard method == "offset" || method == "enclosure" else { throw MCPFailure("Choose offset or enclosure.") }
+        let direction = ShellParameters.Method(rawValue: method)
+        guard direction != nil || method == "enclosure" else { throw MCPFailure("Choose enclosure, offset or outward.") }
         let parameters = try ShellParameters(thickness: args.required("thickness"), floorThickness: args.optional("floorThickness"),
-                                             method: method == "offset" ? .offset : nil)
+                                             method: direction)
         let version = opening.body.version
         var inputs: [FeatureInput] = [.target(version), opening.input]
         if args.values["additionalOpenings"] != nil {
             let extra = try args.array("additionalOpenings")
-            guard method == "offset", extra.count < ShellParameters.maxOpenings else {
-                throw MCPFailure("Use offset for up to 15 additional openings.")
+            guard direction != nil, extra.count < ShellParameters.maxOpenings else {
+                throw MCPFailure("Use offset or outward for up to 15 additional openings.")
             }
             var seen: Set<String> = [opening.key]
             for raw in extra {

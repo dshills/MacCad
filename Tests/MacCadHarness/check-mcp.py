@@ -1926,6 +1926,17 @@ def check_multi_shell(client, scratch):
     assert call("get_model")["document"]["bodies"] == revised["bodies"]
     call("close_document")
 
+    doc = client.call("new_document")["id"]
+    stage(dict(args, method="outward", floorThickness=2), "failed")
+    ready = stage(dict(args, method="outward"), "ready")
+    body = call("apply_plan", planId=ready["planId"])["bodies"][0]
+    assert math.isclose(body["volumeMM3"], (22 * 16 - 20 * 14) * 8)
+    revised = edit("set_parameters", parameters=params(5))
+    assert math.isclose(revised["bodies"][0]["volumeMM3"], (30 * 24 - 20 * 14) * 8)
+    assert math.isclose(edit("measure_section", section=dict(axis="z", offset=1))["sumAreaMM2"], 440)
+    call("save_document", path=str(scratch / "Outward sleeve.maccad"))
+    call("close_document")
+
 
 def check_body_mirror(client, scratch):
     doc = client.call("new_document")["id"]

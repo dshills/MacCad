@@ -9520,7 +9520,8 @@ final class SceneDocument: ObservableObject {
             return ready(draft)
         case .shell(let p):
             var draft = editor(.shell, amount: Dimensions.format(p.thickness, unit: unit), value: p.thickness)
-            draft.offsetShell = p.method == .offset
+            draft.offsetShell = p.method != nil
+            draft.outwardShell = p.method == .outward
             if let floor = p.floorThickness {
                 draft.hasIndependentShellFloor = true; draft.shellFloorThickness = draft.exactDimensionText(floor, for: .floorThickness, unit: unit)
             }

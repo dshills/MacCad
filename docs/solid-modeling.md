@@ -421,9 +421,15 @@ While replacing either face, the viewport shows the bodies in their input positi
 
 ### Shell a solid with General Offset
 
-Choose **Model → Shell → Method → General Offset** for other solids with a planar opening. Pick one face to remove and set a uniform **Wall Thickness**. MacCad offsets the remaining faces inward, including the floor. Use **Preview** and **Section** to inspect the interior. The opening list includes all persistent planar faces. Some choices cannot form a valid shell, especially near tight concave corners, narrow necks or small details. Try a smaller thickness or a different opening.
+Choose **Model → Shell → Method → General Offset** for other solids with a planar opening. Pick one face to remove and set a uniform **Wall Thickness**. The default **Inward** direction keeps the original outside dimensions and offsets the remaining faces into the part, including the floor. Use **Preview** and **Section** to inspect the interior. The opening list includes all persistent planar faces. Some choices cannot form a valid shell, especially near tight concave corners, narrow necks or small details. Try a smaller thickness or a different opening.
 
 For a hexagonal socket, extrude a regular hexagon 20 mm, choose **General Offset**, pick the top face and enter 2 mm. The interior floor sits 2 mm above the bottom. Edit the wall thickness to move it along with the side walls.
+
+### Keep a fixed inside fit
+
+Use **General Offset → Direction → Outward** to build a wall around an existing solid. Start with the space you need inside, including clearance for mating parts. Open the top and enter a wall thickness. On a straight prism the floor extends below the original base, while its inner surface stays put. Open both ends to keep the original length.
+
+For example, a 20 × 14 × 8 mm block with both ends open and 2 mm walls becomes a 24 × 18 × 8 mm sleeve with a 20 × 14 mm passage. In [Borealis](../Examples/README.md#57-borealis-gauge-carousel), try thicker walls and measure the gap between a gauge and its sleeve. Check nearby bodies for interference whenever you increase an outside dimension.
 
 ### Open several faces with one Shell
 
