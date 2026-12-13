@@ -32,4 +32,11 @@ Choose **Help → Start MacCad Tutorial**. MacCad opens a new practice document 
 
 ![Fully constrained bracket sketch with a centered circle, dimension annotations, and editable driving dimensions](screenshots/driving-sketch.jpg)
 
-Continue with [sketching](sketching.md), [solid modeling](solid-modeling.md), or [inspection and file exchange](inspection-and-exchange.md).
+## Try a finished design
+
+Open the [example gallery by task](../Examples/README.md#find-an-example-by-task) and duplicate a model in Finder. Use the app built from the same checkout for the newest models. Each gallery exercise includes a result you can check.
+
+- **Make a change you can measure.** Open [Polaris](../Examples/README.md#124-polaris-sensor-dome). In **Model → Parameters…**, change `skin` from **2 to 5 mm**, then **Preview → Apply**. Open **Views → Section** at **Y = 0 mm**. The inside diameter falls from 68 to 62 mm while the outside stays at 72 mm.
+- **Explore without editing.** Open [Alcyone](../Examples/README.md#aim-the-camera-on-alcyone) and recall **Low three-quarter** and **Underside** from **Saved Views**. Both show the same twelve ducts from different angles.
+
+Continue with the [visual tour](whats-new.md), [sketching](sketching.md), [solid modeling](solid-modeling.md), or [inspection and file exchange](inspection-and-exchange.md).

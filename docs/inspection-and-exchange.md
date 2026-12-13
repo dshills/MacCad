@@ -2,6 +2,8 @@
 
 [MacCad README](../README.md)
 
+[Section properties](#blueprint-and-section) · [Exploded views](#exploded-views) · [Measurements](#measure-and-check-interference) · [Clearance groups](#compare-groups-of-bodies) · [Studio lighting](#reflections-and-shadows) · [Image framing](#frame-a-studio-image) · [STEP and STL](#open-export-and-recover-files)
+
 ## Navigate the viewport
 
 In Solid, drag with or without Space held, or swipe with two fingers to orbit. Shift-drag or right-drag pans in either workspace. A middle-button drag also pans in Solid. In Sketch, Space-drag and two-finger scrolling also pan. Pinch or use the mouse wheel to zoom around the pointer. Pick a face of the orientation cube for a standard view. Use **Projection** to transition between orthographic and perspective around the current view center. **Command-0** fits the visible workspace. **View → Fit Selection** (**Shift-Command-0**) frames selected curves and points in Sketch, or the selected sketch, body, or subshape in Solid. A single sketch point is centered at the current zoom. In a single-pane Section, Fit Selection frames the portion kept by the cut.
@@ -70,6 +72,18 @@ Open a copy of the Cyclone Reducer and choose **View → Show Exploded View**. I
 
 ## Measure and check interference
 
+### Choose a clearance check
+
+| Question | Where to check |
+| --- | --- |
+| How far apart are two bodies in this position? | **Measure → Interference**. Pick the two bodies, then use **Fit Pair** to inspect them. |
+| Which parts in a batch touch or fall below a gap? | [Compare groups](#compare-groups-of-bodies) at the current pose. Select a result to inspect that pair. |
+| Could two parts collide between positions? | [Assembly Motion → Check Travel](solid-modeling.md#interpret-a-travel-check). **Quick** samples five positions. **Adaptive** also checks intervals and reports any it cannot verify. |
+
+For travel, a minimum of zero allows contact. Enter a positive minimum when the parts need running clearance. A group check flags contact even at zero. Try the [Acrux exercise](whats-new.md#catch-a-tight-spot-between-sampled-positions) to see why checking only the endpoints can miss a shortfall.
+
+### Measure geometry at the current pose
+
 - Open **Measure** with the ruler button or search for Measure in the Command-K palette. Choose **Length**, **Diameter**, **Area**, **Volume**, or **Distance** to filter picks, or leave it on **Automatic**. In **Diameter**, use **Edge** for a circular rim or arc, or **Face** for a cylindrical or spherical wall. Selecting part of a sphere gives the diameter of the complete sphere. This also works on analytic geometry in imported STEP parts. For distance, Shift-click the second vertex. The viewport shows the measured span, and the inspector reports its distance and signed X, Y, and Z differences in the current document units.
 - Choose **Angle** in **Measure**, or search for **Measure Angle** with Command-K. Choose **Planar Faces** or **Straight Edges**. If you already selected a compatible item, Shift-click the second one in the viewport. Faces report the angle between their outward normals and its supplement. Edges report the smaller angle between their supporting lines. Both readings use degrees and work across bodies.
 - Near a rounded corner, the viewport ranks visible picks that match the current Angle or Diameter mode. For example, **Straight Edges** can pick the adjoining line even when the cursor is closer to the arc.
@@ -108,13 +122,19 @@ To capture a sketch with measurements, select its feature or finish the current 
 
 ## Photo Studio
 
-Open **Camera Angles** to turn the camera in whole degrees with the sliders or type fractional values. **Azimuth** turns around Z from +X toward +Y. **Elevation** raises the camera above the XY plane or takes it underneath. Front is −90° and 0°. Use **Fill HD Frame** after choosing the angle, then **Saved Views** to keep the composition. Try [Alcyone’s two camera positions](../Examples/README.md#aim-the-camera-on-alcyone).
+Choose **Views → Photo Studio** in the Solid toolbar. For a repeatable image, choose a preset, position the camera, adjust the lights and save the view. A [custom body finish](solid-modeling.md#solid-appearance) stays with its solid.
 
 The Studio controls replace the sidebar while the model remains visible. Open **Preset** to apply a complete lighting setup. **Showcase** starts with Slate Gradient, reflected softboxes, a ground shadow and ambient occlusion. **Precision** adds model edges on a light background. **Workshop** uses warm lights against Midnight. **Classic** returns to the themed background with shadow and ambient occlusion off. Changing a preset also resets transparent PNG export, so set that option last.
 
-Choose **Views → Photo Studio** in the Solid toolbar. Use **Softbox**, **Rim Highlights**, or **Warm Workshop** and adjust the light rotation and exposure. Set a backdrop and choose **Original**, **Metallic**, or **Powder Coat**. Solids with a saved appearance keep their finish under the Studio lights.
+Use **Softbox**, **Rim Highlights**, or **Warm Workshop** and adjust the light rotation and exposure. Set a backdrop and choose **Original**, **Metallic**, or **Powder Coat**. Solids with a saved appearance keep their finish under the Studio lights.
 
 Choose **Slate Gradient** for a cool, darker top and a lighter base. It appears in Studio and opaque Studio PNGs. Turn on **Transparent PNG** to export the model and its optional soft ground shadow without the backdrop.
+
+### Set the camera by angle
+
+Open **Camera Angles**. Drag a slider for whole degrees or type a fractional value. **Azimuth** turns around Z from +X toward +Y, between −180° and 180°. **Elevation** runs from −90° underneath the model to 90° overhead. Front is −90° azimuth and 0° elevation.
+
+Try [Alcyone’s two camera positions](../Examples/README.md#aim-the-camera-on-alcyone). Choose **Fill HD Frame** after changing the angle, then **Saved Views** to keep the composition. For the same framing in [MCP](mcp.md#set-exact-camera-angles), use the same projection, visible geometry and section plane with `frameFill` set to 0.88.
 
 ### Set a custom gradient
 

@@ -1,6 +1,23 @@
 # MacCad examples
 
+[MacCad README](../README.md) · [Visual tour of new features](../docs/whats-new.md) · [Build the matching app](../docs/development.md#build-and-test)
+
 Clone or download the repository to get the complete `.maccad` packages. In MacCad, choose **File → Open** and select an example below. Duplicate the package in Finder before making edits if you want to keep the original. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. Select any screenshot to view it at full size.
+
+## Find an example by task
+
+| I want to… | Start with | Then try |
+| --- | --- | --- |
+| Inspect a section | [Find the plate centroid](#find-the-section-centroid-on-example-01) | [Show principal axes](#watch-the-principal-axes-turn) |
+| Change a part family | [Compare Atlas configurations](#25-atlas-radial-cooler) | [Skip two Libra sockets](#leave-two-sockets-empty) |
+| Fold and punch stock | [Drive the Phoenix bends](#47-phoenix-folded-heat-sink) | [Clip and notch Merope](#123-merope-roller-cradle) |
+| Form a return | [Fold Maia’s open hems](#126-maia-cassette-rack) | [Curl the Calypso hinge](#130-calypso-hinge) |
+| Hollow curved stock | [Shell the Polaris dome](#124-polaris-sensor-dome) | [Open both ends of Adhara](#127-adhara-spherical-coupling) |
+| Route a duct | [Sweep Izar’s trapezoid](#115-izar-radial-diffuser) | [Control Canopus with two rails](#129-canopus-offset-manifold) |
+| Check moving parts | [Set the minimum gap on Ara](#61-ara-clearance-tower) | [Find the closest approach on Acrux](#128-acrux-incline-gauge) |
+| Set up a Studio shot | [Aim the Alcyone camera](#aim-the-camera-on-alcyone) | [Project light in Mirach’s mirror](#121-mirach-shadow-theater) |
+
+## First models
 
 | Model and screenshot | Level | What to try |
 | --- | --- | --- |

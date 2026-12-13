@@ -1,5 +1,7 @@
 # MacCad MCP control
 
+[MacCad README](../README.md) · [Visual tour](whats-new.md) · [Spindle cartridge walkthrough](#spindle-cartridge-walkthrough)
+
 An MCP client can launch a visible MacCad instance and create or open documents, build and edit solids, inspect geometry, change the viewport, and export files. Edits appear in the native window and participate in its undo history. Documents open in that client-launched instance. You can use its windows by hand while the client is connected.
 
 ## Connect a client
@@ -18,6 +20,19 @@ Build MacCad using the [development guide](development.md). Configure the client
 ```
 
 MacCad implements the [MCP stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports). It runs locally and requires no port or account. A client that launches it can read model data and request edits, saves, and exports. File tools take explicit absolute local paths. Save As and export require `overwrite: true` to replace an existing destination. Save to the document's own path uses MacCad's normal file conflict checks.
+
+## Find a workflow
+
+The tools available to a client come from the executable it starts. Use the build from the same checkout as the examples, and check `tools/list` for the current input schemas.
+
+| Task | Create or change | Verify or export |
+| --- | --- | --- |
+| Revise a sketch | [Dimensioned profiles](#build-dimensioned-profiles), [curve edits](#edit-a-saved-sketch), [projected edges](#project-a-single-edge) | [Solved geometry](#inspect-a-solved-sketch), [dependencies](#trace-dependencies), [before and after](#compare-a-feature) |
+| Shape a solid | [Sweeps](#sweep-a-section-along-a-route), [lofts](#edit-an-existing-loft), [shells](#edit-an-existing-shell), [patterns](#pattern-cutters-cut-a-plate-and-split-the-result) | [Section areas and moments](#measure-section-areas), [trimmed geometry](#measure-trimmed-geometry) |
+| Develop sheet metal | [Bends and punches](#edit-a-saved-sheet), [hems](#make-an-open-hem), [curls](#roll-an-edge-around-a-shaft) | [Flat DXF](#sheet-metal-and-flat-dxf), [SVG](#export-the-developed-blank-as-svg), [bend and punch CSV](#inspect-and-export-bend-stations) |
+| Assemble parts | [Part Library](#reuse-a-part-library-component), [joints](#define-and-edit-assembly-joints), [screw drives](#build-and-connect-a-screw-drive) | [Group clearances](#check-clearances-between-groups), [travel](#check-assembly-travel), [parts list](#inspect-and-export-a-parts-list) |
+| Prepare variants | [Product configurations](#compare-and-switch-product-configurations), [manufacturing corrections](#review-manufacturing-corrections) | [Fabrication packages](#export-configuration-archives), [shop drawings](#export-a-shop-drawing) |
+| Present a design | [Camera angles](#set-exact-camera-angles), [highlights](#shape-studio-highlights), [light filters](#filter-studio-lights) | [Studio PNG](#render-a-native-studio-image), [exploded PDF](#edit-an-exploded-layout-and-export-a-pdf) |
 
 ## Work with documents and geometry
 
@@ -696,7 +711,7 @@ Call `maccad_loft` with the document, revision and an ordered `sections` array o
 {"sections":["<inlet sketch ID>","<outlet sketch ID>"],"guideRail":"<spline sketch ID>","wallThickness":1,"preview":true}
 ```
 
-In [Bellatrix](../Examples/README.md#116-bellatrix-return-manifold), **Throat** and **Mouth** each have eight straight edges. Pass their sketch IDs as `sections`, **Outer arch** as `guideRail` and `"duct_wall"` as `wallThickness`. A general convex outline with unequal sides takes one optional guide. Symmetric outlines with two parallel flats also support paired rails. Corresponding edges must be parallel. The two sketches can use opposite winding. Check `maccad_measure_section` at Z = 48 mm. At 1.5 mm thickness, each duct has a wall area of 153.213 mm² and a center 83 mm from the axis. Without the guide the center lies 57.5 mm from the axis.
+In [Bellatrix](../Examples/README.md#116-bellatrix-return-manifold), **Throat** and **Mouth** each have eight straight edges. Pass their sketch IDs as `sections`, **Outer arch** as `guideRail` and `"duct_wall"` as `wallThickness`. A convex outline with unequal sides accepts one guide. For two guides, use [two parallel flats that cross the perpendicular bisector of the guide chord](solid-modeling.md#guide-a-trapezoid-with-two-splines). The opposite ends can have different slopes. Corresponding edges must be parallel. The two sketches can use opposite winding. Check `maccad_measure_section` at Z = 48 mm. At 1.5 mm thickness, each duct has a wall area of 153.213 mm² and a center 83 mm from the axis. Without the guide the center lies 57.5 mm from the axis.
 
 For the [Caelum](../Examples/README.md#86-caelum-wind-crown) duct, pass the five section IDs in height order and the **Outer path** sketch ID as `guideRail`. Use `wallThickness` of 2. At Z = 60 mm, `maccad_measure_section` reports 87.965 mm² per pipe for `waist` of 8 mm and 188.496 mm² at 16 mm. Changing only the radius would disconnect the rim. The center formula keeps the outer edge on the guide.
 
@@ -1026,10 +1041,10 @@ Use `maccad_studio` with only `document` and `action: "status"` to read the sess
 
 ### Set exact camera angles
 
-Send this to `maccad_studio` for [Alcyone’s low three-quarter view](../Examples/README.md#aim-the-camera-on-alcyone).
+Pass these fields with the document ID to `maccad_studio` to match the camera in [Alcyone’s low three-quarter view](../Examples/README.md#aim-the-camera-on-alcyone). Recall the [saved view](#save-and-recall-a-camera) to restore its lighting and backdrop too.
 
 ```json
-{"action":"show","cameraAngles":{"azimuth":-67.5,"elevation":14},"projection":"Perspective","frameFill":0.87}
+{"action":"show","cameraAngles":{"azimuth":-67.5,"elevation":14},"projection":"Perspective","frameFill":0.88}
 ```
 
 Both angles are in degrees. Azimuth runs from −180 to 180, starting at +X and turning toward +Y. Elevation runs from −90 to 90 above the XY plane. Front is (−90, 0). At either pole, azimuth still controls the rotation of the image.
@@ -1355,7 +1370,7 @@ In `maccad_edit_sheet_metal`, send `bendEdits` with one of `allowance`, `deducti
 
 ### Export the developed blank as SVG
 
-Call `maccad_export_flat_svg` with the sheet’s `document`, `revision`, `featureID` and an absolute `.svg` path. The exported SVG uses physical millimeter dimensions. The CUT group contains the perimeter, punched circles and rounded rectangles for slots and windows. Set `includeBends: true` to add dashed centerlines in BEND_UP and BEND_DOWN groups. Set `overwrite: true` only to replace a file.
+Call `maccad_export_flat_svg` with the sheet’s `document`, `revision`, `featureID` and an absolute `.svg` path. The exported SVG uses physical millimeter dimensions. The CUT group follows the perimeter through edge notches and corner clips. It includes active holes, slots, windows and hexagons. Skipped pattern positions leave no cut. Set `includeBends: true` to add dashed centerlines in BEND_UP and BEND_DOWN groups. Set `overwrite: true` only to replace a file.
 
 SVG measures Y from the top. Subtract each circle’s `cy` from the sheet width to compare it with a DXF Y coordinate. See [Cygnus’s developed blank](../Examples/drawings/cygnus-blank.svg).
 
@@ -1540,7 +1555,7 @@ Apply the plan. The center vent grows from 8 to 12 mm and the folded cover volum
 
 ### Inspect and export bend stations
 
-Use `maccad_get_sheet_metal` with `document` and `featureID` to inspect the current sheet. The result includes the revision, dimensions, straight runs and a `bends` array in strip order. Each one-based row has `direction`, signed `degrees`, `insideRadius`, `usesDefaultRadius`, `start`, `center`, `end` and `allowance`. Stations are millimeters from the first edge of the flat blank, including for a folded model.
+Use `maccad_get_sheet_metal` with `document` and `featureID` to inspect the current sheet. The result includes the revision, dimensions, straight runs and a `bends` array in strip order. Each one-based row reports `direction`, signed `degrees`, `insideRadius`, `usesDefaultRadius`, `start`, `center`, `end` and `allowance`. A 180° return adds `openHemGap` in millimeters. A larger turn adds `curlOpeningDegrees`, the angular opening before accounting for the straight tail. Stations are millimeters from the first edge of the flat blank, including for a folded model.
 
 Pass the same revision, document and feature ID with an absolute `.csv` path to `maccad_export_punch_csv` for the [punch schedule](solid-modeling.md#export-punch-coordinates). The receipt includes `punchCount`. Match each `PunchID` to its `id` in `maccad_get_sheet_metal`. Use `overwrite: true` to replace an existing file. The tool requires at least one opening.
 

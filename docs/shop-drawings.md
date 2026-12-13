@@ -2,6 +2,16 @@
 
 [MacCad README](../README.md)
 
+## Choose an output
+
+| What you need | Where to export it |
+| --- | --- |
+| Dimensioned views, a section and hole callouts for one body | [Shop Drawing](#create-a-shop-drawing) as PDF, SVG or DXF at the drawing scale |
+| A full-size sheet-metal outline with optional bend lines | [Sheet Metal](solid-modeling.md#fold-and-unfold-sheet-metal) for DXF or [Blank Layout](solid-modeling.md#inspect-the-blank-layout) for SVG |
+| Bend locations and punch coordinates | [Bend Table](solid-modeling.md#read-a-bend-table) and [Blank Layout](solid-modeling.md#export-punch-coordinates) as separate CSV files |
+| Assembly instructions or a presentation sheet | [Exploded assembly drawing](#export-an-exploded-assembly-drawing) as PDF |
+| A drawing, editable model, STEP, STL and parts list for one variant | [Product Configurations → Export Fabrication Package](solid-modeling.md#export-one-configuration-for-fabrication) as a ZIP |
+
 ## Create a shop drawing
 
 1. Select a solid and choose **Views → Shop Drawing…** in the Solid toolbar. The body inspector and File menu also open the drawing. Opening the drawing from another solid switches the existing window to that body’s layout. In the drawing’s **Body** chooser, filter by solid name or STEP assembly path. Repeated names have occurrence numbers in the chooser, the sheet title, and the suggested PDF name. Rows show any saved layout or unavailable source. Click a row, press Return on a single match, or use the arrow keys and Return to choose among several matches.

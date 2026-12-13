@@ -2,6 +2,8 @@
 
 [MacCad README](../README.md)
 
+[Parameters and variants](#dimensions-and-parameters) · [Finishes](#solid-appearance) · [Patterns](#pattern-a-solid) · [Assembly motion](#connect-bodies-and-check-motion) · [Shell](#shell-an-enclosure) · [Sheet metal](#fold-and-unfold-sheet-metal) · [Loft](#loft-between-sketches) · [Sweep](#sweep-a-solid-tube-or-duct) · [History and repairs](#edit-feature-history-and-repair-references)
+
 ## Model in named components
 
 Choose **Model → Add Component…** or **Add Component** in Command Search. Give the component a name, then start a sketch or modeling feature. The named component owns that feature and any bodies it creates. Existing projects start with their geometry in **Root**.
@@ -509,7 +511,16 @@ While replacing either face, the viewport shows the bodies in their input positi
 
 ## Shell an enclosure
 
-**Enclosure** is the default method. It recognizes common stock shapes and gives you separate control of the floor.
+Choose a method based on which dimensions need to stay fixed.
+
+| Design goal | Shell settings |
+| --- | --- |
+| Give a box or [polygonal enclosure](#give-a-polygonal-enclosure-a-separate-floor) a thicker base | **Enclosure** (default) with **Independent Floor Thickness** |
+| Hold the outside dimensions and remove [one or more faces](#open-several-faces-with-one-shell) | **General Offset → Inward** |
+| Build around a [fixed inside fit](#keep-a-fixed-inside-fit) | **General Offset → Outward** |
+| Keep the cavity closed | **General Offset → Sealed cavity** with [no openings](#make-a-sealed-cavity) |
+
+### Set up an enclosure
 
 1. Choose **Model → Shell** on a convex polygonal, rounded-rectangle, circular or obround prism without internal openings. Shell also accepts uniformly drafted convex polygons, tapered rectangular or rounded rectangular blanks and circular tapers with coaxial caps. For a tapered enclosure, set the **Draft Angle** when extruding the blank. You can also use **Draft Faces → Select All Walls** on an existing extrusion, or use a two-section **Loft** with corresponding rounded corners on the same axes. Moved and imported STEP bodies can supply these shapes.
 2. Choose an eligible face in **Opening** or use the adjacent cursor button to pick it in the viewport. An original extrusion lists **Start Cap** and **End Cap**. Other solids list eligible faces and their areas. **Wall Thickness** is measured perpendicular to the exterior wall, even on a taper. By default the floor uses the same value. Turn on **Independent Floor Thickness** to set a different **Floor Thickness**. Both fields accept named parameters.
@@ -529,7 +540,9 @@ Use a single draft angle with 3 to 16 sides. Both ends must retain the same set 
 
 ### Shell a solid with General Offset
 
-Choose **Model → Shell → Method → General Offset** for solids with a planar, cylindrical, conical or [toroidal opening](#open-a-curved-elbow). Pick one face to remove and set a uniform **Wall Thickness**. The default **Inward** direction keeps the original outside dimensions and offsets the remaining faces into the part, including the floor. Use **Preview** and **Section** to inspect the interior. The opening list includes persistent planes, cylinders, cones and toroidal faces. Some choices cannot form a valid shell, especially near tight concave corners, narrow necks or small details. Try a smaller thickness or a different opening.
+Choose **Model → Shell → Method → General Offset**. Pick a face to remove and use **Add Opening…** for additional faces. You can select up to 16 planar, [cylindrical](#open-a-cylindrical-wall) or [conical](#open-a-tapered-wall) faces on one solid. A [curved elbow](#open-a-curved-elbow) takes a single toroidal opening. On spherical stock, pick the [flat base of a dome](#hollow-a-spherical-cap) or [both ends of a sleeve](#open-both-ends-of-a-spherical-sleeve).
+
+Set a uniform **Wall Thickness**. The default **Inward** direction keeps the original outside dimensions and offsets the remaining faces into the part, including the floor. Use **Preview** and **Section** to inspect the interior. If tight corners or narrow necks prevent a valid shell, try a smaller thickness or a different opening.
 
 For a hexagonal socket, extrude a regular hexagon 20 mm, choose **General Offset**, pick the top face and enter 2 mm. The interior floor sits 2 mm above the bottom. Edit the wall thickness to move it along with the side walls.
 
@@ -819,7 +832,7 @@ Open **Blank Layout…** from the Sheet Metal editor to inspect the current inpu
 
 Click a hole, slot, window or bend line, or choose its number in **Inspect**. Slots show width and overall length. Punch coordinates start at the lower-left corner of the blank. Bend positions use the same X origin. Click empty space to return to the stock summary.
 
-Choose **Export SVG…** for a full-scale vector file. **Cuts Only…** contains the perimeter, round holes, slots and windows. **Cuts and Bend Lines…** adds separate BEND_UP and BEND_DOWN groups. Keep these groups out of the cutting operation. The files use millimeters in every display unit. Try [Cygnus](../Examples/README.md#48-cygnus-vent-bridge) and select punch 22.
+Choose **Export SVG…** for a full-scale vector file. **Cuts Only…** includes the perimeter with [notches](#cut-edge-notches) and [clipped corners](#clip-a-sheet-corner), plus round holes, slots, windows and [hexagonal punches](#punch-hexagonal-openings). **Cuts and Bend Lines…** adds separate BEND_UP and BEND_DOWN groups. Keep these groups out of the cutting operation. The files use millimeters in every display unit. Try [Cygnus](../Examples/README.md#48-cygnus-vent-bridge) and select punch 22.
 
 ### Read a bend table
 
@@ -925,9 +938,20 @@ If an earlier edit makes a wall ineligible, choose **Replace Reference**. Keep t
 
 ## Loft between sketches
 
-1. Draw one rectangle, rounded rectangle, circle, or regular polygon on each of two to eight separate parallel sketch planes. Align rectangle sides and use the same corner style for every rectangular section. Circles can connect to either corner style, including a round inlet on a rounded rectangular duct. The size, center, and corner radius can change at each plane.
+Use **Loft** when the cross-section changes along the route. For a constant cross-section that follows a path, use [Sweep](#sweep-a-solid-tube-or-duct).
+
+1. Draw one closed profile on each of two to eight parallel sketch planes. Use aligned rectangles with the same corner style, circles, or a mix of circles and rectangles. For a [polygon loft](#guide-a-polygon-loft), use convex polygons throughout, with matching side counts and parallel corresponding edges. The sides can have unequal lengths.
 2. Choose **Model → Loft**. Pick the sketches in spatial order from either end. Use **Add Section** to insert a station. The inspector shows each section's dimensions and signed distance from the first plane. **Look at Section** faces the focused sketch. Use **Sort by Plane** to correct the order or **Reverse Order** to swap the ends.
 3. Choose **New Body** for a separate solid, **Join** to add a tapered feature, or **Cut** to remove a tapered volume. For Join and Cut, choose a **Target** with material overlapping the loft. **Preview** shows the added or removed volume. **Apply** keeps the target’s identity. To revise the result, edit the source sketches or choose **Edit Feature** on the Loft. A New Body loft also supports sketches on either end face.
+
+### Choose a guide
+
+| To control… | Use |
+| --- | --- |
+| The transition through the section sketches alone | [Straight transitions](#straight-transitions-and-hollow-sections) |
+| The path of one point along the rim | A cubic spline or [connected cubics](#join-cubic-guides-at-section-rims) through corresponding points |
+| The width and position between sections | [Two guides](#carry-two-guides-through-intermediate-sections) in one sketch with matching control heights |
+| A sloped side opposite a vertical wall | [Two guides on a trapezoid](#guide-a-trapezoid-with-two-splines) |
 
 ### Bend a round loft with a guide rail
 

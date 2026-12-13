@@ -1,0 +1,71 @@
+# What’s new in MacCad
+
+[README](../README.md) · [All 130 examples](../Examples/README.md) · [MCP guide](mcp.md)
+
+These exercises use the models and app from the same [source checkout](development.md#build-and-test). The packaged release may be older. Duplicate the entire `.maccad` package in Finder and open the copy with **File → Open**. To change a named dimension, choose **Model → Parameters…**, edit the value, then **Preview → Apply**.
+
+[Sheet metal](#roll-a-hinge-and-check-its-blank) · [Loft and Shell](#change-a-passage-while-keeping-its-connections-fixed) · [Motion](#catch-a-tight-spot-between-sampled-positions) · [Variants](#compare-two-versions-of-a-part) · [Studio](#save-the-shot-and-reproduce-it) · [MCP](#automate-the-same-checks)
+
+## Roll a hinge and check its blank
+
+| 240° curl | 300° curl |
+| --- | --- |
+| [![Cut through the blue hinge leaf and hollow spindle with a wide opening](../Examples/screenshots/130-calypso-section.png)](../Examples/screenshots/130-calypso-section.png) | [![The same cut with the return leg closer to the flat leaf](../Examples/screenshots/130-calypso-wrapped.png)](../Examples/screenshots/130-calypso-wrapped.png) |
+
+1. Open [Calypso Hinge](../Examples/130%20Calypso%20Hinge.maccad). Choose **Views → Section** and cut at **Y = 54 mm**.
+2. Change `wrap_angle` from **240° to 300°**. The tail wraps farther around the spindle. Measure **Hinge leaf** against **Hollow spindle**. The radial clearance stays **1.5 mm**.
+3. Edit **Rolled knuckle** and open **Blank Layout…**. Select the bend. The open arc shrinks from **120° to 60°** while the blank grows from **147.832 to 163.540 mm**.
+
+For a parallel return, use an [open hem](solid-modeling.md#fold-an-open-hem). For a [curl](solid-modeling.md#roll-a-sheet-edge-into-a-curl), continue past 180° up to 359° in either direction. Leave room for the straight tail. The editor checks the two adjacent legs for contact.
+
+Use [punch grids and rings](solid-modeling.md#repeat-a-punch-in-a-grid), [edge notches](solid-modeling.md#cut-edge-notches) and [corner clips](solid-modeling.md#clip-a-sheet-corner) to finish the blank. Export [DXF](solid-modeling.md#fold-and-unfold-sheet-metal) or [SVG](solid-modeling.md#inspect-the-blank-layout) for the outline, and CSV for [bends](solid-modeling.md#read-a-bend-table) and [punches](solid-modeling.md#export-punch-coordinates). These exports describe the sheet feature before later machining.
+
+## Change a passage while keeping its connections fixed
+
+| [Canopus · two guide rails](../Examples/README.md#129-canopus-offset-manifold) | [Adhara · two shell openings](../Examples/README.md#127-adhara-spherical-coupling) |
+| --- | --- |
+| [![Six curved ducts with trapezoidal ports and copper trim](../Examples/screenshots/129-canopus-wide.png)](../Examples/129%20Canopus%20Offset%20Manifold.maccad) | [![Section through the spherical sleeve and two flanges](../Examples/screenshots/127-adhara-section.png)](../Examples/127%20Adhara%20Spherical%20Coupling.maccad) |
+
+**Change the outside profile.** In Canopus, change `flare` from **12 to −12 mm**. At **Z = 45 mm**, choose one duct under **Body areas** in Section. Its cut material drops from **294 to 150 mm²**. The two guides move the sides while both flanges stay fixed. Use [paired guides](solid-modeling.md#guide-a-trapezoid-with-two-splines) to vary width, [chain splines](solid-modeling.md#join-cubic-guides-at-section-rims) for several bends, or [sweep a polygon](solid-modeling.md#sweep-a-polygonal-tube) to carry a constant section along a route.
+
+**Change the inside profile.** In Adhara, change `skin` from **2 to 5 mm**. Cut at **Y = 0** and measure the two spherical faces. The outer diameter stays **80 mm** while the inner diameter drops from **76 to 70 mm**. [General Offset](solid-modeling.md#shell-a-solid-with-general-offset) also lets you preserve the inside fit, create a sealed cavity or open a curved wall.
+
+**Inspect the cut.** In [Section](inspection-and-exchange.md#blueprint-and-section), expand **Area centroid** or **Second moments of area**. Select one body to see its own values. Try [Antares](../Examples/README.md#watch-the-principal-axes-turn) to see how the principal axes rotate as the five ducts move. The centroid marker and axes can appear in the exported viewport PNG.
+
+## Catch a tight spot between sampled positions
+
+Open [Acrux Incline Gauge](../Examples/README.md#128-acrux-incline-gauge) and choose **Model → Assembly Motion…**. Set **Climb** to **74 mm**, **Gap against** to **Reference bush**, and **Minimum gap** to **0.13 mm**.
+
+| Check Travel mode | What to look for |
+| --- | --- |
+| Quick | All five sampled positions pass. The sleeve passes closest to the bush between two of them. |
+| Adaptive | The sample at **42.37 mm** shows a **0.125 mm** gap. The parts come too close without overlapping. |
+| Adaptive at **0.125 mm** | The full stroke clears. |
+
+An **unresolved** interval still needs investigation. See [how to interpret travel checks](solid-modeling.md#interpret-a-travel-check). For a stationary assembly, [compare groups of bodies](inspection-and-exchange.md#compare-groups-of-bodies) in Measure.
+
+## Compare two versions of a part
+
+Open [Atlas Radial Cooler](../Examples/README.md#25-atlas-radial-cooler). Press **Command-K** and choose **Product Configurations**. Compare **Tower** and **Low profile**, then preview the shorter cooler. It has 16 fins instead of 32. The mounting flange and its eight holes stay fixed.
+
+Choose **Export STL Archive…** for meshes of both variants or [export a fabrication package](solid-modeling.md#export-one-configuration-for-fabrication) for one. The latter includes the editable model, STEP, meshes, a drawing and a parts list. Both exports leave the current configuration in place.
+
+For an individual pattern, try [Libra](../Examples/README.md#leave-two-sockets-empty). Clear two positions to leave their sockets vacant while keeping the original pitch. **Restore All** brings the connectors back.
+
+## Save the shot and reproduce it
+
+| [Alcyone · camera position](../Examples/README.md#aim-the-camera-on-alcyone) | [Mirach · shadows in a reflection](../Examples/README.md#121-mirach-shadow-theater) |
+| --- | --- |
+| [![View up through the lower ring of the Alcyone jet crown](../Examples/screenshots/125-alcyone-under.png)](../Examples/screenshots/125-alcyone-under.png) | [![Projected dots spell CAD in the polished base](../Examples/screenshots/121-mirach-lit.png)](../Examples/screenshots/121-mirach-lit.png) |
+
+In **Views → Photo Studio**, recall **Low three-quarter** on Alcyone. Set **Camera Angles** to **−118° azimuth** and **−42° elevation**. Choose **Fill HD Frame** and compare the result with **Underside** in [Saved Views](inspection-and-exchange.md#save-a-camera-view).
+
+On Macs with Metal ray tracing support, recall **Unshaded reflection** on Mirach and enable **Shadows in Reflections**. Look for **CAD** in the steel base. You can also [match custom finishes across bodies](solid-modeling.md#match-a-finish-across-bodies), [adjust softbox highlights and reflection depth](inspection-and-exchange.md#reflections-and-shadows), [tint each light](inspection-and-exchange.md#filter-each-studio-light) and [bounce color between parts](inspection-and-exchange.md#bounce-color-between-parts).
+
+## Automate the same checks
+
+With a [connected MCP client](mcp.md#connect-a-client), open a copy of Acrux and try this request.
+
+> Check Climb from the saved position to 74 mm against Reference bush. Compare Quick and Adaptive at a 0.13 mm minimum. Report the first observed violation and the smallest sampled gap separately. Repeat Adaptive at 0.125 mm. Leave the saved position unchanged.
+
+See the [travel result fields](mcp.md#check-assembly-travel) or try a [reviewable modeling plan](mcp.md#preview-and-apply-a-modeling-plan). You can also [compare product configurations](mcp.md#compare-and-switch-product-configurations), [export a fabrication package](mcp.md#export-configuration-archives) and [render a Studio image](mcp.md#render-a-native-studio-image).
