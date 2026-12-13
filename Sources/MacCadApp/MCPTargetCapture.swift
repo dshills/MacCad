@@ -44,7 +44,7 @@ extension MacCadMCP {
             feature.parameters = .revolve(parameters)
         case .hole(let p):
             feature.parameters = .hole(try HoleParameters(frame: p.frame, center: p.center, diameter: p.diameter,
-                depth: p.depth, drillPointAngle: p.drillPointAngle, sketchCenters: p.sketchCenters, preset: p.preset,
+                depth: p.depth, entrance: p.entrance, drillPointAngle: p.drillPointAngle, sketchCenters: p.sketchCenters, preset: p.preset,
                 multipleTargets: multiple, sketchDirection: p.sketchDirection))
         default: throw MCPFailure("This feature has no capturable stock.")
         }

@@ -3753,7 +3753,6 @@ struct HoleCommandDraft: Equatable {
         if sketchDirection != nil {
             guard usesSketchCenters else { throw ModelInputError("Select sketch centers for the hole.", fields: .profile) }
             guard depthKind != .toFace else { throw ModelInputError("Choose Blind or Through All from a sketch plane.", fields: .endFace) }
-            guard entrance == .standard else { throw ModelInputError("Choose a standard hole from the sketch plane.", fields: .entranceDiameter) }
         }
         let depth: HoleParameters.Depth = switch depthKind {
         case .blind: .blind(try dimensionValue(.blindDepth, unit: unit))

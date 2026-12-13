@@ -7,6 +7,73 @@ import XCTest
 @testable import MacCad
 
 final class SketchPlaneHoleViewportTests: XCTestCase {
+    @MainActor func testSketchSeatDrawingsMeasureEachStockAtItsActualEntryPlane() async throws {
+        let history = makeHistory(geometry: geometry)
+        let flush = try await plate("Flush", x: 0, z: -6, thickness: 6, in: history)
+        let gap = try await plate("Gap", x: 24, z: -7, thickness: 6, in: history)
+        let shoulder = try await plate("Shoulder", x: 48, z: -8, thickness: 6, in: history)
+        let rear = try await plate("Rear", x: 0, z: -16, thickness: 6, in: history)
+        var points = SketchDraft()
+        for x in [10.0, 34, 58] { _ = try points.positionedCircle(center: Point2(x, 10), radius: 1) }
+        let layout = try await add(Feature.sketch(points, name: "Seat layout"), to: history)
+        let document = try await openDocument(copyOf: history.current.package, geometry: geometry)
+        defer { document.cancelOperations() }
+        document.selectFeature(layout.id)
+        document.beginCommand(.hole)
+        for stock in [flush, gap, shoulder, rear] { document.setSketchHoleStock(stock) }
+        document.changeCommand {
+            $0.hole?.sketchDirection = .reverse
+            $0.hole?.depthKind = .throughAll
+            $0.hole?.diameter = "4"
+            $0.hole?.entrance = .countersink
+            $0.hole?.entranceDiameter = "8"
+            $0.hole?.entranceAngle = "90"
+        }
+        await document.previewAndAssert()
+        let id = try XCTUnwrap(document.command?.id)
+        document.applyPreview()
+        let url = try temporaryFolder().appendingPathComponent("Seat clearances.maccad")
+        await document.saveAndAssert(to: url, asCopy: true)
+        let reopened = try await openDocument(at: url, geometry: geometry)
+        defer { reopened.cancelOperations() }
+
+        func verify(_ stock: BodyVersion, at point: SIMD3<Double>, radius: Double, note: String) async throws {
+            let body = try XCTUnwrap(reopened.part.versions[BodyVersion(stock.bodyId, id)])
+            let sheet = try await ShopDrawingSheet.prepare(for: body, named: "Plate", sectionFraction: 0.5,
+                                                            in: reopened.part, geometry: geometry)
+            let hole = try XCTUnwrap(sheet.holes.first { $0.id == id })
+            XCTAssertNil(hole.issue)
+            XCTAssertEqual(hole.entranceRadius, radius, accuracy: 1e-6)
+            assertDistance(try XCTUnwrap(hole.centers.first?.world), point, accuracy: 1e-6)
+            if stock == flush {
+                XCTAssertTrue(hole.lines.contains(note), "\(hole.lines)")
+            } else {
+                XCTAssertEqual(hole.lines, [note, "Sketch Plane Hole"])
+            }
+            if stock == gap {
+                let pdf = try ShopDrawingPDF.render(sheet)
+                let page = try XCTUnwrap(PDFDocument(data: pdf.data)?.page(at: 0)?.string)
+                XCTAssertTrue(page.contains(note))
+                XCTAssertFalse(page.contains("Countersink") || page.contains("Counterbore"))
+            }
+        }
+        try await verify(flush, at: SIMD3(10, 10, 0), radius: 4, note: "Countersink Ø8 mm · 90°")
+        try await verify(gap, at: SIMD3(34, 10, -1), radius: 3, note: "Entry Ø6 mm")
+        try await verify(rear, at: SIMD3(10, 10, -10), radius: 2, note: "Entry Ø4 mm")
+
+        reopened.editFeature(id)
+        reopened.changeCommand {
+            $0.hole?.entrance = .counterbore
+            $0.hole?.entranceDepth = "2"
+        }
+        await reopened.previewAndAssert()
+        reopened.applyPreview()
+        try await verify(flush, at: SIMD3(10, 10, 0), radius: 4, note: "Counterbore Ø8 mm · 2 mm deep")
+        try await verify(gap, at: SIMD3(34, 10, -1), radius: 4, note: "Entry Ø8 mm")
+        // The shoulder just touches this plate. Only the through shaft removes material.
+        try await verify(shoulder, at: SIMD3(58, 10, -2), radius: 2, note: "Entry Ø4 mm")
+    }
+
     @MainActor func testNativePointToolPlacesHoleCentersWithoutCreatingProfileEdges() async throws {
         let history = makeHistory(geometry: geometry)
         let stock = try await plate("Point Drill Stock", x: 0, z: -8, thickness: 6, in: history)

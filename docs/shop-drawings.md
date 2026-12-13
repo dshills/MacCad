@@ -63,7 +63,7 @@ For a **Stacked Stock** Hole, the drawing uses the openings verified on the sele
 
 For a **Repeat Feature** based on a Hole, the original opening and the repeated openings get separate callouts. The repeated callout counts the openings verified on the drawing’s body. Its planned pattern includes the existing source position.
 
-For a Hole drilled from a sketch plane, the leader points to the verified rim on the selected body. The opening is dimensioned at the actual stock surface, including when the drill started across a gap.
+For a [Hole drilled from a sketch plane](solid-modeling.md#drill-from-a-sketch-plane), the leader points to the verified rim on the selected body. Compare **Faceplate** and **Backplate** in [Sulafat Lens Mount](../Examples/README.md#189-sulafat-lens-mount). The front sheet identifies counterbores and countersinks. The rear sheet shows only the Ø6 mm entries. If an air gap consumes part of a seat, the sheet gives the opening measured at the stock surface. For example, a 90° countersink starting at Ø8 mm leaves a Ø6 mm entry after a 1 mm gap.
 
 After **Scale Body**, MacCad verifies the original holes on the resized solid. The drawing updates diameters, depths, linear pattern spacing, bolt circles, and saved center dimensions. Angles and pattern counts retain their values. If another operation changes or fills a cavity, the drawing identifies the affected Hole and disables drawing export until it can verify it again.
 

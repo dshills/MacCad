@@ -1621,9 +1621,6 @@ public struct HoleParameters: Codable, Equatable, Sendable {
             guard depth != .toFace else {
                 throw ModelInputError("Use Blind or Through All when drilling from a sketch plane.", fields: .endFace)
             }
-            guard entrance == .standard else {
-                throw ModelInputError("Use a standard shaft when drilling from a sketch plane.", fields: .entranceDiameter)
-            }
         }
         if multipleTargets, depth == .toFace {
             throw ModelInputError("Use Blind or Through All for a hole across multiple bodies.", fields: .target)
@@ -1748,6 +1745,9 @@ public struct HoleParameters: Codable, Equatable, Sendable {
         guard case .circular(let circle)? = pattern, circle.center == center else { return nil }
         return circle
     }
+
+    /// Axial depth from the entry face or layout plane, including any gap before the stock.
+    public var seatDepth: Double? { seat?.depth }
 
     var seat: (diameter: Double, depth: Double, roundoff: Double)? {
         switch entrance {

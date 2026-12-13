@@ -5158,15 +5158,21 @@ private struct ModelingInspectorView: View {
                     }
                 }
             } else if !fromSketch && hole.depthKind == .toFace { sweepEndFaceFields }
-            if !fromSketch {
-                enumPicker("Entrance", selection: holeField(hole, \.entrance))
-                if hole.entrance != .standard {
-                    labeledDimension("Entrance diameter (\(unit.rawValue))", label: "Entrance diameter", input: .entranceDiameter)
-                    if hole.entrance == .counterbore {
-                        labeledDimension("Counterbore depth (\(unit.rawValue))", label: "Counterbore depth", input: .entranceDepth)
-                    } else {
-                        labeledDimension("Included angle (°)", label: "Countersink included angle", input: .entranceAngle)
+            enumPicker("Entrance", selection: holeField(hole, \.entrance))
+            if hole.entrance != .standard {
+                labeledDimension("Entrance diameter (\(unit.rawValue))", label: "Entrance diameter", input: .entranceDiameter)
+                    .help(fromSketch ? "Diameter at the sketch plane." : "Diameter at the entry face.")
+                if hole.entrance == .counterbore {
+                    labeledDimension("Counterbore depth (\(unit.rawValue))", label: "Counterbore depth", input: .entranceDepth)
+                } else {
+                    labeledDimension("Included angle (°)", label: "Countersink included angle", input: .entranceAngle)
+                    if fromSketch, let depth = try? hole.parameters(unit: unit, pattern: nil).seatDepth {
+                        LabeledContent("Countersink depth", value: unit.formatEditableLength(depth)).font(.caption).monospacedDigit()
                     }
+                }
+                if fromSketch {
+                    Text("The seat starts at the sketch plane. Any air gap counts toward seat depth, even with Through All.")
+                        .font(.caption).foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }

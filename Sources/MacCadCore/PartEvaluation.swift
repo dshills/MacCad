@@ -2020,7 +2020,8 @@ public struct PartEvaluator: Sendable {
         if case .blind(let depth) = parameters.depth { return depth }
         let through = ExtrudeParameters(distance: 1, direction: .reverse, mode: .cut, extent: .throughAll)
         let inward = -through.sweepRange(frame: frame, targets: targets).distance
-        return max(inward, (parameters.seat?.depth ?? 0) + 0.01)
+        // Keep one complete tool even if only the entrance touches the stock.
+        return max(inward, (parameters.seatDepth ?? 0) + 0.01)
     }
 
     private func repeatSeed(_ seed: Feature, for id: CADID, posedBy pose: AssemblyRigidPose,

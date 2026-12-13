@@ -1675,8 +1675,10 @@ struct BlueprintHolePath: Sendable {
         let mesh = stackedStock.drilled
         let edges = Dictionary(uniqueKeysWithValues: mesh.edges.map { ($0.key, $0) })
         let circles = mesh.circularEdges.filter { circle in
+            // A counterbore ending flush with this stock can imprint a circular
+            // split between coplanar faces. Only a crease marks the actual rim.
             guard simd_length(simd_cross(circle.normal, evidence.outward)) <= angularTolerance,
-                  let edge = edges[circle.key], edge.points.count >= 3,
+                  let edge = edges[circle.key], edge.role == .feature, edge.points.count >= 3,
                   let first = edge.points.first, let last = edge.points.last else { return false }
             return simd_distance(mesh.edgePoints[first], mesh.edgePoints[last]) <= min(tolerance, circle.radius * 1e-4)
         }

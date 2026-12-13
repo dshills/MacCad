@@ -4,6 +4,97 @@ import XCTest
 @testable import MacCadCore
 
 final class SketchPlaneHoleTests: XCTestCase {
+    @MainActor func testSketchPlaneCountersinkLosesAirGapOnlyOnceAndReplays() async throws {
+        let history = makeHistory()
+        let near = try await plate(x: 0, at: 1, thickness: 4, in: history)
+        let rear = try await plate(x: 0, at: 7, thickness: 3, in: history)
+        let point = center(10)
+        let layout = try await add(Feature.sketch(SketchDraft(entities: [point])), to: history)
+        let parameters = try HoleParameters(frame: SketchFrame(.xy), center: .zero, diameter: 4, depth: .throughAll,
+                                            entrance: .countersink(diameter: 8, angle: .pi / 2),
+                                            sketchCenters: [point.id], multipleTargets: true, sketchDirection: .normal)
+        XCTAssertEqual(try XCTUnwrap(parameters.seatDepth), 2, accuracy: 1e-10)
+        let feature = Feature(.hole(parameters), inputs: [.target(near.version), .target(rear.version), .profile(layout.id)],
+                              expressions: [.init(field: .entranceDiameter, formula: try ParameterFormula("seat_size", unit: .mm))])
+        func dimension(_ diameter: Int) throws -> DocumentParameter {
+            .init(name: "seat_size", kind: .length, formula: try ParameterFormula("\(diameter) mm", unit: .mm))
+        }
+        try await setParameters([dimension(8)], in: history)
+        try await append(feature, to: history)
+        func verify(_ part: PartEvaluation, rim: Double, frontVolume: Double) throws {
+            try assertRemovals(part, feature: feature.id, expected: [frontVolume, 12 * .pi])
+            let front = try XCTUnwrap(part.versions[BodyVersion(near.id, feature.id)]).scene.mesh
+            let back = try XCTUnwrap(part.versions[BodyVersion(rear.id, feature.id)]).scene.mesh
+            let opening = try XCTUnwrap(front.circularEdges.first { abs(front.origin.z + $0.center.z - 1) < 1e-7 })
+            XCTAssertEqual(2 * opening.radius, rim, accuracy: 1e-7)
+            XCTAssertFalse(front.conicalFaceKeys.isEmpty)
+            XCTAssertTrue(back.conicalFaceKeys.isEmpty)
+            XCTAssertFalse(back.circularEdges.isEmpty)
+            for circle in back.circularEdges { XCTAssertEqual(2 * circle.radius, 4, accuracy: 1e-7) }
+        }
+        // One millimeter of the taper lies in air. Only the front plate contains a frustum.
+        try verify(history.current, rim: 6, frontVolume: 55 * .pi / 3)
+        try await setParameters([dimension(10)], in: history, checkDownstream: true)
+        let replay = try await roundTrip(history, named: "Countersunk Plate Stack.maccad")
+        try verify(replay, rim: 8, frontVolume: 80 * .pi / 3)
+    }
+
+    @MainActor func testSketchPlaneCounterboreCapturesSeatOnlyStock() async throws {
+        let service = geometry, point = center(10)
+        let history = makeHistory(geometry: service)
+        // The shaft misses both plates by 1 mm. The wider seat clips only the front plate.
+        let front = try await plate(x: 13, at: 1, thickness: 3, in: history)
+        let rear = try await plate(x: 13, at: 5, thickness: 2, in: history)
+        let layout = try await add(Feature.sketch(SketchDraft(entities: [point])), to: history)
+        let parameters = try HoleParameters(frame: SketchFrame(.xy), center: .zero, diameter: 4, depth: .throughAll,
+                                            entrance: .counterbore(diameter: 8, depth: 1),
+                                            sketchCenters: [point.id], sketchDirection: .normal)
+        var recipe = Feature(.hole(parameters), inputs: [.profile(layout.id)],
+                             expressions: [.init(field: .entranceDepth, formula: try ParameterFormula("seat_depth", unit: .mm))])
+        try await setParameters([.init(name: "seat_depth", kind: .length, formula: ParameterFormula("3 mm", unit: .mm))],
+                                in: history)
+        let targets = try await PartEvaluator(geometry: service).captureIntersectedProfileTargets(recipe, in: history.current)
+        XCTAssertEqual(targets, [front.version])
+        recipe.inputs = targets.map(FeatureInput.target) + [.profile(layout.id)]
+        try await append(recipe, to: history)
+        let segment = 16 * acos(3.0 / 4) - 3 * sqrt(7.0)
+        try assertRemovals(history.current, feature: recipe.id, expected: [2 * segment])
+        XCTAssertEqual(history.current.active[rear.id], rear.version)
+        XCTAssertEqual(history.current.holeCutPositionOffsets[BodyVersion(front.id, recipe.id)], [0])
+    }
+
+    @MainActor func testSketchPlaneCounterboreStartsInsideStockAndStopsAtSurface() async throws {
+        let history = makeHistory(), point = center(10)
+        let stock = try await plate(x: 0, at: -2, thickness: 8, in: history)
+        let layout = try await add(Feature.sketch(SketchDraft(entities: [point])), to: history)
+        let seat = HoleParameters.Entrance.counterbore(diameter: 8, depth: 2)
+        let inside = try HoleParameters(frame: SketchFrame(.xy), center: .zero, diameter: 4, depth: .throughAll,
+                                       entrance: seat, sketchCenters: [point.id], sketchDirection: .normal)
+        let feature = Feature(.hole(inside), inputs: [.target(stock.version), .profile(layout.id)])
+        let prefix = try await prepare(feature, in: history).result
+        // The first 2 mm of the stock, behind the layout, remain intact.
+        try assertRemovals(prefix, feature: feature.id, expected: [48 * .pi])
+
+        let second = center(10)
+        let above = try await add(Feature.sketch(SketchDraft(entities: [second]), offset: 8), to: history)
+        let reverse = try HoleParameters(frame: SketchFrame(.xy), center: .zero, diameter: 4, depth: .blind(9),
+                                        entrance: seat, sketchCenters: [second.id], sketchDirection: .reverse)
+        let blind = Feature(.hole(reverse), inputs: [.target(stock.version), .profile(above.id)])
+        try await append(blind, to: history)
+        // The shoulder is flush with the surface, so only 7 mm of shaft cuts.
+        try assertRemovals(history.current, feature: blind.id, expected: [28 * .pi])
+        let mesh = try bodyFor(blind.id, in: history).scene.mesh
+        // Ignore any coplanar split left by the shoulder when measuring the opening.
+        let rims = Set(mesh.edges.filter { $0.role == .feature }.map(\.key))
+        let entry = mesh.circularEdges.filter { rims.contains($0.key) && abs(mesh.origin.z + $0.center.z - 6) < 1e-7 }
+        XCTAssertEqual(entry.count, 1)
+        XCTAssertEqual(try XCTUnwrap(entry.first).radius, 2, accuracy: 1e-7)
+        XCTAssertThrowsError(try HoleParameters(frame: SketchFrame(.xy), center: .zero, diameter: 4, depth: .blind(2),
+                                                 entrance: seat, sketchCenters: [point.id], sketchDirection: .reverse))
+        XCTAssertThrowsError(try HoleParameters(frame: SketchFrame(.xy), center: .zero, diameter: 4, depth: .toFace,
+                                                 entrance: seat, sketchCenters: [point.id], sketchDirection: .reverse))
+    }
+
     @MainActor func testReverseThroughAndNamedBlindAcrossExplicitStock() async throws {
         let history = makeHistory()
         let near = try await plate(x: 0, at: -8, thickness: 6, in: history)

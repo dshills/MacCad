@@ -1957,12 +1957,44 @@ In [Delphinus](../Examples/README.md#68-delphinus-float-gauge), call `maccad_mea
 
 - For Revolve, pass the solved `sketch`, signed `angleDegrees`, and `axis`. Use `{"type":"sketchX"}`, `{"type":"sketchY"}`, `{"type":"constructionLine","entity":"curve-id"}`, or `{"type":"referenceEdge","edge":{"body":"body-id","reference":"persistent-edge-key"}}`. Add `angleFormula` for a named angle. Use `profileCurves` or `profileRegion` to select part of a sketch.
 - For Revolve Join or Cut, pass `target` or ordered `targets`. Alternatively, set `captureTargets: true` to find exact overlap with authored stock in the current component. A captured Join can name `primaryTarget` to keep that body's identity.
-- For a sketch-plane Hole, pass `placement` with `type: "sketchPlane"`, the layout `sketch`, and ordered `centers` as point, circle, or arc entity IDs. Use `direction: "normal"` or `"reverse"`, and pass ordered `targets` or set `captureTargets: true`. Choose standard Blind or Through All drilling.
+- For a sketch-plane Hole, pass `placement` with `type: "sketchPlane"`, the layout `sketch`, and ordered `centers` as point, circle, or arc entity IDs. Use `direction: "normal"` or `"reverse"`, and pass ordered `targets` or set `captureTargets: true`. Choose Blind or Through All drilling and optionally [add a counterbore or countersink](#drill-seats-from-a-sketch-plane).
 - For a face Hole, pass `placement` with `type: "face"`, a planar `face` selector, and one placement method. Use `center: [x, y]`, a `layout` object with `sketch` and `centers`, or a `pitchCircle` with `diameter` and `seedAngleDegrees` on a circular pattern. The center uses the frame from `maccad_get_planar_face`. Set `origin: "faceCentroid"` for centroid-relative coordinates. For stacked stock, use ordered `additionalTargets`.
 
-Specify Hole `diameter` in millimeters or a catalog `preset` with `size` and `kind`. For Blind, use `depth: {"type":"blind","distance":8}` and add `drillPointAngleDegrees` for a pointed tip. Use `{"type":"throughAll"}` for Through All. On a single face-based stock body, use `{"type":"toFace","face":{...}}` and optional `endOffset`. Face holes also accept a counterbore with `diameter` and `depth`, or a countersink with `diameter` and `angleDegrees`, in the `entrance` object. `formulas` binds enabled numeric Hole fields, such as `diameter` or `blindDepth`, to named parameters or expressions.
+Specify Hole `diameter` in millimeters or a catalog `preset` with `size` and `kind`. For Blind, use `depth: {"type":"blind","distance":8}` and add `drillPointAngleDegrees` for a pointed tip. Use `{"type":"throughAll"}` for Through All. On a single face-based stock body, use `{"type":"toFace","face":{...}}` and optional `endOffset`. Both placements accept a counterbore with `diameter` and `depth`, or a countersink with `diameter` and `angleDegrees`, in the `entrance` object. `formulas` binds enabled numeric Hole fields, such as `diameter` or `blindDepth`, to named parameters or expressions.
 
 For Revolve Join, Revolve Cut, or patterned face holes, pass a rectangular `pattern` with `columns`, `rows`, and spacings in millimeters, or a circular pattern with `count`, `center`, and signed `sweepDegrees`. Set `type` to `"rectangular"` or `"circular"`. For face holes, `omittedPositions` accepts one-based row and column pairs or circular instance numbers.
+
+#### Drill seats from a sketch plane
+
+Open a copy of [Sulafat Lens Mount](../Examples/README.md#189-sulafat-lens-mount). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to increase `seat_diameter` from 10 mm to 13 mm. Apply the ready plan. Both entrances widen while the shafts stay at Ø6 mm. The counterbore stays 4 mm deep. The 90° countersink grows from 2 mm to 3.5 mm deep.
+
+For a smaller test, pass these steps to `maccad_preview_plan` in an empty document. Two 6 mm plates sit 3 mm apart. The layout lies on the upper surface at Z = 15 mm. Both tools advance toward −Z.
+
+```json
+[
+  {"command":"maccad_set_parameters","arguments":{"parameters":[
+    {"name":"seat_diameter","kind":"length","formula":{"text":"10 mm","lengthUnit":"mm"}}
+  ]}},
+  {"command":"maccad_create_sketch","as":"base","arguments":{"plane":"XY","shape":"rectangle","width":48,"height":24}},
+  {"command":"maccad_extrude","as":"lower","arguments":{"sketch":"$base","distance":6}},
+  {"command":"maccad_create_sketch","as":"lid","arguments":{"plane":"XY","shape":"rectangle","width":48,"height":24,"offset":9}},
+  {"command":"maccad_extrude","as":"upper","arguments":{"sketch":"$lid","distance":6}},
+  {"command":"maccad_create_sketch_geometry","as":"layout","arguments":{"plane":"XY","offset":15,"entities":[
+    {"id":"left","type":"point","position":[12,12]},{"id":"right","type":"point","position":[36,12]}]}},
+  {"command":"maccad_hole","arguments":{
+    "placement":{"type":"sketchPlane","sketch":"$layout","direction":"reverse","centers":["$layout.entityIDs.left"]},
+    "captureTargets":true,"diameter":6,"depth":{"type":"throughAll"},
+    "entrance":{"type":"counterbore","diameter":10,"depth":4},"formulas":{"entranceDiameter":"seat_diameter"}}},
+  {"command":"maccad_hole","arguments":{
+    "placement":{"type":"sketchPlane","sketch":"$layout","direction":"reverse","centers":["$layout.entityIDs.right"]},
+    "targets":["$upper.bodyID"],"diameter":6,"depth":{"type":"throughAll"},
+    "entrance":{"type":"countersink","diameter":10,"angleDegrees":90},"formulas":{"entranceDiameter":"seat_diameter"}}}
+]
+```
+
+Review `targetVersions` for both Hole steps. The left hole captures both plates. The right hole cuts only the upper plate. Apply the plan, then pass the final step's `featureID` to [`maccad_capture_targets`](#capture-intersecting-stock) with the current revision. Apply the two-body preview. The lower plate now has two plain Ø6 mm holes. Increasing `seat_diameter` to 13 mm changes only the upper plate.
+
+Each [sketch-plane drill](solid-modeling.md#drill-from-a-sketch-plane) starts once at the layout. Air gaps count toward the entrance and blind depths. For example, starting a 90° Ø10 mm countersink 1 mm above the stock makes an Ø8 mm opening. A 5 mm blind depth then reaches 4 mm into the plate. Keep the blind depth at least 0.001 mm beyond the seat. Use `formulas.entranceDepth` for counterbore depth and `formulas.entranceAngle` for the countersink's included angle.
 
 #### Center a revolve on the sketch
 

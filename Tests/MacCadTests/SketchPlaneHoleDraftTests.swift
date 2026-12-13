@@ -154,6 +154,47 @@ final class SketchPlaneHoleDraftTests: XCTestCase {
         XCTAssertEqual(try draft.feature(unit: .mm).inputs, [.target(stock), .profile(replacement)])
     }
 
+    func testSketchPlaneEntrancesKeepNamedDimensionsThroughCaptureAndEditing() throws {
+        let layout = CADID(), stock = bodyVersion(), center = CADID()
+        let values: [String: ParameterValue] = [
+            "seat_size": .init(kind: .length, value: 10),
+            "seat_depth": .init(kind: .length, value: 4),
+            "seat_angle": .init(kind: .angle, value: .pi / 2)
+        ]
+        var draft = makeDraft(layout: layout, centers: [center])
+        draft.sketchHoleTargets = [stock]
+        draft.hole?.sketchDirection = .reverse
+        draft.hole?.diameter = "4 mm"
+        draft.hole?.depthKind = .throughAll
+        draft = draft.usingParameters(values)
+        draft.hole?.entranceDiameter = "seat_size"
+        draft.hole?.entranceDepth = "seat_depth"
+        draft.hole?.entranceAngle = "seat_angle"
+        for entrance in [HoleCommandDraft.Entrance.counterbore, .countersink] {
+            draft.hole?.entrance = entrance
+            let recipe = try draft.sketchHoleCaptureFeature(unit: .mm)
+            let feature = try draft.feature(unit: .mm)
+            XCTAssertEqual(recipe.inputs, [.profile(layout)])
+            XCTAssertEqual(recipe.parameters, feature.parameters)
+            XCTAssertEqual(feature.inputs, [.target(stock), .profile(layout)])
+            guard case .hole(let hole) = feature.parameters else { return XCTFail("Expected a Hole.") }
+            XCTAssertEqual(hole.depth, .throughAll)
+            XCTAssertEqual(hole.sketchDirection, .reverse)
+            XCTAssertEqual(try XCTUnwrap(hole.seatDepth), entrance == .counterbore ? 4 : 3, accuracy: 1e-12)
+            XCTAssertEqual(feature.expressions.map(\.formula.text), ["seat_size", entrance == .counterbore ? "seat_depth" : "seat_angle"])
+            let guide = try XCTUnwrap(draft.holePlacementGuide(unit: .mm, sketchCenters: [Point2(10, 4)]))
+            XCTAssertEqual(guide.radii, [2, 5])
+            var reopened = ModelCommand(id: feature.id, kind: .hole, amount: "")
+            reopened.hole = HoleCommandDraft(hole, support: .profile(layout), unit: .inch, layoutSketch: layout)
+            reopened.loadHoleScope(feature)
+            reopened = reopened.usingParameters(values, expressions: feature.expressions)
+            XCTAssertEqual(try reopened.feature(unit: .inch), feature)
+        }
+        draft.hole?.entrance = .standard
+        XCTAssertTrue(try draft.feature(unit: .mm).expressions.isEmpty)
+        XCTAssertEqual(draft.holePlacementGuide(unit: .mm, sketchCenters: [Point2(10, 4)])?.radii, [2])
+    }
+
     func testInvalidStockAndFaceOnlyModesReportFields() throws {
         let stock = bodyVersion()
         var draft = makeDraft(layout: CADID(), centers: [CADID()])
@@ -171,8 +212,19 @@ final class SketchPlaneHoleDraftTests: XCTestCase {
         }
         draft.hole?.depthKind = .blind
         draft.hole?.entrance = .counterbore
+        draft.hole?.entranceDiameter = "5 mm"
         XCTAssertThrowsError(try draft.feature(unit: .mm)) { error in
             XCTAssertEqual((error as? ModelInputError)?.fields, [.entranceDiameter])
+        }
+        draft.hole?.entranceDiameter = "10 mm"
+        draft.hole?.entranceDepth = "5 mm"
+        XCTAssertThrowsError(try draft.feature(unit: .mm)) { error in
+            XCTAssertEqual((error as? ModelInputError)?.fields, [.blindDepth])
+        }
+        draft.hole?.entrance = .countersink
+        draft.hole?.entranceAngle = "180°"
+        XCTAssertThrowsError(try draft.feature(unit: .mm)) { error in
+            XCTAssertEqual((error as? ModelInputError)?.fields, [.entranceAngle])
         }
     }
 

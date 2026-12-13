@@ -12,6 +12,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Drill two plates from a shared layout | [Widen Sulafat’s seats](#189-sulafat-lens-mount) | [Sketch-plane entrances](../docs/solid-modeling.md#drill-from-a-sketch-plane) |
 | Fit a square tab into a milled pocket | [Change Talitha’s cutter](#188-talitha-tab-fixture) | [Dogbone Pocket](../docs/sketching.md#cut-a-dogbone-pocket) |
 | Turn a shaft key and both slots | [Rotate the key in Celaeno](#187-celaeno-keyed-rotor) | [Key angle](../docs/sketching.md#turn-a-keyway) |
 | Align a splined shaft with a bore | [Turn the Alzirr coupling](#186-alzirr-indexed-coupling) | [Tooth Angle](../docs/sketching.md#turn-a-splined-shaft) |
@@ -2375,3 +2376,13 @@ Open a copy and recall **Rotor**. In **Model → Parameters…**, change `key_an
 | [![Three brass inserts in the six-pocket Talitha fixture](screenshots/188-talitha.png)](screenshots/188-talitha.png) | [![Small reliefs at the corners of each pocket](screenshots/188-talitha-4.png)](screenshots/188-talitha-4.png) | [![Larger corner reliefs with the same straight walls](screenshots/188-talitha-8.png)](screenshots/188-talitha-8.png) |
 
 Open a copy and recall **Pockets**. In **Model → Parameters…**, change `cutter_diameter` from **4 mm** to **8 mm**. Choose **Preview**, then **Apply**. Look at an empty pocket to see all four corner reliefs grow. The straight walls stay **24 × 16 mm** apart. Measure **Fixture** against **Index**, **Stop** or **Gauge** to check that each brass tab still has **0.20 mm** of clearance.
+
+### 189 Sulafat Lens Mount
+
+[Editable lens mount](189%20Sulafat%20Lens%20Mount.maccad) · [Sketch-plane holes](../docs/solid-modeling.md#drill-from-a-sketch-plane) · [MCP](../docs/mcp.md#drill-seats-from-a-sketch-plane)
+
+| Ø10 mm seats | Ø13 mm seats |
+| --- | --- |
+| [![Sulafat iris and scalloped faceplate](screenshots/189-sulafat.png)](screenshots/189-sulafat.png) | [![Enlarged counterbores and countersinks on the faceplate](screenshots/189-sulafat-13.png)](screenshots/189-sulafat-13.png) |
+
+Open a copy and recall **Lens**. In **Model → Parameters…**, change `seat_diameter` from **10 mm** to **13 mm**, then choose **Preview** and **Apply**. The alternating seats around the iris widen together. Compare the shop drawings of **Faceplate** and **Backplate**. The faceplate has six counterbores **4 mm** deep and six **90°** countersinks. All twelve entries on the blue backplate stay at **Ø6 mm**.

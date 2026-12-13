@@ -198,6 +198,7 @@ def check(client, scratch):
     check_typed_sketch_geometry(client, scratch)
     check_typed_edge_finishes(client, scratch)
     check_typed_revolve_and_hole(client, scratch)
+    check_sketch_entrances(client, scratch)
     check_typed_face_hole(client, scratch)
     check_workflow(client, scratch)
     check_world_sketch_point_measurement(client, scratch)
@@ -7304,6 +7305,85 @@ def check_typed_edge_finishes(client, scratch):
     assert record["parameters"]["distance"] == 3 and record["parameters"]["otherDistance"] == 2, record
     assert record["expressions"][0]["formula"]["text"] == "side_setback", record
     client.call("close_document", document=reopened["id"])
+
+
+def check_sketch_entrances(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def parameters(diameter):
+        return [dict(name="seat_diameter", kind="length", formula=dict(text=f"{diameter} mm", lengthUnit="mm"))]
+
+    plate = dict(plane="XY", shape="rectangle", width=48, height=24)
+    layout = dict(plane="XY", offset=15, entities=[dict(id="left", type="point", position=[12, 12]),
+                                                 dict(id="right", type="point", position=[36, 12])])
+    placement = dict(type="sketchPlane", sketch="$layout", direction="reverse")
+    drill = dict(diameter=6, depth=dict(type="throughAll"), formulas=dict(entranceDiameter="seat_diameter"))
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": dict(parameters=parameters(10))},
+        {"command": "maccad_create_sketch", "as": "base", "arguments": plate},
+        {"command": "maccad_extrude", "as": "lower", "arguments": dict(sketch="$base", distance=6)},
+        {"command": "maccad_create_sketch", "as": "lid", "arguments": dict(plate, offset=9)},
+        {"command": "maccad_extrude", "as": "upper", "arguments": dict(sketch="$lid", distance=6)},
+        {"command": "maccad_create_sketch_geometry", "as": "layout", "arguments": layout},
+        {"command": "maccad_hole", "arguments": dict(drill, captureTargets=True,
+            placement=dict(placement, centers=["$layout.entityIDs.left"]),
+            entrance=dict(type="counterbore", diameter=10, depth=4))},
+        {"command": "maccad_hole", "arguments": dict(drill, targets=["$upper.bodyID"],
+            placement=dict(placement, centers=["$layout.entityIDs.right"]),
+            entrance=dict(type="countersink", diameter=10, angleDegrees=90))},
+    ]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    lower, upper = [plan["results"][i]["bodyID"] for i in (2, 4)]
+    bore, sink = plan["results"][-2:]
+    assert {v["bodyID"] for v in bore["targetVersions"]} == {lower, upper}
+    assert sink["targetVersions"] == [dict(bodyID=upper, featureID=bore["featureID"])]
+
+    def check(model, diameter, lower_holes):
+        volumes = {body["id"]: body["volumeMM3"] for body in model["bodies"]}
+        plate_volume = 48 * 24 * 6
+        radius = diameter / 2
+        height = radius - 3  # 90° included angle
+        counterbore = 4 * radius**2 + 2 * 3**2
+        countersink = height * (radius**2 + radius * 3 + 3**2) / 3 + (6 - height) * 3**2
+        assert math.isclose(volumes[upper], plate_volume - math.pi * (counterbore + countersink), abs_tol=1e-5)
+        # The seat starts once at Z=15. Across the 3 mm gap only the Ø6 shafts reach the lower plate.
+        assert math.isclose(volumes[lower], plate_volume - lower_holes * math.pi * 3**2 * 6, abs_tol=1e-5)
+        return volumes
+
+    initial = call("apply_plan", planId=plan["planId"])
+    check(initial, 10, 1)
+    recapture = call("capture_targets", revision=initial["revision"], featureID=sink["featureID"])
+    ready = wait_for_plan(client, doc, recapture, "ready")
+    check(call("apply_plan", planId=ready["planId"]), 10, 2)
+    path = str(scratch / "Sketch plane entrances.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    opened = client.call("open_document", path=path)
+    doc = opened["id"]
+    changed = call("set_parameters", revision=opened["revision"], parameters=parameters(13))
+    before = check(changed, 13, 2)
+
+    # A blind sink 1 mm above stock starts cutting at Ø8 and reaches only 4 mm into the upper plate.
+    args = dict(diameter=6, targets=[upper], entrance=dict(type="countersink", diameter=10, angleDegrees=90),
+                placement=dict(type="sketchPlane", sketch="$air", centers=["$air.entityIDs.p"], direction="reverse"))
+    for distance, status in [(2, "failed"), (5, "ready")]:
+        steps = [
+            {"command": "maccad_create_sketch_geometry", "as": "air", "arguments": dict(
+                plane="XY", offset=16, entities=[dict(id="p", type="point", position=[24, 12])])},
+            {"command": "maccad_hole", "arguments": dict(args, depth=dict(type="blind", distance=distance))},
+        ]
+        trial = call("preview_plan", revision=changed["revision"], steps=steps)
+        result = wait_for_plan(client, doc, trial, status)
+        if status == "ready":
+            after = next(b["volumeMM3"] for b in result["bodies"] if b["id"] == upper)
+            assert math.isclose(before[upper] - after, math.pi * (37 / 3 + 27), abs_tol=1e-5)
+            call("cancel_plan", planId=result["planId"])
+    assert call("get_model")["document"]["revision"] == changed["revision"]
+    call("save_document")
+    call("close_document")
 
 
 def check_typed_revolve_and_hole(client, scratch):
