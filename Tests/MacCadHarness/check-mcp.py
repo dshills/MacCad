@@ -5542,6 +5542,12 @@ def check_guided_loft_and_shell(client, scratch):
     increase = 30 * (0.9 * (4 + math.pi) + 0.6 * 4 * k)
     assert math.isclose(flared_adapter["volumeMM3"], adapter["volumeMM3"] + increase, abs_tol=1e-4)
     client.call("cancel_plan", document=document, planId=proof["planId"])
+    rails.pop()
+    plan = client.call("preview_plan", document=document, revision=0, steps=steps[:3] + [throat, guided])
+    compound = wait_for_plan(client, document, plan, "ready")
+    expected = adapter["volumeMM3"] / 2 + 15 * 11 * math.pi
+    assert math.isclose(compound["bodies"][0]["volumeMM3"], expected, abs_tol=1e-4)
+    client.call("cancel_plan", document=document, planId=plan["planId"])
     sketch = client.call("create_sketch", document=document, revision=0, shape="rectangle", plane="XY", width=20, height=14)
     blank = client.call("extrude", document=document, revision=sketch["revision"], sketch=sketch["feature"]["id"], distance=8)
     (stock,) = blank["bodies"]

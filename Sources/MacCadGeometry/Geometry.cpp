@@ -699,15 +699,16 @@ TopoDS_Shape volumeIntegrationShape(const TopoDS_Shape &solid, gp_Pln &reference
             if (replacements.IsEmpty()) { sectionRims = rims; }
             replacements.Bind(face, {surface, location, BRep_Tool::Tolerance(face)});
         } else if (!cubic) {
-            // A straight-sided guide patch can have zero projected flux
+            // Straight and quarter-rim guide patches can have zero projected flux
             // along an entire side. Relative Kronrod refinement may never
             // converge there. Use the same 2D Gauss path as circular guides,
             // retaining the original trims, including on STEP reimport.
             const auto &support = BRep_Tool::Surface(face, location);
             if (const auto bezier = occ::down_cast<Geom_BezierSurface>(support); !bezier.IsNull()) {
-                cubic = bezier->UDegree() == 1 && bezier->VDegree() == 3;
+                cubic = bezier->UDegree() <= 2 && bezier->VDegree() == 3;
             } else if (const auto spline = occ::down_cast<Geom_BSplineSurface>(support); !spline.IsNull()) {
-                cubic = spline->NbUPoles() == 2 && spline->VDegree() == 3 && spline->NbVPoles() == 4;
+                cubic = spline->NbUPoles() <= 3 && spline->UDegree() + 1 == spline->NbUPoles()
+                     && spline->VDegree() == 3 && spline->NbVPoles() == 4;
             }
         }
     }

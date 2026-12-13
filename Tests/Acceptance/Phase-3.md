@@ -4117,3 +4117,7 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 ## Guided hexagonal array
 
 - In [Mensa](../../Examples/README.md#89-mensa-prism-bank), double prism_radius to 14 mm. At Z = 45 mm each of the 16 brass sections should increase from 55.206 to 118.206 mm² and shift 7 mm toward negative X. Check for interference, reopen and verify body IDs, areas and a STEP export.
+
+## Circular ports and rectangular throats on one guide
+
+- In [Sculptor](../../Examples/README.md#90-sculptor-jet-ring), change vane_width from 10 to 36 mm. Check the eight wall sections at Z = 60 mm for areas of 88 and 192 mm² and a constant radial center distance of 66.25 mm. Confirm no interference, save and reopen, compare body IDs and export STEP.

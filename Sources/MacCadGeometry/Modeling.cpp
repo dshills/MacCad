@@ -1863,6 +1863,13 @@ struct LoftRail {
         return {w, d};
     }
 
+    double rectangleVolume(const LoftRectangle &a, const LoftRectangle &b, double thickness) const {
+        return integrate([&](double t) {
+            const auto [w, d] = rectangleSize(a, b, t);
+            return thickness ? 2 * thickness * (w + d - 2 * thickness) : w * d;
+        });
+    }
+
     // Control point of a longitudinal cubic relative to the first section.
     gp_Pnt pole(const gp_Pnt &a, const gp_Pnt &b, int j) const {
         const double t = j / 3.0;
@@ -2501,10 +2508,7 @@ MCGStatus loftRectangularBody(const std::vector<LoftSection> &stations, double t
             faces.push_back({face, std::move(key)});
         }
         if (guide) {
-            volume += rail.integrate([&](double t) {
-                const auto [w, d] = rail.rectangleSize(a, b, t);
-                return thickness ? 2 * thickness * (w + d - 2 * thickness) : w * d;
-            });
+            volume += rail.rectangleVolume(a, b, thickness);
         } else {
             volume += loftRectVolume(a.width, a.depth, b.width, b.depth, std::abs(stations[index].position - stations[index - 1].position), thickness);
         }
@@ -2615,6 +2619,7 @@ gp_Pnt pairedTransitionPole(const LoftRail &rail, const gp_Pnt &first, const gp_
 TopoDS_Face loftTransitionWall(const LoftTransitionLoop &a, const LoftTransitionLoop &b,
                                size_t side, double height, const gp_Dir &normal, const LoftRail *rail = nullptr) {
     if (a.rectangle && b.rectangle) {
+        if (rail) { return guidedLoftSide(*rail, a.rectangle->corners, b.rectangle->corners, side); }
         const auto next = (side + 1) % 4;
         return loftQuadrilateral({a.rectangle->corners[side], a.rectangle->corners[next],
                                   b.rectangle->corners[next], b.rectangle->corners[side]});
@@ -2680,9 +2685,12 @@ TopoDS_Face loftTransitionWall(const LoftTransitionLoop &a, const LoftTransition
 double loftTransitionVolume(const LoftTransitionLoop &a, const LoftTransitionLoop &b, double height, double thickness,
                             const LoftRail *rail) {
     if (a.rectangle && b.rectangle) {
+        if (rail) { return rail->rectangleVolume(*a.rectangle, *b.rectangle, thickness); }
         return loftRectVolume(a.rectangle->width, a.rectangle->depth, b.rectangle->width, b.rectangle->depth, height, thickness);
     }
-    if (!a.rectangle && !b.rectangle) { return loftRoundVolume(a.radius, b.radius, height, thickness); }
+    if (!a.rectangle && !b.rectangle) {
+        return rail ? rail->volume(a.radius, b.radius, thickness) : loftRoundVolume(a.radius, b.radius, height, thickness);
+    }
     const auto &rectangle = a.rectangle ? *a.rectangle : *b.rectangle;
     const double radius = a.rectangle ? b.radius : a.radius, sides = rectangle.width + rectangle.depth;
     // Integrating the mixed area term over four side-centered rational quarters gives this coefficient.
@@ -2745,6 +2753,12 @@ const LoftSection *earliestLoftSection(const std::vector<LoftSection> &stations,
 
 MCGStatus mixedLoftRail(const MCGCurve &guide, MCGFrame frame, const LoftTransitionLoop &a,
                         const LoftTransitionLoop &b, const gp_Vec &axis, LoftRail &rail) {
+    if (a.rectangle && b.rectangle) {
+        return straightEdgeLoftRail(guide, frame, a.rectangle->corners, b.rectangle->corners, axis, rail);
+    }
+    if (!a.rectangle && !b.rectangle) {
+        return readLoftRail(guide, frame, a.circle, b.circle, a.radius, b.radius, rail);
+    }
     std::array<gp_Pnt, 4> points;
     if (const auto checked = loftRailPoints(guide, frame, axis, points); checked.code != MCG_OK) { return checked; }
     const auto &corners = (a.rectangle ? a : b).rectangle->corners;
@@ -2812,6 +2826,10 @@ MCGStatus loftMixedBody(const std::vector<LoftSection> &stations, double thickne
     std::vector<AnalyticBoundaryFace> faces;
     if (const auto caps = addLoftCaps(faces, cap(profiles.front()), cap(profiles.back()), seed, stations);
         caps.code != MCG_OK) { return caps; }
+    std::vector<MCGCurve> spans;
+    if (guide && !opposite) {
+        if (const auto split = loftGuideSpans(*guide, guideFrame, stations, spans); split.code != MCG_OK) { return split; }
+    }
     const auto sideSource = [&](size_t i, size_t side) {
         const auto &profile = profiles[i].outer;
         const auto &station = stations[i];
@@ -2838,7 +2856,7 @@ MCGStatus loftMixedBody(const std::vector<LoftSection> &stations, double thickne
                                                      endpoint(a.outer), endpoint(b.outer), thickness, rail);
             if (checked.code != MCG_OK) { return checked; }
         } else if (guide) {
-            const auto checked = mixedLoftRail(*guide, guideFrame, a.outer, b.outer, basis->normal, rail);
+            const auto checked = mixedLoftRail(spans[i - 1], guideFrame, a.outer, b.outer, basis->normal, rail);
             if (checked.code != MCG_OK) { return checked; }
         }
         const auto *path = guide ? &rail : nullptr;
@@ -3315,8 +3333,8 @@ MCGStatus loftSections(const MCGCurve *curves, size_t curveCount, const MCGLoftS
         }
         if (consumed != curveCount) { return status(MCG_INVALID_INPUT, "Each loft profile must belong to a section.", MCG_INPUT_PROFILE); }
         const double thickness = requestedThickness.value_or(0);
-        if (guide && sectionCount != 2 && (opposite || (hasRectangles && hasCircles))) {
-            return status(MCG_UNSUPPORTED_TOPOLOGY, "For three or more guided sections, use one cubic guide. Keep sharp rectangles separate from circles.", MCG_INPUT_PATH);
+        if (opposite && sectionCount != 2) {
+            return status(MCG_UNSUPPORTED_TOPOLOGY, "For three or more guided sections, use one cubic guide.", MCG_INPUT_PATH);
         }
         if (hasPolygons) { return loftPolygonalBody(stations, thickness, seed, out, guide, guideFrame, opposite); }
         if (hasRounded) { return loftRoundedBody(stations, hasCircles, thickness, seed, out, guide, guideFrame, opposite); }

@@ -11000,6 +11000,40 @@ final class PhaseThreeTests: XCTestCase {
         }
     }
 
+    func testMixedGuideBendsLikeSectionsBetweenDifferentPorts() async throws {
+        let service = geometry, frame = SketchFrame(.xy)
+        let rail = SketchDraft(entities: [SketchEntity(.spline(start: Point2(6, 0), control1: Point2(24, 30),
+                                                               control2: Point2(24, 60), end: Point2(6, 90)))])
+        let circle = SketchDraft.circleDraft(.zero, radius: 6)
+        let rectangle = try SketchDraft.rectangle(Point2(-6, -4), Point2(6, 4))
+        let ends = 36 + 11 * Double.pi
+        let cross = sqrt(2.0) * (Double.pi / 4 + 0.5) * 40
+        for roundMiddle in [false, true] {
+            let end = roundMiddle ? rectangle : circle
+            let mid = roundMiddle ? SketchDraft.circleDraft(Point2(12, 0), radius: 6)
+                                  : try SketchDraft.rectangle(Point2(6, -4), Point2(18, 4))
+            let sections = [end, mid, mid, end].enumerated().map { i, profile in
+                (CADID(), profile, frame.offsetAlongNormal(by: Double(i) * 30))
+            }
+            let id = CADID()
+            let forward = try await service.loft(sections, id: id, wallThickness: 1, rail: (rail, SketchFrame(.xz)))
+            let reverse = try await service.loft(Array(sections.reversed()), id: id, wallThickness: 1, rail: (rail, SketchFrame(.xz)))
+            let keys = try await service.mesh(for: forward).faceReferences
+            XCTAssertEqual(Set(keys.values).count, 26)
+            let middleArea = roundMiddle ? 11 * Double.pi : 36
+            for solid in [forward, reverse] {
+                let mesh = try await service.mesh(for: solid)
+                XCTAssertEqual(Set(keys.values), Set(mesh.faceReferences.values))
+                let volume = 20 * ends + 10 * cross + 30 * middleArea
+                assertSolid(try await service.properties(of: solid), volume: volume, volumeAccuracy: 1e-4)
+                let slice = try await service.section(of: solid, origin: SIMD3(0, 0, 45), normal: SIMD3(0, 0, 1))
+                let cut = try XCTUnwrap(slice)
+                XCTAssertEqual(cut.area, middleArea, accuracy: 1e-4)
+                XCTAssertEqual(cut.centroid.x, 13.5, accuracy: 1e-4)
+            }
+        }
+    }
+
     func testMixedGuideRailBendsAnOpenTransitionWithExactQuarterRims() async throws {
         let service = geometry, frame = SketchFrame(.xy)
         let rectangle = try SketchDraft.rectangle(Point2(-12, -8), Point2(12, 8))

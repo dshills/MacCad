@@ -790,9 +790,11 @@ Try the pentagons in [Atria](../Examples/README.md#74-atria-lantern). One spline
 
 ### Bend a rectangular to round transition
 
-Loft between a sharp rectangle and a circle on parallel planes in either order. Pick one spline sketch under **Guide Rail**. The easiest connection runs from a side midpoint to the corresponding point on the circle. For example, match the right edge midpoint to the rightmost point of the circle. Each side maps to a 90° arc centered on its outward normal. For an off-center connection use the same fraction of the rectangle side and the arc’s straight chord, then project outward to the rim.
+Choose two to eight parallel sections in order. Mix circles with sharp rectangles and keep the rectangles aligned. Pick one spline sketch under **Guide Rail**. The easiest connection runs from a side midpoint to the corresponding point on the circle. For example, match the right edge midpoint to the rightmost point of the circle. Each side maps to a 90° arc centered on its outward normal. For an off-center connection use the same fraction of the rectangle side and the arc’s straight chord, then project outward to the rim.
 
 Recreate a [Fornax](../Examples/README.md#53-fornax-intake-bank) runner with a 48 × 34 mm rectangle centered at the XY origin and a Ø30 mm circle centered at (36, 0) mm on a parallel plane 90 mm above it. On XZ, join (24, 0) to (51, 90) using controls (57, 30) and (18, 60). Select **Hollow Loft** and enter 1.5 mm. MacCad insets both end profiles and blends the inner wall along the same route. Inspect the changing wall in Section.
+
+For the [Sculptor Jet Ring](../Examples/README.md#90-sculptor-jet-ring), begin and end at Ø24 mm circles centered on X = 42 mm, Y = 0 at Z = 0 and 120 mm. Insert two 16 mm × `vane_width` rectangles centered at (64, 0) on Z = 40 and 80 mm. In XZ draw a cubic spline from (54, 0) to (54, 120), with controls at (81, 40) and (81, 80). It meets both right edge midpoints at X = 72 mm. Use a 2 mm wall and repeat the hollow vane eight times around Z.
 
 ### Control a sharp transition with paired guides
 

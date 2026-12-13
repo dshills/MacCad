@@ -1080,4 +1080,14 @@ Set **Parameters → ribbon_width** to **34 mm**. The copper arches broaden, lea
 
 Change **Parameters → prism_radius** from **7 mm** to **14 mm**. At **Z = 45 mm**, each hexagon doubles in width toward the left. Its right vertex stays on the guide, and both ends still line up with their ports.
 
+### 90 Sculptor Jet Ring
+
+[Editable assembly](90%20Sculptor%20Jet%20Ring.maccad) · [Guided profile transitions](../docs/solid-modeling.md#bend-a-rectangular-to-round-transition) · [MCP](../docs/mcp.md#loft-along-a-guide-and-shell-a-solid)
+
+| 10 mm vanes | 36 mm vanes |
+| --- | --- |
+| [![Eight slim silver vanes around a blue core](screenshots/90-sculptor-narrow.png)](screenshots/90-sculptor-narrow.png) | [![Eight broad vanes meeting the same circular ports](screenshots/90-sculptor-wide.png)](screenshots/90-sculptor-wide.png) |
+
+Change **Parameters → vane_width** to **36 mm**. Move a Z section from the circular ports into the middle of the ring. At **60 mm**, each vane has a rectangular opening of **12 × 32 mm**. The eight ports stay round.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).
