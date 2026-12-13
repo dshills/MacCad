@@ -338,7 +338,7 @@ Use the `profiles` array in `maccad_create_sketch_geometry` for standard profile
 | [`keyhole`](#sketch-a-keyhole-slot) | Locate the head center. Set its `radius` or `diameter`, neck `width` and `centerDistance` to the rounded end. Choose `side` from `top` (default), `right`, `bottom` or `left`. |
 | `arcSlot` | Locate the center of the circular path. Supply `pathRadius`, either `width` or cap `radius`, and both `startAngleDegrees` and `sweepDegrees`. |
 | `shaft` | Locate the circle center. Enter `radius` or `diameter` and the center-to-flat distance `flatOffset`. Choose `flat` from `top` (default), `right`, `bottom` or `left`. Set `doubleFlat` to `true` for two opposing flats. |
-| [`keyway`](#sketch-a-keyed-shaft-and-matching-hub) | Locate the circle center. Enter `radius` or `diameter`, the key `width`, and the center-to-floor `offset`. Choose `side` from `top` (default), `right`, `bottom` or `left`. |
+| [`keyway`](#sketch-a-keyed-shaft-and-matching-hub) | Locate the circle center. Enter `radius` or `diameter`, the key `width`, and the center-to-floor `offset`. Choose a `side` (`top` by default, `right`, `bottom` or `left`) or [set an angle](#turn-a-keyway). |
 | [`splinedShaft`](#sketch-a-splined-shaft-or-bore) | Locate the shaft center. Enter `rootRadius`, `tipRadius`, the straight tooth `width` and a fixed integer `teeth` from 4 to 16. Add [`angleDegrees`](#turn-a-splined-shaft) to turn the first tooth. |
 | [`regularPolygon`](#clock-a-regular-polygon) | Locate the center. Supply `sides` from 3 to 16 and either `diameter` through the vertices or `inscribedDiameter` for the tangent circle. Choose a fixed `orientation` or drive the first vertex with `angleDegrees`. |
 
@@ -577,6 +577,32 @@ Measure `offset` from the circle center toward the chosen side. With radius `r` 
 To drive both parts with named lengths, set `shaft_diameter` to 20 mm, `key_width` to 6 mm and `seat_depth` to 3 mm. Give both profiles `"diameter":"shaft_diameter"` and `"width":"key_width"`, removing the bore's `radius`. Use `"offset":"shaft_diameter / 2 - seat_depth"` for the shaft and `"offset":"shaft_diameter / 2 + seat_depth"` for the bore. Changing `seat_depth` to 3.5 mm increases the space between the floors to 7 mm. These dimensions are nominal and include no allowance for fit.
 
 For an existing hub, add the bore to its sketch with an `addProfile` edit. The receipt lists `anchor`, `radius`, `width` and `offset` under `profiles.bore.constraintIDs`. Use these IDs with `setDimension` to edit the profile.
+
+#### Turn a keyway
+
+Open a copy of [Celaeno Keyed Rotor](../Examples/README.md#187-celaeno-keyed-rotor). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to change `key_angle` from 25° to 115° and apply the ready plan. The shaft seat and hub slot turn a quarter revolution together.
+
+For a [custom keyway angle](sketching.md#turn-a-keyway), omit `side` and set `angleDegrees` to a number or formula strictly between 0° and 360°. Measure counterclockwise from sketch +X toward the floor midpoint. To point along +X, use `"side":"right"` alone.
+
+To link the two profiles in the preceding example, pass these steps to `maccad_preview_plan` in an empty document.
+
+```json
+[
+  {"command":"maccad_set_parameters","arguments":{"parameters":[
+    {"name":"key_angle","kind":"angle","formula":{"text":"25 deg","lengthUnit":"mm"}}
+  ]}},
+  {"command":"maccad_create_sketch_geometry","as":"parts","arguments":{
+    "plane":"XY","entities":[],"profiles":[
+      {"id":"seat","shape":"keyway","x":0,"y":0,"diameter":20,"width":6,"offset":7,"angleDegrees":"key_angle"},
+      {"id":"hub","shape":"circle","x":32,"y":0,"radius":16},
+      {"id":"bore","shape":"keyway","x":32,"y":0,"radius":10,"width":6,"offset":13,"angleDegrees":"key_angle"}]}},
+  {"command":"maccad_extrude","arguments":{"sketch":"$parts","distance":8}}
+]
+```
+
+Apply the plan and set `key_angle` to 115°. Call [`maccad_get_sketch`](#inspect-a-solved-sketch) with the second step's `featureID` as `sketch`. The second edge in each keyway's `edgeIDs` is the floor. Average its `localMM.start` and `localMM.end` coordinates. Expect **[−2.958, 6.344] mm** for the shaft and **[26.506, 11.782] mm** for the hub.
+
+To turn only the hub slot, use `profiles.bore.constraintIDs.angle` in a [`setDimension` edit](#edit-a-saved-sketch) with `field: "scalar"` and `value: 295`. This puts the slot on the opposite side and leaves the shaft at 115°. Set `formula: "key_angle"` on the bore angle to link the parts again.
 
 #### Sketch a splined shaft or bore
 

@@ -10030,6 +10030,45 @@ extension CutWorkflowTests {
         XCTAssertEqual(body.scene.properties.volume, (2 * path + 4 * Double.pi) * 10, accuracy: 1e-4)
     }
 
+    @MainActor func testAngledKeywayCommandKeepsTheFloorLinkedThroughCutAndReopen() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(40, 40), thickness: 8)
+        func phase(_ degrees: Int) throws -> [DocumentParameter] {
+            try [.init(name: "key_phase", kind: .angle, formula: .init("\(degrees) deg", unit: .mm))]
+        }
+        try await setParameters(phase(30), in: history)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        doc.showSketch()
+        let command = try XCTUnwrap(CommandSearch.Command.search("key angle", in: doc).defaultCommand)
+        XCTAssertEqual(command, .angledKeyway)
+        command.run(in: doc)
+        XCTAssertEqual(doc.sketchTools.precisionInputRequest?.input, .angledKeyway)
+        let turn = try SketchDimensionInput("key_phase + 15 deg", kind: .angle, unit: .mm, parameters: doc.parameterValues)
+        doc.addDimensionedKeyway(centerX: .init(value: 20), centerY: .init(value: 20),
+                                 diameter: .init(value: 20), width: .init(value: 6), offset: .init(value: 12), angle: turn)
+        try await waitUntil { !doc.isSolvingSketchDraft }
+        let session = try XCTUnwrap(doc.sketch)
+        let key = try XCTUnwrap(session.draft.dimensionedKeyways().first)
+        let angle = try XCTUnwrap(key.angle)
+        XCTAssertEqual(session.dimensionFormulas[.scalar(angle)]?.text, "key_phase + 15 deg")
+        let boundary = session.draft.entities.filter(\.contributesToProfile)
+        XCTAssertEqual(doc.sketchTools.selection.compactMap(\.entityId), boundary.map(\.id))
+        await doc.finishSketchAndWait()
+        let profile = try XCTUnwrap(doc.part.package.manifest.features.last)
+        history.open(try await history.prepareOpen(doc.part.package))
+        let cut = try await add(.extrude(.init(distance: 8, mode: .cut, extent: .throughAll)),
+                                inputs: [.profile(profile.id), .target(stock.version)], to: history)
+        try await setParameters(phase(225), in: history, checkDownstream: true)
+        let saved = try await roundTrip(history, named: "Indexed keyway.maccad")
+        XCTAssertEqual(try firstBody(in: saved).version.featureId, cut.id)
+        let solved = try XCTUnwrap(saved.sketches[profile.id]?.solution)
+        XCTAssertEqual(solved.status, .fullyConstrained)
+        XCTAssertEqual(solved.sketch.dimensionedKeyways(), [key])
+        let floorID = try XCTUnwrap(boundary.dropFirst().first).id
+        let floor = try XCTUnwrap(solved.sketch.entities.first { $0.id == floorID }?.curve.lineMidpoint)
+        XCTAssertLessThan(simd_distance(floor, Point2(14, 20 - 6 * sqrt(3.0))), 1e-6)
+    }
+
     @MainActor func testKeywayCommandKeepsBoreWidthAndFloorDrivenThroughCutAndReopen() async throws {
         let (history, stock, _) = try await makeStockHistory(size: Point2(40, 40), thickness: 8)
         func dimensions(_ diameter: Int, _ width: Int, _ offset: Int) throws -> [DocumentParameter] {
@@ -10049,6 +10088,7 @@ extension CutWorkflowTests {
         try await waitUntil { !doc.isSolvingSketchDraft }
         XCTAssertEqual(doc.sketch?.status, .fullyConstrained)
         XCTAssertEqual(doc.sketch?.dimensionFormulas.count, 3)
+        XCTAssertNil(try XCTUnwrap(doc.sketch?.draft.dimensionedKeyways().first).angle)
         await doc.finishSketchAndWait()
         let profile = try XCTUnwrap(doc.part.package.manifest.features.last)
         history.open(try await history.prepareOpen(doc.part.package))

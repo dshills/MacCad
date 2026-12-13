@@ -36,6 +36,7 @@ The 34 new models in this release each pose a design question. Can you make a sp
 - [Fine STL](inspection-and-exchange.md#choose-stl-mesh-quality) adds detail to round ports and curved walls. Compare the two mesh settings on one duct in [Zaurak](../Examples/README.md#185-zaurak-flow-bridge).
 - [Verified printing through MCP](mcp.md#export-verified-stl-files) supports per-body ZIPs, separate shells and native union. Inspect a body pair and check the triangle count and volume after export.
 - Set the [first tooth angle](sketching.md#turn-a-splined-shaft) on a splined shaft. In [Alzirr](../Examples/README.md#186-alzirr-indexed-coupling), the shaft and two sockets follow the same angle parameter.
+- Rotate a [keyway](sketching.md#turn-a-keyway) to a precise angle. In [Celaeno](../Examples/README.md#187-celaeno-keyed-rotor), the shaft slot, hub recess and key share a single parameter.
 
 ## Check a planetary drive
 

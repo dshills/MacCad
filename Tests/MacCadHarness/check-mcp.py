@@ -237,6 +237,7 @@ def check(client, scratch):
     check_dimensioned_arc(client, scratch)
     check_shaft_profile(client, scratch)
     check_keyway(client, scratch)
+    check_keyway_clocking(client, scratch)
     check_keyhole(client, scratch)
     check_belt_path(client, scratch)
     check_splined_shaft(client, scratch)
@@ -2446,6 +2447,64 @@ def check_keyway(client, scratch):
     (flat,) = floor
     for endpoint in [flat["start"], flat["end"]]:
         assert math.isclose(endpoint[0], 46.5) and math.isclose(abs(endpoint[1]), 4)
+    call("save_document")
+    call("close_document")
+
+
+def check_keyway_clocking(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def parameters(degrees):
+        return [dict(name="key_angle", kind="angle", formula=dict(text=f"{degrees} deg", lengthUnit="mm"))]
+
+    seat = dict(id="seat", shape="keyway", x=0, y=0, diameter=20, width=6, offset=7, angleDegrees="key_angle")
+    for bad in [dict(angleDegrees=0), dict(angleDegrees=360), dict(angleDegrees="25 mm"), dict(angleDegrees=25, side="top")]:
+        trial = call("create_sketch_geometry", revision=0, plane="XY", entities=[], profiles=[dict(seat, **bad)])
+        assert wait_for_plan(client, doc, trial, "failed")["completedSteps"] == 0
+    hub = dict(id="hub", shape="circle", x=32, y=0, radius=16)
+    bore = dict(id="bore", shape="keyway", x=32, y=0, radius=10, width=6, offset=13, angleDegrees="key_angle")
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": dict(parameters=parameters(25))},
+        {"command": "maccad_create_sketch_geometry", "as": "parts",
+         "arguments": dict(plane="XY", entities=[], profiles=[seat, hub, bore])},
+        {"command": "maccad_extrude", "arguments": dict(sketch="$parts", distance=8)},
+    ]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    sketch = plan["results"][1]["featureID"]
+    profiles = plan["results"][1]["profiles"]
+    blank = call("apply_plan", planId=plan["planId"])
+
+    def check(model, seat_angle, bore_angle):
+        assert len(model["bodies"]) == 2
+        assert {b["id"] for b in model["bodies"]} == {b["id"] for b in blank["bodies"]}
+        solved = call("get_sketch", sketch=sketch, expectedDegreesOfFreedom=0)
+        curves = {item["id"]: item for item in solved["items"]}
+        for shape, degrees in [(seat, seat_angle), (bore, bore_angle)]:
+            profile = profiles[shape["id"]]
+            assert set(profile["constraintIDs"]) == {"anchor", "radius", "width", "offset", "angle"}
+            flat = curves[profile["edgeIDs"][1]]
+            assert math.isclose(flat["lengthMM"], shape["width"], abs_tol=1e-6)
+            points = flat["localMM"]
+            midpoint = [(a + b) / 2 for a, b in zip(points["start"], points["end"])]
+            angle = math.radians(degrees)
+            target = [shape["x"] + shape["offset"] * math.cos(angle), shape["y"] + shape["offset"] * math.sin(angle)]
+            assert math.dist(midpoint, target) < 1e-6, (midpoint, target)
+
+    check(blank, 25, 25)
+    path = str(scratch / "Angled keyways.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    opened = client.call("open_document", path=path)
+    doc = opened["id"]
+    changed = call("set_parameters", revision=opened["revision"], parameters=parameters(115))
+    check(changed, 115, 115)
+    edit = dict(type="setDimension", constraint=profiles["bore"]["constraintIDs"]["angle"], field="scalar", value=295)
+    trial = call("edit_sketch_geometry", revision=changed["revision"], sketch=sketch, edits=[edit])
+    ready = wait_for_plan(client, doc, trial, "ready")
+    check(call("apply_plan", planId=ready["planId"]), 115, 295)
     call("save_document")
     call("close_document")
 

@@ -278,6 +278,17 @@ The opening must be narrower than the diameter. Leave at least 0.001 mm between 
 
 In [Regor Keyed Hub](../Examples/README.md#158-regor-keyed-hub) the key, shaft and bore share a width parameter. Each slot includes a different allowance. See [Keyways through MCP](mcp.md#sketch-a-keyed-shaft-and-matching-hub).
 
+### Turn a keyway
+
+In [Celaeno Keyed Rotor](../Examples/README.md#187-celaeno-keyed-rotor), one parameter moves the shaft slot, the recess in the hub and the red key. Change `key_angle` from **25 deg** to **115 deg** to turn the key a quarter turn and keep the rotor fixed.
+
+1. Create an angle parameter named `key_angle` under **Model → Parameters…**. Start at **25 deg**.
+2. In the shaft sketch, search for **Angled Keyway**. Under **Keyway on**, choose **At Angle**. Enter `key_angle` as **Key angle**. MacCad measures counterclockwise from +X to the midpoint of the flat. Use the **Right** preset for 0°. Custom angles must be greater than 0° and less than 360°.
+3. Use **43 mm** for shaft diameter, **10.3 mm** for key width and **16.9 mm** for center to floor. In the hub sketch, keep the center, width and angle. Increase the diameter to **43.4 mm** and the floor distance to **26.1 mm** to cut the outward recess.
+4. Make the key with a center-anchored [rotated rectangle](#rotate-a-rectangle-about-its-anchor), **9 mm** wide and **10 mm** high. Set its angle to `key_angle`. With the shaft at the origin, set the rectangle center to `21.5 mm * cos(key_angle)` and `21.5 mm * sin(key_angle)`. That leaves **0.1 mm** between the key and each floor.
+
+[Turn both keyways through MCP](mcp.md#turn-a-keyway).
+
 ## Sketch a splined shaft or bore
 
 Use **Dimensioned Splined Shaft** to draw a straight-sided drive profile. The first tooth points along +X by default. Each tooth has parallel sides, a circular tip and a circular gap at its root.

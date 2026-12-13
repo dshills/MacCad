@@ -142,11 +142,20 @@ extension MacCadMCP {
             bind("radius", dimensions.radius, radius)
             bind("flatOffset", dimensions.flatOffset, offset)
         case "keyway":
-            try checkFields(["radius", "diameter", "width", "offset", "side"])
+            try checkFields(["radius", "diameter", "width", "offset", "side", "angleDegrees"])
             let radius = try circularRadius(), width = try dimension("width"), offset = try dimension("offset")
-            let side = try args.choice("side", as: SketchDraft.ShaftFlat.self) ?? .top
-            let dimensions = try draft.positionedKeyway(center: origin, radius: radius.value, width: width.value,
-                                                         offset: offset.value, side: side)
+            let dimensions: SketchDraft.KeywayDimensions
+            if args.values["angleDegrees"] != nil {
+                guard args.values["side"] == nil else { throw MCPFailure("Choose either side or angleDegrees for the keyway.") }
+                let angle = try dimension("angleDegrees", .angle)
+                dimensions = try draft.positionedKeyway(center: origin, radius: radius.value, width: width.value,
+                                                        offset: offset.value, angle: angle.value)
+                if let id = dimensions.angle { bind("angle", id, angle) }
+            } else {
+                let side = try args.choice("side", as: SketchDraft.ShaftFlat.self) ?? .top
+                dimensions = try draft.positionedKeyway(center: origin, radius: radius.value, width: width.value,
+                                                        offset: offset.value, side: side)
+            }
             anchor = dimensions.anchor
             bind("radius", dimensions.radius, radius)
             bind("width", dimensions.width, width)

@@ -693,12 +693,13 @@ final class SketchTools: ObservableObject {
 
     enum PrecisionInput: Hashable {
         case dimensionedRectangle, angledRectangle, dimensionedSlot, dimensionedKeyhole, dimensionedBelt, dimensionedArc, dimensionedArcSlot
-        case dimensionedShaft, dimensionedKeyway, dimensionedSplinedShaft, indexedSplinedShaft
+        case dimensionedShaft, dimensionedKeyway, angledKeyway, dimensionedSplinedShaft, indexedSplinedShaft
         case regularPolygon, angledPolygon, roundedRectangle, angledRoundedRectangle
 
         var panel: Self {
             switch self {
             case .angledRectangle: .dimensionedRectangle
+            case .angledKeyway: .dimensionedKeyway
             case .indexedSplinedShaft: .dimensionedSplinedShaft
             case .angledPolygon: .regularPolygon
             case .angledRoundedRectangle: .roundedRectangle
@@ -3339,11 +3340,19 @@ extension SceneDocument {
 
     func addDimensionedKeyway(centerX: SketchDimensionInput, centerY: SketchDimensionInput,
                               diameter: SketchDimensionInput, width: SketchDimensionInput,
-                              offset: SketchDimensionInput, side: SketchDraft.ShaftFlat = .top) {
+                              offset: SketchDimensionInput, side: SketchDraft.ShaftFlat = .top,
+                              angle: SketchDimensionInput? = nil) {
         editSketchWithFormulas(selectAddedProfile: true) { draft, formulas in
-            let radius = try diameter.asRadius()
-            let dims = try draft.positionedKeyway(center: Point2(centerX.value, centerY.value), radius: radius.value,
-                                                  width: width.value, offset: offset.value, side: side)
+            let radius = try diameter.asRadius(), center = Point2(centerX.value, centerY.value)
+            let dims: SketchDraft.KeywayDimensions
+            if let angle {
+                dims = try draft.positionedKeyway(center: center, radius: radius.value, width: width.value,
+                                                  offset: offset.value, angle: angle.value)
+                if let id = dims.angle { formulas[.scalar(id)] = angle.formula }
+            } else {
+                dims = try draft.positionedKeyway(center: center, radius: radius.value, width: width.value,
+                                                  offset: offset.value, side: side)
+            }
             formulas[.coordinate(dims.anchor, 0)] = centerX.formula
             formulas[.coordinate(dims.anchor, 1)] = centerY.formula
             formulas[.scalar(dims.radius)] = radius.formula
@@ -3406,7 +3415,7 @@ struct SketchInspector: View {
         case arcX, arcY, arcRadius, arcStart, arcSweep
         case arcSlotX, arcSlotY, arcSlotRadius, arcSlotWidth, arcSlotStart, arcSlotSweep
         case shaftX, shaftY, shaftDiameter, shaftOffset
-        case keywayX, keywayY, keywayDiameter, keywayWidth, keywayOffset
+        case keywayX, keywayY, keywayDiameter, keywayWidth, keywayOffset, keywayAngle
         case splinedX, splinedY, splinedRoot, splinedTip, splinedWidth, splinedAngle
         case polygonX, polygonY, polygonDiameter, polygonAngle
         case roundedX, roundedY, roundedWidth, roundedHeight, roundedRadius, roundedAngle
@@ -3453,7 +3462,8 @@ struct SketchInspector: View {
         var shaftX = "0", shaftY = "0", shaftDiameter: String, shaftOffset: String
         var shaftFlat = SketchDraft.ShaftFlat.top, shaftDouble = false
         var keywayX = "0", keywayY = "0", keywayDiameter: String, keywayWidth: String, keywayOffset: String
-        var keywaySide = SketchDraft.ShaftFlat.top
+        var keywaySide: SketchDraft.ShaftFlat? = .top
+        var keywayAngle = "30"
         var splinedX = "0", splinedY = "0", splinedRoot: String, splinedTip: String, splinedWidth: String
         var splinedTeeth = 8, splinedOrientation = SplineOrientation.toothRight, splinedAngle = "15"
         var shaftDirection: SketchDraft.ShaftFlat {
@@ -3571,7 +3581,10 @@ struct SketchInspector: View {
                     case .dimensionedArc: arcInputsExpanded = true; field = .arcX
                     case .dimensionedArcSlot: arcSlotInputsExpanded = true; field = .arcSlotX
                     case .dimensionedShaft: shaftInputsExpanded = true; field = .shaftX
-                    case .dimensionedKeyway: keywayInputsExpanded = true; field = .keywayX
+                    case .dimensionedKeyway, .angledKeyway:
+                        keywayInputsExpanded = true
+                        if request.input == .angledKeyway { inputs.keywaySide = nil }
+                        field = request.input == .angledKeyway ? .keywayAngle : .keywayX
                     case .dimensionedSplinedShaft, .indexedSplinedShaft:
                         splinedInputsExpanded = true
                         if request.input == .indexedSplinedShaft { inputs.splinedOrientation = .toothAngle }
@@ -4099,8 +4112,11 @@ struct SketchInspector: View {
             VStack(alignment: .leading, spacing: 7) {
                 Picker("Keyway on", selection: $inputs.keywaySide) {
                     ForEach(SketchDraft.ShaftFlat.allCases, id: \.self) { side in
-                        Text(side.rawValue.capitalized).tag(side)
+                        Text(side.rawValue.capitalized).tag(Optional(side))
                     }
+                    Text("At Angle").tag(nil as SketchDraft.ShaftFlat?)
+                }.onChange(of: inputs.keywaySide) { _, _ in
+                    if inputIssue?.field == .keywayAngle { inputIssue = nil }
                 }
                 Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
                     precisionRow("Center X", label: "Keyway center X", value: $inputs.keywayX, input: .keywayX)
@@ -4108,6 +4124,10 @@ struct SketchInspector: View {
                     precisionRow("Diameter", label: "Shaft or bore diameter", value: $inputs.keywayDiameter, input: .keywayDiameter)
                     precisionRow("Key width", label: "Keyway width", value: $inputs.keywayWidth, input: .keywayWidth)
                     precisionRow("Center to floor", label: "Keyway center to floor", value: $inputs.keywayOffset, input: .keywayOffset)
+                    if inputs.keywaySide == nil {
+                        precisionRow("Key angle (°)", label: "Keyway angle", value: $inputs.keywayAngle, input: .keywayAngle)
+                            .help("Measure counterclockwise from +X to the floor midpoint. Choose Right for 0°.")
+                    }
                 }
                 if keywayInputsExpanded { keywayPreview }
                 Button("Add Dimensioned Keyway", action: positionedKeyway).disabled(document.isSolvingSketchDraft)
@@ -4123,19 +4143,27 @@ struct SketchInspector: View {
             let bore = offset > radius
             HStack(spacing: 10) {
                 keyedProfileDiagram(radius: radius, width: key.width.value, offset: offset,
-                                    side: inputs.keywaySide, roundedEnd: false)
+                                    side: inputs.keywaySide ?? .right, roundedEnd: false, bearing: key.angle?.value)
                     .frame(width: 84, height: 84).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(bore ? "Bore Keyway" : "Shaft Keyseat").fontWeight(.semibold)
                     LabeledContent("Depth", value: unit.formatEditableLength(abs(radius - offset)))
                     LabeledContent(bore ? "Overall span" : "Thickness", value: unit.formatEditableLength(radius + offset))
                         .help("From the floor through the center to the opposite edge.")
+                    if let angle = key.angle {
+                        LabeledContent("From +X", value: "\(Dimensions.formatAngle(angle.value))°")
+                    }
                 }.font(.caption).monospacedDigit()
             }
-            Text(bore
-                 ? "Cut this profile through a hub. For a shaft, move the floor inside the circle until both sides are recessed."
-                 : "Extrude this profile for a keyed shaft. For a bore cut, set Center to floor above \(unit.formatEditableLength(radius)).")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Group {
+                if key.angle != nil {
+                    Text("Measure counterclockwise from +X to the floor midpoint. Choose Right for 0°.")
+                } else {
+                    Text(bore
+                         ? "Cut this profile through a hub. For a shaft, move the floor inside the circle until both sides are recessed."
+                         : "Extrude this profile for a keyed shaft. For a bore cut, set Center to floor above \(unit.formatEditableLength(radius)).")
+                }
+            }.font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         case .failure(let error):
             if inputIssue?.field != (error as? InputIssue)?.field {
                 Text(error.localizedDescription).font(.caption).foregroundStyle(style.invalid)
@@ -4145,18 +4173,30 @@ struct SketchInspector: View {
     }
 
     private func keyedProfileDiagram(radius: Double, width: Double, offset: Double,
-                                     side: SketchDraft.ShaftFlat, roundedEnd: Bool) -> some View {
+                                     side: SketchDraft.ShaftFlat, roundedEnd: Bool, bearing: Double? = nil) -> some View {
         let ink = style.linear, highlight = style.count, guide = style.secondary
         let rotation = profileRotation(side)
         return Canvas { context, size in
             guard min(size.width, size.height) > 8 else { return }
             context.translateBy(x: size.width / 2, y: size.height / 2)
-            context.rotate(by: .radians(rotation))
             context.scaleBy(x: 1, y: -1)
             let reach = max(radius, offset + (roundedEnd ? width / 2 : 0))
-            let scale = (Double(min(size.width, size.height)) - 8) / (radius + reach)
+            let span = bearing == nil ? radius + reach : 2 * max(radius, hypot(offset, width / 2))
+            let scale = (Double(min(size.width, size.height)) - 8) / span
             let r = radius * scale, half = width * scale / 2, end = offset * scale
-            context.translateBy(x: (radius - reach) * scale / 2, y: 0)
+            if let bearing {
+                var baseline = Path()
+                baseline.move(to: .zero)
+                baseline.addLine(to: CGPoint(x: r + 3, y: 0))
+                context.stroke(baseline, with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                var turn = Path()
+                turn.addRelativeArc(center: .zero, radius: min(r, end) * 0.55, startAngle: .radians(0), delta: .radians(bearing))
+                context.stroke(turn, with: .color(highlight), lineWidth: 1.5)
+                context.rotate(by: .radians(bearing))
+            } else {
+                context.rotate(by: .radians(-rotation))
+                context.translateBy(x: (radius - reach) * scale / 2, y: 0)
+            }
             let angle = asin(half / r), lip = r * cos(angle)
             let circle = Path(ellipseIn: CGRect(x: -r, y: -r, width: 2 * r, height: 2 * r))
             context.stroke(circle, with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
@@ -4176,7 +4216,8 @@ struct SketchInspector: View {
             var axis = Path()
             axis.move(to: .zero)
             axis.addLine(to: CGPoint(x: end, y: 0))
-            context.stroke(axis, with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+            if bearing != nil { context.stroke(axis, with: .color(highlight), lineWidth: 1.5) }
+            else { context.stroke(axis, with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 2])) }
             context.fill(Path(ellipseIn: CGRect(x: -2, y: -2, width: 4, height: 4)), with: .color(guide))
             if roundedEnd {
                 context.fill(Path(ellipseIn: CGRect(x: end - 2, y: -2, width: 4, height: 4)), with: .color(guide))
@@ -4678,6 +4719,7 @@ struct SketchInspector: View {
             labels[key.radius] = "\(name) radius"
             labels[key.width] = "\(name) width"
             labels[key.offset] = "\(name) center to floor"
+            if let angle = key.angle { labels[angle] = "\(name) angle" }
         }
         let arcs = session.draft.dimensionedArcs()
         guard !arcs.isEmpty else { return labels }
@@ -5268,7 +5310,8 @@ struct SketchInspector: View {
         }
     }
 
-    private func keywayGeometry() throws -> (diameter: SketchDimensionInput, width: SketchDimensionInput, offset: SketchDimensionInput) {
+    private func keywayGeometry() throws -> (diameter: SketchDimensionInput, width: SketchDimensionInput,
+                                             offset: SketchDimensionInput, angle: SketchDimensionInput?) {
         let r = Curve.supportedRadiusRange, minimum = SketchConstraint.linearDimensionRange.lowerBound
         let diameter = try length(inputs.keywayDiameter, field: .keywayDiameter, label: "diameter",
                                   range: (2 * r.lowerBound)...(2 * r.upperBound))
@@ -5289,7 +5332,8 @@ struct SketchInspector: View {
                 : "Use at least \(bore) for a bore. Increase the diameter or reduce the width for a shaft."
             throw InputIssue(field: .keywayOffset, message: hint)
         }
-        return (diameter, width, offset)
+        let angle = inputs.keywaySide == nil ? try precisionAngle(inputs.keywayAngle, field: .keywayAngle) : nil
+        return (diameter, width, offset, angle)
     }
 
     private func positionedKeyway() {
@@ -5300,7 +5344,7 @@ struct SketchInspector: View {
             let y = try length(inputs.keywayY, field: .keywayY, label: "center Y", range: -limit...limit)
             let key = try keywayGeometry()
             document.addDimensionedKeyway(centerX: x, centerY: y, diameter: key.diameter, width: key.width,
-                                          offset: key.offset, side: inputs.keywaySide)
+                                          offset: key.offset, side: inputs.keywaySide ?? .right, angle: key.angle)
         }
     }
 

@@ -452,6 +452,7 @@ final class ShaftProfileTests: XCTestCase {
         for (side, normal) in directions {
             var draft = SketchDraft()
             let ids = try draft.positionedKeyway(center: .zero, radius: 10, width: 6, offset: 8, side: side)
+            XCTAssertNil(ids.angle)
             let entities = draft.entities.map(\.id)
             let encoder = JSONEncoder(), decoder = JSONDecoder()
             draft = SketchDraft(
@@ -491,6 +492,99 @@ final class ShaftProfileTests: XCTestCase {
                 XCTAssertEqual(regions.count, 1)
                 XCTAssertEqual(try XCTUnwrap(regions.first).area, expected, accuracy: 1e-5)
             }
+        }
+    }
+
+    func testAngledKeywayRebuildsFromSeatToBore() throws {
+        var draft = SketchDraft()
+        let ids = try draft.positionedKeyway(center: .zero, radius: 10, width: 6, offset: 8, angle: .pi / 8)
+        let angleID = try XCTUnwrap(ids.angle)
+        let original = draft.entities.map(\.id)
+        let encoder = JSONEncoder(), decoder = JSONDecoder()
+        draft = SketchDraft(
+            entities: try decoder.decode([SketchEntity].self, from: encoder.encode(draft.entities)),
+            constraints: try decoder.decode([SketchConstraint].self, from: encoder.encode(draft.constraints))
+        )
+        draft.entities.reverse()
+        draft.constraints.reverse()
+        let center = Point2(23, -19)
+        for (angle, offset) in [(1.3 * Double.pi, 17.0), (0.07, 2.0)] {
+            let changes: [CADID: SketchConstraint.Value] = [
+                ids.anchor: .point(center), ids.radius: .scalar(13), ids.width: .scalar(10),
+                ids.offset: .scalar(offset), angleID: .scalar(angle)
+            ]
+            for i in draft.constraints.indices {
+                if let change = changes[draft.constraints[i].id] { draft.constraints[i].value = change }
+            }
+            let solved = try SketchSolver().solve(draft)
+            XCTAssertEqual(solved.status, .fullyConstrained)
+            XCTAssertEqual(solved.degreesOfFreedom, 0)
+            draft = solved.sketch
+            XCTAssertEqual(draft.entities.reversed().map(\.id), original)
+            XCTAssertEqual(draft.dimensionedKeyways(), [ids])
+            XCTAssertTrue(draft.dimensionedKeyholes().isEmpty)
+            let curves = draft.entities.reversed().map(\.curve)
+            guard case .line(let a, let b) = curves[0], case .line(_, let c) = curves[1],
+                  case .arc(let origin, let radius, _, let sweep) = curves[3] else { return XCTFail("Missing keyway.") }
+            let normal = Point2(cos(angle), sin(angle))
+            XCTAssertLessThan(simd_distance(origin, center), 1e-8)
+            XCTAssertEqual(radius, 13, accuracy: 1e-8)
+            XCTAssertEqual(sweep, 2 * .pi - 2 * asin(5.0 / 13), accuracy: 1e-8)
+            XCTAssertLessThan(simd_distance(b - a, (offset - 12) * normal), 1e-8)
+            XCTAssertLessThan(simd_distance((b + c) / 2, center + offset * normal), 1e-8)
+            XCTAssertLessThan(simd_distance(c - b, 10 * Point2(-normal.y, normal.x)), 1e-8)
+            XCTAssertEqual(try SketchRegions.find(in: draft).count, 1)
+        }
+        draft.constraints.removeAll { $0.id == angleID }
+        XCTAssertTrue(draft.dimensionedKeyways().isEmpty)
+        XCTAssertEqual(try SketchSolver().solve(draft).degreesOfFreedom, 1)
+    }
+
+    func testAngledKeywayEditsMirroredGuideIndependently() throws {
+        var draft = SketchDraft()
+        let ids = try draft.positionedKeyway(center: Point2(0, 20), radius: 5, width: 6, offset: 3, angle: .pi / 6)
+        let axis = SketchEntity(.line(.zero, Point2(10, 10)), construction: true)
+        draft.entities.append(axis)
+        let copy = try draft.mirror(Set(draft.entities.map(\.id)), across: axis.id)
+        var edited = copy.draft
+        let angle = try XCTUnwrap(copy.constraintIDs[try XCTUnwrap(ids.angle)])
+        let index = try XCTUnwrap(edited.constraints.firstIndex { $0.id == angle })
+        guard case .scalar(let reflected) = edited.constraints[index].value else { return XCTFail("Missing angle.") }
+        XCTAssertEqual(reflected, 2 * .pi - .pi / 6, accuracy: 1e-10)
+        edited.constraints[index].value = .scalar(.pi / 4)
+        let solved = try SketchSolver().solve(edited)
+        XCTAssertTrue(solved.status.accepted)
+        XCTAssertEqual(solved.sketch.dimensionedKeyways().count, 2)
+        let flat = draft.entities[1].id
+        let mirrored = try XCTUnwrap(copy.entityIDs[flat])
+        let arc = try XCTUnwrap(copy.entityIDs[draft.entities[3].id])
+        let curves = Dictionary(uniqueKeysWithValues: solved.sketch.entities.map { ($0.id, $0.curve) })
+        guard case .line(let a, let b) = curves[flat], case .line(let p, let q) = curves[mirrored],
+              case .arc(_, _, _, let sweep) = curves[arc] else { return XCTFail("Missing mirrored keyway.") }
+        let source = Point2(0, 20) + 3 * Point2(cos(.pi / 6), sin(.pi / 6))
+        let target = Point2(20, 0) + 3 * Point2(cos(3 * .pi / 4), sin(3 * .pi / 4))
+        XCTAssertLessThan(simd_distance((a + b) / 2, source), 1e-8)
+        XCTAssertLessThan(simd_distance((p + q) / 2, target), 1e-8)
+        XCTAssertLessThan(sweep, -.pi)
+        XCTAssertEqual(try SketchRegions.find(in: solved.sketch).count, 2)
+    }
+
+    func testAngledKeywayChecksRetainedArcExtrema() throws {
+        var draft = SketchDraft()
+        let center = Point2(99_990.5, 0)
+        // The endpoints fit at 45°, but the retained arc crosses the +X limit.
+        for angle in [0.0, -.pi, 2 * .pi, .nan, .infinity, .pi / 4] {
+            XCTAssertThrowsError(try draft.positionedKeyway(center: center, radius: 10, width: 8, offset: 6, angle: angle))
+            XCTAssertEqual(draft, SketchDraft())
+        }
+        // At this bearing the missing segment includes the offending extremum.
+        let ids = try draft.positionedKeyway(center: center, radius: 10, width: 8, offset: 6, angle: 2 * .pi - 0.05)
+        XCTAssertEqual(try SketchSolver().solve(draft).status, .fullyConstrained)
+        let angleID = try XCTUnwrap(ids.angle)
+        let index = try XCTUnwrap(draft.constraints.firstIndex { $0.id == angleID })
+        for angle in [0.0, .pi / 4] {
+            draft.constraints[index].value = .scalar(angle)
+            XCTAssertThrowsError(try SketchSolver().solve(draft))
         }
     }
 

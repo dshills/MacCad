@@ -725,8 +725,8 @@ private extension SketchDraft {
             // bore cutter. Keep the major arc, the original side and its winding.
             for key in index.keyways(in: self) {
                 let curves = try keywayCurves(center: key.center, radius: key.radius, width: key.width,
-                                              offset: key.offset, normal: key.normal, clockwise: key.clockwise)
-                for (i, curve) in zip(key.indices, curves.profile + [curves.guide]) { result.entities[i].curve = curve }
+                                              offset: key.offset, direction: key.direction, clockwise: key.clockwise)
+                for (i, curve) in zip(key.indices, curves.profile + curves.guides) { result.entities[i].curve = curve }
             }
         }
         return result
@@ -960,6 +960,21 @@ private struct AnalyticProfileRelations {
         return arcs
     }
 
+    // A centered reference line follows the width dimension and retains
+    // its signed direction through a rotation or reflection.
+    func indexedAngle(in draft: SketchDraft, origin: SketchRef, width: SketchRef, driven: SketchRef,
+                      excluding indices: [Int]) -> (index: Int, baseline: Double, angle: Double, id: CADID)? {
+        guard let axisID = mate(.midpoint, origin, .entity),
+              let i = positions[axisID], !indices.contains(i), draft.entities[i].construction else { return nil }
+        let axis = SketchRef(axisID, .entity)
+        guard let direction = baseline(axis, in: draft.entities),
+              relation(.lockCurve, [axis]) == nil,
+              relation(.equalLength, [axis, width]) != nil,
+              let bearing = relation(.angle, [axis, driven]),
+              case .scalar(let value) = bearing.value else { return nil }
+        return (i, direction, value, bearing.id)
+    }
+
     struct SplinedShaft {
         let dimensions: SketchDraft.SplinedShaftDimensions
         let indices: [Int]
@@ -1016,17 +1031,11 @@ private struct AnalyticProfileRelations {
                 // Original shafts fix the first tip chord directly.
                 base = chord - (turn < 0 ? -.pi / 2 : .pi / 2)
             } else {
-                guard let axisID = mate(.midpoint, anchor.refs[0], .entity),
-                      let i = positions[axisID], !indices.contains(i), draft.entities[i].construction else { continue }
-                let axis = SketchRef(axisID, .entity)
-                guard let direction = baseline(axis, in: draft.entities),
-                      relation(.lockCurve, [axis]) == nil,
-                      relation(.equalLength, [axis, span.refs[0]]) != nil,
-                      let bearing = relation(.angle, [axis, SketchRef(outward, .entity)]),
-                      case .scalar(let value) = bearing.value else { continue }
-                indices.append(i)
-                base = direction
-                angle = value
+                guard let bearing = indexedAngle(in: draft, origin: anchor.refs[0], width: span.refs[0],
+                                                 driven: SketchRef(outward, .entity), excluding: indices) else { continue }
+                indices.append(bearing.index)
+                base = bearing.baseline
+                angle = bearing.angle
                 angleID = bearing.id
             }
             let dimensions = SketchDraft.SplinedShaftDimensions(anchor: anchor.id, rootRadius: root.id, tipRadius: tip.id,
@@ -1040,7 +1049,8 @@ private struct AnalyticProfileRelations {
     struct Keyway {
         let dimensions: SketchDraft.KeywayDimensions
         let indices: [Int]
-        let center, normal: Point2
+        let center: Point2
+        let direction: SketchDraft.KeywayDirection
         let radius, width, offset: Double
         let clockwise: Bool
     }
@@ -1057,23 +1067,39 @@ private struct AnalyticProfileRelations {
                   let anchor = relation(.fixPoint, [origin]), case .point(let center) = anchor.value,
                   let span = relation(.length, [SketchRef(flat, .entity)]), case .scalar(let width) = span.value,
                   let reach = relation(.length, [SketchRef(guide, .entity)]), case .scalar(let offset) = reach.value else { continue }
-            let indices = [first, flat, last, arc, guide].compactMap { positions[$0] }
+            var indices = [first, flat, last, arc, guide].compactMap { positions[$0] }
             guard Set(indices).count == 5, indices.prefix(4).allSatisfy({ draft.entities[$0].contributesToProfile }),
                   indices.prefix(3).allSatisfy({ draft.entities[$0].curve.kind == .line }),
                   indices.allSatisfy({ relation(.lockCurve, [draft.entities[$0].wholeReference]) == nil }),
                   case .arc(_, _, let start, let turn) = draft.entities[indices[3]].curve, abs(turn) > .pi,
                   draft.entities[indices[4]].construction, case .line(let a, let b) = draft.entities[indices[4]].curve else { continue }
-            let vertical = relation(.vertical, reach.refs) != nil
-            let axis: SketchConstraint.Kind = vertical ? .vertical : .horizontal
-            guard relation(axis, reach.refs) != nil, relation(vertical ? .horizontal : .vertical, span.refs) != nil,
-                  relation(axis, [SketchRef(first, .entity)]) != nil, relation(axis, [SketchRef(last, .entity)]) != nil else { continue }
-            let normal = vertical ? Point2(0, b.y > a.y ? 1 : -1) : Point2(b.x > a.x ? 1 : -1, 0)
-            // A notch extending beyond the center has the same constraints
-            // but its opening lies opposite the guide. Leave that branch alone.
+            // Compare the existing guide and arc before applying any angle
+            // edit. Reject only the branch with a notch past the center.
             let middle = start + turn / 2
-            guard simd_dot(Point2(cos(middle), sin(middle)), normal) < 0 else { continue }
-            let ids = SketchDraft.KeywayDimensions(anchor: anchor.id, radius: size.id, width: span.id, offset: reach.id)
-            keys.append(Keyway(dimensions: ids, indices: indices, center: center, normal: normal,
+            guard simd_dot(Point2(cos(middle), sin(middle)), b - a) < 0 else { continue }
+            let direction: SketchDraft.KeywayDirection
+            var angleID: CADID?
+            if let axis = baseline(reach.refs[0], in: draft.entities) {
+                let vertical = relation(.vertical, reach.refs) != nil
+                let kind: SketchConstraint.Kind = vertical ? .vertical : .horizontal
+                guard relation(vertical ? .horizontal : .vertical, span.refs) != nil,
+                      relation(kind, [SketchRef(first, .entity)]) != nil,
+                      relation(kind, [SketchRef(last, .entity)]) != nil else { continue }
+                direction = .fixed(SketchRotation(angle: axis, pivot: .zero).x)
+            } else {
+                let radial = reach.refs[0]
+                guard relation(.parallel, [radial, SketchRef(first, .entity)]) != nil,
+                      relation(.parallel, [radial, SketchRef(last, .entity)]) != nil,
+                      relation(.perpendicular, [radial, span.refs[0]]) != nil,
+                      let bearing = indexedAngle(in: draft, origin: origin, width: span.refs[0],
+                                                 driven: radial, excluding: indices) else { continue }
+                indices.append(bearing.index)
+                direction = .angled(bearing.angle, baseline: bearing.baseline)
+                angleID = bearing.id
+            }
+            let ids = SketchDraft.KeywayDimensions(anchor: anchor.id, radius: size.id, width: span.id,
+                                                   offset: reach.id, angle: angleID)
+            keys.append(Keyway(dimensions: ids, indices: indices, center: center, direction: direction,
                                radius: radius, width: width, offset: offset, clockwise: turn < 0))
         }
         return keys

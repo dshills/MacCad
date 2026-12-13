@@ -12,6 +12,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Turn a shaft key and both slots | [Rotate the key in Celaeno](#187-celaeno-keyed-rotor) | [Key angle](../docs/sketching.md#turn-a-keyway) |
 | Align a splined shaft with a bore | [Turn the Alzirr coupling](#186-alzirr-indexed-coupling) | [Tooth Angle](../docs/sketching.md#turn-a-splined-shaft) |
 | Bow a duct around a part | [Narrow the Zaurak bridge](#185-zaurak-flow-bridge) | [Guide a polygon to a circle](../docs/solid-modeling.md#guide-a-polygon-to-a-circle) |
 | Loft between hexagons and circles | [Resize the seven openings on Matar](#184-matar-intake) | [Polygon to circle](../docs/solid-modeling.md#loft-from-a-polygon-to-a-circle) |
@@ -2353,3 +2354,13 @@ Open the [twin helix](163%20Almach%20Twin%20Helix.maccad) and recall **Light fro
 1. Open a copy and recall **Tooth angle**. Find the red dot on **Shaft** and the matching red marks on **Hub** and **Gauge**.
 2. Choose **Model → Parameters…**. Set `clocking` from **12 deg** to **32 deg**, then **Preview → Apply**. Both marks advance four small divisions. The empty gauge shows the matching recesses turning with the shaft.
 3. Measure clearance between **Shaft** and **Hub**. Expect **0.15 mm** with zero overlap before and after the edit.
+
+### 187 Celaeno Keyed Rotor
+
+[Editable rotor](187%20Celaeno%20Keyed%20Rotor.maccad) · [Angled keyways](../docs/sketching.md#turn-a-keyway) · [MCP](../docs/mcp.md#turn-a-keyway)
+
+| Vented rotor | Hub detail at 25° | Hub detail at 115° |
+| --- | --- | --- |
+| [![Celaeno rotor with eight brass bobbins](screenshots/187-celaeno.png)](screenshots/187-celaeno.png) | [![Red key on the near side](screenshots/187-celaeno-25.png)](screenshots/187-celaeno-25.png) | [![Red key on the far side](screenshots/187-celaeno-115.png)](screenshots/187-celaeno-115.png) |
+
+Open a copy and recall **Rotor**. In **Model → Parameters…**, change `key_angle` from **25 deg** to **115 deg**, then **Preview** and **Apply**. The red key and both slots turn 90° while the vents stay put. Zoom in on the hub to compare with the detail views. Measure clearance from **Key** to **Shaft** and **Key** to **Hub**. Both gaps stay at **0.10 mm**.
