@@ -376,9 +376,10 @@ MCGStatus mcg_shell_offset_faces(const MCGShape *target, const char *const *open
 // With rounded joins, convex outer corners follow an arc of radius thickness.
 MCGStatus mcg_shell_with_join(const MCGShape *target, const char *const *openingKeys, size_t count,
                               double thickness, int32_t outward, int32_t rounded, const char *seed, MCGShape **out);
-// Keep the selected trimmed surface and build a solid from its signed normal offset.
+typedef enum { MCG_THICKEN_INWARD, MCG_THICKEN_OUTWARD, MCG_THICKEN_SYMMETRIC } MCGThickenDirection;
+// Thickness is the total normal distance between skins in all three modes.
 MCGStatus mcg_thicken_face(const MCGShape *target, const char *faceKey, double thickness,
-                           int32_t outward, const char *seed, MCGShape **out);
+                           MCGThickenDirection direction, const char *seed, MCGShape **out);
 MCGStatus mcg_shell_from_face(const MCGShape *target, const char *openingKey, double wallThickness,
                               double floorThickness, int32_t independentFloor, const char *seed, MCGShape **out);
 // Pass NULL and zero capacity to query the number of selectable wall ordinals.

@@ -293,6 +293,7 @@ struct FeatureReferences {
             case (.datum, .bodySplit): "Split plane"
             case (.face, .bodySplit): "Split face"
             case (.profile, .bodySplit): "Split sketch plane"
+            case (.face, .shell(let p)) where p.method == .thickenSymmetric: "Center surface"
             case (.face, .shell(let p)): p.method?.isThickening == true ? "Retained surface" : "Opening face"
             case (.face, .draft): index == 1 ? "Neutral face" : "Drafted wall"
             case (.face, .thread): "Cylindrical wall"
@@ -2020,9 +2021,10 @@ struct WorkspaceView: View {
                     return document.shellOpeningLabel(key, on: owner)
                 }
                 let name = method.isThickening ? "Thicken Face" : method == .roundedOutward ? "General Offset · Round" : "General Offset"
-                return [.init("Method", .text(name)), .init("Direction", .text(method.isOutward ? "Outward" : "Inward")),
+                let direction = ModelCommand.ShellDirection(method)
+                return [.init("Method", .text(name)), .init("Direction", .text(direction.rawValue)),
                         .init(method.isThickening ? "Surface" : "Openings", .text(method.isSealed ? "Sealed" : openings.joined(separator: ", "))),
-                        .init("Wall Thickness", .length(p.thickness), input: .amount)]
+                        .init(direction == .symmetric ? "Total Thickness" : "Wall Thickness", .length(p.thickness), input: .amount)]
             }
             return [.init("Opening", .text(opening)),
                     .init(p.floorThickness == nil ? "Wall & Floor Thickness" : "Wall Thickness", .length(p.thickness), input: .amount)]
@@ -5158,19 +5160,19 @@ private struct ModelingInspectorView: View {
 
     private var shellFields: some View {
         let unit = document.unit
+        let centered = command.shellMethod == .thickenSymmetric
         return VStack(alignment: .leading, spacing: 8) {
             Picker("Method", selection: Binding(get: { command.shellMode }, set: { document.setShellMode($0) })) {
                 ForEach(ModelCommand.ShellMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
             if command.offsetShell {
-                Picker("Direction", selection: Binding(get: { command.outwardShell }, set: { outward in
-                    document.changeCommand { $0.outwardShell = outward }
-                })) {
-                    Text("Inward").tag(false)
-                    Text("Outward").tag(true)
-                }.pickerStyle(.segmented)
+                let directions = command.thickenFace ? ModelCommand.ShellDirection.allCases : [.inward, .outward]
+                Picker("Direction", selection: field(\.shellDirection)) {
+                    ForEach(directions, id: \.self) { direction in Text(direction.rawValue).tag(direction) }
+                }.pickerStyle(.segmented).labelsHidden()
                 if command.thickenFace {
-                    Text("Thicken a plane, cylinder, cone, torus or freeform face along its normal. This replaces the solid. Duplicate it first to keep the original.")
+                    Text(centered ? "Grow half the total thickness on each side of the selected surface. This replaces the solid. Duplicate it first to keep the original."
+                                  : "Thicken a plane, cylinder, cone, torus or freeform face along its normal. This replaces the solid. Duplicate it first to keep the original.")
                         .font(.caption).foregroundStyle(.secondary)
                 } else {
                     Text(command.outwardShell ? "Keep the inside fit. Walls grow outside the original solid."
@@ -5190,8 +5192,10 @@ private struct ModelingInspectorView: View {
                 }
             }
             if !command.sealedShell { shellOpeningFields }
-            labeledDimension("Wall Thickness (\(unit.rawValue))", label: "Wall thickness", input: .amount, maxWidth: 130)
-                .help("Measure perpendicular to the outside wall, including on tapered faces.")
+            labeledDimension(centered ? "Total Thickness (\(unit.rawValue))" : "Wall Thickness (\(unit.rawValue))",
+                             label: command.amountLabel, input: .amount, maxWidth: 130)
+                .help(centered ? "Enter the full wall thickness. A 4 mm wall extends 2 mm on either side."
+                               : "Measure perpendicular to the outside wall, including on tapered faces.")
             if !command.offsetShell {
                 Toggle("Independent Floor Thickness", isOn: Binding(get: { command.hasIndependentShellFloor }, set: { enabled in
                     document.changeCommand { $0.setIndependentShellFloor(enabled, unit: unit) }

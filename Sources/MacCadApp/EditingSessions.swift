@@ -1219,15 +1219,34 @@ struct ModelCommand: Equatable {
     enum ShellMode: String, CaseIterable {
         case enclosure = "Enclosure", general = "General Offset", surface = "Thicken Face"
     }
+    enum ShellDirection: String, CaseIterable {
+        case inward = "Inward", outward = "Outward", symmetric = "Symmetric"
+
+        init(_ method: ShellParameters.Method?) {
+            if method == .thickenSymmetric { self = .symmetric }
+            else { self = method?.isOutward == true ? .outward : .inward }
+        }
+    }
+    var shellDirection = ShellDirection.inward
+    var outwardShell: Bool {
+        get { shellDirection == .outward }
+        set { shellDirection = newValue ? .outward : .inward }
+    }
     var shellMode: ShellMode { !offsetShell ? .enclosure : thickenFace ? .surface : .general }
     var shellMethod: ShellParameters.Method? {
         guard offsetShell else { return nil }
-        if thickenFace { return outwardShell ? .thickenOutward : .thickenInward }
+        if thickenFace {
+            switch shellDirection {
+            case .inward: return .thickenInward
+            case .outward: return .thickenOutward
+            case .symmetric: return .thickenSymmetric
+            }
+        }
         if sealedShell { return outwardShell ? .sealedOutward : .sealedInward }
         if outwardShell && roundedShell { return .roundedOutward }
         return outwardShell ? .outward : .offset
     }
-    var hole: HoleCommandDraft?, shellOpening: String?, hasIndependentShellFloor = false, offsetShell = false, outwardShell = false, sealedShell = false
+    var hole: HoleCommandDraft?, shellOpening: String?, hasIndependentShellFloor = false, offsetShell = false, sealedShell = false
     private var inactivePatternOmissions: [PatternKind: Set<HolePatternPosition>] = [:]
     private var retainsInactiveHoleOrbit = false
     private var restoresPitchCircle = false
@@ -1670,6 +1689,7 @@ struct ModelCommand: Equatable {
         case .revolve, .draft: "Angle (degrees)"
         case .bodyMirror, .bodySplit: "Plane offset"
         case .bodyScale: "Scale factor"
+        case .shell where shellMethod == .thickenSymmetric: "Total thickness"
         case .shell, .sweep, .fittedPart: "Wall thickness"
         case .fastenerBlank: "Length below head"
         case .loft: "Section wall thickness"

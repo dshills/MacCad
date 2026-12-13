@@ -9554,7 +9554,7 @@ final class SceneDocument: ObservableObject {
         case .shell(let p):
             var draft = editor(.shell, amount: Dimensions.format(p.thickness, unit: unit), value: p.thickness)
             draft.offsetShell = p.method != nil
-            draft.outwardShell = p.method?.isOutward == true
+            draft.shellDirection = .init(p.method)
             draft.sealedShell = p.method?.isSealed == true
             draft.thickenFace = p.method?.isThickening == true
             draft.roundedShell = p.method == .roundedOutward
@@ -10925,6 +10925,7 @@ final class SceneDocument: ObservableObject {
         changeCommand { value in
             value.offsetShell = mode != .enclosure
             value.thickenFace = mode == .surface
+            if mode != .surface && value.shellDirection == .symmetric { value.shellDirection = .inward }
             value.sealedShell = false
             value.roundedShell = false
             value.extraShellOpenings = []

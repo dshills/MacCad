@@ -1729,7 +1729,9 @@ public final class GeometryService: Sendable {
                 }
                 return try await runWithCString(opening) { key in
                     try id.description.withCString { seed in
-                        try self.makeSolid { mcg_thicken_face(solid.pointer, key, thickness, method.isOutward ? 1 : 0, seed, $0) }
+                        let direction = method == .thickenSymmetric ? MCG_THICKEN_SYMMETRIC
+                            : (method.isOutward ? MCG_THICKEN_OUTWARD : MCG_THICKEN_INWARD)
+                        return try self.makeSolid { mcg_thicken_face(solid.pointer, key, thickness, direction, seed, $0) }
                     }
                 }
             }

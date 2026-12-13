@@ -15,6 +15,7 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | Hollow curved stock | [Shell the Polaris dome](#124-polaris-sensor-dome) | [Open both ends of Adhara](#127-adhara-spherical-coupling) |
 | Shape an edge or surface | [Move a fillet’s middle radius](#131-vega-contour-rail) | [Thicken a sleeve and round a shell](#133-vela-sleeve-carrier) |
 | Build a curved vane | [Bend a rectangular loft](#49-antares-air-manifold) | [Thicken one face and repeat it](#134-tethys-vane-wheel) |
+| Keep a wall centered | [Change six spring leaves](#135-oberon-spring-fixture) | [Compare section centroids](../docs/inspection-and-exchange.md#blueprint-and-section) |
 | Combine rotation and lift | [Drive a helical joint](#132-carina-helical-dial) | [Move a matching nut](#try-the-meridian-screw-lift) |
 | Route a duct | [Sweep Izar’s trapezoid](#115-izar-radial-diffuser) | [Control Canopus with two rails](#129-canopus-offset-manifold) |
 | Check moving parts | [Set the minimum gap on Ara](#61-ara-clearance-tower) | [Find the closest approach on Acrux](#128-acrux-incline-gauge) |
@@ -1650,3 +1651,15 @@ Open **Model → Assembly Motion…** and select **Dial lift**. Change the angle
 | [![Eighteen curved copper vanes around a stepped hub](screenshots/134-tethys.png)](screenshots/134-tethys.png) | [![The same rotor with thicker vanes and narrower passages](screenshots/134-tethys-thick.png)](screenshots/134-tethys-thick.png) |
 
 In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Preview the wheel from above. The gaps between all 18 vanes narrow while the hub and mounting plate stay fixed. Each vane grows from **3,054.66 to 9,163.97 mm³**. To see how the pattern starts, edit **Vane skin** and inspect the selected curved wall of **Guided blank**.
+
+### 135 Oberon Spring Fixture
+
+[Editable fixture](135%20Oberon%20Spring%20Fixture.maccad) · [Center a wall on a surface](../docs/solid-modeling.md#center-a-wall-on-a-surface) · [MCP](../docs/mcp.md#thicken-one-surface-or-round-an-outer-shell)
+
+| 2 mm total thickness | 5 mm total thickness |
+| --- | --- |
+| [![Six thin copper leaves in a blue spring fixture](screenshots/135-oberon.png)](screenshots/135-oberon.png) | [![Thicker leaves with smaller gaps in the same fixture](screenshots/135-oberon-thick.png)](screenshots/135-oberon-thick.png) |
+
+1. Choose **Views → Section** and place the **YZ** plane at **X = 0 mm**. Under **Body areas**, select the lowest leaf, **Centered spring**. Its section is **84 mm²**. Expand **Area centroid** to see **Z = 24 mm**.
+2. In **Model → Parameters…**, change `leaf_gauge` from **2 mm to 5 mm** and apply. Inspect the same cut. The section grows to **210 mm²** while its centroid stays at **Z = 24 mm**. Each leaf gains 1.5 mm on either side.
+3. Edit **Centered leaf** to see **Thicken Face → Symmetric**. The six leaves repeat at 10 mm intervals. This exercise checks geometry and clearances in the saved pose. It does not simulate spring deflection.

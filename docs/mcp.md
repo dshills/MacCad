@@ -781,10 +781,18 @@ To follow a [uniform polygon taper](solid-modeling.md#keep-a-normal-wall-on-a-ta
 
 ### Thicken one surface or round an outer shell
 
-For **Thicken Face**, pass one persistent face selector from `maccad_get_topology` as `opening` to `maccad_shell`. In this method the face is retained. Its trimmed boundaries define a replacement solid. Use `thickenInward` toward the source material or `thickenOutward` away from it. Omit `additionalOpenings` and `floorThickness`.
+For **Thicken Face**, pass one persistent face selector from `maccad_get_topology` as `opening` to `maccad_shell`. The face’s trimmed boundaries define a replacement solid. Omit `additionalOpenings` and `floorThickness`.
+
+| Method | Where the material goes |
+| --- | --- |
+| `thickenInward` | Toward the source material |
+| `thickenOutward` | Away from the source material |
+| `thickenSymmetric` | Half the total thickness on each side of the selected surface |
+
+For a cylindrical face with a 20 mm radius, this 3 mm symmetric preview produces a sleeve with a 37 mm bore and a 43 mm outside diameter. Supply the document handle and current revision.
 
 ```json
-{"opening":{"body":"<body ID>","reference":"<cylinder face key>"},"method":"thickenInward","thickness":3,"preview":true}
+{"opening":{"body":"<body ID>","reference":"<cylinder face key>"},"method":"thickenSymmetric","thickness":3,"preview":true}
 ```
 
 For Bézier and B-spline faces, query `maccad_get_topology` with `filter.surface` set to `freeform`. On [Tethys](../Examples/README.md#134-tethys-vane-wheel), take the original vane body ID and the **Vane skin** feature ID from `maccad_get_model`. Add the document handle to this query. The centroid filter selects the bowed face on the original loft.
@@ -793,7 +801,7 @@ For Bézier and B-spline faces, query `maccad_get_topology` with `filter.surface
 {"body":"<vane body ID>","kind":"face","space":"authored","beforeFeatureID":"<Vane skin feature ID>","filter":{"surface":"freeform","nearPointMM":[0,-43,21],"withinMM":0.01},"expectedCount":1}
 ```
 
-Pass the returned item's `selector` as `opening` when creating a feature or as the sole entry in `openings` when editing one. Freeform faces work with `thickenInward` and `thickenOutward`.
+Pass the returned item's `selector` as `opening` when creating a feature or as the sole entry in `openings` when editing one. Freeform faces support all three thickening methods. To center an existing one-sided wall, call `maccad_edit_shell` with its `featureID` and `"method":"thickenSymmetric"`. Omit `openings` and `thickness` to preserve the selected face and total thickness, including any linked formula.
 
 For a shell with rounded convex corners, use `roundedOutward` and one or more openings. The blend radius follows the wall thickness. Supply the document handle and current revision with either example. Use `maccad_edit_shell` to revise the thickness or direction, supplying `openings` when changing the source faces.
 

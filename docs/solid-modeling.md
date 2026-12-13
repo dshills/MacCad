@@ -551,10 +551,16 @@ For a hexagonal socket, extrude a regular hexagon 20 mm, choose **General Offset
 Choose **Model → Shell → Method → Thicken Face** to turn one trimmed surface into a solid. This operation replaces the target body. Duplicate the body first if you want to keep both parts.
 
 1. Choose the **Surface** you want to keep. A flat face with through holes gives you a plate with the same outline and holes. A cylindrical wall gives you a sleeve.
-2. Choose **Inward** to grow toward the original material or **Outward** to grow away from it. The thickness follows the surface normal.
-3. Enter **Wall Thickness** and choose **Preview**. Inspect the rim and bore in Section before applying. Reduce the thickness if the offset would collapse a curved surface.
+2. Choose **Inward** to grow toward the original material, **Outward** to grow away from it, or **Symmetric** to grow equally on both sides. Thickness follows the surface normal.
+3. Enter **Wall Thickness** or, for a symmetric wall, **Total Thickness**. Choose **Preview**. Inspect the rim and bore in Section before applying. Reduce the thickness if the offset would collapse a curved surface.
 
 Choose a single plane, cylinder, cone, torus, Bézier face or B-spline face with a persistent reference. A successful result must form one valid solid. The editable history retains the source face and thickness.
+
+### Center a wall on a surface
+
+Select **Thicken Face → Symmetric** when a sketch or guide describes the middle of a part. A **Total Thickness** of 4 mm places the two skins 2 mm from that reference. On a cylinder with a 20 mm radius, the resulting sleeve has a 36 mm bore and a 44 mm outside diameter. Both offsets must fit the local curvature.
+
+In [Oberon Spring Fixture](../Examples/README.md#135-oberon-spring-fixture), edit **Centered leaf** to see the direction and the expression `leaf_gauge`. Change the parameter to move both skins together. The guide remains in the model history and the resulting solid has no internal dividing face. Use [Section](inspection-and-exchange.md#blueprint-and-section) to compare the area and centroid of each leaf.
 
 ### Thicken a freeform face
 

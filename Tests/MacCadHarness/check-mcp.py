@@ -2294,6 +2294,13 @@ def check_edit_shell(client, scratch):
     assert floor["method"] == "enclosure" and floor["floorThickness"] == 5 and floor["openings"] == [start]
     linked = apply(7200 - 26 * 16 * 10, linkFloor=True)
     assert "floorThickness" not in linked
+    preview("failed", method="thickenSymmetric", openings=[start, end])
+    centered = apply(30 * 20 * 3, method="thickenSymmetric", thickness="skin + 1 mm")
+    assert centered["method"] == "thickenSymmetric" and centered["thickness"] == 3 and centered["openings"] == [start]
+    layer, = call("get_model")["document"]["bodies"]
+    assert math.isclose(layer["minimumMM"][2], -1.5, abs_tol=1e-5)
+    assert math.isclose(layer["maximumMM"][2], 1.5, abs_tol=1e-5)
+    edit("history", action="undo")
     sealed = apply(7200 - 26 * 16 * 8, method="sealedInward")
     assert sealed["openings"] == []
     preview("failed", method="offset")
@@ -2357,7 +2364,7 @@ def check_multi_shell(client, scratch):
     doc = client.call("new_document")["id"]
     stage(dict(args, method="outward", floorThickness=2), "failed")
     stage(dict(args, method="thickenInward"), "failed")
-    for method, lower, upper in [("thickenInward", 7, 8), ("thickenOutward", 8, 9)]:
+    for method, lower, upper in [("thickenInward", 7, 8), ("thickenOutward", 8, 9), ("thickenSymmetric", 7.5, 8.5)]:
         skin = stage(dict(opening=primary, method=method, thickness=1), "ready")
         layer, = skin["bodies"]
         assert math.isclose(layer["volumeMM3"], 280, abs_tol=1e-5)

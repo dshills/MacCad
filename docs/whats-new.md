@@ -1,10 +1,14 @@
 # What’s new in MacCad
 
-[README](../README.md) · [All 134 examples](../Examples/README.md) · [MCP guide](mcp.md)
+[README](../README.md) · [All 135 examples](../Examples/README.md) · [MCP guide](mcp.md)
 
 These exercises use the models and app from the same [source checkout](development.md#build-and-test). The packaged release may be older. Duplicate the entire `.maccad` package in Finder and open the copy with **File → Open**. To change a named dimension, choose **Model → Parameters…**, edit the value, then **Preview → Apply**.
 
 [Sheet metal](#roll-a-hinge-and-check-its-blank) · [Loft and Shell](#change-a-passage-while-keeping-its-connections-fixed) · [Motion](#catch-a-tight-spot-between-sampled-positions) · [Variants](#compare-two-versions-of-a-part) · [Studio](#save-the-shot-and-reproduce-it) · [MCP](#automate-the-same-checks)
+
+## Change a spring’s gauge while keeping its center fixed
+
+Open [Oberon Spring Fixture](../Examples/README.md#135-oberon-spring-fixture) and change `leaf_gauge` from 2 to 5 mm. The new [Symmetric direction](solid-modeling.md#center-a-wall-on-a-surface) in **Thicken Face** adds 1.5 mm on each side of every curved leaf. The six centers stay 10 mm apart.
 
 ## Turn a loft wall into 18 curved vanes
 

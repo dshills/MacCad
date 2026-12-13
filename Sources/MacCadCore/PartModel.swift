@@ -1151,10 +1151,10 @@ public struct ShellParameters: Codable, Equatable, Sendable {
     public var effectiveFloorThickness: Double { floorThickness ?? thickness }
 
     /// Absent on the original analytic enclosure feature.
-    public enum Method: String, Codable, Sendable {
+    public enum Method: String, Codable, CaseIterable, Sendable {
         case offset, outward, sealedInward, sealedOutward
-        case thickenInward, thickenOutward, roundedOutward
-        public var isThickening: Bool { self == .thickenInward || self == .thickenOutward }
+        case thickenInward, thickenOutward, thickenSymmetric, roundedOutward
+        public var isThickening: Bool { self == .thickenInward || self == .thickenOutward || self == .thickenSymmetric }
         public var isSealed: Bool { self == .sealedInward || self == .sealedOutward }
         public var isOutward: Bool { self == .outward || self == .sealedOutward || self == .thickenOutward || self == .roundedOutward }
     }

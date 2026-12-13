@@ -70,6 +70,68 @@ final class SurfaceShellTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(section).area, .pi * 11, accuracy: 0.001)
     }
 
+    @MainActor func testSymmetricWallKeepsBoreAndDownstreamSketchOnEachSkin() async throws {
+        let history = makeHistory()
+        let sketch = Feature.sketch(SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 20)),
+                                                          SketchEntity(.circle(center: .zero, radius: 10))]))
+        try await append([sketch, .extrude(sketch.id, distance: 12)], to: history)
+        let stock = try firstBody(in: history)
+        var command = ModelCommand(kind: .shell, target: stock.version, amount: "2")
+        command.offsetShell = true
+        command.thickenFace = true
+        command.shellDirection = .symmetric
+        command.shellOpening = try await stock.planarFace(normal: SIMD3(0, 0, 1), geometry: geometry)
+        let layer = try command.feature(unit: .mm)
+        try await append([layer], to: history)
+        let wall = try firstBody(in: history)
+        // The rim walls can be ruled surfaces. Check the two loops and the
+        // absence of a seam at the center plane independently of surface type.
+        XCTAssertEqual(Set(wall.scene.mesh.faceKeys).count, 4)
+        let cut = try await geometry.section(of: wall.scene.solid, origin: SIMD3(0, 0, 12), normal: SIMD3(0, 0, 1))
+        XCTAssertEqual(try XCTUnwrap(cut).area, 300 * .pi, accuracy: 1e-4)
+        XCTAssertEqual(try XCTUnwrap(cut?.perimeter), 60 * .pi, accuracy: 1e-4)
+        var witnesses: [Feature] = []
+        for sign in [-1.0, 1.0] {
+            let face = try await wall.planarFace(normal: SIMD3(0, 0, sign), offset: 12 * sign + 1, geometry: geometry)
+            let frame = try await geometry.frame(of: face, on: wall.scene.solid)
+            witnesses.append(Feature(.sketch(.init(frame: frame, draft: .circleDraft(radius: 1))),
+                                     inputs: [.face(wall.version, face)]))
+        }
+        try await append(witnesses, to: history)
+        try await editFeature(layer.id, in: history, checkDownstream: true) {
+            $0.parameters = .shell(try ShellParameters(thickness: 6, method: .thickenSymmetric))
+        }
+        let reopened = try await roundTrip(history)
+        let result = try firstBody(in: reopened)
+        XCTAssertEqual(result.id, stock.id)
+        XCTAssertEqual(result.scene.properties.volume, 1800 * .pi, accuracy: 1e-5)
+        for (sketch, z) in zip(witnesses, [9.0, 15.0]) {
+            XCTAssertEqual(try XCTUnwrap(reopened.sketches[sketch.id]).frame.origin.z, z, accuracy: 1e-6)
+        }
+        let doc = try await openDocument(copyOf: reopened.package)
+        defer { doc.cancelOperations() }
+        doc.editFeature(layer.id)
+        XCTAssertEqual(doc.command?.shellDirection, .symmetric)
+        XCTAssertEqual(doc.command?.amountLabel, "Total thickness")
+        doc.setShellMode(.general)
+        XCTAssertEqual(doc.command?.shellDirection, .inward)
+        XCTAssertEqual(doc.command?.shellMethod, .offset)
+    }
+
+    @MainActor func testSymmetricGuidedSleeveStraddlesTheOriginalSection() async throws {
+        let history = try await guidedStock(round: true)
+        let stock = try firstBody(in: history)
+        let mesh = stock.scene.mesh
+        let key = try XCTUnwrap(mesh.freeformFaceKeys.compactMap { mesh.faceReferences[$0] }.first)
+        let solid = try await geometry.shell(stock.scene.solid, opening: key, frame: nil, thickness: 2,
+                                             method: .thickenSymmetric, id: CADID())
+        let section = try await geometry.section(of: solid, origin: SIMD3(0, 0, 15), normal: SIMD3(0, 0, 1))
+        // At the crown the two normal offsets of the 6 mm rim have radii 5 and 7.
+        XCTAssertEqual(try XCTUnwrap(section).area, .pi * 24, accuracy: 0.001)
+        let bounds = try await geometry.properties(of: solid)
+        XCTAssertEqual(bounds.maximum.x, 16, accuracy: 1e-4)
+    }
+
     @MainActor func testRetainedTrimmedFaceKeepsBoreAndChangesDirectionAfterReopening() async throws {
         let history = makeHistory()
         let sketch = Feature.sketch(SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 20)),
@@ -113,6 +175,16 @@ final class SurfaceShellTests: XCTestCase {
         let skin = try command.feature(unit: .mm)
         try await append([skin], to: history)
         XCTAssertEqual(try firstBody(in: history).scene.properties.volume, 912 * .pi, accuracy: 1e-4)
+        let centered = try await geometry.shell(stock.scene.solid, opening: face, frame: nil, thickness: 30,
+                                                method: .thickenSymmetric, id: skin.id)
+        let properties = try await geometry.properties(of: centered)
+        XCTAssertEqual(properties.volume, 14400 * .pi, accuracy: 1e-4)
+        XCTAssertEqual(properties.maximum.x, 35, accuracy: 1e-5)
+        do {
+            _ = try await geometry.shell(stock.scene.solid, opening: face, frame: nil, thickness: 40,
+                                         method: .thickenSymmetric, id: skin.id)
+            XCTFail("A centered layer must stop when its inner radius reaches zero")
+        } catch let failure as GeometryFailure { XCTAssertEqual(failure.kind, .invalidShape) }
         do {
             _ = try await geometry.shell(stock.scene.solid, opening: face, frame: nil, thickness: 21,
                                          method: .thickenInward, id: skin.id)
@@ -133,11 +205,11 @@ final class SurfaceShellTests: XCTestCase {
         let stock = try firstBody(in: history)
         let mesh = stock.scene.mesh
         let cone = try XCTUnwrap(mesh.conicalFaceKeys.compactMap { mesh.faceReferences[$0] }.first)
-        for method in [ShellParameters.Method.thickenInward, .thickenOutward] {
+        for method in [ShellParameters.Method.thickenInward, .thickenOutward, .thickenSymmetric] {
             let layer = try await geometry.shell(stock.scene.solid, opening: cone, frame: nil,
                                                  thickness: 1.25, method: method, id: CADID())
             let bounds = try await geometry.properties(of: layer)
-            let radial = 1.25 * cos(atan(0.25))
+            let radial = (method == .thickenSymmetric ? 0.625 : 1.25) * cos(atan(0.25))
             XCTAssertEqual(bounds.maximum.x, method == .thickenInward ? 32 : 32 + radial, accuracy: 1e-5)
         }
     }
