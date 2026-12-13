@@ -957,6 +957,13 @@ public struct FeatureRepeatParameters: Codable, Equatable, Sendable {
     public let sweep: Double
     public let cutPattern: CutPattern
 
+    /// Counterclockwise rotation of the chosen linear axis in the placed
+    /// source frame. The spacing remains signed along that rotated axis.
+    public var gridAngle: Double {
+        if case .rectangular(let grid) = cutPattern { return grid.angle }
+        return 0
+    }
+
     var countField: ModelInputError.Field {
         switch arrangement { case .linearX: .columns; case .linearY: .rows; case .circular: .instances }
     }
@@ -964,7 +971,7 @@ public struct FeatureRepeatParameters: Codable, Equatable, Sendable {
     var spacingField: ModelInputError.Field { arrangement == .linearY ? .rowSpacing : .columnSpacing }
 
     public init(mode: Mode, arrangement: Arrangement, count: Int, spacing: Double = 0,
-                center: Point2 = .zero, sweep: Double = 0) throws {
+                center: Point2 = .zero, sweep: Double = 0, gridAngle: Double = 0) throws {
         self.mode = mode; self.arrangement = arrangement; self.count = count
         self.spacing = spacing; self.center = center; self.sweep = sweep
         let linearY = arrangement == .linearY
@@ -975,13 +982,15 @@ public struct FeatureRepeatParameters: Codable, Equatable, Sendable {
         switch arrangement {
         case .circular:
             guard spacing == 0 else { throw ModelInputError("Linear spacing requires a linear arrangement.", fields: .columnSpacing) }
+            guard gridAngle == 0 else { throw ModelInputError("Grid angle requires a linear arrangement.", fields: .gridAngle) }
             cutPattern = .circular(try CircularCutPattern(count: count, center: center, sweep: sweep))
         case .linearX, .linearY:
             guard center == .zero, sweep == 0 else {
                 throw ModelInputError("Pattern center and sweep require a circular arrangement.", fields: .patternCenterX, .patternCenterY, .sweep)
             }
             cutPattern = .rectangular(try RectangularCutPattern(columns: linearY ? 1 : count, rows: linearY ? count : 1,
-                                                               columnSpacing: linearY ? 0 : spacing, rowSpacing: linearY ? spacing : 0))
+                                                               columnSpacing: linearY ? 0 : spacing, rowSpacing: linearY ? spacing : 0,
+                                                               angle: gridAngle))
         }
     }
 
@@ -989,12 +998,13 @@ public struct FeatureRepeatParameters: Codable, Equatable, Sendable {
         let object = try decoder.container(keyedBy: WireKey.self)
         let arrangement: Arrangement = try object.get("arrangement")
         let keys: Set<String> = ["mode", "arrangement", "count"]
-        try object.requireKeys(arrangement == .circular ? keys.union(["center", "sweep"]) : keys.union(["spacing"]))
+        try object.requireKeys(arrangement == .circular ? keys.union(["center", "sweep"]) : keys.union(["spacing", "gridAngle"]))
         if arrangement == .circular {
             try self.init(mode: object.get("mode"), arrangement: arrangement, count: object.get("count"),
                           center: object.get("center"), sweep: object.get("sweep"))
         } else {
-            try self.init(mode: object.get("mode"), arrangement: arrangement, count: object.get("count"), spacing: object.get("spacing"))
+            try self.init(mode: object.get("mode"), arrangement: arrangement, count: object.get("count"),
+                          spacing: object.get("spacing"), gridAngle: object.getPresent("gridAngle") ?? 0)
         }
     }
 
@@ -1003,7 +1013,10 @@ public struct FeatureRepeatParameters: Codable, Equatable, Sendable {
         try object.encode(mode, forKey: "mode"); try object.encode(arrangement, forKey: "arrangement"); try object.encode(count, forKey: "count")
         if arrangement == .circular {
             try object.encode(center, forKey: "center"); try object.encode(sweep, forKey: "sweep")
-        } else { try object.encode(spacing, forKey: "spacing") }
+        } else {
+            try object.encode(spacing, forKey: "spacing")
+            if gridAngle != 0 { try object.encode(gridAngle, forKey: "gridAngle") }
+        }
     }
 }
 

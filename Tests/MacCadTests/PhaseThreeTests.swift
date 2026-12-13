@@ -2903,8 +2903,6 @@ final class PhaseThreeTests: XCTestCase {
         // translates an off-origin point without rotating it.
         let transform = try XCTUnwrap(turned.instanceTransforms.last)
         assertDistance(transform.apply(to: Point2(2, 6)), Point2(-14, -7))
-        let linear = try Feature.Parameters.repeatFeature(.init(mode: .cut, arrangement: .linearX, count: 3, spacing: 5))
-        XCTAssertFalse(linear.expressionFields.contains { $0.0 == .gridAngle })
     }
 
     @MainActor func testBodyGridAngleFollowsSignedXZOffsetsThroughZero() async throws {

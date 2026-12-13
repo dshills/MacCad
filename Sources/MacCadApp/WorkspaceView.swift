@@ -1949,7 +1949,8 @@ struct WorkspaceView: View {
             switch repeatParameters.arrangement {
             case .linearX, .linearY:
                 let field: ModelInputError.Field = repeatParameters.arrangement == .linearX ? .columnSpacing : .rowSpacing
-                return values + [.init("Spacing", .length(repeatParameters.spacing), input: field)]
+                return values + [.init("Spacing", .length(repeatParameters.spacing), input: field),
+                                 .init("Grid Angle", .angle(repeatParameters.gridAngle), input: .gridAngle)]
             case .circular:
                 return values + [.init("Center X", .length(repeatParameters.center.x), input: .patternCenterX),
                                  .init("Center Y", .length(repeatParameters.center.y), input: .patternCenterY),
@@ -4964,7 +4965,15 @@ private struct ModelingInspectorView: View {
             } else {
                 let axis = command.repeatArrangement == .linearX ? "X" : "Y"
                 labeledDimension("Spacing (\(unit))", label: "Repeat spacing", input: command.repeatSpacingField)
-                    .help("A negative step reverses the source plane’s \(axis) axis.")
+                    .help("Use a negative spacing to reverse the repeat direction.")
+                labeledDimension("Grid Angle (°)", label: "Grid angle", input: .gridAngle, maxWidth: 130)
+                    .help("Enter −360° to 360° or an angle parameter. Copies keep the source orientation.")
+                Text("Positive angles turn counterclockwise from +\(axis) on the source plane. Negative spacing reverses the direction.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if let layout = try? command.featureRepeatParameters(unit: document.unit),
+                   case .rectangular(let grid) = layout.cutPattern {
+                    gridStepSummary(grid)
+                }
             }
             Button("Look at Source Plane", systemImage: "viewfinder") { document.lookAtRepeatSource() }
                 .disabled(!document.canLookAtRepeatSource)
@@ -5717,6 +5726,14 @@ private struct ModelingInspectorView: View {
         }
     }
 
+    @ViewBuilder private func gridStepSummary(_ grid: RectangularCutPattern, axes: (String, String) = ("X", "Y")) -> some View {
+        if grid.angle != 0 || document.numericInput(.gridAngle, for: command)?.linkedExpression(in: command, unit: document.unit) != nil {
+            GridStepSummary(unit: document.unit, angle: grid.angle,
+                            column: grid.columns > 1 ? grid.offset(row: 0, column: 1) : nil,
+                            row: grid.rows > 1 ? grid.offset(row: 1, column: 0) : nil, axes: axes)
+        }
+    }
+
     private var rectangularPatternFields: some View {
         let axes = command.kind == .bodyPattern && command.patternFace == nil ? command.patternPlane.planeAxisLabels : ("X", "Y")
         let basis = command.kind == .bodyPattern ? (command.patternFace == nil ? "world" : "face")
@@ -5739,11 +5756,8 @@ private struct ModelingInspectorView: View {
                 .help("Enter −360° to 360° or an angle parameter. Copies keep the original orientation.")
             Text("Positive angles turn the grid from \(basis) +\(axes.0) toward +\(axes.1). Copies stay parallel to the original.")
                 .font(.caption).foregroundStyle(.secondary)
-            if case .rectangular(let grid) = try? command.repetitionPattern(unit: document.unit),
-               grid.angle != 0 || document.numericInput(.gridAngle, for: command)?.linkedExpression(in: command, unit: document.unit) != nil {
-                GridStepSummary(unit: document.unit, angle: grid.angle,
-                                column: grid.columns > 1 ? grid.offset(row: 0, column: 1) : nil,
-                                row: grid.rows > 1 ? grid.offset(row: 1, column: 0) : nil, axes: axes)
+            if case .rectangular(let grid) = try? command.repetitionPattern(unit: document.unit) {
+                gridStepSummary(grid, axes: axes)
             }
             if HolePatternPick.columnStep.isAvailable(in: command) || HolePatternPick.rowStep.isAvailable(in: command) {
                 HStack {

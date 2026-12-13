@@ -252,7 +252,10 @@ final class FeatureRepeatViewportTests: XCTestCase {
         XCTAssertEqual(document.part.package.manifest, baseline)
         XCTAssertTrue(document.inputIssue?.message.contains("3") == true)
 
-        document.changeCommand { $0.columnSpacing = "15" }
+        document.changeCommand {
+            $0.columnSpacing = "15"
+            $0.gridAngle = "20 deg"
+        }
         await document.waitUntilIdle()
         XCTAssertTrue(document.canApplyPreview, document.error ?? "")
         document.applyPreview()
@@ -284,6 +287,11 @@ final class FeatureRepeatViewportTests: XCTestCase {
         XCTAssertNil(copies.issue)
         XCTAssertEqual(original.centers.count, 1)
         XCTAssertEqual(copies.centers.count, 2)
+        XCTAssertTrue(copies.lines.contains("Grid 3×1 · +20°"), "\(copies.lines)")
+        for step in [15.0, 30.0] {
+            let world = entry.frame.world(center + rotate(Point2(step, 0), by: .pi / 9))
+            XCTAssertTrue(copies.centers.contains { simd_distance($0.world, world) < 1e-6 })
+        }
         XCTAssertTrue(copies.centers.allSatisfy { sheet.visibleEntries[.top]?[$0.id] != nil })
         let pdf = try ShopDrawingPDF.render(sheet)
         let page = try XCTUnwrap(PDFDocument(data: pdf.data)?.page(at: 0)?.string)
@@ -294,6 +302,7 @@ final class FeatureRepeatViewportTests: XCTestCase {
         XCTAssertEqual(reopened.command?.repeatSource, source.id)
         XCTAssertEqual(reopened.command?.repeatTargets, [sourceVersion])
         XCTAssertEqual(reopened.command?.repeatArrangement, .linearX)
+        XCTAssertEqual(try XCTUnwrap(reopened.command).featureRepeatParameters(unit: .mm).gridAngle, .pi / 9, accuracy: 1e-8)
         XCTAssertTrue(reopened.canLookAtRepeatSource)
         try await pickCircularCenter(in: reopened, at: SIMD3(30, 24, 8))
     }

@@ -79,13 +79,16 @@ struct MacCadMCP {
     ]
     static let cutPatternSelector = patternSelector(forBodies: false)
     static let bodyPatternSelector = patternSelector(forBodies: true)
+    static let gridAngleDegrees: Object = [
+        "type": "number", "minimum": -360, "maximum": 360,
+        "description": "Rectangular grids and linear repeats only. Turn the step directions counterclockwise in the support plane without rotating the copies. Defaults to zero. Bind with formulas.gridAngle."
+    ]
 
     private static func patternSelector(forBodies: Bool) -> Object {
         var properties: Object = [
             "type": choice(forBodies ? ["rectangular", "circular", "helical"] : ["rectangular", "circular"]),
             "columns": integer, "rows": integer, "columnSpacing": number, "rowSpacing": number,
-            "angleDegrees": ["type": "number", "minimum": -360, "maximum": 360,
-                             "description": "Rectangular only. Rotate the grid counterclockwise in the support plane without turning the seed. Defaults to zero. Bind with formulas.gridAngle."] as Object,
+            "angleDegrees": gridAngleDegrees,
             "count": integer, "center": coordinates, "sweepDegrees": number
         ]
         if forBodies {
@@ -1848,6 +1851,7 @@ struct MacCadMCP {
             case .revolve(let p): p.pattern
             case .hole(let p): p.pattern
             case .bodyPattern(let p): p.pattern
+            case .repeatFeature(let p): p.cutPattern
             default: nil
             }
             if case .rectangular(let grid) = pattern {
@@ -1947,6 +1951,8 @@ struct MacCadMCP {
         if command == .repeatFeature, let feature = editedFeature, case .repeatFeature(let layout) = feature.parameters {
             receipt["count"] = layout.count
             receipt["mode"] = layout.mode.rawValue
+            receipt["arrangement"] = layout.arrangement.rawValue
+            if layout.arrangement != .circular { receipt["spacingMM"] = layout.spacing }
             receipt["source"] = feature.repeatSourceID?.description
             receipt["changes"] = part.repeatResults[feature.id]?.map { change -> Object in
                 ["bodyID": change.target.bodyId.description, "copyIndices": change.positions.sorted(),

@@ -1528,11 +1528,31 @@ For a new circular repeat like **Radial vanes** in [Helios](../Examples/README.m
 }
 ~~~
 
-For `linearX` or `linearY`, supply signed `spacing` in mm instead of the center and sweep. Dimensions use the source plane. Count includes the original and ranges from 2 to 32. Formula keys are `count`, `spacing` for lines and `centerX`, `centerY`, `sweep` for circles.
+For `linearX` or `linearY`, supply signed `spacing` in mm and an optional [`angleDegrees`](#angle-a-linear-feature-repeat). Dimensions use the source plane. Count includes the original and ranges from 2 to 32. All arrangements accept `formulas.count`. Lines also accept `spacing` and `gridAngle` formulas. Circles accept `centerX`, `centerY` and `sweep` formulas.
 
 Inspect `targetVersions` and `changes` in the ready plan. Each change lists a body ID, the affected `copyIndices` starting at 1 (the original is 0), and signed `volumeChangeMM3`. Pass the plan ID to Apply or Cancel. To replace a saved layout, pass its feature ID as `replace` and supply the complete new layout for the same stock and operation. Include all formulas to keep, or `formulas: {}` to clear them.
 
 Helios already contains the repeat. On a copy, use `maccad_set_parameters` to change `vane_count` to 18. The rotor should gain 5,998.2 mm³ and keep its ID.
+
+### Angle a linear feature repeat
+
+Use `maccad_repeat_feature` to run a row of holes, pockets or bosses at an angle. Set the top-level `angleDegrees` from −360° to 360° or bind `formulas.gridAngle` to an angle parameter. The default is 0°. Positive angles turn counterclockwise from the source plane's +X axis for `linearX` or +Y axis for `linearY`. Negative spacing reverses the direction. Each copy keeps the seed's orientation.
+
+For a fixed-depth pocket on an XY sketch with a named `slope` parameter, supply the document and revision with these arguments.
+
+```json
+{
+  "source": "<Pocket cut feature ID>",
+  "arrangement": "linearY",
+  "count": 3,
+  "spacing": 6,
+  "formulas": {"gridAngle": "slope"}
+}
+```
+
+At `16 deg`, the last pocket lands 3.31 mm left and 11.54 mm above the source. Check `arrangement`, `spacingMM` and `gridAngleDegrees` in the preview result. To fix the direction, replace `formulas` with `"angleDegrees":16` when creating the repeat. For a circular repeat use `sweepDegrees` and omit both linear angle inputs.
+
+On a copy of [Acamar Cooling Bridge](../Examples/README.md#198-acamar-cooling-bridge), use `maccad_set_parameters` to change `slope` from `16 deg` to `-16 deg`. The row tilts the other way around the middle fin. The seed sketches also use `slope` to keep the array centered. See [Angle a linear feature repeat](solid-modeling.md#angle-a-linear-feature-repeat) for the editor controls.
 
 ### Capture intersecting stock
 

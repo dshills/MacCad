@@ -6288,10 +6288,11 @@ def check_feature_repeat(client, scratch):
     def apply(plan):
         return call("apply_plan", planId=plan["planId"])
 
-    def parameters(diameter, count):
+    def parameters(diameter, count, slope=16):
         return edit("set_parameters", parameters=[
             dict(name="bore", kind="length", formula=dict(text=f"{diameter} mm", lengthUnit="mm")),
-            dict(name="stations", kind="number", formula=dict(text=str(count), lengthUnit="mm"))])
+            dict(name="stations", kind="number", formula=dict(text=str(count), lengthUnit="mm")),
+            dict(name="slope", kind="angle", formula=dict(text=f"{slope} deg", lengthUnit="mm"))])
 
     profile = edit("create_sketch", plane="XY", shape="circle", radius=30)["feature"]["id"]
     stock = edit("extrude", sketch=profile, distance=6)["bodies"][0]
@@ -6306,12 +6307,13 @@ def check_feature_repeat(client, scratch):
                 formulas={"count": "stations"})
     baseline = call("get_model")["manifest"]
     for invalid in [dict(source=stock["featureID"]), dict(spacing=2), dict(formulas={"spacing": "bore"}),
-                    dict(sweepDegrees=5), dict(count=33)]:
+                    dict(angleDegrees=0), dict(formulas={"gridAngle": "slope"}), dict(sweepDegrees=5), dict(count=33)]:
         preview("repeat_feature", "failed", **{**ring, **invalid})
     proposed = preview("repeat_feature", **ring)
     proof = proposed["results"][0]
     assert proof["targetVersions"] == [dict(bodyID=body, featureID=source)]
     assert proof["count"] == 6 and proof["mode"] == "cut" and proof["source"] == source
+    assert proof["arrangement"] == "circular" and "gridAngleDegrees" not in proof and "spacingMM" not in proof
     change, = proof["changes"]
     assert change["copyIndices"] == list(range(1, 6)) and math.isclose(change["volumeChangeMM3"], -120 * math.pi)
     call("cancel_plan", planId=proposed["planId"])
@@ -6327,24 +6329,47 @@ def check_feature_repeat(client, scratch):
     volume(parameters(6, 4), 5400 - 216)
     line = dict(source=source, replace=repeat, arrangement="linearX", count=3, spacing=-12)
     preview("repeat_feature", "failed", **line)
+    preview("repeat_feature", "failed", **line, angleDegrees=-361, formulas={})
+    preview("repeat_feature", "failed", **line, formulas={"gridAngle": "bore"})
     linear = preview("repeat_feature", **line, formulas={})
     assert linear["results"][0]["featureID"] == repeat
+    assert linear["results"][0]["gridAngleDegrees"] == 0 and linear["results"][0]["spacingMM"] == -12
     volume(apply(linear), 5400 - 162)
     volume(edit("history", action="undo"), 5400 - 216)
     volume(edit("history", action="redo"), 5400 - 162)
     for mode, x, z, depth, delta in [("cut", -12, 0, 2, -16), ("join", 12, 5, 4, 24)]:
         sketch = edit("create_sketch", plane="XY", offset=z, shape="circle", radius=2, origin=[x, 8])
         seed = edit("extrude", mode=mode, target=body, sketch=sketch["feature"]["id"], distance=depth)
-        copies = preview("repeat_feature", source=seed["feature"]["id"], arrangement="linearY", count=3, spacing=6)
+        angle = dict(formulas={"gridAngle": "slope"}) if mode == "cut" else dict(angleDegrees=-16)
+        copies = preview("repeat_feature", source=seed["feature"]["id"], arrangement="linearY", count=3,
+                         spacing=6, **angle)
         step = copies["results"][0]
         assert step["mode"] == mode and math.isclose(step["changes"][0]["volumeChangeMM3"], delta * math.pi)
+        assert step["arrangement"] == "linearY" and math.isclose(step["gridAngleDegrees"], 16 if mode == "cut" else -16)
         apply(copies)
+
+    def check_last_copy(x, z, degrees):
+        # The local +Y direction turns toward −X. Check a real edge because the volume is angle-independent.
+        theta = math.radians(degrees)
+        center = [x - 12*math.sin(theta), 8 + 12*math.cos(theta), z]
+        call("get_topology", body=body, kind="edge", expectedCount=1,
+             filter=dict(curve="circle", radiusMM=2, nearPointMM=center, withinMM=0.001))
+
+    check_last_copy(-12, 2, 16)
+    check_last_copy(12, 9, -16)
     path = str(scratch / "Associative repeats.maccad")
     call("save_document", path=path)
     call("close_document")
     reopened = client.call("open_document", path=path)
+    doc = reopened["id"]
     volume(reopened, 5400 - 162 - 24 + 36)
-    client.call("close_document", document=reopened["id"])
+    parameters(6, 4, 0)
+    check_last_copy(-12, 2, 0)
+    volume(parameters(6, 4, -16), 5400 - 162 - 24 + 36)
+    check_last_copy(-12, 2, -16)
+    check_last_copy(12, 9, -16)
+    call("save_document")
+    call("close_document")
 
 
 def check_vertex_plane(client, scratch):

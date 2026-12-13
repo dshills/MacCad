@@ -68,16 +68,20 @@ struct RepeatArrangementDiagram {
     let count: Int
     let values: Values
     let anchor: Point2
+    private let axis: Point2
     private let minimum: Point2, maximum: Point2
 
     init?(layout: SketchPatternLayout, arrangement: FeatureRepeatParameters.Arrangement) {
         switch layout.pattern {
         case .rectangular(let grid):
             count = grid.rows * grid.columns
+            let axes = RectangularCutPattern.axes(angle: grid.angle)
+            axis = arrangement == .linearY ? axes.row : axes.column
             let spacing = arrangement == .linearY ? grid.rowSpacing : grid.columnSpacing
             values = Values(spacing: spacing)
         case .circular(let circle):
             count = circle.count
+            axis = .zero
             values = Values(center: circle.center, sweep: circle.sweep)
         }
 
@@ -102,8 +106,6 @@ struct RepeatArrangementDiagram {
         minimum = low; maximum = high
         anchor = low + (high - low) / 2
     }
-
-    private var axis: Point2 { arrangement == .linearY ? Point2(0, 1) : Point2(1, 0) }
 
     private func radial(from center: Point2) -> Point2 {
         let radial = anchor - center
@@ -333,6 +335,9 @@ final class RepeatArrangementCanvas: NSView {
         }
         if diagram.arrangement == .circular {
             stroke(diagram.sweepGuide(values: values).map(projection.screen), color: axisColor, dashed: true)
+        } else {
+            let last = diagram.transform(at: diagram.count - 1, values: values)(diagram.anchor)
+            stroke([projection.screen(diagram.anchor), projection.screen(last)], color: axisColor, dashed: true)
         }
 
         var labels: [CGRect] = []

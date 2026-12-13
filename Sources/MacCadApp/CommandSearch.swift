@@ -88,7 +88,7 @@ struct CommandSearch: View {
             case .bodyPattern: ("rectangular grid angle rotated rows columns circular polar helical helix spiral axial step angle per step rise array duplicate repeat solid join connected tile", solid)
             case .pathPattern: ("curve driven body pattern along path connected curves chain route loop line arc circle cubic spline tangent equal spacing set pitch fixed pitch vary pitch variable pitch start pitch end pitch seam gap array copies repeat join reverse", "Create a body and a sketch with a line, arc, circle or spline")
             case .pointPattern: ("sketch driven pattern layout points circle arc centers duplicate solid array repeat copies join seed reference", "Create a body and a sketch with at least two points or centers")
-            case .repeatFeature: ("pattern machining operation array linear circular repeat hole pocket boss extrude copies", "Create a supported Hole, Extrude Cut, or Extrude Join")
+            case .repeatFeature: ("pattern machining operation array linear grid angle circular repeat hole pocket boss extrude copies", "Create a supported Hole, Extrude Cut, or Extrude Join")
             case .bodyMirror: ("reflect opposite handed duplicate solid plane symmetric join half merge", solid)
             case .bodyInstance: ("linked component instance source copy associative repeat placement", solid)
             case .fittedPart: ("enclosure bracket sleeve fit clearance wall thickness linked source", solid)

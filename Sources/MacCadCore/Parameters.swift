@@ -618,7 +618,7 @@ extension Feature.Parameters {
             return fields
         case .repeatFeature(let p):
             let count = (p.countField, ParameterKind.number)
-            return p.arrangement == .circular ? patternFields(p.cutPattern) : [count, (p.spacingField, .length)]
+            return p.arrangement == .circular ? patternFields(p.cutPattern) : [count, (p.spacingField, .length), (.gridAngle, .angle)]
         case .bodyScale(let p):
             var fields: [(ModelInputError.Field, ParameterKind)] = [(.amount, .number)]
             if case .custom? = p.pivot { fields += (0..<3).map { (.pivot($0), .length) } }
@@ -893,7 +893,8 @@ extension Feature.Parameters {
         case .repeatFeature(let p):
             return .repeatFeature(try FeatureRepeatParameters(mode: p.mode, arrangement: p.arrangement,
                 count: count(p.countField, p.count), spacing: value(p.spacingField, p.spacing),
-                center: Point2(value(.patternCenterX, p.center.x), value(.patternCenterY, p.center.y)), sweep: value(.sweep, p.sweep)))
+                center: Point2(value(.patternCenterX, p.center.x), value(.patternCenterY, p.center.y)),
+                sweep: value(.sweep, p.sweep), gridAngle: value(.gridAngle, p.gridAngle)))
         case .bodyScale(let p):
             var pivot = p.pivot
             if case .custom(var point)? = pivot {

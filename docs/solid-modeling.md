@@ -558,12 +558,22 @@ Try [Altair Rolled Bellmouth](../Examples/README.md#139-altair-rolled-bellmouth)
 ## Repeat an existing machining feature
 
 1. Select a single-center **Hole**, a fixed-depth **Extrude Cut**, or a fixed-depth **Extrude Join** in the timeline. Choose **Repeat Feature** from its menu or the **Model** menu. A Join source updates one body. Cut sources retain their original stock scope.
-2. Choose **Linear X**, **Linear Y**, or **Circular**. Count includes the original and ranges from 2 to 32. Linear spacing follows the source plane’s axes and can be negative. A full circular sweep spaces positions evenly. A partial sweep puts the last position at the signed angle.
-3. Enter dimensions or named parameters, or drag in **Arrangement Plan**. For a linear repeat, drag the square on the first copy along the chosen axis. For a circular repeat, drag the crosshair to place the center and the square to set the signed sweep. **Look at Source Plane** faces the source in Solid. **Pick Center on Source Plane** places a circular center by clicking in Solid.
+2. Choose **Linear X**, **Linear Y**, or **Circular**. Count includes the original and ranges from 2 to 32. Set [Grid Angle](#angle-a-linear-feature-repeat) to turn a linear row away from its source axis. A negative spacing reverses the direction. A full circular sweep spaces positions evenly. A partial sweep puts the last position at the signed angle.
+3. Enter dimensions or named parameters, or drag in **Arrangement Plan**. For a linear repeat, drag the square on the first copy along the dashed line to set spacing. For a circular repeat, drag the crosshair to place the center and the square to set the signed sweep. **Look at Source Plane** faces the source in Solid. **Pick Center on Source Plane** places a circular center by clicking in Solid.
 4. Enable **Replace formulas when placing** if you want a drag or viewport pick to replace a protected value. A drag replaces only dimensions it changes, using millimeters or degrees. Press Escape during a drag to restore the starting arrangement and keep editing.
 5. Choose **Preview** after typing, or release a drag to check the layout with OCCT. The previous solid stays visible while you drag and until the new arrangement succeeds. If a copy overlaps, misses the stock, or creates an invalid solid, adjust the arrangement. Choose **Apply** to save the verified pattern as one timeline feature.
 
 Changing the source sketch or source machining dimensions updates the copies. Suppress the Repeat Feature to inspect the source alone. If the source is suppressed, deleted, or changes to a different operation, restore it or open **Edit Feature** and select another compatible source. The layout follows shared rigid moves of the source stock.
+
+### Angle a linear feature repeat
+
+Use **Repeat Feature** when you already have a hole, pocket or boss in the timeline. On [Acamar Cooling Bridge](../Examples/README.md#198-acamar-cooling-bridge), one joined fin and one cut produce thirteen matching fins with recessed inlays.
+
+1. Choose the source feature, then **Model → Repeat Feature**. Choose **Linear X** or **Linear Y** to set the starting direction on the source plane.
+2. Set **Spacing** and **Grid Angle**. Positive angles turn the selected direction counterclockwise when looking at the source plane. With **Linear X**, a 30° angle and 20 mm spacing place the next copy 17.32 mm along X and 10 mm along Y. The feature stays parallel to the original.
+3. Use **Arrangement Plan** to check the row. Dragging the spacing handle follows the angled line and leaves the angle unchanged. Choose **Preview**, then **Apply**.
+
+The angle can be a value from −360° to 360° or a named parameter. The repeat pivots around the original feature. In Acamar, the seed sketches also use `slope` to keep the middle fin centered as the row swings.
 
 ## Rotate a rectangular solid pattern
 

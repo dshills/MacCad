@@ -121,12 +121,13 @@ extension MacCadMCP {
     }
 
     static var repeatFeatureTool: Tool {
-        let formulas = modelingObject(["count": string, "spacing": string, "centerX": string,
+        let formulas = modelingObject(["count": string, "spacing": string, "gridAngle": string, "centerX": string,
                                        "centerY": string, "sweep": string], requiring: [])
-        return tool("repeat_feature", "Preview an associative repeat of a single-center Hole or fixed-depth Extrude Cut or single-stock Join. Source is the feature ID. Count includes the source. Use signed spacing in mm for linearX or linearY, center and sweepDegrees for circular. Optionally replace a saved repeat by ID with a complete new layout. Review changes before Apply.",
+        return tool("repeat_feature", "Preview an associative repeat of a single-center Hole or fixed-depth Extrude Cut or single-stock Join. Source is the feature ID. Count includes the source. For linearX or linearY use signed spacing in mm and optionally angleDegrees or formulas.gridAngle relative to the chosen source-plane axis. For circular use center and sweepDegrees. Optionally replace a saved repeat by ID with a complete new layout. Review changes before Apply.",
                     ["revision": integer, "source": string, "replace": string, "name": string,
                      "arrangement": choice(FeatureRepeatParameters.Arrangement.allCases.map(\.rawValue)),
-                     "count": integer, "spacing": number, "center": ["type": "array", "items": number, "minItems": 2, "maxItems": 2],
+                     "count": integer, "spacing": number, "angleDegrees": gridAngleDegrees,
+                     "center": ["type": "array", "items": number, "minItems": 2, "maxItems": 2],
                      "sweepDegrees": number, "formulas": formulas],
                     requiring: ["revision", "source", "arrangement", "count"])
     }
@@ -146,12 +147,18 @@ extension MacCadMCP {
         switch arrangement {
         case .linearX, .linearY:
             guard args.values["center"] == nil, args.values["sweepDegrees"] == nil else {
-                throw MCPFailure("Use spacing alone with a linear repeat.")
+                throw MCPFailure("Use spacing and an optional angleDegrees with a linear repeat.")
             }
-            parameters = try .init(mode: mode, arrangement: arrangement, count: count, spacing: args.required("spacing"))
-            fields = arrangement == .linearX ? ["count": .columns, "spacing": .columnSpacing] : ["count": .rows, "spacing": .rowSpacing]
+            let degrees: Double = try args.optional("angleDegrees") ?? 0
+            parameters = try .init(mode: mode, arrangement: arrangement, count: count, spacing: args.required("spacing"),
+                                   gridAngle: degrees * (.pi / 180))
+            fields = ["count": arrangement == .linearX ? .columns : .rows,
+                      "spacing": arrangement == .linearX ? .columnSpacing : .rowSpacing,
+                      "gridAngle": .gridAngle]
         case .circular:
-            guard args.values["spacing"] == nil else { throw MCPFailure("A circular repeat takes a center and sweep.") }
+            guard args.values["spacing"] == nil, args.values["angleDegrees"] == nil else {
+                throw MCPFailure("A circular repeat takes a center and sweepDegrees.")
+            }
             let degrees: Double = try args.required("sweepDegrees")
             parameters = try .init(mode: mode, arrangement: arrangement, count: count,
                                    center: point2(args, "center"), sweep: degrees * .pi / 180)

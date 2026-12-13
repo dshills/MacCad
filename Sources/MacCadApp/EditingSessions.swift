@@ -2118,6 +2118,7 @@ struct ModelCommand: Equatable {
         repeatTargets = feature.repeatTargets
         repeatMode = parameters.mode
         repeatArrangement = parameters.arrangement
+        fields.setLoaded(parameters.gridAngle, for: .gridAngle, ofAngle: true, unit: unit)
         let count = String(parameters.count)
         switch parameters.arrangement {
         case .linearX:
@@ -2195,8 +2196,9 @@ struct ModelCommand: Equatable {
         let count = try patternCount(fields[field], field: field, unit: unit)
         switch repeatArrangement {
         case .linearX, .linearY:
-            let spacing = try dimensionValue(repeatArrangement == .linearX ? .columnSpacing : .rowSpacing, unit: unit)
-            return try .init(mode: repeatMode, arrangement: repeatArrangement, count: count, spacing: spacing)
+            return try .init(mode: repeatMode, arrangement: repeatArrangement, count: count,
+                             spacing: dimensionValue(repeatSpacingField, unit: unit),
+                             gridAngle: dimensionValue(.gridAngle, unit: unit))
         case .circular:
             return try .init(mode: repeatMode, arrangement: .circular, count: count,
                              center: patternCenter(unit: unit), sweep: dimensionValue(.sweep, unit: unit))
@@ -3508,7 +3510,8 @@ struct ModelNumericInput {
         case .rows: self.init(field, .count, count(command.patternColumns))
         case .columnSpacing, .rowSpacing: self.init(field, .length, RectangularCutPattern.spacingMagnitude, keepSign: true)
         case .gridAngle:
-            guard command.supportsPattern, command.patternKind == .rectangular else { return nil }
+            guard (command.supportsPattern && command.patternKind == .rectangular)
+                    || (command.kind == .repeatFeature && command.repeatArrangement != .circular) else { return nil }
             self.init(field, .angle, RectangularCutPattern.angleRange)
         case .axialStep:
             guard command.usesHelicalPattern else { return nil }

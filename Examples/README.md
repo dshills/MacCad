@@ -12,6 +12,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Turn a row of fins and pockets together | [Tilt Acamar’s fins](#198-acamar-cooling-bridge) | [Repeat Feature](../docs/solid-modeling.md#angle-a-linear-feature-repeat) |
 | Match angled bores to their pins | [Turn Furud’s grid](#197-furud-index-plate) | [Solid Grid Angle](../docs/solid-modeling.md#rotate-a-rectangular-solid-pattern) |
 | Keep slots horizontal along a slope | [Tilt Rukbat’s vents](#196-rukbat-vent-panel) | [Grid Angle](../docs/sketching.md#rotate-a-rectangular-sketch-pattern) |
 | Mesh helical planets inside a ring | [Reverse Dabih’s chevrons](#195-dabih-planetary-drive) | [Helical ring gear](../docs/solid-modeling.md#build-a-helical-ring-gear) |
@@ -2482,3 +2483,15 @@ Open a copy and recall **Vents**. In **Model → Parameters…**, set `slant` to
 | [![Rows climb to the right](screenshots/197-furud-20.png)](screenshots/197-furud-20.png) | [![Rows fall to the right](screenshots/197-furud-reverse.png)](screenshots/197-furud-reverse.png) |
 
 Open a copy and recall **Rake**. In **Model → Parameters…**, set `rake` to **0°** and choose **Preview** to line the knobs up with the plate edges. Enter **−20°**, then **Preview** and **Apply**. The rows now slope down to the right. The twelve brass bushings and steel pins follow the cuts while the white marks stay level. Recall **Plate** for the three-quarter view.
+
+### 198 Acamar Cooling Bridge
+
+[Editable cooling bridge](198%20Acamar%20Cooling%20Bridge.maccad) · [Angle a linear feature repeat](../docs/solid-modeling.md#angle-a-linear-feature-repeat) · [MCP](../docs/mcp.md#angle-a-linear-feature-repeat)
+
+[![Acamar cooling bridge with thirteen aluminum fins and garnet inlays](screenshots/198-acamar.png)](screenshots/198-acamar.png)
+
+| +16° | −16° |
+| --- | --- |
+| [![The fin row rises to the right](screenshots/198-acamar-16.png)](screenshots/198-acamar-16.png) | [![The fin row falls to the right](screenshots/198-acamar-reverse.png)](screenshots/198-acamar-reverse.png) |
+
+Open a copy and recall **Fins**. In **Model → Parameters…**, set `slope` to **0°** and choose **Preview**. The thirteen fins line up across the bridge. Change it to **−16°**, then **Preview** and **Apply**. The row now falls to the right. The middle fin stays centered and each red inlay follows its pocket. Recall **Bridge** for the angled view.

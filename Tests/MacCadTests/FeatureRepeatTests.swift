@@ -5,6 +5,103 @@ import XCTest
 @testable import MacCadCore
 
 final class FeatureRepeatTests: XCTestCase {
+    func testLinearGridAngleWireAndFormulaValidation() throws {
+        let encoder = JSONEncoder(), decoder = JSONDecoder()
+        let old = Data(#"{"mode":"cut","arrangement":"linearX","count":3,"spacing":12}"#.utf8)
+        let legacy = try decoder.decode(FeatureRepeatParameters.self, from: old)
+        XCTAssertEqual(legacy.gridAngle, 0)
+        XCTAssertFalse(String(decoding: try encoder.encode(legacy), as: UTF8.self).contains("gridAngle"))
+        for axis in [FeatureRepeatParameters.Arrangement.linearX, .linearY] {
+            let tilted = try FeatureRepeatParameters(mode: .cut, arrangement: axis, count: 3, spacing: 12, gridAngle: -.pi / 3)
+            XCTAssertEqual(try decoder.decode(FeatureRepeatParameters.self, from: encoder.encode(tilted)), tilted)
+            let fields = Feature.Parameters.repeatFeature(tilted).expressionFields
+            XCTAssertEqual(fields.map(\.0), [tilted.countField, tilted.spacingField, .gridAngle])
+            XCTAssertEqual(fields.last?.1, .angle)
+        }
+        let circular = try FeatureRepeatParameters(mode: .cut, arrangement: .circular, count: 3, sweep: .pi)
+        XCTAssertFalse(Feature.Parameters.repeatFeature(circular).expressionFields.contains { $0.0 == .gridAngle })
+        XCTAssertThrowsError(try FeatureRepeatParameters(mode: .cut, arrangement: .circular, count: 3,
+                                                        sweep: .pi, gridAngle: 1)) { error in
+            XCTAssertEqual((error as? ModelInputError)?.fields, [.gridAngle])
+        }
+        func withAngle(_ value: Any, in settings: FeatureRepeatParameters) throws -> Data {
+            var object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(settings)) as? [String: Any])
+            object["gridAngle"] = value
+            return try JSONSerialization.data(withJSONObject: object)
+        }
+        for invalid in try [withAngle(NSNull(), in: legacy), withAngle(7, in: legacy), withAngle(0, in: circular)] {
+            XCTAssertThrowsError(try decoder.decode(FeatureRepeatParameters.self, from: invalid))
+        }
+    }
+
+    @MainActor func testNamedGridAngleMovesHoleRepeatInRotatedSourceFrame() async throws {
+        let history = makeHistory()
+        let (stock, _) = try await makeStock(in: history, thickness: 8)
+        try await setParameters([parameter("lean", "0 deg", kind: .angle)], in: history)
+        let source = try await drill(stock, at: Point2(8, 8), top: 8, in: history)
+        let move = try await add(.transform(.init(rotation: SIMD3(0, .pi / 2, 0), translation: SIMD3(5, 6, 7))),
+                                 inputs: [.target(BodyVersion(stock.id, source.id))], to: history)
+        let moved = try bodyFor(move.id, in: history)
+        func operation(_ angle: String) throws -> Feature {
+            try repeatOperation(source.id, targets: [moved.version], arrangement: .linearX, spacing: 20,
+                                expressions: [.init(field: .gridAngle, formula: .init(angle, unit: .mm))])
+        }
+        do {
+            _ = try await prepare(operation("90 deg"), in: history)
+            XCTFail("The third position misses the stock.")
+        } catch let failure as GeometryFailure {
+            XCTAssertEqual(failure.fields, [.columns])
+            XCTAssertEqual(failure.inputIndex, 2)
+        }
+        XCTAssertEqual(history.current.active[stock.id], moved.version)
+        let repeatFeature = try operation("lean")
+        try await append(repeatFeature, to: history)
+        func check(_ part: PartEvaluation, step: SIMD3<Double>) throws {
+            let body = try bodyFor(repeatFeature.id, in: part), mesh = body.scene.mesh
+            XCTAssertEqual(part.repeatResults[repeatFeature.id]?.first?.positions, [1, 2])
+            XCTAssertEqual(body.scene.properties.volume, 19200 - 96 * .pi, accuracy: 1e-6)
+            for i in 0...2 {
+                let center = SIMD3<Double>(13, 14, -1) + Double(i) * step
+                XCTAssertTrue(mesh.circularEdges.contains {
+                    abs($0.radius - 2) < 1e-7 && simd_distance(mesh.worldPoint($0.center), center) < 1e-6
+                }, "Missing hole at \(center)")
+            }
+        }
+        try check(history.current, step: SIMD3(0, 0, -20))
+        try await setParameters([parameter("lean", "atan(3 / 4)", kind: .angle)], in: history, checkDownstream: true)
+        try check(history.current, step: SIMD3(0, 12, -16))
+        history.undo()
+        try check(history.current, step: SIMD3(0, 0, -20))
+        history.redo()
+        try await check(roundTrip(history, named: "Inclined hole repeat.maccad"), step: SIMD3(0, 12, -16))
+    }
+
+    @MainActor func testSignedLinearYGridAngleJoinsParallelBosses() async throws {
+        let history = makeHistory()
+        let (plate, _) = try await makeStock(in: history, thickness: 8)
+        let profile = try await add(Feature.rectSketch(Point2(7, 24), Point2(13, 26), offset: 8), to: history)
+        let join = try await add(.extrude(.init(distance: 5.5, mode: .join, startOffset: -0.5)),
+                                 inputs: [.profile(profile.id), .target(plate.version)], to: history)
+        let params = try FeatureRepeatParameters(mode: .join, arrangement: .linearY, count: 3, spacing: -15,
+                                                 gridAngle: atan2(4.0, 3.0))
+        let bosses = try await add(.repeatFeature(params), inputs: [.featureSource(join.id), .target(BodyVersion(plate.id, join.id))],
+                                   to: history)
+        let replay = try await roundTrip(history, named: "Stepped bosses.maccad")
+        let body = try bodyFor(bosses.id, in: replay), mesh = body.scene.mesh
+        XCTAssertEqual(body.scene.properties.volume, 19380, accuracy: 1e-6)
+        XCTAssertEqual(try XCTUnwrap(replay.repeatResults[bosses.id]?.first?.volumeChange), 120, accuracy: 1e-6)
+        // Signed Y spacing gives a (+12, −9) step. All three bosses keep their 6 × 2 orientation.
+        for center in [SIMD3<Double>(10, 25, 13), SIMD3(22, 16, 13), SIMD3(34, 7, 13)] {
+            for dx in [-3.0, 3] {
+                for dy in [-1.0, 1] {
+                    let corner = center + SIMD3(dx, dy, 0)
+                    XCTAssertTrue(mesh.vertices.contains { simd_distance(mesh.worldPoint($0.position), corner) < 1e-6 },
+                                  "Missing top corner at \(corner)")
+                }
+            }
+        }
+    }
+
     @MainActor func testNamedHoleAndRepeatSurviveRigidMoveUndoAndSave() async throws {
         let history = makeHistory()
         let (stock, _) = try await makeStock(in: history, thickness: 8)
