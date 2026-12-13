@@ -24,6 +24,17 @@ Open a copy of [Counterbored Mounting Plate](02%20Counterbored%20Mounting%20Plat
 
 Use a **Y** section at **12 mm** to see the shoulders in the front row. [Hole guide](../docs/solid-modeling.md#drill-a-hole-or-bolt-circle) · [Repair through MCP](../docs/mcp.md#repair-a-native-reference)
 
+### Measure the countersinks on example 03
+
+[Editable flange](03%20Steel%20Bolt-Circle%20Flange.maccad) · [Section controls](../docs/inspection-and-exchange.md#blueprint-and-section) · [Measurements through MCP](../docs/mcp.md#measure-section-areas)
+
+| Z = 7 mm · straight bores | Z = 13 mm · countersinks |
+| --- | --- |
+| [![Six 4 mm holes through the flange](screenshots/03-flange-cut-7.png)](screenshots/03-flange-cut-7.png) | [![Six wider openings at the countersunk end](screenshots/03-flange-cut-13.png)](screenshots/03-flange-cut-13.png) |
+
+1. Choose **Views → Section**, select **XY**, and enter **7 mm**. Keep the lower half and choose **Look at Section**. The perimeter is **333.009 mm**, including the outer edge, center bore and six bolt holes.
+2. Change the offset to **13 mm**. Each bolt opening grows from Ø4 to Ø6 mm. The cut perimeter rises to **370.708 mm** and the area falls from **2,887.124** to **2,792.876 mm²**.
+
 ### Taper the walls on example 04
 
 [Editable enclosure](04%20Rounded%20Aluminum%20Enclosure.maccad) · [Draft Faces](../docs/solid-modeling.md#draft-solid-walls) · [Insert the taper through MCP](../docs/mcp.md#draft-faces-before-shell)
@@ -329,7 +340,7 @@ On a fresh copy, select **Base aperture plate**. Follow the [PNG export exercise
 
 Start with the original [Altair](33%20Altair%20Tilt%20Table.maccad). Select the broad upper face of **Index table**. Open [Views → Section](../docs/inspection-and-exchange.md#blueprint-and-section) and choose **Align to Selected Face**. Enter **2.5 mm** for **Depth from face**, then choose **Look at Section**. The cut runs halfway through the 5 mm plate. All 21 bores appear round. Turn on Blueprint and switch to Isometric for [a side-by-side comparison](screenshots/33-altair-section-split.png). [Try it through MCP](../docs/mcp.md#align-a-section-to-a-face).
 
-Expand **Body areas** and find **Index table**. Expect **3,712.425 mm²** for this plate. The other rows include the supports the plane also cuts. Check the result by subtracting four 4 × 4 mm corner triangles and 21 holes of radius 4 mm from a 96 × 50 mm rectangle. [Measure at several depths through MCP](../docs/mcp.md#measure-section-areas).
+Expand **Body areas** and find **Index table**. Expect **3,712.425 mm²** of material and **810.415 mm** of perimeter for this plate. The other rows include the supports the plane also cuts. Check the result by subtracting four 4 × 4 mm corner triangles and 21 holes of radius 4 mm from a 96 × 50 mm rectangle. [Measure at several depths through MCP](../docs/mcp.md#measure-section-areas).
 
 ### 34 Helios Impeller
 

@@ -856,6 +856,7 @@ final class PhaseOneTests: XCTestCase {
         let slice = try await geometry.section(of: solid, origin: SIMD3(0, 0, 4), normal: SIMD3(0, 0, 1))
         let section = try XCTUnwrap(slice)
         XCTAssertEqual(section.area, 2_400 - 25 * .pi, accuracy: 1e-6)
+        XCTAssertEqual(try XCTUnwrap(section.perimeter), 200 + 10 * .pi, accuracy: 1e-8)
         XCTAssertFalse(section.mesh.indices.isEmpty)
         let points = section.mesh.vertices.map { section.mesh.worldPoint($0.position) }
         XCTAssertTrue(points.allSatisfy { abs($0.z - 4) < 1e-5 })
@@ -1026,6 +1027,8 @@ final class PhaseOneTests: XCTestCase {
                     let slice = try await service.section(of: body, origin: SIMD3(x, 0, 0), normal: normal)
                     let section = try XCTUnwrap(slice), mesh = section.mesh
                     XCTAssertEqual(section.area, expected, accuracy: 1e-11)
+                    let boundary = 16 * Double(pieces) + 4 * (width(5) - inner)
+                    XCTAssertEqual(try XCTUnwrap(section.perimeter), boundary, accuracy: 1e-10)
                     XCTAssertEqual(mesh.planarFaceKeys.count, pieces)
                     XCTAssertEqual(mesh.indices.count, 6 * pieces)
                     XCTAssertEqual(mesh.edges.count, 4 * pieces)
@@ -1058,6 +1061,7 @@ final class PhaseOneTests: XCTestCase {
         let transverseCut = try await service.section(of: tube, origin: SIMD3(0, 0, 4), normal: SIMD3(0, 0, 1))
         let annulus = try XCTUnwrap(transverseCut)
         XCTAssertEqual(annulus.area, 16 * .pi, accuracy: 1e-10)
+        XCTAssertEqual(try XCTUnwrap(annulus.perimeter), 16 * .pi, accuracy: 1e-9)
         XCTAssertEqual(Set(annulus.mesh.circularEdges.map(\.radius)), [3, 5])
         let placed = try await service.transform(tube, by: .init(rotation: SIMD3(0, 0, 0.65), translation: shift))
         let step = try temporaryFolder().appendingPathComponent("Revolved Tube.step")
@@ -1098,6 +1102,9 @@ final class PhaseOneTests: XCTestCase {
                         let clipped = try await service.section(of: solid, origin: SIMD3(0, 0, offset), normal: normal)
                         let section = try XCTUnwrap(clipped), mesh = section.mesh
                         XCTAssertEqual(section.area, expected, accuracy: expected * 1e-7)
+                        if roll == 0 {
+                            XCTAssertEqual(try XCTUnwrap(section.perimeter), 80 + expected / 20, accuracy: 1e-8)
+                        }
                         XCTAssertEqual(mesh.vertices.count, vertexCount)
                         XCTAssertEqual(mesh.indices.count, 3 * (vertexCount - 2))
                         XCTAssertEqual(mesh.edges.count, vertexCount)
@@ -1145,6 +1152,7 @@ final class PhaseOneTests: XCTestCase {
                     let slice = try await service.section(of: body, origin: SIMD3(0, 0, offset), normal: normal)
                     let section = try XCTUnwrap(slice)
                     XCTAssertEqual(section.area, .pi * squareRadius, accuracy: 1e-13)
+                    XCTAssertEqual(try XCTUnwrap(section.perimeter), 2 * .pi * sqrt(squareRadius), accuracy: 1e-11)
                     XCTAssertFalse(section.mesh.indices.isEmpty)
                     XCTAssertEqual(section.mesh.edges.count, 1)
                     let rim = try XCTUnwrap(section.mesh.circularEdges.first)

@@ -599,8 +599,9 @@ MCGStatus mcg_tessellate(const MCGShape *shape, double linear, double angular, M
 MCGStatus mcg_tessellate_with_budget(const MCGShape *shape, double linear, double angular,
                                      size_t maximumTriangleCount, MCGShouldCancel shouldCancel,
                                      const void *context, MCGMesh **out);
-// Returns only the planar intersection faces. A miss has area zero and no mesh.
-MCGStatus mcg_section_mesh(const MCGShape *shape, MCGPlane plane, double *area, MCGMesh **out);
+// Returns only planar intersection faces. A miss has zero area, zero perimeter and no mesh.
+// Perimeter includes holes in mm. A negative perimeter indicates an unavailable boundary length.
+MCGStatus mcg_section_mesh(const MCGShape *shape, MCGPlane plane, double *area, double *perimeter, MCGMesh **out);
 MCGMeshView mcg_mesh_view(const MCGMesh *mesh);
 void mcg_release_mesh(MCGMesh *mesh);
 typedef struct { size_t first, count; } MCGDrawingSpan;

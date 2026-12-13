@@ -28,6 +28,7 @@
 #include <Bnd_Box.hxx>
 #include <DESTEP_Parameters.hxx>
 #include <ElCLib.hxx>
+#include <GCPnts_AbscissaPoint.hxx>
 #include <GCPnts_TangentialDeflection.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
 #include <Geom2d_BSplineCurve.hxx>
@@ -1627,7 +1628,7 @@ std::unique_ptr<MCGMesh> makeSectionCap(const std::vector<MCGPoint2> &outline, c
     return mesh;
 }
 
-std::optional<MCGStatus> tiltedBoxSectionMesh(const TopoDS_Shape &shape, const gp_Pln &plane, double &area, MCGMesh *&out) {
+std::optional<MCGStatus> tiltedBoxSectionMesh(const TopoDS_Shape &shape, const gp_Pln &plane, double &area, double &perimeter, MCGMesh *&out) {
     const auto normal = plane.Axis().Direction();
     const int axis = coordinateAxis(normal);
     ShapeMap vertices, edges;
@@ -1670,11 +1671,15 @@ std::optional<MCGStatus> tiltedBoxSectionMesh(const TopoDS_Shape &shape, const g
     if (twiceArea <= 0) { return status(); }
     auto mesh = makeSectionCap(outline, anchor, axis, normal);
     area = twiceArea / 2;
+    for (size_t i = 0; i < outline.size(); ++i) {
+        const auto &a = outline[i], &b = outline[(i + 1) % outline.size()];
+        perimeter += std::hypot(a.x - b.x, a.y - b.y);
+    }
     out = mesh.release();
     return status();
 }
 
-std::optional<MCGStatus> sphereSectionMesh(const TopoDS_Shape &shape, const gp_Pln &plane, double &area, MCGMesh *&out) {
+std::optional<MCGStatus> sphereSectionMesh(const TopoDS_Shape &shape, const gp_Pln &plane, double &area, double &perimeter, MCGMesh *&out) {
     const auto normal = plane.Axis().Direction();
     const int axis = coordinateAxis(normal);
     ShapeMap faces;
@@ -1718,6 +1723,7 @@ std::optional<MCGStatus> sphereSectionMesh(const TopoDS_Shape &shape, const gp_P
     center.SetCoord(axis, offset);
     auto mesh = makeSectionCap(outline, center, axis, normal, sectionRadius);
     area = kPi * squareRadius;
+    perimeter = kTwoPi * sectionRadius;
     out = mesh.release();
     return status();
 }
@@ -1769,7 +1775,7 @@ std::optional<gp_Pnt> tubeEndCenter(const TopoDS_Face &cap, const CylindricalTub
     return center;
 }
 
-std::optional<MCGStatus> parallelTubeSectionMesh(const TopoDS_Shape &shape, const gp_Pln &plane, double &area, MCGMesh *&out) {
+std::optional<MCGStatus> parallelTubeSectionMesh(const TopoDS_Shape &shape, const gp_Pln &plane, double &area, double &perimeter, MCGMesh *&out) {
     const auto normal = plane.Axis().Direction();
     const int axis = coordinateAxis(normal);
     ShapeMap faces;
@@ -1837,6 +1843,7 @@ std::optional<MCGStatus> parallelTubeSectionMesh(const TopoDS_Shape &shape, cons
         width = 2 * (outerRadius - innerRadius) * (outerRadius + innerRadius) / (outerChord + innerChord);
     }
     area = std::abs(span) * width;
+    perimeter = 2 * (width + (innerChord == 0 ? 1 : 2) * std::abs(span));
     out = mesh.release();
     return status();
 }
@@ -1987,20 +1994,44 @@ TopoDS_Shape sectionIntersection(const TopoDS_Shape &shape, const gp_Pln &plane)
     if (const auto section = prismaticSection(shape, faces, plane)) { return *section; }
     return booleanSection(shape, plane);
 }
+
+// Count exposed edges of all planar regions, including hole boundaries. Shared
+// edges between adjacent faces and seams occur twice and add no cut length.
+double sectionPerimeter(const TopoDS_Shape &regions) {
+    try {
+        const auto edges = mapShapes(regions, TopAbs_EDGE);
+        std::vector<int> uses(edges.Extent() + 1, 0);
+        for (TopExp_Explorer it(regions, TopAbs_EDGE); it.More(); it.Next()) {
+            ++uses[edges.FindIndex(it.Current())];
+        }
+        double length = 0;
+        for (int i = 1; i <= edges.Extent(); ++i) {
+            const auto edge = TopoDS::Edge(edges(i));
+            if (uses[i] != 1 || BRep_Tool::Degenerated(edge)) { continue; }
+            const double segment = GCPnts_AbscissaPoint::Length(BRepAdaptor_Curve(edge), 1e-10);
+            if (!std::isfinite(segment) || segment <= 0) { return -1; }
+            length += segment;
+        }
+        return std::isfinite(length) && length > 0 ? length : -1;
+    } catch (const Standard_Failure &) {
+        // Preserve the cap and its area even if an imported edge cannot be integrated.
+        return -1;
+    }
+}
 }
 
-MCGStatus mcg_section_mesh(const MCGShape *shape, MCGPlane plane, double *area, MCGMesh **out) {
-    if (!area || !out) { return status(MCG_INVALID_INPUT, "Section outputs are required."); }
-    *area = 0; *out = nullptr;
+MCGStatus mcg_section_mesh(const MCGShape *shape, MCGPlane plane, double *area, double *perimeter, MCGMesh **out) {
+    if (!area || !perimeter || !out) { return status(MCG_INVALID_INPUT, "Section outputs are required."); }
+    *area = 0; *perimeter = 0; *out = nullptr;
     const auto &n = plane.normal;
     if (!shape || !inEnvelope(plane.origin) || !isFinite(n) || std::abs(std::hypot(n.x, n.y, n.z) - 1) > 1e-8) {
         return status(MCG_INVALID_INPUT, "A solid and a valid section plane are required.");
     }
     return guarded([&] {
         const gp_Pln section(toPnt(plane.origin), gp_Dir(n.x, n.y, n.z));
-        if (const auto exact = sphereSectionMesh(shape->solid, section, *area, *out)) { return *exact; }
-        if (const auto exact = tiltedBoxSectionMesh(shape->solid, section, *area, *out)) { return *exact; }
-        if (const auto exact = parallelTubeSectionMesh(shape->solid, section, *area, *out)) { return *exact; }
+        if (const auto exact = sphereSectionMesh(shape->solid, section, *area, *perimeter, *out)) { return *exact; }
+        if (const auto exact = tiltedBoxSectionMesh(shape->solid, section, *area, *perimeter, *out)) { return *exact; }
+        if (const auto exact = parallelTubeSectionMesh(shape->solid, section, *area, *perimeter, *out)) { return *exact; }
         const auto intersection = sectionIntersection(shape->solid, section);
         if (intersection.IsNull()) { return status(); }
         const auto faces = mapShapes(intersection, TopAbs_FACE);
@@ -2018,7 +2049,10 @@ MCGStatus mcg_section_mesh(const MCGShape *shape, MCGPlane plane, double *area, 
         IMeshTools_Parameters parameters;
         parameters.Deflection = 0.1; parameters.Angle = 0.25; parameters.MinSize = Precision::Confusion();
         const auto result = tessellateDisplay(MCGShape{regions}, parameters, out, false);
-        if (result.code == MCG_OK) { *area = sectionArea; }
+        if (result.code == MCG_OK) {
+            *area = sectionArea;
+            *perimeter = sectionPerimeter(regions);
+        }
         return result;
     });
 }

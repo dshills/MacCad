@@ -1050,6 +1050,8 @@ def check_section_areas(client, scratch):
     plate, pin = [plan["results"][n]["bodyID"] for n in (1, 3)]
     lower, upper = plan["results"][-2:]
     assert lower["bodyCount"] == 2 and math.isclose(lower["sumAreaMM2"], 450 + math.pi * 25)
+    assert math.isclose(lower["sumPerimeterMM"], 90 + math.pi * 10)
+    assert math.isclose(upper["items"][0]["perimeterMM"], math.pi * 10)
     assert {x["bodyID"] for x in lower["items"]} == {plate, pin}
     assert len(upper["items"]) == 1 and upper["items"][0]["bodyID"] == pin
     assert math.isclose(upper["sumAreaMM2"], math.pi * 25)
@@ -1064,7 +1066,7 @@ def check_section_areas(client, scratch):
     restricted = edit("measure_section", bodyIDs=[plate])
     assert restricted["bodyCount"] == 1 and math.isclose(restricted["sumAreaMM2"], 450)
     empty = edit("measure_section", section=dict(axis="z", offset=-30))
-    assert empty["sumAreaMM2"] == 0 and empty["items"] == []
+    assert empty["sumAreaMM2"] == empty["sumPerimeterMM"] == 0 and empty["items"] == []
     edit("measure_section", bodyIDs=[plate, plate], error=True)
     edit("measure_section", bodyIDs=[plan["results"][0]["featureID"]], error=True)
     assert call("set_view")["section"] == cut and call("get_model") == baseline

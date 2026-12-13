@@ -99,9 +99,13 @@ struct SectionControls: View {
                 if geometry.surfaces.isEmpty {
                     Text("No material at this plane").foregroundStyle(.secondary)
                 } else {
-                    LabeledContent(geometry.surfaces.count == 1 ? "Section area" : "Section area (sum)",
-                                   value: unit.formatArea(geometry.surfaces.reduce(0.0) { $0 + $1.area }))
-                        .monospacedDigit()
+                    let multiple = geometry.surfaces.count > 1
+                    sectionMetric(multiple ? "Section area (sum)" : "Section area",
+                                  value: unit.formatArea(geometry.surfaces.reduce(0.0) { $0 + $1.area }))
+                    let lengths = geometry.surfaces.compactMap(\.surface.perimeter)
+                    let total = lengths.count == geometry.surfaces.count ? unit.formatLength(lengths.reduce(0, +)) : "Unavailable"
+                    sectionMetric(multiple ? "Perimeter (sum)" : "Perimeter", value: total)
+                        .help("Cut boundary length including holes, summed across the bodies in this section.")
                     bodyAreas(geometry.surfaces)
                 }
             } else {
@@ -121,6 +125,17 @@ struct SectionControls: View {
         }
     }
 
+    private func sectionMetric(_ name: String, value: String) -> some View {
+        HStack(spacing: 4) {
+            Text(name)
+            Spacer(minLength: 0)
+            Text(value).monospacedDigit().lineLimit(1).minimumScaleFactor(0.85).layoutPriority(1)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(name)
+        .accessibilityValue(value)
+    }
+
     private func bodyAreas(_ surfaces: [ViewportSectionGeometry.Slice]) -> some View {
         DisclosureGroup("Body areas", isExpanded: $showsBodyAreas) {
             ScrollView {
@@ -131,8 +146,13 @@ struct SectionControls: View {
                             HStack(spacing: 6) {
                                 Image(systemName: selected ? "scope" : "circle").foregroundStyle(selected ? .primary : .secondary)
                                 Text(bodyNames.label(for: id)).lineLimit(1)
-                                Spacer()
-                                Text(unit.formatArea(slice.area)).monospacedDigit()
+                                Spacer(minLength: 0)
+                                VStack(alignment: .trailing, spacing: 1) {
+                                    Text(unit.formatArea(slice.area)).accessibilityLabel("Area \(unit.formatArea(slice.area))")
+                                    let length = slice.surface.perimeter.map { unit.formatLength($0) } ?? "Unavailable"
+                                    Text(length).foregroundStyle(.secondary).accessibilityLabel("Perimeter \(length)")
+                                }
+                                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.85).layoutPriority(1)
                             }
                             .padding(.horizontal, 5).padding(.vertical, 3)
                             .background(selected ? Color.accentColor.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 4))

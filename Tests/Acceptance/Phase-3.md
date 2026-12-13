@@ -3840,3 +3840,10 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 
 - Run `check_section_areas` through stdio. Measure a plate and pin in a private plan. Check a world-axis cut, the pin’s end face and a subset of bodies. Confirm explicit planes leave the current viewport cut alone. Reject stale revision, missing plane, duplicate and unavailable bodies. Verify one Undo clears the model.
 - On [Altair](../../Examples/README.md#inspect-the-tilted-plate-at-mid-thickness), verify the plate’s area is 4,768 − 336π mm² at depths of 1, 2.5 and 4 mm.
+
+## Section perimeter
+
+- Check the analytic sphere near its poles, tilted box at a narrow edge, and lengthwise tube sections as the bore starts to split the cut into two pieces. Verify a plate with a bore and an annular section against the sum of their outer and inner boundaries.
+- In [example 03](../../Examples/README.md#measure-the-countersinks-on-example-03) compare horizontal sections at 7 and 13 mm. Expect 106π and 118π mm. On Altair, the oblique plate gives 260 + 16√2 + 168π mm.
+- In `check_section_areas`, compare the plate and pin total with the pin by itself and verify no material gives zero perimeter.
+- In the 1,050 × 720 native window with **Body areas** expanded, the 13 mm cut displayed 2,792.875869 mm² and 370.707933 mm. Entering 7 mm updated both the summary and body row to 2,887.123649 mm² and 333.008821 mm. The accessibility tree exposed separate area and perimeter labels.
