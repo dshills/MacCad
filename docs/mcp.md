@@ -243,6 +243,7 @@ Use the `profiles` array in `maccad_create_sketch_geometry` for standard profile
 | [`arc`](#drive-a-guide-arc-with-dimensions) | Locate the center at `x`, `y`. Supply `radius` or `diameter`, plus `startAngleDegrees` and `sweepDegrees`. |
 | [`roundedRectangle`](#rotate-a-rectangle-about-its-anchor) | Use the same `anchor` and optional `angleDegrees` as a rectangle. Supply overall `width`, `height` and corner `radius`. |
 | `slot` | Locate the first cap center and specify overall `width` and `centerDistance`. Use `axis` of `horizontal` (default) or `vertical`, or specify `angleDegrees` counterclockwise from +X, strictly between 0 and 360. |
+| [`keyhole`](#sketch-a-keyhole-slot) | Locate the head center. Set its `radius` or `diameter`, neck `width` and `centerDistance` to the rounded end. Choose `side` from `top` (default), `right`, `bottom` or `left`. |
 | `arcSlot` | Locate the center of the circular path. Supply `pathRadius`, either `width` or cap `radius`, and both `startAngleDegrees` and `sweepDegrees`. |
 | `shaft` | Locate the circle center. Enter `radius` or `diameter` and the center-to-flat distance `flatOffset`. Choose `flat` from `top` (default), `right`, `bottom` or `left`. Set `doubleFlat` to `true` for two opposing flats. |
 | [`keyway`](#sketch-a-keyed-shaft-and-matching-hub) | Locate the circle center. Enter `radius` or `diameter`, the key `width`, and the center-to-floor `offset`. Choose `side` from `top` (default), `right`, `bottom` or `left`. |
@@ -343,6 +344,42 @@ Pass these steps to `maccad_preview_plan` to sweep a tube along a semicircle. Th
 Change `turn` to 190° and `guide_diameter` to 42 mm with `maccad_set_parameters`. The same tube now follows a 21 mm radius past the half turn. Its centerline grows from about 62.83 to 69.64 mm.
 
 `$route.profiles.bend.arc` and `$route.profiles.bend.edgeIDs.0` identify the same curve. Use that ID as `entity` in [Path Pattern](#copy-a-body-along-a-sketch-curve) or as the segment in [Sweep](#sweep-a-section-along-a-route). The construction lines are listed separately in `constructionIDs`. Use the `anchor`, `radius`, `startAngle` and `sweep` IDs under `profiles.bend.constraintIDs` to inspect or edit individual dimensions. An `addProfile` sketch edit returns the same fields.
+
+#### Sketch a keyhole slot
+
+Use `keyhole` for a mounting slot with a round entry and a narrower neck. This plan cuts two openings in a 60 × 40 × 3 mm panel. The first slot points up and the second points right. Try the steps in an empty document or open [Phecda Keyhole Panel](../Examples/README.md#172-phecda-keyhole-panel) to inspect a complete example.
+
+```json
+[
+  {"command":"maccad_set_parameters","arguments":{"parameters":[
+    {"name":"slide","kind":"length","formula":{"text":"12 mm","lengthUnit":"mm"}}
+  ]}},
+  {"command":"maccad_create_sketch_geometry","as":"panel","arguments":{
+    "plane":"XY","entities":[],"profiles":[
+      {"id":"plate","shape":"rectangle","anchor":"center","x":0,"y":0,"width":60,"height":40},
+      {"id":"mount","shape":"keyhole","x":-12,"y":-5,"diameter":10,"width":4,"centerDistance":"slide"}
+    ]}},
+  {"command":"maccad_edit_sketch_geometry","as":"second","arguments":{
+    "sketch":"$panel","edits":[{"type":"addProfile","profile":{
+      "id":"across","shape":"keyhole","x":8,"y":0,"radius":5,"width":4,"centerDistance":12,"side":"right"}
+    }]}},
+  {"command":"maccad_extrude","arguments":{"sketch":"$panel","distance":3}}
+]
+```
+
+The `x` and `y` coordinates locate the head center. Measure `centerDistance` to the center of the round end, which has radius `width / 2`. The first end center is at (−12, 7) mm. Increase `slide` to 14 mm to move it to (−12, 9) mm. The longer opening removes another 24 mm³ of stock.
+
+Use a neck width of at least 0.002 mm and at least 0.001 mm less than the head diameter. Set the center distance at least 0.001 mm beyond the head radius. All five lengths accept formulas.
+
+The first sketch step returns `profiles.mount`. Its `edgeIDs` identify the first wall, end arc, return wall and head arc in order. The `constructionIDs` identify the centerline and end diameter. Under `constraintIDs`, use `anchor` to edit `x` or `y` and the scalar IDs `radius`, `width` or `centerDistance` to resize the slot. The head always uses a radius constraint, even when created with `diameter`.
+
+To lengthen only the second slot, insert this step before Extrude. For an existing sketch, substitute the saved sketch and constraint IDs for the plan references.
+
+```json
+{"command":"maccad_edit_sketch_geometry","arguments":{"sketch":"$panel","edits":[
+  {"type":"setDimension","constraint":"$second.profiles.across.constraintIDs.centerDistance","field":"scalar","value":14}
+]}}
+```
 
 #### Sketch an arc slot
 

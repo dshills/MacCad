@@ -230,6 +230,7 @@ def check(client, scratch):
     check_dimensioned_arc(client, scratch)
     check_shaft_profile(client, scratch)
     check_keyway(client, scratch)
+    check_keyhole(client, scratch)
     check_splined_shaft(client, scratch)
     check_resize_rectangle(client, scratch)
     check_sketch_copy(client, scratch)
@@ -2298,6 +2299,71 @@ def check_keyway(client, scratch):
     (flat,) = floor
     for endpoint in [flat["start"], flat["end"]]:
         assert math.isclose(endpoint[0], 46.5) and math.isclose(abs(endpoint[1]), 4)
+    call("save_document")
+    call("close_document")
+
+
+def check_keyhole(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def parameters(delta):
+        sizes = dict(head_x=-12-delta, head_y=-5+delta, head_dia=10+2*delta, neck=4+delta, slide=12+delta)
+        return [dict(name=k, kind="length", formula=dict(text=f"{v} mm", lengthUnit="mm")) for k, v in sizes.items()]
+
+    mount = dict(id="mount", shape="keyhole", x=-12, y=-5, diameter=10, width=4, centerDistance=12)
+    for bad in [dict(radius=5), dict(width=10), dict(centerDistance=5), dict(axis="horizontal")]:
+        trial = call("create_sketch_geometry", revision=0, plane="XY", entities=[], profiles=[dict(mount, **bad)])
+        wait_for_plan(client, doc, trial, "failed")
+    plate = dict(id="panel", shape="rectangle", anchor="center", x=0, y=0, width=60, height=40)
+    mount.update(x="head_x", y="head_y", diameter="head_dia", width="neck", centerDistance="slide")
+    across = dict(id="across", shape="keyhole", x=8, y=0, radius=5, width=4, centerDistance=12, side="right")
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": dict(parameters=parameters(0))},
+        {"command": "maccad_create_sketch_geometry", "as": "outline",
+         "arguments": dict(plane="XY", entities=[], profiles=[plate, mount])},
+        {"command": "maccad_edit_sketch_geometry", "arguments": dict(sketch="$outline",
+            edits=[dict(type="addProfile", profile=across)])},
+        {"command": "maccad_extrude", "arguments": dict(sketch="$outline", distance=3)}]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    _, outline, addition, _ = plan["results"]
+    first, second = outline["profiles"]["mount"], addition["profiles"]["across"]
+    for profile in [first, second]:
+        assert set(profile["constraintIDs"]) == {"anchor", "radius", "width", "centerDistance"}
+        assert len(profile["edgeIDs"]) == 4 and len(profile["constructionIDs"]) == 2
+
+    def area(radius, width, span):
+        # Head disk minus the intercepted segment, plus straight neck and half-round cap.
+        h = width / 2
+        shoulder = math.sqrt(radius**2 - h**2)
+        segment = radius**2 * math.asin(h / radius) - h * shoulder
+        return math.pi * radius**2 - segment + width * (span - shoulder) + math.pi * h**2 / 2
+
+    applied = call("apply_plan", planId=plan["planId"])
+    (body,) = applied["bodies"]
+    assert math.isclose(body["volumeMM3"], 3 * (60 * 40 - 2 * area(5, 4, 12)), abs_tol=1e-5)
+    edit = dict(type="setDimension", constraint=second["constraintIDs"]["centerDistance"], field="scalar", value=14)
+    preview = call("edit_sketch_geometry", revision=applied["revision"], sketch=outline["featureID"], edits=[edit])
+    ready = wait_for_plan(client, doc, preview, "ready")
+    (longer,) = call("apply_plan", planId=ready["planId"])["bodies"]
+    assert math.isclose(body["volumeMM3"] - longer["volumeMM3"], 2 * 4 * 3, abs_tol=1e-5)
+    path = str(scratch / "Keyhole panel.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    saved = client.call("open_document", path=path)
+    doc = saved["id"]
+    (changed,) = call("set_parameters", revision=saved["revision"], parameters=parameters(1))["bodies"]
+    assert changed["id"] == body["id"]
+    assert math.isclose(changed["volumeMM3"], 3 * (60 * 40 - area(6, 5, 13) - area(5, 4, 14)), abs_tol=1e-5)
+    solved = call("get_sketch", sketch=outline["featureID"], expectedDegreesOfFreedom=0, limit=100)
+    curves = {item["id"]: item for item in solved["items"]}
+    for profile, center, end in [(first, [-13, -4], [-13, 9]), (second, [8, 0], [22, 0])]:
+        _, cap, _, head = (curves[key] for key in profile["edgeIDs"])
+        assert math.dist(head["localMM"]["center"], center) < 1e-6
+        assert math.dist(cap["localMM"]["center"], end) < 1e-6
+        assert all(curves[key]["construction"] for key in profile["constructionIDs"])
     call("save_document")
     call("close_document")
 

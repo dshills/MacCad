@@ -1371,7 +1371,7 @@ public struct SketchDraft: Equatable, Sendable {
         guard guide.isValid(in: coordinateSpace), profile.allSatisfy({ $0.isValid(in: coordinateSpace) }),
               coordinateSpace.contains(center - radius * normal),
               coordinateSpace.contains(center - radius * across), coordinateSpace.contains(center + radius * across) else {
-            throw SketchError.invalid("Place the entire keyway profile within the sketch coordinate range.")
+            throw SketchError.invalid("Place the entire profile within the sketch coordinate range.")
         }
         return (profile, guide)
     }
@@ -1407,6 +1407,74 @@ public struct SketchDraft: Equatable, Sendable {
             SketchConstraint(axis == .vertical ? .horizontal : .vertical, [profile[1].wholeReference])
         ]
         return KeywayDimensions(anchor: anchor.id, radius: radial.id, width: span.id, offset: reach.id)
+    }
+
+    public struct KeyholeDimensions: Equatable, Sendable {
+        public let anchor: CADID, radius: CADID, width: CADID, centerDistance: CADID
+    }
+
+    func keyholeCurves(center: Point2, radius: Double, width: Double, centerDistance: Double, normal: Point2,
+                       clockwise: Bool = false) throws -> (profile: [Curve], guides: [Curve]) {
+        let minimum = SketchConstraint.linearDimensionRange.lowerBound
+        guard Curve.supportedRadiusRange.contains(radius), Curve.supportedRadiusRange.contains(width / 2),
+              width <= 2 * radius - minimum else {
+            throw SketchError.invalid("Use a neck width of at least 0.002 mm and leave at least 0.001 mm below the head diameter.")
+        }
+        guard SketchConstraint.linearDimensionRange.contains(centerDistance), centerDistance >= radius + minimum else {
+            throw SketchError.invalid("Place the slot end center at least 0.001 mm beyond the head radius and within 200,000 mm of its center.")
+        }
+        // The flat of a projecting key becomes the construction diameter
+        // of a semicircle. The walls and the trimmed head are identical.
+        var key = try keywayCurves(center: center, radius: radius, width: width, offset: centerDistance,
+                                   normal: normal, clockwise: clockwise)
+        let diameter = key.profile[1]
+        let cap = center + centerDistance * normal
+        guard coordinateSpace.contains(cap + (width / 2) * normal) else {
+            throw SketchError.invalid("Place the rounded slot end within the sketch coordinate range.")
+        }
+        let sweep = clockwise ? -Double.pi : Double.pi
+        let start = Curve.positiveAngle(atan2(normal.y, normal.x) - sweep / 2)
+        key.profile[1] = .arc(center: cap, radius: width / 2, startAngle: start, sweep: sweep)
+        return (key.profile, [key.guide, diameter])
+    }
+
+    /// The anchor fixes the head center. The neck width drives the end
+    /// diameter, and centerDistance runs from the head to the rounded end.
+    @discardableResult
+    public mutating func positionedKeyhole(center: Point2, radius: Double, width: Double, centerDistance: Double,
+                                           side: ShaftFlat = .top) throws -> KeyholeDimensions {
+        let curves = try keyholeCurves(center: center, radius: radius, width: width, centerDistance: centerDistance,
+                                       normal: side.normal)
+        let profile = curves.profile.map { SketchEntity($0) }
+        guard !entities.contains(where: { existing in
+            existing.contributesToProfile && profile.contains { $0.curve.coincidesWithWholeCurve(existing.curve) }
+        }) else {
+            throw SketchError.invalid("A keyhole edge would coincide with an existing profile curve.")
+        }
+        let guides = curves.guides.map { SketchEntity($0, construction: true) }
+        let centerline = guides[0], diameter = guides[1], cap = profile[1], head = profile[3]
+        let origin = SketchRef(head.id, .center), end = SketchRef(cap.id, .center)
+        let anchor = SketchConstraint(.fixPoint, [origin], .point(center))
+        let radial = SketchConstraint(.radius, [head.wholeReference], .scalar(radius))
+        let span = SketchConstraint(.length, [diameter.wholeReference], .scalar(width))
+        let reach = SketchConstraint(.length, [centerline.wholeReference], .scalar(centerDistance))
+        let vertical = side.normal.x == 0
+        let axis: SketchConstraint.Kind = vertical ? .vertical : .horizontal
+        entities += profile + guides
+        constraints += Self.closedLoopCoincidences(profile.map(\.id))
+        constraints += [
+            anchor, radial, span, reach,
+            SketchConstraint(.coincident, [origin, SketchRef(centerline.id, .start)]),
+            SketchConstraint(.coincident, [end, SketchRef(centerline.id, .end)]),
+            SketchConstraint(.coincident, [SketchRef(cap.id, .start), SketchRef(diameter.id, .start)]),
+            SketchConstraint(.coincident, [SketchRef(cap.id, .end), SketchRef(diameter.id, .end)]),
+            SketchConstraint(axis, [centerline.wholeReference]),
+            SketchConstraint(axis, [profile[0].wholeReference]),
+            SketchConstraint(axis, [profile[2].wholeReference]),
+            SketchConstraint(vertical ? .horizontal : .vertical, [diameter.wholeReference]),
+            SketchConstraint(vertical ? .horizontalAlignment : .verticalAlignment, [end, SketchRef(cap.id, .start)])
+        ]
+        return KeyholeDimensions(anchor: anchor.id, radius: radial.id, width: span.id, centerDistance: reach.id)
     }
 
     public struct SplinedShaftDimensions: Equatable, Sendable {

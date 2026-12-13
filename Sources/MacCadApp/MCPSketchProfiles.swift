@@ -7,7 +7,7 @@ extension MacCadMCP {
         let dimension: Object = ["type": ["number", "string"]]
         let teeth = SketchDraft.splinedShaftTeethRange
         return modelingObject([
-            "id": string, "shape": choice(["rectangle", "circle", "arc", "slot", "arcSlot", "shaft", "keyway",
+            "id": string, "shape": choice(["rectangle", "circle", "arc", "slot", "keyhole", "arcSlot", "shaft", "keyway",
                                             "splinedShaft", "roundedRectangle", "regularPolygon"]),
             "x": dimension, "y": dimension, "width": dimension, "height": dimension, "radius": dimension,
             "anchor": choice(["lowerLeft", "center"]), "centerDistance": dimension,
@@ -81,6 +81,16 @@ extension MacCadMCP {
             anchor = dimensions.anchor
             bind("centerDistance", dimensions.centerDistance, span)
             bind("radius", dimensions.radius, radius)
+        case "keyhole":
+            try checkFields(["radius", "diameter", "width", "centerDistance", "side"])
+            let radius = try circularRadius(), width = try dimension("width"), span = try dimension("centerDistance")
+            let side = try args.choice("side", as: SketchDraft.ShaftFlat.self) ?? .top
+            let dimensions = try draft.positionedKeyhole(center: origin, radius: radius.value, width: width.value,
+                                                          centerDistance: span.value, side: side)
+            anchor = dimensions.anchor
+            bind("radius", dimensions.radius, radius)
+            bind("width", dimensions.width, width)
+            bind("centerDistance", dimensions.centerDistance, span)
         case "arc":
             try checkFields(["radius", "diameter", "startAngleDegrees", "sweepDegrees"])
             let radius = try circularRadius()
@@ -192,7 +202,7 @@ extension MacCadMCP {
                                                                 orientation: orientation == "vertexRight" ? .vertexRight : .flatBottom)
             anchor = dimensions.anchor
             bind("radius", dimensions.radius, radius)
-        default: throw MCPFailure("Choose rectangle, circle, arc, slot, arcSlot, shaft, keyway, splinedShaft, roundedRectangle or regularPolygon.")
+        default: throw MCPFailure("Choose rectangle, circle, arc, slot, keyhole, arcSlot, shaft, keyway, splinedShaft, roundedRectangle or regularPolygon.")
         }
         drivers["anchor"] = anchor
         for (index, input) in [x, y].enumerated() {

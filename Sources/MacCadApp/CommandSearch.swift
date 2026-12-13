@@ -52,7 +52,7 @@ struct CommandSearch: View {
         case makeInstanceIndependent, insertReusablePart, partLibrary, saveBodyToLibrary, saveComponentToLibrary, partsList
         case savedViews, studio, zebraStripes, draftAnalysis, blueprint, section, focusMode, saveOrExport, imageExport(SceneDocument.ImageExportSubject)
         case productConfigurations, manufacturingChecks, modelingWorkflows, dependencyInspector
-        case sketchPattern, sketchCircularPattern, dimensionedRectangle, angledRectangle, resizeRectangle, dimensionedSlot, dimensionedArc, dimensionedArcSlot
+        case sketchPattern, sketchCircularPattern, dimensionedRectangle, angledRectangle, resizeRectangle, dimensionedSlot, dimensionedKeyhole, dimensionedArc, dimensionedArcSlot
         case dimensionedShaft, dimensionedKeyway, dimensionedSplinedShaft, regularPolygon, roundedRectangle, angledRoundedRectangle
         case sketchLocalRequest(SketchLocalRequest)
 
@@ -191,6 +191,7 @@ struct CommandSearch: View {
                     $0.sketchRelationChoices.contains(kind) ? nil : "Select editable lines that can accept this relation"
                 }) { $0.beginSketchRelation(kind) }
             case .dimensionedSlot: Spec("Dimensioned Slot", "slotted hole obround capsule angle anchor center distance sketch", needTool) { $0.sketchTools.openPrecisionInput(.dimensionedSlot) }
+            case .dimensionedKeyhole: Spec("Dimensioned Keyhole", "key hole mounting slot hanger screw head diameter neck width center distance precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.dimensionedKeyhole) }
             case .dimensionedArc: Spec("Dimensioned Arc", "parametric arc radius start angle sweep semicircle major arc bend guide rail path pattern precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.dimensionedArc) }
             case .dimensionedArcSlot: Spec("Dimensioned Arc Slot", "curved slot circular radial slotted hole round ends center path radius width start angle sweep precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.dimensionedArcSlot) }
             case .dimensionedShaft: Spec("Dimensioned D Shaft", "D-shaft D-shaped double-D double D shaft round bar opposing flats diameter bore hub motor precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.dimensionedShaft) }
@@ -337,7 +338,7 @@ struct CommandSearch: View {
             case .sketchChamfer: "Chamfer"
             case .sketch: "Sketch"
             case .modeling, .sketchTool(.point), .sketchTool(.line), .sketchTool(.rectangle), .sketchTool(.circle),
-                 .sketchTool(.arc), .sketchTool(.spline), .dimensionedRectangle, .angledRectangle, .dimensionedSlot, .dimensionedArc, .dimensionedArcSlot,
+                 .sketchTool(.arc), .sketchTool(.spline), .dimensionedRectangle, .angledRectangle, .dimensionedSlot, .dimensionedKeyhole, .dimensionedArc, .dimensionedArcSlot,
                  .dimensionedShaft, .dimensionedKeyway, .dimensionedSplinedShaft, .regularPolygon, .roundedRectangle, .angledRoundedRectangle,
                  .sketchPattern, .sketchCircularPattern,
                  .sketchOutline, .thinExtrude, .thinRevolve, .symmetricRevolve, .twoSidedRevolve: title
@@ -372,7 +373,7 @@ struct CommandSearch: View {
                 entries = SketchTools.Tool.allCases.map(Self.sketchTool) + [
                     .sketchMove, .sketchRotate, .sketchScale, .sketchPattern, .sketchCircularPattern, .sketchFillet, .sketchChamfer,
                     .sketchMirror, .sketchOutline, .projectEdge, .projectFaceBoundary,
-                    .dimensionedRectangle, .angledRectangle, .resizeRectangle, .dimensionedSlot, .dimensionedArc, .dimensionedArcSlot,
+                    .dimensionedRectangle, .angledRectangle, .resizeRectangle, .dimensionedSlot, .dimensionedKeyhole, .dimensionedArc, .dimensionedArcSlot,
                     .dimensionedShaft, .dimensionedKeyway, .dimensionedSplinedShaft, .regularPolygon, .roundedRectangle, .angledRoundedRectangle,
                     .imageExport(.sketch), .dependencyInspector
                 ]

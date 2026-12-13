@@ -12,6 +12,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Hang a removable panel | [Slide the screws into the Phecda keyholes](#172-phecda-keyhole-panel) | [Dimensioned Keyhole](../docs/sketching.md#sketch-a-keyhole-slot) |
 | Make room for mounting screws | [Lengthen one end of the Rasalas rack](#171-rasalas-rack-slide) | [Mounting extensions](../docs/solid-modeling.md#extend-a-gear-rack) |
 | Fit small gears | [Shift a 12-tooth pinion](#165-menkent-twin-pinion) | [Check a planetary drive](#157-ankaa-planetary-drive) |
 | Inspect a section | [Find the plate centroid](#find-the-section-centroid-on-example-01) | [Show principal axes](#watch-the-principal-axes-turn) |
@@ -2136,3 +2137,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. Open a copy and recall **Rack and pinion**. Find the round hole at the left end and the slot on the right.
 2. In **Model → Parameters…**, change `right_pad` from **26 mm** to **42 mm**. The rack and the slot grow 16 mm to the right. The left end stays at **−68.265 mm**. Check **Travel rack** against **Drive pinion** for about **0.075 mm** clearance in both positions.
 3. Set `stroke` to **6 mm**. Now both ends move 6 mm to the right, the screw seats follow, and the pinion turns about **14.32°**.
+
+### 172 Phecda Keyhole Panel
+
+[Editable vent panel](172%20Phecda%20Keyhole%20Panel.maccad) · [Dimensioned Keyhole](../docs/sketching.md#sketch-a-keyhole-slot) · [MCP](../docs/mcp.md#sketch-a-keyhole-slot)
+
+| Ready to lift off | Seated 14 mm up the slot |
+| --- | --- |
+| [![Two screw heads centered in the round openings on the left of the vent panel](screenshots/172-phecda.png)](screenshots/172-phecda.png) | [![The screws sit in the necks and leave the round openings exposed](screenshots/172-phecda-seated.png)](screenshots/172-phecda-seated.png) |
+
+1. Open a copy and recall **Slot detail**. The right pair of keyholes shows the full profile. On the left, each 11 mm screw head fits through a 13 mm opening.
+2. In **Model → Parameters…**, change `slide` from **0 mm** to **14 mm** and choose **Preview → Apply**. Both screws move to the narrow ends. Check **Vent panel** against **Stem 1**. Clearance falls from **4 mm** to **0.5 mm**.
+3. Reduce `neck` from **6 mm** to **5.5 mm**. Clearance drops to **0.25 mm** while the head openings stay the same size.
