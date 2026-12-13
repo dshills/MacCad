@@ -13,6 +13,7 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | Fold and punch stock | [Drive the Phoenix bends](#47-phoenix-folded-heat-sink) | [Clip and notch Merope](#123-merope-roller-cradle) |
 | Form a return | [Fold Maia’s open hems](#126-maia-cassette-rack) | [Curl the Calypso hinge](#130-calypso-hinge) |
 | Hollow curved stock | [Shell the Polaris dome](#124-polaris-sensor-dome) | [Open both ends of Adhara](#127-adhara-spherical-coupling) |
+| Sketch curved adjustment slots | [Lengthen twelve timing tracks](#147-algol-timing-plate) | [Dimensioned Arc Slot](../docs/sketching.md#sketch-a-dimensioned-arc-slot) |
 | Place a wall on a sweep | [Resize three nested return pipes](#146-aries-return-bend) | [Wall Side](../docs/solid-modeling.md#choose-which-side-of-the-sweep-section-grows) |
 | Control both ends of a revolve | [Close a motor housing from one side](#145-dubhe-cutaway-motor) | [Two Sides Revolve](../docs/solid-modeling.md#set-independent-angles-on-a-revolve) |
 | Drive two racks | [Slide two racks past a pinion](#144-mintaka-opposed-racks) | [Gear Rack](../docs/solid-modeling.md#build-a-gear-rack) |
@@ -1806,3 +1807,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. Open a copy. Inspect **Copper feed**, **Silver return** and **Blue jacket**. They use **Outward**, **Centered** and **Inward** respectively.
 2. In **Model → Parameters…**, change `wall` from **1.5 to 3.5 mm**. The copper bore stays at **Ø10 mm**, the silver wall stays centered on **Ø22 mm**, and the blue exterior stays at **Ø34 mm**.
 3. Inspect a cross section just inside a clamp. The radial gap on each side of the silver pipe drops from **3.75 to 0.75 mm**.
+
+### 147 Algol Timing Plate
+
+[Editable timing plate](147%20Algol%20Timing%20Plate.maccad) · [Dimensioned Arc Slot](../docs/sketching.md#sketch-a-dimensioned-arc-slot) · [MCP](../docs/mcp.md#sketch-an-arc-slot)
+
+| 16° travel | 44° travel |
+| --- | --- |
+| [![Two rings of short curved slots in a blue timing plate](screenshots/147-algol.png)](screenshots/147-algol.png) | [![Long slots reveal copper and steel rings beneath the plate](screenshots/147-algol-open.png)](screenshots/147-algol-open.png) |
+
+1. Open a copy and choose **Top**. Each row has six rounded tracks. The outer row follows a 50 mm radius and the inner row follows a 33 mm radius.
+2. In **Model → Parameters…**, change `track_arc` from **16° to 44°**. All twelve slots lengthen counterclockwise, exposing more of the races beneath them.
+3. Edit **Outer tracks sketch**. The starting angle remains **7°** and the slot stays **8 mm** wide. The rollers still sit at the starts of their tracks.

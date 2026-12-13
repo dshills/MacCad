@@ -6,10 +6,11 @@ extension MacCadMCP {
     static var precisionProfileDefinition: Object {
         let dimension: Object = ["type": ["number", "string"]]
         return modelingObject([
-            "id": string, "shape": choice(["rectangle", "circle", "slot", "roundedRectangle", "regularPolygon"]),
+            "id": string, "shape": choice(["rectangle", "circle", "slot", "arcSlot", "roundedRectangle", "regularPolygon"]),
             "x": dimension, "y": dimension, "width": dimension, "height": dimension, "radius": dimension,
             "anchor": choice(["lowerLeft", "center"]), "centerDistance": dimension,
             "axis": choice(["horizontal", "vertical"]), "angleDegrees": dimension,
+            "pathRadius": dimension, "startAngleDegrees": dimension, "sweepDegrees": dimension,
             "sides": integer, "orientation": choice(["flatBottom", "vertexRight"]),
             "inscribedDiameter": dimension, "diameter": dimension
         ], requiring: ["id", "shape", "x", "y"])
@@ -65,6 +66,22 @@ extension MacCadMCP {
             anchor = dimensions.anchor
             bind("centerDistance", dimensions.centerDistance, span)
             bind("radius", dimensions.radius, radius)
+        case "arcSlot":
+            try checkFields(["pathRadius", "radius", "width", "startAngleDegrees", "sweepDegrees"])
+            let width = args.values["width"] != nil
+            guard width != (args.values["radius"] != nil) else {
+                throw MCPFailure("Supply exactly one arc slot width or cap radius.")
+            }
+            let radius = try width ? dimension("width").asRadius() : dimension("radius")
+            let pathRadius = try dimension("pathRadius")
+            let start = try dimension("startAngleDegrees", .angle), sweep = try dimension("sweepDegrees", .angle)
+            let dimensions = try draft.positionedArcSlot(center: origin, pathRadius: pathRadius.value, radius: radius.value,
+                                                          startAngle: start.value, sweep: sweep.value)
+            anchor = dimensions.anchor
+            bind("pathRadius", dimensions.pathRadius, pathRadius)
+            bind("radius", dimensions.radius, radius)
+            bind("startAngle", dimensions.startAngle, start)
+            bind("sweep", dimensions.sweep, sweep)
         case "circle":
             try checkFields(["radius", "diameter"])
             let diameter = args.values["diameter"] != nil
@@ -116,7 +133,7 @@ extension MacCadMCP {
                                                                 orientation: orientation == "vertexRight" ? .vertexRight : .flatBottom)
             anchor = dimensions.anchor
             bind("radius", dimensions.radius, radius)
-        default: throw MCPFailure("Choose rectangle, circle, slot, roundedRectangle or regularPolygon.")
+        default: throw MCPFailure("Choose rectangle, circle, slot, arcSlot, roundedRectangle or regularPolygon.")
         }
         drivers["anchor"] = anchor
         for (index, input) in [x, y].enumerated() {

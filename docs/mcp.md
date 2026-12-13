@@ -216,6 +216,7 @@ Use the `profiles` array in `maccad_create_sketch_geometry` for standard profile
 | `circle` | Place the center at `x`, `y`. Supply exactly one of `radius` and `diameter`. Both create a radius constraint. |
 | `roundedRectangle` | `anchor` is `lowerLeft` by default or `center`. Supply overall `width`, `height` and corner `radius`. |
 | `slot` | Locate the first cap center and specify overall `width` and `centerDistance`. Use `axis` of `horizontal` (default) or `vertical`, or specify `angleDegrees` counterclockwise from +X, strictly between 0 and 360. |
+| `arcSlot` | Locate the center of the circular path. Supply `pathRadius`, either `width` or cap `radius`, and both `startAngleDegrees` and `sweepDegrees`. |
 | `regularPolygon` | Locate the center. Supply `sides` from 3 to 16 and either `diameter` through the vertices or `inscribedDiameter` for the tangent circle. Use `flatBottom` (default) or `vertexRight` for `orientation`. |
 
 For a small plate using the same tools as [Corvus](../Examples/README.md#46-corvus-radial-fixture), add the current document and revision to these arguments.
@@ -245,6 +246,18 @@ To make the center window and two bores from [Norma](../Examples/README.md#77-no
 ```
 
 Set `gauge_size` to 36 mm with `maccad_set_parameters`. Inspect the constraints returned by `maccad_get_sketch` using the IDs from the original receipt. The window width becomes 42 mm, and each bore radius becomes 18 mm. In the complete example, the bushings and frame follow the same parameter.
+
+#### Sketch an arc slot
+
+Pass this profile in `maccad_create_sketch_geometry` or use it as the `profile` of an `addProfile` edit. The centerline starts at 330° (equivalent to −30°), crosses +X and ends at 90°. Both angles are counterclockwise and must be strictly between 0° and 360°.
+
+```json
+{"id":"track","shape":"arcSlot","x":3,"y":-2,"pathRadius":20,"width":6,"startAngleDegrees":330,"sweepDegrees":120}
+```
+
+The inner and outer arcs have radii of 17 and 23 mm. Two semicircles of radius 3 mm close the ends. Supply `"radius":3` in place of `"width":6` to dimension a cap directly. Keep the cap radius smaller than the path radius. For sweeps over 180°, leave enough space between the caps to avoid contact or overlap.
+
+All six dimensions accept formulas. For example, define a length named `gap` and set `"width":"gap"`. Changing `gap` from 6 to 8 mm grows each cap radius from 3 to 4 mm while the centerline stays fixed. Use `profiles.track.constraintIDs` to look up `anchor`, `pathRadius`, `radius`, `startAngle` and `sweep` in `maccad_get_sketch`.
 
 ### Edit a saved sketch
 

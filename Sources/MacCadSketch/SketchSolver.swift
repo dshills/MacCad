@@ -111,7 +111,7 @@ public struct SketchSolver: Sendable {
 
     private func solveComponent(_ draft: SketchDraft, drag: Drag?, expired: () -> Bool) throws -> SketchSolution {
         if expired() { return solution(.nonconvergent, draft, Residual()) }
-        var system = Equations(draft)
+        var system = Equations(try draft.seedingArcSlots())
         let initial = try system.seededVariables()
         let exactDrag = drag.map { Drag($0.reference, to: $0.position) }
         let exact = try solveBranches(system, from: initial, drag: exactDrag, expired: expired)
@@ -588,6 +588,63 @@ private struct ConstraintTopology {
                 if Curve.supportedRadiusRange.contains(radius) { tangentRadii[id] = radius }
             }
         }
+    }
+}
+
+private extension SketchDraft {
+    /// A large angle edit can carry a tangent arc through the 0° seam and
+    /// switch a numerical solve to the complementary arc. Seed only the intact
+    /// slot linkage, then let the normal equations check all constraints and rank.
+    func seedingArcSlots() throws -> Self {
+        guard entities.count >= 7, constraints.contains(where: { $0.kind == .concentric }),
+              constraints.contains(where: { $0.kind == .angle }) else { return self }
+        let positions = Dictionary(uniqueKeysWithValues: entities.indices.map { (entities[$0].id, $0) })
+        let byFirst = Dictionary(grouping: constraints, by: { $0.refs.first })
+        func relation(_ kind: SketchConstraint.Kind, _ refs: [SketchRef]) -> SketchConstraint? {
+            byFirst[refs.first]?.first { $0.kind == kind && $0.refs == refs }
+        }
+        func mate(_ kind: SketchConstraint.Kind, _ ref: SketchRef, _ role: SketchRef.Role) -> CADID? {
+            byFirst[ref]?.first { $0.kind == kind && $0.refs.count == 2 && $0.refs[1].role == role }?.refs[1].entityId
+        }
+        var result = self
+        for bearing in constraints where bearing.kind == .angle && bearing.refs.count == 2 {
+            let base = bearing.refs[0], first = bearing.refs[1]
+            guard let a = base.entityId, let b = first.entityId, let axis = positions[a],
+                  case .line(let p, let q) = entities[axis].curve, relation(.equalLength, [base, first]) != nil,
+                  let c = mate(.angle, first, .entity) else { continue }
+            let baseline: Double
+            if relation(.horizontal, [base]) != nil { baseline = q.x > p.x ? 0 : .pi }
+            else if relation(.vertical, [base]) != nil { baseline = q.y > p.y ? .pi / 2 : -.pi / 2 }
+            else { continue }
+            let origin = SketchRef(b, .start)
+            guard relation(.midpoint, [origin, base]) != nil,
+                  relation(.coincident, [origin, SketchRef(c, .start)]) != nil,
+                  case .point(let center) = relation(.fixPoint, [origin])?.value,
+                  case .scalar(let pathRadius) = relation(.length, [first])?.value,
+                  case .scalar(let startAngle) = bearing.value,
+                  case .scalar(let sweep) = relation(.angle, [first, SketchRef(c, .entity)])?.value,
+                  let outer = mate(.coincident, origin, .center),
+                  let inner = mate(.concentric, SketchRef(outer, .entity), .entity),
+                  let near = mate(.coincident, SketchRef(b, .end), .center),
+                  let far = mate(.coincident, SketchRef(c, .end), .center),
+                  case .scalar(let radius) = relation(.radius, [SketchRef(near, .entity)])?.value else { continue }
+            let loop = [outer, far, inner, near]
+            let indices = (loop + [a, b, c]).compactMap { positions[$0] }
+            guard Set(indices).count == 7,
+                  case .arc(_, _, _, let priorTurn) = entities[indices[0]].curve,
+                  indices.suffix(3).allSatisfy({ entities[$0].construction && entities[$0].curve.kind == .line }),
+                  indices.allSatisfy({ relation(.lockCurve, [entities[$0].wholeReference]) == nil }),
+                  loop.indices.allSatisfy({ i in
+                      guard case .arc(_, _, _, let turn) = entities[indices[i]].curve,
+                            (turn.sign != priorTurn.sign) == (i == 2) else { return false }
+                      let join = [SketchRef(loop[i], .end), SketchRef(loop[(i + 1) % loop.count], .start)]
+                      return relation(.coincident, join) != nil && relation(.tangentAtJoin, join) != nil
+                  }) else { continue }
+            let curves = try arcSlotCurves(center: center, pathRadius: pathRadius, radius: radius,
+                                           startAngle: startAngle, sweep: sweep, baseline: baseline, clockwise: priorTurn < 0)
+            for (index, curve) in zip(indices, curves) { result.entities[index].curve = curve }
+        }
+        return result
     }
 }
 

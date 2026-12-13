@@ -172,6 +172,15 @@ In Command Search you can also type `make this rectangle 60 x 40 mm`, `make sele
 2. Enter the first cap center, center-to-center distance, and overall width. The angle and lengths accept named parameters. Choose **Add Dimensioned Slot** to add two straight sides and two tangent semicircular caps as a fully constrained profile.
 3. Edit an angled slot using the **Angle** driving dimension in the sketch ledger or the named parameter. The first center stays fixed while the second center rotates about it. Use **Cut** for a slot in stock or **Extrude** to make a slot-shaped solid.
 
+## Sketch a dimensioned arc slot
+
+1. In an open sketch, press **Command-K** and choose **Dimensioned Arc Slot**. Enter the X and Y coordinates of the center of the circular path.
+2. Set the **Path Radius** to the distance from that center to the center of either rounded end. **Width** is the full distance across the slot. The inner and outer radii are the path radius minus and plus half the width.
+3. Enter the **Start Angle** counterclockwise from sketch +X and the **Sweep** counterclockwise from that starting ray. Each must be greater than 0° and less than 360°. Use 330° to start 30° below +X. The slot may cross +X.
+4. Choose **Add Dimensioned Arc Slot**. The four arcs form a closed profile with tangent ends. The construction lines let you edit the path radius and angles. Enter named parameters to drive the shape. A slot must retain a positive inner radius and its end caps must stay apart on sweeps greater than 180°.
+
+In [Algol Timing Plate](../Examples/README.md#147-algol-timing-plate) two sketches drive six cuts each. The named angle `track_arc` sets the span between each pair of rounded ends. See [Arc Slot through MCP](mcp.md#sketch-an-arc-slot) to build a track from a plan.
+
 ## Offset a sketch plane
 
 1. Start a sketch on a datum, planar face, or construction plane, or edit an existing sketch. In **Plane offset**, enter a signed length or a named parameter expression. Positive offsets follow the displayed normal.

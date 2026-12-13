@@ -220,6 +220,7 @@ def check(client, scratch):
     check_project_edge(client, scratch)
     check_solved_sketch(client, scratch)
     check_precision_profiles(client, scratch)
+    check_arc_slot(client, scratch)
     check_resize_rectangle(client, scratch)
     check_sketch_copy(client, scratch)
     check_group_clearances(client, scratch)
@@ -1831,6 +1832,69 @@ def check_precision_profiles(client, scratch):
     assert math.isclose(dims[profiles["bore"]["constraintIDs"]["radius"]]["value"], 4)
     assert math.isclose(dims[profiles["pilot"]["constraintIDs"]["radius"]]["value"], 2)
     call("close_document")
+
+
+def check_arc_slot(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def parameters(delta):
+        lengths = [("hub_x", 2 + delta), ("hub_y", -1 - delta), ("track_radius", 19 + delta), ("gap", 5 + delta)]
+        angles = [("bearing", 328 + 2 * delta), ("opening", 118 + 2 * delta)]
+        return [dict(name=name, kind=kind, formula=dict(text=f"{value} {unit}", lengthUnit="mm"))
+                for kind, unit, values in [("length", "mm", lengths), ("angle", "deg", angles)] for name, value in values]
+
+    slot = dict(id="track", shape="arcSlot", x=0, y=0, pathRadius=20, radius=3, startAngleDegrees=30, sweepDegrees=240)
+    for bad in (dict(width=6), dict(pathRadius=3), dict(startAngleDegrees=0), dict(sweepDegrees=-90),
+                dict(sweepDegrees=360), dict(sweepDegrees=350)):
+        trial = call("create_sketch_geometry", revision=0, plane="XY", entities=[], profiles=[dict(slot, **bad)])
+        assert wait_for_plan(client, doc, trial, "failed")["completedSteps"] == 0
+
+    def extrude(steps, profile):
+        steps += [
+            {"command": "maccad_create_sketch_geometry", "as": "outline",
+             "arguments": dict(plane="XY", entities=[], profiles=[profile])},
+            {"command": "maccad_get_sketch", "arguments": dict(sketch="$outline", expectedDegreesOfFreedom=0)},
+            {"command": "maccad_extrude", "arguments": dict(sketch="$outline", distance=5)}]
+        return wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+
+    def check(model, radius, width, sweep):
+        (body,) = model["bodies"]
+        area = radius * math.radians(sweep) * width + math.pi * (width / 2)**2
+        assert math.isclose(body["volumeMM3"], area * 5, abs_tol=1e-5), body
+        return body
+
+    major = extrude([], slot)
+    check(major, 20, 6, 240)
+    call("cancel_plan", planId=major["planId"])
+    driven = dict(id="track", shape="arcSlot", x="hub_x", y="hub_y", pathRadius="track_radius", width="gap",
+                  startAngleDegrees="bearing", sweepDegrees="opening")
+    plan = extrude([{"command": "maccad_set_parameters", "arguments": dict(parameters=parameters(0))}], driven)
+    outline = plan["results"][1]
+    profile = outline["profiles"]["track"]
+    drivers = profile["constraintIDs"]
+    assert len(profile["edgeIDs"]) == 4 and set(drivers) == {"anchor", "pathRadius", "radius", "startAngle", "sweep"}
+    applied = call("apply_plan", planId=plan["planId"])
+    original = check(applied, 19, 5, 118)
+    changed = call("set_parameters", revision=applied["revision"], parameters=parameters(1))
+    updated = check(changed, 20, 6, 120)
+    assert updated["id"] == original["id"]
+    # From 330° through +X to 90°, the two caps extend 3 mm beyond their centers.
+    assert_body_bounds(updated, [0, -15, 0], [26, 21, 5], tolerance=1e-5)
+    dest = str(scratch / "Arc slot.maccad")
+    call("save_document", path=dest)
+    call("close_document")
+    saved = client.call("open_document", path=dest)
+    assert saved["bodies"] == [updated]
+    ledger = client.call("get_sketch", document=saved["id"], sketch=outline["featureID"], list="constraints",
+                         limit=100, expectedDegreesOfFreedom=0)
+    values = {c["id"]: c.get("value") for c in ledger["items"]}
+    assert values[drivers["anchor"]] == [3, -2]
+    for field, expected in dict(pathRadius=20, radius=3, startAngle=330, sweep=120).items():
+        assert math.isclose(values[drivers[field]], expected), values
+    client.call("close_document", document=saved["id"])
 
 
 def check_resize_rectangle(client, scratch):

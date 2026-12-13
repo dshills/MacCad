@@ -1,10 +1,14 @@
 # What’s new in MacCad
 
-[README](../README.md) · [All 146 examples](../Examples/README.md) · [MCP guide](mcp.md)
+[README](../README.md) · [All 147 examples](../Examples/README.md) · [MCP guide](mcp.md)
 
 These exercises use the models and app from the same [source checkout](development.md#build-and-test). The packaged release may be older. Duplicate the entire `.maccad` package in Finder and open the copy with **File → Open**. To change a named dimension, choose **Model → Parameters…**, edit the value, then **Preview → Apply**.
 
 [Sheet metal](#roll-a-hinge-and-check-its-blank) · [Loft and Shell](#change-a-passage-while-keeping-its-connections-fixed) · [Motion](#catch-a-tight-spot-between-sampled-positions) · [Variants](#compare-two-versions-of-a-part) · [Studio](#save-the-shot-and-reproduce-it) · [MCP](#automate-the-same-checks)
+
+## Sketch a curved adjustment slot
+
+[Dimensioned Arc Slot](sketching.md#sketch-a-dimensioned-arc-slot) draws two concentric arcs and rounds the ends. Change a single parameter in [Algol Timing Plate](../Examples/README.md#147-algol-timing-plate) to lengthen twelve curved slots without moving their starting rollers.
 
 ## Keep the bore or exterior fixed on a sweep
 

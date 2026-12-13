@@ -1119,6 +1119,100 @@ public struct SketchDraft: Equatable, Sendable {
         return SlotDimensions(anchor: anchor.id, centerDistance: span.id, radius: drivingRadius.id, angle: angleID)
     }
 
+    public struct ArcSlotDimensions: Sendable {
+        public let anchor: CADID, pathRadius: CADID, radius: CADID, startAngle: CADID, sweep: CADID
+    }
+
+    /// The cap radius is half the slot width. Both angles are counterclockwise in radians,
+    /// with the first measured from local +X and the second from the first radial guide.
+    @discardableResult
+    public mutating func positionedArcSlot(center: Point2, pathRadius: Double, radius: Double,
+                                          startAngle: Double, sweep: Double) throws -> ArcSlotDimensions {
+        let curves = try arcSlotCurves(center: center, pathRadius: pathRadius, radius: radius,
+                                       startAngle: startAngle, sweep: sweep)
+        let profile = curves.prefix(4).map { SketchEntity($0) }
+        guard !entities.contains(where: { existing in
+            existing.contributesToProfile && profile.contains { $0.curve.coincidesWithWholeCurve(existing.curve) }
+        }) else {
+            throw SketchError.invalid("An arc slot edge would coincide with an existing profile curve.")
+        }
+        let guides = curves.suffix(3).map { SketchEntity($0, construction: true) }
+        let base = guides[0], first = guides[1], last = guides[2]
+        let origin = SketchRef(first.id, .start)
+        let anchor = SketchConstraint(.fixPoint, [origin], .point(center))
+        let path = SketchConstraint(.length, [first.wholeReference], .scalar(pathRadius))
+        let cap = SketchConstraint(.radius, [profile[3].wholeReference], .scalar(radius))
+        let bearing = SketchConstraint(.angle, [base.wholeReference, first.wholeReference], .scalar(startAngle))
+        let turn = SketchConstraint(.angle, [first.wholeReference, last.wholeReference], .scalar(sweep))
+        let joins = Self.closedLoopCoincidences(profile.map(\.id))
+        // The two tangencies at the far cap determine its radius and the length
+        // of the last spoke. Driving either again would overconstrain the loop.
+        entities += profile + guides
+        constraints += [
+            anchor, path, cap, bearing, turn,
+            SketchConstraint(.horizontal, [base.wholeReference]),
+            SketchConstraint(.equalLength, [base.wholeReference, first.wholeReference]),
+            SketchConstraint(.midpoint, [origin, base.wholeReference]),
+            SketchConstraint(.coincident, [origin, SketchRef(last.id, .start)]),
+            SketchConstraint(.coincident, [origin, SketchRef(profile[0].id, .center)]),
+            SketchConstraint(.concentric, [profile[0].wholeReference, profile[2].wholeReference]),
+            SketchConstraint(.coincident, [SketchRef(first.id, .end), SketchRef(profile[3].id, .center)]),
+            SketchConstraint(.coincident, [SketchRef(last.id, .end), SketchRef(profile[1].id, .center)])
+        ] + joins + joins.map { SketchConstraint(.tangentAtJoin, $0.refs) }
+        return ArcSlotDimensions(anchor: anchor.id, pathRadius: path.id, radius: cap.id, startAngle: bearing.id, sweep: turn.id)
+    }
+
+    /// The profile follows the outer wall, far cap, reversed inner wall and near cap.
+    /// Construction lines follow in baseline, first-spoke and last-spoke order.
+    func arcSlotCurves(center: Point2, pathRadius: Double, radius: Double, startAngle: Double, sweep: Double,
+                       baseline: Double = 0, clockwise: Bool = false) throws -> [Curve] {
+        guard startAngle > 0, startAngle < 2 * .pi, sweep > 0, sweep < 2 * .pi else {
+            throw SketchError.invalid("Enter a start angle and sweep greater than 0° and less than 360°.")
+        }
+        guard Curve.supportedRadiusRange.contains(radius), Curve.supportedRadiusRange.contains(pathRadius),
+              Curve.supportedRadiusRange.contains(pathRadius + radius) else {
+            throw SketchError.invalid("Use radii of at least 0.001 mm and keep the outside radius at or below 100,000 mm.")
+        }
+        let inner = pathRadius - radius
+        guard Curve.supportedRadiusRange.contains(inner) else {
+            throw SketchError.invalid("Leave at least 0.001 mm of radius inside the arc slot.")
+        }
+        // A mirrored angle constraint holds the positive complement of the
+        // original angle, while the reflected outer arc runs clockwise.
+        let start = Curve.positiveAngle(baseline + startAngle)
+        let turn = clockwise ? sweep - 2 * .pi : sweep
+        let capTurn = clockwise ? -Double.pi : Double.pi
+        let chordFactor = 2 * sin(abs(turn) / 2)
+        guard inner * chordFactor > SketchSolver.linearTolerance else {
+            throw SketchError.invalid("Increase the arc slot's inner radius or separate the ends of its inner arc.")
+        }
+        // Only reflex sweeps face the semicircular caps toward one another.
+        guard abs(turn) <= .pi || pathRadius * chordFactor - 2 * radius > SketchSolver.linearTolerance else {
+            throw SketchError.invalid("Reduce the arc slot sweep or width so the end caps do not touch or overlap.")
+        }
+        let end = Curve.positiveAngle(start + turn)
+        func pathPoint(_ angle: Double) -> Point2 { center + pathRadius * SketchRotation(angle: angle, pivot: .zero).x }
+        let first = pathPoint(start), last = pathPoint(end)
+        let halfAxis = (pathRadius / 2) * SketchRotation(angle: baseline, pivot: .zero).x
+        var extrema = [first, last]
+        for i in 0..<4 {
+            let angle = Double(i) * .pi / 2
+            if Curve.positiveAngle(clockwise ? start - angle : angle - start) <= abs(turn) { extrema.append(pathPoint(angle)) }
+        }
+        let margin = Point2(repeating: radius)
+        guard coordinateSpace.contains(center - halfAxis), coordinateSpace.contains(center + halfAxis),
+              extrema.allSatisfy({ coordinateSpace.contains($0 - margin) && coordinateSpace.contains($0 + margin) }) else {
+            throw SketchError.invalid("Place the entire arc slot and its guides within the sketch coordinate range.")
+        }
+        return [
+            .arc(center: center, radius: pathRadius + radius, startAngle: start, sweep: turn),
+            .arc(center: last, radius: radius, startAngle: end, sweep: capTurn),
+            .arc(center: center, radius: inner, startAngle: end, sweep: -turn),
+            .arc(center: first, radius: radius, startAngle: Curve.positiveAngle(start + .pi), sweep: capTurn),
+            .line(center - halfAxis, center + halfAxis), .line(center, first), .line(center, last)
+        ]
+    }
+
     public mutating func centeredCircle(between first: SketchRef, and second: SketchRef, radius: Double) throws {
         guard let a = point(first), let b = point(second) else { throw SketchError.invalid("Select two sketch points.") }
         let diagonal = SketchEntity(.line(a, b), construction: true)

@@ -9337,3 +9337,83 @@ final class CutWorkflowTests: XCTestCase {
     }
 
 }
+
+extension CutWorkflowTests {
+    @MainActor func testArcSlotCutReplaysAMajorSweepAcrossZeroWithoutChangingTheStockIdentity() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(80, 80), thickness: 8)
+        func dimensions(_ r: Int, _ width: Int, _ start: Int, _ sweep: Int) throws -> [DocumentParameter] {
+            try [.init(name: "path_radius", kind: .length, formula: .init("\(r) mm", unit: .mm)),
+                 .init(name: "slot_width", kind: .length, formula: .init("\(width) mm", unit: .mm)),
+                 .init(name: "clocking", kind: .angle, formula: .init("\(start) deg", unit: .mm)),
+                 .init(name: "travel_arc", kind: .angle, formula: .init("\(sweep) deg", unit: .mm))]
+        }
+        try await setParameters(dimensions(20, 6, 25, 90), in: history)
+        var draft = SketchDraft()
+        let ids = try draft.positionedArcSlot(center: Point2(40, 40), pathRadius: 20, radius: 3,
+                                              startAngle: 25 * .pi / 180, sweep: .pi / 2)
+        let bindings = [(ids.pathRadius, "path_radius"), (ids.radius, "slot_width / 2"),
+                        (ids.startAngle, "clocking"), (ids.sweep, "travel_arc")]
+        let sketch = Feature(.sketch(.init(frame: .init(.xy), draft: draft)), inputs: [.datum(.xy)],
+                             expressions: try bindings.map { .init(field: .sketchDimension(.scalar($0.0)),
+                                                                   formula: try .init($0.1, unit: .mm)) })
+        try await append([sketch], to: history)
+        let cut = try await add(.extrude(.init(distance: 8, mode: .cut, extent: .throughAll)),
+                                inputs: [.profile(sketch.id), .target(stock.version)], to: history)
+        let original = try firstBody(in: history)
+        XCTAssertEqual(original.scene.properties.volume, (6400 - 69 * .pi) * 8, accuracy: 1e-4)
+        try await setParameters(dimensions(23, 8, 315, 205), in: history, checkDownstream: true)
+        let saved = try await roundTrip(history, named: "Arc Slot.maccad")
+        let body = try firstBody(in: saved)
+        XCTAssertEqual(body.id, stock.id)
+        XCTAssertEqual(body.version.featureId, cut.id)
+        let area = 23 * 8 * (205 * Double.pi / 180) + 16 * Double.pi
+        XCTAssertEqual(body.scene.properties.volume, (6400 - area) * 8, accuracy: 1e-4)
+        let solved = try XCTUnwrap(saved.sketches[sketch.id]?.solution)
+        XCTAssertEqual(solved.status, .fullyConstrained)
+        XCTAssertEqual(solved.sketch.entities.map(\.id), draft.entities.map(\.id))
+        let caps = solved.sketch.entities.compactMap { item -> Point2? in
+            guard !item.construction, case .arc(let center, let r, _, _) = item.curve,
+                  abs(r - 4) < 1e-6 else { return nil }
+            return center
+        }
+        XCTAssertEqual(caps.count, 2)
+        for angle in [315.0, 520.0] {
+            let a = angle * .pi / 180
+            let center = Point2(40, 40) + 23 * Point2(cos(a), sin(a))
+            XCTAssertTrue(caps.contains { simd_distance($0, center) < 1e-6 })
+        }
+    }
+}
+
+extension CutWorkflowTests {
+    @MainActor func testArcSlotPrecisionCommandBindsWidthAndLeavesTheSketchIntactAfterOverlap() async throws {
+        let history = makeHistory()
+        try await setParameters([.init(name: "clear_width", kind: .length, formula: try .init("6 mm", unit: .mm))], in: history)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        doc.showSketch()
+        XCTAssertEqual(CommandSearch.Command.matching("Dimensioned Arc Slot", in: doc).first, .dimensionedArcSlot)
+        func insert(_ degrees: Double) throws {
+            doc.addDimensionedArcSlot(centerX: .init(value: 10), centerY: .init(value: 15), pathRadius: .init(value: 20),
+                                       width: .init(value: 6, formula: try .init("clear_width", unit: .mm)),
+                                       startAngle: .init(value: .pi / 6), sweep: .init(value: degrees * .pi / 180))
+        }
+        try insert(105)
+        try await waitUntil { !doc.isSolvingSketchDraft }
+        let sketch = try XCTUnwrap(doc.sketch)
+        XCTAssertEqual(sketch.status, .fullyConstrained)
+        XCTAssertEqual(sketch.dimensionFormulas.count, 1)
+        let arcs = sketch.draft.entities.filter(\.contributesToProfile)
+        XCTAssertEqual(arcs.count, 4)
+        let radii = arcs.compactMap(\.curve.radius).sorted()
+        XCTAssertEqual(radii.count, 4)
+        for (actual, expected) in zip(radii, [3.0, 3, 17, 23]) {
+            XCTAssertEqual(actual, expected, accuracy: 1e-6)
+        }
+        try insert(355)
+        try await waitUntil { !doc.isSolvingSketchDraft }
+        XCTAssertNotNil(doc.error)
+        XCTAssertEqual(doc.sketch?.draft, sketch.draft)
+        XCTAssertEqual(doc.sketch?.dimensionFormulas, sketch.dimensionFormulas)
+    }
+}
