@@ -940,16 +940,19 @@ Call `maccad_list_motions` with the document ID. Choose a saved slider, hinge or
 
 Call `maccad_check_travel` with `document`, `revision`, `motionID` (the saved joint or drive ID) and `target` (an absolute position in millimeters for sliders or radians for hinges and screw drives). The check starts at the saved pose and leaves the assembly unchanged. Adaptive sampling is enabled by default. Set `adaptive: false` for the five-position check.
 
+Optionally set `minimumClearanceMM` to a nonnegative distance, including when the target is an angle. Zero (the default) permits contact. Positive values flag contact and gaps below the threshold for pairs involving a moving body. In [Ara](../Examples/README.md#61-ara-clearance-tower), use `target: 106` and `minimumClearanceMM: 1`. Expect `belowMinimum` near 40.084 mm, with `firstSampledOverlap` null.
+
 Check `travelStatus` before accepting motion.
 
 | Status | Meaning |
 | --- | --- |
-| `clear` | Adaptive verified every interval against positive shared volume for this rigid motion. Touching faces are allowed. |
+| `clear` | Adaptive verified every interval against the requested gap, or against positive volume overlap at zero. |
+| `belowMinimum` | A sampled gap fell short. Inspect `shortfalls` for both body IDs and `distanceMM`. An observed overlap takes precedence. |
 | `observedOverlap` | A pose had positive shared volume. Check `firstSampledOverlap` and the body pair. |
-| `unresolved` | No overlap was observed, but the check could not rule one out throughout travel. Try a shorter range. |
-| `sampledOnly` | Quick tested five positions. Check the samples for overlaps. The intervals remain unchecked. |
+| `unresolved` | No violation was observed, but the check could not rule one out throughout travel. Try a shorter range. |
+| `sampledOnly` | Quick tested five positions. Check the samples for overlaps and shortfalls. The intervals remain unchecked. |
 
-Read `samples` in travel order. Each sample includes a position, any overlapping body IDs and shared volumes in mm³, and any issues that prevented verification. `firstSampledOverlap` gives the first position where overlap was observed, or null. `samplesComplete` describes verification of the sampled positions only.
+Read `samples` in travel order. Each sample includes a position, `overlaps` with volumes in mm³, `shortfalls` with gaps in mm and any issues that prevented verification. `firstSampledViolation` includes both kinds of failure and is null if neither occurred. `firstSampledOverlap` gives the first position where overlap was observed, or null. `samplesComplete` describes verification of the sampled positions only.
 
 Adaptive returns one entry per consecutive pair of samples in `intervals`, with `from`, `to` and `status`. A status of `observedOverlap` means at least one endpoint had an overlap. Other intervals can still be unresolved. Quick sets `sampledOnly` to true and returns an empty interval list. See [assembly motion](solid-modeling.md#connect-bodies-and-check-motion) for the assumptions behind interval verification.
 

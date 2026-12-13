@@ -176,6 +176,7 @@ struct AssemblyMotionEditor: View {
     @State private var selectedID: CADID?
     @State private var travelRequest: TravelRequest?
     @State private var adaptiveTravel = true
+    @State private var minimumGapText = "0"
     @Environment(\.colorScheme) private var colorScheme
     @FocusState private var editingText: TextInput?
 
@@ -603,6 +604,11 @@ struct AssemblyMotionEditor: View {
         .disabled(isPickingFace)
     }
 
+    private var minimumGap: Double? {
+        guard let value = try? Dimensions.length(minimumGapText, unit: unit), value >= 0, value.isFinite else { return nil }
+        return value
+    }
+
     private func travelControls(_ id: CADID, layout: AssemblyConfiguration?, enabled: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Picker("Travel check", selection: $adaptiveTravel) {
@@ -612,13 +618,23 @@ struct AssemblyMotionEditor: View {
             .pickerStyle(.segmented).labelsHidden()
             .disabled(document.isWorking)
             .onChange(of: adaptiveTravel) { travelRequest = nil }
-            Button("Check Travel", systemImage: "ruler") {
-                guard let layout else { return }
-                travelRequest = TravelRequest(joint: id, layout: layout)
-                document.checkAssemblyTravel(id, configuration: layout, adaptive: adaptiveTravel)
+            LabeledContent("Minimum gap (\(unit.rawValue))") {
+                TextField("Minimum gap", text: $minimumGapText).labelsHidden().frame(width: 74)
+                    .multilineTextAlignment(.trailing)
+                    .disabled(document.isWorking)
+                    .onChange(of: minimumGapText) { travelRequest = nil }
             }
-            .disabled(!enabled || document.isWorking)
-            .help(enabled ? "Test for overlaps along the motion from the saved to the proposed position"
+            .help("Zero checks for volume overlap. A positive value also checks for contact and smaller gaps.")
+            if minimumGap == nil {
+                Text("Enter a nonnegative gap.").font(.caption).foregroundStyle(style.invalid)
+            }
+            Button("Check Travel", systemImage: "ruler") {
+                guard let layout, let minimumGap else { return }
+                travelRequest = TravelRequest(joint: id, layout: layout)
+                document.checkAssemblyTravel(id, configuration: layout, adaptive: adaptiveTravel, minimumClearance: minimumGap)
+            }
+            .disabled(!enabled || document.isWorking || minimumGap == nil)
+            .help(enabled ? "Test for overlaps and clearance along the motion from the saved to the proposed position"
                   : "Change the position to check travel")
         }
     }
@@ -648,8 +664,14 @@ struct AssemblyMotionEditor: View {
                 LabeledContent("\(first) and \(second)", value: volume(overlap.volume))
                     .font(.caption).fixedSize(horizontal: false, vertical: true)
             }
-            if !report.isComplete && !report.overlaps.isEmpty {
-                Text("Overlap check incomplete.").font(.caption).foregroundStyle(style.count)
+            ForEach(Array(report.shortfalls.enumerated()), id: \.offset) { _, gap in
+                let first = bodyNames.label(for: gap.firstBodyID)
+                let second = bodyNames.label(for: gap.secondBodyID)
+                LabeledContent("\(first) and \(second)", value: gap.distance == 0 ? "Contact" : amount(gap.distance, kind: .slider))
+                    .font(.caption).fixedSize(horizontal: false, vertical: true)
+            }
+            if !report.isComplete && report.hasViolation {
+                Text("Check incomplete.").font(.caption).foregroundStyle(style.count)
             }
             if !report.issues.isEmpty {
                 DisclosureGroup("Unverified Checks") {
@@ -672,22 +694,28 @@ struct AssemblyMotionEditor: View {
                 Text("Travel Check").font(.caption.weight(.semibold))
                 let coverage = AssemblyInterference.travelCoverage(samples)
                 if coverage == nil {
-                    Text("\(samples.count) positions sampled. Overlap between samples is possible.")
+                    Text("\(samples.count) positions sampled. Gaps and overlaps between samples are unverified.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 } else {
                     let cleared = samples.filter { $0.toNext == .clear }.count
                     Text("\(cleared) of \(samples.count - 1) intervals verified clear.")
                         .font(.caption).foregroundStyle(.secondary)
                     if samples.contains(where: { $0.toNext == .unresolved }) {
-                        Label("Unresolved intervals may contain overlaps. Try a shorter range.", systemImage: "questionmark.diamond")
+                        Label("Unresolved intervals may contain smaller gaps or overlaps. Try a shorter range.", systemImage: "questionmark.diamond")
                             .font(.caption).foregroundStyle(style.count).fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                if let first = samples.first(where: { !$0.report.overlaps.isEmpty }) {
+                if let first = samples.first(where: { $0.report.hasViolation }) {
                     let position = signed ? signedAngle(first.value) : amount(first.value, kind: kind)
-                    Label("First observed overlap at \(position)", systemImage: "exclamationmark.triangle")
+                    let issue = first.report.overlaps.isEmpty ? "gap below minimum" : "overlap"
+                    Label("First observed \(issue) at \(position)", systemImage: "exclamationmark.triangle")
                         .font(.caption.weight(.medium)).foregroundStyle(style.invalid)
                     overlapSummary(first.report)
+                    if first.report.overlaps.isEmpty, let collision = samples.first(where: { !$0.report.overlaps.isEmpty }) {
+                        let at = signed ? signedAngle(collision.value) : amount(collision.value, kind: kind)
+                        Label("Also observed overlap at \(at)", systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption).foregroundStyle(style.invalid)
+                    }
                     Button("Preview This Position", systemImage: "eye") {
                         if let draft = selectedDrive {
                             updateDrive(draft.id, livePreview: true) { $0.angle = NumberDraft(first.value, kind: .hinge, unit: unit) }
@@ -698,10 +726,10 @@ struct AssemblyMotionEditor: View {
                     .disabled(document.isWorking || isPickingFace || first.value == samples.last?.value)
                     .help("Replace the draft position with this sample and preview the assembly")
                 } else if coverage == .clear {
-                    Label("No volume overlap throughout travel", systemImage: "checkmark.circle")
+                    Label(minimumGap == 0 ? "No volume overlap throughout travel" : "Minimum gap verified throughout travel", systemImage: "checkmark.circle")
                         .font(.caption).foregroundStyle(style.valid)
                 } else if coverage == nil && samples.allSatisfy({ $0.report.isComplete }) {
-                    Label("No overlaps at sampled positions", systemImage: "checkmark.circle")
+                    Label(minimumGap == 0 ? "No overlaps at sampled positions" : "Gap met at sampled positions", systemImage: "checkmark.circle")
                         .font(.caption).foregroundStyle(style.valid)
                 }
                 if samples.count > AssemblyInterference.travelSampleCount {
@@ -737,6 +765,9 @@ struct AssemblyMotionEditor: View {
                     }
                 }.font(.caption)
             }
+            if sample.report.hasViolation {
+                DisclosureGroup("Body pairs") { overlapSummary(sample.report) }.font(.caption)
+            }
             if sample.toNext == .unresolved, index + 1 < samples.count {
                 let end = samples[index + 1].value
                 let next = signed ? signedAngle(end) : amount(end, kind: kind)
@@ -756,17 +787,21 @@ struct AssemblyMotionEditor: View {
     }
 
     private func overlapTitle(_ report: AssemblyInterference.Report) -> String {
+        if !report.shortfalls.isEmpty {
+            let gaps = "\(report.shortfalls.count) below minimum"
+            return report.overlaps.isEmpty ? gaps : "\(report.overlaps.count) overlap · " + gaps
+        }
         if report.overlaps.isEmpty { return report.isComplete ? "No overlaps" : "Overlap check incomplete" }
         let count = report.overlaps.count
         return "\(count) \(count == 1 ? "overlap" : "overlaps")"
     }
 
     private func overlapIcon(_ report: AssemblyInterference.Report) -> String {
-        report.isComplete && report.overlaps.isEmpty ? "checkmark.circle" : "exclamationmark.triangle"
+        report.isComplete && !report.hasViolation ? "checkmark.circle" : "exclamationmark.triangle"
     }
 
     private func overlapColor(_ report: AssemblyInterference.Report) -> Color {
-        report.overlaps.isEmpty ? (report.isComplete ? style.valid : style.count) : style.invalid
+        report.hasViolation ? style.invalid : (report.isComplete ? style.valid : style.count)
     }
 
     private func volume(_ cubicMillimeters: Double) -> String {

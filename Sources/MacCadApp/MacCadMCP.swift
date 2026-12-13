@@ -261,8 +261,8 @@ struct MacCadMCP {
         tool("list_motions", "List saved hinges, sliders and screw drives with current positions, units, travel limits and any diagnostics.", readOnly: true),
         tool("set_motion", "Preview an absolute position on a saved motion from maccad_list_motions. Use mm for sliders and radians for hinges or screw drives. Check travel separately for collisions. Apply or cancel the returned plan.",
              ["motionID": string, "target": number, "revision": integer], requiring: ["motionID", "target", "revision"]),
-        tool("check_travel", "Check a saved joint or screw drive without changing the model. Use millimeters for a slider and radians for a hinge or screw drive. Adaptive checks return travelStatus and intervals. Only clear excludes positive-volume overlap throughout the path. Unresolved or sampledOnly can miss collisions.",
-             ["motionID": string, "target": number, "adaptive": boolean, "revision": integer],
+        tool("check_travel", "Check a saved joint or screw drive without changing the model. Use millimeters for a slider and radians for a hinge or screw drive. Adaptive checks return travelStatus and intervals. Optional minimumClearanceMM checks a running gap for pairs involving moving bodies. Zero checks only volume overlap. Only clear verifies every interval. Unresolved or sampledOnly can miss collisions.",
+             ["motionID": string, "target": number, "adaptive": boolean, "minimumClearanceMM": number, "revision": integer],
              requiring: ["motionID", "target", "revision"], readOnly: true),
         tool("shop_drawing", "Show, save, or export a body-specific shop drawing. Set useCurrentSection to copy the assembled viewport section. Choose PDF, SVG, or DXF with the export path extension.",
              ["body": string, "action": choice(["show", "saveLayout", "export"]), "settings": object,
@@ -1900,7 +1900,9 @@ struct MacCadMCP {
         let move = try motionChange(args, in: doc.part)
         let adaptive = try args.optional("adaptive") ?? true
         let evaluation = doc.part.evaluationID
-        let samples = try await doc.assemblyTravelSamples(move.id, configuration: move.configuration, adaptive: adaptive)
+        let minimum: Double = try args.optional("minimumClearanceMM") ?? 0
+        let samples = try await doc.assemblyTravelSamples(move.id, configuration: move.configuration, adaptive: adaptive,
+                                                          minimumClearance: minimum)
         try Task.checkCancellation()
         guard evaluation == doc.part.evaluationID else { throw MCPFailure("The model changed. Check travel again.") }
         let results: [Object] = samples.map { sample in
@@ -1916,7 +1918,10 @@ struct MacCadMCP {
                 case .poseUnavailable(let reason): ["kind": "poseUnavailable", "reason": reason]
                 }
             }
-            return ["position": sample.value, "overlaps": overlaps, "issues": issues]
+            let shortfalls: [Object] = sample.report.shortfalls.map {
+                ["firstBody": $0.firstBodyID.description, "secondBody": $0.secondBodyID.description, "distanceMM": $0.distance]
+            }
+            return ["position": sample.value, "overlaps": overlaps, "issues": issues, "shortfalls": shortfalls]
         }
         let first = samples.first { !$0.report.overlaps.isEmpty }
         let intervals: [Object] = zip(samples, samples.dropFirst()).compactMap { a, b in
@@ -1928,6 +1933,8 @@ struct MacCadMCP {
                 "adaptive": adaptive, "samples": results, "sampledOnly": coverage == nil,
                 "travelStatus": coverage?.rawValue ?? "sampledOnly", "intervals": intervals,
                 "samplesComplete": samples.count >= AssemblyInterference.travelSampleCount && samples.allSatisfy(\.report.isComplete),
+                "minimumClearanceMM": minimum,
+                "firstSampledViolation": samples.first(where: { $0.report.hasViolation }).map { $0.value as Any } ?? NSNull(),
                 "firstSampledOverlap": first.map { $0.value as Any } ?? NSNull()]
     }
 

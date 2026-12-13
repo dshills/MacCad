@@ -548,6 +548,17 @@ public struct BodyClearance: Sendable, Equatable {
     public let secondPoint: SIMD3<Double>
     public let overlapMesh: DisplayMesh?
 
+    /// Absorb only coordinate-scale rounding when comparing a measured gap with a nominal minimum.
+    public func fallsBelow(_ minimum: Double) -> Bool {
+        let magnitude = max(simd_reduce_max(simd_abs(firstPoint)), simd_reduce_max(simd_abs(secondPoint)))
+        return Self.fallsBelow(minimum, distance: distance, magnitude: magnitude)
+    }
+
+    static func fallsBelow(_ minimum: Double, distance: Double, magnitude: Double) -> Bool {
+        if distance == 0 { return minimum > 0 }
+        return minimum - distance > max(1e-12, 8 * magnitude.ulp)
+    }
+
     public static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.distance == rhs.distance && lhs.overlapVolume == rhs.overlapVolume &&
             lhs.firstPoint == rhs.firstPoint && lhs.secondPoint == rhs.secondPoint &&

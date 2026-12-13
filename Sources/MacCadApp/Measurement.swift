@@ -199,11 +199,7 @@ struct ClearanceReport {
         init(_ reading: BodyClearance, minimum: Double) {
             if reading.overlapVolume > 0 { self = .overlap; return }
             if reading.distance == 0 { self = .contact; return }
-            // Subtracting world points can lose a few bits even for a nominally exact gap.
-            // Retain the raw OCCT distance and absorb only coordinate-scale rounding at equality.
-            let magnitude = max(simd_reduce_max(simd_abs(reading.firstPoint)), simd_reduce_max(simd_abs(reading.secondPoint)))
-            let roundoff = max(1e-12, 8 * magnitude.ulp)
-            self = minimum - reading.distance > roundoff ? .belowMinimum : .clear
+            self = reading.fallsBelow(minimum) ? .belowMinimum : .clear
         }
     }
     struct Pair {

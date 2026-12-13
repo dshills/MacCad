@@ -790,4 +790,14 @@ On a copy, change `rail_bow` from **24 mm** to **−14 mm**. The ten copper duct
 
 Open **Saved Views → Bench** to see the target behind the upper mirror. Recall **One bounce**, then **Two bounces**. The camera stays fixed. The lower mirror now shows all four target rings via the upper mirror. In **Photo Studio**, switch back to **1 Bounce** to hide the rings again. This exercise requires Metal ray tracing from render shaders.
 
+### 61 Ara Clearance Tower
+
+[Editable assembly](61%20Ara%20Clearance%20Tower.maccad) · [Check motion](../docs/solid-modeling.md#connect-bodies-and-check-motion) · [MCP](../docs/mcp.md#check-assembly-travel)
+
+| Start at 6 mm | Beside the brass feeler at 44 mm |
+| --- | --- |
+| [![Blue carriage at the foot of a four-post tower](screenshots/61-ara-start.png)](screenshots/61-ara-start.png) | [![Blue carriage passing the brass feeler with a 0.4 mm gap](screenshots/61-ara-gauge.png)](screenshots/61-ara-gauge.png) |
+
+In **Model → Assembly Motion…**, choose **Lift**, enter **106 mm** and set **Minimum gap** to **1 mm**. Run **Check Travel** with **Quick**, then **Adaptive**. Only Adaptive catches the approach near **40.084 mm**. Try **0.3 mm** instead. The full path clears. To measure the closest gap yourself, apply **44 mm** on a copy and check **Carriage** against **Brass feeler** in **Measure → Interference**. Expect **0.4 mm** and zero shared volume.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

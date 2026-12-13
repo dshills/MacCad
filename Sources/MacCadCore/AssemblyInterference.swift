@@ -10,6 +10,13 @@ public enum AssemblyInterference {
         public let volume: Double
     }
 
+    public struct Shortfall: Equatable, Sendable {
+        public let firstBodyID: CADID
+        public let secondBodyID: CADID
+        /// Measured gap in mm. Shared volumes are reported separately as overlaps.
+        public let distance: Double
+    }
+
     public enum Issue: Equatable, Sendable {
         case unavailableBody(CADID)
         case pairUnverified(first: CADID, second: CADID, reason: String)
@@ -19,9 +26,12 @@ public enum AssemblyInterference {
 
     public struct Report: Equatable, Sendable {
         public let overlaps: [Overlap]
+        public let shortfalls: [Shortfall]
+        public var hasViolation: Bool { !overlaps.isEmpty || !shortfalls.isEmpty }
         public let issues: [Issue]
 
-        public init(overlaps: [Overlap] = [], issues: [Issue] = []) {
+        public init(overlaps: [Overlap] = [], shortfalls: [Shortfall] = [], issues: [Issue] = []) {
+            self.shortfalls = shortfalls
             self.overlaps = overlaps
             self.issues = issues
         }
@@ -40,7 +50,7 @@ public enum AssemblyInterference {
     }
 
     public enum Coverage: String, Sendable {
-        case clear, observedOverlap, unresolved
+        case clear, observedOverlap, belowMinimum, unresolved
     }
 
     /// The nonrotating branch of a screw drive has a different motion from the
@@ -58,7 +68,9 @@ public enum AssemblyInterference {
 
     /// Supply all native bodies at the pose, including hidden bodies. Check each pair with at least one moving body.
     /// Pass all active body IDs to check the entire assembly at its current pose.
-    public static func check(bodies: [EvaluatedBody], moving: Set<CADID>, using geometry: GeometryService) async throws -> Report {
+    public static func check(bodies: [EvaluatedBody], moving: Set<CADID>, minimumClearance: Double = 0,
+                             using geometry: GeometryService) async throws -> Report {
+        try validateClearance(minimumClearance)
         try Task.checkCancellation()
         guard !moving.isEmpty else { return Report() }
 
@@ -72,22 +84,38 @@ public enum AssemblyInterference {
             return true
         }
         var issues = unavailable.sorted().map(Issue.unavailableBody)
-        var overlaps: [Overlap] = []
+        var overlaps: [Overlap] = [], shortfalls: [Shortfall] = []
+        func report() -> Report { Report(overlaps: overlaps, shortfalls: shortfalls, issues: issues) }
         var probes = 0
 
         for (index, movingBody) in eligible.enumerated() where moving.contains(movingBody.id) {
             for (otherIndex, otherBody) in eligible.enumerated() where otherBody.id != movingBody.id {
                 try Task.checkCancellation()
                 if otherIndex < index && moving.contains(otherBody.id) { continue }
-                guard boundsMayOverlap(movingBody.scene.properties, otherBody.scene.properties) else { continue }
+                let a = movingBody.scene.properties, b = otherBody.scene.properties
+                guard needsProbe(a.minimum, a.maximum, b.minimum, b.maximum, minimumClearance) else { continue }
                 guard probes < maximumPairProbes else {
                     issues.append(.probeLimit)
-                    return Report(overlaps: overlaps, issues: issues)
+                    return report()
                 }
                 probes += 1
                 let (first, second) = index < otherIndex ? (movingBody, otherBody) : (otherBody, movingBody)
                 do {
-                    let volume = try await geometry.overlapVolume(between: first.scene.solid, and: second.scene.solid)
+                    let volume: Double
+                    if minimumClearance > 0 {
+                        let gap = try await geometry.clearance(between: first.scene.solid, and: second.scene.solid,
+                                                               includeOverlapMesh: false)
+                        guard gap.distance.isFinite, gap.distance >= 0 else {
+                            issues.append(.pairUnverified(first: first.id, second: second.id, reason: "Invalid clearance."))
+                            continue
+                        }
+                        volume = gap.overlapVolume
+                        if volume == 0, gap.fallsBelow(minimumClearance) {
+                            shortfalls.append(.init(firstBodyID: first.id, secondBodyID: second.id, distance: gap.distance))
+                        }
+                    } else {
+                        volume = try await geometry.overlapVolume(between: first.scene.solid, and: second.scene.solid)
+                    }
                     try Task.checkCancellation()
                     guard volume.isFinite, volume >= 0 else {
                         issues.append(.pairUnverified(first: first.id, second: second.id, reason: "OCCT returned an invalid overlap volume."))
@@ -103,7 +131,7 @@ public enum AssemblyInterference {
             }
         }
         try Task.checkCancellation()
-        return Report(overlaps: overlaps, issues: issues)
+        return report()
     }
 
     public enum TravelSampling: Sendable {
@@ -116,7 +144,7 @@ public enum AssemblyInterference {
 
     /// Freeze all other controls and solve a single joint or screw against a fixed model.
     public static func checkTravel(_ id: CADID, in before: PartEvaluation, baseline: AssemblyConfiguration,
-                                   configuration prepared: AssemblyConfiguration, adaptive: Bool,
+                                   configuration prepared: AssemblyConfiguration, adaptive: Bool, minimumClearance: Double = 0,
                                    using service: GeometryService) async throws -> [Sample] {
         let sampling: TravelSampling
         let axialPosition: @Sendable (Double) throws -> Double
@@ -153,7 +181,7 @@ public enum AssemblyInterference {
         } else {
             throw SketchError.invalid("Choose a hinge, slider, or screw drive to check travel.")
         }
-        return try await checkMotion(from: start, to: end, moving: moving, sampling: sampling, using: service) { value in
+        return try await checkMotion(from: start, to: end, moving: moving, sampling: sampling, minimumClearance: minimumClearance, using: service) { value in
             let sample = try configurationAt(value)
             let result = try await AssemblyJoint.solve(sample.joints, drives: sample.drives, in: before, using: service)
             let placementIssues = Array(result.diagnostics.values) + Array(result.fittedDiagnostics.values)
@@ -168,9 +196,9 @@ public enum AssemblyInterference {
 
     /// A general body provider cannot establish a motion law between poses.
     public static func checkTravel(from start: Double, to end: Double, moving: Set<CADID>,
-                                   sampling: TravelSampling = .quick, using geometry: GeometryService,
+                                   sampling: TravelSampling = .quick, minimumClearance: Double = 0, using geometry: GeometryService,
                                    bodiesAt: @Sendable (Double) async throws -> [EvaluatedBody]) async throws -> [Sample] {
-        try await checkMotion(from: start, to: end, moving: moving, sampling: sampling, using: geometry) { value in
+        try await checkMotion(from: start, to: end, moving: moving, sampling: sampling, minimumClearance: minimumClearance, using: geometry) { value in
             (try await bodiesAt(value), nil)
         }
     }
@@ -178,9 +206,10 @@ public enum AssemblyInterference {
     /// The pose provider must vary only the specified motion. A linear motion translates
     /// every moving solid. An angular motion needs a fixed pivot and axis for certification.
     static func checkMotion(from start: Double, to end: Double, moving: Set<CADID>,
-                            sampling: TravelSampling, using geometry: GeometryService,
+                            sampling: TravelSampling, minimumClearance: Double = 0, using geometry: GeometryService,
                             poseAt: @Sendable (Double) async throws -> ([EvaluatedBody], TravelPose?)) async throws -> [Sample] {
         try Task.checkCancellation()
+        try validateClearance(minimumClearance)
         guard start.isFinite, end.isFinite, start != end else {
             throw GeometryFailure(.invalidInput, "Choose two distinct finite positions to check travel.")
         }
@@ -192,8 +221,8 @@ public enum AssemblyInterference {
             let report: Report
             do {
                 let (bodies, pose) = try await poseAt(value)
-                report = try await check(bodies: bodies, moving: moving, using: geometry)
-                if let pose, sampling != .quick, report.isComplete, report.overlaps.isEmpty {
+                report = try await check(bodies: bodies, moving: moving, minimumClearance: minimumClearance, using: geometry)
+                if let pose, sampling != .quick, report.isComplete, !report.hasViolation {
                     poses[value] = BoundsPose(bodies, pose, moving: moving, sampling: sampling)
                 }
                 if sampling == .linear, value == start || value == end {
@@ -229,7 +258,7 @@ public enum AssemblyInterference {
                 guard let a = initial[id], let b = final[id] else { continue }
                 for obstacle in fixed.values {
                     try Task.checkCancellation()
-                    guard let window = translationWindow(from: a, to: b, against: obstacle),
+                    guard let window = translationWindow(from: a, to: b, against: obstacle, margin: minimumClearance),
                           !windows.contains(window) else { continue }
                     // Prefer earlier encounters over body-ID order if the budget fills.
                     let insertion = windows.firstIndex {
@@ -268,9 +297,10 @@ public enum AssemblyInterference {
         var coverage: [Double: Coverage] = [:]
         func evaluate(_ a: Sample, _ b: Sample) async throws -> Coverage {
             if !a.report.overlaps.isEmpty || !b.report.overlaps.isEmpty { return .observedOverlap }
+            if !a.report.shortfalls.isEmpty || !b.report.shortfalls.isEmpty { return .belowMinimum }
             guard let start = poses[a.value], let end = poses[b.value] else { return .unresolved }
             return try await start.coverage(to: end, delta: b.value - a.value,
-                                            remaining: &remainingDistances, using: geometry)
+                                            minimumClearance: minimumClearance, remaining: &remainingDistances, using: geometry)
         }
         let tolerance = sampling == .linear ? 0.001 : Double.pi / 3600
         var pending = Array(zip(samples, samples.dropFirst()))
@@ -290,7 +320,7 @@ public enum AssemblyInterference {
             } else { coverage[a.value] = result }
         }
         samples.sort(by: precedes)
-        if let first = samples.firstIndex(where: { !$0.report.overlaps.isEmpty }), first > 0,
+        if let first = samples.firstIndex(where: { $0.report.hasViolation }), first > 0,
            samples[first - 1].report.isComplete {
             var clear = samples[first - 1].value, overlapping = samples[first].value
             coverage[clear] = nil
@@ -301,7 +331,7 @@ public enum AssemblyInterference {
                 guard midpoint != clear, midpoint != overlapping else { break }
                 let sample = try await probe(midpoint)
                 samples.append(sample)
-                if !sample.report.overlaps.isEmpty { overlapping = midpoint }
+                if sample.report.hasViolation { overlapping = midpoint }
                 else if sample.report.isComplete { clear = midpoint }
                 else { break }
             }
@@ -319,6 +349,7 @@ public enum AssemblyInterference {
     public static func travelCoverage(_ samples: [Sample]) -> Coverage? {
         guard samples.first?.toNext != nil else { return nil }
         if samples.contains(where: { !$0.report.overlaps.isEmpty }) { return .observedOverlap }
+        if samples.contains(where: { !$0.report.shortfalls.isEmpty }) { return .belowMinimum }
         return samples.allSatisfy(\.report.isComplete) && samples.dropLast().allSatisfy { $0.toNext == .clear }
             ? .clear : .unresolved
     }
@@ -384,7 +415,7 @@ public enum AssemblyInterference {
                          maximum: simd_max(a.bounds.maximum, b.bounds.maximum) + pad, displacement: displacement)
         }
 
-        func coverage(to end: Self, delta: Double, remaining: inout Int,
+        func coverage(to end: Self, delta: Double, minimumClearance: Double, remaining: inout Int,
                       using geometry: GeometryService) async throws -> Coverage {
             guard bodies.count == end.bodies.count, axis.origin == end.axis.origin,
                   axis.direction == end.axis.direction else { return .unresolved }
@@ -395,8 +426,7 @@ public enum AssemblyInterference {
                 for (other, b) in bounds.enumerated() where a.body.motion != b.body.motion {
                     try Task.checkCancellation()
                     if other < index && b.body.motion != .fixed { continue }
-                    guard (0..<3).allSatisfy({ a.minimum[$0] < b.maximum[$0] && b.minimum[$0] < a.maximum[$0] })
-                    else { continue }
+                    guard needsProbe(a.minimum, a.maximum, b.minimum, b.maximum, minimumClearance) else { continue }
                     // Mesh complexity only limits work. The distance comes from
                     // the native solids, never from the display tessellation.
                     remaining -= 1 + (a.body.indexCount + b.body.indexCount) / 1000
@@ -404,7 +434,7 @@ public enum AssemblyInterference {
                     do {
                         let gap = try await geometry.stlShellRelation(between: a.body.solid, and: b.body.solid)
                         guard gap.overlap == 0, gap.distance.isFinite,
-                              gap.distance > a.displacement + b.displacement + 1e-6 else { return .unresolved }
+                              gap.distance > minimumClearance + a.displacement + b.displacement + 1e-6 else { return .unresolved }
                     } catch is CancellationError {
                         throw CancellationError()
                     } catch {
@@ -420,9 +450,10 @@ public enum AssemblyInterference {
     /// Each side of a translating box is affine in the travel fraction. Intersect
     /// its six strict overlap inequalities to narrow even a very brief encounter.
     private static func translationWindow(from a: SolidProperties, to b: SolidProperties,
-                                          against fixed: SolidProperties) -> ClosedRange<Double>? {
+                                          against fixed: SolidProperties, margin: Double) -> ClosedRange<Double>? {
         var lower = 0.0, upper = 1.0
         func requirePositive(_ start: Double, _ end: Double) -> Bool {
+            let start = start + margin, end = end + margin
             if start <= 0 && end <= 0 { return false }
             if start <= 0 { lower = max(lower, start / (start - end)) }
             if end <= 0 { upper = min(upper, start / (start - end)) }
@@ -442,9 +473,20 @@ public enum AssemblyInterference {
         }
     }
 
-    private static func boundsMayOverlap(_ first: SolidProperties, _ second: SolidProperties) -> Bool {
-        (0..<3).allSatisfy { axis in
-            first.minimum[axis] < second.maximum[axis] && second.minimum[axis] < first.maximum[axis]
+    private static func validateClearance(_ value: Double) throws {
+        guard value.isFinite && value >= 0 else {
+            throw GeometryFailure(.invalidInput, "Enter a finite, nonnegative minimum gap.")
         }
+    }
+
+    /// Distance between enclosing boxes is a lower bound for every contained pose.
+    private static func needsProbe(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ c: SIMD3<Double>, _ d: SIMD3<Double>,
+                                   _ minimum: Double) -> Bool {
+        if minimum == 0 { return (0..<3).allSatisfy { a[$0] < d[$0] && c[$0] < b[$0] } }
+        let distance = simd_length(simd_max(.zero, simd_max(a - d, c - b)))
+        if distance == 0 { return true }
+        if distance >= minimum { return false }
+        let magnitude = simd_reduce_max(simd_max(simd_max(simd_abs(a), simd_abs(b)), simd_max(simd_abs(c), simd_abs(d))))
+        return BodyClearance.fallsBelow(minimum, distance: distance, magnitude: magnitude)
     }
 }

@@ -3011,6 +3011,17 @@ def check_joint_definitions(client, scratch):
     assert lift["motionID"] == jid and lift["unit"] == "mm" and lift["maximum"] == 10
     moved = next(b for b in applied["bodies"] if b["id"] == arm)
     assert math.isclose(moved["minimumMM"][2], 11, abs_tol=1e-7)
+    request = dict(motionID=jid, target=2, revision=applied["revision"])
+    call("check_travel", **request, minimumClearanceMM=-1, error=True)
+    clear = call("check_travel", **request, minimumClearanceMM=2)
+    assert clear["travelStatus"] == "clear" and clear["firstSampledViolation"] is None
+    warning = call("check_travel", **request, minimumClearanceMM=3)
+    assert warning["travelStatus"] == "belowMinimum" and warning["firstSampledOverlap"] is None
+    assert warning["minimumClearanceMM"] == 3 and 2.999 <= warning["firstSampledViolation"] < 3
+    assert len(warning["samples"][-1]["shortfalls"]) == 1
+    gap = warning["samples"][-1]["shortfalls"][0]
+    assert {gap["firstBody"], gap["secondBody"]} == {base, arm} and math.isclose(gap["distanceMM"], 2)
+    assert call("list_motions")["motions"] == [lift]
     path = str(scratch / "Joint definition.maccad")
     call("save_document", path=path)
     call("close_document")

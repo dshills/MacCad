@@ -189,6 +189,46 @@ final class AssemblyMotionTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(coordinates.max()), 16, accuracy: 1e-5)
     }
 
+    @MainActor func testAdaptiveSliderDistinguishesRunningClearanceFromActualOverlap() async throws {
+        // Square stock gives the same 0.5 mm side gap for any choice of clocking edge.
+        let service = geometry
+        let (history, base, _) = try await makeStockHistory(size: Point2(20, 20), thickness: 5, direction: .reverse, geometry: service)
+        let (_, plate) = try await makeStock(in: history, size: Point2(20, 20), origin: Point2(60, 0), thickness: 0.2)
+        let runner = try bodyFor(plate.id, in: history)
+        let sketch = try await add(.sketch(.init(frame: SketchFrame(.xy), draft: .rectangle(Point2(20.5, 8), Point2(26, 12)), planeOffset: 17.4)),
+                                   inputs: [.datum(.xy)], name: "Thin stop", to: history)
+        let stop = try await add(Feature.extrude(sketch.id, distance: 0.1), to: history)
+        let blocker = try bodyFor(stop.id, in: history)
+        XCTAssertTrue(try history.setBodyVisibility(false, for: [blocker.id]))
+        let parent = try await anchor(base, normal: SIMD3(0, 0, 1), service: service)
+        let child = try await anchor(runner, normal: SIMD3(0, 0, -1), service: service)
+        let joint = try AssemblyJoint(name: "Slide", kind: .slider, parent: parent, child: child, maximum: 100)
+        try history.commit(await history.prepareAssemblyJoints([try joint.withPosition(5)]))
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        defer { document.cancelOperations() }
+        let proposal = AssemblyConfiguration(joints: [try joint.withPosition(95)], drives: [])
+        let before = document.part.package.manifest
+        func testGap(_ gap: Double, adaptive: Bool = true) async throws -> [AssemblyInterference.Sample] {
+            try await document.assemblyTravelSamples(joint.id, configuration: proposal, adaptive: adaptive, minimumClearance: gap)
+        }
+        let placed = try XCTUnwrap(document.part.assembledBody(runner.version))
+        XCTAssertEqual(placed.scene.properties.maximum.x, 20, accuracy: 1e-7)
+        let quick = try await testGap(1, adaptive: false)
+        XCTAssertTrue(quick.allSatisfy { $0.report.isComplete && !$0.report.hasViolation })
+        XCTAssertNil(AssemblyInterference.travelCoverage(quick))
+        let samples = try await testGap(1)
+        XCTAssertEqual(AssemblyInterference.travelCoverage(samples), .belowMinimum)
+        XCTAssertTrue(samples.allSatisfy { $0.report.isComplete && $0.report.overlaps.isEmpty })
+        let first = try XCTUnwrap(samples.first { $0.report.hasViolation })
+        XCTAssertEqual(first.value, 17.2 - sqrt(0.75), accuracy: 0.001)
+        let closest = try XCTUnwrap(samples.flatMap(\.report.shortfalls).min { $0.distance < $1.distance })
+        XCTAssertEqual(closest.distance, 0.5, accuracy: 1e-7)
+        XCTAssertEqual(Set([closest.firstBodyID, closest.secondBodyID]), [runner.id, blocker.id])
+        let exact = try await testGap(0.5)
+        XCTAssertEqual(AssemblyInterference.travelCoverage(exact), .clear)
+        XCTAssertEqual(document.part.package.manifest, before)
+    }
+
     @MainActor func testAdaptiveSliderFindsThinHiddenStopBetweenQuickStationsInBothDirections() async throws {
         let service = geometry
         let (history, base, _) = try await makeStockHistory(size: Point2(20, 10), thickness: 5, direction: .reverse, geometry: service)
