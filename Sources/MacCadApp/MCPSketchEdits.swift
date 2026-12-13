@@ -5,7 +5,7 @@ import MacCadSketch
 extension MacCadMCP {
     private enum SavedSketchEdit: String, CaseIterable, Decodable {
         case setDimension, setConstruction, addConstraint, removeConstraint, deleteEntities
-        case projectFaceBoundary, replaceFaceBoundary, detachProjections
+        case projectFaceBoundary, replaceFaceBoundary, projectEdge, replaceEdge, detachProjections
         case rectangularPattern, circularPattern, detachPattern, removePattern
         case mirror, replaceMirrorAxis, detachMirror, removeMirror
         case offsetOutline, editOutline, detachOutline, removeOutline
@@ -37,6 +37,8 @@ extension MacCadMCP {
             case .mirror: ["entities", "axis", "linked"]
             case .replaceMirrorAxis: ["mirrorID", "axis"]
             case .detachMirror, .removeMirror: ["mirrorID"]
+            case .projectEdge: ["edge", "construction", "id"]
+            case .replaceEdge: ["edge", "entity"]
             case .projectFaceBoundary: ["face", "construction"]
             case .replaceFaceBoundary: ["face", "entities"]
             }
@@ -53,6 +55,7 @@ extension MacCadMCP {
         let pair: Object = ["type": "array", "items": number, "minItems": 2, "maxItems": 2]
         let edit = modelingObject([
             "translationMM": pair, "pivotMM": pair, "angleDegrees": number, "factor": number,
+            "edge": sketchSubshape, "id": string,
             "geometry": ["type": "array", "items": sketchEntityDefinition, "minItems": 1],
             "nearMM": pair, "endpoint": choice(["start", "end"]),
             "radius": dimension, "firstSetback": dimension, "secondSetback": dimension,
@@ -64,7 +67,7 @@ extension MacCadMCP {
             "entity": string, "construction": boolean, "face": faceSelector, "definition": sketchConstraintDefinition,
             "entities": ["type": "array", "items": string, "minItems": 1, "uniqueItems": true]
         ], requiring: ["type"])
-        return tool("edit_sketch_geometry", "Stage an edit to a solved sketch by stable identity. Use addGeometry with a geometry array of named curves or points. Reference new aliases or existing IDs in later addConstraint edits. Set a driving dimension or construction flag, add or remove a constraint, or delete entities with their dependent sketch geometry. Use projectFaceBoundary with face and optional construction, replaceFaceBoundary with face and linked entities, or detachProjections with linked entities. For rectangularPattern supply layout {columns,rows,columnSpacing,rowSpacing}. For circularPattern use {instances,centerX,centerY,sweep}. Use numbers in mm and degrees or formula strings. Counts include the original. Select source entities for creation or patternID to replace a layout. detachPattern keeps copies and removePattern drops them. Use mirror with entities and a line axis, linked by default. Use mirrorID to replaceMirrorAxis, detachMirror or removeMirror. Use offsetOutline with a boundary entity, distance and outward flag, linked by default. Use outlineID to editOutline, detachOutline or removeOutline. To transform entities use translate with translationMM, rotate with angleDegrees or scale with factor. Rotation and scaling accept pivotMM in sketch coordinates, default [0,0]. Pick two meeting lines in entities. Use filletCorner with radius or chamferCorner with firstSetback and optional secondSetback. Use trim with entity and nearMM on a span, extend with entity and endpoint. Use closeGap as the only edit to add the missing straight edge of one open line/arc chain. Check corners and spanEdits for released constraints before Apply.",
+        return tool("edit_sketch_geometry", "Stage an edit to a solved sketch by stable identity. Use addGeometry with a geometry array of named curves or points. Reference new aliases or existing IDs in later addConstraint edits. Set a driving dimension or construction flag, add or remove a constraint, or delete entities with their dependent sketch geometry. Use projectEdge with alias id, edge {body,featureID,reference} from get_topology beforeFeatureID and optional construction. Use replaceEdge with entity and edge. Use projectFaceBoundary with face and optional construction, replaceFaceBoundary with face and linked entities, or detachProjections with linked entities. For rectangularPattern supply layout {columns,rows,columnSpacing,rowSpacing}. For circularPattern use {instances,centerX,centerY,sweep}. Use numbers in mm and degrees or formula strings. Counts include the original. Select source entities for creation or patternID to replace a layout. detachPattern keeps copies and removePattern drops them. Use mirror with entities and a line axis, linked by default. Use mirrorID to replaceMirrorAxis, detachMirror or removeMirror. Use offsetOutline with a boundary entity, distance and outward flag, linked by default. Use outlineID to editOutline, detachOutline or removeOutline. To transform entities use translate with translationMM, rotate with angleDegrees or scale with factor. Rotation and scaling accept pivotMM in sketch coordinates, default [0,0]. Pick two meeting lines in entities. Use filletCorner with radius or chamferCorner with firstSetback and optional secondSetback. Use trim with entity and nearMM on a span, extend with entity and endpoint. Use closeGap as the only edit to add the missing straight edge of one open line/arc chain. Check corners and spanEdits for released constraints before Apply.",
                     ["revision": integer, "sketch": string, "edits": ["type": "array", "items": edit, "minItems": 1]],
                     requiring: ["revision", "sketch", "edits"])
     }
@@ -267,6 +270,33 @@ extension MacCadMCP {
                     let index = try editableConstraint(change, in: draft, projected: projected)
                     let removed = draft.constraints.remove(at: index)
                     for field in SketchDimensionField.fields(of: removed) { formulas[field] = nil }
+                case .projectEdge, .replaceEdge:
+                    let source = Arguments(values: try change.object("edge"))
+                    let bodyID: CADID = try source.required("body"), writer: CADID = try source.required("featureID")
+                    let key: String = try source.required("reference")
+                    guard let body = part.bodies(before: id).first(where: { $0.id == bodyID && $0.version.featureId == writer }),
+                          body.scene.mesh.edgeReferences.values.contains(key) else {
+                        throw MCPFailure("Choose a persistent edge on the body version available before the edited sketch.")
+                    }
+                    let entity: CADID, replacing = type == .replaceEdge
+                    if replacing {
+                        entity = try change.required("entity")
+                        guard projected.contains(entity) else { throw MCPFailure("Choose a linked edge in this sketch.") }
+                    } else {
+                        let alias = try sketchAlias(change, availableIn: added, subject: "entity")
+                        entity = CADID()
+                        added[alias] = entity
+                    }
+                    let projection = try await SketchBoundaryProjection.project(edge: key, on: body, frame: solved.frame,
+                        owner: part.package.manifest.componentOwner(ofFeature: id), evaluation: part, geometry: geometry,
+                        draft: draft, existing: inputs, entity: entity, replacing: replacing,
+                        construction: change.optional("construction") ?? false)
+                    let updated = SketchBoundaryProjection.merging(projection.links, into: inputs, replacing: replacing ? [entity] : [])
+                    guard updated != inputs else { throw MCPFailure("Choose a different source edge.") }
+                    inputs = updated
+                    draft = projection.draft
+                    projected.insert(entity)
+                    worldIDs.insert(entity)
                 case .projectFaceBoundary, .replaceFaceBoundary:
                     let ids = type == .replaceFaceBoundary ? try linkedEntities(change, in: projected) : []
                     let face = try planarFace(Arguments(values: change.object("face")), in: part)

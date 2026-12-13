@@ -9,7 +9,7 @@ extension MacCadMCP {
         .spline: ["start", "control1", "control2", "end"]
     ]
 
-    private static var sketchSubshape: Object {
+    static var sketchSubshape: Object {
         modelingObject(["body": string, "featureID": string, "reference": string],
                        requiring: ["body", "featureID", "reference"])
     }

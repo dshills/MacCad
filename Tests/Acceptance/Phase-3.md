@@ -3875,3 +3875,8 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 - In `check_section_areas`, compare the two individual centroids to the combined result weighted by area, isolate the pin with a face-aligned cut and check a miss returns a null centroid.
 - Move the 8 mm radius opening across [First Plate](../../Examples/README.md#find-the-section-centroid-on-example-01). Check X changes from 31.372 to 28.628 mm, Y stays at 20.731 mm and Z stays at 4 mm after reopening.
 - In the 1,050 × 720 window, the expanded readout showed X 31.371539 mm and Y 20.731487 mm. Moving the XY plane from 4 mm to 6 mm changed only World Z.
+
+## Local MCP Project Edge
+
+- Run `check_project_edge` over stdio. Reject a duplicate source, an incorrect version and a later body. Cancel a construction preview, add a linked profile edge and switch its source. Check the ID, volume, Undo, Redo and reopen. Resize the source from R6 to R7, detach it and confirm changing the source to R5 leaves the opening at R7.
+- On a copy of [Argo Transfer Link](../../Examples/README.md#move-one-opening-between-bearing-seats) switch the 10 mm opening from Seat 1 to Seat 2. Confirm the same linked circle at (32, 0) mm and the same 11,459.097 mm³ volume on reopening.

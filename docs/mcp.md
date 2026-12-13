@@ -309,6 +309,22 @@ After [closing and extruding the Argo link](../Examples/README.md#45-argo-transf
 
 The preview maps aliases to persistent IDs in `entityIDs` and `constraintIDs`. Check the rebuilt link volume of **10,987.858 mm³**. After Apply, use the returned `constraintIDs.size` in a `setDimension` edit with `field` set to `scalar` and `value` set to 6. Both bores enlarge together and the volume falls to **10,573.168 mm³**. [See the result](../Examples/README.md#bore-both-ends-of-the-link).
 
+### Project a single edge
+
+To [move the opening in Argo](../Examples/README.md#move-one-opening-between-bearing-seats), first close the link and extrude its blank. Read each seat's circular edges with `maccad_get_topology` using `kind` set to `edge`, `filter` set to `{"curve":"circle"}` and `beforeFeatureID` set to the **Transfer link** sketch ID. Choose the 5 mm radius rim with center Z = 20 mm on each seat. Use the returned historical `selector` as `edge` in `maccad_edit_sketch_geometry`.
+
+```json
+{"type":"projectEdge","id":"bore","edge":{"body":"<Seat 1>","featureID":"<writer>","reference":"<rim>"},"construction":false}
+```
+
+The preview returns `entityIDs.bore`. Apply, refresh the revision, then use that same ID with the other rim.
+
+```json
+{"type":"replaceEdge","entity":"<bore ID>","edge":{"body":"<Seat 2>","featureID":"<writer>","reference":"<rim>"}}
+```
+
+A replacement preserves the projected entity ID. Use `construction: true` when adding a guide. A subsequent `addConstraint` in the same call can refer to the new alias alongside an editable curve. To stop following the source, pass the projected ID in `entities` to `detachProjections`.
+
 ### Project and repair a face boundary
 
 Use `maccad_create_sketch_geometry` with a plane or support, a `boundaryFace` selector and `entities: []` to start a sketch from a parallel face with its openings. To add the same geometry to an existing sketch use `projectFaceBoundary` with `face` in `maccad_edit_sketch_geometry`. Review the plan's `projectedEntityIDs`. A saved sketch also records these IDs in its inputs with `role: "projection"` and `entityId`.

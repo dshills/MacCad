@@ -6195,17 +6195,12 @@ final class SceneDocument: ObservableObject {
                 draft = boundary.draft
                 links = boundary.links
             } else {
-                let mesh = body.scene.mesh, key = mesh.preferredEdgeReference(pick.key)
-                for case .projectedEdge(let version, let existing, let id) in sketch.projectedEdges
-                    where id != projection.entity && version == pick.version && mesh.preferredEdgeReference(existing) == key {
-                    throw SketchError.invalid("This edge is already linked to the sketch.")
-                }
-                let edge = try await PartEvaluator(geometry: document.geometry).projectableEdge(key, on: body,
-                    destinationComponentID: owner, in: evaluation)
-                let curve = try SketchProjection.curve(edge, in: frame, coordinateSpace: draft.coordinateSpace)
-                if projection.replacing { try SketchProjection.update(curve, entity: projection.entity, in: &draft) }
-                else { try SketchProjection.add(curve, id: projection.entity, to: &draft, construction: projection.construction) }
-                links = [.projectedEdge(pick.version, key, projection.entity)]
+                let edge = try await SketchBoundaryProjection.project(edge: pick.key, on: body, frame: frame,
+                    owner: owner, evaluation: evaluation, geometry: document.geometry, draft: draft,
+                    existing: sketch.projectedEdges, entity: projection.entity, replacing: projection.replacing,
+                    construction: projection.construction)
+                draft = edge.draft
+                links = edge.links
             }
             let solved = try await document.runSketchSolver(draft)
             try Task.checkCancellation()

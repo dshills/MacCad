@@ -568,4 +568,14 @@ On a fresh copy of [Gemini](43%20Gemini%20Port%20Bridge.maccad), edit **Inlaid p
 
 Continue with the link blank. Edit **Transfer link** and draw two **5 mm radius** circles at **(−32, 0)** and **(32, 0) mm**. [Constrain](../docs/sketching.md#select-constrain-and-edit-geometry) each circle concentric with its end arc. Give the circles **Equal Radius** and dimension just the left radius. Finish the sketch to reveal two openings aligned with the copper seats. Change that radius to **6 mm**. Both bores grow to **12 mm** across, leaving a visible copper lip inside each one. [Add the bores through MCP](../docs/mcp.md#add-geometry-to-a-saved-sketch).
 
+#### Move one opening between bearing seats
+
+[Project Edge](../docs/sketching.md#project-geometry-from-an-earlier-solid) · [Project a rim through MCP](../docs/mcp.md#project-a-single-edge)
+
+| Linked to Seat 1 | Relinked to Seat 2 |
+| --- | --- |
+| [![Opening at the left end of the link](screenshots/45-argo-left-seat.png)](screenshots/45-argo-left-seat.png) | [![Opening at the right end of the link](screenshots/45-argo-right-seat.png)](screenshots/45-argo-right-seat.png) |
+
+Start with a fresh [Argo link blank](#45-argo-transfer-link) before adding the two bores. Edit **Transfer link**, choose **Project Edge → Profile** and pick the top inside rim of **Seat 1**. Choose **Add Linked Edge** and finish the sketch. Edit it again and use **Replace Edge…** on that link. Select the matching rim on **Seat 2** and accept. The 10 mm opening travels 64 mm across the blank. The volume stays at **11,459.097 mm³**.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

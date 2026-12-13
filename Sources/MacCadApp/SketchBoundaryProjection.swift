@@ -13,6 +13,23 @@ struct SketchBoundaryProjection {
     var draft: SketchDraft
     var links: [FeatureInput] = []
 
+    static func project(edge: String, on body: EvaluatedBody, frame: SketchFrame, owner: CADID?,
+                        evaluation: PartEvaluation, geometry: GeometryService, draft: SketchDraft,
+                        existing: [FeatureInput], entity: CADID, replacing: Bool, construction: Bool) async throws -> Self {
+        let mesh = body.scene.mesh, key = mesh.preferredEdgeReference(edge)
+        for case .projectedEdge(let version, let reference, let id) in existing
+            where id != entity && version == body.version && mesh.preferredEdgeReference(reference) == key {
+            throw SketchError.invalid("This edge is already linked to the sketch.")
+        }
+        let source = try await PartEvaluator(geometry: geometry).projectableEdge(key, on: body,
+            destinationComponentID: owner, in: evaluation)
+        let curve = try SketchProjection.curve(source, in: frame, coordinateSpace: draft.coordinateSpace)
+        var result = Self(draft: draft, links: [.projectedEdge(body.version, key, entity)])
+        if replacing { try SketchProjection.update(curve, entity: entity, in: &result.draft) }
+        else { try SketchProjection.add(curve, id: entity, to: &result.draft, construction: construction) }
+        return result
+    }
+
     static func project(face: String, on body: EvaluatedBody, frame: SketchFrame, owner: CADID?,
                         evaluation: PartEvaluation, geometry: GeometryService, draft: SketchDraft,
                         existing: [FeatureInput], replacing: Set<CADID>, construction: Bool) async throws -> Self {
