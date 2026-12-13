@@ -641,6 +641,7 @@ extension Feature.Parameters {
                 }
                 if punch.kind != .round { fields.append((.punchRotation(punch.id), .angle)) }
                 if punch.grid?.alongPitch != nil { fields.append((.punchAlongPitch(punch.id), .length)) }
+                if punch.grid != nil { fields.append((.punchGridAngle(punch.id), .angle)) }
                 if punch.grid?.rowOffset != nil { fields.append((.punchRowOffset(punch.id), .length)) }
                 if punch.grid?.acrossPitch != nil { fields.append((.punchAcrossPitch(punch.id), .length)) }
                 fields += [(.punchAlong(punch.id), .length), (.punchAcross(punch.id), .length), (.punchDiameter(punch.id), .length)]
@@ -861,7 +862,8 @@ extension Feature.Parameters {
                                                .init(columns: grid.columns, rows: grid.rows,
                                                      alongPitch: grid.alongPitch.map { value(.punchAlongPitch(punch.id), $0) },
                                                      acrossPitch: grid.acrossPitch.map { value(.punchAcrossPitch(punch.id), $0) },
-                                                     rowOffset: grid.rowOffset.map { value(.punchRowOffset(punch.id), $0) })
+                                                     rowOffset: grid.rowOffset.map { value(.punchRowOffset(punch.id), $0) },
+                                                     angleDegrees: values[.punchGridAngle(punch.id)].map { $0 * (180 / .pi) } ?? grid.angle)
                                            }, ring: punch.ring.map { ring in
                                                .init(count: ring.count,
                                                      centerAlong: value(.punchCenterAlong(punch.id), ring.centerAlong),

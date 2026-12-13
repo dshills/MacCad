@@ -1839,6 +1839,16 @@ def check_punch_grids(client, scratch):
                 dict(columns=2, rows=2, alongPitch=12), dict(columns=2, rows=1, alongPitch=40)]:
         change(dict(ref, grid=bad), "failed")
     assert table() == openings
+    base_grid = dict(columns=2, rows=3, alongPitch="span", acrossPitch=14, rowOffset=6)
+    change(dict(ref, grid=dict(base_grid, angleDegrees=90)), "failed")
+    change(dict(ref, along=37, across=8, grid=dict(base_grid, angleDegrees=90)))
+    turned = table()
+    assert [p["id"] for p in turned] == [p["id"] for p in openings]
+    assert turned[0]["grid"]["angleDegrees"] == 90
+    for p, x, y in zip(turned[:-1], [37, 37, 23, 23, 9, 9], [8, 20, 14, 26, 8, 20]):
+        assert math.isclose(p["along"], x) and math.isclose(p["across"], y)
+    edit("history", action="undo")
+    assert table() == openings
     change(dict(ref, along=37, across=48,
                 grid=dict(columns=2, rows=3, alongPitch="-span", acrossPitch="-span - 2 mm", rowOffset="-span / 2")))
     reverse = table()

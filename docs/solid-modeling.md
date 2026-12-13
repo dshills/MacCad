@@ -585,6 +585,12 @@ Negative **Along pitch** steps back toward the start of the run. Negative **Acro
 
 Try the [Pavo patch bay](../Examples/README.md#58-pavo-patch-bay). The two vent grids share a pitch parameter. Changing it moves the slots on both flanges while the top sockets stay aligned.
 
+### Turn a punch grid
+
+Under **Punches…**, open the pattern and set **Grid angle** between −360° and 360°. The first opening stays put. The column and row directions rotate together in the flat sheet. Positive angles turn from the run toward increasing Y. **Row offset** still shifts alternate rows parallel to the columns. Check edge clearance in **Blank Layout**.
+
+The **Turn** field on a slot or window rotates that opening and its copies around their own centers. Leave it at zero to keep the cuts parallel to the sheet axes, as in [Lepus](../Examples/README.md#98-lepus-matrix-vent). To turn the cuts with the grid, use the same angle parameter for both fields.
+
 ### Skip punch positions
 
 Leave material for a fastener, a dial or another cut without splitting a grid or ring into separate patterns.

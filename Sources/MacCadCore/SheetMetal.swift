@@ -18,9 +18,13 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
 
             /// Signed shift along the run for rows 2, 4, 6, … (one-based). Never accumulates.
             public let rowOffset: Double?
+            /// Rotation of the grid axes about the first center. Punch orientation is independent.
+            public let angleDegrees: Double?
+            public var angle: Double { angleDegrees ?? 0 }
 
             public init(columns: Int, rows: Int, alongPitch: Double? = nil, acrossPitch: Double? = nil,
-                        rowOffset: Double? = nil) {
+                        rowOffset: Double? = nil, angleDegrees: Double = 0) {
+                self.angleDegrees = angleDegrees == 0 ? nil : angleDegrees
                 self.rowOffset = rowOffset
                 self.columns = columns
                 self.rows = rows
@@ -29,10 +33,10 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             }
 
             public init(from decoder: Decoder) throws {
-                let c = try decoder.wireContainer(requiring: ["columns", "rows", "alongPitch", "acrossPitch", "rowOffset"])
+                let c = try decoder.wireContainer(requiring: ["columns", "rows", "alongPitch", "acrossPitch", "rowOffset", "angleDegrees"])
                 try self.init(columns: c.get("columns"), rows: c.get("rows"),
                               alongPitch: c.getPresent("alongPitch"), acrossPitch: c.getPresent("acrossPitch"),
-                              rowOffset: c.getPresent("rowOffset"))
+                              rowOffset: c.getPresent("rowOffset"), angleDegrees: c.getPresent("angleDegrees") ?? 0)
             }
         }
 
@@ -267,14 +271,21 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             if let offset = grid.rowOffset, rows == 1 || !offset.isFinite {
                 throw ModelInputError("Use a finite row offset with at least two rows.", fields: .punchRowOffset(seed.id))
             }
+            guard abs(grid.angle) <= 360 else {
+                throw ModelInputError("Use a grid angle from −360° to 360°.", fields: .punchGridAngle(seed.id))
+            }
+            let angle = grid.angle * (.pi / 180)
+            let c = cos(angle), s = sin(angle)
             for row in 0..<rows {
                 let shift = row.isMultiple(of: 2) ? 0 : (grid.rowOffset ?? 0)
                 for column in 0..<columns where row != 0 || column != 0 {
                     if skipped.contains(row * columns + column + 1) { continue }
                     // Address by grid position so adding a column preserves later rows' face keys.
                     let id = CADID.derived(from: "sheet/grid/\(seed.id)/\(row)/\(column)")
-                    cuts.append(seed.copy(id: id, along: seed.along + Double(column) * (grid.alongPitch ?? 0) + shift,
-                                          across: seed.across + Double(row) * (grid.acrossPitch ?? 0)))
+                    let x = Double(column) * (grid.alongPitch ?? 0) + shift
+                    let y = Double(row) * (grid.acrossPitch ?? 0)
+                    cuts.append(seed.copy(id: id, along: seed.along + x * c - y * s,
+                                          across: seed.across + x * s + y * c))
                 }
             }
         }

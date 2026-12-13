@@ -90,6 +90,7 @@ extension MacCadMCP {
                     var definition: Object = ["columns": pattern.columns, "rows": pattern.rows]
                     if let pitch = pattern.alongPitch { definition["alongPitch"] = pitch }
                     if let pitch = pattern.acrossPitch { definition["acrossPitch"] = pitch }
+                    if let angle = pattern.angleDegrees { definition["angleDegrees"] = angle }
                     if let offset = pattern.rowOffset { definition["rowOffset"] = offset }
                     row["grid"] = definition
                 }
@@ -115,18 +116,19 @@ extension MacCadMCP {
                          rotateCopies: Arguments(values: item).optional("rotateCopies") ?? false)
     }
 
-    private func punchGrid(_ raw: Any, id: CADID, dimension: (Any, ModelInputError.Field) throws -> Double) throws
+    private func punchGrid(_ raw: Any, id: CADID, dimension: (Any, ModelInputError.Field, ParameterKind) throws -> Double) throws
         -> SheetMetalParameters.Punch.Grid? {
-        guard let item = raw as? Object, Set(item.keys).isSubset(of: ["rows", "columns", "alongPitch", "acrossPitch", "rowOffset"]) else {
+        guard let item = raw as? Object, Set(item.keys).isSubset(of: ["rows", "columns", "alongPitch", "acrossPitch", "rowOffset", "angleDegrees"]) else {
             throw MCPFailure("Supply grid counts and pitches for the repeated axes.")
         }
         let args = Arguments(values: item)
         let columns: Int = try args.required("columns"), rows: Int = try args.required("rows")
         if columns == 1, rows == 1, item.count == 2 { return nil }
         return try .init(columns: columns, rows: rows,
-                         alongPitch: item["alongPitch"].map { try dimension($0, .punchAlongPitch(id)) },
-                         acrossPitch: item["acrossPitch"].map { try dimension($0, .punchAcrossPitch(id)) },
-                         rowOffset: item["rowOffset"].map { try dimension($0, .punchRowOffset(id)) })
+                         alongPitch: item["alongPitch"].map { try dimension($0, .punchAlongPitch(id), .length) },
+                         acrossPitch: item["acrossPitch"].map { try dimension($0, .punchAcrossPitch(id), .length) },
+                         rowOffset: item["rowOffset"].map { try dimension($0, .punchRowOffset(id), .length) },
+                         angleDegrees: item["angleDegrees"].map { try dimension($0, .punchGridAngle(id), .angle) } ?? 0)
     }
 
     func sheetMetal(_ args: Arguments, in part: PartEvaluation) throws -> (feature: Feature, sheet: SheetMetalParameters) {
@@ -186,7 +188,7 @@ extension MacCadMCP {
                 try punchRing(raw, id: id) { try dimension($0, $1, $2) }
             }
             let grid = try item["grid"].flatMap { raw in
-                try punchGrid(raw, id: id) { try dimension($0, $1) }
+                try punchGrid(raw, id: id) { try dimension($0, $1, $2) }
             }
             let kind: SheetMetalParameters.Punch.Kind = try Arguments(values: item).optional("kind") ?? .round
             guard kind != .round || item["rotationDegrees"] == nil else { throw MCPFailure("Round punches have no rotation.") }
@@ -292,7 +294,7 @@ extension MacCadMCP {
                     punches.remove(at: i)
                     let fields: Set<ModelInputError.Field> = [.punchAlong(punchID), .punchAcross(punchID), .punchDiameter(punchID),
                                                                 .punchSpan(punchID), .punchLength(punchID), .punchWidth(punchID), .punchRotation(punchID),
-                                                                .punchAlongPitch(punchID), .punchAcrossPitch(punchID), .punchRowOffset(punchID),
+                                                                .punchAlongPitch(punchID), .punchAcrossPitch(punchID), .punchRowOffset(punchID), .punchGridAngle(punchID),
                                                                 .punchCenterAlong(punchID), .punchCenterAcross(punchID), .punchSweep(punchID)]
                     expressions.removeAll { fields.contains($0.field) }
                     continue
@@ -336,12 +338,12 @@ extension MacCadMCP {
                 guard row.values["grid"] == nil || row.values["ring"] == nil else { throw MCPFailure("Choose a grid or a ring.") }
                 skipped = []
                 let patternFields: Set<ModelInputError.Field> = [
-                    .punchAlongPitch(punchID), .punchAcrossPitch(punchID), .punchRowOffset(punchID),
+                    .punchAlongPitch(punchID), .punchAcrossPitch(punchID), .punchRowOffset(punchID), .punchGridAngle(punchID),
                     .punchCenterAlong(punchID), .punchCenterAcross(punchID), .punchSweep(punchID)
                 ]
                 expressions.removeAll { patternFields.contains($0.field) }
                 grid = try row.values["grid"].flatMap { raw in
-                    try punchGrid(raw, id: punchID) { try dimension($0, $1, nil) }
+                    try punchGrid(raw, id: punchID) { try dimension($0, $1, nil, $2) }
                 }
                 ring = try row.values["ring"].map { raw in
                     try punchRing(raw, id: punchID) { try dimension($0, $1, nil, $2) }

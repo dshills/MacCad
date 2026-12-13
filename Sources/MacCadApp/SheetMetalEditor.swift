@@ -39,7 +39,7 @@ struct SheetMetalDraft: Equatable {
         var rows: Int {
             didSet { if !circular { skipped = skipped.filter { $0 <= count } } }
         }
-        var alongPitch, acrossPitch, rowOffset: String
+        var alongPitch, acrossPitch, rowOffset, gridAngle: String
         var circular, rotateCopies: Bool
         var instances: Int {
             didSet { if circular { skipped = skipped.filter { $0 <= count } } }
@@ -68,6 +68,7 @@ struct SheetMetalDraft: Equatable {
             centerAcross = source.ring.map { Dimensions.format($0.centerAcross, unit: unit) } ?? ""
             columns = source.grid?.columns ?? 1
             rows = source.grid?.rows ?? 1
+            gridAngle = Dimensions.formatAngle((source.grid?.angle ?? 0) * .pi / 180)
             rowOffset = source.grid?.rowOffset.map { Dimensions.format($0, unit: unit) } ?? ""
             alongPitch = Dimensions.format(source.grid?.alongPitch ?? 2 * (source.halfSpan.x + source.diameter), unit: unit)
             acrossPitch = Dimensions.format(source.grid?.acrossPitch ?? 2 * (source.halfSpan.y + source.diameter), unit: unit)
@@ -130,6 +131,8 @@ struct SheetMetalDraft: Equatable {
                 if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].centerAlong = text }
             case .punchCenterAcross(let id):
                 if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].centerAcross = text }
+            case .punchGridAngle(let id):
+                if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].gridAngle = text }
             case .punchRowOffset(let id):
                 if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].rowOffset = text }
             case .punchAcrossPitch(let id):
@@ -232,7 +235,8 @@ struct SheetMetalDraft: Equatable {
                 alongPitch: p.columns > 1 ? read(p.alongPitch, .punchAlongPitch(p.id), .length, p.source.grid?.alongPitch ?? 0) : nil,
                 acrossPitch: p.rows > 1 ? read(p.acrossPitch, .punchAcrossPitch(p.id), .length, p.source.grid?.acrossPitch ?? 0) : nil,
                 rowOffset: p.rows > 1 && !p.rowOffset.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    ? read(p.rowOffset, .punchRowOffset(p.id), .length, p.source.grid?.rowOffset ?? 0) : nil)
+                    ? read(p.rowOffset, .punchRowOffset(p.id), .length, p.source.grid?.rowOffset ?? 0) : nil,
+                angleDegrees: read(p.gridAngle, .punchGridAngle(p.id), .angle, p.source.grid?.angle ?? 0))
             return try SheetMetalParameters.Punch(id: p.id, run: p.run,
                 along: read(p.along, .punchAlong(p.id), .length, p.source.along),
                 across: read(p.across, .punchAcross(p.id), .length, p.source.across),
@@ -546,6 +550,12 @@ struct SheetMetalEditor: View {
                     }
                     Text("A negative pitch reverses columns toward the run start or rows toward Y = 0.")
                         .font(.caption).foregroundStyle(.secondary)
+                    HStack {
+                        Text("Grid angle (°)")
+                        entry("Grid angle", punch.gridAngle).frame(width: 104)
+                        Text("Turn the grid around the first center. Set the punch angle separately.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     if p.rows > 1 {
                         HStack {
                             Text("Row offset")

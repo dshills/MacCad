@@ -1166,4 +1166,14 @@ Set **Parameters → web** to **7 mm**. All three hubs grow from Ø24 to Ø34 mm
 
 Change **Parameters → pitch** to **18 mm**. The four corner holes stay put as the other openings move toward the center. Edit **Signal mask** and open **Punches…**. Each grid skips position 16 to leave space around the dial. The blank has 60 signal holes and four mounting holes.
 
+### 98 Lepus Matrix Vent
+
+[Editable assembly](98%20Lepus%20Matrix%20Vent.maccad) · [Turn a punch grid](../docs/solid-modeling.md#turn-a-punch-grid) · [MCP](../docs/mcp.md#repeat-sheet-punches)
+
+| 45° | 30° |
+| --- | --- |
+| [![Diamond array of gold slots in a teal mask](screenshots/98-lepus-diamond.png)](screenshots/98-lepus-diamond.png) | [![The tilted array with the same horizontal slots](screenshots/98-lepus-lean.png)](screenshots/98-lepus-lean.png) |
+
+Switch to **Top** and set **Parameters → bank** to **30°**. Watch the 49 centers turn around the first slot at (80, 23) mm. All slots remain horizontal and the four mounting holes stay put.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

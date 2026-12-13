@@ -1164,6 +1164,14 @@ In [Crux](../Examples/README.md#97-crux-signal-panel), the far corner starts at 
 {"run":3,"along":132,"across":132,"diameter":11,"grid":{"columns":4,"rows":4,"alongPitch":"-pitch","acrossPitch":"-pitch"},"skip":[16]}
 ```
 
+Set `grid.angleDegrees` to a signed angle or formula. It rotates the grid axes around the first punch, including any stagger. The seed's `rotationDegrees` still controls the direction of slots and windows. In [Lepus](../Examples/README.md#98-lepus-matrix-vent), `bank` starts at 45 degrees.
+
+```json
+{"kind":"slotAlong","run":1,"along":80,"across":23,"diameter":6,"centerDistance":6,"grid":{"columns":7,"rows":7,"alongPitch":13.5,"acrossPitch":13.5,"angleDegrees":"bank"}}
+```
+
+Use `maccad_get_sheet_metal` to read the effective angle on the first row. A zero angle is omitted. Punch IDs and skipped positions follow grid indices as the angle changes.
+
 For two or more rows, set `rowOffset` to a signed length or formula. It shifts only even-numbered rows along the run. The [Lyra amplifier](../Examples/README.md#62-lyra-amplifier) uses `{"columns":8,"rows":7,"alongPitch":18,"acrossPitch":16,"rowOffset":"stagger"}` with a 9 mm parameter. Set it to 0 mm to align the vents. Replacing the grid without `rowOffset` removes its binding.
 
 This row drives one side of [Pavo](../Examples/README.md#58-pavo-patch-bay). Define `vent_pitch` as a 7 mm length first.

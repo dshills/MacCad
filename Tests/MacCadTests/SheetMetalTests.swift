@@ -502,6 +502,29 @@ final class SheetMetalTests: XCTestCase {
         }
     }
 
+    func testGridAngleRotatesCentersAndStaggerButPreservesSlotDirections() throws {
+        typealias Punch = SheetMetalParameters.Punch
+        let id = CADID()
+        func rotate(_ angle: Double) throws -> SheetMetalParameters {
+            let grid = Punch.Grid(columns: 3, rows: 2, alongPitch: 10, acrossPitch: -15, rowOffset: 3, angleDegrees: angle)
+            return try .init(width: 60, thickness: 1, insideRadius: 2, kFactor: 0.5, runs: [60], bendDegrees: [],
+                punches: [.init(id: id, run: 1, along: 30, across: 30, diameter: 3, kind: .slotAlong,
+                                centerDistance: 5, grid: grid, rotationDegrees: -25, skippedPositions: [3])])
+        }
+        let straight = try rotate(0), turned = try rotate(90)
+        XCTAssertEqual(straight.cutouts.map(\.id), turned.cutouts.map(\.id))
+        for (index, p) in turned.cutouts.enumerated() {
+            XCTAssertEqual(p.along, [30, 30, 45, 45, 45][index], accuracy: 1e-8)
+            XCTAssertEqual(p.across, [30, 40, 33, 43, 53][index], accuracy: 1e-8)
+            XCTAssertEqual(p.degrees, -25)
+        }
+        let data = try JSONEncoder().encode(turned)
+        XCTAssertEqual(try JSONDecoder().decode(SheetMetalParameters.self, from: data), turned)
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(straight), as: UTF8.self).contains("angleDegrees"))
+        XCTAssertThrowsError(try rotate(-361))
+        XCTAssertThrowsError(try rotate(.nan))
+    }
+
     func testSignedGridKeepsCellIdentityAndSkipOrderInEveryDirection() throws {
         typealias Punch = SheetMetalParameters.Punch
         let key = CADID()
