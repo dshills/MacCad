@@ -740,4 +740,14 @@ On a copy, change `aperture` from **52 mm** to **78 mm** in **Model → Paramete
 
 On a copy, change `shoulder` from **20 mm** to **6 mm**. Open **Saddle → Edit Feature → Bend Table…**. Bends 2 and 3 tighten while the feet stay at R3. The blank grows from **205.535 mm** to **217.552 mm**. The linked straight runs compensate for the smaller corners. Check the two pipes against the saddle in **Measure → Interference**. Each still has **2 mm** of clearance.
 
+### 56 Hydra Flow Straightener
+
+[Editable assembly](56%20Hydra%20Flow%20Straightener.maccad) · [Open both ends with Shell](../docs/solid-modeling.md#open-several-faces-with-one-shell) · [MCP](../docs/mcp.md#shell-through-several-openings)
+
+| 0.55 mm walls | 1.35 mm walls |
+| --- | --- |
+| [![Thin copper honeycomb secured between aluminum flanges](screenshots/56-hydra-light.png)](screenshots/56-hydra-light.png) | [![Same 61 hexagonal cells with thicker walls](screenshots/56-hydra-heavy.png)](screenshots/56-hydra-heavy.png) |
+
+Edit **Through shell 5** to see both end faces selected. Cancel the edit. On a copy, change `foil` from **0.55 mm** to **1.35 mm**. All nine patterned columns rebuild. The openings shrink from **10.9 mm** to **9.3 mm** across the flats. Take an XY section at Z = 9 mm to see the 61 through passages. Their combined internal area drops from **6,276.44** to **4,569.05 mm²**, excluding the space outside the honeycomb.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

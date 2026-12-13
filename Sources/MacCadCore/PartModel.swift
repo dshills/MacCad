@@ -1106,6 +1106,7 @@ public struct BodySplitParameters: Codable, Equatable, Sendable {
 }
 
 public struct ShellParameters: Codable, Equatable, Sendable {
+    public static let maxOpenings = 16
     public static let thicknessRange = ModelLimits.positiveLength
     /// Wall thickness in millimeters.
     public let thickness: Double
@@ -2818,6 +2819,25 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             throw GeometryFailure(.invalidInput, "Choose two compatible profiles and a separate guide sketch.", fields: .path)
         }
         return (profiles, target, rail)
+    }
+
+    func validatedShellInputs() throws -> (target: BodyVersion, openings: [String]) {
+        guard case .shell(let shell) = parameters, case .target(let target)? = inputs.first else {
+            throw GeometryFailure(.invalidInput, "Select a body to shell.", fields: .target)
+        }
+        let limit = shell.method == .offset ? ShellParameters.maxOpenings : 1
+        guard (1...limit).contains(inputs.count - 1) else {
+            throw GeometryFailure(.invalidInput, "Choose one opening for Enclosure or up to 16 for General Offset.", fields: .support)
+        }
+        var seen = Set<String>()
+        let openings = try inputs.dropFirst().map { input in
+            guard case .face(let owner, let key) = input, owner == target, key.isProvenanceKey,
+                  seen.insert(key).inserted else {
+                throw GeometryFailure(.invalidInput, "Use distinct opening faces on the same body.", fields: .support)
+            }
+            return key
+        }
+        return (target, openings)
     }
 
     func validatedDraftInputs() throws -> (target: BodyVersion, neutral: String, walls: [String]) {

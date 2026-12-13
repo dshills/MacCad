@@ -8031,10 +8031,17 @@ MCGStatus mcg_shell_face_options(const MCGShape *target, MCGShellOpening *openin
 }
 MCGStatus mcg_shell_offset(const MCGShape *target, const char *openingKey, double thickness,
                            const char *seed, MCGShape **out) {
+    return mcg_shell_offset_faces(target, &openingKey, 1, thickness, seed, out);
+}
+
+MCGStatus mcg_shell_offset_faces(const MCGShape *target, const char *const *openingKeys, size_t count,
+                                 double thickness, const char *seed, MCGShape **out) {
     if (!out || !seed || !*seed) { return status(MCG_INVALID_INPUT, "Shell requires an output and feature ID."); }
     *out = nullptr;
     if (!target) { return status(MCG_MISSING_INPUT, "Choose a solid to shell.", MCG_INPUT_TARGET); }
-    if (!openingKey || !*openingKey) { return status(MCG_MISSING_INPUT, "Pick a planar opening.", MCG_INPUT_SUPPORT); }
+    if (!openingKeys || count == 0 || count > 16) {
+        return status(MCG_INVALID_INPUT, "Pick one to sixteen planar opening faces.", MCG_INPUT_SUPPORT);
+    }
     if (!dimension(thickness)) { return status(MCG_INVALID_INPUT, "Enter a positive wall thickness.", MCG_INPUT_AMOUNT); }
     return guarded([&] {
         MCGProperties before{}, after{};
@@ -8047,13 +8054,24 @@ MCGStatus mcg_shell_offset(const MCGShape *target, const char *openingKey, doubl
         BRepBuilderAPI_Copy copy(stock.solid, false, false);
         stock.solid = copy.Shape();
         forEachMutableTag(stock, [&](ShapeTag &tag) { tag.shape = copy.ModifiedShape(tag.shape); });
-        const auto *opening = resolve(&stock, TopAbs_FACE, openingKey);
-        gp_Pln plane;
-        if (!opening || !supportPlane(TopoDS::Face(*opening), plane)) {
-            return status(MCG_REFERENCE_ERROR, "Replace the missing or nonplanar opening face.", MCG_INPUT_SUPPORT);
-        }
         NCollection_List<TopoDS_Shape> remove;
-        remove.Append(*opening);
+        for (size_t i = 0; i < count; ++i) {
+            const char *key = openingKeys[i];
+            const auto *opening = key && *key ? resolve(&stock, TopAbs_FACE, key) : nullptr;
+            gp_Pln plane;
+            if (!opening || !supportPlane(TopoDS::Face(*opening), plane)) {
+                return status(MCG_REFERENCE_ERROR, "Replace the missing or nonplanar opening face.", MCG_INPUT_SUPPORT);
+            }
+            for (const auto &prior : remove) {
+                if (opening->IsSame(prior)) {
+                    return status(MCG_INVALID_INPUT, "Choose each opening face only once.", MCG_INPUT_SUPPORT);
+                }
+            }
+            remove.Append(*opening);
+        }
+        if (count >= size_t(mapShapes(stock.solid, TopAbs_FACE).Extent())) {
+            return status(MCG_INVALID_INPUT, "Leave at least one wall on the shell.", MCG_INPUT_SUPPORT);
+        }
         BRepOffsetAPI_MakeThickSolid operation;
         const auto invalid = status(MCG_INVALID_SHAPE, "The inward offset could not form one closed shell. Reduce the thickness or choose another face.", MCG_INPUT_AMOUNT);
         operation.MakeThickSolidByJoin(stock.solid, remove, -thickness, tolerance, BRepOffset_Skin,

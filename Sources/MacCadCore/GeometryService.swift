@@ -1679,9 +1679,25 @@ public final class GeometryService: Sendable {
         }
     }
 
-    func shell(_ solid: Solid, opening: String, frame: SketchFrame?, thickness: Double,
+    func shell(_ solid: Solid, opening: String, frame: SketchFrame?, additionalOpenings: [String] = [], thickness: Double,
                floorThickness: Double? = nil, method: ShellParameters.Method? = nil, id: CADID) async throws -> Solid {
-        try await runWithCString(opening) { key in
+        if !additionalOpenings.isEmpty {
+            guard method == .offset else {
+                throw GeometryFailure(.invalidInput, "General Offset is required for multiple openings.", fields: .support)
+            }
+            return try await run {
+                try Self.withCStrings([opening] + additionalOpenings) { keys in
+                    try keys.withUnsafeBufferPointer { buffer in
+                        try id.description.withCString { seed in
+                            try self.makeSolid {
+                                mcg_shell_offset_faces(solid.pointer, buffer.baseAddress, buffer.count, thickness, seed, $0)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return try await runWithCString(opening) { key in
             try id.description.withCString { seed in
                 try self.makeSolid { output in
                     if method == .offset { return mcg_shell_offset(solid.pointer, key, thickness, seed, output) }

@@ -1515,15 +1515,14 @@ public struct PartEvaluator: Sendable {
         case .repeatFeature(let parameters):
             try await publishFeatureRepeat(parameters, feature: feature, index: index, result: &result)
         case .shell(let parameters):
+            let input = try feature.validatedShellInputs()
             let target = try requireTarget(feature, in: result, message: "Select a body to shell.")
-            guard case .face(let owner, let opening)? = feature.inputs.dropFirst().first, owner == target.version else {
-                throw GeometryFailure(.reference, "Select an opening face on the target body.", fields: .support)
-            }
             let stock = result.shellStock(for: target.version)
             let caps = stock.map { result.shellOpenings(for: target.version, stock: $0) }
             let frame = caps?.start != nil || caps?.end != nil ? stock?.frame : nil
             let solid = try await resolvingReference(from: target.version.featureId, role: .support) {
-                try await geometry.shell(target.scene.solid, opening: opening, frame: frame,
+                try await geometry.shell(target.scene.solid, opening: input.openings[0], frame: frame,
+                                         additionalOpenings: Array(input.openings.dropFirst()),
                                          thickness: parameters.thickness, floorThickness: parameters.floorThickness,
                                          method: parameters.method, id: feature.id)
             }

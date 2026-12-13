@@ -651,6 +651,22 @@ Call `maccad_shell` with the document, revision and the following fields to offs
 
 Both tools accept lengths in millimeters. A direct call with `preview: true` returns the evaluated bodies without changing the document. Repeat with `preview: false` to apply. Both also work in a modeling plan, where the plan handles review and application.
 
+### Shell through several openings
+
+For `maccad_shell` with `method: "offset"`, pass up to 15 more planar face selectors in `additionalOpenings`. Choose distinct faces on the same current body. The following plan arguments turn an extrusion with alias `blank` into an open tube. Define the length parameter `foil` first.
+
+```json
+{
+  "method":"offset",
+  "opening":{"body":"$blank.bodyID","cap":"end"},
+  "additionalOpenings":[{"body":"$blank.bodyID","cap":"start"}],
+  "thickness":0.55,
+  "formulas":{"thickness":"foil"}
+}
+```
+
+Omit `formulas` for fixed dimensions. For the single-opening `enclosure` method, you can also bind `floorThickness` when a numeric floor thickness is enabled. Inspect [Hydra](../Examples/README.md#56-hydra-flow-straightener) to see patterned through shells.
+
 ### Revolve and drill holes
 
 `maccad_revolve` and `maccad_hole` open a native modeling-plan preview. Call either with the current `revision`, or put both in `maccad_preview_plan` and pass body and feature aliases between steps. Use `maccad_plan_status` to review the geometry. Apply commits the complete plan in one Undo step. Each step reports `targetVersions` in authored stock order.

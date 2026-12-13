@@ -1211,6 +1211,7 @@ struct ModelCommand: Equatable {
     var transformPivot = TransformPivot.origin
     var usesTransformPivot: Bool { kind == .bodyScale || (kind.usesRigidPlacement && !alignsReferences) }
     var alignmentNormalRelation = RigidTransform.FaceAlignment.NormalRelation.opposed
+    var extraShellOpenings: [String] = []
     var hole: HoleCommandDraft?, shellOpening: String?, hasIndependentShellFloor = false, offsetShell = false
     private var inactiveHoleOmissions: [PatternKind: Set<HolePatternPosition>] = [:]
     private var retainsInactiveHoleOrbit = false
@@ -1938,6 +1939,13 @@ struct ModelCommand: Equatable {
         case .shell:
             guard let support = modelFaceSupport else { throw ModelInputError("Choose a planar opening face.", fields: .support) }
             inputs.append(support)
+            if offsetShell, let target {
+                guard extraShellOpenings.count < ShellParameters.maxOpenings, Set(extraShellOpenings).count == extraShellOpenings.count,
+                      !extraShellOpenings.contains(where: { $0 == shellOpening }) else {
+                    throw ModelInputError("Choose up to 16 distinct opening faces.", fields: .support)
+                }
+                inputs += extraShellOpenings.map { .face(target, $0) }
+            }
             let floor = hasIndependentShellFloor ? try dimensionValue(.floorThickness, unit: unit) : nil
             return .shell(try .init(thickness: dimensionValue(.amount, unit: unit), floorThickness: floor,
                                     method: offsetShell ? .offset : nil))

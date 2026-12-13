@@ -117,8 +117,10 @@ struct MacCadMCP {
              ["revision": integer, "sections": ["type": "array", "items": string, "minItems": 2, "maxItems": 8, "uniqueItems": true],
               "guideRail": string, "wallThickness": number, "mode": choice(["newBody", "join", "cut"]),
               "target": string, "name": string, "preview": boolean], requiring: ["revision", "sections"]),
-        tool("shell", "Remove one planar opening and hollow a solid. Choose enclosure for analytic stock with optional floorThickness or offset for a general uniform inward offset. Lengths in mm.",
+        tool("shell", "Hollow a solid through one planar opening. Choose enclosure for analytic stock with optional floorThickness or offset for uniform thickness with up to 15 additionalOpenings on the same body. Lengths in mm. Bind thickness and an enabled floorThickness through formulas.",
              ["revision": integer, "opening": faceSelector, "thickness": number, "floorThickness": number,
+              "formulas": modelingObject(["thickness": string, "floorThickness": string], requiring: []),
+              "additionalOpenings": ["type": "array", "items": faceSelector, "maxItems": ShellParameters.maxOpenings - 1] as Object,
               "method": choice(["enclosure", "offset"]), "name": string, "preview": boolean],
              requiring: ["revision", "opening", "thickness"]),
         tool("sheet_metal", "Create a constant-width strip with circular bends. Pass numbers or parameter expressions in mm, degrees and unitless K. One signed bend per pair of tangent runs, positive toward +Z. Optional bendRadii rows override insideRadius by one-based bend number. Punches use one-based run, along from its start, across from Y=0 and diameter. For slotAlong or slotAcross set kind and centerDistance between the semicircular ends. For window pass overall windowLength along the run, windowWidth across it and diameter for the corner arcs. Returns flat length, width and bend stations in mm.",
@@ -983,7 +985,34 @@ struct MacCadMCP {
         let parameters = try ShellParameters(thickness: args.required("thickness"), floorThickness: args.optional("floorThickness"),
                                              method: method == "offset" ? .offset : nil)
         let version = opening.body.version
-        return try Feature(.shell(parameters), inputs: [.target(version), opening.input], name: args.optional("name"),
+        var inputs: [FeatureInput] = [.target(version), opening.input]
+        if args.values["additionalOpenings"] != nil {
+            let extra = try args.array("additionalOpenings")
+            guard method == "offset", extra.count < ShellParameters.maxOpenings else {
+                throw MCPFailure("Use offset for up to 15 additional openings.")
+            }
+            var seen: Set<String> = [opening.key]
+            for raw in extra {
+                guard let object = raw as? Object else { throw MCPFailure("Supply a planar face selector for each opening.") }
+                let face = try planarFace(Arguments(values: object), in: part)
+                guard face.body.version == version, seen.insert(face.key).inserted else {
+                    throw MCPFailure("Choose distinct opening faces on the same body.")
+                }
+                inputs.append(face.input)
+            }
+        }
+        let formulas: [String: String] = try args.optional("formulas") ?? [:]
+        var expressions: [FeatureExpression] = []
+        for (name, source) in formulas.sorted(by: { $0.key < $1.key }) {
+            let field: ModelInputError.Field
+            switch name {
+            case "thickness": field = .amount
+            case "floorThickness" where parameters.floorThickness != nil: field = .floorThickness
+            default: throw MCPFailure("Choose an enabled shell dimension for each formula.")
+            }
+            expressions.append(.init(field: field, formula: try sketchFormula(source)))
+        }
+        return try Feature(.shell(parameters), inputs: inputs, name: args.optional("name"), expressions: expressions,
                            componentID: part.package.manifest.componentOwner(ofFeature: version.featureId))
     }
 

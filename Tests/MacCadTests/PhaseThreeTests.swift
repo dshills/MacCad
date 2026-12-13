@@ -6767,6 +6767,48 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(importedProperties.volume, expectedVolume(outlet: 11, depth: 30, floor: 5), accuracy: 1e-6)
     }
 
+    @MainActor func testGeneralOffsetShellThroughTwoCapsKeepsBothReferencesAndReopens() async throws {
+        let history = makeHistory()
+        var polygon = SketchDraft()
+        try polygon.positionedRegularPolygon(center: .zero, radius: 12 / cos(.pi / 6), sides: 6, orientation: .flatBottom)
+        let sketch = Feature.sketch(polygon)
+        try await append([sketch, .extrude(sketch.id, distance: 20)], to: history)
+        let stock = try firstBody(in: history)
+        let top = try await stock.planarFace(normal: SIMD3(0, 0, 1), geometry: geometry)
+        let base = try await stock.planarFace(normal: SIMD3(0, 0, -1), geometry: geometry)
+        var command = ModelCommand(kind: .shell, target: stock.version, amount: "2")
+        command.offsetShell = true
+        command.shellOpening = top
+        command.extraShellOpenings = [top]
+        XCTAssertThrowsError(try command.feature(unit: .mm))
+        command.extraShellOpenings = [base]
+        let shell = try command.feature(unit: .mm)
+        XCTAssertEqual(try shell.validatedShellInputs().openings, [top, base])
+        var invalid = shell
+        invalid.parameters = .shell(try .init(thickness: 2))
+        XCTAssertThrowsError(try invalid.validatedShellInputs())
+        try await append([shell], to: history)
+        let hollow = try firstBody(in: history)
+        let factor = 6 * tan(Double.pi / 6)
+        assertSolid(hollow.scene.properties, volume: factor * (144 - 100) * 20, volumeAccuracy: 1e-5)
+        let section = try await geometry.section(of: hollow.scene.solid, origin: SIMD3(0, 0, 0.5), normal: SIMD3(0, 0, 1))
+        XCTAssertEqual(try XCTUnwrap(section).area, factor * (144 - 100), accuracy: 1e-6)
+        try await editFeature(shell.id, in: history) { $0.parameters = .shell(try .init(thickness: 1, method: .offset)) }
+        let reopened = try await roundTrip(history, named: "Hex tube.maccad")
+        let body = try firstBody(in: reopened)
+        XCTAssertEqual(body.id, stock.id)
+        assertSolid(body.scene.properties, volume: factor * (144 - 121) * 20, volumeAccuracy: 1e-5)
+        let doc = try await openDocument(copyOf: reopened.package)
+        defer { doc.cancelOperations() }
+        doc.editFeature(shell.id)
+        let extra = try XCTUnwrap(doc.command?.extraShellOpenings.first)
+        doc.toggleExtraShellOpening(extra)
+        await doc.applyCommand { _ in }
+        assertSolid(try doc.firstBody().scene.properties, volume: factor * (144 * 20 - 121 * 19), volumeAccuracy: 1e-5)
+        doc.undo()
+        XCTAssertEqual(try doc.firstBody().scene.properties.volume, body.scene.properties.volume, accuracy: 1e-5)
+    }
+
     @MainActor func testGeneralOffsetShellKeepsHexagonalFloorThroughEditsAndReplay() async throws {
         let history = makeHistory()
         var polygon = SketchDraft()

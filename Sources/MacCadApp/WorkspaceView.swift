@@ -2004,7 +2004,11 @@ struct WorkspaceView: View {
         case .shell(let p):
             let opening = if case .face(let v, let k)? = feature.inputs.dropFirst().first { document.shellOpeningLabel(k, on: v) } else { "Unavailable opening" }
             if p.method == .offset {
-                return [.init("Method", .text("General Offset")), .init("Opening", .text(opening)),
+                let openings = feature.inputs.dropFirst().compactMap { input -> String? in
+                    guard case .face(let owner, let key) = input else { return nil }
+                    return document.shellOpeningLabel(key, on: owner)
+                }
+                return [.init("Method", .text("General Offset")), .init("Openings", .text(openings.joined(separator: ", "))),
                         .init("Wall Thickness", .length(p.thickness), input: .amount)]
             }
             return [.init("Opening", .text(opening)),
@@ -5000,14 +5004,14 @@ private struct ModelingInspectorView: View {
                 document.changeCommand {
                     $0.offsetShell = enabled
                     if enabled { $0.setIndependentShellFloor(false, unit: unit) }
-                    else { $0.shellOpening = nil }
+                    else { $0.shellOpening = nil; $0.extraShellOpenings = [] }
                 }
             })) {
                 Text("Enclosure").tag(false)
                 Text("General Offset").tag(true)
             }
             if command.offsetShell {
-                Text("Pick a planar face to remove. Interior corners and small details can limit the thickness.")
+                Text("Choose one opening, then add more planar faces by menu or Shift-click during face picking.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             HStack(spacing: 7) {
@@ -5025,6 +5029,23 @@ private struct ModelingInspectorView: View {
                                  activeTitle: "Cancel Face Pick", iconOnly: true, action: document.toggleModelPlaneFacePicking)
                     .disabled(!canChooseOpening && !document.isPickingModelPlaneFace)
             }.modelInput(.support, issue: document.inputIssue, tint: style.invalid)
+            if command.offsetShell, let target = command.target {
+                let available = openings.filter { $0.key != command.shellOpening && !command.extraShellOpenings.contains($0.key) }
+                ForEach(command.extraShellOpenings, id: \.self) { key in
+                    HStack {
+                        Text(document.shellOpeningLabel(key, on: target))
+                        Spacer()
+                        Button("Remove opening", systemImage: "minus.circle") { document.toggleExtraShellOpening(key) }
+                            .labelStyle(.iconOnly).buttonStyle(.borderless).disabled(!document.canPickModelPlaneFace)
+                    }
+                }
+                Menu("Add Opening…") {
+                    ForEach(available, id: \.key) { choice in
+                        Button(choice.label) { document.toggleExtraShellOpening(choice.key) }
+                    }
+                }.disabled(!canChooseOpening || command.shellOpening == nil || available.isEmpty ||
+                           command.extraShellOpenings.count >= ShellParameters.maxOpenings - 1)
+            }
             if document.isCheckingShellOpenings { ProgressView("Checking opening faces…").controlSize(.small) }
             else if let issue = document.shellOpeningIssue {
                 Label(issue, systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(style.invalid).fixedSize(horizontal: false, vertical: true)

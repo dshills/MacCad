@@ -3972,3 +3972,8 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 
 - Check world directions on rotated and oblique rectangular sections. In `check_section_areas`, verify both eigenvectors against the combined off-axis tensor, suppress directions on a round pin and compare PNGs with focus on individual bodies. Check split clipping and both line styles in `ViewportPNGTests`.
 - On [Antares](../../Examples/README.md#watch-the-principal-axes-turn), export the Z = 42 mm cut at both bow lengths. Confirm that the minimum axis changes from X to Y and the maximum from Y to X.
+
+## Multiple shell openings
+
+- In the hosted shell tests, remove both caps of a hexagonal extrusion, change the wall, reopen, restore the floor and Undo. In the MCP harness preview a three-face U-channel of 560 mm³. Reject duplicate faces, stale ownership, removal of all faces and extra openings on Enclosure.
+- On a copy of [Hydra](../../Examples/README.md#56-hydra-flow-straightener), update `foil` from 0.55 to 1.35 mm. Compare each of the 61 shell volumes with the difference of two hexagonal prism volumes, verify their individual sections at 9 mm and check body IDs after save and reopen.

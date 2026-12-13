@@ -9524,7 +9524,14 @@ final class SceneDocument: ObservableObject {
             if let floor = p.floorThickness {
                 draft.hasIndependentShellFloor = true; draft.shellFloorThickness = draft.exactDimensionText(floor, for: .floorThickness, unit: unit)
             }
-            if case .face(let v, let k)? = feature.inputs.dropFirst().first { draft.shellOpening = shellOpeningKey(k, on: v) ?? k }
+            if draft.offsetShell {
+                let mesh = draft.target.flatMap { authoringPart.versions[$0]?.scene.mesh }
+                let keys = feature.inputs.compactMap { if case .face(_, let key) = $0 { mesh?.preferredFaceReference(key) ?? key } else { nil } }
+                draft.shellOpening = keys.first
+                draft.extraShellOpenings = Array(keys.dropFirst())
+            } else if case .face(let v, let k)? = feature.inputs.dropFirst().first {
+                draft.shellOpening = shellOpeningKey(k, on: v) ?? k
+            }
             return ready(draft)
         case .draft(let p):
             var draft = editor(.draft, amount: ModelCommand.angleText(p.angle), value: p.angle)
@@ -10867,7 +10874,25 @@ final class SceneDocument: ObservableObject {
     func setShellOpening(_ reference: String?) {
         guard let command, command.kind == .shell, let target = command.target,
               let reference, let key = shellOpeningKey(reference, on: target), canPickModelPlaneFace else { return }
-        commitPlacementChange { $0.shellOpening = key }
+        commitPlacementChange {
+            $0.extraShellOpenings.removeAll { $0 == key }
+            $0.shellOpening = key
+        }
+    }
+
+    func toggleExtraShellOpening(_ reference: String) {
+        guard let command, command.kind == .shell, command.offsetShell, let target = command.target,
+              canPickModelPlaneFace else { return }
+        if command.extraShellOpenings.contains(reference) {
+            commitPlacementChange { $0.extraShellOpenings.removeAll { $0 == reference } }
+            return
+        }
+        guard let key = shellOpeningKey(reference, on: target), key != command.shellOpening else { return }
+        guard command.shellOpening != nil else { setShellOpening(key); return }
+        guard command.extraShellOpenings.count < ShellParameters.maxOpenings - 1 else {
+            error = "Choose up to 16 openings."; return
+        }
+        commitPlacementChange { $0.extraShellOpenings.append(key) }
     }
 
     func setSweepEndFace(_ version: BodyVersion, key: String) {
@@ -12485,7 +12510,7 @@ final class SceneDocument: ObservableObject {
                 guard value.target != version else { return }
                 value.target = version
                 if let nutDefaultSource { value.suggestMatchingNutDimensions(for: nutDefaultSource, unit: unit) }
-                if value.kind == .shell { value.shellOpening = defaultShellOpening(for: version) }
+                if value.kind == .shell { value.shellOpening = defaultShellOpening(for: version); value.extraShellOpenings = [] }
                 if value.kind == .draft { value.draftNeutral = nil; value.draftWalls = []; value.draftWallChoices = [] }
                 if value.kind == .thread {
                     let walls = version.map(threadWallChoices(on:)) ?? []
@@ -12761,7 +12786,7 @@ final class SceneDocument: ObservableObject {
             if let pick, pick.kind == .face, pick.version == command?.target { addFinishFaceEdges(pick.key) }
             return
         }
-        if isPickingModelPlaneFace { selectModelPlaneFacePick(pick); return }
+        if isPickingModelPlaneFace { selectModelPlaneFacePick(pick, additive: additive); return }
         if measurementMode == .clearance {
             if let pick, pick.kind == .body, visibleGeometry.contains(where: { $0.version == pick.version }) {
                 selectClearanceBody(pick.version.bodyId, additive: additive)
@@ -12812,7 +12837,7 @@ final class SceneDocument: ObservableObject {
         selectedBody = picks.last?.version.bodyId
     }
 
-    private func selectModelPlaneFacePick(_ pick: Pick?) {
+    private func selectModelPlaneFacePick(_ pick: Pick?, additive: Bool) {
         if let role = alignmentReferencePick {
             guard let command, let pick, pick.kind == (command.transformMode == .circularEdges ? .edge : .face),
                   alignmentBodies(for: role, command: command).contains(where: { $0.version == pick.version }) else {
@@ -12825,7 +12850,9 @@ final class SceneDocument: ObservableObject {
                   let key = shellOpeningKey(pick.key, on: pick.version) else {
                 error = "Pick an eligible opening face on the target body."; return
             }
-            setShellOpening(key); return
+            if additive, command?.offsetShell == true { toggleExtraShellOpening(key) }
+            else { setShellOpening(key) }
+            return
         }
         if command?.kind == .chamfer {
             guard let pick, pick.kind == .face, pick.version == command?.target,

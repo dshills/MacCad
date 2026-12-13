@@ -1492,9 +1492,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
                 let inputs = try feature.validatedRepeatInputs(mode: parameters.mode)
                 guard feature.outputs.isEmpty || feature.outputs == inputs.targets.map({ .updating($0.bodyId) }) else { throw invalidRoles() }
             case .shell:
-                guard feature.inputs.count == 2, case .target(let target) = feature.inputs[0],
-                      case .face(let support, let key) = feature.inputs[1], support == target, key.isProvenanceKey,
-                      validUpdate(feature.outputs, target) else { throw invalidRoles() }
+                guard validUpdate(feature.outputs, try feature.validatedShellInputs().target) else { throw invalidRoles() }
             case .draft:
                 guard validUpdate(feature.outputs, try feature.validatedDraftInputs().target) else { throw invalidRoles() }
             case .thread:

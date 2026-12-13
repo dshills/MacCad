@@ -425,6 +425,14 @@ Choose **Model → Shell → Method → General Offset** for other solids with a
 
 For a hexagonal socket, extrude a regular hexagon 20 mm, choose **General Offset**, pick the top face and enter 2 mm. The interior floor sits 2 mm above the bottom. Edit the wall thickness to move it along with the side walls.
 
+### Open several faces with one Shell
+
+Use **General Offset** to turn a solid prism into a tube. Choose one end in **Opening**, then use **Add Opening…** for the other end. During face picking, Shift-click a planar face to add or remove an extra opening. Use the minus button beside an additional opening to restore that face. MacCad stores the faces together in one editable Shell.
+
+- To form a U-channel from a block, remove the top and both ends. The two side walls and the bottom share the wall thickness.
+- Select up to 16 distinct planar faces on one solid. Leave enough material to make one connected shell. If Preview fails, reduce thickness or remove an opening. Changing the target clears the extra faces.
+- In [Hydra](../Examples/README.md#56-hydra-flow-straightener), nine two-ended shells drive 61 tubes. Each seed starts as a solid hexagon. The shared `foil` parameter changes the inside dimensions.
+
 ## Fold and unfold sheet metal
 
 Choose **Model → Sheet Metal** to create a constant-width strip. The first straight run follows X, the width runs along Y, and a positive bend turns the strip toward +Z.
