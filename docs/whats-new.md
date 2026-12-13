@@ -34,6 +34,7 @@ The 34 new models in this release each pose a design question. Can you make a sp
 - Flare a [round neck into a hexagonal mouth](solid-modeling.md#loft-from-a-polygon-to-a-circle). Change one wall thickness across seven offset horns in [Matar Intake](../Examples/README.md#184-matar-intake).
 - Use a [spline to bend a hexagon into a circular port](solid-modeling.md#guide-a-polygon-to-a-circle). Adjust the sweep of all eight brass ducts in [Zaurak](../Examples/README.md#185-zaurak-flow-bridge) without moving the ports.
 - [Fine STL](inspection-and-exchange.md#choose-stl-mesh-quality) adds detail to round ports and curved walls. Compare the two mesh settings on one duct in [Zaurak](../Examples/README.md#185-zaurak-flow-bridge).
+- [Verified printing through MCP](mcp.md#export-verified-stl-files) supports per-body ZIPs, separate shells and native union. Inspect a body pair and check the triangle count and volume after export.
 
 ## Check a planetary drive
 

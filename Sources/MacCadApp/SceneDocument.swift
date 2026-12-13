@@ -4145,27 +4145,71 @@ final class SceneDocument: ObservableObject {
             return nil
         }
         let geometry = geometry, printing = bodies.map(\.printingBody)
+        let activity = job.request.format == .step ? "Saving verified STEP…"
+            : job.stlMode == .nativeUnion && printing.count > 1 ? "Union and STL verification…" : "Verifying STL meshes…"
+        return startExchangeExport(evaluationID: job.request.evaluationID, revision: job.request.modelRevision,
+                                   to: url, replacingExisting: true, activity: activity) { stage in
+            switch job.request.format {
+            case .step:
+                guard let data = job.stepPreparation?.verified.bytes else {
+                    throw SketchError.invalid("The verified STEP bytes are unavailable.")
+                }
+                try data.write(to: stage)
+            case .stl:
+                try await PrintingSTLExport.write(printing, mode: job.stlMode, to: stage,
+                                                  geometry: geometry, quality: job.stlQuality)
+            }
+        }
+    }
+
+    /// The caller has reviewed shell warnings for these bodies at the supplied revision.
+    func writePrintingSTL(_ bodies: [ExportScope.Body], evaluationID: UUID, revision: UInt64,
+                          mode: PrintingSTLExport.Mode, quality: STLQuality, to url: URL,
+                          replacingExisting: Bool) async throws -> PrintingSTLExport.Receipt {
+        try Task.checkCancellation()
+        guard canShowSaveOrExport, !fileFinalizing else {
+            throw SketchError.invalid("Finish the current operation before exporting STL.")
+        }
+        guard part.evaluationID == evaluationID, part.package.manifest.revision == revision,
+              bodies.allSatisfy({ body in
+                  if let version = part.active[body.id] {
+                      return part.assembledBody(version)?.scene.solid === body.item.solid
+                  }
+                  return part.package.manifest.features.isEmpty && entry?.scene.solid === body.item.solid
+              }) else {
+            throw SketchError.invalid("The model changed. Select the current bodies and retry STL export.")
+        }
+        let geometry = geometry, printing = bodies.map(\.printingBody)
+        let staged = OSAllocatedUnfairLock<PrintingSTLExport.Receipt?>(initialState: nil)
+        var failure: Error?
+        guard let operation = startExchangeExport(evaluationID: evaluationID, revision: revision, to: url,
+                                                  replacingExisting: replacingExisting, activity: "Verifying STL meshes…",
+                                                  onFailure: { failure = $0 }, using: { stage in
+            let receipt = try await PrintingSTLExport.write(printing, mode: mode, to: stage, geometry: geometry, quality: quality)
+            staged.withLock { $0 = receipt }
+        }) else { throw SketchError.invalid("Finish the current export before starting another.") }
+        await withTaskCancellationHandler { await operation.value } onCancel: { operation.cancel() }
+        // The writer finishes before the destination coordinator installs the staged file.
+        if let failure { throw failure }
+        guard let receipt = staged.withLock({ $0 }) else { throw SketchError.invalid("Missing STL verification receipt.") }
+        return receipt
+    }
+
+    private func startExchangeExport(evaluationID: UUID, revision: UInt64, to url: URL,
+                                     replacingExisting: Bool, activity: String, onFailure: ((Error) -> Void)? = nil,
+                                     using writer: @escaping @Sendable (URL) async throws -> Void) -> Task<Void, Never>? {
+        guard !isExporting else { return nil }
         let ticket = ExportTicket(staleMessage: "The model changed during export. Reopen export to use its current bodies.")
         let partChanges = $part.dropFirst()
-            .filter { $0.evaluationID != job.request.evaluationID || $0.package.manifest.revision != job.request.modelRevision }
+            .filter { $0.evaluationID != evaluationID || $0.package.manifest.revision != revision }
             .map { _ in () }.eraseToAnyPublisher()
         let entryChanges = $entry.map { $0?.id }.removeDuplicates().dropFirst().map { _ in () }.eraseToAnyPublisher()
         fileExportObservation = partChanges.merge(with: entryChanges).sink { ticket.invalidate() }
-        let activity = job.request.format == .step ? "Saving verified STEP…"
-            : job.stlMode == .nativeUnion && printing.count > 1 ? "Union and STL verification…" : "Verifying STL meshes…"
-        return startFileExport(to: url, activity: activity) {
-            try await STEPDestination.write(to: url, beforeReplacement: { try ticket.validate() }) { stage in
+        return startFileExport(to: url, activity: activity, onFailure: onFailure) {
+            try await STEPDestination.write(to: url, replacingExisting: replacingExisting,
+                                            beforeReplacement: { try ticket.validate() }) { stage in
                 try ticket.validate()
-                switch job.request.format {
-                case .step:
-                    guard let data = job.stepPreparation?.verified.bytes else {
-                        throw SketchError.invalid("The verified STEP bytes are unavailable.")
-                    }
-                    try data.write(to: stage)
-                case .stl:
-                    try await PrintingSTLExport.write(printing, mode: job.stlMode, to: stage,
-                                                      geometry: geometry, quality: job.stlQuality)
-                }
+                try await writer(stage)
             }
         }
     }

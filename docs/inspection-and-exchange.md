@@ -334,6 +334,8 @@ Choose **File → Export STL**, select the bodies to print and [choose a mesh qu
 
 All three modes verify the exported float32 surface and use millimeters. Each verified mesh is limited to 100,000 triangles. The ZIP and separate-shell file have a 64 MiB limit. Cancel an export from the progress row. MacCad checks the current revision before writing over an existing destination.
 
+To automate the same print checks, use [Export verified STL files through MCP](mcp.md#export-verified-stl-files). The receipt reports the number of STL files, triangle count and volume of the written meshes. Overlapping shells count shared material twice. Use **Native union** to count it once.
+
 ### Choose STL mesh quality
 
 **Mesh Quality** controls how closely triangles follow curved surfaces. It applies to the current export and leaves the editable solid and viewport unchanged.

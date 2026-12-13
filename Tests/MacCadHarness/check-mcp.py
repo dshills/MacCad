@@ -84,7 +84,7 @@ def check(client, scratch):
             "maccad_list_joints", "maccad_get_joint_edges", "maccad_create_joint", "maccad_edit_joint", "maccad_remove_joint",
             "maccad_lead_screw", "maccad_matching_nut", "maccad_list_screw_drives",
             "maccad_create_screw_drive", "maccad_edit_screw_drive", "maccad_remove_screw_drive",
-            "maccad_export_configuration_stl_archive", "maccad_export_configuration_fabrication_package",
+            "maccad_export_print", "maccad_export_configuration_stl_archive", "maccad_export_configuration_fabrication_package",
             "maccad_list_configurations", "maccad_capture_configuration", "maccad_edit_configuration",
             "maccad_remove_configuration", "maccad_compare_configurations", "maccad_preview_configuration",
             "maccad_list_library_parts", "maccad_save_library_part", "maccad_insert_library_part",
@@ -181,6 +181,7 @@ def check(client, scratch):
     check_studio_zebra(client, scratch)
     check_studio_draft_analysis(client, scratch)
     check_stl_quality(client, scratch)
+    check_export_print(client, scratch)
 
     imported = client.call("new_document")
     imported = client.call("import_step", document=imported["id"], revision=0, path=str(step))
@@ -7718,6 +7719,12 @@ def check_face_modeling(client, scratch):
     client.call("close_document", document=document)
 
 
+def stl_triangle_count(data):
+    count, = struct.unpack_from("<I", data, 80)
+    assert count > 0 and len(data) == 84 + 50 * count
+    return count
+
+
 def check_stl_quality(client, scratch):
     document = client.call("new_document")["id"]
     profile = client.call("create_sketch", document=document, revision=0, plane="XY", shape="circle", radius=12)
@@ -7732,9 +7739,7 @@ def check_stl_quality(client, scratch):
         assert receipt["stlQuality"] == options.get("stlQuality", "standard")
         assert receipt["linearDeflectionMM"] == linear and receipt["angularDeflectionRadians"] == angular
         data = path.read_bytes()
-        count, = struct.unpack_from("<I", data, 80)
-        assert count > 0 and len(data) == 84 + 50 * count
-        return count, data
+        return stl_triangle_count(data), data
 
     standard = export("default", 0.1, 0.25)
     fine = export("fine", 0.025, 0.125, stlQuality="fine")
@@ -7754,6 +7759,83 @@ def check_stl_quality(client, scratch):
     after = client.call("get_model", document=document)["document"]
     assert after["revision"] == stock["revision"] and not after["dirty"]
     client.call("close_document", document=document)
+
+
+def check_export_print(client, scratch):
+    doc = client.call("new_document")["id"]
+    steps = []
+    for name, x in [("left", 0), ("right", 5), ("far", 30)]:
+        steps.extend([
+            {"command": "maccad_create_sketch", "as": name,
+             "arguments": dict(plane="XY", shape="rectangle", width=10, height=10, origin=[x, 0])},
+            {"command": "maccad_extrude", "arguments": dict(sketch="$" + name, distance=10)},
+        ])
+    trial = client.call("preview_plan", document=doc, revision=0, steps=steps)
+    plan = wait_for_plan(client, doc, trial, "ready")
+    a, b, c = [result["bodyID"] for result in plan["results"][1::2]]
+    model = client.call("apply_plan", document=doc, planId=plan["planId"])
+    client.call("set_body", document=doc, revision=model["revision"], body=c, visible=False)
+    revision = client.call("save_document", document=doc, path=str(scratch / "Print cubes.maccad"))["revision"]
+
+    def export(action, **args):
+        return client.call("export_print", document=doc, action=action, revision=args.pop("revision", revision), **args)
+
+    def write(filename, volume, **args):
+        path = scratch / filename
+        result = export("write", path=str(path), **args)
+        assert path.samefile(result["path"]) and result["revision"] == revision
+        assert set(result["bodyIDs"]) == set(args.get("bodies", [a, b]))
+        assert result["mode"] == args.get("mode", "perBody") and result["stlQuality"] == args.get("stlQuality", "standard")
+        if path.suffix == ".zip":
+            with ZipFile(path) as archive:
+                names = archive.namelist()
+                assert len(set(names)) == 2 and all(name.endswith(".stl") for name in names)
+                meshes = [archive.read(name) for name in names]
+        else:
+            meshes = [path.read_bytes()]
+        assert result["fileCount"] == len(meshes) and result["triangleCount"] == sum(map(stl_triangle_count, meshes))
+        assert math.isclose(result["volumeMM3"], volume)
+        # Independently integrate signed tetrahedra on the actual float32 triangles.
+        total = 0
+        for mesh in meshes:
+            for x, y, z, u, v, w, p, q, r in struct.iter_unpack("<12x9f2x", mesh[84:]):
+                total += x * (v * r - w * q) + y * (w * p - u * r) + z * (u * q - v * p)
+        assert math.isclose(total / 6, volume)
+
+    write("Visible cubes.zip", 2000)
+    write("Hidden cube.stl", 1000, bodies=[c], stlQuality="fine")
+    target = scratch / "Overlapping shells.stl"
+    export("inspect", path=str(target), error=True)
+    export("inspect", bodies=[a, a], error=True)
+    earlier = export("inspect")
+    review = export("inspect")
+    assert not target.exists() and review["revision"] == revision and set(review["bodyIDs"]) == {a, b}
+    assert review["findingCount"] == 1 and review["omittedChecks"] == 0 and review["needsAcknowledgment"]
+    pair, = review["sample"]
+    assert pair["first"] and pair["second"] and pair["finding"] == "overlap"
+    approval = dict(reviewID=review["reviewID"], acknowledgeWarnings=True)
+    target.write_bytes(b"keep")
+    shells = dict(mode="separateShells", path=str(target), overwrite=True)
+    for fields in [{}, dict(acknowledgeWarnings=True), dict(reviewID=review["reviewID"]),
+                   dict(approval, reviewID=earlier["reviewID"]), dict(approval, bodies=[a, c]),
+                   dict(approval, mode="nativeUnion")]:
+        export("write", error=True, **dict(shells, **fields))
+        assert target.read_bytes() == b"keep"
+    write(target.name, 2000, mode="separateShells", overwrite=True, **approval)
+    write("Fused cubes.stl", 1500, mode="nativeUnion")
+
+    clean = export("inspect", bodies=[a, c])
+    assert not clean["needsAcknowledgment"] and not clean["findingCount"] and not clean["omittedChecks"]
+    write("Separated cubes.stl", 2000, mode="separateShells", bodies=[a, c], reviewID=clean["reviewID"])
+    # Even the same body IDs require a fresh review after an edit.
+    review = export("inspect")
+    renamed = client.call("set_body", document=doc, revision=revision, body=a, name="Renamed cube")
+    original = target.read_bytes()
+    for rev in [revision, renamed["revision"]]:
+        export("write", revision=rev, reviewID=review["reviewID"], acknowledgeWarnings=True, error=True, **shells)
+        assert target.read_bytes() == original
+    client.call("save_document", document=doc)
+    client.call("close_document", document=doc)
 
 
 def check_thread(client, scratch):

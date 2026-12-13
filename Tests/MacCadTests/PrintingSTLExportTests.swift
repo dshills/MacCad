@@ -7,6 +7,52 @@ import XCTest
 @testable import MacCad
 
 final class PrintingSTLExportTests: XCTestCase {
+    @MainActor func testHeadlessPrintingRejectsStaleSnapshotsAndReturnsOnlyInstalledReceipts() async throws {
+        let gate = QualificationGate(resources: testResources, holdTimeout: .seconds(10))
+        let history = makeHistory(geometry: gate.geometry)
+        let box = try await addBox(10, at: .zero, name: "Box", to: history, geometry: gate.geometry)
+        let document = try await openDocument(copyOf: history.current.package, geometry: gate.geometry)
+        defer { gate.signal(); document.cancelExport(); document.cancelOperations() }
+        let output = try temporaryFolder().appendingPathComponent("Protected.stl")
+        let original = Data("previous print".utf8)
+        try original.write(to: output)
+
+        let selected = document.exportScope().selectedBodies([box.bodyId])
+        let evaluationID = document.part.evaluationID, revision = document.part.package.manifest.revision
+        gate.arm()
+        let pending = Task {
+            try await document.writePrintingSTL(selected, evaluationID: evaluationID, revision: revision,
+                                                mode: .perBody, quality: .fine, to: output, replacingExisting: true)
+        }
+        _ = try await waitForObservation("STL native work", timeout: .seconds(5)) { gate.isEntered ? true : nil }
+        document.setBodyVisibility(false, for: [box.bodyId])
+        gate.signal()
+        do {
+            _ = try await pending.value
+            XCTFail("A stale staged file must not produce a receipt.")
+        } catch { XCTAssertTrue(error.localizedDescription.contains("changed during export")) }
+        XCTAssertFalse(document.isExporting)
+        XCTAssertEqual(try Data(contentsOf: output), original)
+
+        let current = document.exportScope().selectedBodies([box.bodyId])
+        let id = document.part.evaluationID, version = document.part.package.manifest.revision
+        for (staleID, staleVersion) in [(UUID(), version), (id, version &+ 1)] {
+            do {
+                _ = try await document.writePrintingSTL(current, evaluationID: staleID, revision: staleVersion,
+                                                        mode: .perBody, quality: .fine, to: output, replacingExisting: true)
+                XCTFail("A stale snapshot must be rejected before writing.")
+            } catch { XCTAssertTrue(error.localizedDescription.contains("model changed")) }
+            XCTAssertEqual(try Data(contentsOf: output), original)
+        }
+        let receipt = try await document.writePrintingSTL(current, evaluationID: id, revision: version,
+                                                         mode: .perBody, quality: .fine, to: output, replacingExisting: true)
+        let mesh = try BinarySTL(contentsOf: output)
+        XCTAssertEqual(receipt.fileCount, 1)
+        XCTAssertEqual(receipt.triangleCount, mesh.facets.count)
+        XCTAssertEqual(receipt.volumeMM3, mesh.signedVolume, accuracy: 1e-8)
+        XCTAssertEqual(document.exportedName, output.path)
+    }
+
     @MainActor func testNativeSTLQualityFollowsTheJobForEveryOutputMode() async throws {
         let history = makeHistory()
         for x in [0.0, 50] {

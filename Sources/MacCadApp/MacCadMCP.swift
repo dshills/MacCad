@@ -11,6 +11,26 @@ struct MacCadMCP {
     typealias Tool = MCPServer.Tool
     let application: Application
 
+    // Keep one shell review per live document. Neither a review nor its token
+    // retains the window, the underlying solids, or a previous model revision.
+    private final class PrintReview {
+        let id = UUID()
+        let evaluationID: UUID
+        let revision: UInt64
+        let bodyIDs: [CADID]
+        let needsAcknowledgment: Bool
+
+        init(evaluationID: UUID, revision: UInt64, bodyIDs: [CADID], needsAcknowledgment: Bool) {
+            self.evaluationID = evaluationID
+            self.revision = revision
+            self.bodyIDs = bodyIDs
+            self.needsAcknowledgment = needsAcknowledgment
+        }
+    }
+
+    private let printReviews = NSMapTable<SceneDocument, PrintReview>(
+        keyOptions: [.weakMemory, .objectPointerPersonality], valueOptions: .strongMemory)
+
     static let string: Object = ["type": "string"]
     static let number: Object = ["type": "number"]
     static let densitySchema: Object = ["type": "number", "exclusiveMinimum": 0]
@@ -292,6 +312,11 @@ struct MacCadMCP {
         tool("export_model", "Export visible or specified active bodies to STEP or STL. For STL only, choose stlQuality standard (default) or fine for smoother curves and larger files. The STL receipt includes stlQuality, linearDeflectionMM and angularDeflectionRadians. Set overwrite explicitly to replace a file.",
              ["format": choice(["step", "stl"]), "path": string, "bodies": strings, "overwrite": boolean,
               "stlQuality": choice(STLQuality.allCases.map(\.rawValue))], requiring: ["format", "path"]),
+        tool("export_print", "Verify and export printable STL meshes at the current revision. Choose bodies or omit for all visible. Use action write with an absolute path. perBody writes one .stl or a .zip for multiple bodies. nativeUnion writes a fused .stl. For separateShells with multiple bodies, first call action inspect with the same selection and revision, then pass its reviewID and, if needed, acknowledgeWarnings:true to write. A new inspection replaces this document’s previous review.",
+             ["revision": integer, "action": choice(["inspect", "write"]), "bodies": strings,
+              "mode": choice(PrintingSTLExport.Mode.allCases.map(\.rawValue)), "path": string, "overwrite": boolean,
+              "stlQuality": choice(STLQuality.allCases.map(\.rawValue)), "reviewID": string, "acknowledgeWarnings": boolean],
+             requiring: ["revision", "action"]),
         tool("export_sketch_dxf", "Export complete contours or one bounded region of a solved sketch as full-scale analytic DXF. Choose at most one of profileCurves and profileRegion. Set overwrite explicitly to replace a file.",
              ["revision": integer, "path": string, "sketch": string, "units": choice(sketchDXFUnits),
               "profileCurves": ["type": "array", "items": string, "minItems": 1, "maxItems": SketchDXF.maximumCurveCount],
@@ -593,6 +618,7 @@ struct MacCadMCP {
                 throw MCPFailure(doc.error ?? "STEP import did not create a feature.")
             }
         case "maccad_export_model": return try await export(args, from: doc)
+        case "maccad_export_print": return try await exportPrint(args, from: doc)
         case "maccad_export_sketch_dxf": return try await exportSketchDXF(args, from: doc)
         case "maccad_manufacturing_checks": return try await manufacturingChecks(args, in: doc)
         case "maccad_check_clearances":
@@ -2067,6 +2093,67 @@ struct MacCadMCP {
             receipt["angularDeflectionRadians"] = quality.angularDeflectionRadians
         }
         return receipt
+    }
+
+    private func exportPrint(_ args: Arguments, from doc: SceneDocument) async throws -> Object {
+        try requireRevision(args, in: doc)
+        guard !doc.isExporting, doc.displayPart.evaluationID == doc.part.evaluationID else {
+            throw MCPFailure("Finish the current export or preview before preparing a print.")
+        }
+        let revision = doc.part.package.manifest.revision, evaluationID = doc.part.evaluationID
+        let scope = doc.exportScope()
+        let ids: [CADID]? = try args.optional("bodies")
+        let selected = ids.map { scope.selectedBodies(Set($0)) } ?? scope.visibleBodies
+        guard !selected.isEmpty, ids == nil || ids?.count == selected.count else {
+            throw MCPFailure("Choose distinct active bodies, or omit bodies to print the visible solids.")
+        }
+        let bodyIDs = selected.map(\.id)
+        var result: Object = ["revision": revision, "bodyIDs": bodyIDs.map(\.description)]
+        let action: String = try args.required("action")
+        if action == "inspect" {
+            guard Set(args.values.keys).isSubset(of: ["document", "revision", "bodies", "action"]) else {
+                throw MCPFailure("Use only document, revision and optional bodies with action inspect.")
+            }
+            let report = try await PrintingSTLExport.inspectShells(selected.map(\.printingBody), geometry: doc.geometry)
+            try requireRevision(args, in: doc)
+            guard doc.part.evaluationID == evaluationID else { throw MCPFailure("The model changed. Inspect again.") }
+            let review = PrintReview(evaluationID: evaluationID, revision: revision, bodyIDs: bodyIDs,
+                                     needsAcknowledgment: report.needsAcknowledgment)
+            printReviews.setObject(review, forKey: doc)
+            result["reviewID"] = review.id.uuidString.lowercased()
+            result["needsAcknowledgment"] = report.needsAcknowledgment
+            result["findingCount"] = report.findingCount
+            result["omittedChecks"] = report.omittedChecks
+            result["sample"] = report.sample.map { ["first": $0.first, "second": $0.second, "finding": $0.finding.rawValue] }
+            return result
+        }
+        guard action == "write" else { throw MCPFailure("Choose inspect or write.") }
+        let mode = try args.choice("mode", as: PrintingSTLExport.Mode.self) ?? .perBody
+        let quality = try args.choice("stlQuality", as: STLQuality.self) ?? .standard
+        let url = try args.path(extensions: [mode == .perBody && selected.count > 1 ? "zip" : "stl"])
+        if mode == .separateShells && selected.count > 1 {
+            let reviewID: UUID = try args.required("reviewID")
+            guard let review = printReviews.object(forKey: doc), review.id == reviewID,
+                  review.revision == revision, review.evaluationID == evaluationID, review.bodyIDs == bodyIDs else {
+                throw MCPFailure("Inspect this revision and body selection again before writing separate shells.")
+            }
+            let acknowledged: Bool = try args.optional("acknowledgeWarnings") ?? false
+            guard !review.needsAcknowledgment || acknowledged else {
+                throw MCPFailure("Review the shell warnings and set acknowledgeWarnings to true to continue.")
+            }
+        } else if args.values["reviewID"] != nil || args.values["acknowledgeWarnings"] != nil {
+            throw MCPFailure("Shell reviews apply only to multiple bodies in separateShells mode.")
+        }
+        let receipt = try await doc.writePrintingSTL(selected, evaluationID: evaluationID, revision: revision,
+                                                      mode: mode, quality: quality, to: url,
+                                                      replacingExisting: args.optional("overwrite") ?? false)
+        result["path"] = url.path
+        result["mode"] = mode.rawValue
+        result["stlQuality"] = quality.rawValue
+        result["fileCount"] = receipt.fileCount
+        result["triangleCount"] = receipt.triangleCount
+        result["volumeMM3"] = receipt.volumeMM3
+        return result
     }
 
     private func exportSketchDXF(_ args: Arguments, from document: SceneDocument) async throws -> Object {

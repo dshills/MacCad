@@ -67,7 +67,7 @@ The tools available to a client come from the executable it starts. Use `tools/l
 2. Call `maccad_get_model` for the current revision, feature records, body versions, named parameters, and saved drawing layouts. Pass `document.revision` from that result as `revision` to model-editing tools. Refresh the model after applying a change or receiving a stale revision error.
 3. Use `maccad_create_sketch` for a dimensioned rectangle or circle, or `maccad_create_sketch_geometry` for editable curves, points, and constraints. Use `maccad_extrude` for a solid, join, or cut and `maccad_fillet` or `maccad_chamfer` to finish persistent edges. The generic `maccad_edit_feature` can edit saved [native feature records](../SPEC.md#7-native-file-format-saving-and-recovery).
 4. Use `maccad_get_topology` to find persistent face, edge, and vertex references and their producing feature version. Pass those references to a feature input, measurement, or selection. Use `maccad_set_view` for orientation, projection, fit, Blueprint, and Section.
-5. Save the editable package with `maccad_save_document`. Use `maccad_import_step` and `maccad_export_model` for solids, [choose STL mesh quality](#choose-stl-mesh-quality) for printing, or use `maccad_shop_drawing` for PDF, SVG, DXF, and drawing layouts.
+5. Save the editable package with `maccad_save_document`. Use `maccad_import_step` and `maccad_export_model` for solids, [export verified STL files](#export-verified-stl-files) for printing, or use `maccad_shop_drawing` for PDF, SVG, DXF, and drawing layouts.
 
 For STEP, `maccad_export_model` reads the generated file back and verifies each selected occurrence before publishing it. It supports up to 256 bodies and a 64 MiB STEP stream.
 
@@ -90,6 +90,44 @@ Use `maccad_export_model` with `format: "stl"`. Choose `standard` for a smaller 
 3. Check that the receipt reports `bodies: 1`, the output path and the three Fine values above. Export again to a different path without `stlQuality`. Compare the bend and round outlet in a mesh viewer. Fine uses more triangles on these curves.
 
 Omit `bodies` to export all visible bodies together. Use `overwrite: true` to replace an existing file. For STEP, omit `stlQuality`. MacCad rejects this option for STEP and rejects unknown quality names before writing. See [STL export in MacCad](inspection-and-exchange.md#choose-stl-mesh-quality) for the same settings in the app.
+
+### Export verified STL files
+
+Use `maccad_export_print` for the [print export options in MacCad](inspection-and-exchange.md#export-bodies-for-printing). MacCad checks the finished mesh and reports its triangle count and volume. Choose a `mode` based on how the slicer should treat the parts.
+
+| Mode | Destination | Result |
+| --- | --- | --- |
+| `perBody` (default) | One body uses `.stl`, multiple bodies use `.zip` | Each body gets a separate STL in its assembly position. |
+| `separateShells` | `.stl` | One file keeps each mesh intact. Overlapping material counts toward both volumes. Inspect multiple bodies first. |
+| `nativeUnion` | `.stl` | MacCad fuses connected solids before meshing. Disconnected solids stay separate. Select up to 64 bodies. |
+
+Open a copy of [Zaurak Flow Bridge](../Examples/README.md#185-zaurak-flow-bridge) and apply the [8 mm `bow` edit](#guide-a-polygon-to-a-circle). Find **Bridge** and **Body 77** under `manifest.bodies` in `maccad_get_model`. Substitute their IDs, the document handle, the current revision in place of `12`, and writable absolute paths in these calls.
+
+First export the two ducts as separate files. Omit `bodies` to use all visible bodies, or pass distinct active IDs to include hidden parts. The [mesh quality](#choose-stl-mesh-quality) defaults to `standard`. Replacing an existing file requires `overwrite: true`.
+
+```json
+{"document":"DOCUMENT_ID","revision":12,"action":"write","bodies":["BRIDGE_ID","SECOND_ID"],
+ "stlQuality":"fine","path":"/Users/you/Documents/Zaurak-ducts.zip"}
+```
+
+Check `fileCount: 2` and open the ZIP. The receipt includes `revision`, `path`, `bodyIDs`, `mode`, `stlQuality`, and totals for `triangleCount` and `volumeMM3`.
+
+To put both ducts in one STL as separate shells, inspect the pair first. This call writes no files.
+
+```json
+{"document":"DOCUMENT_ID","revision":12,"action":"inspect","bodies":["BRIDGE_ID","SECOND_ID"]}
+```
+
+Read `findingCount`, `omittedChecks` and `needsAcknowledgment`. Each entry in `sample` names the `first` and `second` bodies and the `finding`. Check for contact, overlap, containment or an unverified pair. Omitted checks mean some nearby pairs were skipped. If `needsAcknowledgment` is true, review the warnings and add `acknowledgeWarnings: true` only if you accept them.
+
+Pass the returned `reviewID` even when there are no warnings. A new inspection replaces the previous review for this document. Inspect again after changing the selection or editing the model.
+
+```json
+{"document":"DOCUMENT_ID","revision":12,"action":"write","bodies":["BRIDGE_ID","SECOND_ID"],
+ "mode":"separateShells","reviewID":"REVIEW_ID","stlQuality":"fine","path":"/Users/you/Documents/Zaurak-shells.stl"}
+```
+
+Expect `fileCount: 1` and the same total triangle count as the ZIP. Use `reviewID` and `acknowledgeWarnings` only for multiple bodies in `separateShells` mode.
 
 ### Compare a feature
 

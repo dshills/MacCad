@@ -7,6 +7,15 @@ public enum PrintingSTLExport {
         case perBody, separateShells, nativeUnion
     }
 
+    /// Totals from the verified Float32 meshes written to the destination.
+    public struct Receipt: Sendable {
+        /// Number of STL files, counting ZIP members individually.
+        public let fileCount: Int
+        public let triangleCount: Int
+        /// Separate shells contribute their full volumes, including overlaps.
+        public let volumeMM3: Double
+    }
+
     public struct SelectedBody: Sendable {
         public let id: CADID
         public let name: String
@@ -19,7 +28,7 @@ public enum PrintingSTLExport {
     }
 
     public struct ShellReport: Equatable, Sendable {
-        public enum Finding: Equatable, Sendable {
+        public enum Finding: String, Sendable {
             case contact, overlap, containment, unverified
         }
 
@@ -87,24 +96,30 @@ public enum PrintingSTLExport {
     }
 
     /// Writes to a new staging URL. The caller coordinates publishing it over the user's destination.
+    @discardableResult
     public static func write(_ bodies: [SelectedBody], mode: Mode, to staging: URL, geometry: GeometryService,
-                             quality: STLQuality = .standard) async throws {
+                             quality: STLQuality = .standard) async throws -> Receipt {
         try validate(bodies)
         if bodies.count == 1 {
-            try await verified(bodies[0], geometry: geometry, quality: quality).bytes.write(to: staging)
-            return
+            let stl = try await verified(bodies[0], geometry: geometry, quality: quality)
+            try stl.bytes.write(to: staging)
+            return Receipt(fileCount: 1, triangleCount: stl.triangleCount, volumeMM3: stl.volume)
         }
         switch mode {
         case .perBody:
             let archive = try StoredZIPWriter(url: staging, maximumBytes: maximumFileBytes)
+            var triangles = 0, volume = 0.0
             for (index, body) in bodies.enumerated() {
                 let stl = try await verified(body, geometry: geometry, quality: quality)
                 let name = StoredZIPWriter.asciiFilenameComponent(body.name)
                 try archive.append(path: "\(String(format: "%02d", index + 1))-\(name).stl", data: stl.bytes)
+                triangles += stl.triangleCount
+                volume += stl.volume
             }
             try archive.finish()
+            return Receipt(fileCount: bodies.count, triangleCount: triangles, volumeMM3: volume)
         case .separateShells:
-            try await writeShells(bodies, to: staging, geometry: geometry, quality: quality)
+            return try await writeShells(bodies, to: staging, geometry: geometry, quality: quality)
         case .nativeUnion:
             guard bodies.count <= maximumUnionBodies else {
                 throw SketchError.invalid("Choose at most \(maximumUnionBodies) bodies for a native STL union.")
@@ -113,6 +128,7 @@ public enum PrintingSTLExport {
             let output = try await geometry.verifiedSTL(for: merged, quality: quality)
             try Task.checkCancellation()
             try output.bytes.write(to: staging)
+            return Receipt(fileCount: 1, triangleCount: output.triangleCount, volumeMM3: output.volume)
         }
     }
 
@@ -123,7 +139,7 @@ public enum PrintingSTLExport {
     }
 
     private static func writeShells(_ bodies: [SelectedBody], to staging: URL, geometry: GeometryService,
-                                    quality: STLQuality) async throws {
+                                    quality: STLQuality) async throws -> Receipt {
         guard FileManager.default.createFile(atPath: staging.path, contents: nil) else {
             throw SketchError.invalid("The staged STL file could not be created.")
         }
@@ -131,7 +147,7 @@ public enum PrintingSTLExport {
         defer { try? file.close() }
         let headerSize = 84
         try file.write(contentsOf: Data(repeating: 0, count: headerSize))
-        var bytes = headerSize, triangles: UInt32 = 0
+        var bytes = headerSize, triangles: UInt32 = 0, volume = 0.0
         for body in bodies {
             let stl = try await verified(body, geometry: geometry, quality: quality)
             try Task.checkCancellation()
@@ -142,11 +158,13 @@ public enum PrintingSTLExport {
             try file.write(contentsOf: facets)
             bytes += facets.count
             triangles += UInt32(stl.triangleCount)
+            volume += stl.volume
         }
         try Task.checkCancellation()
         try file.seek(toOffset: 80)
         var count = triangles.littleEndian
         try withUnsafeBytes(of: &count) { try file.write(contentsOf: Data($0)) }
         try file.close()
+        return Receipt(fileCount: 1, triangleCount: Int(triangles), volumeMM3: volume)
     }
 }
