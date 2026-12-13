@@ -958,6 +958,8 @@ Check `travelStatus` before accepting motion.
 
 Read `samples` in travel order. Each sample includes a position, `overlaps` with volumes in mm³, `shortfalls` with gaps in mm and any issues that prevented verification. `firstSampledViolation` includes both kinds of failure and is null if neither occurred. `firstSampledOverlap` gives the first position where overlap was observed, or null. `samplesComplete` describes verification of the sampled positions only.
 
+For a slider, Adaptive can check a continuous extrusion along the travel axis against a fixed obstacle. In [Tucana](../Examples/README.md#65-tucana-linear-stage) use `target: 106` and `minimumClearanceMM: 0.1`. Expect five poses and four verified intervals. At 0.11 mm, expect a shortfall at 6 mm. Quick checks the same five starting poses without verifying the intervals.
+
 Adaptive returns one entry per consecutive pair of samples in `intervals`, with `from`, `to` and `status`. A status of `observedOverlap` means at least one endpoint had an overlap. Other intervals can still be unresolved. Quick sets `sampledOnly` to true and returns an empty interval list. See [assembly motion](solid-modeling.md#connect-bodies-and-check-motion) for the assumptions behind interval verification.
 
 ### Preview and save an assembly position

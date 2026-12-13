@@ -11280,6 +11280,61 @@ MCGStatus mcg_clearance(const MCGShape *first, const MCGShape *second, MCGCleara
     });
 }
 
+// Translate a straight extrusion along its own axis. The occupied volume
+// is the trailing cap (including its holes) extended by depth + travel.
+// Reject stepped stock, tapers and cross holes rather than extrapolating
+// a profile that might omit material between samples.
+MCGStatus mcg_slider_envelope(const MCGShape *moving, MCGPoint travel, MCGShape **out) {
+    if (!out) { return status(MCG_INVALID_INPUT, "Missing slider envelope output."); }
+    *out = nullptr;
+    if (!moving || !isFinite(travel) || toVec(travel).Magnitude() < Precision::Confusion()) {
+        return status(MCG_INVALID_INPUT, "Choose a body and a nonzero translation.");
+    }
+    return guarded([&] {
+        const auto unsupported = status(MCG_UNSUPPORTED_TOPOLOGY, "No straight extrusion along this travel axis.");
+        const auto faces = mapShapes(moving->solid, TopAbs_FACE);
+        if (faces.Extent() > 64 || mapShapes(moving->solid, TopAbs_EDGE).Extent() > 256) { return unsupported; }
+        const auto delta = toVec(travel);
+        const gp_Dir axis(delta);
+        constexpr double angular = 1e-12;
+        TopoDS_Face trailing, leading;
+        gp_Pnt start, end;
+        for (int i = 1; i <= faces.Extent(); ++i) {
+            const auto &face = TopoDS::Face(faces(i));
+            if (!isOriented(face)) { return unsupported; }
+            const BRepAdaptor_Surface surface(face);
+            if (surface.GetType() == GeomAbs_Cylinder) {
+                if (!surface.Cylinder().Axis().Direction().IsParallel(axis, angular)) { return unsupported; }
+                continue;
+            }
+            if (surface.GetType() != GeomAbs_Plane) { return unsupported; }
+            const auto plane = surface.Plane();
+            auto normal = plane.Axis().Direction();
+            if (face.Orientation() == TopAbs_REVERSED) { normal.Reverse(); }
+            if (std::abs(normal.Dot(axis)) <= angular) { continue; }
+            if (!normal.IsParallel(axis, angular)) { return unsupported; }
+            if (normal.Dot(axis) > 0) {
+                if (!leading.IsNull()) { return unsupported; }
+                leading = face;
+                end = plane.Location();
+            } else {
+                if (!trailing.IsNull()) { return unsupported; }
+                trailing = face;
+                start = plane.Location();
+            }
+        }
+        if (leading.IsNull() || trailing.IsNull()) { return unsupported; }
+        const double depth = gp_Vec(start, end).Dot(gp_Vec(axis));
+        if (!(depth > Precision::Confusion())) { return unsupported; }
+        BRepPrimAPI_MakePrism sweep(trailing, delta + gp_Vec(axis) * depth, true);
+        if (!sweep.IsDone() || sweep.Shape().ShapeType() != TopAbs_SOLID) { return unsupported; }
+        auto result = std::make_unique<MCGShape>();
+        result->solid = sweep.Shape();
+        *out = result.release();
+        return status();
+    });
+}
+
 MCGStatus mcg_overlap_volume(const MCGShape *first, const MCGShape *second, double *volume) {
     if (!volume) { return status(MCG_INVALID_INPUT, "An overlap volume output is required."); }
     *volume = 0;

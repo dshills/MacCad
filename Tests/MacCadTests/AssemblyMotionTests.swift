@@ -309,6 +309,31 @@ final class AssemblyMotionTests: XCTestCase {
         XCTAssertTrue(samples.suffix(2).first?.toNext == .clear)
     }
 
+    @MainActor func testLongSleeveSlideProvesTheRunningGapInBothDirections() async throws {
+        let service = geometry
+        let history = makeHistory(geometry: service)
+        let pin = try await add(Feature.sketch(.circleDraft(radius: 4)), to: history)
+        let shaft = try await add(Feature.extrude(pin.id, distance: 120), to: history)
+        let rings = SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 4.1)),
+                                           SketchEntity(.circle(center: .zero, radius: 8))])
+        let profile = try await add(Feature.sketch(rings), to: history)
+        let tube = try await add(Feature.extrude(profile.id, distance: 8), to: history)
+        let rod = try bodyFor(shaft.id, in: history), sleeve = try bodyFor(tube.id, in: history)
+        let offAxis = try await service.sliderEnvelope(of: sleeve.scene.solid, travel: SIMD3(1, 0, 90))
+        XCTAssertNil(offAxis)
+        for (start, end) in [(4.0, 104.0), (104.0, 4.0)] {
+            let samples = try await AssemblyInterference.checkMotion(from: start, to: end, moving: [sleeve.id],
+                sampling: .linear, gapRule: .init(minimum: 0.1, bodyID: nil), using: service) { z in
+                let axis = AssemblyAxis(origin: .zero, direction: SIMD3(0, 0, 1))
+                let pose = AssemblyRigidPose(rotation: simd_quatd(angle: 0, axis: axis.direction), translation: z * axis.direction)
+                return ([try await pose.placed(sleeve, using: service), rod],
+                        .init(axis: axis, placements: [sleeve.id: pose], translating: [], axialPosition: z))
+            }
+            XCTAssertEqual(AssemblyInterference.travelCoverage(samples), .clear)
+            XCTAssertEqual(samples.count, AssemblyInterference.travelSampleCount)
+        }
+    }
+
     @MainActor func testAdaptiveTranslationProvesSeparationInsideOverlappingBoundsButFlagsPersistentContact() async throws {
         let service = geometry
         let (history, square, _) = try await makeStockHistory(size: Point2(2, 2), origin: Point2(-1, -1),

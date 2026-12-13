@@ -1954,6 +1954,16 @@ public final class GeometryService: Sendable {
         }
     }
 
+    func sliderEnvelope(of moving: Solid, travel: SIMD3<Double>) async throws -> Solid? {
+        do {
+            return try await run {
+                try self.makeSolid { mcg_slider_envelope(moving.pointer, MCGPoint(travel), $0) }
+            }
+        } catch let failure as GeometryFailure where failure.kind == .unsupportedTopology {
+            return nil
+        }
+    }
+
     func overlapVolume(between first: Solid, and second: Solid) async throws -> Double {
         try await run {
             var volume = 0.0

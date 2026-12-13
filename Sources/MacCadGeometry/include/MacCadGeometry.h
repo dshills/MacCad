@@ -530,6 +530,7 @@ typedef struct {
 MCGStatus mcg_clearance(const MCGShape *first, const MCGShape *second,
                         MCGClearance *out, MCGShape **overlap);
 // Returns shared solid volume in cubic millimeters. A warning or failed proof is an error.
+MCGStatus mcg_slider_envelope(const MCGShape *moving, MCGPoint travel, MCGShape **out);
 MCGStatus mcg_overlap_volume(const MCGShape *first, const MCGShape *second, double *volume);
 // Printing checks use exact native shared volume and clearance without creating display geometry.
 MCGStatus mcg_stl_shell_relation(const MCGShape *first, const MCGShape *second, MCGShouldCancel shouldCancel,

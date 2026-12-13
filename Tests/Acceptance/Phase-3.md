@@ -4017,3 +4017,8 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 
 - Check a variable width with an independent depth taper and a variable depth with an independent width taper. Reverse the sections and exchange spline order. Confirm the hollow area and centroid at mid-height.
 - In [Auriga](../../Examples/README.md#64-auriga-air-crown), set `mid_width` from 12 to 48 mm. Verify all ten duct centroids stay 78 mm from the axis at Z = 42 mm, with wall area changing from 116 to 260 mm² per duct. Check both assemblies for interference and export STEP.
+
+## Continuous clearance for straight slides
+
+- On a copy of [Tucana](../../Examples/README.md#65-tucana-linear-stage), traverse 6 to 106 mm and back. The spindle fits through the shuttle with 0.1 mm clearance. Verify the whole stroke at 0.1 mm and reject 0.10001 mm. Confirm that the through holes survive the sweep, that the first warning is at the starting pose, and that only Apply changes the document.
+- Check a sleeve moving across its own axis. Decline the straight extrusion shortcut. Keep the thin hidden stop and persistent contact tests to ensure an occupied or uncertain interval cannot be marked clear.

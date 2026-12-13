@@ -832,4 +832,14 @@ Change `throat_radius` from **7 mm** to **22 mm**. All four tubes expand in the 
 
 Set `mid_width` to **48 mm** instead of **12 mm**. The ten aluminum ducts widen around the copper fins while their blue collars stay put. Cut at **Z = 42 mm**. Each passage grows from 8 × 17 mm to 44 × 17 mm. Inspect **Diffuser guides** to see the two curves that control the width.
 
+### 65 Tucana Linear Stage
+
+[Editable assembly](65%20Tucana%20Linear%20Stage.maccad) · [Check motion](../docs/solid-modeling.md#connect-bodies-and-check-motion) · [MCP](../docs/mcp.md#check-assembly-travel)
+
+| Start at 6 mm | Shuttle at 78 mm |
+| --- | --- |
+| [![Blue perforated shuttle at the left end of a polished spindle](screenshots/65-tucana-start.png)](screenshots/65-tucana-start.png) | [![Shuttle advanced along its spindle beside a brass scale](screenshots/65-tucana-end.png)](screenshots/65-tucana-end.png) |
+
+Open **Model → Assembly Motion…** and set **Traverse** to **106 mm**. With **Minimum gap** at **0.1 mm**, use **Adaptive → Check Travel**. MacCad verifies four intervals over the full 100 mm stroke. Raise the minimum to **0.11 mm**. The gap between **Shuttle** and **Spindle** falls short at the very first pose. For the second image, preview **78 mm**.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

@@ -451,6 +451,8 @@ public enum AssemblyInterference {
             let bounds = zip(bodies, end.bodies).compactMap { sweep($0, $1, delta: delta, travel: travel) }
             guard bounds.count == bodies.count else { return .unresolved }
             for (index, a) in bounds.enumerated() where a.body.motion != .fixed {
+                var triedSweep = false
+                var envelope: Solid?
                 for (other, b) in bounds.enumerated() where a.body.motion != b.body.motion {
                     try Task.checkCancellation()
                     if other < index && b.body.motion != .fixed { continue }
@@ -461,9 +463,26 @@ public enum AssemblyInterference {
                     remaining -= 1 + (a.body.indexCount + b.body.indexCount) / 1000
                     guard remaining >= 0 else { return .unresolved }
                     do {
-                        let gap = try await geometry.stlShellRelation(between: a.body.solid, and: b.body.solid)
-                        guard gap.overlap == 0, gap.distance.isFinite,
-                              gap.distance > minimumClearance + a.displacement + b.displacement + 1e-6 else { return .unresolved }
+                        // Against a stationary obstacle a straight prism's whole
+                        // stroke can be checked at once, even inside a long bore.
+                        if !triedSweep, a.body.motion == .translate, b.body.motion == .fixed, abs(travel) > 1e-6 {
+                            triedSweep = true
+                            envelope = try await geometry.sliderEnvelope(of: a.body.solid, travel: travel * axis.direction)
+                        }
+                        let swept = b.body.motion == .fixed ? envelope : nil
+                        let gap = try await geometry.stlShellRelation(between: swept ?? a.body.solid, and: b.body.solid)
+                        guard gap.overlap == 0, gap.distance.isFinite, gap.distance > 1e-6 else { return .unresolved }
+                        if swept != nil {
+                            // A native gap to the complete sweep uses the same
+                            // nominal threshold as a gap measured at a pose.
+                            let magnitude = simd_reduce_max(simd_max(simd_max(simd_abs(a.minimum), simd_abs(a.maximum)),
+                                                                     simd_max(simd_abs(b.minimum), simd_abs(b.maximum))))
+                            if BodyClearance.fallsBelow(minimumClearance, distance: gap.distance, magnitude: magnitude) {
+                                return .unresolved
+                            }
+                        } else if gap.distance <= minimumClearance + a.displacement + b.displacement + 1e-6 {
+                            return .unresolved
+                        }
                     } catch is CancellationError {
                         throw CancellationError()
                     } catch {
