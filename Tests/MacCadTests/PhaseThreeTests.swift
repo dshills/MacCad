@@ -10617,6 +10617,66 @@ final class PhaseThreeTests: XCTestCase {
         }
     }
 
+    @MainActor func testRoundedGuideRailPreservesQuarterCirclesAndHollowWallsAfterReversal() async throws {
+        let history = makeHistory()
+        let a = RoundedLoftStation(origin: Point2(-12, -8), width: 24, depth: 16, radius: 4, z: 0)
+        let b = RoundedLoftStation(origin: Point2(-6, -5), width: 12, depth: 10, radius: 2, z: 30)
+        let sections = try [a, b].map { station in
+            var draft = SketchDraft()
+            try draft.positionedRoundedRectangle(lowerLeft: station.origin, width: station.width,
+                                                  height: station.depth, radius: station.radius)
+            return Feature.sketch(draft, offset: station.z)
+        }
+        let spline = SketchEntity(.spline(start: Point2(12, 0), control1: Point2(22, 10),
+                                           control2: Point2(20, 20), end: Point2(6, 30)))
+        let rail = Feature.sketch(SketchDraft(entities: [spline]), on: .xz)
+        var command = ModelCommand(kind: .loft, amount: "")
+        command.loftProfiles = sections.map(\.id)
+        command.loftGuide = rail.id
+        let loft = try command.feature(unit: .mm)
+        try await append(sections + [rail, loft], to: history)
+        let solid = try firstBody(in: history)
+        assertSolid(solid.scene.properties, volume: roundedLoftVolume([a, b]), volumeAccuracy: 1e-4)
+        let outer = Set(solid.scene.mesh.faceReferences.values)
+        XCTAssertEqual(outer.count, 10)
+        try await editFeature(loft.id, in: history) {
+            $0.inputs.swapAt(0, 1)
+            $0.parameters = .hollowLoft(wallThickness: 1)
+        }
+        let reopened = try await roundTrip(history, named: "Guided rounded duct.maccad")
+        let duct = try firstBody(in: reopened)
+        assertSolid(duct.scene.properties, volume: roundedLoftVolume([a, b], wall: 1), volumeAccuracy: 1e-4)
+        XCTAssertTrue(outer.isSubset(of: Set(duct.scene.mesh.faceReferences.values)))
+        let arcs = duct.scene.mesh.circularEdges
+        XCTAssertEqual(arcs.count, 16)
+        for r in [1.0, 2, 3, 4] {
+            XCTAssertEqual(arcs.filter { abs($0.radius - r) < 1e-6 }.count, 4)
+        }
+        let section = try await geometry.section(of: duct.scene.solid, origin: SIMD3(0, 0, 15), normal: SIMD3(0, 0, 1))
+        let cut = try XCTUnwrap(section)
+        XCTAssertEqual(cut.area, a.midpoint(to: b).area(wall: 1), accuracy: 1e-4)
+        XCTAssertEqual(cut.centroid.x, 9, accuracy: 1e-4)
+    }
+
+    func testRoundedGuideRailAcceptsMatchingArcAnglesAndRejectsChord() async throws {
+        var draft = SketchDraft()
+        try draft.positionedRoundedRectangle(lowerLeft: Point2(-13, -7), width: 26, height: 14, radius: 5)
+        let sections = [(CADID(), draft, SketchFrame(.xy)), (CADID(), draft, SketchFrame(.xy).offsetAlongNormal(by: 30))]
+        let frame = SketchFrame(.xz).offsetAlongNormal(by: -5)
+        let service = geometry
+        func spline(_ x: Double) -> SketchDraft {
+            SketchDraft(entities: [SketchEntity(.spline(start: Point2(12, 0), control1: Point2(24, 10),
+                                                        control2: Point2(24, 20), end: Point2(x, 30)))])
+        }
+        let body = try await service.loft(sections, id: CADID(), rail: (spline(12), frame))
+        let cut = try await service.section(of: body, origin: SIMD3(0, 0, 15), normal: SIMD3(0, 0, 1))
+        XCTAssertEqual(try XCTUnwrap(cut).centroid.x, 9, accuracy: 1e-4)
+        let chord = spline(4)
+        try await expectGeometryFailure("Accepted an endpoint on the hidden portion of a corner circle.") {
+            _ = try await service.loft(sections, id: CADID(), rail: (chord, frame))
+        } verify: { failure in XCTAssertEqual(failure.fields, [.path]) }
+    }
+
     private func roundedLoftVolume(_ stations: [RoundedLoftStation], wall: Double = 0) -> Double {
         zip(stations, stations.dropFirst()).reduce(0) { sum, pair in
             let (a, b) = pair

@@ -3920,3 +3920,8 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 
 - Check the tapered hexagonal solid volume with nonuniform guide heights. Verify outer face identity and section centroid after hollowing, reversing and reopening. Exercise a reversed spline on octagon side midpoints and reject a crossed rail. Run the guided polygon plan in `check_guided_loft_and_shell`.
 - In [Capella](../../Examples/README.md#50-capella-acoustic-crown), decrease `bell_flare` from 30 to 2 mm and reopen. Check the twelve horn centers at Z = 36 mm move from a radius of 64.5 to 43.5 mm. Each horn retains 4,740.289 mm³. Export and reimport the original STEP model and check all 39 solid volumes.
+
+## Rounded guide rails
+
+- Run the rounded guide tests in `PhaseThreeTests` and `check_guided_loft_and_shell`. Verify matching corner angles, reject an endpoint on the unused part of a corner circle and measure sixteen quarter circles on the reversed hollow taper after reopening.
+- In [Mira](../../Examples/README.md#51-mira-busbar-bridge), change `arch_height` from 36 to 18 mm. Verify the five center heights in a YZ cut at X = 60 mm change from 36, 48, 60, 48, 36 to 18, 30, 42, 30, 18 mm. Reopen the edit. Reimport the original STEP export and check all 47 body volumes and the midspan centers.

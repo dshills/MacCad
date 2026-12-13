@@ -576,6 +576,12 @@ Use a single cubic spline to route a duct between two aligned rectangles with sh
 
 To build one duct from [Antares](../Examples/README.md#49-antares-air-manifold), center a 24 × 12 mm rectangle on the XY origin and a 12 × 8 mm rectangle directly above it at Z = 84 mm. On XZ draw a spline from (12, 0) to (6, 84) with controls at (50, 28) and (48, 56). In **Model → Loft** choose the rectangles, select the spline sketch under **Guide Rail** and set a 1.5 mm hollow wall. Halfway up, the outside measures 18 × 10 mm and its center is 30 mm to the right.
 
+### Guide a rounded loft
+
+Draw two aligned rounded rectangles on parallel planes. Their dimensions and radii can differ. Connect equal fractions along corresponding straight sides or the same angle on matching corner arcs. Choose the spline sketch under **Guide Rail**. Each corner remains a quarter circle in a section parallel to the ends. For a hollow duct, keep the wall thinner than either corner radius.
+
+To make the outer strap of [Mira](../Examples/README.md#51-mira-busbar-bridge), center two 12 × 6 mm rounded rectangles with 2.4 mm corners on YZ planes at X = 0 and X = 120 mm, both at Y = −36 and Z = 0 mm. In an XZ sketch at Y = −36 mm, join the top midpoints (0, 3) and (120, 3) with a spline. Put its controls at (40, 51) and (80, 51). The center rises 36 mm halfway across the span.
+
 ### Guide a polygon loft
 
 Pick two regular polygons with the same side count and orientation on parallel planes. Connect corresponding vertices or matching fractions along two corresponding sides with one cubic spline. Keep both controls between the sections in order. Pick the spline sketch in **Guide Rail**. The side lengths vary linearly with the spline parameter. A hollow wall offsets the flats inward in each section plane.

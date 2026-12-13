@@ -652,4 +652,14 @@ On a copy, open **Model → Parameters…** and change `rail_bow` from 40 to 16 
 
 Change `bell_flare` from 30 to 2 mm in **Model → Parameters…** on a copy. The twelve bells pull in toward the center while the collars stay put. In an XY section at Z = 36 mm, each horn center moves from 64.5 to 43.5 mm from the central axis. Edit **Guided horn** to see the two hexagons and **Bell curve** that drive the whole array.
 
+### 51 Mira Busbar Bridge
+
+[Editable bridge](51%20Mira%20Busbar%20Bridge.maccad) · [Rounded guide rails](../docs/solid-modeling.md#guide-a-rounded-loft) · [Loft through MCP](../docs/mcp.md#loft-along-a-guide-and-shell-a-solid)
+
+| High arch · 36 mm | Low arch · 18 mm |
+| --- | --- |
+| [![Five copper straps arch over the cooling fins](screenshots/51-mira-high.png)](screenshots/51-mira-high.png) | [![Lower arches with the clamps in their original positions](screenshots/51-mira-low.png)](screenshots/51-mira-low.png) |
+
+On a copy, change `arch_height` from 36 to 18 mm in **Model → Parameters…**. The five rounded straps drop together while their ten ends stay fixed. Inspect a YZ section at X = 60 mm. The middle strap center drops from Z = 60 to 42 mm and the two outside centers from 36 to 18 mm. All five keep a 12 × 6 mm profile with 2.4 mm corner radii.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).
