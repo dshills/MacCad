@@ -1933,13 +1933,16 @@ MCGStatus loftRailPoints(const MCGCurve &curve, MCGFrame frame, const gp_Vec &ax
 // Plane spacing is not spline parameter spacing. Invert the projected
 // height, then use the cubic blossom to preserve the exact guide.
 MCGStatus loftGuideSpans(const MCGCurve &guide, MCGFrame frame, const std::vector<LoftSection> &sections,
-                         std::vector<MCGCurve> &spans) {
-    if (sections.size() == 2) {
+                         size_t begin, size_t end, std::vector<MCGCurve> &spans) {
+    if (end == begin + 1) {
         spans.push_back(guide);
         return status();
     }
     const auto &first = sections.front();
     const auto axis = first.normal * (sections.back().position > 0 ? 1 : -1);
+    // Keep the first section's normal for every segment. The middle
+    // sketch can face the opposite way on the same parallel plane.
+    const auto level = [&](size_t i) { return std::abs(sections[i].position); };
     SketchPlaneGeometry plane;
     auto points = splinePoles(guide);
     if (guide.kind != MCG_SPLINE || !readSketchPlane(plane, frame)
@@ -1951,7 +1954,7 @@ MCGStatus loftGuideSpans(const MCGCurve &guide, MCGFrame frame, const std::vecto
         std::reverse(heights.begin(), heights.end());
         std::reverse(points.begin(), points.end());
     }
-    if (std::abs(heights.front()) > tolerance || std::abs(heights.back() - std::abs(sections.back().position)) > tolerance) {
+    if (std::abs(heights.front() - level(begin)) > tolerance || std::abs(heights.back() - level(end)) > tolerance) {
         return status(MCG_INVALID_INPUT, "Start and finish the guide on the first and last section planes.", MCG_INPUT_PATH);
     }
     for (size_t i = 1; i < heights.size(); ++i) {
@@ -1971,10 +1974,10 @@ MCGStatus loftGuideSpans(const MCGCurve &guide, MCGFrame frame, const std::vecto
         return row.front();
     };
     double t = 0;
-    for (size_t i = 1; i < sections.size(); ++i) {
+    for (size_t i = begin + 1; i <= end; ++i) {
         double next = 1;
-        if (i + 1 < sections.size()) {
-            const double height = std::abs(sections[i].position);
+        if (i < end) {
+            const double height = level(i);
             double low = t, high = 1;
             for (int j = 0; j < 56; ++j) {
                 const double mid = 0.5 * (low + high);
@@ -1984,7 +1987,7 @@ MCGStatus loftGuideSpans(const MCGCurve &guide, MCGFrame frame, const std::vecto
             next = 0.5 * (low + high);
         }
         auto span = guide;
-        span.start = spans.empty() ? points.front() : spans.back().end;
+        span.start = i == begin + 1 ? points.front() : spans.back().end;
         span.control1 = blossom(t, t, next);
         span.control2 = blossom(t, next, next);
         span.end = next == 1 ? points.back() : blossom(next, next, next);
@@ -2002,6 +2005,69 @@ struct LoftGuides {
     explicit operator bool() const { return !first.empty(); }
     bool paired() const { return !opposite.empty(); }
 };
+
+// Order the sketch curves by connectivity and height, not by the order
+// they were drawn. Every junction must be on a section. A single cubic
+// may still pass through any number of intermediate stations.
+MCGStatus collectLoftGuides(const MCGCurve *curves, size_t count, const std::vector<LoftSection> &sections,
+                            LoftGuides &rails) {
+    if (!curves || !count || count > 2 * (sections.size() - 1)) {
+        return status(MCG_INVALID_INPUT, "Use one or two guide chains with joins on section planes.", MCG_INPUT_PATH);
+    }
+    const auto &first = sections.front();
+    const auto axis = first.normal * (sections.back().position > 0 ? 1 : -1);
+    const auto station = [&](const gp_Pnt &point) {
+        const double height = gp_Vec(first.origin, point).Dot(axis);
+        for (size_t i = 0; i < sections.size(); ++i) {
+            if (std::abs(height - std::abs(sections[i].position)) <= tolerance) { return i; }
+        }
+        return sections.size();
+    };
+    struct Segment {
+        size_t begin, end;
+        gp_Pnt from, to;
+        bool used = false;
+    };
+    std::vector<Segment> segments;
+    for (size_t i = 0; i < count; ++i) {
+        std::array<gp_Pnt, 4> p;
+        if (auto s = loftRailPoints(curves[i], rails.frame, axis, p); s.code != MCG_OK) { return s; }
+        const auto a = station(p.front()), b = station(p.back());
+        if (a >= b || b == sections.size()) {
+            return status(MCG_INVALID_INPUT, "Place the ends of each guide spline on different section planes.", MCG_INPUT_PATH);
+        }
+        segments.push_back({a, b, p.front(), p.back()});
+    }
+    size_t used = 0;
+    for (auto *chain : {&rails.first, &rails.opposite}) {
+        size_t start = 0;
+        gp_Pnt join;
+        while (start + 1 < sections.size()) {
+            size_t chosen = count;
+            for (size_t i = 0; i < count; ++i) {
+                const auto &s = segments[i];
+                if (s.used || s.begin != start || (start && join.Distance(s.from) > tolerance)) { continue; }
+                if (chosen != count) {
+                    return status(MCG_INVALID_INPUT, "Each guide must continue without branching.", MCG_INPUT_PATH);
+                }
+                chosen = i;
+                if (!start) { break; }
+            }
+            if (chosen == count) {
+                return status(MCG_INVALID_INPUT, "Connect each guide from the first rim to the last with no gaps.", MCG_INPUT_PATH);
+            }
+            auto &s = segments[chosen];
+            const auto split = loftGuideSpans(curves[chosen], rails.frame, sections, start, s.end, *chain);
+            if (split.code != MCG_OK) { return split; }
+            s.used = true;
+            ++used;
+            start = s.end;
+            join = s.to;
+        }
+        if (used == count) { return status(); }
+    }
+    return status(MCG_INVALID_INPUT, "Remove unused guide splines or mark them as construction geometry.", MCG_INPUT_PATH);
+}
 
 MCGStatus readLoftRail(const MCGCurve &curve, MCGFrame frame, const gp_Ax2 &start, const gp_Ax2 &end,
                        double a, double b, LoftRail &rail) {
@@ -3278,7 +3344,7 @@ MCGStatus loftPolygonalBody(const std::vector<LoftSection> &stations, double thi
 
 MCGStatus loftSections(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
                        size_t sectionCount, std::optional<double> requestedThickness, const char *seed, MCGShape **out,
-                       const MCGCurve *guide = nullptr, MCGFrame guideFrame = {}, const MCGCurve *opposite = nullptr) {
+                       const MCGCurve *guide = nullptr, MCGFrame guideFrame = {}, size_t guideCount = 0) {
     if (!out) { return status(MCG_INVALID_INPUT, "A solid output is required."); }
     *out = nullptr;
     if (requestedThickness && !dimension(*requestedThickness)) {
@@ -3341,11 +3407,7 @@ MCGStatus loftSections(const MCGCurve *curves, size_t curveCount, const MCGLoftS
         const double thickness = requestedThickness.value_or(0);
         LoftGuides rails{guideFrame, {}, {}};
         if (guide) {
-            const auto split = loftGuideSpans(*guide, guideFrame, stations, rails.first);
-            if (split.code != MCG_OK) { return split; }
-        }
-        if (opposite) {
-            const auto split = loftGuideSpans(*opposite, guideFrame, stations, rails.opposite);
+            const auto split = collectLoftGuides(guide, guideCount, stations, rails);
             if (split.code != MCG_OK) { return split; }
         }
         if (hasPolygons) { return loftPolygonalBody(stations, thickness, seed, out, rails); }
@@ -3378,11 +3440,11 @@ MCGStatus loftSections(const MCGCurve *curves, size_t curveCount, const MCGLoftS
             const bool straight = (gp_Vec(start.Location(), end.Location()) - gp_Vec(direction) * height).Magnitude() <= Precision::Confusion();
             LoftRail rail{};
             if (guide) {
-                const auto checked = opposite
+                const auto checked = rails.paired()
                     ? readPairedLoftRails(rails.first[i - 1], rails.opposite[i - 1], guideFrame, gp_Vec(direction), {start.Location(), a},
                                           {end.Location(), b}, thickness, rail)
                     : readLoftRail(rails.first[i - 1], guideFrame, start, end, a, b, rail);
-                if (checked.code != MCG_OK && sectionCount > 2 && !opposite) {
+                if (checked.code != MCG_OK && sectionCount > 2 && !rails.paired()) {
                     return status(MCG_INVALID_INPUT, "Pass the guide through every circular rim at the same angular position.", MCG_INPUT_PATH);
                 }
                 if (checked.code != MCG_OK) { return checked; }
@@ -3410,16 +3472,25 @@ MCGStatus mcg_loft(const MCGCurve *curves, size_t curveCount, const MCGLoftSecti
                    size_t sectionCount, const char *seed, MCGShape **out) {
     return loftSections(curves, curveCount, sections, sectionCount, std::nullopt, seed, out);
 }
+MCGStatus mcg_loft_guides(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
+                          size_t sectionCount, const MCGCurve *guides, size_t guideCount, MCGFrame frame,
+                          double thickness, const char *seed, MCGShape **out) {
+    if (!guides) {
+        if (out) { *out = nullptr; }
+        return status(MCG_MISSING_INPUT, "Choose a guide sketch.", MCG_INPUT_PATH);
+    }
+    return loftSections(curves, curveCount, sections, sectionCount,
+                        thickness ? std::optional<double>(thickness) : std::nullopt, seed, out, guides, frame, guideCount);
+}
 MCGStatus mcg_loft_guided(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
                           size_t sectionCount, MCGCurve rail, MCGFrame frame, double thickness, const char *seed, MCGShape **out) {
-    return loftSections(curves, curveCount, sections, sectionCount,
-                        thickness ? std::optional<double>(thickness) : std::nullopt, seed, out, &rail, frame);
+    return mcg_loft_guides(curves, curveCount, sections, sectionCount, &rail, 1, frame, thickness, seed, out);
 }
 MCGStatus mcg_loft_paired(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
                           size_t sectionCount, MCGCurve first, MCGCurve opposite, MCGFrame frame,
                           double thickness, const char *seed, MCGShape **out) {
-    return loftSections(curves, curveCount, sections, sectionCount,
-                        thickness ? std::optional<double>(thickness) : std::nullopt, seed, out, &first, frame, &opposite);
+    const MCGCurve pair[] = {first, opposite};
+    return mcg_loft_guides(curves, curveCount, sections, sectionCount, pair, 2, frame, thickness, seed, out);
 }
 MCGStatus mcg_loft_hollow(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
                           size_t sectionCount, double wallThickness, const char *seed, MCGShape **out) {

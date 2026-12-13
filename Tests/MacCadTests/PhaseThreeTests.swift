@@ -10348,6 +10348,41 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(cut.centroid.x, 4.75, accuracy: 1e-4)
     }
 
+    func testChainedLoftGuidesJoinAtRimsAndSplitAcrossIntermediateSections() async throws {
+        let service = geometry
+        func span(_ x: Double, _ control: Double, _ a: Double, _ b: Double) -> SketchEntity {
+            SketchEntity(.spline(start: Point2(x, a), control1: Point2(control, a + (b - a) / 3),
+                                 control2: Point2(control, b - (b - a) / 3), end: Point2(x, b)))
+        }
+        // The upper cubic crosses a fourth rim halfway along its length.
+        let sections = [0.0, 30, 45, 60].map { z in
+            let plane = SketchFrame(origin: SIMD3(0, 0, z), xDirection: SIMD3(1, 0, 0), yDirection: SIMD3(0, z == 30 ? -1 : 1, 0))
+            return (CADID(), SketchDraft.circleDraft(Point2(z == 45 ? -6 : 0, 0), radius: 6), plane)
+        }
+        let lo = span(6, 22, 0, 30), hi = span(6, -2, 60, 30)
+        let other = span(-6, -6, 30, 0), top = span(-6, -14, 30, 60)
+        for paired in [false, true] {
+            let guide = SketchDraft(entities: paired ? [top, hi, lo, other] : [hi, lo])
+            for ordered in [sections, Array(sections.reversed())] {
+                let solid = try await service.loft(ordered, id: CADID(), wallThickness: 1, rail: (guide, SketchFrame(.xz)))
+                let mid = try await service.section(of: solid, origin: SIMD3(0, 0, 15), normal: SIMD3(0, 0, 1))
+                let section = try XCTUnwrap(mid)
+                XCTAssertEqual(section.centroid.x, paired ? 6 : 12, accuracy: 1e-5)
+                XCTAssertEqual(section.area, (paired ? 23 : 11) * .pi, accuracy: 1e-4)
+                let properties = try await service.properties(of: solid)
+                // The paired radius on the first span grows by 24t(1-t), averaging 4 mm.
+                XCTAssertEqual(properties.volume, (paired ? 900 : 660) * .pi, accuracy: 1e-4)
+            }
+        }
+        for invalid in [[lo, span(6.1, -2, 30, 60)], [lo, hi, span(6, 10, 30, 60)],
+                        [lo, hi, other], [span(6, 15, 0, 29), hi]] {
+            let rail = (SketchDraft(entities: invalid), SketchFrame(.xz))
+            try await expectGeometryFailure("Accepted a broken or branched loft guide.") {
+                _ = try await service.loft(sections, id: CADID(), rail: rail)
+            } verify: { failure in XCTAssertEqual(failure.fields, [.path]) }
+        }
+    }
+
     func testPairedRailsSplitAtUnevenStationsAndKeepOppositeCircularQuarters() async throws {
         let rails = SketchDraft(entities: [
             SketchEntity(.spline(start: Point2(6, 0), control1: Point2(18, 6), control2: Point2(18, 22), end: Point2(6, 30))),

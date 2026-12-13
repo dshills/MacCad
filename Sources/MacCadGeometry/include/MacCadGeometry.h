@@ -155,6 +155,9 @@ MCGStatus mcg_verify_extrusion_face_coverage(const MCGCurve *curves, size_t coun
 typedef struct { MCGFrame frame; const char *id; size_t count; } MCGLoftSection;
 MCGStatus mcg_loft(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
                    size_t sectionCount, const char *seed, MCGShape **out);
+MCGStatus mcg_loft_guides(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
+                          size_t sectionCount, const MCGCurve *guides, size_t guideCount, MCGFrame frame,
+                          double thickness, const char *seed, MCGShape **out);
 MCGStatus mcg_loft_guided(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
                           size_t sectionCount, MCGCurve rail, MCGFrame frame, double thickness, const char *seed, MCGShape **out);
 MCGStatus mcg_loft_paired(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,

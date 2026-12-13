@@ -4005,7 +4005,7 @@ private struct ModelingInspectorView: View {
                 profileOptions(loftGuide: true)
             }.modelInput(.path, issue: issue, tint: style.invalid)
             if command.loftProfiles.count > 2 {
-                Text("Run one cubic spline through matching points on regular polygons, circles or aligned rectangles. Circles can mix with sharp or rounded rectangles.")
+                Text("Guide one side or two opposite sides with cubic splines in one sketch. Join segments at section rims. Match the control heights on opposite guides.")
                     .font(.caption).foregroundStyle(.secondary)
             } else {
                 Text("Join matching rim points with a cubic spline. For two guides in one sketch, cross every rim at opposite points through circle or polygon centers or at opposite side midpoints on rectangles. A circle can pair with either rectangle style. Match the control heights.")

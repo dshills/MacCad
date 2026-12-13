@@ -1263,3 +1263,13 @@ See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](
 | [![Blue and orange encoder scales punched into a folded deck](screenshots/105-castor-compact.png)](screenshots/105-castor-compact.png) | [![Wider panel with the same margin at each dial](screenshots/105-castor-wide.png)](screenshots/105-castor-wide.png) |
 
 Change `deck_width` from **200 to 240 mm** and `tool_radius` from **5 to 15 mm**. The blue dial moves 40 mm with the far edge. Each shaft stays 50 mm from its nearest side and keeps 1 mm radial clearance. Edit **Dial deck → Punches…** to compare the **From** settings for the two 24-slot scales.
+
+### 106 Serpens Recuperator
+
+[Editable heat exchanger](106%20Serpens%20Recuperator.maccad) · [Join cubic guides at section rims](../docs/solid-modeling.md#join-cubic-guides-at-section-rims) · [MCP](../docs/mcp.md#loft-along-a-guide-and-shell-a-solid)
+
+| 80 mm reach | 56 mm reach |
+| --- | --- |
+| [![Twelve orange double bends between machined end plates](screenshots/106-serpens-extended.png)](screenshots/106-serpens-extended.png) | [![Shorter bends drawn in around the cooling fins](screenshots/106-serpens-compact.png)](screenshots/106-serpens-compact.png) |
+
+Set `reach` from **80 to 56 mm**. Both bends on each of the twelve tubes draw inward. The two end plates stay fixed. Section at **Z = 18 mm** to see the tube centers move from a 66 mm radius to 54 mm with a 1.5 mm wall.

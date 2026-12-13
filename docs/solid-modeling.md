@@ -821,6 +821,16 @@ In the [Caelum wind crown](../Examples/README.md#86-caelum-wind-crown), the guid
 
 Set **Hollow Loft** to a 2 mm wall. Change `waist` from 8 to 16 mm. At Z = 60 mm the bore grows from 12 to 28 mm across. The center moves 8 mm toward the axis and the right edge stays at X = 88 mm.
 
+### Join cubic guides at section rims
+
+Choose **Model → Loft** with three to eight section sketches. Select one sketch under **Guide Rail**. Draw one chain of cubic splines to steer the loft or two opposing chains to vary its span. Mark any layout curves as construction geometry.
+
+1. Start on the first rim and finish on the last. Each spline can pass through intermediate rims. Join successive splines exactly at a section rim. Gaps, forks and joins between planes are rejected.
+2. Keep the two controls of each spline strictly between its end planes in travel order. The sketch entities can be drawn in either direction and any order. For a smooth join, line up the incoming and outgoing controls with their shared endpoint.
+3. Use the same rim rules as for a continuous guide. With paired rails, match the control heights across the two curves. For a hollow part, check the wall thickness at the tightest section.
+
+The [Serpens recuperator](../Examples/README.md#106-serpens-recuperator) uses five Ø16 mm circles with centers at X = 52, 80, 43, 80 and 52 mm. The XY planes are 36 mm apart. Two four-segment guides control the inner and outer sides of each bend. At Z = 18 mm the outer radius is 9.5 mm and the bore radius is 8 mm. Changing `reach` to 56 mm draws both outer bends inward without moving the inlet and outlet.
+
 ### Carry two guides through intermediate sections
 
 In **Model → Loft**, choose two to eight parallel section sketches in order. Under **Guide Rail**, choose one sketch containing both cubic splines. Each guide must touch every rim. Match the two control heights from the same end. MacCad finds where each curve meets the intermediate planes, even when the planes are unevenly spaced.
