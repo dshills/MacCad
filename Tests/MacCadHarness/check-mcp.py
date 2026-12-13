@@ -1055,6 +1055,12 @@ def check_section_areas(client, scratch):
     lower, upper = plan["results"][-2:]
     assert lower["bodyCount"] == 2 and math.isclose(lower["sumAreaMM2"], 450 + math.pi * 25)
     assert math.isclose(lower["sumPerimeterMM"], 90 + math.pi * 10)
+    centers = {x["bodyID"]: x["centroidMM"] for x in lower["items"]}
+    assert math.dist(centers[plate], [15, 7.5, 3]) < 1e-8
+    assert math.dist(centers[pin], [45, 10, 3]) < 1e-8
+    fraction = 25 * math.pi / (450 + 25 * math.pi)
+    assert math.dist(lower["centroidMM"], [15 + 30 * fraction, 7.5 + 2.5 * fraction, 3]) < 1e-8
+    assert math.dist(upper["centroidMM"], [45, 10, 9]) < 1e-8
     assert math.isclose(upper["items"][0]["perimeterMM"], math.pi * 10)
     assert {x["bodyID"] for x in lower["items"]} == {plate, pin}
     assert len(upper["items"]) == 1 and upper["items"][0]["bodyID"] == pin
@@ -1070,6 +1076,7 @@ def check_section_areas(client, scratch):
     restricted = edit("measure_section", bodyIDs=[plate])
     assert restricted["bodyCount"] == 1 and math.isclose(restricted["sumAreaMM2"], 450)
     empty = edit("measure_section", section=dict(axis="z", offset=-30))
+    assert empty["centroidMM"] is None
     assert empty["sumAreaMM2"] == empty["sumPerimeterMM"] == 0 and empty["items"] == []
     edit("measure_section", bodyIDs=[plate, plate], error=True)
     edit("measure_section", bodyIDs=[plan["results"][0]["featureID"]], error=True)

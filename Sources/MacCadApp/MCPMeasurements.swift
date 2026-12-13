@@ -10,7 +10,7 @@ extension MacCadMCP {
     }
 
     static var measureSectionTool: Tool {
-        tool("measure_section", "Measure section areas in mm² and perimeters including holes in mm without moving the viewport. Unavailable perimeter values and their sum are null. Supply section with offset in mm and one axis or assembled planar face. Explicit sections use all active bodies by default. Omit section only in direct calls for the visible cut. Use bodyIDs to restrict either scope. The sum counts each body independently.",
+        tool("measure_section", "Measure section areas in mm², perimeters including holes in mm and world centroidMM per body and across the cut without moving the viewport. The area-weighted centroid is null on an empty cut. Unavailable perimeter values and their sum are null. Supply section with offset in mm and one axis or assembled planar face. Explicit sections use all active bodies by default. Omit section only in direct calls for the visible cut. Use bodyIDs to restrict either scope. The sum counts each body independently.",
              ["revision": integer, "section": sectionSelector,
               "bodyIDs": ["type": "array", "items": string, "minItems": 1, "uniqueItems": true] as Object],
              requiring: ["revision"], readOnly: true)
@@ -53,20 +53,20 @@ extension MacCadMCP {
             guard Set(selected).count == selected.count else { throw MCPFailure("Choose distinct body IDs.") }
             bodies = try selected.map { try activeBody($0, in: part, authored: false) }
         } else { bodies = part.assembledBodies }
-        var items: [Object] = [], sum = 0.0, totalLength: Double? = 0
+        var items: [Object] = [], totals = SectionTotals()
         for body in bodies where plane.intersects(body.scene.properties) {
             try Task.checkCancellation()
             guard let surface = try await geometry.section(of: body.scene.solid, origin: plane.sampleOrigin(in: body.scene.properties),
                                                            normal: plane.normal) else { continue }
             items.append(["bodyID": body.id.description, "featureID": body.version.featureId.description, "areaMM2": surface.area,
+                          "centroidMM": vector(surface.centroid),
                           "perimeterMM": surface.perimeter.map { $0 as Any } ?? NSNull()])
-            sum += surface.area
-            if let length = surface.perimeter, let total = totalLength { totalLength = total + length }
-            else { totalLength = nil }
+            totals.include(surface)
         }
         return ["revision": part.package.manifest.revision, "section": sectionSummary(plane),
-                "bodyCount": bodies.count, "items": items, "sumAreaMM2": sum,
-                "sumPerimeterMM": totalLength.map { $0 as Any } ?? NSNull()]
+                "bodyCount": bodies.count, "items": items, "sumAreaMM2": totals.area,
+                "centroidMM": totals.centroid.map { vector($0) as Any } ?? NSNull(),
+                "sumPerimeterMM": totals.perimeter.map { $0 as Any } ?? NSNull()]
     }
 
     static var measureGeometryTool: Tool {

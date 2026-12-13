@@ -601,7 +601,8 @@ MCGStatus mcg_tessellate_with_budget(const MCGShape *shape, double linear, doubl
                                      const void *context, MCGMesh **out);
 // Returns only planar intersection faces. A miss has zero area, zero perimeter and no mesh.
 // Perimeter includes holes in mm. A negative perimeter indicates an unavailable boundary length.
-MCGStatus mcg_section_mesh(const MCGShape *shape, MCGPlane plane, double *area, double *perimeter, MCGMesh **out);
+// Centroid is the area-weighted center of material in world coordinates (mm) for a nonempty cut.
+MCGStatus mcg_section_mesh(const MCGShape *shape, MCGPlane plane, double *area, double *perimeter, MCGPoint *centroid, MCGMesh **out);
 MCGMeshView mcg_mesh_view(const MCGMesh *mesh);
 void mcg_release_mesh(MCGMesh *mesh);
 typedef struct { size_t first, count; } MCGDrawingSpan;

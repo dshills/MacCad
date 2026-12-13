@@ -42,6 +42,7 @@ struct SectionControls: View {
     @State private var offsetText = ""
     @State private var inputError: String?
     @State private var showsBodyAreas = false
+    @State private var showsCentroid = false
     @FocusState private var typingOffset: Bool
 
     private var supportedOffsets: ClosedRange<Double> {
@@ -100,12 +101,14 @@ struct SectionControls: View {
                     Text("No material at this plane").foregroundStyle(.secondary)
                 } else {
                     let multiple = geometry.surfaces.count > 1
-                    sectionMetric(multiple ? "Section area (sum)" : "Section area",
-                                  value: unit.formatArea(geometry.surfaces.reduce(0.0) { $0 + $1.area }))
-                    let lengths = geometry.surfaces.compactMap(\.surface.perimeter)
-                    let total = lengths.count == geometry.surfaces.count ? unit.formatLength(lengths.reduce(0, +)) : "Unavailable"
+                    let totals = geometry.surfaces.reduce(into: SectionTotals()) { $0.include($1.surface) }
+                    sectionMetric(multiple ? "Section area (sum)" : "Section area", value: unit.formatArea(totals.area))
+                    let total = totals.perimeter.map { unit.formatLength($0) } ?? "Unavailable"
                     sectionMetric(multiple ? "Perimeter (sum)" : "Perimeter", value: total)
                         .help("Cut boundary length including holes, summed across the bodies in this section.")
+                    if let center = totals.centroid {
+                        centroidReadout(center, surfaces: geometry.surfaces)
+                    }
                     bodyAreas(geometry.surfaces)
                 }
             } else {
@@ -134,6 +137,21 @@ struct SectionControls: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(name)
         .accessibilityValue(value)
+    }
+
+    private func centroidReadout(_ overall: SIMD3<Double>, surfaces: [ViewportSectionGeometry.Slice]) -> some View {
+        let selected = surfaces.first { $0.body.bodyId == focusedBody }
+        let center = selected?.surface.centroid ?? overall
+        return DisclosureGroup("Area centroid", isExpanded: $showsCentroid) {
+            if surfaces.count > 1 {
+                Text(selected.map { bodyNames.label(for: $0.body.bodyId) } ?? "All cuts · area weighted")
+                    .foregroundStyle(.secondary).lineLimit(2)
+            }
+            sectionMetric("World X", value: unit.formatLength(center.x))
+            sectionMetric("World Y", value: unit.formatLength(center.y))
+            sectionMetric("World Z", value: unit.formatLength(center.z))
+        }
+        .help("Center of the cut material. Select a body under Body areas to inspect its own centroid.")
     }
 
     private func bodyAreas(_ surfaces: [ViewportSectionGeometry.Slice]) -> some View {

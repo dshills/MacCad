@@ -3868,3 +3868,10 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 
 - Run `check_add_geometry` over stdio. Reject duplicate aliases, an invalid radius, an unresolved alias and a missing parameter. Cancel a preview before adding a bore constrained to the original circle. Check body identity, Undo, Redo and reopened geometry after moving the ring 60 mm and enlarging the bore.
 - On a copy of [Argo Transfer Link](../../Examples/README.md#bore-both-ends-of-the-link), add two aligned 10 mm bores and enlarge both with one driving radius. Verify a final volume of 10,573.168 mm³ after reopening.
+
+## Section centroid
+
+- Check the first moment of the remaining area on a plate with an off-center bore. Verify near-tangent caps of tilted boxes and spheres and the midpoint of a rotated tube cut into separate strips at a remote placement.
+- In `check_section_areas`, compare the two individual centroids to the combined result weighted by area, isolate the pin with a face-aligned cut and check a miss returns a null centroid.
+- Move the 8 mm radius opening across [First Plate](../../Examples/README.md#find-the-section-centroid-on-example-01). Check X changes from 31.372 to 28.628 mm, Y stays at 20.731 mm and Z stays at 4 mm after reopening.
+- In the 1,050 × 720 window, the expanded readout showed X 31.371539 mm and Y 20.731487 mm. Moving the XY plane from 4 mm to 6 mm changed only World Z.

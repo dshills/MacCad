@@ -199,6 +199,24 @@ struct ViewportSection: Equatable {
     }
 }
 
+/// Each intersected body contributes once, even where two parts overlap.
+struct SectionTotals {
+    private(set) var area = 0.0
+    private(set) var perimeter: Double? = 0
+    private(set) var centroid: SIMD3<Double>?
+
+    mutating func include(_ surface: SectionSurface) {
+        area += surface.area
+        if let previous = centroid {
+            centroid = previous + (surface.centroid - previous) * (surface.area / area)
+        } else {
+            centroid = surface.centroid
+        }
+        if let length = surface.perimeter, let prior = perimeter { perimeter = prior + length }
+        else { perimeter = nil }
+    }
+}
+
 struct ViewportSectionGeometry {
     struct Slice {
         let body: BodyVersion

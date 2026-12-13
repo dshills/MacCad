@@ -900,6 +900,8 @@ For [Altair](../Examples/README.md#inspect-the-tilted-plate-at-mid-thickness), u
 {"document":"<document>","revision":4,"bodyIDs":["<Index table>"],"section":{"face":{"body":"<Index table>","cap":"end"},"offset":2.5}}
 ```
 
+Read `centroidMM` on each item for its area centroid in world [X, Y, Z] millimeters. The top-level `centroidMM` weights these points by cut area and is `null` when there is no cut. Overlapping bodies contribute separately. At 2.5 mm on Altair, expect [0, 5.3, 9.4] for the table alone. [Move a bore in First Plate](../Examples/README.md#find-the-section-centroid-on-example-01) to see how an opening changes the centroid.
+
 Read `bodyCount` for the number considered. Each entry in `items` identifies a cut body, its feature version, `areaMM2` and `perimeterMM`. The `sumPerimeterMM` total includes openings and separate pieces. If a boundary cannot be measured, that body’s perimeter and the total length are `null`. See the [flange exercise](../Examples/README.md#measure-the-countersinks-on-example-03). A plane that misses all material returns an empty list and zero. The `sumAreaMM2` total adds each body’s area separately, including any overlaps. In a modeling plan, always pass an explicit plane. Use a prior step’s body ID to measure a proposed solid before Apply.
 
 ## Move bodies together

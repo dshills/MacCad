@@ -850,17 +850,19 @@ final class PhaseOneTests: XCTestCase {
 
     func testBRepSectionMeasuresMaterialAndLeavesTheBoreOpen() async throws {
         var sketch = try SketchDraft.rectangle(.zero, Point2(60, 40))
-        try sketch.positionedCircle(center: Point2(30, 20), radius: 5)
+        try sketch.positionedCircle(center: Point2(15, 12), radius: 5)
         let stock = try await geometry.extrude(sketch, frame: SketchFrame(.xy), distance: 8)
         let solid = try XCTUnwrap(stock.first?.solid)
         let slice = try await geometry.section(of: solid, origin: SIMD3(0, 0, 4), normal: SIMD3(0, 0, 1))
         let section = try XCTUnwrap(slice)
         XCTAssertEqual(section.area, 2_400 - 25 * .pi, accuracy: 1e-6)
         XCTAssertEqual(try XCTUnwrap(section.perimeter), 200 + 10 * .pi, accuracy: 1e-8)
+        let expected = (SIMD3<Double>(30, 20, 4) * 2400 - SIMD3<Double>(15, 12, 4) * (25 * .pi)) / section.area
+        XCTAssertLessThan(simd_distance(section.centroid, expected), 1e-8)
         XCTAssertFalse(section.mesh.indices.isEmpty)
         let points = section.mesh.vertices.map { section.mesh.worldPoint($0.position) }
         XCTAssertTrue(points.allSatisfy { abs($0.z - 4) < 1e-5 })
-        XCTAssertTrue(points.allSatisfy { hypot($0.x - 30, $0.y - 20) >= 4.999 })
+        XCTAssertTrue(points.allSatisfy { hypot($0.x - 15, $0.y - 12) >= 4.999 })
         XCTAssertTrue(section.mesh.faceReferences.isEmpty)
         let miss = try await geometry.section(of: solid, origin: SIMD3(0, 0, 10), normal: SIMD3(0, 0, 1))
         XCTAssertNil(miss)
@@ -1029,6 +1031,8 @@ final class PhaseOneTests: XCTestCase {
                     XCTAssertEqual(section.area, expected, accuracy: 1e-11)
                     let boundary = 16 * Double(pieces) + 4 * (width(5) - inner)
                     XCTAssertEqual(try XCTUnwrap(section.perimeter), boundary, accuracy: 1e-10)
+                    let mid = SIMD3(x, center.y - 4 * sin(angle), center.z + 4 * cos(angle))
+                    XCTAssertLessThan(simd_distance(section.centroid, mid), 1e-9)
                     XCTAssertEqual(mesh.planarFaceKeys.count, pieces)
                     XCTAssertEqual(mesh.indices.count, 6 * pieces)
                     XCTAssertEqual(mesh.edges.count, 4 * pieces)
@@ -1105,6 +1109,10 @@ final class PhaseOneTests: XCTestCase {
                         if roll == 0 {
                             XCTAssertEqual(try XCTUnwrap(section.perimeter), 80 + expected / 20, accuracy: 1e-8)
                         }
+                        let vertices = mesh.vertices.map { mesh.worldPoint($0.position) }
+                        // These sections are triangles or rectangles, so vertex means give independent centroids.
+                        let mean = vertices.reduce(SIMD3<Double>.zero, +) / Double(vertexCount)
+                        XCTAssertLessThan(simd_distance(section.centroid, mean), 2e-6)
                         XCTAssertEqual(mesh.vertices.count, vertexCount)
                         XCTAssertEqual(mesh.indices.count, 3 * (vertexCount - 2))
                         XCTAssertEqual(mesh.edges.count, vertexCount)
@@ -1152,6 +1160,8 @@ final class PhaseOneTests: XCTestCase {
                     let slice = try await service.section(of: body, origin: SIMD3(0, 0, offset), normal: normal)
                     let section = try XCTUnwrap(slice)
                     XCTAssertEqual(section.area, .pi * squareRadius, accuracy: 1e-13)
+                    let mid = centerZ == 0 ? SIMD3(0, 0, offset) : SIMD3(shift.x, shift.y, offset)
+                    XCTAssertLessThan(simd_distance(section.centroid, mid), 1e-9)
                     XCTAssertEqual(try XCTUnwrap(section.perimeter), 2 * .pi * sqrt(squareRadius), accuracy: 1e-11)
                     XCTAssertFalse(section.mesh.indices.isEmpty)
                     XCTAssertEqual(section.mesh.edges.count, 1)

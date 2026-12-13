@@ -24,6 +24,18 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 2. Use **Sketch Chamfer** at the opposite corner **(60, 0) mm**. Pick the bottom line first, then the right line. Choose **Two Distances**, enter **15 mm** and **8 mm**, preview and apply.
 3. Finish the sketch. The 8 mm extrusion now has a rounded upper left and a slanted lower right. Its volume is **18,472.779 mm³**.
 
+### Find the section centroid on example 01
+
+[Editable plate](01%20First%20Plate.maccad) · [Section controls](../docs/inspection-and-exchange.md#blueprint-and-section) · [Measurements through MCP](../docs/mcp.md#measure-section-areas)
+
+| Bore at X = 15 mm | Bore at X = 45 mm |
+| --- | --- |
+| [![Section with a bore on the left](screenshots/01-centroid-left.png)](screenshots/01-centroid-left.png) | [![Same section with the bore moved to the right](screenshots/01-centroid-right.png)](screenshots/01-centroid-right.png) |
+
+1. Open a fresh copy of **First Plate**. Choose **Views → Section**, **XY** at **4 mm**. Expand **Area centroid**. The uncut rectangle is centered at **(30, 20, 4) mm**.
+2. Close Section. Edit **Dimensioned Rectangle**, add an **8 mm radius** circle at **(15, 12) mm** and fix its center. Finish the sketch and repeat the section. The center of the remaining material shifts away from the opening to **(31.372, 20.731, 4) mm**.
+3. Move the circle’s fixed X coordinate to **45 mm**. The cut keeps the same area and perimeter. The centroid moves to **(28.628, 20.731, 4) mm**.
+
 ### Reverse the counterbores on example 02
 
 Open a copy of [Counterbored Mounting Plate](02%20Counterbored%20Mounting%20Plate.maccad). Select **Four Counterbored Holes** in History and choose **Replace Face**. Pick the underside, then choose **Preview Repair → Apply Repair**. The four 10 mm recesses move to the bottom of the plate. Each shaft stays **5.2 mm** across and the pattern stays **56 × 31 mm**. Undo returns the recesses to the top.

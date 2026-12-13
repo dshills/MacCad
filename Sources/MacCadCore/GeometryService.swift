@@ -491,6 +491,8 @@ public struct SectionSurface: Sendable {
     public let area: Double
     /// Length of the cut boundary including openings, if every edge could be measured.
     public let perimeter: Double?
+    /// Area centroid in the coordinate system of the sectioned solid, in mm.
+    public let centroid: SIMD3<Double>
     public let mesh: DisplayMesh
 }
 
@@ -650,13 +652,14 @@ public final class GeometryService: Sendable {
 
     public func section(of solid: Solid, origin: SIMD3<Double>, normal: SIMD3<Double>) async throws -> SectionSurface? {
         try await run {
-            var area = 0.0, perimeter = 0.0
+            var area = 0.0, perimeter = 0.0, centroid = MCGPoint()
             var mesh: OpaquePointer?
             let plane = MCGPlane(origin: MCGPoint(origin), normal: MCGPoint(normal))
-            try Self.check(mcg_section_mesh(solid.pointer, plane, &area, &perimeter, &mesh))
+            try Self.check(mcg_section_mesh(solid.pointer, plane, &area, &perimeter, &centroid, &mesh))
             guard let mesh else { return nil }
             defer { mcg_release_mesh(mesh) }
-            return SectionSurface(area: area, perimeter: perimeter >= 0 ? perimeter : nil, mesh: DisplayMesh(mcg_mesh_view(mesh), shape: nil))
+            return SectionSurface(area: area, perimeter: perimeter >= 0 ? perimeter : nil, centroid: centroid.vector,
+                                  mesh: DisplayMesh(mcg_mesh_view(mesh), shape: nil))
         }
     }
 

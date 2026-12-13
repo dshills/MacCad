@@ -1628,7 +1628,7 @@ std::unique_ptr<MCGMesh> makeSectionCap(const std::vector<MCGPoint2> &outline, c
     return mesh;
 }
 
-std::optional<MCGStatus> tiltedBoxSectionMesh(const TopoDS_Shape &shape, const gp_Pln &plane, double &area, double &perimeter, MCGMesh *&out) {
+std::optional<MCGStatus> tiltedBoxSectionMesh(const TopoDS_Shape &shape, const gp_Pln &plane, double &area, double &perimeter, MCGPoint &centroid, MCGMesh *&out) {
     const auto normal = plane.Axis().Direction();
     const int axis = coordinateAxis(normal);
     ShapeMap vertices, edges;
@@ -1664,11 +1664,21 @@ std::optional<MCGStatus> tiltedBoxSectionMesh(const TopoDS_Shape &shape, const g
     const auto outline = sectionOutline(std::move(points));
     if (outline.size() < 3) { return status(); }
 
-    double twiceArea = 0;
+    // Integrate the same triangle fan in local coordinates for tiny and remote cuts.
+    double twiceArea = 0, firstU = 0, firstV = 0;
+    const auto &a = outline.front();
     for (size_t i = 2; i < outline.size(); ++i) {
-        twiceArea += sectionTurn(outline.front(), outline[i - 1], outline[i]);
+        const auto &b = outline[i - 1], &c = outline[i];
+        const double weight = sectionTurn(a, b, c);
+        twiceArea += weight;
+        firstU += weight * (a.x + b.x + c.x);
+        firstV += weight * (a.y + b.y + c.y);
     }
     if (twiceArea <= 0) { return status(); }
+    auto center = anchor;
+    center.SetCoord(u, anchor.Coord(u) + firstU / (3 * twiceArea));
+    center.SetCoord(v, anchor.Coord(v) + firstV / (3 * twiceArea));
+    centroid = toPoint(center);
     auto mesh = makeSectionCap(outline, anchor, axis, normal);
     area = twiceArea / 2;
     for (size_t i = 0; i < outline.size(); ++i) {
@@ -1679,7 +1689,7 @@ std::optional<MCGStatus> tiltedBoxSectionMesh(const TopoDS_Shape &shape, const g
     return status();
 }
 
-std::optional<MCGStatus> sphereSectionMesh(const TopoDS_Shape &shape, const gp_Pln &plane, double &area, double &perimeter, MCGMesh *&out) {
+std::optional<MCGStatus> sphereSectionMesh(const TopoDS_Shape &shape, const gp_Pln &plane, double &area, double &perimeter, MCGPoint &centroid, MCGMesh *&out) {
     const auto normal = plane.Axis().Direction();
     const int axis = coordinateAxis(normal);
     ShapeMap faces;
@@ -1723,6 +1733,7 @@ std::optional<MCGStatus> sphereSectionMesh(const TopoDS_Shape &shape, const gp_P
     center.SetCoord(axis, offset);
     auto mesh = makeSectionCap(outline, center, axis, normal, sectionRadius);
     area = kPi * squareRadius;
+    centroid = toPoint(center);
     perimeter = kTwoPi * sectionRadius;
     out = mesh.release();
     return status();
@@ -1775,7 +1786,7 @@ std::optional<gp_Pnt> tubeEndCenter(const TopoDS_Face &cap, const CylindricalTub
     return center;
 }
 
-std::optional<MCGStatus> parallelTubeSectionMesh(const TopoDS_Shape &shape, const gp_Pln &plane, double &area, double &perimeter, MCGMesh *&out) {
+std::optional<MCGStatus> parallelTubeSectionMesh(const TopoDS_Shape &shape, const gp_Pln &plane, double &area, double &perimeter, MCGPoint &centroid, MCGMesh *&out) {
     const auto normal = plane.Axis().Direction();
     const int axis = coordinateAxis(normal);
     ShapeMap faces;
@@ -1842,6 +1853,7 @@ std::optional<MCGStatus> parallelTubeSectionMesh(const TopoDS_Shape &shape, cons
         appendStrip(innerChord, outerChord);
         width = 2 * (outerRadius - innerRadius) * (outerRadius + innerRadius) / (outerChord + innerChord);
     }
+    centroid = toPoint(anchor.Translated(along * 0.5));
     area = std::abs(span) * width;
     perimeter = 2 * (width + (innerChord == 0 ? 1 : 2) * std::abs(span));
     out = mesh.release();
@@ -2020,18 +2032,18 @@ double sectionPerimeter(const TopoDS_Shape &regions) {
 }
 }
 
-MCGStatus mcg_section_mesh(const MCGShape *shape, MCGPlane plane, double *area, double *perimeter, MCGMesh **out) {
-    if (!area || !perimeter || !out) { return status(MCG_INVALID_INPUT, "Section outputs are required."); }
-    *area = 0; *perimeter = 0; *out = nullptr;
+MCGStatus mcg_section_mesh(const MCGShape *shape, MCGPlane plane, double *area, double *perimeter, MCGPoint *centroid, MCGMesh **out) {
+    if (!area || !perimeter || !centroid || !out) { return status(MCG_INVALID_INPUT, "Section outputs are required."); }
+    *area = 0; *perimeter = 0; *centroid = {}; *out = nullptr;
     const auto &n = plane.normal;
     if (!shape || !inEnvelope(plane.origin) || !isFinite(n) || std::abs(std::hypot(n.x, n.y, n.z) - 1) > 1e-8) {
         return status(MCG_INVALID_INPUT, "A solid and a valid section plane are required.");
     }
     return guarded([&] {
         const gp_Pln section(toPnt(plane.origin), gp_Dir(n.x, n.y, n.z));
-        if (const auto exact = sphereSectionMesh(shape->solid, section, *area, *perimeter, *out)) { return *exact; }
-        if (const auto exact = tiltedBoxSectionMesh(shape->solid, section, *area, *perimeter, *out)) { return *exact; }
-        if (const auto exact = parallelTubeSectionMesh(shape->solid, section, *area, *perimeter, *out)) { return *exact; }
+        if (const auto exact = sphereSectionMesh(shape->solid, section, *area, *perimeter, *centroid, *out)) { return *exact; }
+        if (const auto exact = tiltedBoxSectionMesh(shape->solid, section, *area, *perimeter, *centroid, *out)) { return *exact; }
+        if (const auto exact = parallelTubeSectionMesh(shape->solid, section, *area, *perimeter, *centroid, *out)) { return *exact; }
         const auto intersection = sectionIntersection(shape->solid, section);
         if (intersection.IsNull()) { return status(); }
         const auto faces = mapShapes(intersection, TopAbs_FACE);
@@ -2041,8 +2053,11 @@ MCGStatus mcg_section_mesh(const MCGShape *shape, MCGPlane plane, double *area, 
         const auto regions = makeCompound(faces);
         // Nonadaptive quadrature can miss the curvature of trimmed spline
         // boundaries, with different errors after a rigid rotation.
-        const double sectionArea = surfaceArea(regions, 1e-10);
-        if (!std::isfinite(sectionArea) || sectionArea <= 0) {
+        GProp_GProps properties(section.Location());
+        BRepGProp::SurfaceProperties(regions, properties, 1e-10);
+        const double sectionArea = properties.Mass();
+        const auto center = toPoint(properties.CentreOfMass());
+        if (!std::isfinite(sectionArea) || sectionArea <= 0 || !isFinite(center)) {
             return status(MCG_INVALID_SHAPE, "The section could not be measured.");
         }
         // A near-tangent cut can be much smaller than the body's features.
@@ -2051,6 +2066,7 @@ MCGStatus mcg_section_mesh(const MCGShape *shape, MCGPlane plane, double *area, 
         const auto result = tessellateDisplay(MCGShape{regions}, parameters, out, false);
         if (result.code == MCG_OK) {
             *area = sectionArea;
+            *centroid = center;
             *perimeter = sectionPerimeter(regions);
         }
         return result;
