@@ -1,6 +1,6 @@
 import Foundation
 
-/// A solid round wire following a cylindrical helix about +Z. The first
+/// A round wire or open tube following a cylindrical helix about +Z. The first
 /// section is centered at z = 0. Both ends are normal to the centerline.
 public struct HelicalCoilParameters: Codable, Equatable, Sendable {
     public static let meanDiameterRange = 2.0...500.0
@@ -11,12 +11,20 @@ public struct HelicalCoilParameters: Codable, Equatable, Sendable {
     public static let phaseRange = (-2 * Double.pi)...(2 * Double.pi)
 
     public let meanDiameter: Double
+    /// Outside diameter of the wire or tube, independent of the wall thickness.
     public let wireDiameter: Double
     public let pitch: Double
     public let turns: Double
     public let hand: LeadScrewHand
     /// Start azimuth in radians measured counterclockwise from +X.
     public let phase: Double
+    public let wallThickness: Double?
+
+    public static func wallThicknessRange(wireDiameter: Double) -> ClosedRange<Double> {
+        0.01...max(0.01, wireDiameter / 2 - 0.01)
+    }
+
+    public var tubeInnerDiameter: Double? { wallThickness.map { wireDiameter - 2 * $0 } }
 
     public var rise: Double { pitch * turns }
     private var lengthPerTurn: Double { hypot(.pi * meanDiameter, pitch) }
@@ -26,23 +34,28 @@ public struct HelicalCoilParameters: Codable, Equatable, Sendable {
     public var overallHeight: Double { rise + wireDiameter * (.pi * meanDiameter / lengthPerTurn) }
 
     public init(meanDiameter: Double, wireDiameter: Double, pitch: Double, turns: Double,
-                hand: LeadScrewHand = .right, phase: Double = 0) throws {
+                hand: LeadScrewHand = .right, phase: Double = 0, wallThickness: Double? = nil) throws {
+        let section = wallThickness == nil ? "wire diameter" : "tube outer diameter"
         self.meanDiameter = try requireInRange(meanDiameter, Self.meanDiameterRange,
                                                "Enter a mean diameter from 2 to 500 mm.", fields: .coilDiameter)
         self.wireDiameter = try requireInRange(wireDiameter, Self.wireDiameterRange,
-                                               "Enter a wire diameter from 0.2 to 50 mm.", fields: .coilWire)
+                                               "Enter a \(section) from 0.2 to 50 mm.", fields: .coilWire)
         self.pitch = try requireInRange(pitch, Self.pitchRange, "Enter a pitch from 0.25 to 500 mm.", fields: .coilPitch)
         self.turns = try requireInRange(turns, Self.turnsRange, "Enter 0.25 to 40 turns.", fields: .coilTurns)
         self.hand = hand
         self.phase = try requireInRange(phase, Self.phaseRange, "Enter a phase from −360° to 360°.", fields: .coilPhase)
+        self.wallThickness = try wallThickness.map {
+            try requireInRange($0, Self.wallThicknessRange(wireDiameter: wireDiameter),
+                               "Use at least 0.01 mm of wall and leave a bore of at least 0.02 mm.", fields: .coilWall)
+        }
         guard wireDiameter <= meanDiameter / 2 else {
-            throw ModelInputError("Keep the wire diameter at or below half the mean diameter.", fields: .coilWire, .coilDiameter)
+            throw ModelInputError("Keep the \(section) at or below half the mean diameter.", fields: .coilWire, .coilDiameter)
         }
         guard rise <= Self.maximumRise else {
             throw ModelInputError("Reduce the pitch or turn count to keep the rise within 10,000 mm.", fields: .coilPitch, .coilTurns)
         }
         guard adjacentTurnsClear else {
-            throw ModelInputError("Increase the pitch or reduce the wire diameter to separate adjacent turns.", fields: .coilPitch, .coilWire)
+            throw ModelInputError("Increase the pitch or reduce the \(section) to separate adjacent turns.", fields: .coilPitch, .coilWire)
         }
     }
 
@@ -63,8 +76,9 @@ public struct HelicalCoilParameters: Codable, Equatable, Sendable {
     }
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["meanDiameter", "wireDiameter", "pitch", "turns", "hand", "phase"])
+        let object = try decoder.wireContainer(requiring: ["meanDiameter", "wireDiameter", "pitch", "turns", "hand", "phase", "wallThickness"])
         try self.init(meanDiameter: object.get("meanDiameter"), wireDiameter: object.get("wireDiameter"),
-                      pitch: object.get("pitch"), turns: object.get("turns"), hand: object.get("hand"), phase: object.get("phase"))
+                      pitch: object.get("pitch"), turns: object.get("turns"), hand: object.get("hand"), phase: object.get("phase"),
+                      wallThickness: object.getPresent("wallThickness"))
     }
 }

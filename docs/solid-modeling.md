@@ -263,6 +263,14 @@ The rack has straight flanks and sharp roots. A parameter edit sets one position
 
 The ends are cut perpendicular to the wire. The tool models a constant-pitch solid with plain ends. It does not simulate forces or calculate spring rates. In [Capella Spring Press](../Examples/README.md#149-capella-spring-press) the two coils and the moving crosshead share one pitch parameter. See [Helical Coil through MCP](mcp.md#create-and-edit-a-helical-coil) for a fractional-turn example.
 
+### Wind a hollow tube
+
+Choose **Hollow Tube** in **Helical Coil**. **Tube Outer Diameter** measures across the tube itself. **Mean Diameter** measures across the coil at the centerline of the tube. Set **Wall Thickness** to grow the wall inward. The tube bore equals its outside diameter minus twice the wall thickness. Leave at least 0.01 mm of wall and a 0.02 mm bore.
+
+Both ends are open with circular rims. **Tube Inner Diameter** gives the bore. **Coil Inner Diameter** gives the space around the central axis. Changing only the wall thickness keeps the coil envelope fixed. Switch back to **Solid Wire** to fill the bore.
+
+Try [Arcturus Counterflow Coil](../Examples/README.md#150-arcturus-counterflow-coil) to edit the walls of two nested tubes, or [create a tube through MCP](mcp.md#wind-a-hollow-tube).
+
 ## Build a lead screw and matching nut
 
 1. Choose **Model → Lead Screw** or search for **Lead Screw** with Command-K. Choose **Trapezoidal** (30°) or **Acme** (29°), one to four starts, and right or left hand. Enter the shaft diameter, pitch, and length. The lead shown in the inspector is the pitch times the number of starts.

@@ -145,3 +145,85 @@ final class HelicalCoilTests: XCTestCase {
         XCTAssertEqual(copied.outputs.first?.provenanceKey, Feature.helicalCoilOutputKey(for: copied.id))
     }
 }
+
+extension HelicalCoilTests {
+    func testCoilTubeHasOpenEndsAndAnAnnularSectionNormalToThePath() async throws {
+        let service = geometry, id = CADID()
+        var originalKeys: Set<String> = []
+        for wall in [nil, 1.0, 0.5] as [Double?] {
+            let p = try HelicalCoilParameters(meanDiameter: 40, wireDiameter: 6, pitch: 12, turns: 0.5,
+                                              hand: .left, wallThickness: wall)
+            let solid = try await service.helicalCoil(p, id: id)
+            let mesh = try await service.mesh(for: solid)
+            let keys = Set(mesh.faceReferences.values)
+            XCTAssertEqual(mesh.planarFaceKeys.count, 2)
+            guard let wall else {
+                XCTAssertEqual(keys.count, 3)
+                originalKeys = keys
+                continue
+            }
+            XCTAssertTrue(originalKeys.isSubset(of: keys))
+            XCTAssertEqual(keys.count, 4)
+            let rims = mesh.circularEdges.map(\.radius).sorted()
+            XCTAssertEqual(rims.count, 4)
+            for (actual, expected) in zip(rims, [3 - wall, 3 - wall, 3, 3]) {
+                XCTAssertEqual(actual, expected, accuracy: 1e-6)
+            }
+            let area = Double.pi * wall * (6 - wall)
+            let props = try await service.properties(of: solid)
+            assertSolid(props, volume: area * p.wireLength, volumeAccuracy: 1e-4)
+            let middle = SIMD3(0.0, -20, 3)
+            let axis = simd_normalize(SIMD3(-20.0, 0, 6 / Double.pi))
+            let section = try await service.section(of: solid, origin: middle, normal: axis)
+            let cut = try XCTUnwrap(section)
+            XCTAssertEqual(cut.area, area, accuracy: 1e-4)
+            XCTAssertLessThan(simd_distance(cut.centroid, middle), 1e-4)
+        }
+    }
+
+    func testCoilWireFormatDistinguishesSolidFromInvalidTubeWalls() throws {
+        let wire = try HelicalCoilParameters(meanDiameter: 18, wireDiameter: 4, pitch: 6, turns: 5)
+        let bytes = try JSONEncoder().encode(wire)
+        var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+        XCTAssertNil(fields["wallThickness"])
+        for invalid in [NSNull(), 0, -1, 0.009, 1.991, 2.1] as [Any] {
+            fields["wallThickness"] = invalid
+            let data = try JSONSerialization.data(withJSONObject: fields)
+            XCTAssertThrowsError(try JSONDecoder().decode(HelicalCoilParameters.self, from: data))
+        }
+        for wall in [0.01, 1.99] {
+            fields["wallThickness"] = wall
+            let data = try JSONSerialization.data(withJSONObject: fields)
+            let p = try JSONDecoder().decode(HelicalCoilParameters.self, from: data)
+            XCTAssertEqual(try XCTUnwrap(p.tubeInnerDiameter), 4 - 2 * wall, accuracy: 1e-12)
+            XCTAssertEqual(wire.outerDiameter, p.outerDiameter)
+            XCTAssertEqual(wire.innerDiameter, p.innerDiameter)
+        }
+    }
+
+    func testSwitchingToWireRemovesOnlyTheWallBinding() throws {
+        let values: [String: ParameterValue] = ["gauge": .init(kind: .length, value: 0.5),
+                                                 "span": .init(kind: .length, value: 26)]
+        var draft = ModelCommand(kind: .helicalCoil, amount: "").usingParameters(values)
+        draft.loadHelicalCoil(nil, unit: .mm)
+        draft.coilDiameter = "span"
+        draft.setCoilHollow(true, unit: .mm)
+        draft.coilWall = "gauge"
+        let feature = try draft.feature(unit: .mm)
+        guard case .helicalCoil(let p) = feature.parameters else { return XCTFail("Expected a coil.") }
+        XCTAssertEqual(p.tubeInnerDiameter, 2)
+        XCTAssertEqual(Set(feature.expressions.map(\.field)), [.coilWall, .coilDiameter])
+        var edited = ModelCommand(id: feature.id, kind: .helicalCoil, amount: "")
+        edited.loadHelicalCoil(p, unit: .inch)
+        edited = edited.usingParameters(values, expressions: feature.expressions)
+        XCTAssertTrue(edited.coilHollow)
+        XCTAssertEqual(edited.coilWall, "gauge")
+        edited.setCoilHollow(false, unit: .inch)
+        let wire = try edited.feature(unit: .inch)
+        XCTAssertEqual(wire.expressions.map(\.field), [.coilDiameter])
+        XCTAssertFalse(InlineSolidDimension.fields(of: wire.parameters).contains { $0.0 == .coilWall })
+        guard case .helicalCoil(let round) = wire.parameters else { return XCTFail("Expected a coil.") }
+        XCTAssertNil(round.wallThickness)
+        XCTAssertEqual(round.meanDiameter, 26)
+    }
+}

@@ -13,6 +13,7 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | Fold and punch stock | [Drive the Phoenix bends](#47-phoenix-folded-heat-sink) | [Clip and notch Merope](#123-merope-roller-cradle) |
 | Form a return | [Fold Maia’s open hems](#126-maia-cassette-rack) | [Curl the Calypso hinge](#130-calypso-hinge) |
 | Hollow curved stock | [Shell the Polaris dome](#124-polaris-sensor-dome) | [Open both ends of Adhara](#127-adhara-spherical-coupling) |
+| Wind hollow tubing | [Thicken two coils without moving them](#150-arcturus-counterflow-coil) | [Hollow Tube](../docs/solid-modeling.md#wind-a-hollow-tube) |
 | Wind a helical coil | [Change the pitch of two press springs](#149-capella-spring-press) | [Helical Coil](../docs/solid-modeling.md#wind-a-helical-coil) |
 | Sketch D shafts and bores | [Fit two shaft profiles to their sockets](#148-aldebaran-twin-coupler) | [Dimensioned D Shaft](../docs/sketching.md#sketch-a-d-shaft-or-matching-bore) |
 | Sketch curved adjustment slots | [Lengthen twelve timing tracks](#147-algol-timing-plate) | [Dimensioned Arc Slot](../docs/sketching.md#sketch-a-dimensioned-arc-slot) |
@@ -1845,3 +1846,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. Open a copy and choose **Front**. Each spring winds six times around its guide post. The punch starts 23 mm above the die.
 2. In **Model → Parameters…**, change `winding_pitch` from **10 mm to 6.5 mm**. Both springs shorten by 21 mm and the crosshead drops with them.
 3. Measure between **Punch** and **Die insert**. The gap is now **2 mm**. Edit **Left spring** to see how the 32 mm mean diameter, 5 mm wire and six turns determine the coil dimensions.
+
+### 150 Arcturus Counterflow Coil
+
+[Editable counterflow coil](150%20Arcturus%20Counterflow%20Coil.maccad) · [Hollow Tube](../docs/solid-modeling.md#wind-a-hollow-tube) · [MCP](../docs/mcp.md#wind-a-hollow-tube)
+
+| 1.25 mm walls | 3.5 mm walls |
+| --- | --- |
+| [![Nested copper and blue tubing with four open ends](screenshots/150-arcturus.png)](screenshots/150-arcturus.png) | [![The same tubes with thicker walls and smaller openings](screenshots/150-arcturus-thick.png)](screenshots/150-arcturus-thick.png) |
+
+1. Open a copy and choose **Front**. Follow the copper tube around the blue return tube. The two coils wind in opposite directions.
+2. In **Model → Parameters…**, change `tube_wall` from **1.25 mm to 3.5 mm**. The four visible openings shrink from 9.5 mm to 5 mm across. The tubing keeps its 12 mm outside diameter.
+3. Check the clearance between **Copper jacket** and **Return tube**. The closest surfaces remain **4 mm** apart.

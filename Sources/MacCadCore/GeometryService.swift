@@ -1885,7 +1885,7 @@ public final class GeometryService: Sendable {
     func helicalCoil(_ coil: HelicalCoilParameters, id: CADID) async throws -> Solid {
         try await runHardware(id: id) { seed, cancellation, output in
             mcg_make_helical_coil_cancellable(coil.meanDiameter, coil.wireDiameter, coil.pitch, coil.turns,
-                                              coil.hand == .left ? 1 : 0, coil.phase, seed,
+                                              coil.hand == .left ? 1 : 0, coil.phase, coil.wallThickness ?? 0, seed,
                                               WorkerCancellation.nativeCheck, cancellation, output)
         }
     }

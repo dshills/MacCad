@@ -7891,8 +7891,8 @@ MCGStatus mcg_thread_entry_radius(const MCGShape *threaded, MCGPoint startCenter
 }
 
 MCGStatus mcg_make_helical_coil_cancellable(double meanDiameter, double wireDiameter, double pitch, double turns,
-                                           int32_t leftHand, double phase, const char *seed, MCGShouldCancel shouldCancel,
-                                           const void *context, MCGShape **out) {
+                                           int32_t leftHand, double phase, double wallThickness, const char *seed,
+                                           MCGShouldCancel shouldCancel, const void *context, MCGShape **out) {
     if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
     *out = nullptr;
     if (!seed || !*seed) { return status(MCG_INVALID_INPUT, "A helical coil feature seed is required."); }
@@ -7902,6 +7902,10 @@ MCGStatus mcg_make_helical_coil_cancellable(double meanDiameter, double wireDiam
         return status(MCG_INVALID_INPUT, "The helical coil dimensions, hand or phase are invalid.", MCG_INPUT_AMOUNT);
     }
     const double radius = meanDiameter / 2, wire = wireDiameter / 2, rise = pitch / kTwoPi;
+    if (wallThickness != 0 && !(wallThickness >= 0.01 && wallThickness <= wire - 0.01)) {
+        return status(MCG_INVALID_INPUT, "Use at least 0.01 mm of wall and leave a bore diameter of at least 0.02 mm.", MCG_INPUT_AMOUNT);
+    }
+    const double bore = wallThickness == 0 ? 0 : wire - wallThickness;
     const double angle = turns * kTwoPi, hand = leftHand ? -1 : 1, speed = std::hypot(radius, rise);
     if (turns > 0.75 && pitch < 2 * wireDiameter) {
         // The minimum separation can occur just before a full turn. Locate
@@ -7950,33 +7954,42 @@ MCGStatus mcg_make_helical_coil_cancellable(double meanDiameter, double wireDiam
         const occ::handle<Geom_Circle> section = new Geom_Circle(gp_Circ(gp_Ax2(gp_Pnt(), gp_Dir(0, 0, 1),
                                                                                  gp_Dir(1, 0, 0)), wire));
         const auto rim = GeomConvert::CurveToBSplineCurve(section, Convert_QuasiAngular);
+        auto near = roundSectionCap(first, wire, bore);
+        near.Reverse();
+        std::vector<AnalyticBoundaryFace> faces{
+            {near, subshapeKey("helical-coil", "start-cap", seed), 0},
+            {roundSectionCap(last, wire, bore), subshapeKey("helical-coil", "end-cap", seed), 1}
+        };
+        // Scale the section poles about the same centerline for the open bore.
+        // Both walls meet the planar annuli in a single continuous shell.
         NCollection_Array2<gp_Pnt> poles(1, rim->NbPoles(), 1, spine->NbPoles());
         NCollection_Array2<double> weights(1, rim->NbPoles(), 1, spine->NbPoles());
-        for (int u = 1; u <= rim->NbPoles(); ++u) {
-            if (cancelled()) { return stopped; }
-            const auto &point = rim->Pole(u);
-            const double along = 1 + point.X() / radius, across = point.Y() * rise / (speed * radius);
-            const double z = -hand * radius * point.Y() / speed;
-            for (int v = 1; v <= spine->NbPoles(); ++v) {
-                const auto &p = spine->Pole(v);
-                poles(u, v) = gp_Pnt(along * p.X() - across * p.Y(), along * p.Y() + across * p.X(), p.Z() + z);
-                weights(u, v) = rim->Weight(u);
+        for (const double sectionRadius : {wire, bore}) {
+            if (sectionRadius == 0) { continue; }
+            const double scale = sectionRadius / wire;
+            for (int u = 1; u <= rim->NbPoles(); ++u) {
+                if (cancelled()) { return stopped; }
+                const auto &point = rim->Pole(u);
+                const double along = 1 + scale * point.X() / radius, across = scale * point.Y() * rise / (speed * radius);
+                const double z = -hand * radius * scale * point.Y() / speed;
+                for (int v = 1; v <= spine->NbPoles(); ++v) {
+                    const auto &p = spine->Pole(v);
+                    poles(u, v) = gp_Pnt(along * p.X() - across * p.Y(), along * p.Y() + across * p.X(), p.Z() + z);
+                    weights(u, v) = rim->Weight(u);
+                }
             }
+            const occ::handle<Geom_Surface> surface = new Geom_BSplineSurface(
+                poles, weights, rim->Knots(), spine->Knots(), rim->Multiplicities(), spine->Multiplicities(),
+                rim->Degree(), spine->Degree(), rim->IsPeriodic(), false);
+            auto wall = circularRimWall(surface, new Geom_Circle(gp_Circ(first, sectionRadius)),
+                                        new Geom_Circle(gp_Circ(last, sectionRadius)));
+            if (cancelled()) { return stopped; }
+            if (wall.IsNull()) { return status(MCG_INVALID_SHAPE, "OCCT could not close the helical wire rims."); }
+            if (sectionRadius == bore) { wall.Reverse(); }
+            faces.push_back({wall, subshapeKey("helical-coil", sectionRadius == bore ? "bore" : "wire", seed)});
         }
-        const occ::handle<Geom_Surface> surface = new Geom_BSplineSurface(
-            poles, weights, rim->Knots(), spine->Knots(), rim->Multiplicities(), spine->Multiplicities(),
-            rim->Degree(), spine->Degree(), rim->IsPeriodic(), false);
-        const auto wall = circularRimWall(surface, new Geom_Circle(gp_Circ(first, wire)), new Geom_Circle(gp_Circ(last, wire)));
-        if (cancelled()) { return stopped; }
-        if (wall.IsNull()) { return status(MCG_INVALID_SHAPE, "OCCT could not close the helical wire rims."); }
-        auto near = roundSectionCap(first, wire);
-        near.Reverse();
-        const std::vector<AnalyticBoundaryFace> faces{
-            {near, subshapeKey("helical-coil", "start-cap", seed), 0},
-            {roundSectionCap(last, wire), subshapeKey("helical-coil", "end-cap", seed), 1},
-            {wall, subshapeKey("helical-coil", "wire", seed)}
-        };
-        const double volume = kPi * wire * wire * speed * angle;
+        const double area = kPi * (wire + bore) * (bore > 0 ? wallThickness : wire);
+        const double volume = area * speed * angle;
         MCGShape *built = nullptr;
         // Keep the independent OCCT measurement after checking it against
         // the wire volume. Avoid another integration of every helical span.

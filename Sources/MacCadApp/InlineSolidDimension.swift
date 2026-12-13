@@ -56,8 +56,13 @@ struct InlineSolidDimension: Identifiable, Equatable {
                     (.amount, "Face Width", p.faceWidth), (.rackBase, "Base Thickness", p.baseThickness),
                     (.gearThinning, "Tooth Thinning", p.toothThinning), (.rackTravel, "Travel", p.travel)]
         case .helicalCoil(let p):
-            return [(.coilDiameter, "Mean Diameter", p.meanDiameter), (.coilWire, "Wire Diameter", p.wireDiameter),
-                    (.coilPitch, "Pitch", p.pitch), (.coilTurns, "Turns", p.turns), (.coilPhase, "Phase", p.phase)]
+            var fields: [(ModelInputError.Field, String, Double)] = [
+                (.coilDiameter, "Mean Diameter", p.meanDiameter),
+                (.coilWire, p.wallThickness == nil ? "Wire Diameter" : "Tube Outer Diameter", p.wireDiameter)
+            ]
+            if let wall = p.wallThickness { fields.append((.coilWall, "Wall Thickness", wall)) }
+            fields += [(.coilPitch, "Pitch", p.pitch), (.coilTurns, "Turns", p.turns), (.coilPhase, "Phase", p.phase)]
+            return fields
         case .variableFillet(let p):
             var fields: [(ModelInputError.Field, String, Double)] = [(.amount, "Start Radius", p.startRadius)]
             for (index, station) in p.stations.enumerated() {

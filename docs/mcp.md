@@ -657,7 +657,8 @@ The **mean diameter** runs through the center of the wire. This coil has an 18 m
 | Argument | Accepted values |
 | --- | --- |
 | `meanDiameter` | 2–500 mm |
-| `wireDiameter` | 0.2–50 mm, at most half the mean diameter |
+| `wireDiameter` | Outside diameter of the wire or tube, 0.2–50 mm and at most half the mean diameter |
+| `wallThickness` | Omit for solid wire. For tubing, use 0.01 mm through `wireDiameter / 2 − 0.01` mm. |
 | `pitch` | 0.25–500 mm per turn |
 | `turns` | 0.25–40, including fractions |
 | `hand` | `right` (default) winds counterclockwise viewed from +Z as the wire rises. `left` winds clockwise. |
@@ -665,9 +666,26 @@ The **mean diameter** runs through the center of the wire. This coil has an 18 m
 
 Keep the rise within 10,000 mm and leave clearance between adjacent turns. A pitch just above the wire diameter can still allow contact. Review the preview before applying.
 
-Use `formulas` for any numeric field. For example, define the unitless parameter `winding` and add `"formulas":{"turns":"winding"}` to the arguments. Changing `winding` from 3.25 to 3.5 moves the last center to [−10, 0, 17.5] mm. Use lengths for the two diameters and pitch, and an angle for `phaseDegrees`.
+Use `formulas` for any numeric field. For example, define the unitless parameter `winding` and add `"formulas":{"turns":"winding"}` to the arguments. Changing `winding` from 3.25 to 3.5 moves the last center to [−10, 0, 17.5] mm. Use lengths for the diameters, wall and pitch, and an angle for `phaseDegrees`.
 
 To edit in place, pass the saved coil feature ID as `replace`, omit `componentID` and send the complete definition. Resend the formulas you want to keep or clear them with `"formulas":{}`. The feature and body IDs stay the same.
+
+#### Wind a hollow tube
+
+To use 2 mm tubing on the same path, add a 0.25 mm wall. Try this plan in an empty document. A wall formula needs a numeric `wallThickness` to enable the tube.
+
+```json
+[
+  {"command":"maccad_set_parameters","arguments":{"parameters":[
+    {"name":"tube_wall","kind":"length","formula":{"text":"0.25 mm","lengthUnit":"mm"}}
+  ]}},
+  {"command":"maccad_helical_coil","as":"coil",
+   "arguments":{"meanDiameter":20,"wireDiameter":2,"pitch":5,"turns":3.25,
+                "wallThickness":0.25,"formulas":{"wallThickness":"tube_wall"}}}
+]
+```
+
+The coil result reports `section: "hollowTube"`, `wallThicknessMM: 0.25` and `tubeInnerDiameterMM: 1.5`. Increase `tube_wall` to 0.5 mm to narrow the bore to 1 mm. The space inside the winding (`innerDiameterMM`) stays at 18 mm and the coil's outside diameter stays at 22 mm. To return to `section: "solidWire"`, omit `wallThickness` on replacement and send `"formulas":{}` to remove the wall formula.
 
 ### Match fasteners and holes
 

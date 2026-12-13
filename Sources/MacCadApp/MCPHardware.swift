@@ -28,7 +28,7 @@ extension MacCadMCP {
 
     private static let coilFields: [String: ModelInputError.Field] = [
         "meanDiameter": .coilDiameter, "wireDiameter": .coilWire, "pitch": .coilPitch,
-        "turns": .coilTurns, "phaseDegrees": .coilPhase
+        "turns": .coilTurns, "phaseDegrees": .coilPhase, "wallThickness": .coilWall
     ]
 
     static var helicalCoilTool: Tool {
@@ -36,10 +36,12 @@ extension MacCadMCP {
             ["type": "number", "minimum": limits.lowerBound, "maximum": limits.upperBound]
         }
         let phase = HelicalCoilParameters.phaseRange
-        return tool("helical_coil", "Preview round wire wound about +Z. Use mm for meanDiameter at the wire centerline, wireDiameter and pitch per turn. Fractional turns are allowed. The first center is at Z=0, with phaseDegrees counterclockwise from +X. A right-hand coil (default) winds counterclockwise as it rises when viewed from +Z. Both ends are normal to the wire path. Use formulas for numeric fields. To edit, supply the saved coil feature ID as replace and resend its full definition, including formulas to retain or an empty formulas object to clear them.",
+        let wall = HelicalCoilParameters.wallThicknessRange(wireDiameter: HelicalCoilParameters.wireDiameterRange.upperBound)
+        return tool("helical_coil", "Preview round wire or tubing wound about +Z. Use mm for meanDiameter at the centerline, wireDiameter (stock OD) and pitch per turn. Omit wallThickness for solid wire. For a tube, supply 0.01 mm through half the stock OD minus 0.01 mm. Fractional turns are allowed. The first center is at Z=0, with phaseDegrees counterclockwise from +X. A right-hand coil (default) winds counterclockwise as it rises when viewed from +Z. Both ends are normal to the path. Use formulas for numeric fields. A wallThickness formula also requires a numeric wallThickness. To edit, supply the saved coil feature ID as replace and resend its full definition, including formulas to retain or an empty formulas object to clear them.",
                     ["revision": integer, "name": string, "componentID": string, "replace": string,
                      "meanDiameter": range(HelicalCoilParameters.meanDiameterRange),
                      "wireDiameter": range(HelicalCoilParameters.wireDiameterRange),
+                     "wallThickness": range(wall),
                      "pitch": range(HelicalCoilParameters.pitchRange), "turns": range(HelicalCoilParameters.turnsRange),
                      "hand": choice(LeadScrewHand.allCases.map(\.rawValue)),
                      "phaseDegrees": range((phase.lowerBound * 180 / .pi)...(phase.upperBound * 180 / .pi)),
@@ -98,7 +100,8 @@ extension MacCadMCP {
         let phase: Double = try args.optional("phaseDegrees") ?? 0
         let coil = try HelicalCoilParameters(meanDiameter: args.required("meanDiameter"), wireDiameter: args.required("wireDiameter"),
                                              pitch: args.required("pitch"), turns: args.required("turns"),
-                                             hand: args.optional("hand") ?? .right, phase: phase * .pi / 180)
+                                             hand: args.optional("hand") ?? .right, phase: phase * .pi / 180,
+                                             wallThickness: args.optional("wallThickness"))
         return try hardwareFeature(.helicalCoil(coil), fields: Self.coilFields, args: args, in: part, componentID: componentID)
     }
 

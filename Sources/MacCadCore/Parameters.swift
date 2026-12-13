@@ -656,9 +656,13 @@ extension Feature.Parameters {
                 if punch.kind == .window || punch.kind.isNotch { fields += [(.punchLength(punch.id), .length), (.punchWidth(punch.id), .length)] }
             }
             return fields
-        case .helicalCoil:
-            return [(.coilDiameter, .length), (.coilWire, .length), (.coilPitch, .length),
-                    (.coilTurns, .number), (.coilPhase, .angle)]
+        case .helicalCoil(let p):
+            var fields: [(ModelInputError.Field, ParameterKind)] = [
+                (.coilDiameter, .length), (.coilWire, .length), (.coilPitch, .length),
+                (.coilTurns, .number), (.coilPhase, .angle)
+            ]
+            if p.wallThickness != nil { fields.append((.coilWall, .length)) }
+            return fields
         case .gearRack:
             return [(.gearTeeth, .number), (.gearModule, .length), (.amount, .length),
                     (.rackBase, .length), (.gearThinning, .length), (.rackTravel, .length)]
@@ -920,7 +924,8 @@ extension Feature.Parameters {
             return .helicalCoil(try HelicalCoilParameters(meanDiameter: value(.coilDiameter, p.meanDiameter),
                                                          wireDiameter: value(.coilWire, p.wireDiameter),
                                                          pitch: value(.coilPitch, p.pitch), turns: value(.coilTurns, p.turns),
-                                                         hand: p.hand, phase: value(.coilPhase, p.phase)))
+                                                         hand: p.hand, phase: value(.coilPhase, p.phase),
+                                                         wallThickness: p.wallThickness.map { value(.coilWall, $0) }))
         case .gearRack(let p):
             let teeth = try count(.gearTeeth, p.teeth, message: "Enter a whole number of teeth.")
             return .gearRack(try GearRackParameters(teeth: teeth, module: value(.gearModule, p.module),

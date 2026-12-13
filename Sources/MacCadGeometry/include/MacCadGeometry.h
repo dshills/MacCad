@@ -228,9 +228,10 @@ MCGStatus mcg_make_matching_nut(const MCGShape *screw, double diameter, double p
                                double nutLength, double radialClearance, int32_t starts, int32_t leftHand, int32_t acme,
                                const char *seed, MCGShape **out);
 /* The optional cancellation callback and its context are borrowed only for the call. */
+/* wireDiameter is the section OD. Use zero wallThickness for solid wire. */
 MCGStatus mcg_make_helical_coil_cancellable(double meanDiameter, double wireDiameter, double pitch, double turns,
-                                           int32_t leftHand, double phase, const char *seed, MCGShouldCancel shouldCancel,
-                                           const void *context, MCGShape **out);
+                                           int32_t leftHand, double phase, double wallThickness, const char *seed,
+                                           MCGShouldCancel shouldCancel, const void *context, MCGShape **out);
 MCGStatus mcg_make_lead_screw_cancellable(double diameter, double pitch, double length, int32_t starts, int32_t leftHand,
                                          int32_t acme, const char *seed, MCGShouldCancel shouldCancel,
                                          const void *context, MCGShape **out);

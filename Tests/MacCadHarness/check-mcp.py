@@ -239,6 +239,7 @@ def check(client, scratch):
     check_spur_gear(client, scratch)
     check_gear_rack(client, scratch)
     check_helical_coil(client, scratch)
+    check_hollow_coil(client, scratch)
     check_fitted_parts(client, scratch)
     check_historical_insertion(client, scratch)
     check_linked_instances(client, scratch)
@@ -3217,6 +3218,56 @@ def check_helical_coil(client, scratch):
     feature = client.call("get_model", document=saved["id"])["manifest"]["features"][-1]
     assert feature["type"] == "helicalCoil" and feature["id"] == record["featureID"] and len(feature["expressions"]) == 5
     client.call("close_document", document=saved["id"])
+
+
+def check_hollow_coil(client, scratch):
+    doc = client.call("new_document")["id"]
+    coil = dict(meanDiameter=20, wireDiameter=2, pitch=5, turns=1.25)
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def wall(value):
+        return dict(name="tube_wall", kind="length", formula=dict(text=f"{value} mm", lengthUnit="mm"))
+
+    for bad in [dict(wallThickness=1), dict(formulas={"wallThickness": "0.25 mm"}),
+                dict(wallThickness=0.25, formulas={"wallThickness": "1 mm"})]:
+        wait_for_plan(client, doc, call("helical_coil", revision=0, **coil, **bad), "failed")
+
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": {"parameters": [wall(0.25)]}},
+        {"command": "maccad_helical_coil", "arguments": dict(coil, wallThickness=0.2,
+                                                            formulas={"wallThickness": "tube_wall"})}]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    tube = plan["results"][-1]
+    assert tube["section"] == "hollowTube" and tube["wallThicknessMM"] == 0.25 and tube["tubeInnerDiameterMM"] == 1.5
+    assert tube["outerDiameterMM"] == 22 and tube["innerDiameterMM"] == 18
+    solid_volume = math.pi * math.hypot(20 * math.pi, 5) * 1.25
+    applied = call("apply_plan", planId=plan["planId"])
+    (body,) = applied["bodies"]
+    assert body["solidCount"] == 1 and math.isclose(body["volumeMM3"], solid_volume * (1 - 0.75**2), rel_tol=2e-4)
+    path = str(scratch / "Hollow coil.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    saved = client.call("open_document", path=path)
+    doc = saved["id"]
+    assert saved["bodies"] == [body]
+    thicker = call("set_parameters", revision=saved["revision"], parameters=[wall(0.5)])
+    (updated,) = thicker["bodies"]
+    assert math.isclose(updated["volumeMM3"], solid_volume * (1 - 0.5**2), rel_tol=2e-4)
+
+    # Dropping both the wall and its formula restores solid wire in the same body.
+    preview = call("helical_coil", revision=thicker["revision"], replace=tube["featureID"], **coil, formulas={})
+    edit = wait_for_plan(client, doc, preview, "ready")
+    wire = edit["results"][0]
+    assert wire["section"] == "solidWire" and "wallThicknessMM" not in wire and "tubeInnerDiameterMM" not in wire
+    (solid,) = call("apply_plan", planId=edit["planId"])["bodies"]
+    assert solid["id"] == updated["id"] == body["id"] and solid["featureID"] == tube["featureID"]
+    assert math.isclose(solid["volumeMM3"], solid_volume, rel_tol=2e-4)
+    feature = call("get_model")["manifest"]["features"][-1]
+    assert "wallThickness" not in feature["parameters"] and not feature.get("expressions")
+    call("save_document")
+    call("close_document")
 
 
 def check_fitted_parts(client, scratch):
