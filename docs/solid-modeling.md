@@ -776,9 +776,11 @@ To make the outer strap of [Mira](../Examples/README.md#51-mira-busbar-bridge), 
 
 ### Guide a polygon loft
 
-Pick two regular polygons with the same side count and orientation on parallel planes. Connect corresponding vertices or matching fractions along two corresponding sides with one cubic spline. Keep both controls between the sections in order. Pick the spline sketch in **Guide Rail**. The side lengths vary linearly with the spline parameter. A hollow wall offsets the flats inward in each section plane.
+Pick two to eight regular polygons with the same side count and orientation on parallel planes. Run one cubic spline through corresponding vertices or matching fractions along corresponding sides. Keep both controls between the end planes in order. Pick the spline sketch in **Guide Rail**. Between sections, the side lengths vary linearly with the spline parameter. A hollow wall offsets the flats inward in each section plane.
 
 For one horn from [Capella](../Examples/README.md#50-capella-acoustic-crown), use **Vertex right** hexagons of radius 6 and 13 mm. Center them at (30, 0) and (54, 0) on XY planes at Z = 0 and 72 mm. In XZ, join (36, 0) to (67, 72) with controls at (76, 24) and (87, 48). Choose a 1.25 mm wall. The example uses a circular body pattern to repeat this loft twelve times around the Z axis.
+
+In [Mensa](../Examples/README.md#89-mensa-prism-bank), both end hexagons have a 10 mm radius. The XZ spline joins (10, 0) to (10, 90) with controls at (26, 30) and (26, 60). It passes through (22, 45). At Z = 45 mm, set the middle hexagon’s diameter to `2 * prism_radius` and its center X to `22 mm - prism_radius`. The right vertex stays on the guide as the other five move. Choose a wall of 1.5 mm and repeat the duct on a 34 mm grid.
 
 ### Shape a polygon with two guides
 

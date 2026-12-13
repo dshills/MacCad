@@ -4113,3 +4113,7 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 ## Rounded ducts between circular ports
 
 - Set ribbon_width on [Reticulum](../../Examples/README.md#88-reticulum-ribbon-cooler) from 16 to 34 mm. At X = 60 mm verify all five ducts retain a midpoint height of 18 mm and centroids at Z = 23.25 mm. Confirm IDs, volumes and interference checks after reopening, and export STEP.
+
+## Guided hexagonal array
+
+- In [Mensa](../../Examples/README.md#89-mensa-prism-bank), double prism_radius to 14 mm. At Z = 45 mm each of the 16 brass sections should increase from 55.206 to 118.206 mm² and shift 7 mm toward negative X. Check for interference, reopen and verify body IDs, areas and a STEP export.

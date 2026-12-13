@@ -10552,6 +10552,41 @@ final class PhaseThreeTests: XCTestCase {
         }
     }
 
+    @MainActor func testFiveSidedGuideFollowsMiddleVertexThroughReversalAndReopen() async throws {
+        let history = makeHistory()
+        func station(_ radius: Double, _ x: Double, _ z: Double) throws -> Feature {
+            var draft = SketchDraft()
+            try draft.positionedRegularPolygon(center: Point2(x, 0), radius: radius, sides: 5, orientation: .vertexRight)
+            return Feature.sketch(draft, offset: z)
+        }
+        let stations = try [station(6, 0, 0), station(10, 5, 15), station(6, 0, 30)]
+        let guide = Feature.sketch(SketchDraft(entities: [
+            SketchEntity(.spline(start: Point2(6, 0), control1: Point2(18, 10), control2: Point2(18, 20), end: Point2(6, 30)))
+        ]), on: .xz)
+        var command = ModelCommand(kind: .loft, amount: "")
+        command.loftProfiles = stations.map(\.id)
+        command.loftGuide = guide.id
+        let loft = try command.feature(unit: .mm)
+        try await append(stations + [guide, loft], to: history)
+        let original = try firstBody(in: history)
+        let factor = 5 * tan(Double.pi / 5), cosine = cos(Double.pi / 5)
+        assertSolid(original.scene.properties, volume: 1960 * factor * cosine * cosine, volumeAccuracy: 1e-4)
+        let outer = Set(original.scene.mesh.faceReferences.values)
+        XCTAssertEqual(outer.count, 12)
+        try await editFeature(loft.id, in: history) {
+            $0.inputs.swapAt(0, 2)
+            $0.parameters = .hollowLoft(wallThickness: 1)
+        }
+        let reopened = try await roundTrip(history, named: "Pentagonal duct.maccad")
+        let duct = try firstBody(in: reopened)
+        XCTAssertTrue(outer.isSubset(of: Set(duct.scene.mesh.faceReferences.values)))
+        assertSolid(duct.scene.properties, volume: 30 * factor * (16 * cosine - 1), volumeAccuracy: 1e-4)
+        let section = try await geometry.section(of: duct.scene.solid, origin: SIMD3(0, 0, 7.5), normal: SIMD3(0, 0, 1))
+        let cut = try XCTUnwrap(section)
+        XCTAssertEqual(cut.area, factor * (16 * cosine - 1), accuracy: 1e-4)
+        XCTAssertEqual(cut.centroid.x, 4.75, accuracy: 1e-4)
+    }
+
     @MainActor func testPolygonGuideRailBendsTaperedHexagonAndReplaysReversedDuct() async throws {
         let history = makeHistory()
         func station(_ radius: Double, _ z: Double) throws -> Feature {

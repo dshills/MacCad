@@ -1070,4 +1070,14 @@ Set **Parameters → neck** to **36 mm**. All five ducts widen at both intermedi
 
 Set **Parameters → ribbon_width** to **34 mm**. The copper arches broaden, leaving 6 mm between neighbors at the midpoint. The round connections at either end stay fixed. Inspect the **X = 60 mm** section to see the 2 mm walls and rounded corners.
 
+### 89 Mensa Prism Bank
+
+[Editable assembly](89%20Mensa%20Prism%20Bank.maccad) · [Guided polygon lofts](../docs/solid-modeling.md#guide-a-polygon-loft) · [MCP](../docs/mcp.md#loft-along-a-guide-and-shell-a-solid)
+
+| 7 mm radius | 14 mm radius |
+| --- | --- |
+| [![Sixteen narrow brass passages below the upper flange](screenshots/89-mensa-narrow.png)](screenshots/89-mensa-narrow.png) | [![Wider hexagonal passages between the same flanges](screenshots/89-mensa-wide.png)](screenshots/89-mensa-wide.png) |
+
+Change **Parameters → prism_radius** from **7 mm** to **14 mm**. At **Z = 45 mm**, each hexagon doubles in width toward the left. Its right vertex stays on the guide, and both ends still line up with their ports.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

@@ -3201,16 +3201,9 @@ MCGStatus loftPolygonalBody(const std::vector<LoftSection> &stations, double thi
             }
         }
     }
-    LoftRail rail{};
+    std::vector<MCGCurve> spans;
     if (guide) {
-        const auto axis = basis.normal * (stations.back().position > 0 ? 1 : -1);
-        const auto &a = profiles.front(), &b = profiles.back();
-        const PolygonGuide polygon{sides, angle, basis};
-        const auto checked = opposite
-            ? readPairedLoftRails(*guide, *opposite, guideFrame, axis, {a.origin, a.radius * cosine},
-                                  {b.origin, b.radius * cosine}, thickness, rail, &polygon)
-            : straightEdgeLoftRail(*guide, guideFrame, a.outer.corners, b.outer.corners, axis, rail);
-        if (checked.code != MCG_OK) { return checked; }
+        if (const auto split = loftGuideSpans(*guide, guideFrame, stations, spans); split.code != MCG_OK) { return split; }
     }
     const auto cap = [&](const Profile &p) {
         return loftLoopCap(gp_Pln(p.outer.corners.front(), gp_Dir(basis.normal)), p.outer, hollow ? &p.inner : nullptr);
@@ -3221,6 +3214,17 @@ MCGStatus loftPolygonalBody(const std::vector<LoftSection> &stations, double thi
     double volume = 0;
     for (size_t i = 1; i < profiles.size(); ++i) {
         const auto &a = profiles[i - 1], &b = profiles[i];
+        LoftRail rail{};
+        if (guide) {
+            const auto axis = basis.normal * (stations.back().position > 0 ? 1 : -1);
+            const PolygonGuide polygon{sides, angle, basis};
+            const auto &span = spans[i - 1];
+            const auto checked = opposite
+                ? readPairedLoftRails(span, *opposite, guideFrame, axis, {a.origin, a.radius * cosine},
+                                      {b.origin, b.radius * cosine}, thickness, rail, &polygon)
+                : straightEdgeLoftRail(span, guideFrame, a.outer.corners, b.outer.corners, axis, rail);
+            if (checked.code != MCG_OK) { return checked; }
+        }
         for (size_t side = 0; side < sides; ++side) {
             const auto wall = [&](const PolygonLoftRing &start, const PolygonLoftRing &end) {
                 if (guide) { return guidedLoftSide(rail, start.corners, end.corners, side); }
@@ -3311,8 +3315,8 @@ MCGStatus loftSections(const MCGCurve *curves, size_t curveCount, const MCGLoftS
         }
         if (consumed != curveCount) { return status(MCG_INVALID_INPUT, "Each loft profile must belong to a section.", MCG_INPUT_PROFILE); }
         const double thickness = requestedThickness.value_or(0);
-        if (guide && sectionCount != 2 && (opposite || hasPolygons || (hasRectangles && hasCircles))) {
-            return status(MCG_UNSUPPORTED_TOPOLOGY, "For three or more guided sections, use one cubic guide with sharp rectangles alone, or with circles and rounded rectangles.", MCG_INPUT_PATH);
+        if (guide && sectionCount != 2 && (opposite || (hasRectangles && hasCircles))) {
+            return status(MCG_UNSUPPORTED_TOPOLOGY, "For three or more guided sections, use one cubic guide. Keep sharp rectangles separate from circles.", MCG_INPUT_PATH);
         }
         if (hasPolygons) { return loftPolygonalBody(stations, thickness, seed, out, guide, guideFrame, opposite); }
         if (hasRounded) { return loftRoundedBody(stations, hasCircles, thickness, seed, out, guide, guideFrame, opposite); }

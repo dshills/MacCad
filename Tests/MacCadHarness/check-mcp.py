@@ -5466,6 +5466,14 @@ def check_guided_loft_and_shell(client, scratch):
     assert math.isclose(hexagon["volumeMM3"], area * 30, abs_tol=1e-4)
     assert math.isclose(hexagon["maximumMM"][0], 15, abs_tol=1e-4)
     client.call("cancel_plan", document=document, planId=proof["planId"])
+    hex_mid = {"command": "maccad_create_sketch_geometry", "as": "mid", "arguments": dict(
+        plane="XY", offset=15, entities=[], profiles=[
+            dict(id="rim", shape="regularPolygon", x=5, y=0, diameter=20, sides=6, orientation="vertexRight")])}
+    plan = client.call("preview_plan", document=document, revision=0, steps=steps[:3] + [hex_mid, guided])
+    transition = wait_for_plan(client, document, plan, "ready")
+    average = 6 * math.tan(math.pi / 6) * (16 * math.cos(math.pi / 6) - 1)
+    assert math.isclose(transition["bodies"][0]["volumeMM3"], 30 * average, abs_tol=1e-4)
+    client.call("cancel_plan", document=document, planId=plan["planId"])
     rails.append(dict(id="opposite", type="spline", start=[-6, 0], control1=[-6, 10], control2=[-6, 20], end=[-6, 30]))
     preview = client.call("preview_plan", document=document, revision=0, steps=steps)
     proof = wait_for_plan(client, document, preview, "ready")
