@@ -236,6 +236,22 @@ struct ViewportSectionGeometry {
     let id = UUID()
     let surfaces: [Slice]
 
+    func principalMarker(focusing body: CADID?) -> PrincipalMarker? {
+        var totals = SectionTotals()
+        if let body, let selected = surfaces.first(where: { $0.body.bodyId == body }) {
+            totals.include(selected.surface)
+        } else {
+            for item in surfaces { totals.include(item.surface) }
+        }
+        guard let axes = totals.moments?.principalAxes, let center = totals.centroid else { return nil }
+        return PrincipalMarker(center: center, axes: axes)
+    }
+
+    struct PrincipalMarker: Sendable {
+        let center: SIMD3<Double>
+        let axes: SectionMoments.PrincipalAxes
+    }
+
     func centroid(focusing body: CADID?) -> SIMD3<Double>? {
         if let body, let selected = surfaces.first(where: { $0.body.bodyId == body }) {
             return selected.surface.centroid

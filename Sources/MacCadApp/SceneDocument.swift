@@ -373,13 +373,16 @@ final class SceneDocument: ObservableObject {
     @Published var marksSectionCentroid = false {
         didSet { if oldValue != marksSectionCentroid { viewportGeneration = UUID() } }
     }
+    @Published var marksSectionAxes = false {
+        didSet { if oldValue != marksSectionAxes { viewportGeneration = UUID() } }
+    }
     @Published var sectionFocus: CADID? {
-        didSet { if marksSectionCentroid && oldValue != sectionFocus { viewportGeneration = UUID() } }
+        didSet { if (marksSectionCentroid || marksSectionAxes) && oldValue != sectionFocus { viewportGeneration = UUID() } }
     }
     @Published var viewportSection: ViewportSection? {
         didSet {
             if viewportSection != nil { cancelExtrusionDepthDrag(); cancelComponentPlacementHandle() }
-            else if oldValue != nil { marksSectionCentroid = false; sectionFocus = nil }
+            else if oldValue != nil { marksSectionCentroid = false; marksSectionAxes = false; sectionFocus = nil }
         }
     }
     @Published private(set) var showsStudio = false

@@ -505,6 +505,19 @@ public struct SectionMoments: Sendable {
     public var maximum: Double { (polar + hypot(uu - vv, 2 * uv)) / 2 }
     public var minimum: Double { (uu * vv).addingProduct(-uv, uv) / maximum }
 
+    public struct PrincipalAxes: Sendable {
+        /// World directions of the minimum and maximum centroidal moments. Both signs describe the same line.
+        public let minimum, maximum: SIMD3<Double>
+    }
+
+    public var principalAxes: PrincipalAxes? {
+        // Equal eigenvalues do not define preferred directions. Avoid unstable axes on nearly round cuts.
+        guard hypot(uu - vv, 2 * uv) > 1e-9 * polar else { return nil }
+        let angle = atan2(-2 * uv, vv - uu) / 2
+        let c = cos(angle), s = sin(angle)
+        return PrincipalAxes(minimum: c * u + s * v, maximum: c * v - s * u)
+    }
+
     /// Combine two coplanar cuts about their common centroid with the parallel axis theorem.
     public func combining(_ other: Self, delta: SIMD3<Double>, reducedArea: Double) -> Self? {
         guard u == other.u, v == other.v else { return nil }

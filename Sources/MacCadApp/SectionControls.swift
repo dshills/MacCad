@@ -40,6 +40,7 @@ struct SectionControls: View {
     let focusCut: (CADID?) -> Void
     let fitCut: () -> Void
     @Binding var marksCentroid: Bool
+    @Binding var marksAxes: Bool
     @State private var offsetText = ""
     @State private var inputError: String?
     @State private var showsBodyAreas = false
@@ -171,6 +172,15 @@ struct SectionControls: View {
                 sectionMetric("Minimum", value: unit.formatAreaMoment(moments.minimum))
                 sectionMetric("Maximum", value: unit.formatAreaMoment(moments.maximum))
                 sectionMetric("Polar", value: unit.formatAreaMoment(moments.polar))
+                if moments.principalAxes != nil || marksAxes {
+                    Toggle("Show principal axes", isOn: $marksAxes).toggleStyle(.checkbox)
+                        .help("Show the axes in the viewport and PNG. Look at Section to see them face-on.")
+                }
+                if moments.principalAxes == nil {
+                    Text("Equal moments · no unique axes").foregroundStyle(.secondary)
+                } else if marksAxes {
+                    Text("Minimum · solid cyan\nMaximum · dashed gold").foregroundStyle(.secondary)
+                }
             } else {
                 Text("Unavailable for this cut").foregroundStyle(.secondary)
             }

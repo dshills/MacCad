@@ -30,7 +30,7 @@ struct SectionInspector: View {
                         update: { tools.alignment = nil; tools.alignmentError = nil; document.viewportSection = $0 },
                         lookAtSection: { document.lookAtSection(plane, animated: !reduceMotion) },
                         focusCut: { document.sectionFocus = $0 }, fitCut: { tools.fitRequest = UUID() },
-                        marksCentroid: $document.marksSectionCentroid)
+                        marksCentroid: $document.marksSectionCentroid, marksAxes: $document.marksSectionAxes)
     }
 }
 
@@ -174,9 +174,10 @@ struct SolidViewportWorkspace: View {
                                            marksCenters: document.measuresCircleCenters,
                                            tint: reading.mode == .wallThickness ? style.linear : nil)
                 }
-                if !studio, let activeSection, document.marksSectionCentroid,
+                if !studio, let activeSection, document.marksSectionCentroid || document.marksSectionAxes,
                    let point = result?.geometry?.centroid(focusing: document.sectionFocus) {
-                    centroidMarker(at: point, section: activeSection)
+                    let axes = document.marksSectionAxes ? result?.geometry?.principalMarker(focusing: document.sectionFocus)?.axes : nil
+                    centroidMarker(at: point, section: activeSection, axes: axes, reticle: document.marksSectionCentroid)
                 } else if !exploded, !studio, !document.editing, let centroid = document.viewportMassCentroid {
                     pointGuide(at: centroid, title: "Center of mass", section: activeSection)
                 }
@@ -828,14 +829,21 @@ struct SolidViewportWorkspace: View {
         }.allowsHitTesting(false)
     }
 
-    private func centroidMarker(at location: SIMD3<Double>, section: ViewportSection) -> some View {
+    private func centroidMarker(at location: SIMD3<Double>, section: ViewportSection,
+                                axes: SectionMoments.PrincipalAxes?, reticle: Bool) -> some View {
         let camera = viewportCamera.value
         return ViewportGuideCanvas(camera: camera, split: split, section: section) { canvas, size, matrix, pane, plane in
             guard plane != nil, let point = camera.screenPoint(location, matrix: matrix, size: size),
                   pane.contains(point) else { return }
             var context = canvas
             context.clip(to: Path(pane))
-            context.withCGContext { SectionMarker.draw(in: $0, at: point, scale: 1) }
+            context.withCGContext { cg in
+                if let axes {
+                    SectionMarker.drawAxes(axes, in: cg, at: point, center: location, camera: camera, matrix: matrix,
+                                           size: size, scale: 1, yUp: false, hasReticle: reticle)
+                }
+                if reticle { SectionMarker.draw(in: cg, at: point, scale: 1) }
+            }
         }
     }
 

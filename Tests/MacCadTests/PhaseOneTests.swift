@@ -1102,8 +1102,15 @@ final class PhaseOneTests: XCTestCase {
         let horizontal = try await geometry.section(of: rotated, origin: SIMD3(0, 0, 12), normal: SIMD3(0, 0, 1))
         let oblique = try await geometry.section(of: box, origin: SIMD3(0, 0, 12), normal: SIMD3(-sin(angle), 0, cos(angle)))
         let width = 20 / cos(angle)
-        for cut in [horizontal, oblique] {
+        let expected = [SIMD3(cos(0.73), sin(0.73), 0), SIMD3(cos(angle), 0, sin(angle))]
+        for (cut, direction) in zip([horizontal, oblique], expected) {
             let moments = try XCTUnwrap(cut?.moments)
+            let axes = try XCTUnwrap(moments.principalAxes)
+            XCTAssertEqual(abs(simd_dot(axes.minimum, direction)), 1, accuracy: 1e-9)
+            XCTAssertEqual(simd_dot(axes.minimum, axes.maximum), 0, accuracy: 1e-9)
+            let normal = simd_cross(moments.u, moments.v)
+            XCTAssertEqual(simd_dot(axes.maximum, normal), 0, accuracy: 1e-9)
+            XCTAssertEqual(simd_length(axes.maximum), 1, accuracy: 1e-9)
             XCTAssertEqual(moments.minimum, width * 1000 / 12, accuracy: 1e-5)
             XCTAssertEqual(moments.maximum, 10 * width * width * width / 12, accuracy: 1e-5)
         }

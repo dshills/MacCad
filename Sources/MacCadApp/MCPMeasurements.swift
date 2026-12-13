@@ -48,7 +48,7 @@ extension MacCadMCP {
     }
 
     static var measureSectionTool: Tool {
-        tool("measure_section", "Measure section areas in mm², perimeters including holes in mm and world centroidMM plus centroidal secondMomentsMM4 (minimum, maximum, polar and signed in-plane tensor) per body and across the cut without moving the viewport. The area-weighted centroid and moments are null on an empty cut. Unavailable moments are null. Unavailable perimeter values and their sum are null. Supply section with offset in mm and one axis or assembled planar face. Explicit sections use all active bodies by default. Omit section only in direct calls for the visible cut. Use bodyIDs to restrict either scope. The sum counts each body independently.",
+        tool("measure_section", "Measure section areas in mm², perimeters including holes in mm and world centroidMM plus centroidal secondMomentsMM4 (minimum, maximum, polar, principalAxes in world coordinates or null for equal moments, and signed in-plane tensor) per body and across the cut without moving the viewport. The area-weighted centroid and moments are null on an empty cut. Unavailable moments are null. Unavailable perimeter values and their sum are null. Supply section with offset in mm and one axis or assembled planar face. Explicit sections use all active bodies by default. Omit section only in direct calls for the visible cut. Use bodyIDs to restrict either scope. The sum counts each body independently.",
              ["revision": integer, "section": sectionSelector,
               "bodyIDs": ["type": "array", "items": string, "minItems": 1, "uniqueItems": true] as Object],
              requiring: ["revision"], readOnly: true)
@@ -93,7 +93,8 @@ extension MacCadMCP {
         } else { bodies = part.assembledBodies }
         func moments(_ value: SectionMoments?) -> Any {
             guard let value else { return NSNull() }
-            return ["minimum": value.minimum, "maximum": value.maximum, "polar": value.polar,
+            let axes: Any = value.principalAxes.map { ["minimum": vector($0.minimum), "maximum": vector($0.maximum)] as Any } ?? NSNull()
+            return ["minimum": value.minimum, "maximum": value.maximum, "polar": value.polar, "principalAxes": axes,
                     "u": vector(value.u), "v": vector(value.v),
                     "uu": value.uu, "vv": value.vv, "uv": value.uv] as Object
         }

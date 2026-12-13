@@ -81,6 +81,22 @@ final class ViewportPNGTests: XCTestCase {
         let arm = sample(markedPixels, image: output, x: 135, y: 128)
         XCTAssertGreaterThan(Int(arm.z) - Int(arm.x), 80, "The cyan reticle should cross the section centroid.")
 
+        let axes = try XCTUnwrap(capGeometry.principalMarker(focusing: body.bodyId))
+        let withAxes = ViewportPNG.Snapshot(bodies: bodies, camera: camera, viewportSize: viewport, blueprintSplit: 0.5,
+                                           section: section, sectionGeometry: capGeometry, principalMarker: axes)
+        let plotted = try await ViewportPNG.image(withAxes, resolution: .viewport)
+        let plottedPixels = try rgba(plotted)
+        for y in 0..<plotted.height {
+            let start = y * plotted.width * 4
+            XCTAssertTrue(plottedPixels[start..<(start + 128 * 4)].elementsEqual(pixels[start..<(start + 128 * 4)]))
+        }
+        let cyan = sample(plottedPixels, image: plotted, x: 167, y: 128)
+        XCTAssertGreaterThan(Int(cyan.z) - Int(cyan.x), 80)
+        let gold = (133...174).map { sample(plottedPixels, image: plotted, x: 128, y: $0) }
+        let dashes = gold.filter { Int($0.x) - Int($0.z) > 100 }
+        XCTAssertGreaterThan(dashes.count, 6)
+        XCTAssertLessThan(dashes.count, gold.count - 3)
+
         let uncapped = ViewportPNG.Snapshot(bodies: bodies, camera: camera, viewportSize: viewport, blueprintSplit: 0.5,
                                             section: section)
         let reference = try await ViewportPNG.image(uncapped, resolution: .viewport)

@@ -9,6 +9,50 @@ import simd
 
 /// Shared by the live overlay and the exported cut. The center remains open.
 enum SectionMarker {
+    /// Project the derivative of each centroidal line, including perspective foreshortening.
+    /// The symmetric arms show directions only, with no arbitrary choice of arrowhead.
+    static func drawAxes(_ axes: SectionMoments.PrincipalAxes, in context: CGContext, at point: CGPoint,
+                         center: SIMD3<Double>, camera: Camera, matrix: simd_float4x4, size: CGSize,
+                         scale: CGFloat, yUp: Bool, hasReticle: Bool) {
+        let anchor = matrix * SIMD4(SIMD3<Float>(center - camera.center), 1)
+        func projected(_ axis: SIMD3<Double>) -> CGPoint {
+            let delta = matrix * SIMD4(SIMD3<Float>(axis), 0)
+            return CGPoint(x: CGFloat(delta.x * anchor.w - anchor.x * delta.w) * size.width,
+                           y: CGFloat(delta.y * anchor.w - anchor.y * delta.w) * size.height * (yUp ? 1 : -1))
+        }
+        let short = projected(axes.minimum), long = projected(axes.maximum)
+        let extent = max(hypot(short.x, short.y), hypot(long.x, long.y))
+        guard extent.isFinite, extent > 0 else { return }
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.translateBy(x: point.x, y: point.y)
+        context.scaleBy(x: scale, y: scale)
+        context.setLineCap(.round)
+        let gap: CGFloat = hasReticle ? 17 : 3
+        func arms(_ direction: CGPoint, ink: CGColor, dashed: Bool) {
+            let length = hypot(direction.x, direction.y)
+            let reach = 55 * length / extent
+            guard reach > gap + 2 else { return }
+            let path = CGMutablePath()
+            for sign: CGFloat in [-1, 1] {
+                let x = sign * direction.x / length, y = sign * direction.y / length
+                path.move(to: CGPoint(x: gap * x, y: gap * y))
+                path.addLine(to: CGPoint(x: reach * x, y: reach * y))
+            }
+            context.setLineDash(phase: 0, lengths: dashed ? [6, 5] : [])
+            context.setStrokeColor(CGColor(red: 0.04, green: 0.10, blue: 0.16, alpha: 1))
+            context.setLineWidth(4)
+            context.addPath(path)
+            context.strokePath()
+            context.setStrokeColor(ink)
+            context.setLineWidth(1.8)
+            context.addPath(path)
+            context.strokePath()
+        }
+        arms(short, ink: CGColor(red: 0.27, green: 0.96, blue: 1, alpha: 1), dashed: false)
+        arms(long, ink: CGColor(red: 1, green: 0.75, blue: 0.23, alpha: 1), dashed: true)
+    }
+
     static func draw(in context: CGContext, at point: CGPoint, scale: CGFloat) {
         context.saveGState()
         defer { context.restoreGState() }
@@ -91,6 +135,7 @@ enum ViewportPNG {
         let section: ViewportSection?
         let sectionGeometry: ViewportSectionGeometry?
         let centroidMarker: SIMD3<Double>?
+        let principalMarker: ViewportSectionGeometry.PrincipalMarker?
         let light: Bool
         let increasedContrast: Bool
         let showsTangentEdges: Bool
@@ -100,10 +145,12 @@ enum ViewportPNG {
 
         init(bodies: [Body], camera: Camera, viewportSize: CGSize, blueprintSplit: Double? = nil,
              section: ViewportSection? = nil, sectionGeometry: ViewportSectionGeometry? = nil, centroidMarker: SIMD3<Double>? = nil,
+             principalMarker: ViewportSectionGeometry.PrincipalMarker? = nil,
              light: Bool = false, increasedContrast: Bool = false, showsTangentEdges: Bool = false,
              backingScale: Int = 1, preservesViewportFraming: Bool = true, studio: StudioSettings? = nil) {
             self.bodies = bodies; self.camera = camera; self.viewportSize = viewportSize; self.blueprintSplit = blueprintSplit
             self.section = section; self.sectionGeometry = sectionGeometry; self.centroidMarker = centroidMarker
+            self.principalMarker = principalMarker
             self.light = light; self.increasedContrast = increasedContrast; self.showsTangentEdges = showsTangentEdges
             self.backingScale = backingScale; self.preservesViewportFraming = preservesViewportFraming
             self.studio = studio
@@ -149,7 +196,7 @@ enum ViewportPNG {
                                                        section: snapshot.section, clearColor: background,
                                                        contourWidth: min(4, max(1, snapshot.backingScale)), studio: snapshot.studio)
         try Task.checkCancellation()
-        guard let marker = snapshot.centroidMarker, snapshot.section != nil, snapshot.studio == nil else { return image }
+        guard let marker = snapshot.centroidMarker ?? snapshot.principalMarker?.center, snapshot.section != nil, snapshot.studio == nil else { return image }
         let size = CGSize(width: image.width, height: image.height)
         let bounds = CGRect(origin: .zero, size: size)
         let divider = ViewportDivider(split, drawableWidth: image.width)
@@ -163,8 +210,13 @@ enum ViewportPNG {
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw Failure.encode }
         context.draw(image, in: bounds)
         context.clip(to: pane)
-        SectionMarker.draw(in: context, at: CGPoint(x: point.x, y: size.height - point.y),
-                           scale: max(1, min(size.width, size.height) / 540))
+        let target = CGPoint(x: point.x, y: size.height - point.y)
+        let scale = max(1, min(size.width, size.height) / 540)
+        if let axes = snapshot.principalMarker?.axes {
+            SectionMarker.drawAxes(axes, in: context, at: target, center: marker, camera: camera, matrix: matrix,
+                                   size: size, scale: scale, yUp: true, hasReticle: snapshot.centroidMarker != nil)
+        }
+        if snapshot.centroidMarker != nil { SectionMarker.draw(in: context, at: target, scale: scale) }
         guard let marked = context.makeImage() else { throw Failure.encode }
         return marked
     }

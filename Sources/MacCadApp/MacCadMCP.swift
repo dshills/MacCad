@@ -223,11 +223,11 @@ struct MacCadMCP {
              ["first": sketchPointSelector, "second": sketchPointSelector], requiring: ["first", "second"], readOnly: true),
         tool("select", "Select a feature, body, or persistent subshape in the visible MacCad window.",
              ["feature": string, "body": string, "kind": choice(["face", "edge", "vertex"]), "reference": string, "additive": boolean]),
-        tool("set_view", "Set view, projection, Blueprint divider, fit or section. Supply section.offset in mm and exactly one axis or planar face. A face offset runs inward in the assembled pose. Set lookAtSection to view the cut head-on instead of specifying orientation. Enable markSectionCentroid for a target in the cut and viewport PNG. Optional sectionBody focuses one visible cut body, null resets it. Use null to clear divider or section.",
+        tool("set_view", "Set view, projection, Blueprint divider, fit or section. Supply section.offset in mm and exactly one axis or planar face. A face offset runs inward in the assembled pose. Set lookAtSection to view the cut head-on instead of specifying orientation. Enable markSectionCentroid for a target and markSectionAxes for principal directions on the cut and viewport PNG. Equal moments omit axes. Optional sectionBody focuses one visible cut body, null resets it. Use null to clear divider or section.",
              ["orientation": choice(Camera.Orientation.allCases.map(\.rawValue)),
               "projection": choice(Camera.Projection.allCases.map(\.rawValue)), "fit": choice(["all", "selection"]),
               "blueprintSplit": ["type": ["number", "null"], "minimum": 0.05, "maximum": 0.95],
-              "lookAtSection": boolean, "markSectionCentroid": boolean, "sectionBody": ["type": ["string", "null"]],
+              "lookAtSection": boolean, "markSectionCentroid": boolean, "markSectionAxes": boolean, "sectionBody": ["type": ["string", "null"]],
               "section": sectionSelector.merging(["type": ["object", "null"]]) { _, nullable in nullable }]),
         studioTool,
         tool("saved_view", "List, save, update, rename, recall or delete native camera views. Changes require revision. Save takes a name. Update, rename, recall and delete take viewID. Rename also takes a name.",
@@ -535,6 +535,7 @@ struct MacCadMCP {
             try await setView(args, in: doc)
             var result = summary(window)
             result["markSectionCentroid"] = doc.marksSectionCentroid
+            result["markSectionAxes"] = doc.marksSectionAxes
             result["sectionBody"] = doc.sectionFocus?.description
             if let section = doc.viewportSection {
                 result["section"] = sectionSummary(section)
@@ -1699,8 +1700,9 @@ struct MacCadMCP {
         }
         guard !lookAtSection || section != nil else { throw MCPFailure("Choose a section before looking at its cut.") }
         let mark: Bool? = try args.optional("markSectionCentroid")
+        let axes: Bool? = try args.optional("markSectionAxes")
         let body: CADID? = try args.nullable("sectionBody")
-        guard section != nil || (mark != true && body == nil) else { throw MCPFailure("Choose a section to inspect its centroid.") }
+        guard section != nil || (mark != true && axes != true && body == nil) else { throw MCPFailure("Choose a section to inspect its centroid or axes.") }
         if let body, let section {
             let evaluation = doc.part.evaluationID
             guard let target = doc.visibleGeometry.first(where: { $0.id == body }),
@@ -1719,6 +1721,7 @@ struct MacCadMCP {
         if args.values["section"] != nil { doc.viewportSection = section }
         if args.values["sectionBody"] != nil { doc.sectionFocus = body }
         if let mark, doc.marksSectionCentroid != mark { doc.marksSectionCentroid = mark }
+        if let axes, doc.marksSectionAxes != axes { doc.marksSectionAxes = axes }
         if lookAtSection, let section { doc.lookAtSection(section, animated: false) }
         if fit == "all" { doc.fit() }
         if fit == "selection" { doc.fitSelection() }
@@ -1828,7 +1831,7 @@ struct MacCadMCP {
         }
         let evaluation = doc.part.evaluationID, revision = doc.part.package.manifest.revision
         let section = doc.viewportSection, split = doc.blueprintSplit, studio = doc.effectiveStudioSettings
-        let marker = doc.marksSectionCentroid, focus = doc.sectionFocus
+        let marker = doc.marksSectionCentroid, axes = doc.marksSectionAxes, focus = doc.sectionFocus
         let camera = doc.camera, selected = doc.selectedBody
         // A preceding set_view can return before SwiftUI has published the section mesh to Metal.
         let deadline = ContinuousClock.now.advanced(by: .seconds(3))
@@ -1837,7 +1840,7 @@ struct MacCadMCP {
             try Task.checkCancellation()
             guard evaluation == doc.part.evaluationID, revision == doc.part.package.manifest.revision,
                   section == doc.viewportSection, split == doc.blueprintSplit, studio == doc.effectiveStudioSettings,
-                  marker == doc.marksSectionCentroid, focus == doc.sectionFocus,
+                  marker == doc.marksSectionCentroid, axes == doc.marksSectionAxes, focus == doc.sectionFocus,
                   camera == doc.camera, selected == doc.selectedBody else {
                 throw MCPFailure("The model or view changed. Request a new PNG.")
             }

@@ -3967,3 +3967,8 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 
 - Run `SheetMetalTests` and `check_bend_radii`. Check formula restoration across units and row deletion, inherited and explicit radii, radius-only and angle-only edits, invalid overrides, flat stations, folded volume, Undo and reopen.
 - Change [Deneb](../../Examples/README.md#55-deneb-twin-pipe-saddle) from R20 to R6 and compare all four radii in the CSV with the sheet table. Verify every bend center against DXF, the final hole moving from X 194.535 to 206.552 mm on the blank, and folded gaps of 2 mm to both pipes and 0.5 mm to all four studs. Reopen the edited model and compare the exports.
+
+## Principal section axes
+
+- Check world directions on rotated and oblique rectangular sections. In `check_section_areas`, verify both eigenvectors against the combined off-axis tensor, suppress directions on a round pin and compare PNGs with focus on individual bodies. Check split clipping and both line styles in `ViewportPNGTests`.
+- On [Antares](../../Examples/README.md#watch-the-principal-axes-turn), export the Z = 42 mm cut at both bow lengths. Confirm that the minimum axis changes from X to Y and the maximum from Y to X.

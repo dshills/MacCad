@@ -666,6 +666,14 @@ In **Views → Section**, set Z to 42 mm and expand **Second moments of area**. 
 
 Choose one **Airway** under **Body areas**. Its section stays the same in both layouts. The combined values change because the ducts move closer to the common centroid.
 
+#### Watch the principal axes turn
+
+| 40 mm bow | 16 mm bow |
+| --- | --- |
+| [![The minimum axis runs across the wide layout](screenshots/49-antares-axes-wide.png)](screenshots/49-antares-axes-wide.png) | [![The minimum axis turns a quarter turn in the compact layout](screenshots/49-antares-axes-compact.png)](screenshots/49-antares-axes-compact.png) |
+
+For the views above, hide everything except **Airway 1** through **Airway 5**. Choose **Top**, fit the visible bodies, and section at Z = 42 mm. Use **Flip Section** if needed to keep the lower half. Turn on **Second moments of area → Show principal axes**. With all five ducts included, the solid cyan line runs along X at `rail_bow` = 40 mm and along Y at 16 mm. The dashed gold line shows the maximum moment. Select a single airway to compare its own axes with those of the group.
+
 ### 50 Capella Acoustic Crown
 
 [Editable crown](50%20Capella%20Acoustic%20Crown.maccad) · [Polygon guide rails](../docs/solid-modeling.md#guide-a-polygon-loft) · [Loft through MCP](../docs/mcp.md#loft-along-a-guide-and-shell-a-solid)

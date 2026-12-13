@@ -1074,6 +1074,7 @@ def check_section_areas(client, scratch):
     assert math.dist(upper["centroidMM"], [45, 10, 9]) < 1e-8
     circle = math.pi * 5**4 / 4
     assert math.isclose(upper["secondMomentsMM4"]["minimum"], circle)
+    assert upper["secondMomentsMM4"]["principalAxes"] is None
     combined = lower["secondMomentsMM4"]
     reduced = 450 * fraction
     ix = 450 * 15**2 / 12 + circle + reduced * 2.5**2
@@ -1082,6 +1083,10 @@ def check_section_areas(client, scratch):
     assert math.isclose(combined["polar"], ix + iy)
     assert math.isclose(combined["minimum"], (ix + iy - gap) / 2)
     assert math.isclose(combined["maximum"], (ix + iy + gap) / 2)
+    for key in ("minimum", "maximum"):
+        ax, ay, az = combined["principalAxes"][key]
+        assert math.isclose(ax**2 + ay**2, 1) and abs(az) < 1e-9
+        assert math.isclose(ix * ax**2 + iy * ay**2 - 2 * reduced * 75 * ax * ay, combined[key])
     assert math.isclose(combined["uu"] * combined["vv"] - combined["uv"]**2, ix * iy - (reduced * 75)**2)
     assert math.isclose(upper["items"][0]["perimeterMM"], math.pi * 10)
     assert {x["bodyID"] for x in lower["items"]} == {plate, pin}
@@ -1092,6 +1097,7 @@ def check_section_areas(client, scratch):
     call("measure_section", revision=0, section=dict(axis="x", offset=15), error=True)
     edit("measure_section", error=True)
     call("set_view", markSectionCentroid=True, error=True)
+    call("set_view", markSectionAxes=True, error=True)
     call("set_view", section=dict(axis="z", offset=9), sectionBody=plate, error=True)
     assert call("set_view")["section"] is None
     cut = call("set_view", section=dict(axis="z", offset=3), orientation="Top", projection="Orthographic", fit="all")["section"]
@@ -1118,8 +1124,15 @@ def check_section_areas(client, scratch):
     assert len({plain, combined, pin_image}) == 3
     assert call("set_view", sectionBody=None).get("sectionBody") is None
     assert capture("All bodies") == combined
+    assert call("set_view", markSectionAxes=True)["markSectionAxes"]
+    assert capture("Combined axes") != combined
+    call("set_view", sectionBody=pin)
+    assert capture("Circular section") == pin_image
+    call("set_view", markSectionCentroid=False, sectionBody=plate)
+    assert capture("Plate axes only") != plain
     assert call("set_view")["section"] == cut and call("get_model") == baseline
-    assert not call("set_view", section=None)["markSectionCentroid"]
+    off = call("set_view", section=None)
+    assert not off["markSectionCentroid"] and not off["markSectionAxes"]
     assert edit("history", action="undo")["bodies"] == []
     call("save_document", path=str(scratch / "Section areas.maccad"))
     call("close_document")

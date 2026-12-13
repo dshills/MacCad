@@ -283,6 +283,7 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         return .init(bodies: bodies, camera: camera, viewportSize: drawableSize, blueprintSplit: split,
                      section: activeSection, sectionGeometry: sectionGeometry,
                      centroidMarker: document.marksSectionCentroid ? sectionGeometry?.centroid(focusing: document.sectionFocus) : nil,
+                     principalMarker: document.marksSectionAxes ? sectionGeometry?.principalMarker(focusing: document.sectionFocus) : nil,
                      light: light, increasedContrast: increasedContrast,
                      showsTangentEdges: document.viewportShowsTangentEdges, backingScale: scale,
                      preservesViewportFraming: studio?.framesForHD != true, studio: studio)
