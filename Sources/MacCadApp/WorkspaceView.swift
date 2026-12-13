@@ -3518,6 +3518,59 @@ private struct NavigatorSidebarView: View {
     private func selectionColor(_ selected: Bool) -> Color { selected && contrast != .increased ? style.linear : .primary }
 }
 
+private struct LoftTurnPreview: View {
+    let turns: SceneDocument.PolygonLoftTurns
+    let span: Int
+    let style: WorkspaceStyle
+
+    var body: some View {
+        let angle = turns.radians[span], sides = turns.sides
+        let ambiguous = turns.isAmbiguous(at: span)
+        let tint = ambiguous ? style.invalid : style.linear
+        let degrees = Dimensions.formatAngle(abs(angle)) + "°"
+        HStack(spacing: 8) {
+            Canvas { context, size in
+                // Normalize both radii to show correspondence independently of taper and offsets.
+                let radius = min(size.width, size.height) / 2 - 3
+                func vertex(_ i: Int, _ r: Double, _ turn: Double) -> CGPoint {
+                    let a = 2 * .pi * Double(i) / Double(sides) + turn
+                    return CGPoint(x: size.width / 2 + r * cos(a), y: size.height / 2 - r * sin(a))
+                }
+                var previous = Path(), current = Path(), joins = Path()
+                for i in 0..<sides {
+                    let from = vertex(i, radius * 0.62, 0), to = vertex(i, radius, angle)
+                    if i == 0 { previous.move(to: from); current.move(to: to) }
+                    else { previous.addLine(to: from); current.addLine(to: to) }
+                    joins.move(to: from)
+                    joins.addLine(to: to)
+                }
+                previous.closeSubpath()
+                current.closeSubpath()
+                context.stroke(previous, with: .color(.secondary))
+                if !ambiguous { context.stroke(joins, with: .color(tint.opacity(0.55))) }
+                context.stroke(current, with: .color(tint), lineWidth: 1.5)
+            }
+            .frame(width: 40, height: 40)
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Turn from Section \(span + 1)").foregroundStyle(.secondary)
+                if ambiguous {
+                    Label("\(degrees) either way", systemImage: "exclamationmark.triangle").foregroundStyle(style.invalid)
+                    Text("Add an intermediate section or change the vertex angle.").fixedSize(horizontal: false, vertical: true)
+                } else if angle == 0 {
+                    Text("Aligned")
+                } else {
+                    Label(angle > 0 ? "\(degrees) counterclockwise" : "\(degrees) clockwise",
+                          systemImage: angle > 0 ? "arrow.counterclockwise" : "arrow.clockwise")
+                }
+            }
+        }
+        .font(.caption).monospacedDigit()
+        .accessibilityElement(children: .combine)
+        .help("Relative to the previous section, looking at the front of Section 1. The diagram shows how vertices connect, independent of size or position.")
+    }
+}
+
 private struct ModelingInspectorView: View {
     @ObservedObject var document: SceneDocument
     let command: ModelCommand, style: WorkspaceStyle, modelFocus: ModelFocus?
@@ -4346,18 +4399,27 @@ private struct ModelingInspectorView: View {
 
     private var loftFields: some View {
         let positions = document.loftPlanePositions(in: command), issue = document.inputIssue
+        let turns = document.polygonLoftTurns(in: command)
         return VStack(alignment: .leading, spacing: 9) {
             Picker("Result", selection: field(\.mode)) {
                 ForEach(ExtrudeParameters.Mode.allCases, id: \.self) { Text($0.title).tag($0) }
             }.help("Create a new body, add lofted material, or cut a tapered opening")
             if command.accepts(.target) { bodyRoleField(.target) }
-            Text("Use parallel planes. Match parallel sides on convex polygons, or combine circles and aligned rectangles with a common corner style. For two guides on an unequal polygon, join matching points on opposite ends. Keep two straight sides parallel to the line between the guides.")
-                .font(.caption).foregroundStyle(.secondary)
+            if let turns {
+                Text("Loft connects the nearest vertices. Keep each turn under \(Dimensions.formatAngle(turns.limit))°. For a larger twist, add intermediate sections.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text("Use parallel planes. Match parallel sides on convex polygons, or combine circles and aligned rectangles with a common corner style. For two guides on an unequal polygon, join matching points on opposite ends. Keep two straight sides parallel to the line between the guides.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Picker("Guide Rail", selection: field(\.loftGuide)) {
                 Text("None").tag(nil as CADID?)
                 profileOptions(loftGuide: true)
             }.modelInput(.path, issue: issue, tint: style.invalid)
-            if command.loftProfiles.count > 2 {
+            if turns != nil {
+                Text("Leave the rail off to twist matching regular polygons with 3–16 sides.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if command.loftProfiles.count > 2 {
                 Text("Guide one side or two opposite sides with cubic splines in one sketch. Join segments at section rims. Match the control heights on opposite guides.")
                     .font(.caption).foregroundStyle(.secondary)
             } else {
@@ -4387,6 +4449,9 @@ private struct ModelingInspectorView: View {
                                 Text(offset).fixedSize().help("Distance from Section 1").accessibilityLabel("\(offset) from Section 1")
                             }
                         }.font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                        if let turns, index > 0 {
+                            LoftTurnPreview(turns: turns, span: index - 1, style: style)
+                        }
                     }
                     if problem != nil, document.canLookAtLoftSection(at: index) {
                         Button("Inspect Section \(index + 1)", systemImage: "scope") {

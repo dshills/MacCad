@@ -12,6 +12,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Twist a hollow loft | [Turn the columns on Thalassa](#180-thalassa-twist-column) | [Twist a polygon loft](../docs/solid-modeling.md#twist-a-polygon-loft) |
 | Set the angle of a hex socket | [Turn the Lesath driver](#179-lesath-index-socket) | [Vertex Angle](../docs/sketching.md#set-the-first-vertex-angle) |
 | Weigh linked parts and export a CSV | [Change one sleeve on Zaniah](#178-zaniah-gauge-set) | [Parts list](../docs/shop-drawings.md#weigh-a-parts-list) |
 | Balance a rotor with different materials | [Change the red insert on Syrma](#177-syrma-trim-rotor) | [Saved densities](../docs/inspection-and-exchange.md#measure-with-saved-densities) |
@@ -2251,3 +2252,15 @@ Open the [twin helix](163%20Almach%20Twin%20Helix.maccad) and recall **Light fro
 1. Open a copy and recall **Index**. The red pointer lines up with a corner of the blue driver. Each long mark on the outer scale represents 15°.
 2. In **Model → Parameters…**, change `clocking` from **15 deg** to **45 deg** and choose **Preview → Apply**. The socket, driver, inlay and pointer turn two long marks counterclockwise. The case and its eight screws stay put.
 3. Measure clearance between **Socket** and **Driver**. The 56 mm socket and 55.6 mm driver leave **0.20 mm** on each flat at either angle.
+
+### 180 Thalassa Twist Column
+
+[Editable columns](180%20Thalassa%20Twist%20Column.maccad) · [Twist a polygon loft](../docs/solid-modeling.md#twist-a-polygon-loft) · [MCP](../docs/mcp.md#twist-a-polygon-loft)
+
+| 18° per span | 8° per span |
+| --- | --- |
+| [![Blue central spire twisting a quarter turn between two silver columns on a gold-trimmed base](screenshots/180-thalassa.png)](screenshots/180-thalassa.png) | [![The same three open columns with straighter walls and matching rotated rims](screenshots/180-thalassa-8.png)](screenshots/180-thalassa-8.png) |
+
+1. Open a copy and recall **Colonnade**. Follow one corner of the blue **Spire** from base to rim. It turns **90°** over five spans. The two shorter columns twist in the opposite direction.
+2. In **Model → Parameters…**, set `turn` to **8 deg** and choose **Preview → Apply**. The center now turns **40°**. The dark lips and gold rims follow the openings.
+3. Measure the **Spire** body alone. Its volume rises from **114,495 mm³** to **116,016 mm³** as the walls straighten. The openings stay the same size.

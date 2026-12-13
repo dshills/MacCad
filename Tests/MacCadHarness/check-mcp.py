@@ -274,6 +274,7 @@ def check(client, scratch):
     check_curved_sketch_region(client, scratch)
     check_sketch_dxf(client, scratch)
     check_guided_loft_and_shell(client, scratch)
+    check_twisted_polygon_loft(client, scratch)
     check_edit_loft(client, scratch)
     check_sheet_metal(client, scratch)
     check_solid_operations(client, scratch)
@@ -7898,6 +7899,62 @@ def check_saved_view(client, model, path):
     assert not removed["views"]
     client.call("save_document", document=document)
     client.call("close_document", document=document)
+
+
+def check_twisted_polygon_loft(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def parameters(turn):
+        return [dict(name="turn", kind="angle", formula=dict(text=f"{turn} deg", lengthUnit="mm"))]
+
+    def create(turn, status):
+        steps = [{"command": "maccad_set_parameters", "arguments": dict(parameters=parameters(turn))}]
+        for key, z, angle in [("base", 0, 10), ("mid", 30, "10 deg + turn"), ("top", 60, "10 deg + 2 * turn")]:
+            rim = dict(id="rim", shape="regularPolygon", x=0, y=0, sides=6, inscribedDiameter=24, angleDegrees=angle)
+            steps.append({"command": "maccad_create_sketch_geometry", "as": key,
+                          "arguments": dict(plane="XY", offset=z, entities=[], profiles=[rim])})
+        steps.append({"command": "maccad_loft", "arguments": dict(sections=["$base", "$mid", "$top"])})
+        return wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), status)
+
+    failed = create(30, "failed")
+    assert "Step 5" in failed["message"] and not call("get_model")["manifest"]["features"]
+    plan = create(18, "ready")
+    loft = plan["results"][-1]
+    assert loft["solid"] and len(loft["sections"]) == 3
+    model = call("apply_plan", planId=plan["planId"])
+
+    def check(model, turn, inner_apothem=0):
+        body, = model["bodies"]
+        assert body["id"] == loft["bodyID"] and body["featureID"] == loft["featureID"]
+        # Linear interpolation of corresponding vertices gives a quadratic section area.
+        area = 6 * math.tan(math.pi / 6) * (12**2 - inner_apothem**2)
+        volume = 60 * area * (2 + math.cos(math.radians(turn))) / 3
+        assert math.isclose(body["volumeMM3"], volume, rel_tol=1e-7), (body, volume)
+
+    check(model, 18)
+
+    def preview(**options):
+        change = call("edit_loft", revision=model["revision"], featureID=loft["featureID"], **options)
+        return wait_for_plan(client, doc, change, "ready")
+
+    # Removing the middle station makes the 36° turn equivalent to a shorter −24° turn.
+    short = preview(sections=loft["sections"][::2])
+    check(short, -24)
+    call("cancel_plan", planId=short["planId"])
+    hollow = preview(wallThickness=2)
+    check(call("apply_plan", planId=hollow["planId"]), 18, 10)
+    path = str(scratch / "Twisted hexagonal loft.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    opened = client.call("open_document", path=path)
+    doc = opened["id"]
+    check(opened, 18, 10)
+    check(call("set_parameters", revision=opened["revision"], parameters=parameters(8)), 8, 10)
+    call("save_document")
+    call("close_document")
 
 
 def check_edit_loft(client, scratch):

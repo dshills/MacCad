@@ -1278,7 +1278,7 @@ If an earlier edit makes a wall ineligible, choose **Replace Reference**. Keep t
 
 Use **Loft** when the cross-section changes along the route. For a constant cross-section that follows a path, use [Sweep](#sweep-a-solid-tube-or-duct).
 
-1. Draw one closed profile on each of two to eight parallel sketch planes. Use aligned rectangles with the same corner style, circles, or a mix of circles and rectangles. For a [polygon loft](#guide-a-polygon-loft), use convex polygons throughout, with matching side counts and parallel corresponding edges. The sides can have unequal lengths.
+1. Draw one closed profile on each of two to eight parallel sketch planes. Use aligned rectangles with the same corner style, circles, or a mix of circles and rectangles. For a [polygon loft](#guide-a-polygon-loft), use convex polygons throughout, with matching side counts and parallel corresponding edges. The sides can have unequal lengths. To [twist between sections](#twist-a-polygon-loft), use regular polygons and leave the guide off.
 2. Choose **Model → Loft**. Pick the sketches in spatial order from either end. Use **Add Section** to insert a station. The inspector shows each section's dimensions and signed distance from the first plane. **Look at Section** faces the focused sketch. Use **Sort by Plane** to correct the order or **Reverse Order** to swap the ends.
 3. Choose **New Body** for a separate solid, **Join** to add a tapered feature, or **Cut** to remove a tapered volume. For Join and Cut, choose a **Target** with material overlapping the loft. **Preview** shows the added or removed volume. **Apply** keeps the target’s identity. To revise the result, edit the source sketches or choose **Edit Feature** on the Loft. A New Body loft also supports sketches on either end face.
 
@@ -1380,6 +1380,17 @@ Draw two to eight aligned rounded rectangles on parallel planes. Their dimension
 
 To make the outer strap of [Mira](../Examples/README.md#51-mira-busbar-bridge), center two 12 × 6 mm rounded rectangles with 2.4 mm corners on YZ planes at X = 0 and X = 120 mm, both at Y = −36 and Z = 0 mm. In an XZ sketch at Y = −36 mm, join the top midpoints (0, 3) and (120, 3) with a spline. Put its controls at (40, 51) and (80, 51). The center rises 36 mm halfway across the span.
 
+### Twist a polygon loft
+
+Look down the central tube in [Thalassa Twist Column](../Examples/README.md#180-thalassa-twist-column). Its six hexagons turn a quarter revolution from bottom to top. Each pair of matching corners is joined by a straight line. The walls narrow slightly between the sketches.
+
+1. In **Model → Parameters…** create an angle named `turn` equal to **18 deg**. Place six [regular hexagons](sketching.md#set-the-first-vertex-angle) on parallel XY planes at **13, 41, 69, 97, 125 and 153 mm**. Use the same center and **64 mm** across the flats.
+2. Set the first **Vertex Angle** to **10°**. Use `10 deg + turn` on the second sketch and `10 deg + 2 * turn` on the third. Continue up to `10 deg + 5 * turn` on the last sketch.
+3. Choose **Model → Loft**, add all six sections in order and leave **Guide Rail** at **None**. Check the small diagrams for five counterclockwise turns of **18°**, viewed from the front of the first sketch.
+4. Choose **Hollow Loft**, enter **4 mm**, then **Preview → Apply**. The inset is measured at the sketch planes. Change `turn` to **8 deg** to reduce the overall twist to **40°**. You can also [build a three-section version through MCP](mcp.md#twist-a-polygon-loft).
+
+Use 2–8 sections with the same number of sides, from 3 to 16 including squares. MacCad matches each corner to the nearest one by angle about each section’s center. For a hexagon, a 36° difference takes the shorter 24° path clockwise. An exact 30° difference gives two equally close choices. To turn farther in the intended direction, insert a sketch between the two and keep each step below **180° divided by the side count**. If a tapered hollow wall crosses itself, reduce the change in size or rotation between sections.
+
 ### Guide a polygon loft
 
 Pick two to eight convex polygons on parallel planes. Use 3 to 16 straight sides and keep each side parallel to its match. Side lengths can change independently. Each outline must have the same number of sides, with no notches or crossed edges. Run one cubic spline through corresponding vertices or matching fractions along corresponding sides. Keep both controls between the end planes in order. Pick the spline sketch in **Guide Rail**. Between sections, the side lengths vary linearly with the spline parameter. A hollow wall offsets the flats inward in each section plane.
@@ -1414,7 +1425,7 @@ In [Alcyone](../Examples/README.md#125-alcyone-jet-crown), cut at **Z = 40 mm**.
 
 ### Shape a polygon with two guides
 
-For a variable section, draw two cubic splines in one sketch. At each end, the line between the two endpoints must cross the polygon center. Keep that direction constant and match the two control heights at each station. Select this sketch as **Guide Rail**. The loft varies the size of the whole regular polygon and offsets each inside flat by the requested wall thickness. Squares follow the rectangle rules.
+For a variable section, draw two cubic splines in one sketch. At each end, the line between the two endpoints must cross the polygon center. Keep that direction constant and match the two control heights at each station. Select this sketch as **Guide Rail**. The loft varies the size of the whole regular polygon and offsets each inside flat by the requested wall thickness. Aligned squares follow the rectangle rules. [Twisted squares](#twist-a-polygon-loft) follow the regular polygon rules.
 
 Try the pentagons in [Atria](../Examples/README.md#74-atria-lantern). One spline meets a vertex, the other the midpoint of the opposite flat. The vertex is farther from the center. Change `waist` to set the center-to-flat distance at mid-height. At 15 mm, the inner flat sits 13.5 mm from the center.
 
@@ -1459,7 +1470,7 @@ In [Cetus](../Examples/README.md#75-cetus-twin-intake), the 40 × 48 mm ports ha
 
 ### Straight transitions and hollow sections
 
-For a **polygon loft**, use matching parallel sides on every plane. Convex outlines with unequal sides support up to 16 edges, straight transitions and one guide. Keep every edge of the inside opening at least 0.001 mm long. Regular polygons, [trapezoids and other profiles with two parallel flats](#guide-a-trapezoid-with-two-splines) and [rectangles with clipped corners](#vary-the-width-of-a-clipped-rectangle) can also use paired guides. The Polygon tool creates 3–16 sides. Loft also accepts regular outlines drawn with up to 32 straight sides. Squares follow the rectangle rules. An eight-sided polygon uses eight straight lines, while a rounded rectangle uses lines and arcs.
+For a **polygon loft** with unequal sides, use matching parallel sides on every plane. Convex outlines with unequal sides support up to 16 edges, straight transitions and one guide. Keep every edge of the inside opening at least 0.001 mm long. Regular polygons, [trapezoids and other profiles with two parallel flats](#guide-a-trapezoid-with-two-splines) and [rectangles with clipped corners](#vary-the-width-of-a-clipped-rectangle) can also use paired guides. The Polygon tool creates 3–16 sides. Loft also accepts regular outlines drawn with up to 32 straight sides. Aligned squares follow the rectangle rules. [Twisted squares](#twist-a-polygon-loft) follow the regular polygon rules. An eight-sided polygon uses eight straight lines, while a rounded rectangle uses lines and arcs.
 
 Try an offset hexagonal duct. Draw two **Flat bottom** hexagons on parallel planes 30 mm apart with radii of 16 and 10 mm. Offset the smaller center by 5 mm. Loft both sketches and set **Hollow Loft** to 1.5 mm. **Section** shows the opening and six flat walls. Edit either sketch radius to resize the duct.
 

@@ -160,6 +160,10 @@ MCGStatus mcg_extrude_to_plane(const MCGCurve *curves, size_t count, MCGFrame fr
 MCGStatus mcg_verify_extrusion_face_coverage(const MCGCurve *curves, size_t count, MCGFrame frame,
                                              const MCGShape *endShape, const char *faceKey, double direction);
 typedef struct { MCGFrame frame; const char *id; size_t count; } MCGLoftSection;
+// One signed turn per span, in radians about the first section's normal.
+// Aligned spans return zero. An ambiguous match returns exactly +/-pi/sides.
+MCGStatus mcg_regular_loft_turns(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
+                                 size_t sectionCount, double *turns, size_t turnCount);
 MCGStatus mcg_loft(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
                    size_t sectionCount, const char *seed, MCGShape **out);
 MCGStatus mcg_loft_guides(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,

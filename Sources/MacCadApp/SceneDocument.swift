@@ -10226,6 +10226,25 @@ final class SceneDocument: ObservableObject {
         }
     }
 
+    struct PolygonLoftTurns {
+        let sides: Int
+        let radians: [Double]
+        var limit: Double { .pi / Double(sides) }
+        func isAmbiguous(at span: Int) -> Bool { abs(radians[span]) >= limit - 1e-12 }
+    }
+
+    func polygonLoftTurns(in command: ModelCommand) -> PolygonLoftTurns? {
+        guard command.kind == .loft, command.loftGuide == nil else { return nil }
+        var sections: [(id: CADID, draft: SketchDraft, frame: SketchFrame)] = []
+        for profile in command.loftProfiles {
+            guard let id = profile, let sketch = authoringPart.sketches[id] else { return nil }
+            sections.append((id, sketch.solution.sketch, sketch.frame))
+        }
+        guard let first = sections.first, let turns = GeometryService.polygonLoftTurns(sections),
+              turns.count == sections.count - 1 else { return nil }
+        return PolygonLoftTurns(sides: first.draft.entities.filter(\.contributesToProfile).count, radians: turns)
+    }
+
     private var loftOrderByPlane: [Int]? {
         guard let command, command.kind == .loft, command.loftProfiles.count > 2 else { return nil }
         let positions = loftPlanePositions(in: command).compactMap { $0 }

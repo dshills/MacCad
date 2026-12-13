@@ -9665,6 +9665,54 @@ extension CutWorkflowTests {
         }
     }
 
+    @MainActor func testTwistedPolygonLoftShowsTheShortestTurnAtEachStationAndFlagsHalfPitch() async throws {
+        let history = makeHistory()
+        let rectangle = try Feature.rectSketch(Point2(-12, -6), Point2(12, 6))
+        let squares = try [5.0, 25.0, 140.0].enumerated().map { index, degrees in
+            var draft = SketchDraft()
+            try draft.positionedRegularPolygon(center: .zero, radius: 12, sides: 4, angle: degrees * .pi / 180)
+            return Feature.sketch(draft, offset: Double(index) * 20)
+        }
+        try await edit(history) { $0.manifest.features = [rectangle] + squares }
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        doc.beginCommand(.loft)
+        func turns() throws -> SceneDocument.PolygonLoftTurns? {
+            doc.polygonLoftTurns(in: try XCTUnwrap(doc.command))
+        }
+        doc.setLoftProfile(rectangle.id, at: 0)
+        XCTAssertNil(try turns())
+        doc.setLoftProfile(squares[0].id, at: 0)
+        let tie = try XCTUnwrap(turns())
+        XCTAssertEqual(tie.sides, 4)
+        XCTAssertTrue(tie.isAmbiguous(at: 0))
+        await doc.previewAndWait()
+        XCTAssertFalse(doc.canApplyPreview)
+        XCTAssertEqual(doc.inputIssue?.fields, [.profile])
+
+        doc.addLoftSection()
+        XCTAssertNil(try turns())
+        doc.setLoftProfile(squares[1].id, at: 1)
+        let resolved = try XCTUnwrap(turns())
+        XCTAssertEqual(resolved.radians[0], 20 * .pi / 180, accuracy: 1e-8)
+        XCTAssertEqual(resolved.radians[1], 25 * .pi / 180, accuracy: 1e-8)
+        var guided = try XCTUnwrap(doc.command)
+        guided.loftGuide = rectangle.id
+        XCTAssertNil(doc.polygonLoftTurns(in: guided))
+        await doc.previewAndAssert()
+        let filled = try doc.firstPreviewBody()
+        doc.setLoftHollow(true)
+        doc.reverseLoftSections()
+        await doc.previewAndAssert()
+        let hollow = try doc.firstPreviewBody()
+        XCTAssertLessThan(hollow.scene.properties.volume, filled.scene.properties.volume)
+        doc.applyPreview()
+        doc.editSelected()
+        let reversed = try XCTUnwrap(turns())
+        XCTAssertEqual(reversed.radians[0], -25 * .pi / 180, accuracy: 1e-8)
+        XCTAssertEqual(reversed.radians[1], -20 * .pi / 180, accuracy: 1e-8)
+    }
+
     @MainActor func testVertexAnglePolygonCommandKeepsItsFirstVertexLinkedAfterReopen() async throws {
         let (history, stock, _) = try await makeStockHistory(size: Point2(40, 40), thickness: 8)
         func drivers(_ width: Int, _ angle: Int) throws -> [DocumentParameter] {

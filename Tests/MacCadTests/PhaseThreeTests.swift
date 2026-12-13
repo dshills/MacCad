@@ -11601,6 +11601,77 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(cut.centroid.x, 9, accuracy: 1e-4)
     }
 
+    func testTwistedLoftUsesTheNearestVertexAcrossTheSeamAndNarrowsBetweenRims() async throws {
+        let base = SketchFrame(.xy)
+        for sides in [3, 4, 5, 8, 16] {
+            let n = Double(sides), pitch = 2 * Double.pi / n
+            let turn = 0.4 * pitch
+            var lower = SketchDraft(), upper = SketchDraft()
+            try lower.positionedRegularPolygon(center: .zero, radius: 12, sides: sides, angle: 2 * .pi - turn / 2)
+            // Start one whole vertex further round the rim to break any reliance on input order.
+            try upper.positionedRegularPolygon(center: Point2(4, -2), radius: 8, sides: sides, angle: pitch + turn / 2)
+            let sections = [(CADID(), lower, base), (CADID(), upper, base.offsetAlongNormal(by: 21))]
+            let solid = try await geometry.loft(sections, id: CADID())
+            // Interpolating the vertex vectors makes squared radius quadratic in height.
+            let factor = n * sin(pitch) / 2
+            let volume = factor * 7 * (144 + 96 * cos(turn) + 64)
+            let properties = try await geometry.properties(of: solid)
+            assertSolid(properties, volume: volume, volumeAccuracy: 1e-5)
+            let slice = try await geometry.section(of: solid, origin: SIMD3(0, 0, 10.5), normal: SIMD3(0, 0, 1))
+            let middle = try XCTUnwrap(slice)
+            XCTAssertEqual(middle.area, factor * (52 + 48 * cos(turn)), accuracy: 1e-5)
+            XCTAssertEqual(middle.centroid.x, 2, accuracy: 1e-6)
+            XCTAssertEqual(middle.centroid.y, -1, accuracy: 1e-6)
+        }
+    }
+
+    func testTwistedTriangularLoftRejectsIntersectingInnerWallsBetweenValidOpenings() async throws {
+        var start = SketchDraft(), end = SketchDraft()
+        try start.positionedRegularPolygon(center: .zero, radius: 5, sides: 3, orientation: .vertexRight)
+        try end.positionedRegularPolygon(center: .zero, radius: 60, sides: 3, angle: 55 * .pi / 180)
+        let base = SketchFrame(.xy)
+        let sections = [(CADID(), start, base), (CADID(), end, base.offsetAlongNormal(by: 80))]
+        // Each rim accepts a 1 mm inset, but the interpolated inner triangle
+        // rotates ahead of the outside and pierces a wall partway up.
+        _ = try await geometry.loft(sections, id: CADID())
+        for pair in [sections, Array(sections.reversed())] {
+            try await expectGeometryFailure("Accepted an opening crossing a twisted wall.") {
+                _ = try await geometry.loft(pair, id: CADID(), wallThickness: 1)
+            } verify: { failure in
+                XCTAssertEqual(failure.fields, [.profile])
+                XCTAssertEqual(failure.inputIndex, 1)
+            }
+        }
+    }
+
+    @MainActor func testTwistedDuctKeepsCorrespondingFacesWhenReversedAndSurvivesExchange() async throws {
+        let history = makeHistory()
+        let sections = try [350, 8, 26, 44, 62].enumerated().map { index, degrees in
+            var draft = SketchDraft()
+            try draft.positionedRegularPolygon(center: .zero, radius: 12 / cos(.pi / 6), sides: 6,
+                                               angle: Double(degrees) * .pi / 180)
+            return Feature.sketch(draft, offset: Double(index * 12))
+        }
+        let loft = Feature(.hollowLoft(wallThickness: 2), inputs: sections.map { .profile($0.id) })
+        try await append(sections + [loft], to: history)
+        let duct = try firstBody(in: history)
+        let keys = Set(duct.scene.mesh.faceReferences.values)
+        XCTAssertEqual(keys.count, 50)
+        let rimArea = 6 * tan(Double.pi / 6) * (144 - 100)
+        let volume = rimArea * 48 * (2 + cos(Double.pi / 10)) / 3
+        assertSolid(duct.scene.properties, volume: volume, volumeAccuracy: 1e-5)
+        try await editFeature(loft.id, in: history) { $0.inputs.reverse() }
+        let reopened = try await roundTrip(history, named: "Twisted duct.maccad")
+        let reverse = try firstBody(in: reopened)
+        XCTAssertEqual(Set(reverse.scene.mesh.faceReferences.values), keys)
+        let imported = try await roundTripSTEP(reverse.scene.solid, geometry: geometry)
+        let properties = try await geometry.properties(of: imported)
+        assertSolid(properties, volume: volume, volumeAccuracy: 1e-4)
+        let slice = try await geometry.section(of: imported, origin: SIMD3(0, 0, 30), normal: SIMD3(0, 0, 1))
+        let halfTurn = cos(Double.pi / 20)
+        XCTAssertEqual(try XCTUnwrap(slice).area, rimArea * halfTurn * halfTurn, accuracy: 1e-4)
+    }
+
     func testPolygonLoftChecksStraightOctagonsAndRejectsIncompatibleStations() async throws {
         let service = geometry
         func polygon(_ sides: Int, orientation: SketchDraft.PolygonOrientation = .vertexRight) throws -> SketchDraft {

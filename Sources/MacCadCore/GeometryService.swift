@@ -1124,6 +1124,44 @@ public final class GeometryService: Sendable {
         }
     }
 
+    private static func withLoftSections<T>(
+        _ sections: [(id: CADID, draft: SketchDraft, frame: SketchFrame)],
+        _ body: (UnsafeBufferPointer<MCGCurve>, UnsafeBufferPointer<MCGLoftSection>) throws -> T
+    ) rethrows -> T {
+        try withCStrings(sections.map(\.id.description)) { names in
+            var curves: [MCGCurve] = []
+            let stations = zip(sections, names).map { section, name in
+                let start = curves.count
+                curves.append(contentsOf: section.draft.entities.compactMap(\.nativeProfileCurve))
+                return MCGLoftSection(frame: section.frame.native, id: name, count: curves.count - start)
+            }
+            return try curves.withUnsafeBufferPointer { profiles in
+                try stations.withUnsafeBufferPointer { try body(profiles, $0) }
+            }
+        }
+    }
+
+    /// Signed radians from one regular polygon to the next in the first section’s frame.
+    /// A half-pitch value flags a tie in the inspector before building the solid.
+    public static func polygonLoftTurns(_ sections: [(id: CADID, draft: SketchDraft, frame: SketchFrame)]) -> [Double]? {
+        guard (2...8).contains(sections.count) else { return nil }
+        for section in sections {
+            var count = 0
+            for edge in section.draft.entities where edge.contributesToProfile {
+                count += 1
+                guard edge.curve.kind == .line, count <= SketchDraft.polygonSideRange.upperBound else { return nil }
+            }
+            guard SketchDraft.polygonSideRange.contains(count) else { return nil }
+        }
+        return withLoftSections(sections) { curves, stations in
+            let count = stations.count - 1
+            var turns = [Double](repeating: 0, count: count)
+            let status = mcg_regular_loft_turns(curves.baseAddress, curves.count, stations.baseAddress,
+                                                stations.count, &turns, count)
+            return status.code == MCG_OK ? turns : nil
+        }
+    }
+
     func loft(_ sections: [(id: CADID, draft: SketchDraft, frame: SketchFrame)], id: CADID,
               wallThickness: Double? = nil, rail: (draft: SketchDraft, frame: SketchFrame)? = nil) async throws -> Solid {
         try await run {
@@ -1134,32 +1172,22 @@ public final class GeometryService: Sendable {
                 }
                 return (curves, rail.frame.native)
             }
-            return try Self.withCStrings(sections.map(\.id.description)) { names in
-                var curves: [MCGCurve] = []
-                let stations = zip(sections, names).map { section, name in
-                    let sectionCurves = section.draft.entities.compactMap(\.nativeProfileCurve)
-                    curves.append(contentsOf: sectionCurves)
-                    return MCGLoftSection(frame: section.frame.native, id: name, count: sectionCurves.count)
-                }
-                return try curves.withUnsafeBufferPointer { profileBuffer in
-                    try stations.withUnsafeBufferPointer { stationBuffer in
-                        try id.description.withCString { seed in
-                            try self.makeSolid { out in
-                                if let guide {
-                                    return guide.0.withUnsafeBufferPointer { rails in
-                                        mcg_loft_guides(profileBuffer.baseAddress, profileBuffer.count, stationBuffer.baseAddress,
-                                                        stationBuffer.count, rails.baseAddress, rails.count, guide.1,
-                                                        wallThickness ?? 0, seed, out)
-                                    }
-                                }
-                                if let wallThickness {
-                                    return mcg_loft_hollow(profileBuffer.baseAddress, profileBuffer.count, stationBuffer.baseAddress,
-                                                           stationBuffer.count, wallThickness, seed, out)
-                                }
-                                return mcg_loft(profileBuffer.baseAddress, profileBuffer.count, stationBuffer.baseAddress,
-                                                stationBuffer.count, seed, out)
+            return try Self.withLoftSections(sections) { profileBuffer, stationBuffer in
+                try id.description.withCString { seed in
+                    try self.makeSolid { out in
+                        if let guide {
+                            return guide.0.withUnsafeBufferPointer { rails in
+                                mcg_loft_guides(profileBuffer.baseAddress, profileBuffer.count, stationBuffer.baseAddress,
+                                                stationBuffer.count, rails.baseAddress, rails.count, guide.1,
+                                                wallThickness ?? 0, seed, out)
                             }
                         }
+                        if let wallThickness {
+                            return mcg_loft_hollow(profileBuffer.baseAddress, profileBuffer.count, stationBuffer.baseAddress,
+                                                   stationBuffer.count, wallThickness, seed, out)
+                        }
+                        return mcg_loft(profileBuffer.baseAddress, profileBuffer.count, stationBuffer.baseAddress,
+                                        stationBuffer.count, seed, out)
                     }
                 }
             }
@@ -3257,7 +3285,7 @@ public final class GeometryService: Sendable {
         return result
     }
 
-    private static func withCStrings<T>(_ strings: [String], _ body: ([UnsafePointer<CChar>?]) throws -> T) throws -> T {
+    private static func withCStrings<T>(_ strings: [String], _ body: ([UnsafePointer<CChar>?]) throws -> T) rethrows -> T {
         var storage: [CChar] = [], offsets: [Int] = []
         offsets.reserveCapacity(strings.count)
         for string in strings {
