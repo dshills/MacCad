@@ -380,6 +380,10 @@ On [Aludra](../Examples/README.md#114-aludra-precision-slide), the orange hexago
 
 When a solid round pin slides sideways past a parallel extrusion, Adaptive checks where the pin center passes closest to each line, circular arc and corner of the end profile. It also checks crossings of thin walls and through holes. Either the pin or the extrusion can move. The motion must be perpendicular to the pin axis. Skew travel and more general profiles use the broader interval checks.
 
+A round pin or a tube with one concentric through bore can also slide sideways past other stationary solids. The outside sweeps two semicircles joined by straight sides. The part of the bore that stays empty is the overlap of the two end openings. Once the stroke reaches the bore diameter, no open area remains inside the sweep.
+
+Try [Umbra](../Examples/README.md#122-umbra-bore-gauge). The 56 mm opening travels 32 mm around a fixed 23.6 mm hollow probe. Set **Scan** to **62 mm** and **Gap against** to **Hollow probe**. A minimum of **0.20 mm** clears both ways. Set **0.21 mm** to flag the starting position.
+
 On the [Centauri comparator](../Examples/README.md#100-centauri-comparator), set **Scan** to 132 mm and check a 0.21 mm gap against **Gauge shoe**. The five Quick poses miss the rounded nose. In **Sampled Positions**, the first shortfall is near 61.919 mm. The tightest gap occurs a little later, at 62.37 mm.
 
 **Concentric rotation.** A turn preserves the gap between a rotating and stationary body if either body is rotationally symmetric around the motion axis. MacCad recognizes centered circular walls, cones, toroidal faces and end planes normal to the axis. A keyway or off-center hole breaks that symmetry. A translating screw nut still needs its own travel check.

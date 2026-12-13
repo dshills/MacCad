@@ -615,6 +615,36 @@ final class AssemblyMotionTests: XCTestCase {
         }
     }
 
+    @MainActor func testTransverseSleevePreservesOnlyTheBoreSharedThroughoutTheStroke() async throws {
+        let service = geometry, frame = SketchFrame(.xy)
+        let ring = SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 5)),
+                                          SketchEntity(.circle(center: .zero, radius: 8))])
+        let tools = try await service.extrude(ring, frame: frame, start: 0, distance: 4)
+        let sleeve = try XCTUnwrap(tools.first?.solid)
+        let studs = try await service.extrude(.circleDraft(Point2(3, 0), radius: 1.9), frame: frame, start: 0, distance: 4)
+        let stud = try XCTUnwrap(studs.first?.solid)
+        for stroke in [6.0, 10, 14] {
+            let travel = SIMD3(stroke, 0, 0)
+            let swept = try await service.sliderEnvelope(of: sleeve, travel: travel)
+            let envelope = try XCTUnwrap(swept)
+            let properties = try await service.properties(of: envelope)
+            // At 6 mm the intersection of the two bore disks consists
+            // of two circular segments with a common 8 mm chord.
+            let empty = stroke == 6 ? 50 * acos(0.6) - 24 : 0
+            XCTAssertEqual(properties.volume, 4 * (64 * .pi + 16 * stroke - empty), accuracy: 1e-5)
+            let relation = try await service.stlShellRelation(between: envelope, and: stud)
+            if stroke == 6 {
+                XCTAssertEqual(relation.distance, 0.1, accuracy: 1e-6)
+                XCTAssertEqual(relation.overlap, 0)
+            } else {
+                XCTAssertGreaterThan(relation.overlap, 0)
+            }
+        }
+        let pinSweep = try await service.sliderEnvelope(of: stud, travel: SIMD3(-3, 4, 0))
+        let solid = try await service.properties(of: XCTUnwrap(pinSweep))
+        XCTAssertEqual(solid.volume, 4 * (.pi * 1.9 * 1.9 + 19), accuracy: 1e-5)
+    }
+
     @MainActor func testLongSleeveSlideProvesTheRunningGapInBothDirections() async throws {
         let service = geometry
         let history = makeHistory(geometry: service)

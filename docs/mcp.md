@@ -1193,6 +1193,8 @@ In [Sextans](../Examples/README.md#83-sextans-limit-gauge), use **Ground stop** 
 
 In the [drilled Sextans](../Examples/README.md#84-sextans-drilled-bezel), use **Plinth** for `clearanceBodyID` in `maccad_check_travel`. At a full turn, `minimumClearanceMM` of 0.24 clears the perforated ring and 0.26 reports a shortfall. Switch the target to **Ground stop** and check 0.12 mm. The closest stop pose is at 112.37° on this version.
 
+For a tube moving sideways, open [Umbra](../Examples/README.md#122-umbra-bore-gauge). Call `maccad_check_travel` for **Scan** with `target: 62`, `clearanceBodyID` set to the ID of **Hollow probe** and `minimumClearanceMM: 0.2`. The four intervals should all read `clear`. With a 0.21 mm requirement, expect `belowMinimum` at 30 mm without any overlap.
+
 For a polygon slide, open [Aludra](../Examples/README.md#114-aludra-precision-slide). Call `maccad_check_travel` for **Traverse** with `target: 125`, the **Datum rail** ID as `clearanceBodyID` and `minimumClearanceMM: 0.125`. Expect `clear` across four intervals. At `0.13` expect `belowMinimum` at 25 mm and no sampled overlap. Use `maccad_measure` with `kind: "clearance"` between **Hex shoe** and **Datum rail** to check the gap at either end.
 
 To check a tapered shoe, use `maccad_edit_feature` to replace **Hex shoe** with a copy of its feature record with `parameters.draftAngle` set to `0.2792526803190927` (16° in radians). Repeat the travel checks at the new revision. The top narrows while the base still sets the same 0.125 mm gap.

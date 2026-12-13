@@ -12838,6 +12838,41 @@ TopoDS_Face sweptPolygonCap(const TopoDS_Face &cap, const gp_Ax3 &basis, double 
     return !face.IsNull() && shellCapAreaMatches(face, area) ? face : TopoDS_Face{};
 }
 
+// A transverse cylinder sweeps a stadium. For an annular section,
+// a point remains empty only if it stays in the bore for the entire
+// stroke. Squared distance to the moving center is convex in time,
+// so it suffices to intersect the two endpoint bore disks.
+TopoDS_Face sweptRoundCap(const RoundStock &stock, const gp_Vec &delta) {
+    const gp_Ax2 plane(gp_Pnt(), stock.axis, gp_Dir(delta));
+    const auto x = gp_Vec(plane.XDirection()), y = gp_Vec(plane.YDirection());
+    const double length = delta.Magnitude(), radius = stock.radius, bore = stock.bore;
+    const auto far = plane.Translated(x * length);
+    const auto arc = [&](const gp_Ax2 &frame, double r, double center, double half) {
+        return BRepBuilderAPI_MakeEdge(gp_Circ(frame, r), center - half, center + half).Edge();
+    };
+    BRepBuilderAPI_MakeWire outer;
+    outer.Add(arc(far, radius, 0, kPi / 2));
+    outer.Add(BRepBuilderAPI_MakeEdge(far.Location().Translated(y * radius), plane.Location().Translated(y * radius)).Edge());
+    outer.Add(arc(plane, radius, kPi, kPi / 2));
+    outer.Add(BRepBuilderAPI_MakeEdge(plane.Location().Translated(-y * radius), far.Location().Translated(-y * radius)).Edge());
+    if (!outer.IsDone()) { return {}; }
+    BRepBuilderAPI_MakeFace cap(gp_Pln(plane), outer.Wire(), true);
+    double area = kPi * radius * radius + 2 * radius * length;
+    if (length < 2 * bore) {
+        // Reject a near-degenerate lens rather than report a false contact.
+        if (2 * bore - length <= tolerance || length <= tolerance) { return {}; }
+        const double half = std::acos(length / (2 * bore));
+        BRepBuilderAPI_MakeWire hole;
+        hole.Add(arc(plane, bore, 0, half));
+        hole.Add(arc(far, bore, kPi, half));
+        if (!hole.IsDone()) { return {}; }
+        cap.Add(TopoDS::Wire(hole.Wire().Reversed()));
+        area -= 2 * bore * bore * half - length * bore * std::sin(half);
+    }
+    if (!cap.IsDone() || !shellCapAreaMatches(cap.Face(), area)) { return {}; }
+    return TopoDS::Face(cap.Face().Moved(translationLocation(gp_Vec(stock.start.XYZ()))));
+}
+
 struct SliderSweep { TopoDS_Face cap; gp_Vec length; };
 std::optional<SliderSweep> sliderSweep(const TopoDS_Shape &shape, const gp_Vec &delta) {
     const gp_Dir axis(delta);
@@ -12847,6 +12882,13 @@ std::optional<SliderSweep> sliderSweep(const TopoDS_Shape &shape, const gp_Vec &
         return SliderSweep{prism->trailing, delta + gp_Vec(axis) * prism->depth};
     }
     const auto faces = mapShapes(shape, TopAbs_FACE);
+    if (faces.Extent() == 3 || faces.Extent() == 4) {
+        if (const auto stock = rightCylinderStock(shape); stock && std::abs(stock->axis.Dot(axis)) <= 1e-14) {
+            const auto cap = sweptRoundCap(*stock, delta);
+            if (!cap.IsNull()) { return SliderSweep{cap, gp_Vec(stock->axis) * stock->length}; }
+        }
+        return std::nullopt;
+    }
     if (faces.Extent() < 5 || faces.Extent() > 18) { return std::nullopt; }
     for (int i = 1; i <= faces.Extent(); ++i) {
         const BRepAdaptor_Surface surface(TopoDS::Face(faces(i)));

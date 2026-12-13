@@ -1469,3 +1469,13 @@ Change `jacket` from **2 to 5 mm**. In **Measure → Wall Thickness**, click the
 | [![A perforated mask above a plain reflection of the screen](screenshots/121-mirach-plain.png)](screenshots/121-mirach-plain.png) | [![The 49 points of light spell CAD in the lower mirror](screenshots/121-mirach-lit.png)](screenshots/121-mirach-lit.png) |
 
 On a Mac with Studio ray tracing, recall **Unshaded reflection**. In **Photo Studio**, turn on **Shadows in Reflections** or recall **Projected letters**. Light passes through 49 holes in the mask onto a screen at the back. The polished steel base shows **CAD** in dots. Look at the A in the mask to see how the model accounts for the mirror.
+
+### 122 Umbra Bore Gauge
+
+[Editable gauge](122%20Umbra%20Bore%20Gauge.maccad) · [Check a transverse slide](../docs/solid-modeling.md#check-a-transverse-slide) · [MCP](../docs/mcp.md#check-assembly-travel)
+
+| Scan at 30 mm | Scan at 62 mm |
+| --- | --- |
+| [![The stationary probe sits just inside the right edge of the orange ring](screenshots/122-umbra-home.png)](screenshots/122-umbra-home.png) | [![The ring slides under the blue arm to the other side of the probe](screenshots/122-umbra-far.png)](screenshots/122-umbra-far.png) |
+
+In **Assembly Motion**, change **Scan** from **30 to 62 mm**. In **Check Travel**, select **Adaptive**, choose **Hollow probe** for **Gap against** and enter **0.20 mm** for **Minimum gap**. The 56 mm bore clears the probe over all four intervals. Raise the minimum to **0.21 mm** to flag the first position. Apply the move on a copy and try the return stroke.
