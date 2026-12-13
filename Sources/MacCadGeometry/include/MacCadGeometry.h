@@ -151,6 +151,9 @@ MCGStatus mcg_make_box(double width, double depth, double height, MCGShape **out
 typedef enum { MCG_SWEEP_NEW_BODY, MCG_SWEEP_JOIN, MCG_SWEEP_CUT, MCG_SWEEP_THROUGH_CUT } MCGSweepMode;
 MCGStatus mcg_extrude(const MCGCurve *curves, size_t count, MCGFrame frame, double start,
                       double distance, MCGSweepMode mode, MCGSolids **out);
+// External tooth profile in XY. Total turn in radians about +Z between the two end faces.
+MCGStatus mcg_helical_gear(const MCGCurve *curves, size_t count, double width, double twist,
+                           const char *startKey, const char *endKey, MCGShape **out);
 MCGStatus mcg_extrude_tapered(const MCGCurve *curves, size_t count, MCGFrame frame, double start,
                               double distance, double draftAngle, MCGSweepMode mode, MCGSolids **out);
 MCGStatus mcg_extrude_to_plane(const MCGCurve *curves, size_t count, MCGFrame frame, MCGPlane end,

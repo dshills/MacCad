@@ -19,7 +19,7 @@ extension MacCadMCP {
     private static let gearFields: [String: ModelInputError.Field] = [
         "teeth": .gearTeeth, "module": .gearModule, "faceWidth": .amount, "boreDiameter": .gearBore,
         "rimThickness": .gearRim, "toothThinning": .gearThinning, "phaseDegrees": .gearPhase,
-        "pressureAngleDegrees": .gearPressure, "profileShift": .gearProfileShift
+        "pressureAngleDegrees": .gearPressure, "profileShift": .gearProfileShift, "helixAngleDegrees": .gearHelix
     ]
 
     private static let rackFields: [String: ModelInputError.Field] = [
@@ -74,14 +74,17 @@ extension MacCadMCP {
         var arguments = gearArguments(teeth: SpurGearParameters.teethRange, module: SpurGearParameters.moduleRange,
                                       width: SpurGearParameters.faceWidthRange, fields: gearFields)
         let phase = SpurGearParameters.phaseRange, rim = SpurGearParameters.rimThicknessRange
-        let shift = SpurGearParameters.profileShiftRange
+        let shift = SpurGearParameters.profileShiftRange, helix = SpurGearParameters.helixAngleRange
         arguments["boreDiameter"] = ["type": "number", "minimum": 0] as Object
         arguments["rimThickness"] = ["type": "number", "minimum": rim.lowerBound, "maximum": rim.upperBound] as Object
         arguments["profileShift"] = ["type": "number", "minimum": shift.lowerBound, "maximum": shift.upperBound,
                                       "description": "External gear only. Unitless coefficient, default zero. Multiply by module for the radial shift in mm."] as Object
         arguments["phaseDegrees"] = ["type": "number", "minimum": phase.lowerBound * 180 / .pi,
                                      "maximum": phase.upperBound * 180 / .pi] as Object
-        return tool("spur_gear", "Preview a spur gear at the local XY origin, width along +Z. Lengths are in mm. Match module and pressureAngleDegrees (14.5–25, default 20) on mating parts. For 12–60 external teeth, optional unitless profileShift (−0.5 to 0.5) changes the root and tip diameters and tooth thickness while preserving pitch diameter. Supply a valid numeric starting shift even with formulas when needed to avoid undercut, e.g. 0.4 for 12 teeth at 20°. The preview reports profileShiftMM and basePitchMM. Omit rimThickness. A bore must be zero or at least 0.002 mm and leave 0.1 mm radially below the roots. For an internal ring use 34–60 teeth and numeric rimThickness measured outward from the roots. Omit profileShift and boreDiameter. Optional toothThinning reduces tooth thickness at pitch by up to one quarter of the module. Optional phaseDegrees turns the first tooth center counterclockwise from +X about +Z. Both default to zero. To edit, supply replace with the enabled gear feature ID and full definition. Resend formulas to keep them or pass an empty formulas object to clear them.",
+        arguments["helixAngleDegrees"] = ["type": "number", "minimum": helix.lowerBound * 180 / .pi,
+                                          "maximum": helix.upperBound * 180 / .pi,
+                                          "description": "External only. Positive angles turn counterclockwise as Z increases, viewed from +Z."] as Object
+        return tool("spur_gear", "Preview a spur or helical gear at the local XY origin, width along +Z. Lengths are in mm. Match transverse module and pressureAngleDegrees (14.5–25, default 20) on mating parts. For 12–60 external teeth, optional unitless profileShift (−0.5 to 0.5) changes the root and tip diameters and tooth thickness while preserving pitch diameter. Supply a valid numeric starting shift even with formulas when needed to avoid undercut, e.g. 0.4 for 12 teeth at 20°. The preview reports profileShiftMM and basePitchMM. Omit rimThickness. Optional helixAngleDegrees (−45 to 45 at the pitch circle) uses positive for right-hand, negative for left-hand, zero for straight teeth. Keep total faceTwistDegrees within ±90. Use opposite angles on parallel-axis mates. A bore must be zero or at least 0.002 mm and leave 0.1 mm radially below the roots. For an internal ring use 34–60 teeth and numeric rimThickness measured outward from the roots. Omit profileShift, helixAngleDegrees and boreDiameter. Optional toothThinning reduces tooth thickness at pitch by up to one quarter of the module. Optional phaseDegrees turns the first tooth center counterclockwise from +X about +Z at the starting face. Both default to zero. To edit, supply replace with the enabled gear feature ID and full definition. Resend formulas to keep them or pass an empty formulas object to clear them.",
                     arguments, requiring: ["revision", "teeth", "module", "faceWidth"])
     }
 
@@ -106,11 +109,15 @@ extension MacCadMCP {
 
     func spurGear(_ args: Arguments, in part: PartEvaluation, componentID: CADID?) throws -> Feature {
         let phase: Double = try args.optional("phaseDegrees") ?? 0
+        let helix: Double? = try args.optional("helixAngleDegrees")
+        guard helix == nil || args.values["rimThickness"] == nil else {
+            throw MCPFailure("Omit helixAngleDegrees on an internal ring.")
+        }
         let gear = try SpurGearParameters(teeth: args.required("teeth"), module: args.required("module"),
                                           faceWidth: args.required("faceWidth"), boreDiameter: args.optional("boreDiameter") ?? 0,
                                           toothThinning: args.optional("toothThinning") ?? 0, phase: phase * .pi / 180,
                                           rimThickness: args.optional("rimThickness"), pressureAngleRadians: gearPressureAngle(args),
-                                          profileShift: args.optional("profileShift") ?? 0)
+                                          profileShift: args.optional("profileShift") ?? 0, helixAngle: (helix ?? 0) * .pi / 180)
         return try hardwareFeature(.spurGear(gear), fields: Self.gearFields, args: args, in: part, componentID: componentID)
     }
 

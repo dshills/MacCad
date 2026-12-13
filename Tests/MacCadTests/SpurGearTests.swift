@@ -6,6 +6,86 @@ import XCTest
 @testable import MacCadCore
 
 final class SpurGearTests: XCTestCase {
+    func testHelixUsesTransverseDimensionsAndLimitsTotalFaceTwist() throws {
+        let limit = SpurGearParameters.maximumHelixAngle(pitchDiameter: 40, faceWidth: 80)
+        let initial = try SpurGearParameters(teeth: 20, module: 2, faceWidth: 80)
+        let formula = FeatureExpression(field: .gearHelix, formula: try .init("inclination", unit: .mm))
+        let raw = Feature.Parameters.spurGear(initial)
+        for angle in [-limit, limit] {
+            let parameters = ["inclination": ParameterValue(kind: .angle, value: angle)]
+            guard case .spurGear(let gear) = try raw.resolving([formula], parameters: parameters) else {
+                return XCTFail("Expected a gear.")
+            }
+            XCTAssertEqual(gear.helixAngle, angle)
+            XCTAssertEqual(abs(gear.faceTwist), .pi / 2, accuracy: 1e-12)
+            XCTAssertEqual(gear.pitchDiameter, initial.pitchDiameter)
+            XCTAssertEqual(gear.basePitch, initial.basePitch)
+            let saved = try JSONEncoder().encode(gear)
+            XCTAssertEqual(try JSONDecoder().decode(SpurGearParameters.self, from: saved), gear)
+        }
+        let legacy = try JSONEncoder().encode(initial)
+        XCTAssertFalse(String(decoding: legacy, as: UTF8.self).contains("helixAngle"))
+        XCTAssertEqual(try JSONDecoder().decode(SpurGearParameters.self, from: legacy).helixAngle, 0)
+        for angle in [limit + 0.001, -limit - 0.001, .nan, .infinity] {
+            XCTAssertThrowsError(try SpurGearParameters(teeth: 20, module: 2, faceWidth: 80, helixAngle: angle))
+        }
+        XCTAssertThrowsError(try SpurGearParameters(teeth: 20, module: 2, faceWidth: 4, helixAngle: .pi / 4 + 0.01))
+        XCTAssertThrowsError(try SpurGearParameters(teeth: 40, module: 2, faceWidth: 4, rimThickness: 3, helixAngle: 0.1))
+    }
+
+    func testHelicalGearTurnsAtConstantRateWithoutChangingSectionOrBore() async throws {
+        let service = geometry, id = CADID()
+        func gear(_ angle: Double) throws -> SpurGearParameters {
+            try SpurGearParameters(teeth: 18, module: 2, faceWidth: 14, boreDiameter: 10, toothThinning: 0.1,
+                                   phase: 0.13, helixAngle: angle)
+        }
+        let straight = try gear(0)
+        let profile = try straight.profile(id: id)
+        let corner = try XCTUnwrap(profile.entities.first?.curve.point(.start))
+        let base = try await service.spurGear(straight, id: id)
+        let original = try await service.scene(for: base)
+        let originalFaces = Set(original.mesh.faceReferences.values)
+        for angle in [-0.36, 0.36] {
+            let solid = try await service.spurGear(gear(angle), id: id)
+            let scene = try await service.scene(for: solid)
+            let mesh = scene.mesh
+            let caps = Set(mesh.planarFaceKeys.compactMap { mesh.faceReferences[$0] })
+            XCTAssertEqual(caps.count, 2)
+            XCTAssertTrue(Set(mesh.faceReferences.values) == originalFaces, "Face references changed with helix angle.")
+            XCTAssertTrue(Set(mesh.edgeReferences.values) == Set(original.mesh.edgeReferences.values),
+                          "Edge references changed with helix angle.")
+            XCTAssertTrue(Set(mesh.vertexReferences.values) == Set(original.mesh.vertexReferences.values),
+                          "Vertex references changed with helix angle.")
+            XCTAssertTrue(mesh.circularEdges.contains { abs($0.radius - 5) < 1e-6 })
+            assertSolid(scene.properties, volume: original.properties.volume, volumeAccuracy: 1e-4)
+            // Inspect an actual through-section, independent of the visual tessellation.
+            let section = try await service.section(of: solid, origin: SIMD3(0, 0, 5), normal: SIMD3(0, 0, 1))
+            let slice = try XCTUnwrap(section)
+            XCTAssertEqual(slice.area, original.properties.volume / 14, accuracy: 1e-4)
+            for (height, surface) in [(5.0, slice.mesh), (14.0, mesh)] {
+                let theta = height * tan(angle) / 18
+                let target = SIMD3(corner.x * cos(theta) - corner.y * sin(theta),
+                                   corner.y * cos(theta) + corner.x * sin(theta), height)
+                let error = surface.vertices.map { simd_distance($0.position + surface.origin, target) }.min()
+                XCTAssertLessThan(try XCTUnwrap(error), 0.0001)
+            }
+        }
+    }
+
+    func testQuarterTurnHelicalPinionExchangesAsOneSolidWithAnOpenCenter() async throws {
+        let service = geometry
+        let width = 12 * Double.pi / 2
+        let p = try SpurGearParameters(teeth: 12, module: 2, faceWidth: width, boreDiameter: 6,
+                                      phase: -0.1, profileShift: 0.35, helixAngle: .pi / 4)
+        let solid = try await service.spurGear(p, id: CADID())
+        let before = try await service.properties(of: solid)
+        let exchanged = try await roundTripSTEP(solid, geometry: service)
+        let after = try await service.properties(of: exchanged)
+        assertSolid(after, volume: before.volume, volumeAccuracy: 0.001)
+        let mesh = try await service.mesh(for: exchanged)
+        XCTAssertTrue(mesh.circularEdges.contains { abs($0.radius - 3) < 1e-5 })
+    }
+
     func testNegativeProfileShiftReducesDiametersAndToothThicknessAtFixedPitch() throws {
         let shift = FeatureExpression(field: .gearProfileShift, formula: try .init("correction", unit: .inch))
         let raw = Feature.Parameters.spurGear(try .init(teeth: 36, module: 2, faceWidth: 4, toothThinning: 0.1))
@@ -543,7 +623,7 @@ extension SpurGearTests {
         let gear = try XCTUnwrap(doc.selectedRecord)
         let body = try doc.firstBody()
         XCTAssertEqual(InlineSolidDimension.fields(of: gear.parameters).map { $0.0 },
-                       [.gearTeeth, .gearModule, .amount, .gearBore, .gearThinning, .gearPhase, .gearPressure, .gearProfileShift])
+                       [.gearTeeth, .gearModule, .amount, .gearBore, .gearThinning, .gearPhase, .gearPressure, .gearProfileShift, .gearHelix])
         XCTAssertEqual(Set(gear.expressions.map(\.field)), [.gearTeeth, .amount])
         doc.editFeature(gear.id)
         XCTAssertEqual(doc.command?.gearTeeth, "tooth_count")

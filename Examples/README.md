@@ -12,6 +12,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Fit helical gears | [Straighten the Mirzam drive](#181-mirzam-helical-drive) | [Helical gears](../docs/solid-modeling.md#mesh-two-helical-gears) |
 | Twist a hollow loft | [Turn the columns on Thalassa](#180-thalassa-twist-column) | [Twist a polygon loft](../docs/solid-modeling.md#twist-a-polygon-loft) |
 | Set the angle of a hex socket | [Turn the Lesath driver](#179-lesath-index-socket) | [Vertex Angle](../docs/sketching.md#set-the-first-vertex-angle) |
 | Weigh linked parts and export a CSV | [Change one sleeve on Zaniah](#178-zaniah-gauge-set) | [Parts list](../docs/shop-drawings.md#weigh-a-parts-list) |
@@ -2274,3 +2275,15 @@ Open the [twin helix](163%20Almach%20Twin%20Helix.maccad) and recall **Light fro
 1. Open a copy and recall **Colonnade**. Follow one corner of the blue **Spire** from base to rim. It turns **90°** over five spans. The two shorter columns twist in the opposite direction.
 2. In **Model → Parameters…**, set `turn` to **8 deg** and choose **Preview → Apply**. The center now turns **40°**. The dark lips and gold rims follow the openings.
 3. Measure the **Spire** body alone. Its volume rises from **114,495 mm³** to **116,016 mm³** as the walls straighten. The openings stay the same size.
+
+### 181 Mirzam Helical Drive
+
+[Editable gearbox](181%20Mirzam%20Helical%20Drive.maccad) · [Helical gears](../docs/solid-modeling.md#mesh-two-helical-gears) · [MCP](../docs/mcp.md#mesh-two-helical-gears)
+
+| Opposite 20° helices | Straight teeth |
+| --- | --- |
+| [![A brass pinion and steel wheel with helical teeth mounted on a cobalt gearbox](screenshots/181-mirzam.png)](screenshots/181-mirzam.png) | [![The same two gears with straight teeth and unchanged shaft spacing](screenshots/181-mirzam-straight.png)](screenshots/181-mirzam-straight.png) |
+
+1. Open a copy and recall **Gearbox**. The brass **Pinion** has 20 teeth. Its right-hand helix meshes with a left-hand helix on the 30-tooth steel **Wheel**.
+2. Check clearance between **Pinion** and **Wheel** in this pose. Expect about **0.124 mm** with zero overlap.
+3. In **Model → Parameters…**, change `helix` from **20 deg** to **0 deg** and choose **Preview → Apply**. Both gears straighten. Their centers stay **50 mm** apart and clearance in this pose becomes about **0.132 mm**.

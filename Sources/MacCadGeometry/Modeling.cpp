@@ -2331,11 +2331,34 @@ private:
     bool preserveRims;
 };
 
+// A screw sweep preserves the same edge and vertex ancestry as a prism.
+// Faces are published in source order, two caps followed by one wall per
+// profile entity. Intersect wall incidence with the caps to recover the
+// start/end/lateral roles without relying on geometric tolerances.
+void tagSweptProfileIncidences(MCGShape &shape, const std::array<ShapeMap, 3> &topology,
+                               const std::vector<ProfileCurve> &walls) {
+    auto all = emptyContributions(topology);
+    for (const auto kind : {TopAbs_EDGE, TopAbs_VERTEX}) {
+        const auto first = mapShapes(shape.tags[0].shape, kind);
+        const auto last = mapShapes(shape.tags[1].shape, kind);
+        for (size_t i = 0; i < walls.size(); ++i) {
+            for (TopExp_Explorer it(shape.tags[i + 2].shape, kind); it.More(); it.Next()) {
+                const auto &part = it.Current();
+                const auto role = first.Contains(part) ? &Contributions::retained
+                                : last.Contains(part) ? &Contributions::modified : &Contributions::generated;
+                contribute(all, topology, part, walls[i].key, role);
+            }
+        }
+    }
+    tag(shape.tags, topology, all, true);
+}
+
 MCGStatus finishAnalyticBody(const std::vector<AnalyticBoundaryFace> &faces, double expectedVolume,
                              const std::string &operation, const char *seed, MCGShape **out,
                              double rimTolerance = Precision::Confusion(), double volumeTolerance = 1e-6,
                              bool preserveRims = false, std::optional<size_t> cavityFace = std::nullopt,
-                             bool singleFaceShells = false, bool preserveMeasuredVolume = false) {
+                             bool singleFaceShells = false, bool preserveMeasuredVolume = false,
+                             const std::vector<ProfileCurve> *profileWalls = nullptr) {
     const auto invalid = status(MCG_INVALID_SHAPE, "OCCT could not close the faces into one valid solid.");
     CircularRimSewing sewing(rimTolerance, preserveRims);
     ShapeMap shells;
@@ -2400,9 +2423,14 @@ MCGStatus finishAnalyticBody(const std::vector<AnalyticBoundaryFace> &faces, dou
         result->tags.push_back({finalFaces(ordinal), source.key, static_cast<uint32_t>(ordinal)});
         if (source.cap >= 0) { result->sweepCapTags[source.cap] = result->tags.size(); }
     }
-    tagAnalyticIncidences(*result, topology[MCG_EDGE], TopAbs_EDGE, (operation + "-edge").c_str(), 0, faces.size(), 2);
-    tagAnalyticIncidences(*result, topology[MCG_VERTEX], TopAbs_VERTEX, (operation + "-vertex").c_str(),
-                          faces.size(), result->tags.size(), 2);
+    if (profileWalls) {
+        if (profileWalls->size() + 2 != faces.size()) { return invalid; }
+        tagSweptProfileIncidences(*result, topology, *profileWalls);
+    } else {
+        tagAnalyticIncidences(*result, topology[MCG_EDGE], TopAbs_EDGE, (operation + "-edge").c_str(), 0, faces.size(), 2);
+        tagAnalyticIncidences(*result, topology[MCG_VERTEX], TopAbs_VERTEX, (operation + "-vertex").c_str(),
+                              faces.size(), result->tags.size(), 2);
+    }
     *out = result.release();
     return status();
 }
@@ -3879,6 +3907,149 @@ MCGStatus mcg_loft_paired(const MCGCurve *curves, size_t curveCount, const MCGLo
 MCGStatus mcg_loft_hollow(const MCGCurve *curves, size_t curveCount, const MCGLoftSection *sections,
                           size_t sectionCount, double wallThickness, const char *seed, MCGShape **out) {
     return loftSections(curves, curveCount, sections, sectionCount, wallThickness, seed, out);
+}
+
+namespace {
+// Two-point Hermite interpolant of exp(i * twist * v) in Bernstein form.
+// Match m derivatives (including value) at each rim. The relative position
+// error is bounded by (|twist|/2)^(2m)/(2m)! since v(1-v) <= 1/4. Even
+// at a quarter turn degree 13 suffices for less than 1e-9 mm on a gear.
+std::vector<gp_XY> gearRotationPoles(double twist) {
+    int m = 3;
+    double bound = std::pow(twist / 2, 6) / 720;
+    while (bound > 1e-12 && m < 7) {
+        bound *= twist * twist / (4 * (2 * m + 1) * (2 * m + 2));
+        ++m;
+    }
+    const int n = 2 * m - 1;
+    const double c = std::cos(twist), s = std::sin(twist);
+    std::vector<gp_XY> poles(n + 1);
+    for (int i = 0; i < m; ++i) {
+        gp_XY term(1, 0), sum = term;
+        for (int k = 1; k <= i; ++k) {
+            term = gp_XY(-term.Y(), term.X()) * (twist * (i - k + 1) / (k * (n - k + 1)));
+            sum += term;
+        }
+        poles[i] = sum;
+        poles[n - i] = gp_XY(c * sum.X() + s * sum.Y(), s * sum.X() - c * sum.Y());
+    }
+    return poles;
+}
+
+TopoDS_Face gearWall(const MCGCurve &edge, const std::vector<gp_XY> &rotation, double width, double twist) {
+    if (edge.kind == MCG_CIRCLE) {
+        return BRepBuilderAPI_MakeFace(gp_Cylinder(gp_Ax3(), edge.radius), 0, kTwoPi, 0, width).Face();
+    }
+    auto section = splinePoles(edge);
+    int count = 4;
+    double weight = 1;
+    if (edge.kind == MCG_LINE) {
+        count = 2;
+        section[1] = edge.end;
+    } else if (edge.kind == MCG_ARC) {
+        // The tip and root arcs are exact rational quadratics in every section.
+        count = 3;
+        weight = std::cos(edge.sweep / 2);
+        for (int i = 0; i < count; ++i) {
+            const double angle = edge.startAngle + i * edge.sweep / 2;
+            const double r = i == 1 ? edge.radius / weight : edge.radius;
+            section[i] = {r * std::cos(angle), r * std::sin(angle)};
+        }
+    }
+    const int rows = static_cast<int>(rotation.size());
+    NCollection_Array2<gp_Pnt> poles(1, count, 1, rows);
+    NCollection_Array2<double> weights(1, count, 1, rows);
+    for (int i = 0; i < count; ++i) {
+        const auto p = section[i];
+        for (int j = 0; j < rows; ++j) {
+            const auto &r = rotation[j];
+            poles(i + 1, j + 1) = gp_Pnt(p.x * r.X() - p.y * r.Y(), p.y * r.X() + p.x * r.Y(),
+                                           width * j / (rows - 1));
+            weights(i + 1, j + 1) = i == 1 ? weight : 1;
+        }
+    }
+    const occ::handle<Geom_Surface> surface = new Geom_BezierSurface(poles, weights);
+    BRepBuilderAPI_MakeFace builder(surface, 0, 1, 0, 1, Precision::Confusion());
+    if (!builder.IsDone()) { return {}; }
+    const auto face = builder.Face();
+    if (edge.kind == MCG_ARC) {
+        // Keep the rims selectable as analytic circles, including after STEP exchange.
+        BRep_Builder edit;
+        for (TopExp_Explorer it(face, TopAbs_EDGE); it.More(); it.Next()) {
+            const auto rim = TopoDS::Edge(it.Current());
+            double first, last;
+            const auto trim = BRep_Tool::CurveOnSurface(rim, face, first, last);
+            const double v = trim->Value((first + last) / 2).Y();
+            if (v > 0.25 && v < 0.75) { continue; }
+            const bool end = v > 0.5;
+            const double angle = edge.startAngle + (end ? twist : 0);
+            const gp_Ax2 axes(gp_Pnt(0, 0, end ? width : 0), gp_Dir(0, 0, 1), gp_Dir(std::cos(angle), std::sin(angle), 0));
+            if (!replaceEdgeCurve(edit, rim, new Geom_Circle(axes, edge.radius), 0, edge.sweep)) { return {}; }
+        }
+    }
+    return face;
+}
+}
+
+MCGStatus mcg_helical_gear(const MCGCurve *curves, size_t count, double width, double twist,
+                           const char *startKey, const char *endKey, MCGShape **out) {
+    if (!out) { return status(MCG_INVALID_INPUT, "A gear output is required."); }
+    *out = nullptr;
+    if (!curves || count < 3 || count > 60 * 16 + 1 || !startKey || !*startKey || !endKey || !*endKey) {
+        return status(MCG_INVALID_INPUT, "Supply an external gear profile and both cap identifiers.", MCG_INPUT_PROFILE);
+    }
+    if (!(width >= 0.1 && width <= 1000 && std::abs(twist) <= kPi / 2 + 1e-12)) {
+        return status(MCG_INVALID_INPUT, "Use a gear width of 0.1–1,000 mm and at most 90° total twist.", MCG_INPUT_AMOUNT);
+    }
+    return guarded([&] {
+        try {
+            const gp_Pln base{gp_Ax3()};
+            std::vector<ProfileCurve> section;
+            section.reserve(count);
+            for (size_t i = 0; i < count; ++i) {
+                const auto &edge = curves[i];
+                if (edge.kind == MCG_ARC || edge.kind == MCG_CIRCLE) {
+                    if (edge.center.x != 0 || edge.center.y != 0 || !dimension(edge.radius)
+                        || (edge.kind == MCG_ARC && !(std::isfinite(edge.startAngle) && edge.sweep > 0 && edge.sweep < kPi / 2))) {
+                        return status(MCG_INVALID_INPUT, "Use concentric tooth arcs and a centered bore.", MCG_INPUT_PROFILE);
+                    }
+                } else if ((edge.kind != MCG_LINE && edge.kind != MCG_SPLINE)
+                           || !localProfilePoint(edge.start) || !localProfilePoint(edge.end)) {
+                    return status(MCG_INVALID_INPUT, "Supply valid tooth edges.", MCG_INPUT_PROFILE);
+                }
+                section.push_back(profileCurve(edge));
+            }
+            const auto loops = classifiedProfileLoops(section, base);
+            if (loops.empty() || loops.size() > 2 || !loops.front().containers.empty()
+                || (loops.size() == 2 && (!isImmediateHole(loops[1], loops[0], 0) || loops[1].curveIndices.size() != 1
+                    || !section[loops[1].curveIndices.front()].isFullCircle()))) {
+                return status(MCG_INVALID_INPUT, "Use one external tooth outline with an optional circular bore.", MCG_INPUT_PROFILE);
+            }
+            auto start = profileFace(loops, 0, base);
+            GProp_GProps area;
+            BRepGProp::SurfaceProperties(start, area, 1e-12);
+            start.Reverse();
+            gp_Trsf placement;
+            placement.SetRotation(base.Axis(), twist);
+            placement.SetTranslationPart(gp_Vec(0, 0, width));
+            const auto top = TopoDS::Wire(loops.front().wire.Moved(TopLoc_Location(placement)));
+            BRepBuilderAPI_MakeFace end(base.Translated(gp_Vec(0, 0, width)), top, true);
+            if (loops.size() == 2) {
+                // The bore seam is straight, independent of the tooth rotation.
+                end.Add(TopoDS::Wire(loops[1].wire.Reversed().Moved(translationLocation(gp_Vec(0, 0, width)))));
+            }
+            std::vector<AnalyticBoundaryFace> faces{{start, startKey, 0}, {end.Face(), endKey, 1}};
+            faces.reserve(count + 2);
+            const auto rotation = gearRotationPoles(twist);
+            for (size_t i = 0; i < count; ++i) {
+                const auto wall = gearWall(curves[i], rotation, width, twist);
+                if (wall.IsNull()) { return status(MCG_INVALID_SHAPE, "Could not build a helical gear wall."); }
+                faces.push_back({wall, subshapeKey("profile", "lateral", section[i].key)});
+            }
+            return finishAnalyticBody(faces, area.Mass() * width, "helical-gear", startKey, out,
+                                      tolerance, 1e-6, false, std::nullopt, false, true, &section);
+        } catch (const ProfileError &error) { return error.diagnostic(); }
+    });
 }
 
 namespace {

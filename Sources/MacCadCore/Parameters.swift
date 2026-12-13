@@ -688,7 +688,7 @@ extension Feature.Parameters {
                 (p.isInternal ? .gearRim : .gearBore, .length), (.gearThinning, .length), (.gearPhase, .angle),
                 (.gearPressure, .angle)
             ]
-            if !p.isInternal { fields.append((.gearProfileShift, .number)) }
+            if !p.isInternal { fields += [(.gearProfileShift, .number), (.gearHelix, .angle)] }
             return fields
         case .socketHeadFastener: return [(.amount, .length)]
         case .leadScrew: return [(.threadDiameter, .length), (.threadPitch, .length), (.threadLength, .length), (.leadStarts, .number)]
@@ -975,7 +975,8 @@ extension Feature.Parameters {
                                                      phase: value(.gearPhase, p.phase),
                                                      rimThickness: p.rimThickness.map { value(.gearRim, $0) },
                                                      pressureAngleRadians: value(.gearPressure, p.pressureAngleRadians),
-                                                     profileShift: value(.gearProfileShift, p.profileShift)))
+                                                     profileShift: value(.gearProfileShift, p.profileShift),
+                                                     helixAngle: value(.gearHelix, p.helixAngle)))
         case .socketHeadFastener(let p):
             return .socketHeadFastener(try SocketHeadFastenerParameters(size: p.size, length: value(.amount, p.length)))
         case .leadScrew(let p):

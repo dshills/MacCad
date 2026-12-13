@@ -49,7 +49,7 @@ The tools available to a client come from the executable it starts. Use `tools/l
 | Task | Create or change | Verify or export |
 | --- | --- | --- |
 | Drive dimensions | [Parameter edits](#edit-a-single-parameter), [formula functions](#use-formula-functions) | [Trace dependencies](#trace-dependencies) |
-| Fit a transmission | [Belt paths](#sketch-a-belt-path), [spur gears](#create-and-edit-a-spur-gear), [profile shift](#shift-a-pinion-profile), [racks](#create-and-edit-a-gear-rack), [rack extensions](#extend-a-gear-rack), [pressure angle](#match-the-pressure-angle) | [Pair placement](#fit-two-spur-gears), [group clearances](#check-clearances-between-groups) |
+| Fit a transmission | [Belt paths](#sketch-a-belt-path), [spur gears](#create-and-edit-a-spur-gear), [helical gears](#mesh-two-helical-gears), [profile shift](#shift-a-pinion-profile), [racks](#create-and-edit-a-gear-rack), [rack extensions](#extend-a-gear-rack), [pressure angle](#match-the-pressure-angle) | [Pair placement](#fit-two-spur-gears), [group clearances](#check-clearances-between-groups) |
 | Match a shaft and bore | [D profiles](#sketch-a-d-shaft-or-double-d-bore), [keyways](#sketch-a-keyed-shaft-and-matching-hub), [straight splines](#sketch-a-splined-shaft-or-bore) | [Profile dimensions](#inspect-a-solved-sketch), [measurements](#measure-trimmed-geometry) |
 | Wind wire, tube or strip | [Helical coil](#create-and-edit-a-helical-coil), [tube](#wind-a-hollow-tube), [strip](#wind-a-rectangular-strip), [taper](#taper-a-coil), [pitch](#vary-coil-pitch) | [Preview a change](#try-a-coil-edit), [compare the feature](#compare-a-feature) |
 | Repeat parts on a route | [Helical pattern](#pattern-a-body-along-a-helix), [path pattern](#copy-a-body-along-a-sketch-curve), [connected curves](#follow-connected-sketch-curves) | [Fixed pitch and seam gap](#set-a-fixed-pitch) |
@@ -859,9 +859,36 @@ Review `maccad_plan_status` before applying. This gear has a 48 mm pitch diamete
 
 For external teeth, omit `rimThickness` and choose 12–60 whole teeth, a module of 0.5–5 mm and a face width of 0.1–1,000 mm. At the default 20° pressure angle, gears with fewer than 18 teeth require a [positive profile shift](#shift-a-pinion-profile). Omit `boreDiameter` or use zero for a solid center. A through bore must be at least 0.002 mm in diameter and leave 0.1 mm of material radially below the tooth roots. The preview reports `style: "external"` and `maximumBoreDiameterMM`, which is 42.8 mm here.
 
-The `formulas` object accepts `teeth` as a unitless whole number, `module`, `faceWidth`, `boreDiameter` or `rimThickness` and `toothThinning` as lengths, and `phaseDegrees` and `pressureAngleDegrees` as angles. Supply numeric values for required inputs. For example, define a length named `shaft_diameter` and add `"formulas":{"boreDiameter":"shaft_diameter"}` to the arguments. Changing that length from 10 to 12 mm enlarges the bore while preserving the tooth profile.
+The `formulas` object accepts `teeth` as a unitless whole number, `module`, `faceWidth`, `boreDiameter` or `rimThickness` and `toothThinning` as lengths, and `phaseDegrees`, `pressureAngleDegrees` and `helixAngleDegrees` as angles. Supply numeric values for required inputs. For example, define a length named `shaft_diameter` and add `"formulas":{"boreDiameter":"shaft_diameter"}` to the arguments. Changing that length from 10 to 12 mm enlarges the bore while preserving the tooth profile.
 
 To edit the gear in place, pass the saved feature ID as `replace`, supply the full definition and omit `componentID`. Resend the formulas you want to keep or pass `"formulas":{}` to clear them. Apply keeps the feature and body IDs.
+
+#### Mesh two helical gears
+
+Open a copy of [Mirzam Helical Drive](../Examples/README.md#181-mirzam-helical-drive). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to change `helix` from 20° to 0° and apply the ready plan. Both gears now have straight teeth. Restore 20° to see the teeth lean in opposite directions. Pitch diameters and shaft spacing stay fixed.
+
+To build a pair in an empty document, send these steps to `maccad_preview_plan`. The gears have a transverse module of 2 mm and transverse pressure angle of 20°. Their axes are 40 mm apart. The mate's 9° phase places a gap opposite the first tooth at Z = 0.
+
+```json
+[
+  {"command":"maccad_set_parameters","arguments":{"parameters":[
+    {"name":"helix","kind":"angle","formula":{"text":"20 deg","lengthUnit":"mm"}}
+  ]}},
+  {"command":"maccad_spur_gear","as":"drive","arguments":{
+    "teeth":20,"module":2,"faceWidth":8,"boreDiameter":8,"toothThinning":0.1,
+    "formulas":{"helixAngleDegrees":"helix"}}},
+  {"command":"maccad_spur_gear","as":"mate","arguments":{
+    "teeth":20,"module":2,"faceWidth":8,"boreDiameter":8,"toothThinning":0.1,"phaseDegrees":9,
+    "formulas":{"helixAngleDegrees":"-helix"}}},
+  {"command":"maccad_move_body","arguments":{"body":"$mate.bodyID","translationMM":[40,0,0]}}
+]
+```
+
+Read each gear's `helixAngleDegrees` at the pitch circle. Positive angles give right-hand teeth that turn counterclockwise as Z increases, viewed from +Z. Negative angles give left-hand teeth. For two external gears on parallel shafts, match the angle magnitude and use opposite signs. Omit the angle and its formula on internal rings.
+
+The preview reports `faceTwistDegrees`, the signed rotation from one end of the tooth to the other. Here the drive turns +8.342° and its mate turns −8.342° across 8 mm. Keep the helix within ±45° and the total twist within ±90°. The preview's `maximumHelixAngleDegrees` accounts for both limits at the current width and pitch diameter.
+
+After applying, look up each feature in `maccad_get_model`. The native `parameters.helixAngle` uses radians and defaults to zero when absent. To set a fixed angle, [replace the gear](#create-and-edit-a-spur-gear) with its full definition, a numeric `helixAngleDegrees` and the formulas you want to keep. Use `"formulas":{}` to clear all bindings.
 
 #### Shift a pinion profile
 

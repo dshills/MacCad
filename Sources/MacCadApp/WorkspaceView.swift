@@ -19,6 +19,14 @@ private extension FeatureRepeatParameters.Mode {
     var repeatTitle: String { self == .cut ? "Cut" : "Join" }
 }
 
+private extension SpurGearParameters {
+    var gearTypeLabel: String {
+        if isInternal { return "Internal" }
+        if helixAngle == 0 { return "External" }
+        return helixAngle > 0 ? "Right-hand helical" : "Left-hand helical"
+    }
+}
+
 private extension FeatureRepeatParameters.Arrangement {
     var repeatTitle: String {
         switch self { case .linearX: "Linear X"; case .linearY: "Linear Y"; case .circular: "Circular" }
@@ -2107,7 +2115,7 @@ struct WorkspaceView: View {
             return leadScrewValues(p, editable: true) + [.init("Shaft Length", .length(p.length), input: .threadLength)]
         case .spurGear(let p):
             var values: [FeatureValue] = [
-                .init("Gear Type", .text(p.isInternal ? "Internal" : "External")),
+                .init("Gear Type", .text(p.gearTypeLabel)),
                 .init("Teeth", .count(p.teeth), input: .gearTeeth),
                 .init("Module", .length(p.module), input: .gearModule),
                 .init("Face Width", .length(p.faceWidth), input: .amount)
@@ -2116,6 +2124,8 @@ struct WorkspaceView: View {
                 values.append(.init("Rim Thickness", .length(rim), input: .gearRim))
             } else {
                 values.append(.init("Bore Diameter", .length(p.boreDiameter), input: .gearBore))
+                values.append(.init("Helix Angle", .angle(p.helixAngle), input: .gearHelix))
+                if p.helixAngle != 0 { values.append(.init("Face Twist", .angle(p.faceTwist))) }
                 values.append(.init("Profile Shift", .number(p.profileShift), input: .gearProfileShift))
                 values.append(.init("Shift Distance", .length(p.profileShiftDistance)))
             }
@@ -6179,7 +6189,8 @@ private struct ModelingInspectorView: View {
             .help("Use \(unit.formatEditableLength(module.lowerBound)) to \(unit.formatEditableLength(module.upperBound)).")
         labeledDimension("Pressure Angle (°)", label: "Pressure angle", input: .gearPressure, maxWidth: 130)
             .help("Choose \(ModelCommand.angleText(pressure.lowerBound))° to \(ModelCommand.angleText(pressure.upperBound))°. Smaller angles require more gear teeth.")
-        Text("Use the same module and pressure angle on both mating parts.")
+        Text(rack || command.internalGear ? "Use the same module and pressure angle on both mating parts."
+             : "Match the transverse module and pressure angle of the mating gear. Both are measured in the XY plane.")
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         labeledDimension("Face Width (\(unit.rawValue))", label: "Gear face width", input: .amount, maxWidth: 130)
             .help("Width along +Z.")
@@ -6357,6 +6368,28 @@ private struct ModelingInspectorView: View {
         }
     }
 
+    @ViewBuilder private func gearHelixField(_ gear: SpurGearParameters?) -> some View {
+        let limit = command.gearHelixLimit(unit: document.unit)
+        labeledDimension("Helix Angle (°)", label: "Helix angle", input: .gearHelix, maxWidth: 130)
+            .help("Enter up to ±45° at the pitch cylinder. Seen from +Z, a positive helix turns counterclockwise from the start face to the end face.")
+        if let gear, gear.helixAngle != 0 {
+            LabeledContent(gear.gearTypeLabel) {
+                Label("\(Dimensions.formatAngle(abs(gear.faceTwist)))° face twist",
+                      systemImage: gear.faceTwist > 0 ? "arrow.counterclockwise" : "arrow.clockwise")
+                    .foregroundStyle(style.count).monospacedDigit()
+            }.font(.caption)
+        }
+        if limit < SpurGearParameters.helixAngleRange.upperBound {
+            // Rounding up would put the suggested entry outside the allowed range.
+            let degrees = (limit / .pi * 180 * 10_000).rounded(.down) / 10_000
+            Text("Keep the helix within ±\(degrees.formatted())° for a face twist of at most 90°.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        } else {
+            Text("Use 0° for straight teeth, positive for right-hand or negative for left-hand.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     private var spurGearFields: some View {
         let unit = document.unit
         let gear = Result { try command.resolvedSpurGear(unit: unit, includeBore: false) }
@@ -6372,6 +6405,7 @@ private struct ModelingInspectorView: View {
                 Text("The teeth point inward. A thicker rim increases the outside diameter.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
+                gearHelixField(try? gear.get())
                 labeledDimension("Profile Shift", label: "Profile shift coefficient", input: .gearProfileShift, maxWidth: 130)
                     .help("Enter a unitless coefficient from −0.5 to 0.5. Multiply by the module to get the radial shift.")
                 Text("Positive shift helps small pinions avoid undercut. The pitch diameter stays fixed.")
@@ -6383,7 +6417,7 @@ private struct ModelingInspectorView: View {
             toothThinningField
             labeledDimension("Phase (°)", label: "Gear phase", input: .gearPhase, maxWidth: 130)
                 .help("Rotate the first tooth by up to one turn in either direction. Positive angles turn from +X toward +Y.")
-            Text("Thinning removes this much arc from each tooth at the pitch circle. Phase sets the first tooth’s angle from +X.")
+            Text("Thinning removes arc length at the pitch circle. Phase sets the first tooth’s angle from +X on the start face.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Divider()
             switch gear {

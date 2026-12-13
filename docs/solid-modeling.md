@@ -290,6 +290,19 @@ For a blocked Thread, choose **Replace Reference**. MacCad opens the picker for 
 
 The involute flanks use fitted curves with sharp roots. The default profile has zero tooth thinning and no root fillets. Check clearance through the required travel before relying on a fit.
 
+### Mesh two helical gears
+
+[Mirzam Helical Drive](../Examples/README.md#181-mirzam-helical-drive) has a brass pinion and a steel wheel on parallel shafts. Change one angle to lean their teeth in opposite directions. The transverse dimensions are measured in the XY plane, so changing that angle leaves the pitch circles and center spacing fixed.
+
+1. In **Model → Parameters…**, add an angle called `helix` with a value of **20 deg**. Search for **Helical Gear** with Command-K to open **Spur Gear** and choose **External**.
+2. Give the pinion **20 teeth**, a **2 mm** module, **20°** pressure angle, **16 mm** face width and **10 mm** bore. Use **0.14 mm** tooth thinning. Enter `helix` for **Helix Angle** and leave **Phase** at zero.
+3. Give the wheel **30 teeth** and the same module, pressure angle, width, bore and thinning. Set **Helix Angle** to `-helix` and **Phase** to **6°**. Phase locates the first tooth at the start face. On the wheel, 6° is half a tooth pitch.
+4. Move the wheel **50 mm** in +X relative to the pinion. Use **Measure → Interference** to check the two bodies at the chosen pose. You can also [build an equal-size pair through MCP](mcp.md#mesh-two-helical-gears).
+
+**Helix Angle** measures tooth inclination at the pitch cylinder. Positive angles give a right-hand helix. Viewed from +Z, the tooth turns counterclockwise from the start face to the end face. Negative angles give a left-hand helix. Enter **0°** for straight teeth.
+
+**Face Twist** is the rotation from end to end. It depends on face width and pitch radius, so the smaller gear turns farther over the same width. MacCad accepts helix angles up to **45°** in either direction and limits total face twist to **90°**. Reduce the angle or the width if the preview reaches that limit. Internal ring gears use straight teeth.
+
 ### Shift an external gear profile
 
 Use **Profile Shift** to fit a smaller pinion into a gear train or change the tooth thickness while keeping the pitch diameter fixed. A positive coefficient thickens the tooth at the pitch circle and moves both the tip and the root outward. A negative coefficient does the reverse. Internal gears keep their standard profile.

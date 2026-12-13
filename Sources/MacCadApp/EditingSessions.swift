@@ -46,7 +46,7 @@ private extension ModelInputError.Field {
              .chamferAngle, .floorThickness, .outwardThickness, .rotation, .translation, .pivot, .alignmentGap, .alignmentTwist,
              .columnSpacing, .rowSpacing, .patternCenterX, .patternCenterY, .sweep, .axialStep, .pathDistance, .pathEndPitch,
              .threadDiameter, .threadPitch, .threadLength, .threadStartOffset, .fitClearance, .nutClearance,
-             .gearModule, .gearBore, .gearRim, .gearThinning, .gearPhase, .gearPressure,
+             .gearModule, .gearBore, .gearRim, .gearThinning, .gearPhase, .gearPressure, .gearHelix,
              .rackBase, .rackTravel, .rackLeftExtension, .rackRightExtension,
              .coilDiameter, .coilEndDiameter, .coilWire, .coilWall, .coilStripThickness, .coilPitch, .coilEndPitch, .coilPhase: true
         default: false
@@ -1548,6 +1548,7 @@ struct ModelCommand: Equatable {
     var gearPhase: String { get { fields[.gearPhase] } set { fields[.gearPhase] = newValue } }
     var gearPressure: String { get { fields[.gearPressure] } set { fields[.gearPressure] = newValue } }
     var gearProfileShift: String { get { fields[.gearProfileShift] } set { fields[.gearProfileShift] = newValue } }
+    var gearHelix: String { get { fields[.gearHelix] } set { fields[.gearHelix] = newValue } }
     var rackBase: String { get { fields[.rackBase] } set { fields[.rackBase] = newValue } }
     var rackTravel: String { get { fields[.rackTravel] } set { fields[.rackTravel] = newValue } }
     var rackLeftExtension: String { get { fields[.rackLeftExtension] } set { fields[.rackLeftExtension] = newValue } }
@@ -1562,6 +1563,14 @@ struct ModelCommand: Equatable {
         kind == .gearRack ? GearRackParameters.pressureAngleRange : SpurGearParameters.pressureAngleRange
     }
 
+    func gearHelixLimit(unit: LengthUnit) -> Double {
+        guard let teeth = try? fields.count(gearTeeth, field: .gearTeeth, unit: unit), gearTeethRange.contains(teeth),
+              let module = try? dimensionValue(.gearModule, unit: unit), SpurGearParameters.moduleRange.contains(module),
+              let width = try? dimensionValue(.amount, unit: unit), SpurGearParameters.faceWidthRange.contains(width)
+        else { return SpurGearParameters.helixAngleRange.upperBound }
+        return SpurGearParameters.maximumHelixAngle(pitchDiameter: Double(teeth) * module, faceWidth: width)
+    }
+
     mutating func loadSpurGear(_ parameters: SpurGearParameters?, unit: LengthUnit) {
         internalGear = parameters?.isInternal ?? false
         ringSeed = nil
@@ -1572,6 +1581,7 @@ struct ModelCommand: Equatable {
         fields.setLoaded(parameters?.rimThickness ?? 5, for: .gearRim, unit: unit)
         fields.setLoaded(parameters?.toothThinning ?? 0, for: .gearThinning, unit: unit)
         fields.setLoaded(parameters?.phase ?? 0, for: .gearPhase, ofAngle: true, unit: unit)
+        fields.setLoaded(parameters?.helixAngle ?? 0, for: .gearHelix, ofAngle: true, unit: unit)
         fields.setLoaded(parameters?.pressureAngleRadians ?? SpurGearParameters.pressureAngle,
                          for: .gearPressure, ofAngle: true, unit: unit)
         gearProfileShift = Self.numberText(parameters?.profileShift ?? 0)
@@ -1610,7 +1620,8 @@ struct ModelCommand: Equatable {
                                rimThickness: internalGear ? dimensionValue(.gearRim, unit: unit) : nil,
                                pressureAngleRadians: dimensionValue(.gearPressure, unit: unit),
                                profileShift: internalGear ? 0 : fields.evaluate(gearProfileShift, field: .gearProfileShift,
-                                                                              kind: .number, unit: unit).value)
+                                                                              kind: .number, unit: unit).value,
+                               helixAngle: internalGear ? 0 : dimensionValue(.gearHelix, unit: unit))
     }
 
     mutating func loadGearRack(_ parameters: GearRackParameters?, unit: LengthUnit) {
@@ -3148,7 +3159,7 @@ struct ModelCommand: Equatable {
     }
     private func isAngle(_ field: ModelInputError.Field) -> Bool {
         switch field {
-        case .rotation, .alignmentTwist, .chamferAngle, .extrudeDraftAngle, .sweep, .gearPhase, .gearPressure, .coilPhase, .reverseAngle: true
+        case .rotation, .alignmentTwist, .chamferAngle, .extrudeDraftAngle, .sweep, .gearPhase, .gearPressure, .gearHelix, .coilPhase, .reverseAngle: true
         case .amount: kind == .revolve || kind == .draft
         default: false
         }
@@ -3373,6 +3384,10 @@ struct ModelNumericInput {
         case .gearPhase:
             guard command.kind == .spurGear else { return nil }
             self.init(field, .angle, SpurGearParameters.phaseRange)
+        case .gearHelix:
+            guard command.kind == .spurGear, !command.internalGear else { return nil }
+            let limit = command.gearHelixLimit(unit: unit)
+            self.init(field, .angle, -limit...limit)
         case .gearPressure:
             guard command.kind.usesGearDimensions else { return nil }
             self.init(field, .angle, command.gearPressureRange)

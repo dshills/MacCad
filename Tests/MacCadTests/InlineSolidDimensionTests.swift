@@ -135,6 +135,50 @@ final class InlineSolidDimensionTests: XCTestCase {
         XCTAssertEqual(adjusted.remaining, 0.001, accuracy: 1e-10)
     }
 
+    @MainActor func testHelixAngleKeepsItsDriverAcrossUnitsAndSuppressesItForRings() throws {
+        let doc = try makeDocument()
+        defer { doc.cancelOperations() }
+        let command = try XCTUnwrap(CommandSearch.Command.search("helical gear", in: doc).defaultCommand)
+        XCTAssertEqual(command, .modeling(.spurGear))
+        command.run(in: doc)
+        let values: [String: ParameterValue] = ["tooth_lean": .init(kind: .angle, value: .pi / 6)]
+        var draft = try XCTUnwrap(doc.command).usingParameters(values)
+        XCTAssertEqual(try draft.resolvedSpurGear(unit: .mm).helixAngle, 0)
+        draft.gearHelix = "tooth_lean"
+        let feature = try draft.feature(unit: .mm)
+        guard case .spurGear(let gear) = feature.parameters else { return XCTFail("Expected a helical gear.") }
+        let inline = InlineSolidDimension.fields(of: feature.parameters)
+        XCTAssertEqual(try XCTUnwrap(inline.first { $0.0 == .gearHelix }?.2), .pi / 6, accuracy: 1e-12)
+        XCTAssertGreaterThan(gear.faceTwist, 0)
+
+        var edit = ModelCommand(id: feature.id, kind: .spurGear, amount: "")
+        edit.loadSpurGear(gear, unit: .inch)
+        edit = edit.usingParameters(values, expressions: feature.expressions)
+        XCTAssertEqual(edit.gearHelix, "tooth_lean")
+        XCTAssertEqual(try edit.feature(unit: .inch), feature)
+        let angle = try XCTUnwrap(ModelNumericInput(.gearHelix, for: edit, sketchSpace: .datum, unit: .inch))
+        XCTAssertEqual(angle.kind, .angle)
+        XCTAssertEqual(angle.bounds(at: gear.helixAngle), SpurGearParameters.helixAngleRange)
+        _ = try angle.scrub(to: -.pi / 6, unit: .inch, gesture: nil, previous: nil, in: &edit)
+        XCTAssertNotNil(angle.linkedExpression(in: edit, unit: .inch))
+        let left = try edit.feature(unit: .inch)
+        XCTAssertEqual(try edit.resolvedSpurGear(unit: .inch).faceTwist, -gear.faceTwist, accuracy: 1e-12)
+        edit.setInternalGear(true, unit: .inch)
+        let ring = try edit.feature(unit: .inch)
+        XCTAssertNil(ModelNumericInput(.gearHelix, for: edit, sketchSpace: .datum))
+        XCTAssertFalse(ring.expressions.contains { $0.field == .gearHelix })
+        XCTAssertFalse(InlineSolidDimension.fields(of: ring.parameters).contains { $0.0 == .gearHelix })
+        edit.setInternalGear(false, unit: .inch)
+        XCTAssertEqual(try edit.feature(unit: .inch), left)
+
+        edit.amount = "100 mm"
+        XCTAssertThrowsError(try edit.resolvedSpurGear(unit: .inch))
+        let narrow = try XCTUnwrap(ModelNumericInput(.gearHelix, for: edit, sketchSpace: .datum, unit: .inch))
+        let limit = narrow.bounds(at: gear.helixAngle).lowerBound
+        _ = try narrow.scrub(to: limit, unit: .inch, gesture: nil, previous: nil, in: &edit)
+        XCTAssertEqual(try edit.resolvedSpurGear(unit: .inch).faceTwist, -.pi / 2, accuracy: 1e-10)
+    }
+
     func testProfileShiftDrivesSmallPinionBoreAndStaysUnitlessWhenEditing() throws {
         let values: [String: ParameterValue] = ["pinion_shift": .init(kind: .number, value: 0.35)]
         var draft = ModelCommand(kind: .spurGear, amount: "").usingParameters(values)

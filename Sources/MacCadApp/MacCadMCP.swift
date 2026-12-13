@@ -1914,6 +1914,10 @@ struct MacCadMCP {
                 receipt["maximumBoreDiameterMM"] = gear.maximumBoreDiameter
                 receipt["profileShift"] = gear.profileShift
                 receipt["profileShiftMM"] = gear.profileShiftDistance
+                receipt["helixAngleDegrees"] = gear.helixAngle * 180 / .pi
+                receipt["faceTwistDegrees"] = gear.faceTwist * 180 / .pi
+                receipt["maximumHelixAngleDegrees"] = SpurGearParameters.maximumHelixAngle(
+                    pitchDiameter: gear.pitchDiameter, faceWidth: gear.faceWidth) * 180 / .pi
             }
             receipt["pitchDiameterMM"] = gear.pitchDiameter
             receipt["basePitchMM"] = gear.basePitch

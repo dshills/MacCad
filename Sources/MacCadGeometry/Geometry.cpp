@@ -683,37 +683,63 @@ std::optional<CircularRuledSections> circularRuledSections(const TopoDS_Shape &s
     return std::nullopt;
 }
 
+// Helical tooth walls have a single Bernstein span in each direction. The
+// projected volume flux about mid-height is antisymmetric, so integrating
+// each wall to a relative tolerance with Kronrod can chase a zero result.
+// Recognize the same clamped patch after STEP converts it to a B-spline.
+template <typename Surface>
+bool gearRotationPatch(const Surface &surface) {
+    const int n = surface.VDegree();
+    if (surface.UDegree() > 3 || n < 5 || n > 13 || n % 2 == 0 || surface.NbVPoles() != n + 1
+        || surface.NbUPoles() != surface.UDegree() + 1) { return false; }
+    const auto axis = gp_Vec(surface.Pole(1, 1), surface.Pole(2, 1))
+                          .Crossed(gp_Vec(surface.Pole(1, n + 1), surface.Pole(2, n + 1)));
+    if (axis.Magnitude() < 1e-14) { return false; }
+    const auto normal = axis.Normalized();
+    const auto &base = surface.Pole(1, 1);
+    const double width = gp_Vec(base, surface.Pole(1, n + 1)).Dot(normal);
+    if (std::abs(width) < 0.1 - Precision::Confusion() || std::abs(width) > 1000 + Precision::Confusion()) { return false; }
+    for (int u = 1; u <= surface.NbUPoles(); ++u) {
+        for (int v = 1; v <= n + 1; ++v) {
+            const double z = gp_Vec(base, surface.Pole(u, v)).Dot(normal);
+            if (std::abs(z - width * (v - 1) / n) > Precision::Confusion()
+                || std::abs(surface.Weight(u, v) - surface.Weight(u, 1)) > 1e-12) { return false; }
+        }
+    }
+    return true;
+}
+
 TopoDS_Shape volumeIntegrationShape(const TopoDS_Shape &solid, gp_Pln &reference, gp_Trsf *toIntegration = nullptr,
-                                     bool *hasGuide = nullptr) {
+                                     bool *preferGauss = nullptr) {
     struct RuledFace { occ::handle<Geom_BSplineSurface> surface; TopLoc_Location location; double tolerance; };
     NCollection_DataMap<TopoDS_Shape, RuledFace, TopTools_ShapeMapHasher> replacements;
     RuledSectionRims sectionRims;
-    bool cubic = false;
+    bool useGauss = false;
     for (TopExp_Explorer faces(solid, TopAbs_FACE); faces.More(); faces.Next()) {
         const auto &face = TopoDS::Face(faces.Current());
         if (replacements.IsBound(face)) { continue; }
         TopLoc_Location location;
         RuledSectionRims rims;
         if (const auto surface = naturalRoundLoftSurface(face, location, rims, true); !surface.IsNull()) {
-            cubic |= surface->VDegree() == 3;
+            useGauss |= surface->VDegree() == 3;
             if (replacements.IsEmpty()) { sectionRims = rims; }
             replacements.Bind(face, {surface, location, BRep_Tool::Tolerance(face)});
-        } else if (!cubic) {
+        } else if (!useGauss) {
             // Straight and quarter-rim guide patches can have zero projected flux
             // along an entire side. Relative Kronrod refinement may never
             // converge there. Use the same 2D Gauss path as circular guides,
             // retaining the original trims, including on STEP reimport.
             const auto &support = BRep_Tool::Surface(face, location);
             if (const auto bezier = occ::down_cast<Geom_BezierSurface>(support); !bezier.IsNull()) {
-                cubic = bezier->UDegree() <= 2 && bezier->VDegree() == 3;
+                useGauss = (bezier->UDegree() <= 2 && bezier->VDegree() == 3) || gearRotationPatch(*bezier);
             } else if (const auto spline = occ::down_cast<Geom_BSplineSurface>(support); !spline.IsNull()) {
-                cubic = spline->NbUPoles() <= 3 && spline->UDegree() + 1 == spline->NbUPoles()
-                     && spline->VDegree() == 3 && spline->NbVPoles() == 4;
+                useGauss = (spline->NbUPoles() <= 3 && spline->UDegree() + 1 == spline->NbUPoles()
+                            && spline->VDegree() == 3 && spline->NbVPoles() == 4) || gearRotationPatch(*spline);
             }
         }
     }
     if (replacements.IsEmpty()) {
-        if (hasGuide) { *hasGuide = cubic; }
+        if (preferGauss) { *preferGauss = useGauss; }
         return solid;
     }
     // The compound below has no shells. Keep the closed-shell requirement of
@@ -747,7 +773,7 @@ TopoDS_Shape volumeIntegrationShape(const TopoDS_Shape &solid, gp_Pln &reference
     const auto between = gp_Vec(sectionRims[0].circle.Location(), sectionRims[1].circle.Location());
     reference = gp_Pln(gp_Pnt(0, 0, between.Dot(gp_Vec(sectionRims[0].circle.Axis().Direction())) / 2), gp_Dir(0, 0, 1));
     if (toIntegration) { *toIntegration = worldToRim; }
-    if (hasGuide) { *hasGuide = cubic; }
+    if (preferGauss) { *preferGauss = useGauss; }
     return integrated;
 }
 
@@ -845,10 +871,10 @@ std::optional<SolidMoments> integrateSolidMoments(const TopoDS_Shape &solid, con
         : span.Y() < span.Z() ? gp_Dir(0, 1, 0) : gp_Dir(0, 0, 1);
     gp_Pln plane(gp_Pnt(0, 0, 0), axis);
     gp_Trsf toIntegration;
-    bool guided = false;
-    const auto integration = volumeIntegrationShape(local, plane, &toIntegration, &guided);
+    bool useGauss = false;
+    const auto integration = volumeIntegrationShape(local, plane, &toIntegration, &useGauss);
     GProp_GProps props;
-    const double error = guided ? BRepGProp::VolumeProperties(integration, props, 1e-10, integration.IsSame(local))
+    const double error = useGauss ? BRepGProp::VolumeProperties(integration, props, 1e-10, integration.IsSame(local))
                                 : BRepGProp::VolumePropertiesGK(integration, props, plane,
                                                         1e-10, integration.IsSame(local), true, true, true);
     if (std::isfinite(error) && error >= 0) {
@@ -883,13 +909,13 @@ MCGStatus properties(const TopoDS_Shape &shape, MCGProperties &result, double co
             const gp_Pln reference(first.Translated(gp_Vec(first, last) * 0.5), gp_Dir(0, 0, 1));
             GProp_GProps volume;
             auto integrationReference = reference;
-            bool guided = false;
-            const auto integration = volumeIntegrationShape(solid, integrationReference, nullptr, &guided);
+            bool useGauss = false;
+            const auto integration = volumeIntegrationShape(solid, integrationReference, nullptr, &useGauss);
             const bool usesNaturalDomain = !integration.IsSame(solid);
-            // On symmetric cubic walls the projected flux can vanish and
+            // On symmetric walls the projected flux can vanish and
             // relative-error refinement in the Kronrod integrator stalls.
             // Integrate the verified natural domain using 2D Gauss instead.
-            double error = guided ? BRepGProp::VolumeProperties(integration, volume, 1e-10, !usesNaturalDomain)
+            double error = useGauss ? BRepGProp::VolumeProperties(integration, volume, 1e-10, !usesNaturalDomain)
                                   : BRepGProp::VolumePropertiesGK(integration, volume, integrationReference, 1e-12, !usesNaturalDomain, true);
             if (usesNaturalDomain && (!std::isfinite(error) || error < 0 || !std::isfinite(volume.Mass()) || volume.Mass() <= 0)) {
                 error = BRepGProp::VolumePropertiesGK(solid, volume, reference, 1e-12, true, true);
