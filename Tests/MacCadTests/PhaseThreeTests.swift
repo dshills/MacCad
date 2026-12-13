@@ -2927,6 +2927,34 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(xzCopies.map { $0.scene.properties.maximum }, [SIMD3(9, 2, 14), SIMD3(20, 2, 8)])
     }
 
+    @MainActor func testParallelBodyPatternReplaysBoundsAndIndependentCopyPlacement() async throws {
+        let history = makeHistory()
+        let box = try await geometry.box(width: 4, depth: 2, height: 3)
+        let (seed, _) = try await addImportedBody(box, name: "Plug", to: history)
+        let orbit = try CircularCutPattern(count: 3, center: Point2(10, 4), sweep: .pi)
+        let feature = Feature(.bodyPattern(try .init(plane: .xy, pattern: .circular(orbit), keepOrientation: true)),
+                              inputs: [.target(seed)])
+        try await append([feature], to: history)
+        let replay = try await roundTrip(history, named: "Parallel Plugs.maccad")
+        let copies = replay.bodies.filter { $0.version.featureId == feature.id }
+        XCTAssertEqual(copies.map { $0.scene.properties.minimum }, [SIMD3(11, -5, 0), SIMD3(16, 6, 0)])
+        XCTAssertEqual(copies.map { $0.scene.properties.maximum }, [SIMD3(15, -3, 3), SIMD3(20, 8, 3)])
+        for copy in copies {
+            let info = try XCTUnwrap(replay.independentBodyCopy(copy.version, producedBy: feature))
+            guard case .move(let rotation, let translation) = info.placement else { return XCTFail("Expected a translation") }
+            XCTAssertEqual(rotation.angle, 0, accuracy: 1e-10)
+            XCTAssertEqual(translation, copy.scene.properties.minimum)
+        }
+        let document = try await openDocument(copyOf: replay.package, geometry: geometry)
+        defer { document.cancelOperations() }
+        document.editFeature(feature.id)
+        XCTAssertTrue(document.command?.keepPatternOrientation == true)
+        await document.applyCommand { $0.keepPatternOrientation = false }
+        let first = try XCTUnwrap(copies.first)
+        let turned = try XCTUnwrap(document.part.versions[first.version])
+        XCTAssertEqual(turned.scene.properties.minimum, SIMD3(12, -6, 0))
+    }
+
     @MainActor func testFaceBodyPatternsFollowAnObliqueSupportThroughEditReopenAndSuppression() async throws {
         let history = makeHistory(), color = [0.15, 0.5, 0.7, 1.0]
         let box = try await geometry.box(width: 4, depth: 3, height: 5)

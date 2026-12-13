@@ -1990,6 +1990,7 @@ struct WorkspaceView: View {
         case .bodyPattern(let p):
             let plane = p.plane?.rawValue ?? feature.inputs.dropFirst().first.map(document.modelPlaneLabel) ?? "Unavailable face"
             return [.init("Result", .text(p.result == .newBody ? "New Bodies" : p.result.title)), .init("Plane", .text(plane))]
+                + (p.keepOrientation ? [.init("Orientation", .text("Keep parallel"))] : [])
                 + patternValues(p.pattern, axes: p.plane?.planeAxisLabels ?? ("X", "Y"))
         case .bodyMirror, .bodySplit:
             guard let offset = feature.parameters.solidPlaneCommand?.offset else { return [] }
@@ -4790,6 +4791,8 @@ private struct ModelingInspectorView: View {
             }
             if command.hole != nil { holePatternPickButton(.center) }
             else if command.kind == .bodyPattern {
+                Toggle("Keep Orientation", isOn: field(\.keepPatternOrientation))
+                    .help("Move the center of the source bounds around the circle while keeping each copy parallel to the source.")
                 let onDatum = command.patternFace == nil
                 PickToggleButton(active: document.isPickingPatternCenter,
                                  title: onDatum ? "Pick Center on Datum" : "Pick Center on Pattern Plane",

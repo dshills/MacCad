@@ -292,6 +292,14 @@ Changing the source sketch or source machining dimensions updates the copies. Su
 
 With **New Bodies**, changing the **Source** or switching between **Rectangular** and **Circular** creates separate copies. Restore the earlier source and layout to recover each matching copy’s saved name and visibility.
 
+### Keep circular copies parallel
+
+Choose **Circular → Keep Orientation** to move the center of the source’s world-aligned bounding box around the circle while keeping all copies parallel to the original. The center follows edits to the source bounds. Pick an orbit axis away from that center. A centered pattern would place every copy on the source.
+
+Use a datum or a planar support. The option works for a signed partial sweep and a complete circle. Leave it off when the parts should turn with the orbit. Editing the checkbox preserves the existing positions’ body IDs for **New Bodies**.
+
+On [Libra](../Examples/README.md#107-libra-socket-carousel), compare the slots in Top view. They all point the same way with **Keep Orientation** selected. Clear it to see a quarter-turn at the third socket.
+
 ## Move and rotate a body in the viewport
 
 Select one visible solid and start **Move / Rotate → By Axes**. Drag an **X**, **Y**, or **Z** arrow to move along a world axis. Drag a colored ring to adjust its matching Rotation field around the selected **Rotation Pivot**. Release to rebuild the native Preview, then choose **Apply** to commit the change in one Undo step. Dragging a linked field adds an adjustment to its expression.

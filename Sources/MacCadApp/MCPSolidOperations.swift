@@ -179,9 +179,10 @@ extension MacCadMCP {
     static var bodyPatternTool: Tool {
         var fields = supportFields
         fields["pattern"] = cutPatternSelector
+        fields["keepOrientation"] = boolean
         fields["result"] = choice(BodyCopyResult.allCases.map(\.rawValue))
         fields["formulas"] = modelingObject(patternFields.mapValues { _ in string }, requiring: [])
-        return tool("body_pattern", "Preview a rectangular or circular pattern of a solid on one datum plane or planar face. Counts include the source. Supply lengths in mm, sweepDegrees in degrees. Default newBody, or joinSource for overlapping copies. Apply or cancel the plan.",
+        return tool("body_pattern", "Preview a rectangular or circular pattern of a solid on one datum plane or planar face. Counts include the source. Supply lengths in mm, sweepDegrees in degrees. For circular patterns set keepOrientation true to orbit the source bounding box center without rotating each copy. Default newBody, or joinSource for overlapping copies. Apply or cancel the plan.",
                     fields, requiring: ["revision", "target", "pattern"])
     }
 
@@ -285,14 +286,15 @@ extension MacCadMCP {
         }
         guard let pattern = try cutPattern(args) else { throw MCPFailure("Choose a rectangular or circular pattern.") }
         let result: BodyCopyResult = try args.optional("result") ?? .newBody
+        let fixed: Bool = try args.optional("keepOrientation") ?? false
         var inputs: [FeatureInput] = [.target(target)]
         let parameters: Feature.Parameters
         if let plane: DatumPlane = try args.optional("plane") {
-            parameters = .bodyPattern(try .init(plane: plane, pattern: pattern, result: result))
+            parameters = .bodyPattern(try .init(plane: plane, pattern: pattern, result: result, keepOrientation: fixed))
         } else {
             let face = try planarFace(Arguments(values: args.object("face")), in: part)
             let frame = try await geometry.patternFaceFrame(of: face.key, on: face.body.scene.solid)
-            parameters = .bodyPattern(try .init(faceFrame: frame, pattern: pattern, result: result))
+            parameters = .bodyPattern(try .init(faceFrame: frame, pattern: pattern, result: result, keepOrientation: fixed))
             inputs.append(face.input)
         }
         let formulas: [String: String] = try args.optional("formulas") ?? [:]

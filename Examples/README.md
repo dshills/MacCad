@@ -1279,3 +1279,13 @@ Recall **Lagoon** in Saved Views. Under [Custom Gradient](../docs/inspection-and
 | Lagoon at 32° | Lagoon at −90° |
 | --- | --- |
 | [![Serpens on a diagonal blue gradient](screenshots/106-serpens-lagoon.png)](screenshots/106-serpens-lagoon.png) | [![Serpens with a horizontal gradient fading to navy at the right](screenshots/106-serpens-left.png)](screenshots/106-serpens-left.png) |
+
+### 107 Libra Socket Carousel
+
+[Editable socket fixture](107%20Libra%20Socket%20Carousel.maccad) · [Keep circular copies parallel](../docs/solid-modeling.md#keep-circular-copies-parallel) · [MCP](../docs/mcp.md#pattern-cutters-cut-a-plate-and-split-the-result)
+
+| Keep Orientation on | Keep Orientation off |
+| --- | --- |
+| [![Eight blue connectors aligned with parallel key slots](screenshots/107-libra-parallel.png)](screenshots/107-libra-parallel.png) | [![The key slots turn 45 degrees at each position](screenshots/107-libra-rotated.png)](screenshots/107-libra-rotated.png) |
+
+Choose **Top** and edit **Connector orbit**. Clear **Keep Orientation** and preview. The third connector turns 90° while its center stays on the 74 mm radius. Turn the option back on to align all eight key slots.

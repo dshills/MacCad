@@ -823,9 +823,9 @@ extension Feature.Parameters {
             return .extrude(p)
         case .bodyPattern(let p):
             let pattern = try resolvedPattern(p.pattern)
-            if let plane = p.plane { return .bodyPattern(try BodyPatternParameters(plane: plane, pattern: pattern, result: p.result)) }
+            if let plane = p.plane { return .bodyPattern(try BodyPatternParameters(plane: plane, pattern: pattern, result: p.result, keepOrientation: p.keepOrientation)) }
             guard let frame = p.faceFrame else { throw SketchError.invalid("The body pattern plane is missing.") }
-            return .bodyPattern(try BodyPatternParameters(faceFrame: frame, pattern: pattern, result: p.result))
+            return .bodyPattern(try BodyPatternParameters(faceFrame: frame, pattern: pattern, result: p.result, keepOrientation: p.keepOrientation))
         case .repeatFeature(let p):
             return .repeatFeature(try FeatureRepeatParameters(mode: p.mode, arrangement: p.arrangement,
                 count: count(p.countField, p.count), spacing: value(p.spacingField, p.spacing),

@@ -6027,6 +6027,16 @@ def check_solid_operations(client, scratch):
     circle = dict(type="circular", center=[0, 0], count=4, sweepDegrees=360)
     stage("body_pattern", "failed", plane="XY", face=face, pattern=circle)
     stage("body_pattern", "failed", plane="XY", pattern=circle, formulas={"rows": "2"})
+    stage("body_pattern", "failed", face=face, pattern=circle, keepOrientation=True)
+    stage("body_pattern", "failed", plane="XY", keepOrientation=True,
+          pattern=dict(type="rectangular", columns=2, rows=1, columnSpacing=20))
+    proof = stage("body_pattern", face=face, pattern=dict(circle, center=[30, 0]), keepOrientation=True)
+    fixed_ids = set(proof["results"][0]["copyBodyIDs"])
+    assert len(fixed_ids) == 3
+    for body in proof["bodies"]:
+        if body["id"] in fixed_ids:
+            assert math.dist([hi - lo for hi, lo in zip(body["maximumMM"], body["minimumMM"])], [20, 10, 8]) < 1e-6
+    cancel(proof)
     proof = stage("body_pattern", face=face, pattern=circle)
     copies = proof["results"][0]["copyBodyIDs"]
     assert len(set(copies)) == 3 and plate not in copies

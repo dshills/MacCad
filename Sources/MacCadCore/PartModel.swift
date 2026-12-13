@@ -962,24 +962,31 @@ public struct BodyPatternParameters: Codable, Equatable, Sendable {
     public let pattern: CutPattern
     public let result: Result
 
-    public init(plane: DatumPlane, pattern: CutPattern, result: Result = .newBody) throws {
+    public let keepOrientation: Bool
+
+    public init(plane: DatumPlane, pattern: CutPattern, result: Result = .newBody, keepOrientation: Bool = false) throws {
         if case .circular(let circular) = pattern { try circular.validateCenter(in: .datum) }
+        else if keepOrientation { throw SketchError.invalid("Keep Orientation requires a circular body pattern.") }
+        self.keepOrientation = keepOrientation
         self.plane = plane; faceFrame = nil; self.pattern = pattern; self.result = result
     }
 
-    public init(faceFrame: SketchFrame, pattern: CutPattern, result: Result = .newBody) throws {
+    public init(faceFrame: SketchFrame, pattern: CutPattern, result: Result = .newBody, keepOrientation: Bool = false) throws {
         guard faceFrame.isValid else { throw SketchError.invalid("Invalid body pattern face frame.") }
         if case .circular(let circular) = pattern { try circular.validateCenter(in: .planarFace) }
+        else if keepOrientation { throw SketchError.invalid("Keep Orientation requires a circular body pattern.") }
+        self.keepOrientation = keepOrientation
         plane = nil; self.faceFrame = faceFrame; self.pattern = pattern; self.result = result
     }
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["plane", "faceFrame", "pattern", "result"])
+        let object = try decoder.wireContainer(requiring: ["plane", "faceFrame", "pattern", "result", "keepOrientation"])
+        let fixed: Bool = try object.getPresent("keepOrientation") ?? false
         let pattern: CutPattern = try object.get("pattern")
         let result: Result = try object.getPresent("result") ?? .newBody
         switch (object.contains("plane"), object.contains("faceFrame")) {
-        case (true, false): try self.init(plane: object.get("plane"), pattern: pattern, result: result)
-        case (false, true): try self.init(faceFrame: object.get("faceFrame"), pattern: pattern, result: result)
+        case (true, false): try self.init(plane: object.get("plane"), pattern: pattern, result: result, keepOrientation: fixed)
+        case (false, true): try self.init(faceFrame: object.get("faceFrame"), pattern: pattern, result: result, keepOrientation: fixed)
         default: throw SketchError.invalid("A body pattern requires one datum plane or face frame.")
         }
     }
@@ -988,6 +995,7 @@ public struct BodyPatternParameters: Codable, Equatable, Sendable {
         var object = encoder.container(keyedBy: WireKey.self)
         try object.encodeIfPresent(plane, forKey: "plane"); try object.encodeIfPresent(faceFrame, forKey: "faceFrame")
         try object.encode(pattern, forKey: "pattern")
+        if keepOrientation { try object.encode(true, forKey: "keepOrientation") }
         if result != .newBody { try object.encode(result, forKey: "result") }
     }
 
@@ -999,8 +1007,8 @@ public struct BodyPatternParameters: Codable, Equatable, Sendable {
         let provenanceKey: String, label: String, motion: Motion
     }
 
-    func copies(of source: CADID, in frame: SketchFrame) -> [Placement] {
-        let prefix = "pattern/\(source)"
+    func copies(of source: EvaluatedBody, in frame: SketchFrame) throws -> [Placement] {
+        let prefix = "pattern/\(source.id)"
         switch pattern {
         case .rectangular(let grid):
             var copies: [Placement] = []
@@ -1015,10 +1023,23 @@ public struct BodyPatternParameters: Codable, Equatable, Sendable {
             }
             return copies
         case .circular(let circle):
+            // Project the source bounds center into the pattern plane. Only
+            // this point orbits when the copies keep their authored axes.
+            let bounds = source.scene.properties
+            let relative = (bounds.minimum + bounds.maximum) * 0.5 - frame.world(circle.center)
+            let radial = Point2(simd_dot(relative, frame.xDirection), simd_dot(relative, frame.yDirection))
+            if keepOrientation && hypot(radial.x, radial.y) < 1e-7 {
+                throw GeometryFailure(.invalidInput, "Move the pattern center away from the source center to keep orientation.",
+                                      fields: .patternCenterX, .patternCenterY)
+            }
             return (1..<circle.count).map { position in
                 let angle = circle.angle(at: position)
                 let motion: Placement.Motion
-                if plane != nil {
+                if keepOrientation {
+                    let shift = Self.rotated(radial, by: angle) - radial
+                    let translation = shift.x * frame.xDirection + shift.y * frame.yDirection
+                    motion = .rigid(RigidTransform(translation: translation))
+                } else if plane != nil {
                     let movedCenter = Self.rotated(circle.center, by: angle)
                     let translation = frame.world(circle.center - movedCenter)
                     motion = .rigid(RigidTransform(rotation: frame.normal * angle, translation: translation))

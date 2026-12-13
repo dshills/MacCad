@@ -1192,6 +1192,7 @@ struct ModelCommand: Equatable {
     var chamferMethod = ChamferMethod.symmetric, chamferReferenceFace: String?
     var mode = ExtrudeParameters.Mode.newBody, extent = ExtrudeParameters.Extent.distance, endFace: FeatureInput?
     var requiresEndFaceCoverage = false
+    var keepPatternOrientation = false
     var patternKind = PatternKind.none, patternPlane: DatumPlane = .xy, patternFace: FeatureInput?
     var patternFaceFrame: SketchFrame?, authoredPatternFaceFrame: SketchFrame?, patternResult = BodyCopyResult.newBody
     fileprivate var fields: NumericFieldStore
@@ -1925,12 +1926,13 @@ struct ModelCommand: Equatable {
             return .repeatFeature(try featureRepeatParameters(unit: unit))
         case .bodyPattern:
             guard let pattern = try repetitionPattern(unit: unit) else { throw ModelInputError("Choose a rectangular or circular pattern.") }
+            let parallel = patternKind == .circular && keepPatternOrientation
             if let patternFace {
                 guard let patternFaceFrame else { throw ModelInputError("Replace the unavailable pattern face.", fields: .support) }
                 inputs.append(patternFace)
-                return .bodyPattern(try .init(faceFrame: authoredPatternFaceFrame ?? patternFaceFrame, pattern: pattern, result: patternResult))
+                return .bodyPattern(try .init(faceFrame: authoredPatternFaceFrame ?? patternFaceFrame, pattern: pattern, result: patternResult, keepOrientation: parallel))
             }
-            return .bodyPattern(try .init(plane: patternPlane, pattern: pattern, result: patternResult))
+            return .bodyPattern(try .init(plane: patternPlane, pattern: pattern, result: patternResult, keepOrientation: parallel))
         case .bodyMirror, .bodySplit:
             inputs.append(solidPlane)
             let offset = try dimensionValue(.amount, unit: unit)

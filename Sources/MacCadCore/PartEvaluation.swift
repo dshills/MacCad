@@ -339,8 +339,8 @@ public struct PartEvaluation: Sendable {
 
         switch feature.parameters {
         case .bodyPattern(let parameters) where parameters.result == .newBody:
-            guard let frame = bodyPatternFrames[producer.id],
-                  let copy = parameters.copies(of: source.bodyId, in: frame).first(where: { $0.provenanceKey == output.provenanceKey })
+            guard let frame = bodyPatternFrames[producer.id], let body = versions[source],
+                  let copy = try? parameters.copies(of: body, in: frame).first(where: { $0.provenanceKey == output.provenanceKey })
             else { return nil }
             return (source, copy.bodyPlacement)
         case .bodyMirror(let parameters) where parameters.result == .newBody:
@@ -2407,7 +2407,7 @@ public struct PartEvaluator: Sendable {
     private func publishPattern(_ parameters: BodyPatternParameters, in frame: SketchFrame,
                                 source: EvaluatedBody, feature: Feature,
                                 index: Int, result: inout PartEvaluation) async throws {
-        let placements = parameters.copies(of: source.id, in: frame)
+        let placements = try parameters.copies(of: source, in: frame)
         guard parameters.result == .joinSource else {
             let copies = try await geometry.patternScenes(of: source.scene.solid, placements: placements)
             try publishBodies(copies.map { ($0.key, $0.scene, nil) }, copyingFrom: source, for: feature, at: index, result: &result)

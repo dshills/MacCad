@@ -595,6 +595,12 @@ In [Aquila](../Examples/README.md#38-aquila-bridge-clamp), these plan steps foll
 
 `maccad_body_pattern`, `maccad_boolean` and `maccad_split_body` each start a native preview. Pass the document, revision and target body ID. Optionally pin the target's current `featureID`. Review the proposed geometry with `maccad_plan_status`, then apply or cancel the plan. Use `maccad_preview_plan` to combine the operations into one Undo step.
 
+Set `keepOrientation: true` on `maccad_body_pattern` alongside the circular `pattern` object to [keep the copies parallel](solid-modeling.md#keep-circular-copies-parallel). The source bounds center travels around the specified axis. The default is false. For [Libra](../Examples/README.md#107-libra-socket-carousel), the source connector is centered at (74, 0) mm on XY.
+
+```json
+{"plane":"XY","keepOrientation":true,"pattern":{"type":"circular","center":[0,0],"count":8,"sweepDegrees":360}}
+```
+
 In a new document, pass these `steps` to `maccad_preview_plan`. The plate is 24 × 12 × 8 mm. A row of three 4 mm cutters drills the stock. Splitting at X = 8 mm leaves one hole on the negative side and two on the positive side.
 
 ```json

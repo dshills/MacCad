@@ -9524,6 +9524,7 @@ final class SceneDocument: ObservableObject {
             return ready(draft)
         case .bodyPattern(let p):
             var draft = editor(.bodyPattern)
+            draft.keepPatternOrientation = p.keepOrientation
             draft.patternResult = p.result; draft.patternPlane = p.plane ?? .xy; draft.patternFace = feature.inputs.dropFirst().first
             if draft.patternFace != nil { draft.patternFaceFrame = part.bodyPatternFrames[feature.id]; draft.authoredPatternFaceFrame = p.faceFrame }
             draft.loadPattern(p.pattern, unit: unit); return ready(draft)
