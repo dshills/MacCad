@@ -21,6 +21,7 @@ The 34 new models in this release each pose a design question. Can you make a sp
 - [Rasalas Rack Slide](../Examples/README.md#171-rasalas-rack-slide) has independent [mounting extensions](solid-modeling.md#extend-a-gear-rack). Lengthen a slotted pad while preserving the pitch and position of the teeth.
 - [Phecda Keyhole Panel](../Examples/README.md#172-phecda-keyhole-panel) uses [dimensioned keyhole slots](sketching.md#sketch-a-keyhole-slot). Slide the screws into the necks, then narrow the slots and check the fit.
 - [Gacrux Mounting Rail](../Examples/README.md#173-gacrux-mounting-rail) carries [keyhole punches](solid-modeling.md#punch-a-keyhole) from a folded sheet to the DXF, SVG and punch schedule. Change six slots together without moving their entries.
+- [Algedi Belt Drive](../Examples/README.md#174-algedi-belt-drive) uses a [tangent belt path](sketching.md#sketch-a-belt-path). Slide the carriage and swap pulley sizes to see the wrap and contact length change.
 
 ## Check a planetary drive
 

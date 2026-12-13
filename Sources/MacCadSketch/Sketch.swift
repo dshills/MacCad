@@ -1409,6 +1409,95 @@ public struct SketchDraft: Equatable, Sendable {
         return KeywayDimensions(anchor: anchor.id, radius: radial.id, width: span.id, offset: reach.id)
     }
 
+    public struct BeltDimensions: Equatable, Sendable {
+        public let anchor: CADID, firstRadius: CADID, secondRadius: CADID, centerDistance: CADID
+    }
+
+    /// The radial direction at either tangent point projects (r1 - r2) / d
+    /// onto the axis. The signed difference keeps the long wrap on the larger
+    /// pulley even when edits exchange the two sizes.
+    private static func beltGeometry(firstRadius: Double, secondRadius: Double, centerDistance: Double) throws
+        -> (straight: Double, firstWrap: Double, secondWrap: Double) {
+        guard Curve.supportedRadiusRange.contains(firstRadius), Curve.supportedRadiusRange.contains(secondRadius) else {
+            throw SketchError.invalid("Enter pulley radii from 0.001 to 100,000 mm.")
+        }
+        guard SketchConstraint.linearDimensionRange.contains(centerDistance),
+              centerDistance >= firstRadius + secondRadius + SketchConstraint.linearDimensionRange.lowerBound else {
+            throw SketchError.invalid("Leave at least 0.001 mm between pulley rims and keep their centers within 200,000 mm.")
+        }
+        let difference = firstRadius - secondRadius
+        let run = sqrt((centerDistance - difference) * (centerDistance + difference))
+        let secondWrap = 2 * atan2(run, difference)
+        return (run, 2 * .pi - secondWrap, secondWrap)
+    }
+
+    /// Length at the pulley contact surface, before adding belt stock.
+    public static func beltPathLength(firstRadius: Double, secondRadius: Double, centerDistance: Double) throws -> Double {
+        let belt = try beltGeometry(firstRadius: firstRadius, secondRadius: secondRadius, centerDistance: centerDistance)
+        return 2 * belt.straight + firstRadius * belt.firstWrap + secondRadius * belt.secondWrap
+    }
+
+    func beltCurves(center: Point2, firstRadius: Double, secondRadius: Double, centerDistance: Double,
+                    normal: Point2, clockwise: Bool = false) throws -> (profile: [Curve], guide: Curve) {
+        let belt = try Self.beltGeometry(firstRadius: firstRadius, secondRadius: secondRadius, centerDistance: centerDistance)
+        let far = center + centerDistance * normal
+        for (c, r) in [(center, firstRadius), (far, secondRadius)] {
+            let extent = Point2(repeating: r)
+            guard coordinateSpace.contains(c - extent), coordinateSpace.contains(c + extent) else {
+                throw SketchError.invalid("Place the entire belt within the sketch coordinate range.")
+            }
+        }
+        let sign = clockwise ? -1.0 : 1.0
+        let along = ((firstRadius - secondRadius) / centerDistance) * normal
+        let across = (sign * belt.straight / centerDistance) * Point2(-normal.y, normal.x)
+        let outbound = along - across, inbound = along + across
+        let profile: [Curve] = [
+            .line(center + firstRadius * outbound, far + secondRadius * outbound),
+            .arc(center: far, radius: secondRadius, startAngle: Curve.positiveAngle(atan2(outbound.y, outbound.x)),
+                 sweep: sign * belt.secondWrap),
+            .line(far + secondRadius * inbound, center + firstRadius * inbound),
+            .arc(center: center, radius: firstRadius, startAngle: Curve.positiveAngle(atan2(inbound.y, inbound.x)),
+                 sweep: sign * belt.firstWrap)
+        ]
+        let guide = Curve.line(center, far)
+        guard guide.isValid(in: coordinateSpace), profile.allSatisfy({ $0.isValid(in: coordinateSpace) }) else {
+            throw SketchError.invalid("The belt dimensions are too small for its sketch coordinates.")
+        }
+        return (profile, guide)
+    }
+
+    /// An open (uncrossed) belt. The first pulley is anchored and the second
+    /// follows the dimensioned construction centerline.
+    @discardableResult
+    public mutating func positionedBelt(center: Point2, firstRadius: Double, secondRadius: Double, centerDistance: Double,
+                                       side: ShaftFlat = .right) throws -> BeltDimensions {
+        let curves = try beltCurves(center: center, firstRadius: firstRadius, secondRadius: secondRadius,
+                                    centerDistance: centerDistance, normal: side.normal)
+        let profile = curves.profile.map { SketchEntity($0) }
+        guard !entities.contains(where: { existing in
+            existing.contributesToProfile && profile.contains { $0.curve.coincidesWithWholeCurve(existing.curve) }
+        }) else {
+            throw SketchError.invalid("A belt edge would coincide with an existing profile curve.")
+        }
+        let guide = SketchEntity(curves.guide, construction: true)
+        let first = profile[3], second = profile[1]
+        let origin = SketchRef(first.id, .center), end = SketchRef(second.id, .center)
+        let anchor = SketchConstraint(.fixPoint, [origin], .point(center))
+        let sizeA = SketchConstraint(.radius, [first.wholeReference], .scalar(firstRadius))
+        let sizeB = SketchConstraint(.radius, [second.wholeReference], .scalar(secondRadius))
+        let reach = SketchConstraint(.length, [guide.wholeReference], .scalar(centerDistance))
+        let joins = Self.closedLoopCoincidences(profile.map(\.id))
+        entities += profile + [guide]
+        constraints += joins + joins.map { SketchConstraint(.tangentAtJoin, $0.refs) }
+        constraints += [
+            anchor, sizeA, sizeB, reach,
+            SketchConstraint(.coincident, [origin, SketchRef(guide.id, .start)]),
+            SketchConstraint(.coincident, [end, SketchRef(guide.id, .end)]),
+            SketchConstraint(side.normal.x == 0 ? .vertical : .horizontal, [guide.wholeReference])
+        ]
+        return BeltDimensions(anchor: anchor.id, firstRadius: sizeA.id, secondRadius: sizeB.id, centerDistance: reach.id)
+    }
+
     public struct KeyholeDimensions: Equatable, Sendable {
         public let anchor: CADID, radius: CADID, width: CADID, centerDistance: CADID
     }

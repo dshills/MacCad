@@ -611,6 +611,12 @@ extension SketchDraft {
         return AnalyticProfileRelations(self).keyholes(in: self).map(\.dimensions)
     }
 
+    public func dimensionedBelts() -> [BeltDimensions] {
+        guard entities.count >= 5, constraints.contains(where: { $0.kind == .tangentAtJoin }),
+              Set(entities.map(\.id)).count == entities.count else { return [] }
+        return AnalyticProfileRelations(self).belts(in: self).map(\.dimensions)
+    }
+
     public func dimensionedSplinedShafts() -> [SplinedShaftDimensions] {
         guard entities.count >= 6 * Self.splinedShaftTeethRange.lowerBound,
               Set(entities.map(\.id)).count == entities.count else { return [] }
@@ -641,10 +647,11 @@ private extension SketchDraft {
         let hasLength = constraints.contains(where: { $0.kind == .length })
         let hasGuides = entities.count >= 4 && hasMidpoint && constraints.contains(where: { $0.kind == .angle })
         let hasAxisGuides = hasLength && constraints.contains { $0.kind == .horizontalAlignment || $0.kind == .verticalAlignment }
+        let hasBelts = hasLength && entities.count >= 5 && constraints.contains(where: { $0.kind == .tangentAtJoin })
         let hasKeyways = entities.count >= 5 && hasMidpoint && hasLength
         let hasSplines = hasLength && entities.count >= 6 * Self.splinedShaftTeethRange.lowerBound
             && constraints.contains(where: { $0.kind == .perpendicular })
-        guard hasGuides || hasAxisGuides || hasKeyways || hasSplines else { return self }
+        guard hasGuides || hasAxisGuides || hasKeyways || hasSplines || hasBelts else { return self }
         let index = AnalyticProfileRelations(self)
         var result = self
         if hasRectangles {
@@ -682,6 +689,13 @@ private extension SketchDraft {
                 let curves = try keyholeCurves(center: key.center, radius: key.radius, width: key.width,
                                                centerDistance: key.centerDistance, normal: key.normal, clockwise: key.clockwise)
                 for (i, curve) in zip(key.indices, curves.profile + curves.guides) { result.entities[i].curve = curve }
+            }
+        }
+        if hasBelts {
+            for belt in index.belts(in: self) {
+                let curves = try beltCurves(center: belt.center, firstRadius: belt.firstRadius, secondRadius: belt.secondRadius,
+                                            centerDistance: belt.distance, normal: belt.normal, clockwise: belt.clockwise)
+                for (i, curve) in zip(belt.indices, curves.profile + [curves.guide]) { result.entities[i].curve = curve }
             }
         }
         if hasSplines {
@@ -972,6 +986,50 @@ private struct AnalyticProfileRelations {
                                radius: radius, width: width, offset: offset, clockwise: turn < 0))
         }
         return keys
+    }
+
+    struct Belt {
+        let dimensions: SketchDraft.BeltDimensions
+        let indices: [Int]
+        let center, normal: Point2
+        let firstRadius, secondRadius, distance: Double
+        let clockwise: Bool
+    }
+
+    /// Equal-sized pulleys look like a slot. Require independently driven
+    /// radii and all four tangent joins to preserve the belt's edit behavior.
+    func belts(in draft: SketchDraft) -> [Belt] {
+        func next(_ id: CADID) -> CADID? {
+            let end = SketchRef(id, .end)
+            guard let next = mate(.coincident, end, .start),
+                  relation(.tangentAtJoin, [end, SketchRef(next, .start)]) != nil else { return nil }
+            return next
+        }
+        var belts = [Belt]()
+        for anchor in draft.constraints where anchor.kind == .fixPoint && anchor.refs.count == 1 {
+            let origin = anchor.refs[0]
+            guard origin.role == .center, let first = origin.entityId, case .point(let center) = anchor.value,
+                  let guide = mate(.coincident, origin, .start),
+                  let axis = baseline(SketchRef(guide, .entity), in: draft.entities),
+                  let out = next(first), let second = next(out), let back = next(second), next(back) == first,
+                  relation(.coincident, [SketchRef(second, .center), SketchRef(guide, .end)]) != nil,
+                  let reach = relation(.length, [SketchRef(guide, .entity)]), case .scalar(let distance) = reach.value,
+                  let a = relation(.radius, [SketchRef(first, .entity)]), case .scalar(let firstRadius) = a.value,
+                  let b = relation(.radius, [SketchRef(second, .entity)]), case .scalar(let secondRadius) = b.value else { continue }
+            let indices = [out, second, back, first, guide].compactMap { positions[$0] }
+            guard Set(indices).count == 5, draft.entities[indices[4]].construction,
+                  indices.prefix(4).allSatisfy({ draft.entities[$0].contributesToProfile }),
+                  indices.allSatisfy({ relation(.lockCurve, [draft.entities[$0].wholeReference]) == nil }),
+                  draft.entities[indices[0]].curve.kind == .line, draft.entities[indices[2]].curve.kind == .line,
+                  case .arc(_, _, let start, let turn) = draft.entities[indices[3]].curve,
+                  case .arc(_, _, let farStart, let farTurn) = draft.entities[indices[1]].curve,
+                  turn.sign == farTurn.sign, cos(start + turn / 2 - axis) < 0,
+                  cos(farStart + farTurn / 2 - axis) > 0 else { continue }
+            let ids = SketchDraft.BeltDimensions(anchor: anchor.id, firstRadius: a.id, secondRadius: b.id, centerDistance: reach.id)
+            belts.append(Belt(dimensions: ids, indices: indices, center: center, normal: SketchRotation(angle: axis, pivot: .zero).x,
+                              firstRadius: firstRadius, secondRadius: secondRadius, distance: distance, clockwise: turn < 0))
+        }
+        return belts
     }
 
     struct Keyhole {

@@ -48,7 +48,7 @@ The tools available to a client come from the executable it starts. Use `tools/l
 
 | Task | Create or change | Verify or export |
 | --- | --- | --- |
-| Fit a transmission | [Spur gears](#create-and-edit-a-spur-gear), [profile shift](#shift-a-pinion-profile), [racks](#create-and-edit-a-gear-rack), [rack extensions](#extend-a-gear-rack), [pressure angle](#match-the-pressure-angle) | [Pair placement](#fit-two-spur-gears), [group clearances](#check-clearances-between-groups) |
+| Fit a transmission | [Belt paths](#sketch-a-belt-path), [spur gears](#create-and-edit-a-spur-gear), [profile shift](#shift-a-pinion-profile), [racks](#create-and-edit-a-gear-rack), [rack extensions](#extend-a-gear-rack), [pressure angle](#match-the-pressure-angle) | [Pair placement](#fit-two-spur-gears), [group clearances](#check-clearances-between-groups) |
 | Match a shaft and bore | [D profiles](#sketch-a-d-shaft-or-double-d-bore), [keyways](#sketch-a-keyed-shaft-and-matching-hub), [straight splines](#sketch-a-splined-shaft-or-bore) | [Profile dimensions](#inspect-a-solved-sketch), [measurements](#measure-trimmed-geometry) |
 | Wind wire, tube or strip | [Helical coil](#create-and-edit-a-helical-coil), [tube](#wind-a-hollow-tube), [strip](#wind-a-rectangular-strip), [taper](#taper-a-coil), [pitch](#vary-coil-pitch) | [Preview a change](#try-a-coil-edit), [compare the feature](#compare-a-feature) |
 | Repeat parts on a route | [Helical pattern](#pattern-a-body-along-a-helix), [path pattern](#copy-a-body-along-a-sketch-curve), [connected curves](#follow-connected-sketch-curves) | [Fixed pitch and seam gap](#set-a-fixed-pitch) |
@@ -243,6 +243,7 @@ Use the `profiles` array in `maccad_create_sketch_geometry` for standard profile
 | [`arc`](#drive-a-guide-arc-with-dimensions) | Locate the center at `x`, `y`. Supply `radius` or `diameter`, plus `startAngleDegrees` and `sweepDegrees`. |
 | [`roundedRectangle`](#rotate-a-rectangle-about-its-anchor) | Use the same `anchor` and optional `angleDegrees` as a rectangle. Supply overall `width`, `height` and corner `radius`. |
 | `slot` | Locate the first cap center and specify overall `width` and `centerDistance`. Use `axis` of `horizontal` (default) or `vertical`, or specify `angleDegrees` counterclockwise from +X, strictly between 0 and 360. |
+| [`belt`](#sketch-a-belt-path) | Locate the first pulley center. Set `firstRadius`, `secondRadius`, `centerDistance` and the `side` toward the second pulley. The default is `right`. |
 | [`keyhole`](#sketch-a-keyhole-slot) | Locate the head center. Set its `radius` or `diameter`, neck `width` and `centerDistance` to the rounded end. Choose `side` from `top` (default), `right`, `bottom` or `left`. |
 | `arcSlot` | Locate the center of the circular path. Supply `pathRadius`, either `width` or cap `radius`, and both `startAngleDegrees` and `sweepDegrees`. |
 | `shaft` | Locate the circle center. Enter `radius` or `diameter` and the center-to-flat distance `flatOffset`. Choose `flat` from `top` (default), `right`, `bottom` or `left`. Set `doubleFlat` to `true` for two opposing flats. |
@@ -344,6 +345,31 @@ Pass these steps to `maccad_preview_plan` to sweep a tube along a semicircle. Th
 Change `turn` to 190° and `guide_diameter` to 42 mm with `maccad_set_parameters`. The same tube now follows a 21 mm radius past the half turn. Its centerline grows from about 62.83 to 69.64 mm.
 
 `$route.profiles.bend.arc` and `$route.profiles.bend.edgeIDs.0` identify the same curve. Use that ID as `entity` in [Path Pattern](#copy-a-body-along-a-sketch-curve) or as the segment in [Sweep](#sweep-a-section-along-a-route). The construction lines are listed separately in `constructionIDs`. Use the `anchor`, `radius`, `startAngle` and `sweep` IDs under `profiles.bend.constraintIDs` to inspect or edit individual dimensions. An `addProfile` sketch edit returns the same fields.
+
+#### Sketch a belt path
+
+Use `shape: "belt"` to draw a closed, uncrossed path around two pulleys. Two straight runs meet the contact arcs tangentially. These `maccad_preview_plan` steps build a belt 2 mm thick and 6 mm wide. For a complete drive, open [Algedi Belt Drive](../Examples/README.md#174-algedi-belt-drive).
+
+```json
+[
+  {"command":"maccad_set_parameters","arguments":{"parameters":[
+    {"name":"spacing","kind":"length","formula":{"text":"60 mm","lengthUnit":"mm"}}
+  ]}},
+  {"command":"maccad_create_sketch_geometry","as":"path","arguments":{
+    "plane":"XY","entities":[],"profiles":[
+      {"id":"drive","shape":"belt","x":0,"y":0,"firstRadius":18,"secondRadius":10,
+       "centerDistance":"spacing","side":"right"}
+    ]}},
+  {"command":"maccad_extrude","arguments":{"sketch":"$path","distance":6,
+    "thinWallThickness":2,"thinWallPlacement":"outside"}}
+]
+```
+
+The first pulley center is at (0, 0) mm and the second at (60, 0) mm. Use `side` of `right`, `left`, `top` or `bottom` to locate the second center along local +X, −X, +Y or −Y. Both radii, the two coordinates and the center distance accept length formulas. Leave at least 0.001 mm between pulley rims.
+
+Check `profiles.drive.pathLengthMM` in the sketch result. It measures about 209.033 mm along the pulley contact surface. [Thin Wall Outside](#extrude-a-thin-wall-or-cut-a-slot-pattern) adds the belt stock outward from that path, keeping the inner face on the pulleys.
+
+Increase `spacing` to 64 mm after applying the plan. Read the solved sketch with `maccad_get_sketch` and sum `lengthMM` for the four IDs in `profiles.drive.edgeIDs`. The contact path grows to about 216.966 mm. Exclude the construction centerline. To edit a radius directly, pass `profiles.drive.constraintIDs.firstRadius` or `secondRadius` as the constraint ID in a scalar `setDimension` edit.
 
 #### Sketch a keyhole slot
 

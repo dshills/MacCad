@@ -9792,6 +9792,57 @@ extension CutWorkflowTests {
         XCTAssertEqual(body.scene.properties.volume, (2400 - opening) * 6, accuracy: 1e-4)
     }
 
+    @MainActor func testDimensionedBeltDrivesOutsideThinWallAfterPulleyEditsAndReopen() async throws {
+        let history = makeHistory()
+        func drivers(x: Int, y: Int, first: Int, second: Int, spacing: Int) throws -> [DocumentParameter] {
+            try [("drive_x", x), ("drive_y", y), ("drive_size", first), ("idler_size", second), ("shaft_spacing", spacing)]
+                .map { try DocumentParameter(name: $0.0, kind: .length, formula: .init("\($0.1) mm", unit: .mm)) }
+        }
+        try await setParameters(drivers(x: 0, y: 0, first: 40, second: 24, spacing: 60), in: history)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        doc.showSketch()
+        let command = try XCTUnwrap(CommandSearch.Command.search("belt drive", in: doc).defaultCommand)
+        XCTAssertEqual(command, .dimensionedBelt)
+        command.run(in: doc)
+        XCTAssertEqual(doc.sketchTools.precisionInputRequest?.input, .dimensionedBelt)
+        func driver(_ name: String) throws -> SketchDimensionInput {
+            try SketchDimensionInput(name, kind: .length, unit: .mm, parameters: doc.parameterValues)
+        }
+        try doc.addDimensionedBelt(centerX: driver("drive_x"), centerY: driver("drive_y"),
+                                    firstDiameter: driver("drive_size"), secondDiameter: driver("idler_size"),
+                                    centerDistance: driver("shaft_spacing"), side: .top)
+        try await waitUntil { !doc.isSolvingSketchDraft }
+        let session = try XCTUnwrap(doc.sketch)
+        let belt = try XCTUnwrap(session.draft.dimensionedBelts().first)
+        XCTAssertEqual(session.status, .fullyConstrained)
+        XCTAssertEqual(session.dimensionFormulas.count, 5)
+        var reach = try XCTUnwrap(session.draft.constraints.first { $0.id == belt.centerDistance })
+        reach.value = .scalar(64)
+        doc.replaceSketchConstraint(reach.id, with: reach, scrubbing: true)
+        try await waitUntil { !doc.isSolvingSketchDraft }
+        await doc.finishSketchAndWait()
+        let profile = try XCTUnwrap(doc.part.package.manifest.features.last)
+        history.open(try await history.prepareOpen(doc.part.package))
+        let solid = try await add(.extrude(.init(distance: 10, thinWallThickness: 2, thinWallPlacement: .outside)),
+                                  inputs: [.profile(profile.id)], to: history)
+        // The idler now has the longer wrap. The scrub adds 4 mm to the linked spacing.
+        try await setParameters(drivers(x: 12, y: -4, first: 28, second: 50, spacing: 76), in: history, checkDownstream: true)
+        let saved = try await roundTrip(history, named: "Belt drive.maccad")
+        let solved = try XCTUnwrap(saved.sketches[profile.id]?.solution)
+        XCTAssertEqual(solved.status, .fullyConstrained)
+        XCTAssertEqual(solved.sketch.dimensionedBelts(), [belt])
+        let centers = solved.sketch.entities.filter { $0.contributesToProfile && $0.curve.kind == .arc }
+            .compactMap { $0.curve.point(.center) }.sorted { $0.y < $1.y }
+        XCTAssertEqual(simd_distance(try XCTUnwrap(centers.first), Point2(12, -4)), 0, accuracy: 1e-6)
+        XCTAssertEqual(simd_distance(try XCTUnwrap(centers.last), Point2(12, 76)), 0, accuracy: 1e-6)
+        let path = try SketchDraft.beltPathLength(firstRadius: 14, secondRadius: 25, centerDistance: 80)
+        let body = try firstBody(in: saved)
+        XCTAssertEqual(body.version.featureId, solid.id)
+        // The outside offset adds a full circle of stock to the two tangent runs and wraps.
+        XCTAssertEqual(body.scene.properties.volume, (2 * path + 4 * Double.pi) * 10, accuracy: 1e-4)
+    }
+
     @MainActor func testKeywayCommandKeepsBoreWidthAndFloorDrivenThroughCutAndReopen() async throws {
         let (history, stock, _) = try await makeStockHistory(size: Point2(40, 40), thickness: 8)
         func dimensions(_ diameter: Int, _ width: Int, _ offset: Int) throws -> [DocumentParameter] {

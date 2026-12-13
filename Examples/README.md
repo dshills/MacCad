@@ -12,6 +12,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Resize a belt drive | [Swap the larger pulley on Algedi](#174-algedi-belt-drive) | [Dimensioned Belt Path](../docs/sketching.md#sketch-a-belt-path) |
 | Lay out a folded mounting rail | [Lengthen six keyholes on Gacrux](#173-gacrux-mounting-rail) | [Keyhole punch](../docs/solid-modeling.md#punch-a-keyhole) |
 | Hang a removable panel | [Slide the screws into the Phecda keyholes](#172-phecda-keyhole-panel) | [Dimensioned Keyhole](../docs/sketching.md#sketch-a-keyhole-slot) |
 | Make room for mounting screws | [Lengthen one end of the Rasalas rack](#171-rasalas-rack-slide) | [Mounting extensions](../docs/solid-modeling.md#extend-a-gear-rack) |
@@ -2162,3 +2163,16 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. Open a copy and recall **Mounting feet**. Each foot has three 13 mm entry holes on 60 mm centers. The 6 mm necks all point the same way.
 2. In **Model → Parameters…**, change `travel` from **14 mm** to **22 mm** and choose **Preview → Apply**. Each keyhole grows from **23.5 mm** to **31.5 mm** overall. The round entries stay put.
 3. Select the sheet, choose **Edit Feature → Flat** and inspect **Blank Layout…**. The blank still measures **176.127 × 180 mm**. Compare **Punch CSV…** with the original above. All six keyholes retain their coordinates and 90° direction.
+
+### 174 Algedi Belt Drive
+
+[Editable drive](174%20Algedi%20Belt%20Drive.maccad) · [Dimensioned Belt Path](../docs/sketching.md#sketch-a-belt-path) · [MCP](../docs/mcp.md#sketch-a-belt-path)
+
+| Larger driver | Equal pulleys | Larger follower |
+| --- | --- | --- |
+| [![A black belt wrapped around a large bronze drive pulley and a smaller titanium pulley](screenshots/174-algedi.png)](screenshots/174-algedi.png) | [![The two belt runs become parallel at equal radii](screenshots/174-algedi-equal.png)](screenshots/174-algedi-equal.png) | [![The longer contact arc moves to the right pulley](screenshots/174-algedi-reversed.png)](screenshots/174-algedi-reversed.png) |
+
+1. Open a copy and recall **Belt line**. The bronze pulley has a **34 mm** radius and the titanium pulley an **18 mm** radius. Edit **Belt outline** to see a contact length of **373.829 mm**. Close the sketch.
+2. In **Model → Parameters…**, set `spacing` to **116 mm** and choose **Preview → Apply**. The right carriage slides out 12 mm and the contact length increases to **397.573 mm**.
+3. Set `driver` to **18 mm**. With equal radii, the straight runs become parallel and each pulley carries half a turn. The contact length is **345.097 mm**.
+4. Set `follower` to **30 mm** and `gauge` to **4 mm**. The longer arc moves to the right and the belt thickens outward. Check **Belt** against each pulley for zero gap and zero overlap.

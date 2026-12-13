@@ -12,6 +12,7 @@ Choose a plane and click **New Sketch**, then open **Precision tools** or press 
 | A curved adjustment hole | [Dimensioned Arc Slot](#sketch-a-dimensioned-arc-slot) | Set the radius to the centerline of the slot. Finish the sketch and **Cut** the closed outline. |
 | A rotating vane or a rounded port | [Angled Rectangle](#rotate-a-rectangle-about-its-anchor) or [Angled Rounded Rectangle](#rotate-a-rounded-rectangle) | Choose **Center** to keep the midpoint in place, or **Lower left** to turn around a corner. Edit the width angle to change direction. |
 | A shaft with one or two flats | [Dimensioned D Shaft](#sketch-a-d-shaft-or-matching-bore) | **Extrude** the shaft. For the bore, increase both the radius and the center-to-flat distance by the desired gap. |
+| A belt around two pulleys | [Dimensioned Belt Path](#sketch-a-belt-path) | Extrude a thin wall outside the tangent path to keep the belt against both pulleys. |
 | A cover that lifts off two screws | [Dimensioned Keyhole](#sketch-a-keyhole-slot) | Size the round entry for the screw head and the narrow end for the shank. |
 | A shaft and hub with a separate key | [Dimensioned Keyway](#sketch-a-keyed-shaft-or-bore) | Put the floor inside the circle on the shaft and beyond the circle for the hub cut. |
 | A straight-sided drive with 4–16 teeth | [Dimensioned Splined Shaft](#sketch-a-splined-shaft-or-bore) | Match the count on both parts. [Check the fit](whats-new.md#fit-a-shaft-to-a-hub) after widening the mating recesses. |
@@ -217,6 +218,17 @@ In [Avior Port Rotor](../Examples/README.md#162-avior-port-rotor), the two rows 
 4. Use the arc as a [Sweep](solid-modeling.md#sweep-around-a-half-turn-or-longer-bend) or [Path Pattern](solid-modeling.md#pattern-a-body-along-a-sketch-curve) guide. To change its shape, edit the driving dimensions or the named parameters you entered.
 
 In [Suhail Travel Gauge](../Examples/README.md#156-suhail-travel-gauge), a single angle drives both a curved rail and the positions of 13 index shoes. See [Dimensioned Arc through MCP](mcp.md#drive-a-guide-arc-with-dimensions).
+
+## Sketch a belt path
+
+Build a drive like [Algedi](../Examples/README.md#174-algedi-belt-drive) with an uncrossed belt around two parallel shafts. MacCad joins the two pulley arcs with straight tangents. Each time you resize a pulley or move its center, the tangency points and contact length update.
+
+1. Start a sketch perpendicular to the shafts. Press **⌘K** and choose **Dimensioned Belt Path**.
+2. Enter the first center at **X = −54 mm**, **Y = 0 mm**. Set **Pulley 2 toward** to **Right**. Use **68 mm** for **Diameter 1**, **36 mm** for **Diameter 2** and **104 mm** for **Center distance**. Leave at least 0.001 mm between pulley rims.
+3. Check **Path length** for about **373.829 mm** and choose **Add Dimensioned Belt Path**. The centerline is construction geometry. To review the length later, edit the sketch and open **Driving dimensions**.
+4. Finish the sketch. In **Extrude**, use **New Body**, a distance of **12 mm**, **Thin Wall**, **Wall Thickness** of **3 mm** and **Wall Side → Outside**. This puts the full thickness outside the contact path.
+
+Use the same named dimensions for the pulleys and the path. The readout measures the inner contact surface. It excludes stock thickness, stretch and tension. For automation, see [Sketch a belt path with MCP](mcp.md#sketch-a-belt-path).
 
 ## Sketch a keyhole slot
 

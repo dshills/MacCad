@@ -231,6 +231,7 @@ def check(client, scratch):
     check_shaft_profile(client, scratch)
     check_keyway(client, scratch)
     check_keyhole(client, scratch)
+    check_belt_path(client, scratch)
     check_splined_shaft(client, scratch)
     check_resize_rectangle(client, scratch)
     check_sketch_copy(client, scratch)
@@ -2366,6 +2367,69 @@ def check_keyhole(client, scratch):
         assert math.dist(head["localMM"]["center"], center) < 1e-6
         assert math.dist(cap["localMM"]["center"], end) < 1e-6
         assert all(curves[key]["construction"] for key in profile["constructionIDs"])
+    call("save_document")
+    call("close_document")
+
+
+def check_belt_path(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def dimensions(delta):
+        sizes = dict(drive_x=-delta, drive_y=delta, driver=18+delta, follower=10+2*delta, spacing=60+4*delta)
+        return [dict(name=k, kind="length", formula=dict(text=f"{v} mm", lengthUnit="mm")) for k, v in sizes.items()]
+
+    belt = dict(id="drive", shape="belt", x=0, y=0, firstRadius=18, secondRadius=10, centerDistance=60)
+    for bad in [dict(centerDistance=28), dict(secondRadius=0), dict(width=2)]:
+        trial = call("create_sketch_geometry", revision=0, plane="XY", entities=[], profiles=[dict(belt, **bad)])
+        wait_for_plan(client, doc, trial, "failed")
+    belt.update(x="drive_x", y="drive_y", firstRadius="driver", secondRadius="follower", centerDistance="spacing")
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": dict(parameters=dimensions(0))},
+        {"command": "maccad_create_sketch_geometry", "as": "path",
+         "arguments": dict(plane="XY", entities=[], profiles=[belt])},
+        {"command": "maccad_extrude", "arguments": dict(sketch="$path", distance=6,
+            thinWallPlacement="outside", thinWallThickness=2)}]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    sketch = plan["results"][1]["featureID"]
+    profile = plan["results"][1]["profiles"]["drive"]
+    ids = profile["constraintIDs"]
+    assert set(ids) == {"anchor", "firstRadius", "secondRadius", "centerDistance"}
+    assert len(profile["edgeIDs"]) == 4 and len(profile["constructionIDs"]) == 1
+
+    def check(model, x, y, first, second, spacing):
+        angle = math.asin((first - second) / spacing)
+        length = 2 * spacing * math.cos(angle) + first * (math.pi + 2*angle) + second * (math.pi - 2*angle)
+        solved = call("get_sketch", sketch=sketch, expectedDegreesOfFreedom=0)
+        curves = {item["id"]: item for item in solved["items"]}
+        edges = [curves[key] for key in profile["edgeIDs"]]
+        assert math.isclose(sum(e["lengthMM"] for e in edges), length, abs_tol=1e-6)
+        assert math.dist(edges[3]["localMM"]["center"], [x, y]) < 1e-6
+        assert math.dist(edges[1]["localMM"]["center"], [x + spacing, y]) < 1e-6
+        (body,) = model["bodies"]
+        height = max(first, second) + 2
+        assert_body_bounds(body, [x - first - 2, y - height, 0], [x + spacing + second + 2, y + height, 6], tolerance=1e-5)
+        # Offsetting the convex contact path by t adds area tL + πt².
+        assert math.isclose(body["volumeMM3"], 6 * (2 * length + 4 * math.pi), abs_tol=1e-5)
+        return length
+
+    applied = call("apply_plan", planId=plan["planId"])
+    assert math.isclose(profile["pathLengthMM"], check(applied, 0, 0, 18, 10, 60))
+    path = str(scratch / "Belt drive.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    saved = client.call("open_document", path=path)
+    doc = saved["id"]
+    changed = call("set_parameters", revision=saved["revision"], parameters=dimensions(1))
+    check(changed, -1, 1, 19, 12, 64)
+    edit = dict(type="setDimension", constraint=ids["secondRadius"], field="scalar", value=19)
+    preview = call("edit_sketch_geometry", revision=changed["revision"], sketch=sketch, edits=[edit])
+    ready = wait_for_plan(client, doc, preview, "ready")
+    equal = call("apply_plan", planId=ready["planId"])
+    check(equal, -1, 1, 19, 19, 64)
+    assert equal["bodies"][0]["id"] == applied["bodies"][0]["id"]
     call("save_document")
     call("close_document")
 

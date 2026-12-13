@@ -7,10 +7,11 @@ extension MacCadMCP {
         let dimension: Object = ["type": ["number", "string"]]
         let teeth = SketchDraft.splinedShaftTeethRange
         return modelingObject([
-            "id": string, "shape": choice(["rectangle", "circle", "arc", "slot", "keyhole", "arcSlot", "shaft", "keyway",
+            "id": string, "shape": choice(["rectangle", "circle", "arc", "slot", "belt", "keyhole", "arcSlot", "shaft", "keyway",
                                             "splinedShaft", "roundedRectangle", "regularPolygon"]),
             "x": dimension, "y": dimension, "width": dimension, "height": dimension, "radius": dimension,
             "anchor": choice(["lowerLeft", "center"]), "centerDistance": dimension,
+            "firstRadius": dimension, "secondRadius": dimension,
             "axis": choice(["horizontal", "vertical"]), "angleDegrees": dimension,
             "pathRadius": dimension, "startAngleDegrees": dimension, "sweepDegrees": dimension,
             "flat": choice(SketchDraft.ShaftFlat.allCases.map(\.rawValue)), "flatOffset": dimension, "doubleFlat": boolean,
@@ -61,6 +62,7 @@ extension MacCadMCP {
         let anchor: CADID
         var arcID: CADID?
         var toothCount: Int?
+        var pathLength: Double?
         switch shape {
         case "slot":
             try checkFields(["width", "centerDistance", "axis", "angleDegrees"])
@@ -81,6 +83,19 @@ extension MacCadMCP {
             anchor = dimensions.anchor
             bind("centerDistance", dimensions.centerDistance, span)
             bind("radius", dimensions.radius, radius)
+        case "belt":
+            try checkFields(["firstRadius", "secondRadius", "centerDistance", "side"])
+            let first = try dimension("firstRadius"), second = try dimension("secondRadius")
+            let span = try dimension("centerDistance")
+            let side = try args.choice("side", as: SketchDraft.ShaftFlat.self) ?? .right
+            let dimensions = try draft.positionedBelt(center: origin, firstRadius: first.value, secondRadius: second.value,
+                                                       centerDistance: span.value, side: side)
+            pathLength = try SketchDraft.beltPathLength(firstRadius: first.value, secondRadius: second.value,
+                                                        centerDistance: span.value)
+            anchor = dimensions.anchor
+            bind("firstRadius", dimensions.firstRadius, first)
+            bind("secondRadius", dimensions.secondRadius, second)
+            bind("centerDistance", dimensions.centerDistance, span)
         case "keyhole":
             try checkFields(["radius", "diameter", "width", "centerDistance", "side"])
             let radius = try circularRadius(), width = try dimension("width"), span = try dimension("centerDistance")
@@ -202,7 +217,7 @@ extension MacCadMCP {
                                                                 orientation: orientation == "vertexRight" ? .vertexRight : .flatBottom)
             anchor = dimensions.anchor
             bind("radius", dimensions.radius, radius)
-        default: throw MCPFailure("Choose rectangle, circle, arc, slot, keyhole, arcSlot, shaft, keyway, splinedShaft, roundedRectangle or regularPolygon.")
+        default: throw MCPFailure("Choose rectangle, circle, arc, slot, belt, keyhole, arcSlot, shaft, keyway, splinedShaft, roundedRectangle or regularPolygon.")
         }
         drivers["anchor"] = anchor
         for (index, input) in [x, y].enumerated() {
@@ -216,6 +231,7 @@ extension MacCadMCP {
                            "constructionIDs": added.filter(\.construction).map { $0.id.description }]
         if let arcID { profiles[alias]?["arc"] = arcID.description }
         if let toothCount { profiles[alias]?["teeth"] = toothCount }
+        if let pathLength { profiles[alias]?["pathLengthMM"] = pathLength }
         return expressions
     }
 }
