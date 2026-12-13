@@ -3,6 +3,11 @@ import MacCadCore
 import MacCadSketch
 
 extension MacCadMCP {
+    enum SketchValidation {
+        case closingEdge(CADID)
+        case resize(SketchRectangleChange)
+    }
+
     private enum SavedSketchEdit: String, CaseIterable, Decodable {
         case setDimension, setConstruction, addConstraint, removeConstraint, deleteEntities
         case projectFaceBoundary, replaceFaceBoundary, projectEdge, replaceEdge, detachProjections
@@ -11,7 +16,7 @@ extension MacCadMCP {
         case offsetOutline, editOutline, detachOutline, removeOutline
         case translate, rotate, scale
         case filletCorner, chamferCorner
-        case trim, extend, closeGap, addGeometry, addProfile
+        case resizeRectangle, trim, extend, closeGap, addGeometry, addProfile
 
         var fields: Set<String> {
             switch self {
@@ -24,6 +29,7 @@ extension MacCadMCP {
             case .detachPattern, .removePattern: ["patternID"]
             case .addProfile: ["profile"]
             case .addGeometry: ["geometry"]
+            case .resizeRectangle: ["entity", "widthMM", "heightMM"]
             case .closeGap: []
             case .trim: ["entity", "nearMM"]
             case .extend: ["entity", "endpoint"]
@@ -59,6 +65,7 @@ extension MacCadMCP {
             "edge": sketchSubshape, "id": string,
             "profile": precisionProfileDefinition,
             "geometry": ["type": "array", "items": sketchEntityDefinition, "minItems": 1],
+            "widthMM": number, "heightMM": number,
             "nearMM": pair, "endpoint": choice(["start", "end"]),
             "radius": dimension, "firstSetback": dimension, "secondSetback": dimension,
             "distance": dimension, "outward": boolean, "outlineID": string,
@@ -69,13 +76,13 @@ extension MacCadMCP {
             "entity": string, "construction": boolean, "face": faceSelector, "definition": sketchConstraintDefinition,
             "entities": ["type": "array", "items": string, "minItems": 1, "uniqueItems": true]
         ], requiring: ["type"])
-        return tool("edit_sketch_geometry", "Stage an edit to a solved sketch by stable identity. Use addProfile with one profile as in create_sketch_geometry. Use addGeometry with a geometry array of named curves or points. Reference new aliases or existing IDs in later addConstraint edits. Set a driving dimension or construction flag, add or remove a constraint, or delete entities with their dependent sketch geometry. Use projectEdge with alias id, edge {body,featureID,reference} from get_topology beforeFeatureID and optional construction. Use replaceEdge with entity and edge. Use projectFaceBoundary with face and optional construction, replaceFaceBoundary with face and linked entities, or detachProjections with linked entities. For rectangularPattern supply layout {columns,rows,columnSpacing,rowSpacing}. For circularPattern use {instances,centerX,centerY,sweep}. Use numbers in mm and degrees or formula strings. Counts include the original. Select source entities for creation or patternID to replace a layout. detachPattern keeps copies and removePattern drops them. Use mirror with entities and a line axis, linked by default. Use mirrorID to replaceMirrorAxis, detachMirror or removeMirror. Use offsetOutline with a boundary entity, distance and outward flag, linked by default. Use outlineID to editOutline, detachOutline or removeOutline. To transform entities use translate with translationMM, rotate with angleDegrees or scale with factor. Rotation and scaling accept pivotMM in sketch coordinates, default [0,0]. Pick two meeting lines in entities. Use filletCorner with radius or chamferCorner with firstSetback and optional secondSetback. Use trim with entity and nearMM on a span, extend with entity and endpoint. Use closeGap as the only edit to add the missing straight edge of one open line/arc chain. Check corners and spanEdits for released constraints before Apply.",
+        return tool("edit_sketch_geometry", "Stage an edit to a solved sketch by stable identity. Use addProfile with one profile as in create_sketch_geometry. Use addGeometry with a geometry array of named curves or points. Reference new aliases or existing IDs in later addConstraint edits. Set a driving dimension or construction flag, add or remove a constraint, or delete entities with their dependent sketch geometry. Use projectEdge with alias id, edge {body,featureID,reference} from get_topology beforeFeatureID and optional construction. Use replaceEdge with entity and edge. Use projectFaceBoundary with face and optional construction, replaceFaceBoundary with face and linked entities, or detachProjections with linked entities. For rectangularPattern supply layout {columns,rows,columnSpacing,rowSpacing}. For circularPattern use {instances,centerX,centerY,sweep}. Use numbers in mm and degrees or formula strings. Counts include the original. Select source entities for creation or patternID to replace a layout. detachPattern keeps copies and removePattern drops them. Use mirror with entities and a line axis, linked by default. Use mirrorID to replaceMirrorAxis, detachMirror or removeMirror. Use offsetOutline with a boundary entity, distance and outward flag, linked by default. Use outlineID to editOutline, detachOutline or removeOutline. To transform entities use translate with translationMM, rotate with angleDegrees or scale with factor. Rotation and scaling accept pivotMM in sketch coordinates, default [0,0]. Pick two meeting lines in entities. Use filletCorner with radius or chamferCorner with firstSetback and optional secondSetback. Use trim with entity and nearMM on a span, extend with entity and endpoint. Use resizeRectangle alone with widthMM and heightMM and an optional edge entity to disambiguate the rectangle. Use closeGap as the only edit to add the missing straight edge of one open line/arc chain. Check corners and spanEdits for released constraints before Apply.",
                     ["revision": integer, "sketch": string, "edits": ["type": "array", "items": edit, "minItems": 1]],
                     requiring: ["revision", "sketch", "edits"])
     }
 
     func sketchEdits(_ args: Arguments, in part: PartEvaluation, geometry: GeometryService) async throws
-        -> (feature: Feature, relationProfileBaseline: SketchDraft?, closingEdge: CADID?, receipt: Object) {
+        -> (feature: Feature, relationProfileBaseline: SketchDraft?, validation: SketchValidation?, receipt: Object) {
         let id: CADID = try args.required("sketch")
         guard let original = part.package.manifest.features.first(where: { $0.id == id }), original.enabled,
               case .sketch(let parameters) = original.parameters, let solved = part.sketches[id] else {
@@ -94,7 +101,8 @@ extension MacCadMCP {
         var independentMirrors: [Object] = [], independentOutlines: [Object] = [], corners: [Object] = []
         var profiles: [String: Object] = [:]
         var added: [String: CADID] = [:]
-        var closingEdge: CADID?
+        var validation: SketchValidation?
+        var resizeReceipt: Object?
         var spanEdits: [Object] = []
         for (index, object) in edits.enumerated() {
             try Task.checkCancellation()
@@ -126,7 +134,27 @@ extension MacCadMCP {
                         return try source.addingClosingEdge(proposal)
                     }
                     draft = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
-                    closingEdge = draft.entities.last?.id
+                    if let edge = draft.entities.last { validation = .closingEdge(edge.id) }
+                case .resizeRectangle:
+                    guard edits.count == 1 else { throw MCPFailure("Use resizeRectangle in its own sketch edit step.") }
+                    let requested = try Point2(change.required("widthMM"), change.required("heightMM"))
+                    let edge: CADID? = try change.optional("entity")
+                    let source = draft, unavailable = projected, existing = formulas
+                    let worker = Task.detached(priority: .userInitiated) {
+                        let selection = edge.map { [SketchRef($0, .entity)] } ?? []
+                        let rectangle = try SketchRectangleResize.find(in: source, selection: selection)
+                        let resize = SketchRectangleChange(rectangle: rectangle, requested: requested)
+                        let result = try resize.apply(to: source, projected: unavailable, formulas: existing)
+                        return (resize, result)
+                    }
+                    let (resize, updated) = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
+                    draft = updated.draft
+                    for id in updated.changedLengths { formulas.removeValue(forKey: .scalar(id)) }
+                    validation = .resize(resize)
+                    let prior = resize.rectangle.size
+                    resizeReceipt = ["beforeMM": [prior.x, prior.y], "afterMM": [requested.x, requested.y],
+                                     "edgeIDs": resize.rectangle.edgeIDs.sorted().map(\.description),
+                                     "changedLengthIDs": updated.changedLengths.sorted().map(\.description)]
                 case .rectangularPattern, .circularPattern, .detachPattern, .removePattern:
                     draft = try editingPattern(type, change, draft: draft, manifest: part.package.manifest, formulas: &formulas)
                 case .mirror:
@@ -373,7 +401,8 @@ extension MacCadMCP {
         if !added.isEmpty { receipt["entityIDs"] = added.filter { entities.contains($0.value) }.mapValues(\.description) }
         if !corners.isEmpty { receipt["corners"] = corners }
         if !spanEdits.isEmpty { receipt["spanEdits"] = spanEdits }
-        return (feature, baseline, closingEdge, receipt)
+        receipt["rectangleResize"] = resizeReceipt
+        return (feature, baseline, validation, receipt)
     }
 
     private func sketchEditReceipt(for feature: Feature, constraintIDs: [String: CADID] = [:], deletions: [SketchDeletion] = [],

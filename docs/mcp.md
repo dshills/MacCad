@@ -236,6 +236,16 @@ Absolute dimensions use millimeters or degrees. A literal replaces the formula o
 
 Use `maccad_plan_status` to review the downstream geometry before Apply. Invalid relations and broken downstream features fail the preview at the edit that caused them. The sketch keeps its feature ID and support. A new constraint's local alias maps to its saved ID in `constraintIDs`.
 
+### Resize an existing rectangle
+
+To [enlarge the pocket in Face-Offset Fixture](../Examples/README.md#enlarge-the-pocket-on-example-13), find **Pocket Profile** with `maccad_get_model`. Pass this edit alone in `edits` to `maccad_edit_sketch_geometry` with the document, revision and sketch ID.
+
+```json
+[{"type":"resizeRectangle","widthMM":21,"heightMM":26}]
+```
+
+Supply both dimensions in millimeters. If several rectangles qualify, include `entity` with one edge ID from `maccad_get_sketch`. The preview reports `rectangleResize.beforeMM`, `afterMM`, the four `edgeIDs` and `changedLengthIDs`. Check the rebuilt body before applying. The command preserves fixed anchors and refuses to overwrite named parameter links. For linked dimensions, change the parameter directly. Use four whole, axis-aligned lines without nested or shared boundaries.
+
 ### Repeat curves in a saved sketch
 
 Use `maccad_edit_sketch_geometry` to add a linked pattern. Select whole source curves. Counts include the original. Each layout field accepts a number or a formula string. Lengths are in millimeters and sweeps are in degrees. For a full turn, MacCad spaces the copies evenly. On a partial turn, the last copy sits at the end of the sweep.

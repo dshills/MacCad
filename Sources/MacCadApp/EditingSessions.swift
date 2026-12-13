@@ -202,6 +202,34 @@ struct SketchRelationDraft {
     var preview: SketchGeometryPreview?
 }
 
+struct SketchRectangleChange: Sendable {
+    let rectangle: SketchRectangleResize
+    let requested: Point2
+
+    func apply(to baseline: SketchDraft, projected: Set<CADID>, formulas: [SketchDimensionField: ParameterFormula]) throws
+        -> (draft: SketchDraft, changedLengths: Set<CADID>) {
+        guard requested != rectangle.size else { throw SketchError.invalid("Change the width or height to preview a resize.") }
+        let bound = try Set(formulas.compactMap { field, formula in
+            try formula.references().isEmpty ? nil : field.constraint
+        })
+        let changed = try rectangle.resized(baseline, to: requested, parameterBound: bound, unavailable: projected)
+        let prior = Dictionary(uniqueKeysWithValues: baseline.constraints.map { ($0.id, $0) })
+        let lengths = changed.constraints.filter { $0.kind == .length && prior[$0.id] != $0 }.map(\.id)
+        return (changed, Set(lengths))
+    }
+
+    func validate(before: SketchDraft, after: SketchDraft) throws {
+        try SceneDocument.validateSketchProfiles(before: before, after: after, action: "rectangle resize")
+        let selection = rectangle.edgeIDs.map { SketchRef($0, .entity) }
+        let actual = try SketchRectangleResize.find(in: after, selection: selection)
+        guard actual.edgeIDs == rectangle.edgeIDs,
+              abs(actual.size.x - requested.x) <= SketchSolver.linearTolerance,
+              abs(actual.size.y - requested.y) <= SketchSolver.linearTolerance else {
+            throw SketchError.invalid("The resized rectangle could not reach the requested dimensions.")
+        }
+    }
+}
+
 struct SketchRectangleResizeDraft {
     let id = UUID()
     let rectangle: SketchRectangleResize

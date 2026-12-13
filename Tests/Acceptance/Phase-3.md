@@ -3895,3 +3895,8 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 
 - Run `check_precision_profiles` over stdio. Reject invalid sizes, aliases, incompatible fields and missing parameters. Extrude a fully constrained rounded plate with an angled slot, add a hexagon to the same sketch and verify analytic volume, identity, Undo, Redo and driving dimensions on reopen.
 - In [Corvus](../../Examples/README.md#46-corvus-radial-fixture) verify the fully constrained 48-entity track sketch and six clearances at the inner and outer positions. Screen the 29 bodies at station radii of 34, 45 and 56 mm with slot widths of 9, 10 and 11 mm respectively. Each position has 63 pairs with overlapping bounding boxes and no positive interference.
+
+## Local MCP rectangle resize
+
+- Run `check_resize_rectangle`. Verify a canceled preview and a selected-edge resize preserve identities. Check the anchored bounds and volume, Undo and Redo, then reject a resize after binding the width to a named parameter.
+- On [Face-Offset Fixture](../../Examples/README.md#enlarge-the-pocket-on-example-13) verify the 21 × 26 mm pocket removes another 1,096 mm³. The base reopens at 20,048.299 mm³. The upper plate is unchanged.

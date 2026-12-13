@@ -6539,36 +6539,18 @@ final class SceneDocument: ObservableObject {
     func previewSketchRectangleResize() {
         guard canPreviewSketchRectangleResize, let resize = sketchRectangleResize, let source = sketch else { return }
         runAutomaticSketchPreview { document in
-            let requested = try resize.requestedSize()
-            guard requested != resize.rectangle.size else {
-                throw SketchError.invalid("Change the width or height to preview a resize.")
-            }
             let size = resize.rectangle, baseline = source.draft
-            let unavailable = source.projectedEntities.union(source.linkedEntities)
-            let bound = try Set(source.dimensionFormulas.compactMap { field, formula in
-                try formula.references().isEmpty ? nil : field.constraint
-            })
-            let changed = try await document.runDetached {
-                try size.resized(baseline, to: requested, parameterBound: bound, unavailable: unavailable)
+            let change = try SketchRectangleChange(rectangle: size, requested: resize.requestedSize())
+            let updated = try await document.runDetached {
+                try change.apply(to: baseline, projected: source.projectedEntities, formulas: source.dimensionFormulas)
             }
-            let prior = Dictionary(uniqueKeysWithValues: baseline.constraints.map { ($0.id, $0) })
-            let changedDimensions = Set(changed.constraints.filter { $0.kind == .length && prior[$0.id] != $0 }.map(\.id))
             var proposed = source
-            proposed.draft = changed
-            for id in changedDimensions { proposed.dimensionFormulas.removeValue(forKey: .scalar(id)) }
+            proposed.draft = updated.draft
+            for id in updated.changedLengths { proposed.dimensionFormulas.removeValue(forKey: .scalar(id)) }
             let (preview, candidate) = try await document.evaluateSketchGeometry(proposed, source: size.edgeIDs, created: [],
                                                                                  action: "rectangle resize")
             let solved = preview.session.draft
-            try await document.runDetached {
-                try Self.validateSketchProfiles(before: baseline, after: solved, action: "rectangle resize")
-                let selection = size.edgeIDs.map { SketchRef($0, .entity) }
-                let actual = try SketchRectangleResize.find(in: solved, selection: selection)
-                guard actual.edgeIDs == size.edgeIDs,
-                      abs(actual.size.x - requested.x) <= SketchSolver.linearTolerance,
-                      abs(actual.size.y - requested.y) <= SketchSolver.linearTolerance else {
-                    throw SketchError.invalid("The resized rectangle could not reach the requested dimensions.")
-                }
-            }
+            try await document.runDetached { try change.validate(before: baseline, after: solved) }
             try document.validateSketchBodyPreview(preview, candidate: candidate, action: "rectangle resize")
             try Task.checkCancellation()
             guard var current = document.sketchRectangleResize, current.id == resize.id,
@@ -6585,8 +6567,12 @@ final class SceneDocument: ObservableObject {
     func cancelSketchRectangleResize() { if sketchRectangleResize != nil { cancelSketchPreviewSubEditor() } }
 
     private func validateSketchBodyPreview(_ preview: SketchGeometryPreview, candidate: PartHistory.Candidate, action: String) throws {
-        let result = candidate.result
-        guard Set(result.active.keys) == Set(part.active.keys), preview.rebuiltBodies?.allSatisfy({ body in
+        try Self.validateSketchBodies(before: part, after: candidate.result, rebuilt: preview.rebuiltBodies, action: action)
+    }
+
+    static func validateSketchBodies(before part: PartEvaluation, after result: PartEvaluation,
+                                     rebuilt: [EvaluatedBody]?, action: String) throws {
+        guard Set(result.active.keys) == Set(part.active.keys), rebuilt?.allSatisfy({ body in
             let properties = body.scene.properties
             return properties.solidCount == 1 && properties.volume.isFinite && properties.volume > 0
                 && (0..<3).allSatisfy { properties.minimum[$0].isFinite && properties.maximum[$0].isFinite }

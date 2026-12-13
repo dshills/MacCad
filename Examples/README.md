@@ -93,6 +93,16 @@ On a fresh copy, insert **Draft Faces** just before **Open-Top Shell**. Choose t
 | --- | --- |
 | [![Section through the right-hand shaft and bore](screenshots/10-metric-right.png)](screenshots/10-metric-right.png) | [![Both left-hand grooves start above a relieved rim](screenshots/10-metric-left.png)](screenshots/10-metric-left.png) |
 
+### Enlarge the pocket on example 13
+
+[Face-Offset Fixture](13%20Face-Offset%20Fixture.maccad) · [Resize Rectangle](../docs/sketching.md#resize-a-rectangle) · [Resize through MCP](../docs/mcp.md#resize-an-existing-rectangle)
+
+| Original pocket | Enlarged pocket |
+| --- | --- |
+| [![Base with a 16 by 17 mm pocket](screenshots/13-pocket-original.png)](screenshots/13-pocket-original.png) | [![Base with a 21 by 26 mm pocket and unchanged riser](screenshots/13-pocket-larger.png)](screenshots/13-pocket-larger.png) |
+
+On a copy, hide the upper plate to see the base. Edit **Pocket Profile** and choose **Resize Rectangle**. Set the width to **21 mm** and height to **26 mm**. Review **Show Solid Preview**, choose **Apply Resize** and finish the sketch. The lower-left corner stays at **(39, 14) mm** and the 2 mm floor stays in place. The base loses **1,096 mm³** while the riser still stops short of the tilted plate.
+
 ### Trace the bolt circle on example 16
 
 [Spindle Cartridge](16%20Spindle%20Cartridge.maccad) · [Dependency Inspector](../docs/solid-modeling.md#trace-dependencies) · [Trace through MCP](../docs/mcp.md#trace-dependencies)

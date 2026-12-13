@@ -1201,7 +1201,7 @@ struct MacCadMCP {
                         throw MCPFailure("A plan can make at most 16 edits while solids are present.")
                     }
                 }
-                var closingEdge: CADID?
+                var sketchValidation: SketchValidation?
                 var edit: NativeEdit? = nil
                 var result: Object = [:]
                 switch step.command {
@@ -1254,7 +1254,7 @@ struct MacCadMCP {
                     let sketch = try await sketchEdits(args, in: part, geometry: geometry)
                     edit = try nativeSketchReplacement(sketch.feature, preserving: sketch.relationProfileBaseline, in: part)
                     result = sketch.receipt
-                    closingEdge = sketch.closingEdge
+                    sketchValidation = sketch.validation
                 case .importSketchDXF: edit = try await sketchDXFImport(args, in: part, componentID: componentOwner(args, in: part, fallback: componentID))
                 case .sheetMetal:
                     let sheet = try sheetMetal(args)
@@ -1354,9 +1354,21 @@ struct MacCadMCP {
                         candidate = try await edit.prepare(history)
                     }
                     try Task.checkCancellation()
-                    if let closingEdge, let sketchID = edit.featureID {
-                        result["closingEdge"] = try await verifiedClosingEdge(closingEdge, sketchID: sketchID,
-                            before: part, after: candidate.result, geometry: geometry)
+                    if let sketchValidation, let sketchID = edit.featureID {
+                        switch sketchValidation {
+                        case .closingEdge(let edge):
+                            result["closingEdge"] = try await verifiedClosingEdge(edge, sketchID: sketchID,
+                                before: part, after: candidate.result, geometry: geometry)
+                        case .resize(let resize):
+                            guard let before = part.sketches[sketchID]?.solution.sketch,
+                                  let after = candidate.result.sketches[sketchID]?.solution.sketch else {
+                                throw MCPFailure("The resized sketch could not be solved.")
+                            }
+                            let check = Task.detached(priority: .userInitiated) { try resize.validate(before: before, after: after) }
+                            try await withTaskCancellationHandler { try await check.value } onCancel: { check.cancel() }
+                            try SceneDocument.validateSketchBodies(before: part, after: candidate.result,
+                                rebuilt: candidate.result.assembledBodies, action: "rectangle resize")
+                        }
                     }
                     try history.acceptModelingPlanStep(candidate)
                     result.merge(editReceipt(edit, command: step.command, in: history.current)) { _, native in native }
