@@ -3633,9 +3633,10 @@ private struct PolygonCircleLoftPreview: View {
 
     var body: some View {
         let line = style.linear, emphasis = style.count
+        let paired = sides.isMultiple(of: 2)
         HStack(spacing: 10) {
             Canvas { context, size in
-                // Draw one highlighted side and its arc in a common angular frame.
+                // Normalize section size and position, with the first guide at twelve o’clock.
                 let center = CGPoint(x: size.width / 2, y: size.height / 2)
                 let radius = min(size.width, size.height) / 2 - 5
                 let pitch = 2 * Double.pi / Double(sides), start = -Double.pi / 2 - pitch / 2
@@ -3655,32 +3656,42 @@ private struct PolygonCircleLoftPreview: View {
                 context.stroke(polygon, with: .color(line), lineWidth: 1.5)
                 context.stroke(Path(ellipseIn: CGRect(origin: .zero, size: size).insetBy(dx: 5, dy: 5)),
                                with: .color(line), lineWidth: 1.5)
-                var segment = Path()
-                segment.addArc(center: center, radius: radius, startAngle: .radians(start),
-                               endAngle: .radians(start + pitch), clockwise: false)
-                segment.addLine(to: point(1, scale: 0.6))
-                segment.addLine(to: point(0, scale: 0.6))
-                segment.closeSubpath()
-                context.fill(segment, with: .color(emphasis.opacity(0.25)))
-                context.stroke(segment, with: .color(emphasis), lineWidth: 1.5)
-                // The highlighted flat and arc are symmetric about the vertical axis.
-                for y in [point(0, scale: 0.6).y, center.y - radius] {
-                    let dot = Path(ellipseIn: CGRect(x: center.x - 3, y: y - 3, width: 6, height: 6))
-                    context.fill(dot, with: .color(emphasis))
-                    context.stroke(dot, with: .color(.primary), lineWidth: 1)
+                if paired {
+                    var diameter = Path()
+                    diameter.move(to: CGPoint(x: center.x, y: center.y - radius))
+                    diameter.addLine(to: CGPoint(x: center.x, y: center.y + radius))
+                    context.stroke(diameter, with: .color(.primary), style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
+                }
+                for side in paired ? [0, sides / 2] : [0] {
+                    let angle = start + Double(side) * pitch
+                    var segment = Path()
+                    segment.addArc(center: center, radius: radius, startAngle: .radians(angle),
+                                   endAngle: .radians(angle + pitch), clockwise: false)
+                    segment.addLine(to: point(side + 1, scale: 0.6))
+                    segment.addLine(to: point(side, scale: 0.6))
+                    segment.closeSubpath()
+                    context.fill(segment, with: .color(emphasis.opacity(0.25)))
+                    context.stroke(segment, with: .color(emphasis), lineWidth: 1.5)
+                    let arcY = side == 0 ? center.y - radius : center.y + radius
+                    for y in [point(side, scale: 0.6).y, arcY] {
+                        let dot = Path(ellipseIn: CGRect(x: center.x - 3, y: y - 3, width: 6, height: 6))
+                        context.fill(dot, with: .color(emphasis))
+                        context.stroke(dot, with: .color(.primary), lineWidth: 1)
+                    }
                 }
             }
-            .frame(width: 64, height: 64)
+            .frame(width: 70, height: 70)
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text("\(sides) sides · \(sides) equal arcs").fontWeight(.medium)
-                Text("Align polygon corners. The dots mark the middle of one flat and its matching arc.")
+                Text(paired ? "Pair opposite flat midpoints with the ends of the matching circle diameter."
+                     : "The dots mark the middle of one flat and its matching arc.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
         .font(.caption)
         .accessibilityElement(children: .combine)
-        .help("Each corner maps to the same angle around the circle’s center. The dots show where a guide can touch both rims.")
+        .help("Align polygon corners across the sections. Each corner maps to the same angle around the circle’s center. The dots show suggested guide locations.")
     }
 }
 
@@ -4586,8 +4597,10 @@ private struct ModelingInspectorView: View {
                 Text("None").tag(nil as CADID?)
                 profileOptions(loftGuide: true)
             }.modelInput(.path, issue: issue, tint: style.invalid)
-            if transitionSides != nil {
-                Text("Use at most one guide rail. Try a cubic spline through matching midpoints on every outer rim, or join spline segments at those points in one sketch.")
+            if let sides = transitionSides {
+                Text(sides.isMultiple(of: 2)
+                     ? "Use one or two cubic spline guides in one sketch. Touch every outer rim. Match the heights of corresponding control points on opposite guides."
+                     : "Odd-sided profiles allow one guide. Use a cubic spline through every outer rim or join spline segments there in one sketch.")
                     .font(.caption).foregroundStyle(.secondary)
             } else if turns != nil {
                 Text("Leave the rail off to twist matching regular polygons with 3–16 sides.")

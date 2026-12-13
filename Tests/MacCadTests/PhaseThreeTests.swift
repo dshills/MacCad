@@ -11692,6 +11692,100 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(slice).area, rimArea * halfTurn * halfTurn, accuracy: 1e-4)
     }
 
+    func testPairedPolygonCircleGuidesDriveNonlinearSpanAndHeight() async throws {
+        let service = geometry, plane = SketchFrame(.xy), id = CADID()
+        var hex = SketchDraft()
+        try hex.positionedRegularPolygon(center: .zero, radius: 6 / cos(.pi / 6), sides: 6, angle: .pi / 6)
+        let disk = SketchDraft.circleDraft(Point2(2, 0), radius: 10)
+        let sections = [(CADID(), hex, plane), (CADID(), disk, plane.offsetAlongNormal(by: 32))]
+        let guides = SketchDraft(entities: [
+            SketchEntity(.spline(start: Point2(-8, 32), control1: Point2(-2, 12), control2: Point2(-10, 4), end: Point2(-6, 0))),
+            SketchEntity(.spline(start: Point2(6, 0), control1: Point2(18, 4), control2: Point2(14, 12), end: Point2(12, 32)))
+        ])
+        // The unit-apothem section area is P(1−t)² + M t(1−t) + C t².
+        let p = 2 * sqrt(3.0), m = 3 + 2 * Double.pi / sqrt(3.0), c = Double.pi
+        // Integrate each basis term times dz/dt = 12 + 24t + 24t²
+        // and h² (solid) or 4h−4 (2 mm wall), with guide half-span
+        // h = 6 + 24t − 42t² + 22t³.
+        let solidVolume = (62_224 * p + 53_042 * m + 148_472 * c) / 105
+        let hollowVolume = (7_864 * p + 6_440 * m + 18_176 * c) / 35
+        for hollow in [false, true] {
+            var keys: Set<String>?
+            for ordered in [sections, Array(sections.reversed())] {
+                let solid = try await service.loft(ordered, id: id, wallThickness: hollow ? 2 : nil, rail: (guides, SketchFrame(.xz)))
+                let scene = try await service.scene(for: solid)
+                assertSolid(scene.properties, volume: hollow ? hollowVolume : solidVolume, volumeAccuracy: 0.001)
+                let faces = Set(scene.mesh.faceReferences.values)
+                XCTAssertEqual(faces.count, hollow ? 14 : 8)
+                if let keys { XCTAssertEqual(faces, keys) }
+                keys = faces
+                // At t = 1/2, z = 10, x = 4, h = 10.25.
+                let slice = try await service.section(of: solid, origin: SIMD3(0, 0, 10), normal: SIMD3(0, 0, 1))
+                let cut = try XCTUnwrap(slice)
+                let factor = hollow ? 37.0 : 10.25 * 10.25
+                XCTAssertEqual(cut.area, factor * (p + m + c) / 4, accuracy: 0.001)
+                XCTAssertEqual(cut.centroid.x, 4, accuracy: 0.0001)
+                XCTAssertEqual(cut.centroid.y, 0, accuracy: 0.0001)
+            }
+        }
+    }
+
+    func testPairedPolygonCircleChainsCrossFlatAndRoundSpans() async throws {
+        let service = geometry, plane = SketchFrame(.xy)
+        func octagon() throws -> SketchDraft {
+            var rim = SketchDraft()
+            try rim.positionedRegularPolygon(center: .zero, radius: 6 / cos(.pi / 8), sides: 8, angle: .pi / 8)
+            return rim
+        }
+        let rims = try [octagon(), octagon(), SketchDraft.circleDraft(Point2(3, 0), radius: 9), SketchDraft.circleDraft(radius: 6)]
+        let sections = rims.enumerated().map { (CADID(), $0.element, plane.offsetAlongNormal(by: Double(12 * $0.offset))) }
+        func span(_ x: Double, _ control: Double, _ from: Double, _ to: Double) -> SketchEntity {
+            SketchEntity(.spline(start: Point2(x, from), control1: Point2(control, from + (to - from) / 3),
+                                 control2: Point2(control, to - (to - from) / 3), end: Point2(x, to)))
+        }
+        // Chains join at the second octagon and cross the first circle
+        // midway through their upper cubic, with x = −6 fixed throughout.
+        let guide = SketchDraft(entities: [span(-6, -6, 12, 36), span(6, 14, 12, 0),
+                                           span(-6, -6, 0, 12), span(6, 14, 36, 12)])
+        let body = try await service.loft(sections, id: CADID(), wallThickness: 1, rail: (guide, SketchFrame(.xz)))
+        let angle = Double.pi / 8, p = 8 * tan(angle), m = 8 * (angle / cos(angle) + sin(angle))
+        let midpoint = (p + m + Double.pi) / 4
+        for (z, x, area) in [(6.0, 3.0, 17 * p), (18, 2.25, 15.5 * midpoint), (30, 2.25, 15.5 * Double.pi)] {
+            let slice = try await service.section(of: body, origin: SIMD3(0, 0, z), normal: SIMD3(0, 0, 1))
+            let cut = try XCTUnwrap(slice)
+            XCTAssertEqual(cut.area, area, accuracy: 0.001)
+            XCTAssertEqual(cut.centroid.x, x, accuracy: 0.0001)
+        }
+    }
+
+    func testPairedPolygonCircleGuidesRejectMisalignmentAndNarrowThroats() async throws {
+        let service = geometry, plane = SketchFrame(.xy)
+        let rim = SketchDraft.circleDraft(radius: 6)
+        func guide(_ start: Double, _ control: Double, _ end: Double) -> SketchEntity {
+            SketchEntity(.spline(start: Point2(start, 0), control1: Point2(control, 10),
+                                 control2: Point2(control, 20), end: Point2(end, 30)))
+        }
+        func reject(_ polygon: SketchDraft, _ right: SketchEntity, _ left: SketchEntity, field: ModelInputError.Field) async throws {
+            let sections = [(CADID(), polygon, plane), (CADID(), rim, plane.offsetAlongNormal(by: 30))]
+            let rails = SketchDraft(entities: [right, left])
+            try await expectGeometryFailure("Accepted an invalid paired transition.") {
+                _ = try await service.loft(sections, id: CADID(), wallThickness: 2, rail: (rails, SketchFrame(.xz)))
+            } verify: { failure in XCTAssertEqual(failure.fields, [field], failure.message) }
+        }
+        var hex = SketchDraft(), pointed = SketchDraft(), pentagon = SketchDraft()
+        try hex.positionedRegularPolygon(center: .zero, radius: 6 / cos(.pi / 6), sides: 6, angle: .pi / 6)
+        try pointed.positionedRegularPolygon(center: .zero, radius: 6, sides: 6, orientation: .vertexRight)
+        let radius = 6 / cos(Double.pi / 5)
+        try pentagon.positionedRegularPolygon(center: .zero, radius: radius, sides: 5, orientation: .vertexRight)
+        // Opposite vertices also form a diameter but do not identify two flats.
+        try await reject(pointed, guide(6, 6, 6), guide(-6, -6, -6), field: .path)
+        try await reject(pentagon, guide(radius, 6, 6), guide(-6, -6, -6), field: .path)
+        try await reject(hex, guide(6, 6, 6), guide(-6, -6, -5.9), field: .path)
+        try await reject(hex, guide(6, -4, 6), guide(-6, 4, -6), field: .path)
+        // With zero span controls, the 6 mm ends pinch to 1.5 mm midway.
+        try await reject(hex, guide(6, 0, 6), guide(-6, 0, -6), field: .amount)
+    }
+
     func testGuidedHexagonUsesProjectedChordFractionAndNonlinearHeight() async throws {
         let service = geometry, plane = SketchFrame(.xy), id = CADID()
         var hex = SketchDraft()

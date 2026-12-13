@@ -12,6 +12,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Vary the width between a hexagon and a circle | [Open Sabik’s throat](#193-sabik-venturi) | [Paired loft guides](../docs/solid-modeling.md#control-a-polygon-to-circle-loft-with-two-guides) |
 | Repeat a solid at irregular positions | [Move four screws on Wezen](#192-wezen-valve-cover) | [Sketch Point Pattern](../docs/solid-modeling.md#pattern-a-body-at-sketch-points) |
 | Keep screws aligned as a jaw moves | [Open Alphecca’s jaws](#191-alphecca-sliding-clamp) | [Seat a fastener](../docs/solid-modeling.md#seat-a-fastener) |
 | Fit a screw flush in a split clamp | [Raise Marfik’s front screw](#190-marfik-clamp) | [Socket Head Clearance](../docs/solid-modeling.md#fit-a-socket-head) |
@@ -2419,3 +2420,13 @@ Open a copy and recall **Jaws**. In **Model → Parameters…**, change `station
 | [![Wezen with the four central screws close to the raised cover](screenshots/192-wezen.png)](screenshots/192-wezen.png) | [![The four central screws shifted toward the perimeter](screenshots/192-wezen-32.png)](screenshots/192-wezen-32.png) |
 
 Open a copy and recall **Cover**. In **Model → Parameters…**, change `spread` from **26 mm** to **32 mm**, then **Preview** and **Apply**. The four screws beside the middle two wells move outward by **6 mm** each, along with their counterbores. The other twelve stay put. Inspect **Gasket centers** to see how one sketch drives both **Cover bolt holes** and **Gasket screw set**.
+
+### 193 Sabik Venturi
+
+[Editable Venturi](193%20Sabik%20Venturi.maccad) · [Paired loft guides](../docs/solid-modeling.md#control-a-polygon-to-circle-loft-with-two-guides) · [MCP](../docs/mcp.md#control-a-polygon-to-circle-loft-with-two-guides)
+
+| 20 mm outside span | 32 mm outside span |
+| --- | --- |
+| [![Sabik’s brass transition with a narrow waist](screenshots/193-sabik.png)](screenshots/193-sabik.png) | [![Sabik’s wider passage between the same flanges](screenshots/193-sabik-wide.png)](screenshots/193-sabik-wide.png) |
+
+Open a copy and recall **Throat**. In **Model → Parameters…**, change `pinch` from **16 mm** to **8 mm**, then **Preview** and **Apply**. Both guides move outward. In **Section** at **Z = 46 mm**, the inside opening across X grows from **16 mm** to **28 mm**. The hexagonal inlet and circular outlet stay fixed.

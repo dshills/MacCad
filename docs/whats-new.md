@@ -42,6 +42,7 @@ The 34 new models in this release each pose a design question. Can you make a sp
 - Size a [flush socket-head seat](solid-modeling.md#fit-a-socket-head) from the hardware catalog. Try lifting the front screw in [Marfik](../Examples/README.md#190-marfik-clamp). Rear plate drawings can now identify entries on both sides of a split surface.
 - [Seat a socket-head fastener](solid-modeling.md#seat-a-fastener) on a circular edge. The screw follows the rim as the model changes. Try moving the jaw in [Alphecca](../Examples/README.md#191-alphecca-sliding-clamp).
 - Place screws or other solids with [Sketch Point Pattern](solid-modeling.md#pattern-a-body-at-sketch-points). In [Wezen](../Examples/README.md#192-wezen-valve-cover), one sketch drives both the counterbores and the screws.
+- [Control a polygon-to-circle loft with two guides](solid-modeling.md#control-a-polygon-to-circle-loft-with-two-guides). Adjust the width of [Sabik’s throat](../Examples/README.md#193-sabik-venturi) without moving either flange.
 
 ## Check a planetary drive
 

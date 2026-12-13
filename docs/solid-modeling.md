@@ -1407,7 +1407,7 @@ The [Serpens recuperator](../Examples/README.md#106-serpens-recuperator) uses fi
 
 In **Model → Loft**, choose two to eight parallel section sketches in order. Under **Guide Rail**, choose one sketch containing both cubic splines. Each guide must touch every rim. Match the two control heights from the same end. MacCad finds where each curve meets the intermediate planes, even when the planes are unevenly spaced.
 
-- For circles or matching regular polygons, keep the guides on opposite rays through each center.
+- For circles alone or matching regular polygons alone, keep the guides on opposite rays through each center. When [combining polygons with circles](#control-a-polygon-to-circle-loft-with-two-guides), use opposite flat midpoints and the matching circle diameter.
 - For aligned rectangles, use the midpoints of opposite straight sides. Use sharp corners throughout or rounded corners throughout. You can mix either family with circles by matching the same diameter direction.
 - Check both sides of the narrowest section before increasing **Wall Thickness**. The smallest opening can fall between sketches.
 
@@ -1480,6 +1480,17 @@ In [Zaurak Flow Bridge](../Examples/README.md#185-zaurak-flow-bridge), eight duc
 5. Look at **Section** at **Z = 42 mm**. The center of the duct is at **X = 67 mm**. Set both control X coordinates to **66 mm** to move it inward to **52 mm**. In Zaurak, change `bow` from **28 mm** to **8 mm** to move all eight ducts together.
 
 Use one spline or a connected chain passing through each intermediate rim. For an off-center attachment, match the fraction along the flat to the fraction along the **chord** of the arc. Project from that chord onto the arc at right angles. [Try the guide through MCP](mcp.md#guide-a-polygon-to-a-circle).
+
+### Control a polygon-to-circle loft with two guides
+
+The [Sabik Venturi](../Examples/README.md#193-sabik-venturi) has a hexagonal inlet and a circular outlet. Two splines control the passage between them. Change `pinch` from **16 mm** to **8 mm** to widen the throat while leaving the flange openings fixed.
+
+1. Draw a regular hexagon centered at the XY origin, **44 mm** across the flats, with **Vertex Angle** set to **30°**. On a parallel plane at **Z = 92 mm**, draw a concentric circle of radius **22 mm**.
+2. On XZ, draw a cubic spline from **(22, 0)** to **(22, 92)** with controls at **(6, 28)** and **(6, 64)**. In the same sketch, draw the opposite spline using **−22** and **−6** for X. Keep the heights identical.
+3. In **Model → Loft**, select the hexagon and circle. Choose that XZ sketch under **Guide Rail**. Turn on **Hollow Loft**, set **Wall Thickness** to **2 mm** and choose **Preview → Apply**.
+4. Inspect the section at **Z = 46 mm**. Across X, the outer span is **20 mm** and the opening is **16 mm**. Moving the controls to **X = ±14 mm** widens them to **32 mm** and **28 mm**.
+
+Use opposite side midpoints on each aligned, even-sided regular polygon and matching diameter ends on each circle. For odd polygons, use [one guide](#guide-a-polygon-to-a-circle). For squares, follow the [rectangular transition](#control-a-sharp-transition-with-paired-guides). [Try Sabik through MCP](mcp.md#control-a-polygon-to-circle-loft-with-two-guides).
 
 ### Twist a polygon loft
 

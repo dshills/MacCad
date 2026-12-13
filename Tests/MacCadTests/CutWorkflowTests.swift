@@ -9732,11 +9732,16 @@ extension CutWorkflowTests {
             SketchEntity(.spline(start: Point2(6, 0), control1: Point2(8, 6), control2: Point2(9, 14), end: Point2(10, 20)))
         ]), on: .xz)
         let flat = 12 * cos(Double.pi / 6)
-        let chain = Feature.sketch(SketchDraft(entities: [
-            SketchEntity(.spline(start: Point2(flat, 0), control1: Point2(17, 6), control2: Point2(17, 14), end: Point2(10, 20))),
-            SketchEntity(.spline(start: Point2(10, 20), control1: Point2(12, 26), control2: Point2(12, 34), end: Point2(flat, 40)))
-        ]), on: .xz)
-        try await edit(history) { $0.manifest.features = [inlet, outlet, rotated, squareRail, chain, square, circle] }
+        func rail(from x: Double, through mid: Double, bulge: Double, returnX: Double) -> [SketchEntity] {
+            [
+                SketchEntity(.spline(start: Point2(x, 0), control1: Point2(bulge, 6), control2: Point2(bulge, 14), end: Point2(mid, 20))),
+                SketchEntity(.spline(start: Point2(mid, 20), control1: Point2(returnX, 26), control2: Point2(returnX, 34), end: Point2(x, 40)))
+            ]
+        }
+        let chain = Feature.sketch(SketchDraft(entities: rail(from: flat, through: 10, bulge: 17, returnX: 12)), on: .xz)
+        let pair = Feature.sketch(SketchDraft(entities: rail(from: flat, through: 10, bulge: 17, returnX: 12)
+                                            + rail(from: -flat, through: -6, bulge: -16, returnX: -12)), on: .xz)
+        try await edit(history) { $0.manifest.features = [inlet, outlet, rotated, squareRail, chain, pair, square, circle] }
         let doc = try await openDocument(copyOf: history.current.package)
         defer { doc.cancelOperations() }
         XCTAssertEqual(CommandSearch.Command.search("polygon to circle", in: doc).defaultCommand, .modeling(.loft))
@@ -9770,6 +9775,15 @@ extension CutWorkflowTests {
         XCTAssertEqual(doc.command?.loftProfiles, [inlet.id, circle.id, outlet.id])
         XCTAssertEqual(doc.command?.loftGuide, chain.id)
         XCTAssertEqual(try hint(), 6)
+        // One rail translates each rim. Pairing the opposite flat with the other
+        // end of the 16 mm diameter expands both sides independently.
+        XCTAssertTrue(doc.isLoftRail(pair.id))
+        doc.changeCommand { $0.loftGuide = pair.id }
+        XCTAssertEqual(try hint(), 6)
+        await doc.previewAndAssert()
+        let paired = try doc.firstPreviewBody().scene.properties
+        XCTAssertLessThan(paired.minimum.x, -13)
+        XCTAssertGreaterThan(paired.maximum.x, 15)
     }
 
     @MainActor func testTwistedPolygonLoftShowsTheShortestTurnAtEachStationAndFlagsHalfPitch() async throws {

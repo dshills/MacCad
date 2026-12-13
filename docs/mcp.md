@@ -1775,7 +1775,7 @@ To build one transition, pass these steps to `maccad_preview_plan` in an empty d
 
 Apply the solid loft. Pass the last step's `featureID` and `wallThickness: "wall"` to [`maccad_edit_loft`](#edit-an-existing-loft). Apply the edit to open both ends. The opening measures **21 mm across the flats** and **15 mm in diameter** at the outlet. Save and reopen the model, then increase `wall` to 3 mm. The openings shrink to **18 mm** and **12 mm** respectively.
 
-Use two to eight ordered sketches on parallel planes. Circles can appear anywhere in the sequence. Align all regular polygons and keep the same side count throughout. [Loft accepts 3–32 sides](solid-modeling.md#loft-from-a-polygon-to-a-circle) and the `regularPolygon` sketch tool creates 3–16. Omit `guideRail` for straight spans or [add a single guide](#guide-a-polygon-to-a-circle). Squares follow the existing [rectangle-to-circle rules](solid-modeling.md#bend-a-rectangular-to-round-transition).
+Use two to eight ordered sketches on parallel planes. Circles can appear anywhere in the sequence. Align all regular polygons and keep the same side count throughout. [Loft accepts 3–32 sides](solid-modeling.md#loft-from-a-polygon-to-a-circle) and the `regularPolygon` sketch tool creates 3–16. Omit `guideRail` for straight spans, [add one guide](#guide-a-polygon-to-a-circle) to bend a duct or [use two guides](#control-a-polygon-to-circle-loft-with-two-guides) to vary the opening. Squares follow the existing [rectangle-to-circle rules](solid-modeling.md#bend-a-rectangular-to-round-transition).
 
 ### Guide a polygon to a circle
 
@@ -1807,7 +1807,39 @@ Apply the plan and call [`maccad_measure_section`](#measure-section-areas) with 
 
 For [a guided polygon-to-circle loft](solid-modeling.md#guide-a-polygon-to-a-circle), use one cubic spline or one connected chain in a single sketch. Pass through the section planes in order and place each junction on a section rim. For an off-center attachment, project the point on the circular arc onto its chord. Its fraction along the chord must match the fraction along the corresponding flat. In the example, ending at **[−12, 60]** hits the opposite arc and fails.
 
-Paired guides are available for [rectangle-to-circle transitions](solid-modeling.md#control-a-sharp-transition-with-paired-guides), including squares. To remove the bend, pass the loft's `featureID` and `removeGuide: true` to [`maccad_edit_loft`](#edit-an-existing-loft).
+To remove the bend, pass the loft's `featureID` and `removeGuide: true` to [`maccad_edit_loft`](#edit-an-existing-loft).
+
+### Control a polygon-to-circle loft with two guides
+
+Open a copy of [Sabik Venturi](../Examples/README.md#193-sabik-venturi). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to reduce `pinch` from 16 mm to 8 mm. The outside width between the guides at Z = 46 mm grows from **20 mm to 32 mm**. Both ends stay fixed.
+
+Put both cubic splines or both connected chains in one sketch and pass its ID as `guideRail`. Use [aligned regular polygons with an even number of sides from 6 to 32](solid-modeling.md#control-a-polygon-to-circle-loft-with-two-guides). Connect opposite flat midpoints to the matching ends of a circle diameter at every station. Match the two control heights across each pair. Either rail can run backward. Squares use the [rectangle rules](solid-modeling.md#control-a-sharp-transition-with-paired-guides).
+
+To build the duct alone, send these steps to `maccad_preview_plan` in an empty document. The right guide starts on the hexagon. The left guide starts on the circle.
+
+```json
+[
+  {"command":"maccad_set_parameters","arguments":{"parameters":[
+    {"name":"pinch","kind":"length","formula":{"text":"16 mm","lengthUnit":"mm"}}]}},
+  {"command":"maccad_create_sketch_geometry","as":"mouth","arguments":{
+    "plane":"XY","entities":[],"profiles":[
+      {"id":"rim","shape":"regularPolygon","x":0,"y":0,"sides":6,"inscribedDiameter":44,"angleDegrees":30}]}},
+  {"command":"maccad_create_sketch","as":"outlet","arguments":{
+    "plane":"XY","offset":92,"shape":"circle","radius":22}},
+  {"command":"maccad_create_sketch_geometry","as":"rails","arguments":{
+    "plane":"XZ","entities":[
+      {"id":"right","type":"spline","start":[22,0],"control1":[6,28],"control2":[6,64],"end":[22,92]},
+      {"id":"left","type":"spline","start":[-22,92],"control1":[-6,64],"control2":[-6,28],"end":[-22,0]}],
+    "constraints":[
+      {"id":"rightcontrol1","type":"fixPoint","references":[{"entity":"right","role":"control1"}],"xFormula":"22 mm - pinch"},
+      {"id":"rightcontrol2","type":"fixPoint","references":[{"entity":"right","role":"control2"}],"xFormula":"22 mm - pinch"},
+      {"id":"leftcontrol1","type":"fixPoint","references":[{"entity":"left","role":"control1"}],"xFormula":"pinch - 22 mm"},
+      {"id":"leftcontrol2","type":"fixPoint","references":[{"entity":"left","role":"control2"}],"xFormula":"pinch - 22 mm"}]}},
+  {"command":"maccad_loft","arguments":{"sections":["$mouth","$outlet"],"guideRail":"$rails","wallThickness":2}}
+]
+```
+
+Apply the plan and call [`maccad_measure_section`](#measure-section-areas) with `section: {"axis":"z","offset":46}`. The 2 mm wall contributes about **119.10 mm²** to `sumAreaMM2`. Reduce `pinch` to 8 mm and measure again at the new revision. Expect **198.50 mm²**. An 11 mm wall fits the two ends at the original setting but closes the throat, so preview rejects that edit.
 
 ### Twist a polygon loft
 
@@ -1865,7 +1897,7 @@ On [Alcyone](../Examples/README.md#125-alcyone-jet-crown), use the two hexagon s
 
 For [clipped rectangles](solid-modeling.md#vary-the-width-of-a-clipped-rectangle), construct each section with eight lines, including four matching corner cuts. Pass two splines through opposite flat midpoints in one `guideRail` sketch. In [Nereid](../Examples/README.md#118-nereid-jet-bank), change `waist` from 16 to 52 mm with `maccad_set_parameters`. At the returned revision, call `maccad_measure_section` at Z = 48 mm on **Copper jet**. Expect 283.31 mm² of material, centered at X = 53 mm.
 
-For [paired guides across two to eight sections](solid-modeling.md#carry-two-guides-through-intermediate-sections), pass one `guideRail` ID for a sketch containing both cubic splines. Use opposite rim points on circles or [matching regular polygons](solid-modeling.md#shape-a-polygon-with-two-guides). Alternatively use [two sharp rectangles](solid-modeling.md#vary-a-rectangular-duct-with-paired-guides) or [two rounded rectangles](solid-modeling.md#shape-a-rounded-duct-with-two-guides) with opposite side midpoints as in [Auriga](../Examples/README.md#64-auriga-air-crown). For a [sharp](solid-modeling.md#control-a-sharp-transition-with-paired-guides) or [rounded](solid-modeling.md#control-a-rounded-transition-with-paired-guides) rectangle transitioning to a circle, connect opposite straight-side midpoints to opposite ends of the corresponding diameter. The spline control heights must match. In [Octans](../Examples/README.md#70-octans-thermal-bridge), change `mid_width` to 46 mm and use `maccad_measure_section` at Z = 57 mm. Each tube cuts about 255.40 mm² of material. In [Carillon](../Examples/README.md#63-carillon-flow-bench), use `maccad_measure_section` at Z = 45 mm with the four tube body IDs to check the midpoint areas.
+For [paired guides across two to eight sections](solid-modeling.md#carry-two-guides-through-intermediate-sections), pass one `guideRail` ID for a sketch containing both cubic splines. Use opposite rim points on circles or [matching regular polygons](solid-modeling.md#shape-a-polygon-with-two-guides). When [mixing regular polygons and circles](#control-a-polygon-to-circle-loft-with-two-guides), use opposite flat midpoints and matching diameter ends. Alternatively use [two sharp rectangles](solid-modeling.md#vary-a-rectangular-duct-with-paired-guides) or [two rounded rectangles](solid-modeling.md#shape-a-rounded-duct-with-two-guides) with opposite side midpoints as in [Auriga](../Examples/README.md#64-auriga-air-crown). For a [sharp](solid-modeling.md#control-a-sharp-transition-with-paired-guides) or [rounded](solid-modeling.md#control-a-rounded-transition-with-paired-guides) rectangle transitioning to a circle, connect opposite straight-side midpoints to opposite ends of the corresponding diameter. The spline control heights must match. In [Octans](../Examples/README.md#70-octans-thermal-bridge), change `mid_width` to 46 mm and use `maccad_measure_section` at Z = 57 mm. Each tube cuts about 255.40 mm² of material. In [Carillon](../Examples/README.md#63-carillon-flow-bench), use `maccad_measure_section` at Z = 45 mm with the four tube body IDs to check the midpoint areas.
 
 On [Pollux](../Examples/README.md#99-pollux-flow-cell), the **Feed** loft uses the four sketch IDs for **Feed inlet**, **Feed lower throat**, **Feed upper throat** and **Feed outlet** in that order. Both splines belong to **Feed guide pair**. The wall is 2 mm. Set `swell` to 12 mm with `maccad_set_parameters` and check **Feed** and **Return** in `maccad_measure_section` at Z = 48 mm. Each contributes 307.876 mm² of wall area.
 

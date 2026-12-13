@@ -288,6 +288,7 @@ def check(client, scratch):
     check_guided_loft_and_shell(client, scratch)
     check_polygon_circle_loft(client, scratch)
     check_guided_polygon_circle_loft(client, scratch)
+    check_paired_polygon_circle_loft(client, scratch)
     check_twisted_polygon_loft(client, scratch)
     check_edit_loft(client, scratch)
     check_sheet_metal(client, scratch)
@@ -8719,8 +8720,8 @@ def check_guided_polygon_circle_loft(client, scratch):
         {"command": "maccad_loft", "arguments": dict(sections=["$mouth", "$outlet"], guideRail="$rail", wallThickness=2)},
     ]
 
-    # Both endpoints are on the rims, but the far side of the circle doesn't match the right flat.
-    opposite = dict(id="opposite", type="spline", start=[-12, 0], control1=[-12, 20], control2=[-12, 40], end=[-12, 60])
+    # Reject an endpoint on the wrong arc and opposite guides with mismatched control heights.
+    opposite = dict(id="opposite", type="spline", start=[-12, 0], control1=[-12, 15], control2=[-12, 40], end=[-12, 60])
     for invalid in [[dict(guide, end=[-12, 60])], [guide, opposite]]:
         rail = dict(steps[3], arguments=dict(steps[3]["arguments"], entities=invalid))
         trial = call("preview_plan", revision=0, steps=steps[:3] + [rail, steps[4]])
@@ -8748,6 +8749,68 @@ def check_guided_polygon_circle_loft(client, scratch):
     opened = client.call("open_document", path=path)
     doc = opened["id"]
     assert math.isclose(check(opened, 6), area, rel_tol=1e-6)
+    call("close_document")
+
+
+def check_paired_polygon_circle_loft(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def parameters(mm):
+        return [dict(name="pinch", kind="length", formula=dict(text=f"{mm} mm", lengthUnit="mm"))]
+
+    rim = dict(id="rim", shape="regularPolygon", x=0, y=0, sides=6, inscribedDiameter=44, angleDegrees=30)
+    # Draw the second rail backwards. Both touch the same section planes at matching control heights.
+    rails = [dict(id="right", type="spline", start=[22, 0], control1=[6, 28], control2=[6, 64], end=[22, 92]),
+             dict(id="left", type="spline", start=[-22, 92], control1=[-6, 64], control2=[-6, 28], end=[-22, 0])]
+    controls = [dict(id=side + role, type="fixPoint", references=[dict(entity=side, role=role)], xFormula=expression)
+                for side, expression in [("right", "22 mm - pinch"), ("left", "pinch - 22 mm")]
+                for role in ("control1", "control2")]
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": dict(parameters=parameters(16))},
+        {"command": "maccad_create_sketch_geometry", "as": "mouth",
+         "arguments": dict(plane="XY", entities=[], profiles=[rim])},
+        {"command": "maccad_create_sketch", "as": "outlet",
+         "arguments": dict(plane="XY", offset=92, shape="circle", radius=22)},
+        {"command": "maccad_create_sketch_geometry", "as": "rails",
+         "arguments": dict(plane="XZ", entities=rails, constraints=controls)},
+        {"command": "maccad_loft", "arguments": dict(sections=["$mouth", "$outlet"], guideRail="$rails", wallThickness=2)},
+    ]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    mouth, outlet, pair, loft = plan["results"][-4:]
+    assert loft["guideRail"] == pair["featureID"]
+
+    def check(model, half_width, wall=2):
+        body, = model["bodies"]
+        assert body["id"] == loft["bodyID"] and body["solidCount"] == 1
+        cut = call("measure_section", revision=model["revision"], section=dict(axis="z", offset=46))
+        # At t=1/2 the unit profile blends the flat and its corresponding circular sector equally.
+        angle = math.pi / 6
+        area = (6 * math.tan(angle) + 6 * (angle / math.cos(angle) + math.sin(angle)) + math.pi) / 4
+        inner = half_width - wall if wall else 0
+        assert math.isclose(cut["sumAreaMM2"], area * (half_width**2 - inner**2), abs_tol=0.001), cut
+        assert math.dist(cut["centroidMM"], [0, 0, 46]) < 1e-4
+
+    model = call("apply_plan", planId=plan["planId"])
+    check(model, 10)
+    # Eleven millimeters fits both ends but closes the throat between them.
+    trial = call("edit_loft", revision=model["revision"], featureID=loft["featureID"], wallThickness=11)
+    wait_for_plan(client, doc, trial, "failed")
+    changed = call("set_parameters", revision=model["revision"], parameters=parameters(8))
+    check(changed, 16)
+    path = str(scratch / "Paired polygon venturi.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    opened = client.call("open_document", path=path)
+    doc = opened["id"]
+    check(opened, 16)
+    proposal = call("edit_loft", revision=opened["revision"], featureID=loft["featureID"],
+                    sections=[outlet["featureID"], mouth["featureID"]], solid=True)
+    ready = wait_for_plan(client, doc, proposal, "ready")
+    check(call("apply_plan", planId=ready["planId"]), 16, wall=0)
+    call("save_document")
     call("close_document")
 
 

@@ -1850,8 +1850,9 @@ struct LoftRail {
 
     template <typename Area>
     double integrate(Area area) const {
-        // A pair of rails gives a cubic radius. Five Gauss-Legendre points
-        // integrate area(t) * height'(t) exactly through degree eight.
+        // A cubic half-span times a linear polygon-to-circle blend makes
+        // quartic walls. Six Gauss-Legendre nodes cover area(t) * height'(t)
+        // through degree ten, including nonuniform control heights.
         const auto integrand = [&](double t) {
             const double u = 1 - t;
             const double dz = 3 * (u*u * heights[1] + 2*u*t * (heights[2] - heights[1])
@@ -1859,9 +1860,9 @@ struct LoftRail {
             return area(t) * dz;
         };
         const auto pair = [&](double d) { return integrand(0.5 - d) + integrand(0.5 + d); };
-        return (64.0 / 225) * integrand(0.5)
-             + 0.23931433524968324 * pair(0.26923465505284155)
-             + 0.11846344252809454 * pair(0.45308992296933199);
+        return 0.23395696728634552 * pair(0.11930959304159845)
+             + 0.18038078652406930 * pair(0.33060469323313226)
+             + 0.08566224618958517 * pair(0.46623475710157603);
     }
 
     double volume(double first, double last, double thickness) const {
@@ -2125,17 +2126,19 @@ struct PolygonGuide {
     size_t sides;
     double angle;
     const SketchPlaneGeometry &plane;
+    bool flatMidpoints = false;
 
     // Distance to the rim in units of apothem. The nearest supporting
     // line limits the ray. On odd polygons the two distances can differ.
-    double reach(const gp_Vec &direction) const {
+    gp_Vec nearestNormal(const gp_Vec &direction) const {
         const double step = 2 * kPi / sides;
-        double projection = 0;
-        for (size_t i = 0; i < sides; ++i) {
-            const double theta = angle + step * (i + 0.5);
-            projection = std::max(projection, direction.Dot(plane.x * std::cos(theta) + plane.y * std::sin(theta)));
-        }
-        return 1 / projection;
+        const double polar = std::atan2(direction.Dot(plane.y), direction.Dot(plane.x));
+        const double theta = angle + step * (std::floor((polar - angle) / step) + 0.5);
+        return plane.x * std::cos(theta) + plane.y * std::sin(theta);
+    }
+
+    double reach(const gp_Vec &direction) const {
+        return flatMidpoints ? 1 : 1 / direction.Dot(nearestNormal(direction));
     }
 };
 
@@ -2149,13 +2152,16 @@ MCGStatus readPairedLoftRails(const MCGCurve &first, const MCGCurve &opposite, M
     if (auto s = loftRailPoints(opposite, frame, axis, right); s.code != MCG_OK) { return s; }
     const gp_Vec radial(start.center, left.front());
     const auto projected = radial - axis * radial.Dot(axis);
-    const auto endpointHint = start.circular || end.circular
+    const auto endpointHint = polygon && polygon->flatMidpoints
+                            ? "Join opposite polygon side midpoints to the matching ends of a circle diameter."
+                            : start.circular || end.circular
                             ? "Join opposite straight-side midpoints to the matching ends of a circle diameter."
                             : polygon ? "Join matching polygon rim points on opposite rays through each center."
                             : start.axes ? "Join opposite side midpoints on both rectangles along the same dimension."
                                          : "Join opposite points of both circles along the same diameter direction.";
     if (projected.Magnitude() <= Precision::Confusion()) { return status(MCG_INVALID_INPUT, endpointHint, MCG_INPUT_PATH); }
     auto unit = projected.Normalized();
+    if (polygon && polygon->flatMidpoints) { unit = polygon->nearestNormal(unit); }
     if (start.axes) {
         const auto &[x, y] = *start.axes;
         const bool width = std::abs(unit.Dot(x)) > std::abs(unit.Dot(y));
@@ -2197,12 +2203,12 @@ MCGStatus readPairedLoftRails(const MCGCurve &first, const MCGCurve &opposite, M
         if (!dimension(halfSpan)) {
             return status(MCG_INVALID_INPUT, "Keep opposite guides apart throughout the loft with a half-span of at least 0.001 mm.", MCG_INPUT_PATH);
         }
+        if (thickness && !loftOpeningFits(halfSpan - thickness)) {
+            return status(MCG_INVALID_INPUT, "Reduce wall thickness to leave an opening between the guides.", MCG_INPUT_AMOUNT);
+        }
         if (polygon && !loftOpeningFits(2 * (halfSpan - thickness) * std::tan(kPi / polygon->sides))) {
             return status(MCG_INVALID_INPUT, "Keep polygon sides at least 0.001 mm long throughout the loft.",
                           thickness ? MCG_INPUT_AMOUNT : MCG_INPUT_PATH);
-        }
-        if (thickness && !loftOpeningFits(halfSpan - thickness)) {
-            return status(MCG_INVALID_INPUT, "Reduce wall thickness to leave an opening between the guides.", MCG_INPUT_AMOUNT);
         }
     }
     if (start.circular && end.circular) {
@@ -2720,6 +2726,7 @@ struct LoftTransitionLoop {
     }
 
     double halfSpan(LoftRail::Span span) const {
+        if (!polygon.empty()) { return radius * middleWeight(); }
         if (!rectangle) { return radius; }
         return (span == LoftRail::Span::width ? rectangle->width : rectangle->depth) * 0.5;
     }
@@ -2739,13 +2746,15 @@ struct LoftTransitionLoop {
 
 // Interpolate the two rims at unit half-span along the driven axis, then
 // apply the cubic span law. Multiplying the linear blend by the cubic gives
-// five exact Bernstein poles. The perpendicular coordinate stays linear.
+// five exact Bernstein poles. Polygon transitions scale in both directions.
+// For rectangles the perpendicular coordinate stays linear.
 gp_Pnt pairedTransitionPole(const LoftRail &rail, const gp_Pnt &first, const gp_Pnt &last,
                             double a, double b, int j) {
     if (j == 0) { return gp_Pnt(gp_Vec(rail.centers[0], first).XYZ()); }
     if (j == 4) { return gp_Pnt(gp_Vec(rail.centers[0], last).XYZ()); }
     const auto column = [&](int k, const gp_Vec &offset, double scale) {
         const double span = a + (b - a) * (k / 3.0) + rail.halfSpanOffsets[k];
+        if (rail.vertexScale) { return gp_Vec(rail.centers[0], rail.centers[k]) + offset * (span / scale); }
         return gp_Vec(rail.centers[0], rail.centers[k]) + offset
              + rail.across * (offset.Dot(rail.across) * (span / scale - 1));
     };
@@ -2773,7 +2782,7 @@ TopoDS_Face loftTransitionWall(const LoftTransitionLoop &a, const LoftTransition
     }
     const auto start = a.poles(side), end = b.poles(side);
     const gp_Vec offset(rail ? rail->centers[0].XYZ() : start.front().XYZ());
-    const bool paired = rail && rail->span != LoftRail::Span::radial && (a.rectangle || b.rectangle);
+    const bool paired = rail && (rail->vertexScale || (rail->span != LoftRail::Span::radial && (a.rectangle || b.rectangle)));
     const int columns = paired ? 5 : rail ? 4 : 2;
     NCollection_Array2<gp_Pnt> poles(1, 3, 1, columns);
     NCollection_Array2<double> weights(1, 3, 1, columns);
@@ -2809,7 +2818,7 @@ TopoDS_Face loftTransitionWall(const LoftTransitionLoop &a, const LoftTransition
         TopoDS_Edge analytic;
         if (middle.Y() < 0.25) { analytic = a.edge(side, -offset); }
         else if (middle.Y() > 0.75) { analytic = b.edge(side, -offset); }
-        else if (rail) { continue; } // Keep the cubic longitudinal edges.
+        else if (rail) { continue; } // Keep the longitudinal spline edges.
         else {
             const auto index = middle.X() < 0.5 ? 0 : 2;
             analytic = BRepBuilderAPI_MakeEdge(start[index].Translated(-offset), end[index].Translated(-offset)).Edge();
@@ -3799,14 +3808,17 @@ MCGStatus readPolygonCircleLoft(const std::vector<LoftSection> &stations, double
 
 MCGStatus loftPolygonCircleBody(const std::vector<LoftSection> &stations, double thickness,
                                 const char *seed, MCGShape **out, const LoftGuides &guide) {
-    if (guide.paired()) {
-        return status(MCG_UNSUPPORTED_TOPOLOGY, "Use a single guide chain for a polygon-to-circle loft.", MCG_INPUT_PATH);
-    }
     std::vector<PolygonCircleStation> profiles;
     if (const auto fit = readPolygonCircleLoft(stations, thickness, profiles); fit.code != MCG_OK) { return fit; }
     const bool hollow = thickness > 0;
     const auto sides = profiles.front().outer.sides;
-    const auto normal = profiles.front().outer.circle.Direction();
+    if (guide.paired() && sides % 2) {
+        return status(MCG_UNSUPPORTED_TOPOLOGY, "Use one guide for odd-sided polygon-to-circle lofts. Two guides need opposite flats.", MCG_INPUT_PATH);
+    }
+    const auto &frame = profiles.front().outer.circle;
+    const auto normal = frame.Direction();
+    const SketchPlaneGeometry basis{frame.Location(), frame.XDirection(), frame.YDirection(), normal};
+    const PolygonGuide midpoints{sides, 0, basis, true};
     const auto cap = [&](const PolygonCircleStation &p) {
         return loftLoopCap(gp_Pln(p.outer.circle.Location(), normal), p.outer, hollow ? &p.inner : nullptr);
     };
@@ -3821,7 +3833,13 @@ MCGStatus loftPolygonCircleBody(const std::vector<LoftSection> &stations, double
         const auto &a = ascending ? previous : next, &b = ascending ? next : previous;
         const double height = b.position - a.position;
         LoftRail rail{};
-        if (guide) {
+        const double start = a.outer.halfSpan(LoftRail::Span::radial), end = b.outer.halfSpan(LoftRail::Span::radial);
+        if (guide.paired()) {
+            const auto checked = readPairedLoftRails(guide.first[i - 1], guide.opposite[i - 1], guide.frame, gp_Vec(normal),
+                {a.outer.circle.Location(), start}, {b.outer.circle.Location(), end}, thickness, rail,
+                a.outer.round() && b.outer.round() ? nullptr : &midpoints);
+            if (checked.code != MCG_OK) { return checked; }
+        } else if (guide) {
             const auto checked = mixedLoftRail(guide.first[i - 1], guide.frame, a.outer, b.outer, gp_Vec(normal), rail);
             if (checked.code != MCG_OK) { return checked; }
         }
@@ -3838,6 +3856,17 @@ MCGStatus loftPolygonCircleBody(const std::vector<LoftSection> &stations, double
         // Integrate the quadratic and difference products before scaling.
         const double f = a.outer.round() ? kPi : factor, g = b.outer.round() ? kPi : factor;
         const double r = a.outer.radius, s = b.outer.radius;
+        if (guide.paired()) {
+            // Blend at unit apothem (unit radius at a round station), then
+            // scale by the actual span. The inset follows the same shape.
+            volume += rail.integrate([&](double t) {
+                const double u = (1 - t) * (r / start), v = t * (s / end);
+                const double shape = (f * u + g * v) * (u + v);
+                const double span = (1 - t) * start + t * end + cubicValue(rail.halfSpanOffsets, t);
+                return shape * (hollow ? thickness * (2 * span - thickness) : span * span);
+            });
+            continue;
+        }
         const double x = hollow ? a.inner.radius : 0, y = hollow ? b.inner.radius : 0;
         const double first = f * (r - x) * (r + x), last = g * (s - y) * (s + y);
         const double mixed = (f + g) * ((r - x) * s + x * (s - y));

@@ -710,6 +710,24 @@ bool gearRotationPatch(const Surface &surface) {
     return true;
 }
 
+// Guided walls are a single longitudinal cubic, or a quartic when the
+// section blend multiplies a cubic span. The rational weights describe
+// the cross section only. STEP may store the patch as a clamped spline.
+template <typename Surface>
+bool guidedLoftPatch(const Surface &surface) {
+    const int degree = surface.VDegree();
+    if (surface.UDegree() > 2 || surface.NbUPoles() != surface.UDegree() + 1
+        || surface.NbVPoles() != degree + 1) { return false; }
+    if (degree == 3) { return true; }
+    if (degree != 4 || surface.UDegree() != 2) { return false; }
+    for (int u = 1; u <= surface.NbUPoles(); ++u) {
+        for (int v = 2; v <= surface.NbVPoles(); ++v) {
+            if (std::abs(surface.Weight(u, v) - surface.Weight(u, 1)) > 1e-12) { return false; }
+        }
+    }
+    return true;
+}
+
 TopoDS_Shape volumeIntegrationShape(const TopoDS_Shape &solid, gp_Pln &reference, gp_Trsf *toIntegration = nullptr,
                                      bool *preferGauss = nullptr) {
     struct RuledFace { occ::handle<Geom_BSplineSurface> surface; TopLoc_Location location; double tolerance; };
@@ -732,10 +750,9 @@ TopoDS_Shape volumeIntegrationShape(const TopoDS_Shape &solid, gp_Pln &reference
             // retaining the original trims, including on STEP reimport.
             const auto &support = BRep_Tool::Surface(face, location);
             if (const auto bezier = occ::down_cast<Geom_BezierSurface>(support); !bezier.IsNull()) {
-                useGauss = (bezier->UDegree() <= 2 && bezier->VDegree() == 3) || gearRotationPatch(*bezier);
+                useGauss = guidedLoftPatch(*bezier) || gearRotationPatch(*bezier);
             } else if (const auto spline = occ::down_cast<Geom_BSplineSurface>(support); !spline.IsNull()) {
-                useGauss = (spline->NbUPoles() <= 3 && spline->UDegree() + 1 == spline->NbUPoles()
-                            && spline->VDegree() == 3 && spline->NbVPoles() == 4) || gearRotationPatch(*spline);
+                useGauss = guidedLoftPatch(*spline) || gearRotationPatch(*spline);
             }
         }
     }

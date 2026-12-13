@@ -602,6 +602,55 @@ final class PhaseOneTests: XCTestCase {
         assertDistance(measured.inertiaOffDiagonal, offDiagonal, accuracy: 1e-4)
     }
 
+    func testBodyMassPropertiesOfSabikMatchSixfoldSectionIntegrals() async throws {
+        let service = geometry, frame = SketchFrame(.xy), angle = Double.pi / 6
+        var hex = SketchDraft()
+        try hex.positionedRegularPolygon(center: .zero, radius: 22 / cos(angle), sides: 6, angle: angle)
+        let sections = [(CADID(), hex, frame), (CADID(), SketchDraft.circleDraft(radius: 22), frame.offsetAlongNormal(by: 92))]
+        let rails = SketchDraft(entities: [1.0, -1.0].map { sign in
+            SketchEntity(.spline(start: Point2(22 * sign, 0), control1: Point2(6 * sign, 28),
+                                 control2: Point2(6 * sign, 64), end: Point2(22 * sign, 92)))
+        })
+        let duct = try await service.loft(sections, id: CADID(), wallThickness: 2, rail: (rails, SketchFrame(.xz)))
+
+        // Seven Gauss nodes integrate the degree-12 height moments exactly.
+        // Reuse them over a 30° half-sector for the angular integrals.
+        var samples = [(0.5, 0.4179591836734694 / 2)]
+        for (node, weight) in [(0.4058451513773972, 0.3818300505051189),
+                               (0.7415311855993945, 0.2797053914892766),
+                               (0.9491079123427585, 0.1294849661688697)] {
+            samples.append(((1 - node) / 2, weight / 2))
+            samples.append(((1 + node) / 2, weight / 2))
+        }
+        var volume = 0.0, first = 0.0, second = 0.0, polar = 0.0
+        for (t, weight) in samples {
+            let z = t * (84 + t * (24 - 16 * t)), dz = weight * (84 + 48 * t * (1 - t))
+            let span = 22 - 48 * t * (1 - t)
+            let outer = span * span, inner = (span - 2) * (span - 2)
+            let breadth = (1 - t) / cos(angle) + t
+            for (fraction, angularWeight) in samples {
+                // Blend a unit-apothem flat and unit arc at matching chord
+                // fractions. By Green's theorem dA = (x dy − y dx) / 2,
+                // and the polar second moment uses (x² + y²) dA / 2.
+                let theta = fraction * angle
+                let x = 1 - t + t * cos(theta), y = breadth * sin(theta)
+                let jacobian = breadth * ((1 - t) * cos(theta) + t)
+                let unit = 12 * angle * angularWeight * jacobian * dz / 2
+                let dv = unit * (outer - inner)
+                volume += dv
+                first += z * dv
+                second += z * z * dv
+                polar += unit * (x * x + y * y) * (outer * outer - inner * inner) / 2
+            }
+        }
+        let center = first / volume, transverse = second - first * center + polar / 2
+        let measured = try await service.massProperties(of: duct)
+        XCTAssertEqual(measured.volume, volume, accuracy: 1e-6)
+        assertDistance(measured.centroid, SIMD3(0, 0, center), accuracy: 1e-8)
+        assertDistance(measured.inertiaDiagonal, SIMD3(transverse, transverse, polar), accuracy: 1e-3)
+        assertDistance(measured.inertiaOffDiagonal, .zero, accuracy: 1e-3)
+    }
+
     private func parallelAxis(offset: SIMD3<Double>, volume: Double) -> (diagonal: SIMD3<Double>, offDiagonal: SIMD3<Double>) {
         let s = offset * offset
         return (volume * SIMD3(s.y + s.z, s.x + s.z, s.x + s.y), -volume * SIMD3(offset.x * offset.y, offset.x * offset.z, offset.y * offset.z))
