@@ -72,9 +72,10 @@ struct InlineSolidDimension: Identifiable, Equatable {
                     (.gearPressure, "Pressure Angle", p.pressureAngleRadians)]
         case .helicalCoil(let p):
             var fields: [(ModelInputError.Field, String, Double)] = [
-                (.coilDiameter, "Mean Diameter", p.meanDiameter),
-                (.coilWire, p.wallThickness == nil ? "Wire Diameter" : "Tube Outer Diameter", p.wireDiameter)
+                (.coilDiameter, p.endMeanDiameter == nil ? "Mean Diameter" : "Start Mean Diameter", p.meanDiameter)
             ]
+            if let end = p.endMeanDiameter { fields.append((.coilEndDiameter, "End Mean Diameter", end)) }
+            fields.append((.coilWire, p.wallThickness == nil ? "Wire Diameter" : "Tube Outer Diameter", p.wireDiameter))
             if let wall = p.wallThickness { fields.append((.coilWall, "Wall Thickness", wall)) }
             fields += [(.coilPitch, "Pitch", p.pitch), (.coilTurns, "Turns", p.turns), (.coilPhase, "Phase", p.phase)]
             return fields

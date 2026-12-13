@@ -284,6 +284,17 @@ The rack has straight flanks and sharp roots. A parameter edit sets one position
 
 The ends are cut perpendicular to the wire. The tool models a constant-pitch solid with plain ends. It does not simulate forces or calculate spring rates. In [Capella Spring Press](../Examples/README.md#149-capella-spring-press) the two coils and the moving crosshead share one pitch parameter. See [Helical Coil through MCP](mcp.md#create-and-edit-a-helical-coil) for a fractional-turn example.
 
+### Taper a coil
+
+In **Helical Coil**, choose **Tapered** to give a solid wire or hollow tube two centerline diameters. The first end lies at Z = 0. The mean diameter changes evenly over the number of turns.
+
+1. Set **Start Mean Diameter** and **End Mean Diameter** between 2 and 500 mm. Use a smaller end to wind inward and a larger end to flare outward. Equal values produce a cylinder while keeping both dimensions editable.
+2. Keep the wire or tube outside diameter at most half the smaller mean diameter. A taper can let successive turns nest. MacCad checks a conservative lower bound on the spacing, including the radial change per turn. If the preview rejects a close fit, increase pitch or reduce the section diameter.
+3. Compare **Wire Length** or **Tube Length** and **Overall Height**. The length follows the changing centerline. The height accounts for the tilt of both end faces. **Outer Diameter Limit** and **Inner Diameter Limit** bound the winding using the larger and smaller mean diameters plus or minus the section diameter.
+4. Preview and apply. Use **Measure → Interference** to check mating parts at the sizes you need.
+
+In [Almach Twin Helix](../Examples/README.md#163-almach-twin-helix), one named end diameter changes both tubes while the start diameter and pitch stay fixed. See [Taper a coil through MCP](mcp.md#taper-a-coil).
+
 ### Wind a hollow tube
 
 Choose **Hollow Tube** in **Helical Coil**. **Tube Outer Diameter** measures across the tube itself. **Mean Diameter** measures across the coil at the centerline of the tube. Set **Wall Thickness** to grow the wall inward. The tube bore equals its outside diameter minus twice the wall thickness. Leave at least 0.01 mm of wall and a 0.02 mm bore.

@@ -669,6 +669,7 @@ extension Feature.Parameters {
                 (.coilTurns, .number), (.coilPhase, .angle)
             ]
             if p.wallThickness != nil { fields.append((.coilWall, .length)) }
+            if p.endMeanDiameter != nil { fields.append((.coilEndDiameter, .length)) }
             return fields
         case .gearRack:
             return [(.gearTeeth, .number), (.gearModule, .length), (.amount, .length),
@@ -940,7 +941,8 @@ extension Feature.Parameters {
                                                          wireDiameter: value(.coilWire, p.wireDiameter),
                                                          pitch: value(.coilPitch, p.pitch), turns: value(.coilTurns, p.turns),
                                                          hand: p.hand, phase: value(.coilPhase, p.phase),
-                                                         wallThickness: p.wallThickness.map { value(.coilWall, $0) }))
+                                                         wallThickness: p.wallThickness.map { value(.coilWall, $0) },
+                                                         endMeanDiameter: p.endMeanDiameter.map { value(.coilEndDiameter, $0) }))
         case .gearRack(let p):
             let teeth = try count(.gearTeeth, p.teeth, message: "Enter a whole number of teeth.")
             return .gearRack(try GearRackParameters(teeth: teeth, module: value(.gearModule, p.module),

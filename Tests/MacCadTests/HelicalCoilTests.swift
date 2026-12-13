@@ -6,6 +6,103 @@ import XCTest
 @testable import MacCadCore
 
 final class HelicalCoilTests: XCTestCase {
+    func testConicalSpacingAllowsNestedTurnsAndRejectsUnsafeEnds() throws {
+        func winding(_ end: Double) throws -> HelicalCoilParameters {
+            try .init(meanDiameter: 50, wireDiameter: 4, pitch: 1, turns: 4, endMeanDiameter: end)
+        }
+        let nested = try winding(14)
+        XCTAssertEqual(nested.innerDiameter, 10)
+        XCTAssertEqual(nested.outerDiameter, 54)
+        XCTAssertEqual(try JSONDecoder().decode(HelicalCoilParameters.self, from: JSONEncoder().encode(nested)), nested)
+        XCTAssertThrowsError(try winding(20)) // One turn advances 3.75 mm radially, 1 mm axially.
+        XCTAssertThrowsError(try winding(7)) { error in
+            XCTAssertEqual((error as? ModelInputError)?.fields, [.coilWire, .coilEndDiameter])
+        }
+        for end in [Double.nan, .infinity, 1.99, 501] {
+            XCTAssertThrowsError(try winding(end))
+        }
+        let nominal = try HelicalCoilParameters(meanDiameter: 24, wireDiameter: 2, pitch: 5, turns: 3)
+        for end in [24.0, 24.0.nextUp, 24.0.nextDown] {
+            let p = try HelicalCoilParameters(meanDiameter: 24, wireDiameter: 2, pitch: 5, turns: 3, endMeanDiameter: end)
+            XCTAssertEqual(p.wireLength, nominal.wireLength, accuracy: 1e-10)
+            XCTAssertEqual(p.overallHeight, nominal.overallHeight, accuracy: 1e-10)
+        }
+    }
+
+    func testConicalCoilEndDriverSurvivesTheCylindricalPositionAndUnitChange() throws {
+        let values: [String: ParameterValue] = ["nose": .init(kind: .length, value: 24)]
+        var draft = ModelCommand(kind: .helicalCoil, amount: "").usingParameters(values)
+        draft.loadHelicalCoil(nil, unit: .mm)
+        draft.coilDiameter = "24"
+        draft.setCoilTapered(true, unit: .mm)
+        draft.coilEndDiameter = "nose"
+        let feature = try draft.feature(unit: .mm)
+        guard case .helicalCoil(let p) = feature.parameters else { return XCTFail("Expected a coil.") }
+        XCTAssertEqual(p.endMeanDiameter, p.meanDiameter)
+        var edited = ModelCommand(id: feature.id, kind: .helicalCoil, amount: "")
+        edited.loadHelicalCoil(p, unit: .inch)
+        edited = edited.usingParameters(["nose": .init(kind: .length, value: 16)], expressions: feature.expressions)
+        XCTAssertEqual(edited.coilEndDiameter, "nose")
+        let fields = InlineSolidDimension.fields(of: try edited.feature(unit: .inch).parameters)
+        XCTAssertEqual(fields.first { $0.0 == .coilEndDiameter }?.2, 16)
+        edited.setCoilTapered(false, unit: .inch)
+        XCTAssertNil(try edited.resolvedHelicalCoil(unit: .inch).endMeanDiameter)
+        XCTAssertTrue(try edited.feature(unit: .inch).expressions.isEmpty)
+        edited.setCoilTapered(true, unit: .inch)
+        XCTAssertEqual(try edited.resolvedHelicalCoil(unit: .inch).endMeanDiameter, 16)
+    }
+
+    func testConicalWireAndTubeFollowNormalEndPlanesAndHoldTheirFaceReferences() async throws {
+        let service = geometry, id = CADID()
+        var original = Set<String>()
+        let cases: [(Double?, LeadScrewHand, Double?, Double, Double)] = [
+            (nil, .right, nil, 1.25, 6), (16, .right, nil, 1.25, 6),
+            (54, .left, 0.55, 2.75, 8), (10, .left, nil, 3, 1)
+        ]
+        for (end, hand, wall, turns, pitch) in cases {
+            let p = try HelicalCoilParameters(meanDiameter: 32, wireDiameter: 3, pitch: pitch, turns: turns,
+                                              hand: hand, phase: .pi / 6, wallThickness: wall, endMeanDiameter: end)
+            let solid = try await service.helicalCoil(p, id: id)
+            let mesh = try await service.mesh(for: solid)
+            let keys = Set(mesh.faceReferences.values)
+            if original.isEmpty { original = keys }
+            XCTAssertTrue(original.isSubset(of: keys))
+            XCTAssertEqual(keys.count, wall == nil ? 3 : 4)
+            XCTAssertEqual(mesh.circularEdges.count, wall == nil ? 2 : 4)
+            XCTAssertEqual(mesh.planarFaceKeys.count, 2)
+            let turn = 2 * Double.pi * turns
+            let delta = ((end ?? 32) - 32) / 2
+            let dr = delta / turn, dz = pitch / (2 * Double.pi)
+            let sense = hand == .left ? -1.0 : 1.0
+            for key in mesh.planarFaceKeys {
+                let face = try XCTUnwrap(mesh.faceReferences[key])
+                let cap = try await service.planarFaceCentroid(of: face, on: solid)
+                let last = cap.centroid.z > p.rise / 2
+                let radius = last ? 16 + delta : 16
+                let a = p.phase + (last ? sense * turn : 0)
+                let c = cos(a), s = sin(a)
+                let tangent = SIMD3(dr * c - sense * radius * s, dr * s + sense * radius * c, dz)
+                let normal = simd_normalize(last ? tangent : -tangent)
+                let center = SIMD3(radius * c, radius * s, last ? p.rise : 0)
+                XCTAssertLessThan(simd_distance(cap.centroid, center), 1e-5)
+                XCTAssertLessThan(simd_distance(cap.normal, normal), 1e-6)
+            }
+            // Independent midpoint quadrature of the centerline speed.
+            let samples = 10_000
+            var sum = 0.0
+            for i in 0..<samples {
+                let r = 16 + delta * (Double(i) + 0.5) / Double(samples)
+                sum += sqrt(r * r + dr * dr + dz * dz)
+            }
+            let length = sum * turn / Double(samples)
+            XCTAssertEqual(p.wireLength, length, accuracy: 1e-6)
+            let volume = length * Double.pi * (wall.map { $0 * (3 - $0) } ?? 2.25)
+            let properties = try await service.properties(of: solid)
+            assertSolid(properties, volume: volume, volumeAccuracy: volume * 1e-5)
+            XCTAssertEqual(properties.maximum.z - properties.minimum.z, p.overallHeight, accuracy: 0.001)
+        }
+    }
+
     func testRejectsContactBeforeSendingTheProfileToTheKernel() throws {
         func tightlyWound(_ pitch: Double, turns: Double = 2) throws -> HelicalCoilParameters {
             try HelicalCoilParameters(meanDiameter: 8, wireDiameter: 4, pitch: pitch, turns: turns)

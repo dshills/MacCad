@@ -13,6 +13,7 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | Fold and punch stock | [Drive the Phoenix bends](#47-phoenix-folded-heat-sink) | [Clip and notch Merope](#123-merope-roller-cradle) |
 | Form a return | [Fold Maia’s open hems](#126-maia-cassette-rack) | [Curl the Calypso hinge](#130-calypso-hinge) |
 | Hollow curved stock | [Shell the Polaris dome](#124-polaris-sensor-dome) | [Open both ends of Adhara](#127-adhara-spherical-coupling) |
+| Wind a tapered spring or tube | [Flare two coils from one dimension](#163-almach-twin-helix) | [Tapered coils](../docs/solid-modeling.md#taper-a-coil) |
 | Angle a rounded opening | [Turn two rings of ports](#162-avior-port-rotor) | [Angled Rounded Rectangle](../docs/sketching.md#rotate-a-rounded-rectangle) |
 | Turn a pattern of vanes | [Adjust two rows in opposite directions](#161-mirfak-vane-cascade) | [Angled Rectangle](../docs/sketching.md#rotate-a-rectangle-about-its-anchor) |
 | Fit a splined shaft and sleeve | [Resize twelve teeth together](#160-sargas-spline-coupling) | [Dimensioned Splined Shaft](../docs/sketching.md#sketch-a-splined-shaft-or-bore) |
@@ -2015,3 +2016,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 2. In **Model → Parameters…**, change `port_angle` from **15° to 65°** and `corner_radius` from **1 mm to 4 mm**.
 3. The outer ports turn one way and the inner ports turn the other. The outer openings remain **24 × 10 mm** with **4 mm** corners. The inner openings remain **12 × 6 mm** with **2 mm** corners.
 4. Inspect **Port rotor** alone. Its volume increases from about **101,684 mm³** to **103,423 mm³**. Larger corners remove less material.
+
+### 163 Almach Twin Helix
+
+[Editable twin helix](163%20Almach%20Twin%20Helix.maccad) · [Tapered coils](../docs/solid-modeling.md#taper-a-coil) · [MCP](../docs/mcp.md#taper-a-coil)
+
+| 32 mm end diameter | 108 mm end diameter |
+| --- | --- |
+| [![Silver and copper tubes narrow toward the central guide](screenshots/163-almach.png)](screenshots/163-almach.png) | [![Flared tubes open outward above the blue base](screenshots/163-almach-flared.png)](screenshots/163-almach-flared.png) |
+
+1. Open a copy and choose **Model → Parameters…**. The two hollow tubes start **180°** apart on an **80 mm** mean diameter.
+2. Change `crown` from **32 mm to 80 mm**. Both tubes become cylindrical. Change it to **108 mm** and the windings flare outward.
+3. Inspect **Copper winding**. Each tube still has **four turns**, a **26 mm** pitch, a **104 mm** rise and a **6.2 mm** bore. The tube length grows from **712.30 mm** to **1,185.93 mm**.

@@ -1917,6 +1917,7 @@ struct MacCadMCP {
         }
         if command == .helicalCoil, let editedFeature, case .helicalCoil(let coil) = editedFeature.parameters {
             receipt["meanDiameterMM"] = coil.meanDiameter
+            receipt["endMeanDiameterMM"] = coil.endMeanDiameter
             receipt["wireDiameterMM"] = coil.wireDiameter
             receipt["section"] = coil.wallThickness == nil ? "solidWire" : "hollowTube"
             receipt["wallThicknessMM"] = coil.wallThickness

@@ -1913,9 +1913,14 @@ public final class GeometryService: Sendable {
 
     func helicalCoil(_ coil: HelicalCoilParameters, id: CADID) async throws -> Solid {
         try await runHardware(id: id) { seed, cancellation, output in
-            mcg_make_helical_coil_cancellable(coil.meanDiameter, coil.wireDiameter, coil.pitch, coil.turns,
-                                              coil.hand == .left ? 1 : 0, coil.phase, coil.wallThickness ?? 0, seed,
-                                              WorkerCancellation.nativeCheck, cancellation, output)
+            if let end = coil.endMeanDiameter, end != coil.meanDiameter {
+                return mcg_make_conical_coil_cancellable(coil.meanDiameter, end, coil.wireDiameter, coil.pitch, coil.turns,
+                                                         coil.hand == .left ? 1 : 0, coil.phase, coil.wallThickness ?? 0, seed,
+                                                         WorkerCancellation.nativeCheck, cancellation, output)
+            }
+            return mcg_make_helical_coil_cancellable(coil.meanDiameter, coil.wireDiameter, coil.pitch, coil.turns,
+                                                      coil.hand == .left ? 1 : 0, coil.phase, coil.wallThickness ?? 0, seed,
+                                                      WorkerCancellation.nativeCheck, cancellation, output)
         }
     }
 

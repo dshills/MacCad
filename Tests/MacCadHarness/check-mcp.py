@@ -249,6 +249,7 @@ def check(client, scratch):
     check_gear_pressure_angle(client, scratch)
     check_helical_coil(client, scratch)
     check_hollow_coil(client, scratch)
+    check_conical_coil(client, scratch)
     check_fitted_parts(client, scratch)
     check_historical_insertion(client, scratch)
     check_linked_instances(client, scratch)
@@ -3778,6 +3779,75 @@ def check_hollow_coil(client, scratch):
     assert math.isclose(solid["volumeMM3"], solid_volume, rel_tol=2e-4)
     feature = call("get_model")["manifest"]["features"][-1]
     assert "wallThickness" not in feature["parameters"] and not feature.get("expressions")
+    call("save_document")
+    call("close_document")
+
+
+def check_conical_coil(client, scratch):
+    doc = client.call("new_document")["id"]
+    coil = dict(meanDiameter=20, wireDiameter=2, pitch=5, turns=1.25)
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def diameter(mm):
+        return dict(name="end_size", kind="length", formula=dict(text=f"{mm} mm", lengthUnit="mm"))
+
+    for bad in [dict(endMeanDiameter=3), dict(formulas={"endMeanDiameter": "12 mm"}),
+                dict(endMeanDiameter=12, formulas={"endMeanDiameter": "501 mm"})]:
+        wait_for_plan(client, doc, call("helical_coil", revision=0, **coil, **bad), "failed")
+
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": dict(parameters=[diameter(12)])},
+        {"command": "maccad_helical_coil", "arguments": dict(
+            coil, wallThickness=0.25, endMeanDiameter=16, formulas={"endMeanDiameter": "end_size"})}]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    tube = plan["results"][-1]
+    assert tube["section"] == "hollowTube" and tube["tubeInnerDiameterMM"] == 1.5
+    assert tube["meanDiameterMM"] == 20 and tube["endMeanDiameterMM"] == 12
+    assert tube["innerDiameterMM"] == 10 and tube["outerDiameterMM"] == 22 and tube["riseMM"] == 6.25
+
+    def check(model, end, bore, receipt=None):
+        (body,) = model["bodies"]
+        assert body["id"] == tube["bodyID"] and body["featureID"] == tube["featureID"] and body["solidCount"] == 1
+        # Independently integrate the axial, radial and tangential travel per turn at interval midpoints.
+        radial = (end - 20) / (2 * 1.25)
+        samples = 2048
+        length = 1.25 * math.fsum(math.hypot(5, radial, math.pi * (20 + (end - 20) * (i + 0.5) / samples))
+                                  for i in range(samples)) / samples
+        assert math.isclose(body["volumeMM3"], math.pi * (1 - (bore / 2)**2) * length, rel_tol=2e-4), body
+        # Each cut is perpendicular to the local tangent, so its axial projection depends on its own diameter.
+        def reach(d):
+            horizontal = math.hypot(math.pi * d, radial)
+            return horizontal / math.hypot(horizontal, 5)
+
+        assert math.isclose(body["minimumMM"][2], -reach(20), abs_tol=0.002)
+        assert math.isclose(body["maximumMM"][2], 6.25 + reach(end), abs_tol=0.002)
+        call("get_topology", body=body["id"], kind="face", expectedCount=1,
+             filter=dict(surface="plane", nearPointMM=[0, end / 2, 6.25], withinMM=0.002))
+        if receipt:
+            assert math.isclose(receipt["wireLengthMM"], length, rel_tol=1e-7)
+            assert math.isclose(receipt["overallHeightMM"], 6.25 + reach(20) + reach(end), abs_tol=1e-7)
+
+    check(call("apply_plan", planId=plan["planId"]), 12, 1.5, tube)
+    path = str(scratch / "Tapered coil.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    saved = client.call("open_document", path=path)
+    doc = saved["id"]
+    wider = call("set_parameters", revision=saved["revision"], parameters=[diameter(28)])
+    check(wider, 28, 1.5)
+    preview = call("helical_coil", revision=wider["revision"], replace=tube["featureID"], **coil,
+                   endMeanDiameter=28, formulas={})
+    edit = wait_for_plan(client, doc, preview, "ready")
+    solid = edit["results"][0]
+    assert solid["section"] == "solidWire" and solid["innerDiameterMM"] == 18 and solid["outerDiameterMM"] == 30
+    applied = call("apply_plan", planId=edit["planId"])
+    check(applied, 28, 0, solid)
+    preview = call("helical_coil", revision=applied["revision"], replace=tube["featureID"], **coil)
+    reset = wait_for_plan(client, doc, preview, "ready")
+    assert "endMeanDiameterMM" not in reset["results"][0]
+    check(call("apply_plan", planId=reset["planId"]), 20, 0)
     call("save_document")
     call("close_document")
 

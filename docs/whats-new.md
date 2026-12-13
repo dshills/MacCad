@@ -1,10 +1,14 @@
 # What’s new in MacCad
 
-[README](../README.md) · [All 162 examples](../Examples/README.md) · [MCP guide](mcp.md)
+[README](../README.md) · [All 163 examples](../Examples/README.md) · [MCP guide](mcp.md)
 
 These exercises use the models and app from the same [source checkout](development.md#build-and-test). The packaged release may be older. Duplicate the entire `.maccad` package in Finder and open the copy with **File → Open**. To change a named dimension, choose **Model → Parameters…**, edit the value, then **Preview → Apply**.
 
 [Sheet metal](#roll-a-hinge-and-check-its-blank) · [Loft and Shell](#change-a-passage-while-keeping-its-connections-fixed) · [Motion](#catch-a-tight-spot-between-sampled-positions) · [Variants](#compare-two-versions-of-a-part) · [Studio](#save-the-shot-and-reproduce-it) · [MCP](#automate-the-same-checks)
+
+## Wind a tapered spring or tube
+
+[Helical Coil](solid-modeling.md#taper-a-coil) accepts a second mean diameter for a conical winding. Change the end diameter on [Almach Twin Helix](../Examples/README.md#163-almach-twin-helix) to go from a narrowing coil through a cylinder to a flared pair of tubes.
 
 ## Orient rounded ports
 

@@ -74,7 +74,7 @@ struct CommandSearch: View {
             case .leadScrew: ("leadscrew acme trapezoidal threaded shaft power screw motion left hand starts", "Finish the current edit")
             case .spurGear: ("external internal ring gear annulus rim thickness involute cog pinion teeth module pressure angle pitch diameter bore hardware phase tooth thinning backlash clearance", "Finish the current edit")
             case .gearRack: ("rack and pinion linear motion drive teeth module pitch pressure angle base thickness travel tooth thinning backlash clearance", "Finish the current edit")
-            case .helicalCoil: ("spring helix spiral winding solid round wire hollow tube pipe tubing wall thickness bore pitch turns fractional phase rise mean diameter right left hand", "Finish the current edit")
+            case .helicalCoil: ("spring helix spiral winding cylindrical conical cone tapered expanding narrowing solid round wire hollow tube pipe tubing wall thickness bore pitch turns fractional phase rise start end mean diameter right left hand", "Finish the current edit")
             case .matchingNut: ("nut acme trapezoidal lead screw threaded radial clearance", "Create a Lead Screw")
             case .sheetMetal: ("bend table flange bracket channel unfold flat pattern blank K-factor DXF CSV SVG layout round punch perforation", "Finish the current edit")
             case .fastenerBlank: ("insert bolt screw smooth socket head hex allen metric unc unf hardware", "Finish the current edit")
