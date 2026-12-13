@@ -289,8 +289,9 @@ struct MacCadMCP {
         tool("insert_reusable_part", "Preview or insert editable history from a local MacCad model. Use sourceComponent for one complete component, bodies for an active solid group, or body for one solid. Omit selection to copy the full model.",
              ["revision": integer, "path": string, "sourceComponent": string, "body": string, "bodies": strings, "preview": boolean],
              requiring: ["revision", "path"]),
-        tool("export_model", "Export visible or specified active bodies to STEP or STL. Set overwrite explicitly to replace a file.",
-             ["format": choice(["step", "stl"]), "path": string, "bodies": strings, "overwrite": boolean], requiring: ["format", "path"]),
+        tool("export_model", "Export visible or specified active bodies to STEP or STL. For STL only, choose stlQuality standard (default) or fine for smoother curves and larger files. The STL receipt includes stlQuality, linearDeflectionMM and angularDeflectionRadians. Set overwrite explicitly to replace a file.",
+             ["format": choice(["step", "stl"]), "path": string, "bodies": strings, "overwrite": boolean,
+              "stlQuality": choice(STLQuality.allCases.map(\.rawValue))], requiring: ["format", "path"]),
         tool("export_sketch_dxf", "Export complete contours or one bounded region of a solved sketch as full-scale analytic DXF. Choose at most one of profileCurves and profileRegion. Set overwrite explicitly to replace a file.",
              ["revision": integer, "path": string, "sketch": string, "units": choice(sketchDXFUnits),
               "profileCurves": ["type": "array", "items": string, "minItems": 1, "maxItems": SketchDXF.maximumCurveCount],
@@ -2039,6 +2040,13 @@ struct MacCadMCP {
         let format: String = try args.required("format")
         let suffixes = format == "step" ? ["step", "stp"] : ["stl"]
         guard format == "step" || format == "stl" else { throw MCPFailure("Choose step or stl.") }
+        let quality: STLQuality?
+        if format == "stl" {
+            quality = try args.choice("stlQuality", as: STLQuality.self) ?? .standard
+        } else {
+            guard args.values["stlQuality"] == nil else { throw MCPFailure("Only STL exports accept stlQuality.") }
+            quality = nil
+        }
         let url = try args.path(extensions: suffixes)
         let overwrite = try args.optional("overwrite") ?? false
         let ids: [CADID]? = try args.optional("bodies")
@@ -2049,10 +2057,16 @@ struct MacCadMCP {
         }
         let geometry = doc.geometry
         try await STEPDestination.write(to: url, replacingExisting: overwrite) { staged in
-            if format == "step" { try await geometry.writeVerifiedSTEPExchange(bodies, to: staged) }
-            else { try await geometry.writeSTL(bodies, to: staged) }
+            if let quality { try await geometry.writeSTL(bodies, to: staged, quality: quality) }
+            else { try await geometry.writeVerifiedSTEPExchange(bodies, to: staged) }
         }
-        return ["path": url.path, "bodies": bodies.count]
+        var receipt: Object = ["path": url.path, "bodies": bodies.count]
+        if let quality {
+            receipt["stlQuality"] = quality.rawValue
+            receipt["linearDeflectionMM"] = quality.linearDeflectionMM
+            receipt["angularDeflectionRadians"] = quality.angularDeflectionRadians
+        }
+        return receipt
     }
 
     private func exportSketchDXF(_ args: Arguments, from document: SceneDocument) async throws -> Object {

@@ -25060,6 +25060,25 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
     }
 
+    func testFineSTLReducesVolumeErrorOnABowedHollowTransition() async throws {
+        let service = geometry, plane = SketchFrame(.xy)
+        var hex = SketchDraft()
+        try hex.positionedRegularPolygon(center: Point2(46, 0), radius: 12 / cos(.pi / 6), sides: 6, angle: .pi / 6)
+        let circle = SketchDraft.circleDraft(Point2(46, 0), radius: 12)
+        let guide = SketchDraft(entities: [SketchEntity(.spline(start: Point2(58, 0), control1: Point2(66, 28),
+                                                               control2: Point2(66, 56), end: Point2(58, 84)))])
+        let body = try await service.loft([(CADID(), hex, plane), (CADID(), circle, plane.offsetAlongNormal(by: 84))],
+                                          id: CADID(), wallThickness: 2, rail: (guide, SketchFrame(.xz)))
+        let exact = try await service.properties(of: body).volume
+        let standard = try await service.verifiedSTL(for: body)
+        let fine = try await service.verifiedSTL(for: body, quality: .fine)
+        XCTAssertGreaterThan(fine.triangleCount, standard.triangleCount)
+        XCTAssertLessThan(abs(fine.volume - exact), abs(standard.volume - exact))
+        XCTAssertEqual(fine.volume, exact, accuracy: exact * 0.002)
+        let repeated = try await service.verifiedSTL(for: body, quality: .standard)
+        XCTAssertEqual(repeated.bytes, standard.bytes, "A Fine export must leave the standard triangulation unchanged.")
+    }
+
     func testSTLExportsOutwardFacetsOfAFullTurnSphere() async throws {
         let axis = SketchEntity(.line(Point2(-8, 0), Point2(8, 0)), construction: true)
         let diameter = SketchEntity(.line(Point2(-5, 0), Point2(5, 0)))

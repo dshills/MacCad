@@ -87,41 +87,43 @@ public enum PrintingSTLExport {
     }
 
     /// Writes to a new staging URL. The caller coordinates publishing it over the user's destination.
-    public static func write(_ bodies: [SelectedBody], mode: Mode, to staging: URL, geometry: GeometryService) async throws {
+    public static func write(_ bodies: [SelectedBody], mode: Mode, to staging: URL, geometry: GeometryService,
+                             quality: STLQuality = .standard) async throws {
         try validate(bodies)
         if bodies.count == 1 {
-            try await verified(bodies[0], geometry: geometry).bytes.write(to: staging)
+            try await verified(bodies[0], geometry: geometry, quality: quality).bytes.write(to: staging)
             return
         }
         switch mode {
         case .perBody:
             let archive = try StoredZIPWriter(url: staging, maximumBytes: maximumFileBytes)
             for (index, body) in bodies.enumerated() {
-                let stl = try await verified(body, geometry: geometry)
+                let stl = try await verified(body, geometry: geometry, quality: quality)
                 let name = StoredZIPWriter.asciiFilenameComponent(body.name)
                 try archive.append(path: "\(String(format: "%02d", index + 1))-\(name).stl", data: stl.bytes)
             }
             try archive.finish()
         case .separateShells:
-            try await writeShells(bodies, to: staging, geometry: geometry)
+            try await writeShells(bodies, to: staging, geometry: geometry, quality: quality)
         case .nativeUnion:
             guard bodies.count <= maximumUnionBodies else {
                 throw SketchError.invalid("Choose at most \(maximumUnionBodies) bodies for a native STL union.")
             }
             let merged = try await geometry.unionForSTL(bodies.map(\.solid))
-            let output = try await geometry.verifiedSTL(for: merged)
+            let output = try await geometry.verifiedSTL(for: merged, quality: quality)
             try Task.checkCancellation()
             try output.bytes.write(to: staging)
         }
     }
 
-    private static func verified(_ body: SelectedBody, geometry: GeometryService) async throws -> VerifiedSTL {
-        do { return try await geometry.verifiedSTL(for: body.solid) }
+    private static func verified(_ body: SelectedBody, geometry: GeometryService, quality: STLQuality) async throws -> VerifiedSTL {
+        do { return try await geometry.verifiedSTL(for: body.solid, quality: quality) }
         catch is CancellationError { throw CancellationError() }
         catch { throw SketchError.invalid("\(body.name)\n\(error.localizedDescription)") }
     }
 
-    private static func writeShells(_ bodies: [SelectedBody], to staging: URL, geometry: GeometryService) async throws {
+    private static func writeShells(_ bodies: [SelectedBody], to staging: URL, geometry: GeometryService,
+                                    quality: STLQuality) async throws {
         guard FileManager.default.createFile(atPath: staging.path, contents: nil) else {
             throw SketchError.invalid("The staged STL file could not be created.")
         }
@@ -131,7 +133,7 @@ public enum PrintingSTLExport {
         try file.write(contentsOf: Data(repeating: 0, count: headerSize))
         var bytes = headerSize, triangles: UInt32 = 0
         for body in bodies {
-            let stl = try await verified(body, geometry: geometry)
+            let stl = try await verified(body, geometry: geometry, quality: quality)
             try Task.checkCancellation()
             let facets = stl.bytes.dropFirst(headerSize)
             guard facets.count <= maximumFileBytes - bytes, stl.triangleCount <= Int(UInt32.max - triangles) else {

@@ -746,10 +746,18 @@ typedef struct { float x, y, z; } MCGSTLPoint;
 typedef struct { MCGSTLPoint normal, a, b, c; } MCGSTLFacet;
 typedef struct { const MCGSTLFacet *facets; size_t count; } MCGSTLView;
 typedef struct { MCGPoint minimum, maximum; double volume; } MCGSTLProof;
-MCGStatus mcg_tessellate_stl(const MCGShape *shape, MCGSTLMesh **out);
+// Linear deflection in mm and angular deflection in radians, on edges and interiors.
+typedef enum {
+    MCG_STL_STANDARD = 0,
+    MCG_STL_FINE = 1
+} MCGSTLQuality;
+// Both return zero for an unknown quality.
+double mcg_stl_linear_deflection(MCGSTLQuality quality);
+double mcg_stl_angular_deflection(MCGSTLQuality quality);
+MCGStatus mcg_tessellate_stl(const MCGShape *shape, MCGSTLQuality quality, MCGSTLMesh **out);
 /* Verify the exact Float32 surface returned for fabrication. */
-MCGStatus mcg_tessellate_stl_verified(const MCGShape *shape, double expectedVolume, MCGShouldCancel shouldCancel,
-                                     const void *context, MCGSTLMesh **out, MCGSTLProof *proof);
+MCGStatus mcg_tessellate_stl_verified(const MCGShape *shape, MCGSTLQuality quality, double expectedVolume,
+                                     MCGShouldCancel shouldCancel, const void *context, MCGSTLMesh **out, MCGSTLProof *proof);
 MCGSTLView mcg_stl_view(const MCGSTLMesh *mesh);
 void mcg_release_stl_mesh(MCGSTLMesh *mesh);
 MCGStatus mcg_encode_brep(const MCGShape *shape, MCGBytes **out);

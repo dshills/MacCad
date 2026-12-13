@@ -38,7 +38,7 @@ struct SaveOrExportPanel: View {
             }
             Divider()
             outputRow("3D Printing", icon: "printer",
-                      detail: request.exchangeUnavailable ?? "Choose separate STL files, shells, or a union.") {
+                      detail: request.exchangeUnavailable ?? "Choose mesh quality and how to group STL files.") {
                 Button("STL…") { choose(.stl) }
                     .disabled(!request.allows(.stl)).accessibilityIdentifier("file-output-stl")
             }
@@ -142,6 +142,7 @@ struct ExportOptionsView: View {
     @State private var mode: Mode
     @State private var checklist: ExportBodyChecklist
     @State private var stlMode: PrintingSTLExport.Mode = .perBody
+    @State private var stlQuality: STLQuality = .standard
     @State private var review: SceneDocument.STLShellReview?
     @State private var reviewError: String?
     @State private var acknowledged = false
@@ -170,7 +171,7 @@ struct ExportOptionsView: View {
         case .chosen: checklist.chosen
         }
         let ids = items.map(\.id)
-        let job = SceneDocument.ExchangeSaveJob(request: request, bodyIDs: ids, stlMode: stlMode,
+        let job = SceneDocument.ExchangeSaveJob(request: request, bodyIDs: ids, stlMode: stlMode, stlQuality: stlQuality,
                                                 review: review, acknowledged: acknowledged, stepPreparation: verifiedSTEP)
         let check = request.format == .stl && stlMode == .separateShells && items.count > 1
             ? ShellCheck(bodyIDs: ids, attempt: attempt) : nil
@@ -181,6 +182,7 @@ struct ExportOptionsView: View {
             Text("Export \(request.format.rawValue)").font(.headline)
             if request.format == .stl {
                 Text("STL coordinates are written in millimeters.").font(.callout).foregroundStyle(.secondary)
+                meshQuality
                 if items.count > 1 { printingModes }
             }
             Picker("Export scope", selection: $mode) {
@@ -287,6 +289,26 @@ struct ExportOptionsView: View {
                 Text("Read back as valid millimeter solids with matching bounds, volume, and supported names and colors.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+        }
+    }
+
+    private var meshQuality: some View {
+        let linear = stlQuality.linearDeflectionMM.formatted()
+        let angular = stlQuality.angularDeflectionRadians.formatted()
+        let detail = switch stlQuality {
+        case .standard: "Fewer triangles for smaller files and everyday prints."
+        case .fine: "Smoother curves with more triangles and larger files."
+        }
+        return VStack(alignment: .leading, spacing: 5) {
+            Picker("Mesh Quality", selection: $stlQuality) {
+                Text("Standard").tag(STLQuality.standard)
+                Text("Fine").tag(STLQuality.fine)
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("stl-mesh-quality")
+            Text(detail).font(.callout)
+            Text("Target deflection  ·  \(linear) mm linear  ·  \(angular) rad angular")
+                .font(.caption).monospacedDigit().foregroundStyle(.secondary)
         }
     }
 

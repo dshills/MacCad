@@ -7,6 +7,54 @@ import XCTest
 @testable import MacCad
 
 final class PrintingSTLExportTests: XCTestCase {
+    @MainActor func testNativeSTLQualityFollowsTheJobForEveryOutputMode() async throws {
+        let history = makeHistory()
+        for x in [0.0, 50] {
+            let profile = try await add(Feature.sketch(.circleDraft(Point2(x, 0), radius: 20)), to: history)
+            try await append(Feature.extrude(profile.id, distance: 10), to: history)
+        }
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        let folder = try temporaryFolder()
+        document.chooseExport(.stl)
+        let request = try XCTUnwrap(document.exportRequest)
+        let ids = request.scope.visibleBodies.map(\.id)
+        let first = try XCTUnwrap(ids.first)
+        let review = try await document.inspectExportShells(request, bodyIDs: ids)
+        document.exportRequest = nil
+
+        var single = saveJob(request, ids: [first], mode: .perBody)
+        single.stlQuality = .fine
+        let fineURL = folder.appendingPathComponent("Fine.stl")
+        try await save(single, with: document, to: fineURL)
+        let fine = try BinarySTL(contentsOf: fineURL)
+        let standardURL = folder.appendingPathComponent("Default.stl")
+        try await save(saveJob(request, ids: [first], mode: .perBody), with: document, to: standardURL)
+        let standard = try BinarySTL(contentsOf: standardURL)
+        XCTAssertGreaterThan(fine.facets.count, standard.facets.count)
+        let nativeVolume = 4000 * Double.pi
+        XCTAssertLessThan(abs(fine.signedVolume - nativeVolume), abs(standard.signedVolume - nativeVolume))
+
+        // Both cylinders are identical and disjoint, so even native union retains both curved walls.
+        for mode in PrintingSTLExport.Mode.allCases {
+            var job = saveJob(request, ids: ids, mode: mode, review: review)
+            job.stlQuality = .fine
+            let url = folder.appendingPathComponent(mode.rawValue).appendingPathExtension(job.fileExtension)
+            try await save(job, with: document, to: url)
+            if mode == .perBody {
+                let entries = try String(decoding: unzip(["-Z1", url.path]), as: UTF8.self).split(whereSeparator: \.isNewline)
+                XCTAssertEqual(entries.count, 2)
+                for name in entries {
+                    let part = try BinarySTL(data: unzip(["-p", url.path, String(name)]))
+                    XCTAssertEqual(part.facets.count, fine.facets.count)
+                }
+            } else {
+                let combined = try BinarySTL(contentsOf: url)
+                XCTAssertEqual(combined.facets.count, 2 * fine.facets.count, mode.rawValue)
+            }
+        }
+    }
+
     @MainActor func testNativeExportWritesEachVerifiedSTLAndKeepsWorldPosesInAllThreeModes() async throws {
         let geometry = geometry
         let history = makeHistory(geometry: geometry)

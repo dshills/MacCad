@@ -1099,11 +1099,22 @@ MCGStatus appendSTLFace(MCGSTLMesh &mesh, STLBoundaries &boundaries, const TopoD
     return status();
 }
 
-IMeshTools_Parameters stlMeshingParameters() {
-    IMeshTools_Parameters parameters;
-    parameters.Deflection = parameters.DeflectionInterior = 0.1;
-    parameters.Angle = parameters.AngleInterior = 0.25;
-    return parameters;
+struct STLDeflections { double linear, angular; };
+
+STLDeflections stlDeflections(MCGSTLQuality quality) {
+    switch (quality) {
+    case MCG_STL_STANDARD: return {0.1, 0.25};
+    case MCG_STL_FINE: return {0.025, 0.125};
+    default: return {};
+    }
+}
+
+MCGStatus stlMeshingParameters(MCGSTLQuality quality, IMeshTools_Parameters &parameters) {
+    const auto [linear, angular] = stlDeflections(quality);
+    if (linear <= 0 || angular <= 0) { return status(MCG_INVALID_INPUT, "Choose Standard or Fine STL quality."); }
+    parameters.Deflection = parameters.DeflectionInterior = linear;
+    parameters.Angle = parameters.AngleInterior = angular;
+    return status();
 }
 
 MCGStatus stlNativeShellVolumes(const ShapeMap &shells, double expectedVolume, stl::Cancellation cancel,
@@ -1675,15 +1686,20 @@ MCGStatus mcg_tessellate_with_budget(const MCGShape *shape, double linear, doubl
     });
 }
 
-MCGStatus mcg_tessellate_stl(const MCGShape *shape, MCGSTLMesh **out) {
+double mcg_stl_linear_deflection(MCGSTLQuality quality) { return stlDeflections(quality).linear; }
+double mcg_stl_angular_deflection(MCGSTLQuality quality) { return stlDeflections(quality).angular; }
+
+MCGStatus mcg_tessellate_stl(const MCGShape *shape, MCGSTLQuality quality, MCGSTLMesh **out) {
     if (!out) { return status(MCG_INVALID_INPUT, "An STL mesh output is required."); }
     *out = nullptr;
     if (!shape) { return status(MCG_MISSING_INPUT, "An STL export requires a solid."); }
     return guarded([&] {
+        IMeshTools_Parameters parameters;
+        if (const auto check = stlMeshingParameters(quality, parameters); check.code != MCG_OK) { return check; }
         auto mesh = std::make_unique<MCGSTLMesh>();
         STLBoundaries boundaries;
-        if (const auto check = tessellateFaces(*shape, stlMeshingParameters(), [&](const TopoDS_Shape &, const TopoDS_Face &face,
-                                                                                const BRepBuilderAPI_Copy &, uint32_t) {
+        if (const auto check = tessellateFaces(*shape, parameters, [&](const TopoDS_Shape &, const TopoDS_Face &face,
+                                                                     const BRepBuilderAPI_Copy &, uint32_t) {
                 return appendSTLFace(*mesh, boundaries, face);
             }); check.code != MCG_OK) { return check; }
         if (mesh->facets.empty()) { return status(MCG_INVALID_SHAPE, "There are no valid triangles to export."); }
@@ -1692,8 +1708,8 @@ MCGStatus mcg_tessellate_stl(const MCGShape *shape, MCGSTLMesh **out) {
     });
 }
 
-MCGStatus mcg_tessellate_stl_verified(const MCGShape *shape, double expectedVolume, MCGShouldCancel shouldCancel,
-                                     const void *context, MCGSTLMesh **out, MCGSTLProof *proof) {
+MCGStatus mcg_tessellate_stl_verified(const MCGShape *shape, MCGSTLQuality quality, double expectedVolume,
+                                     MCGShouldCancel shouldCancel, const void *context, MCGSTLMesh **out, MCGSTLProof *proof) {
     if (out) { *out = nullptr; }
     if (proof) { *proof = {}; }
     if (!out || !proof || !(expectedVolume > 0) || !std::isfinite(expectedVolume)) {
@@ -1702,6 +1718,8 @@ MCGStatus mcg_tessellate_stl_verified(const MCGShape *shape, double expectedVolu
     if (!shape) { return status(MCG_MISSING_INPUT, "A STL export requires a solid."); }
     const stl::Cancellation cancel{shouldCancel, context};
     return guarded([&] {
+        IMeshTools_Parameters parameters;
+        if (const auto check = stlMeshingParameters(quality, parameters); check.code != MCG_OK) { return check; }
         if (cancel.cancelled()) { return stl::cancelledProof(); }
         const auto shells = mapShapes(shape->solid, TopAbs_SHELL);
         if (shells.IsEmpty()) { return status(MCG_INVALID_SHAPE, "A STL requires at least one native shell."); }
@@ -1718,8 +1736,8 @@ MCGStatus mcg_tessellate_stl_verified(const MCGShape *shape, double expectedVolu
         std::vector<uint32_t> facetShells;
         DisplayMeshLimit limit{stl::maximumTriangles, {}};
         if (shouldCancel) { limit.progress = new DisplayMeshProgress(shouldCancel, context); }
-        const auto meshed = tessellateFaces(*shape, stlMeshingParameters(), [&](const TopoDS_Shape &source, const TopoDS_Face &face,
-                                                                             const BRepBuilderAPI_Copy &, uint32_t) {
+        const auto meshed = tessellateFaces(*shape, parameters, [&](const TopoDS_Shape &source, const TopoDS_Face &face,
+                                                                  const BRepBuilderAPI_Copy &, uint32_t) {
             const auto &ancestors = faceShells.FindFromKey(source);
             const auto shell = ancestors.Extent() == 1 ? shells.FindIndex(ancestors.First()) : 0;
             if (!shell) { return status(MCG_INVALID_SHAPE, "A tessellated face has no unique native shell."); }

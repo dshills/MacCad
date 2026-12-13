@@ -3383,6 +3383,7 @@ final class SceneDocument: ObservableObject {
         let request: ExportRequest
         let bodyIDs: [CADID]
         let stlMode: PrintingSTLExport.Mode
+        var stlQuality: STLQuality = .standard
         let review: STLShellReview?
         let acknowledged: Bool
         var stepPreparation: STEPPreparation? = nil
@@ -4161,7 +4162,9 @@ final class SceneDocument: ObservableObject {
                         throw SketchError.invalid("The verified STEP bytes are unavailable.")
                     }
                     try data.write(to: stage)
-                case .stl: try await PrintingSTLExport.write(printing, mode: job.stlMode, to: stage, geometry: geometry)
+                case .stl:
+                    try await PrintingSTLExport.write(printing, mode: job.stlMode, to: stage,
+                                                      geometry: geometry, quality: job.stlQuality)
                 }
             }
         }
@@ -4169,13 +4172,14 @@ final class SceneDocument: ObservableObject {
 
     @discardableResult
     func exportGeometry(_ bodies: [GeometryService.ExchangeBody], format: ExchangeFormat, to url: URL,
+                        stlQuality: STLQuality = .standard,
                         afterReplacement: (@Sendable () async -> Void)? = nil) -> Task<Void, Never>? {
         guard !bodies.isEmpty else { return nil }
         let geometry = geometry
         return writeExchange(to: url, afterReplacement: afterReplacement) { stagedFile in
             switch format {
             case .step: try await geometry.writeVerifiedSTEPExchange(bodies, to: stagedFile)
-            case .stl: try await geometry.writeSTL(bodies, to: stagedFile)
+            case .stl: try await geometry.writeSTL(bodies, to: stagedFile, quality: stlQuality)
             }
         }
     }

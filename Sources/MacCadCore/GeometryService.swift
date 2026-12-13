@@ -698,6 +698,21 @@ public struct SolidScene: Sendable {
     }
 }
 
+/// Export settings are local to a job. They never affect the viewport mesh.
+public enum STLQuality: String, CaseIterable, Sendable {
+    case standard, fine
+
+    fileprivate var native: MCGSTLQuality {
+        switch self {
+        case .standard: MCG_STL_STANDARD
+        case .fine: MCG_STL_FINE
+        }
+    }
+
+    public var linearDeflectionMM: Double { mcg_stl_linear_deflection(native) }
+    public var angularDeflectionRadians: Double { mcg_stl_angular_deflection(native) }
+}
+
 /// Binary STL and the measurements verified on its written float32 surface.
 public struct VerifiedSTL: Sendable {
     public let bytes: Data
@@ -3195,7 +3210,7 @@ public final class GeometryService: Sendable {
         }
     }
 
-    public func writeSTL(_ bodies: [ExchangeBody], to url: URL) async throws {
+    public func writeSTL(_ bodies: [ExchangeBody], to url: URL, quality: STLQuality = .standard) async throws {
         guard !bodies.isEmpty else { throw GeometryFailure(.invalidInput, "Select at least one solid to export.") }
         guard FileManager.default.createFile(atPath: url.path, contents: nil) else {
             throw GeometryFailure(.file, "The staged STL file could not be created.")
@@ -3205,7 +3220,7 @@ public final class GeometryService: Sendable {
         try file.write(contentsOf: Data(repeating: 0, count: 84))
         var count: UInt32 = 0
         for body in bodies {
-            let (facets, payload) = try await stlPayload(for: body.solid)
+            let (facets, payload) = try await stlPayload(for: body.solid, quality: quality)
             guard facets <= Int(UInt32.max - count) else { throw GeometryFailure(.file, "STL triangle count exceeds UInt32.") }
             count += UInt32(facets)
             try Task.checkCancellation()
@@ -3219,20 +3234,20 @@ public final class GeometryService: Sendable {
         try file.close()
     }
 
-    public func verifiedSTL(for body: EvaluatedBody) async throws -> VerifiedSTL {
-        try await verifiedSTL(for: body.scene.solid, expectedVolume: body.scene.properties.volume)
+    public func verifiedSTL(for body: EvaluatedBody, quality: STLQuality = .standard) async throws -> VerifiedSTL {
+        try await verifiedSTL(for: body.scene.solid, expectedVolume: body.scene.properties.volume, quality: quality)
     }
 
-    public func verifiedSTL(for solid: Solid) async throws -> VerifiedSTL {
+    public func verifiedSTL(for solid: Solid, quality: STLQuality = .standard) async throws -> VerifiedSTL {
         let properties = try await properties(of: solid)
-        return try await verifiedSTL(for: solid, expectedVolume: properties.volume)
+        return try await verifiedSTL(for: solid, expectedVolume: properties.volume, quality: quality)
     }
 
-    private func verifiedSTL(for solid: Solid, expectedVolume: Double) async throws -> VerifiedSTL {
+    private func verifiedSTL(for solid: Solid, expectedVolume: Double, quality: STLQuality) async throws -> VerifiedSTL {
         try await runCancellable { cancellation in
             var mesh: OpaquePointer?, proof = MCGSTLProof()
             let status = withUnsafePointer(to: cancellation) { context in
-                mcg_tessellate_stl_verified(solid.pointer, expectedVolume,
+                mcg_tessellate_stl_verified(solid.pointer, quality.native, expectedVolume,
                                             WorkerCancellation.nativeCheck, context, &mesh, &proof)
             }
             if status.code == MCG_CANCELLED { throw CancellationError() }
@@ -3249,10 +3264,10 @@ public final class GeometryService: Sendable {
         }
     }
 
-    private func stlPayload(for solid: Solid) async throws -> (count: Int, data: Data) {
+    private func stlPayload(for solid: Solid, quality: STLQuality) async throws -> (count: Int, data: Data) {
         try await run {
             var mesh: OpaquePointer?
-            try Self.check(mcg_tessellate_stl(solid.pointer, &mesh))
+            try Self.check(mcg_tessellate_stl(solid.pointer, quality.native, &mesh))
             guard let mesh else { throw GeometryFailure(.kernel, "OCCT returned no STL mesh.") }
             defer { mcg_release_stl_mesh(mesh) }
             let view = mcg_stl_view(mesh)

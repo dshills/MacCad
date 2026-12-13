@@ -67,9 +67,29 @@ The tools available to a client come from the executable it starts. Use `tools/l
 2. Call `maccad_get_model` for the current revision, feature records, body versions, named parameters, and saved drawing layouts. Pass `document.revision` from that result as `revision` to model-editing tools. Refresh the model after applying a change or receiving a stale revision error.
 3. Use `maccad_create_sketch` for a dimensioned rectangle or circle, or `maccad_create_sketch_geometry` for editable curves, points, and constraints. Use `maccad_extrude` for a solid, join, or cut and `maccad_fillet` or `maccad_chamfer` to finish persistent edges. The generic `maccad_edit_feature` can edit saved [native feature records](../SPEC.md#7-native-file-format-saving-and-recovery).
 4. Use `maccad_get_topology` to find persistent face, edge, and vertex references and their producing feature version. Pass those references to a feature input, measurement, or selection. Use `maccad_set_view` for orientation, projection, fit, Blueprint, and Section.
-5. Save the editable package with `maccad_save_document`. Use `maccad_import_step` and `maccad_export_model` for solids, or `maccad_shop_drawing` for PDF, SVG, DXF, and drawing layouts.
+5. Save the editable package with `maccad_save_document`. Use `maccad_import_step` and `maccad_export_model` for solids, [choose STL mesh quality](#choose-stl-mesh-quality) for printing, or use `maccad_shop_drawing` for PDF, SVG, DXF, and drawing layouts.
 
 For STEP, `maccad_export_model` reads the generated file back and verifies each selected occurrence before publishing it. It supports up to 256 bodies and a 64 MiB STEP stream.
+
+### Choose STL mesh quality
+
+Use `maccad_export_model` with `format: "stl"`. Choose `standard` for a smaller binary mesh or `fine` to smooth curved surfaces. The setting applies to one export. Omitting `stlQuality` selects Standard, even after a Fine export.
+
+| `stlQuality` | `linearDeflectionMM` | `angularDeflectionRadians` |
+| --- | ---: | ---: |
+| `standard` | 0.1 | 0.25 |
+| `fine` | 0.025 | 0.125 |
+
+1. Open a copy of [Zaurak Flow Bridge](../Examples/README.md#185-zaurak-flow-bridge). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to set `bow` to **8 mm** and apply the plan.
+2. Call `maccad_get_model` and find **Bridge** under `manifest.bodies`. Substitute its ID, the document handle and an absolute output path in this direct `maccad_export_model` call.
+
+```json
+{"document":"DOCUMENT_ID","format":"stl","bodies":["BRIDGE_ID"],"stlQuality":"fine","path":"/Users/you/Documents/Zaurak-fine.stl"}
+```
+
+3. Check that the receipt reports `bodies: 1`, the output path and the three Fine values above. Export again to a different path without `stlQuality`. Compare the bend and round outlet in a mesh viewer. Fine uses more triangles on these curves.
+
+Omit `bodies` to export all visible bodies together. Use `overwrite: true` to replace an existing file. For STEP, omit `stlQuality`. MacCad rejects this option for STEP and rejects unknown quality names before writing. See [STL export in MacCad](inspection-and-exchange.md#choose-stl-mesh-quality) for the same settings in the app.
 
 ### Compare a feature
 

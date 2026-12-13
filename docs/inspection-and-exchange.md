@@ -326,10 +326,23 @@ Choose **Save STEP…** after verification. Changing the selection discards the 
 
 ### Export bodies for printing
 
-Choose **File → Export STL** and select the bodies to print. MacCad starts with your current body selection when you have one. For a single body, save a binary STL. For multiple bodies, choose **Output Files**.
+Choose **File → Export STL**, select the bodies to print and [choose a mesh quality](#choose-stl-mesh-quality). MacCad starts with your current body selection when you have one. For a single body, save a binary STL. For multiple bodies, choose **Output Files**.
 
 - **Per-body ZIP** writes one verified STL per body. Each file keeps its world position and includes an ordered, filesystem-safe name.
 - **Separate shells** puts all selected bodies in one STL. MacCad checks nearby pairs for overlap, containment, and contact or near contact. It names any warnings and asks you to acknowledge them before saving. Choose **Per-body ZIP** if the slicer should handle the parts independently.
 - **Native union** fuses connected material before meshing and retains disconnected solids. Choose up to 64 bodies. If the union cannot be verified, select fewer bodies or export separate files.
 
 All three modes verify the exported float32 surface and use millimeters. Each verified mesh is limited to 100,000 triangles. The ZIP and separate-shell file have a 64 MiB limit. Cancel an export from the progress row. MacCad checks the current revision before writing over an existing destination.
+
+### Choose STL mesh quality
+
+**Mesh Quality** controls how closely triangles follow curved surfaces. It applies to the current export and leaves the editable solid and viewport unchanged.
+
+| Quality | Linear deflection | Angular deflection | When to use it |
+| --- | ---: | ---: | --- |
+| Standard | 0.1 mm | 0.25 rad | Start here for everyday prints and smaller files. |
+| Fine | 0.025 mm | 0.125 rad | Use for curved ducts, round ports and other surfaces that show visible facets. |
+
+Try both settings on [Zaurak Flow Bridge](../Examples/README.md#185-zaurak-flow-bridge). Set `bow` to **8 mm**, select **Bridge** alone, then save one file at each setting. Compare the round outlet and the outside of the bend in a slicer. Fine usually adds triangles to curves. Flat faces may look identical.
+
+If Fine exceeds the triangle limit, switch to Standard. For a large assembly, **Per-body ZIP** gives each body its own triangle budget. Configuration archives and fabrication packages use Standard. [Compare both settings through MCP](mcp.md#choose-stl-mesh-quality).

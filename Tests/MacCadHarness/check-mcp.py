@@ -168,7 +168,8 @@ def check(client, scratch):
     reopened = client.call("open_document", path=str(model_path))
     assert math.isclose(reopened["bodies"][0]["volumeMM3"], shell["bodies"][0]["volumeMM3"])
     step = scratch / "MCP Enclosure.step"
-    client.call("export_model", document=reopened["id"], path=str(step), format="step")
+    receipt = client.call("export_model", document=reopened["id"], path=str(step), format="step")
+    assert not {"stlQuality", "linearDeflectionMM", "angularDeflectionRadians"}.intersection(receipt)
     contents = step.read_bytes()
     assert contents.startswith(b"ISO-10303-21;")
     client.call("export_model", error=True, document=reopened["id"], path=str(step), format="step")
@@ -179,6 +180,7 @@ def check(client, scratch):
     check_saved_view(client, reopened, model_path)
     check_studio_zebra(client, scratch)
     check_studio_draft_analysis(client, scratch)
+    check_stl_quality(client, scratch)
 
     imported = client.call("new_document")
     imported = client.call("import_step", document=imported["id"], revision=0, path=str(step))
@@ -7713,6 +7715,44 @@ def check_face_modeling(client, scratch):
         assert math.isclose(body["volumeMM3"], thickness * (600 - 9 * math.pi), abs_tol=1e-6), body
     client.call("apply_plan", document=document, planId=ready["planId"])
     client.call("save_document", document=document, path=str(scratch / "MCP Scoped Through Cut.maccad"))
+    client.call("close_document", document=document)
+
+
+def check_stl_quality(client, scratch):
+    document = client.call("new_document")["id"]
+    profile = client.call("create_sketch", document=document, revision=0, plane="XY", shape="circle", radius=12)
+    client.call("extrude", document=document, revision=profile["revision"], sketch=profile["feature"]["id"], distance=20)
+    stock = client.call("save_document", document=document, path=str(scratch / "STL cylinder.maccad"))
+    body, = stock["bodies"]
+
+    def export(name, linear, angular, **options):
+        path = scratch / f"cylinder-{name}.stl"
+        receipt = client.call("export_model", document=document, format="stl", path=str(path), bodies=[body["id"]], **options)
+        assert path.samefile(receipt["path"]) and receipt["bodies"] == 1
+        assert receipt["stlQuality"] == options.get("stlQuality", "standard")
+        assert receipt["linearDeflectionMM"] == linear and receipt["angularDeflectionRadians"] == angular
+        data = path.read_bytes()
+        count, = struct.unpack_from("<I", data, 80)
+        assert count > 0 and len(data) == 84 + 50 * count
+        return count, data
+
+    standard = export("default", 0.1, 0.25)
+    fine = export("fine", 0.025, 0.125, stlQuality="fine")
+    assert fine[0] > standard[0], (standard[0], fine[0])
+    # A finer mesh on the same solid must not leak into the next standard export.
+    assert export("standard", 0.1, 0.25, stlQuality="standard") == standard
+    for suffix, quality in [("step", "fine"), ("stl", "unknown"), ("stl", None)]:
+        destination = scratch / f"invalid-quality.{suffix}"
+        destination.write_bytes(b"keep")
+        invalid = client.request("tools/call", name="maccad_export_model", arguments=dict(
+            document=document, format=suffix, path=str(destination), overwrite=True, stlQuality=quality))
+        if suffix == "step":
+            assert invalid["result"]["isError"] and "stlQuality" in invalid["result"]["content"][0]["text"]
+        else:
+            assert invalid["error"]["code"] == -32602, invalid
+        assert destination.read_bytes() == b"keep"
+    after = client.call("get_model", document=document)["document"]
+    assert after["revision"] == stock["revision"] and not after["dirty"]
     client.call("close_document", document=document)
 
 
