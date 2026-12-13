@@ -155,7 +155,7 @@ Choose **Views → Photo Studio** in the Solid toolbar. For a repeatable image, 
 
 The Studio controls replace the sidebar while the model remains visible. Open **Preset** to apply a complete lighting setup. **Showcase** starts with Slate Gradient, reflected softboxes, a ground shadow and ambient occlusion. **Precision** adds model edges on a light background. **Workshop** uses warm lights against Midnight. **Classic** returns to the themed background with shadow and ambient occlusion off. Changing a preset also resets transparent PNG export, so set that option last.
 
-Use **Softbox**, **Rim Highlights**, or **Warm Workshop** and adjust the light rotation and exposure. Set a backdrop and choose **Original**, **Metallic**, or **Powder Coat**. Solids with a saved appearance keep their finish under the Studio lights.
+Use **Softbox**, **Gallery**, **Rim Highlights**, or **Warm Workshop** and adjust the light rotation and exposure. Set a backdrop and choose **Original**, **Metallic**, or **Powder Coat**. Solids with a saved appearance keep their finish under the Studio lights.
 
 Choose **Slate Gradient** for a cool, darker top and a lighter base. It appears in Studio and opaque Studio PNGs. Turn on **Transparent PNG** to export the model and its optional soft ground shadow without the backdrop.
 
@@ -181,6 +181,14 @@ Find the shallow wall on [Ascella Draft Gauge](../Examples/README.md#170-ascella
 5. Return to **Normal** for the shaded view. To change the actual geometry, edit the [extrusion or cut](solid-modeling.md#taper-an-extrusion-or-cut). Save a view to reuse the inspection or [export it through MCP](mcp.md#inspect-draft-angles).
 
 This view classifies local surface angles. It does not check for blocked mold travel or certify that a part can be released.
+
+### Photograph a part with Gallery
+
+Choose **Preset → Gallery** for a warm key light, cool fill, and a dark blue gradient. To keep your background and exposure, select **Lighting → Gallery** instead. The preset starts with ray tracing off. Turn it on to see nearby parts reflected in polished surfaces.
+
+The key light falls off across the part. An overhead panel linked to **Fill** casts a broad reflection even on a flat face. Both scale with the model, so zooming in leaves the highlights in place. Rotate the lights to move the bright band or reduce **Fill** to soften it.
+
+Try [Gallery light on Aster](../Examples/README.md#move-the-gallery-light-on-aster) to compare two angles on the same machined housing.
 
 ### Set the camera by angle
 

@@ -994,6 +994,22 @@ final class ViewportRenderer {
         return receiver
     }
 
+    // Size the light tent from the full model, including bodies outside the
+    // crop. Rebase in Double before converting to the shader's coordinates.
+    private func galleryFrame(relativeTo center: SIMD3<Double>) -> SIMD4<Float> {
+        var low = SIMD3<Double>(repeating: .infinity), high = -low
+        for (index, body) in activeBodies.enumerated() {
+            guard let bounds = body.mesh.shadowBounds else { continue }
+            let offset = bodyOffsets.indices.contains(index) ? bodyOffsets[index] : .zero
+            low = simd_min(low, bounds.minimum + offset)
+            high = simd_max(high, bounds.maximum + offset)
+        }
+        let span = high - low
+        let diagonal = simd_length(span)
+        guard diagonal.isFinite, diagonal > 0 else { return .zero }
+        return SIMD4(SIMD3<Float>((low - center) + span * 0.5), Float(1 / diagonal))
+    }
+
     private func prepareStudioAmbientOcclusion(section: ViewportSection?, camera: Camera, projection: simd_float4x4,
                                                width: Int, height: Int, originStarts: [UInt32], on command: MTLCommandBuffer,
                                                bindOrigins: (MTLRenderCommandEncoder) -> Void) -> StudioAmbientOcclusion.Frame? {
@@ -1224,7 +1240,10 @@ final class ViewportRenderer {
         let inspecting = studio?.inspectingSurface == true
         prepareDrawIndices(camera: camera, projection: shadedProjection,
                            pixels: min(colorTexture?.width ?? 0, colorTexture?.height ?? 0), split: divider != nil)
-        let studioLighting = studio?.lighting ?? .init()
+        var studioLighting = studio?.lighting ?? .init()
+        if studio?.lightRig == .gallery, !inspecting {
+            studioLighting.gallery = galleryFrame(relativeTo: camera.center)
+        }
         func setProjection(on encoder: MTLRenderCommandEncoder, projection: Camera.Projection? = nil,
                            usesStudioLighting: Bool = false) {
             var transform = projection == nil ? shadedProjection : projectionMatrix(projection)

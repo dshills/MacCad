@@ -221,6 +221,12 @@ A 160 × 112 × 45 mm housing built as one solid with 22 editable features. It c
 
 In **Saved Views**, recall **Tall softbox**, then **Strip softbox**. Watch the bright band just left of the center bore narrow. Recall **Square softbox** and **Wide softbox** to spread light across the shoulder. These four native Studio images use the same camera, lighting levels and aluminum finish. [Reflections and shadows](../docs/inspection-and-exchange.md#reflections-and-shadows) · [MCP](../docs/mcp.md#shape-studio-highlights)
 
+#### Move the Gallery light on Aster
+
+[![Aster in Gallery lighting with a broad highlight on the left shoulder and a cool reflection along the bore](screenshots/19-aster-gallery.png)](screenshots/19-aster-gallery.png)
+
+Open the [editable housing](19%20Aster%20Indexer%20Housing.maccad) and recall **Gallery light** in **Saved Views**. Change **Light Rotation** from **10° to 45°**. The warm reflection moves toward the middle of the shoulder and the left front wall darkens. The camera stays fixed. [Gallery lighting](../docs/inspection-and-exchange.md#photograph-a-part-with-gallery) · [MCP](../docs/mcp.md#render-a-native-studio-image)
+
 ### 20 Solstice R9
 
 [Open the editable model](20%20Solstice%20R9.maccad) · [Assembled](../docs/screenshots/solstice-r9.png) · [Exploded](../docs/screenshots/solstice-exploded.png) · [Blueprint section](../docs/screenshots/solstice-blueprint-section.png)

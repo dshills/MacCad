@@ -479,6 +479,36 @@ final class StudioRenderTests: XCTestCase {
         XCTAssertLessThan(black.y, try XCTUnwrap(pixels[.brushedTitanium]).y)
     }
 
+    @MainActor func testGalleryLightingGradesAFlatFaceAndFollowsTranslatedModel() async throws {
+        let scene = try await box()
+        var camera = Camera()
+        camera.angles = Camera.Orientation.top.angles
+        camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
+        let photo = StudioSettings.Preset.gallery.settings
+        let saved = try JSONEncoder().encode(photo.snapshot())
+        let decoded = try JSONDecoder().decode(SavedCameraView.Studio.self, from: saved)
+        XCTAssertEqual(StudioSettings(saved: decoded), photo)
+        func render(_ settings: StudioSettings, offset: SIMD3<Double> = .zero) async throws -> Raster {
+            var view = camera
+            view.fit(minimum: scene.properties.minimum + offset, maximum: scene.properties.maximum + offset)
+            let body = ViewportPNG.Body(mesh: scene.mesh, preset: .aluminum, offset: offset)
+            let shot = ViewportPNG.Snapshot(bodies: [body], camera: view, viewportSize: CGSize(width: 320, height: 240),
+                                            studio: settings)
+            return try await Raster(ViewportPNG.image(shot, resolution: .viewport))
+        }
+        let original = try await render(photo)
+        let moved = try await render(photo, offset: SIMD3(1e7, -2e7, 3e7))
+        let left = original.pixel(atX: 112, y: 120)
+        let right = original.pixel(atX: 208, y: 120)
+        XCTAssertGreaterThan(Int(left.x) - Int(right.x), 6)
+        XCTAssertEqual(left, moved.pixel(atX: 112, y: 120))
+        XCTAssertEqual(right, moved.pixel(atX: 208, y: 120))
+        var rotated = photo
+        rotated.lightRotation = 180
+        let reversed = try await render(rotated)
+        XCTAssertGreaterThan(Int(reversed.pixel(atX: 208, y: 120).x) - Int(reversed.pixel(atX: 112, y: 120).x), 6)
+    }
+
     @MainActor func testMetalRimReflectionFollowsRigAndFinish() async throws {
         let scene = try await box()
         var camera = Camera()
