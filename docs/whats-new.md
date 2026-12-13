@@ -37,6 +37,7 @@ The 34 new models in this release each pose a design question. Can you make a sp
 - [Verified printing through MCP](mcp.md#export-verified-stl-files) supports per-body ZIPs, separate shells and native union. Inspect a body pair and check the triangle count and volume after export.
 - Set the [first tooth angle](sketching.md#turn-a-splined-shaft) on a splined shaft. In [Alzirr](../Examples/README.md#186-alzirr-indexed-coupling), the shaft and two sockets follow the same angle parameter.
 - Rotate a [keyway](sketching.md#turn-a-keyway) to a precise angle. In [Celaeno](../Examples/README.md#187-celaeno-keyed-rotor), the shaft slot, hub recess and key share a single parameter.
+- Size a [Dogbone Pocket](sketching.md#cut-a-dogbone-pocket) for a square tab and preview how far the cutter extends beyond the straight walls. The [Talitha fixture](../Examples/README.md#188-talitha-tab-fixture) fits three brass tabs in six patterned pockets.
 
 ## Check a planetary drive
 

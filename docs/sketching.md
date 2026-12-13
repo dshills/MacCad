@@ -11,6 +11,7 @@ Choose a plane and click **New Sketch**, then open **Precision tools** or press 
 | A curved rail or a row of markers | [Dimensioned Arc](#sketch-a-dimensioned-arc) | Use the open curve as a [Sweep guide](solid-modeling.md#sweep-around-a-half-turn-or-longer-bend) or [Path Pattern](solid-modeling.md#pattern-a-body-along-a-sketch-curve). |
 | A curved adjustment hole | [Dimensioned Arc Slot](#sketch-a-dimensioned-arc-slot) | Set the radius to the centerline of the slot. Finish the sketch and **Cut** the closed outline. |
 | A rotating vane or a rounded port | [Angled Rectangle](#rotate-a-rectangle-about-its-anchor) or [Angled Rounded Rectangle](#rotate-a-rounded-rectangle) | Choose **Center** to keep the midpoint in place, or **Lower left** to turn around a corner. Edit the width angle to change direction. |
+| A milled pocket for a square-cornered tab | [Dogbone Pocket](#cut-a-dogbone-pocket) | Set the tab clearance in the nominal dimensions. Enter the cutter diameter to relieve all four corners. |
 | A shaft with one or two flats | [Dimensioned D Shaft](#sketch-a-d-shaft-or-matching-bore) | **Extrude** the shaft. For the bore, increase both the radius and the center-to-flat distance by the desired gap. |
 | A belt around two pulleys | [Dimensioned Belt Path](#sketch-a-belt-path) | Extrude a thin wall outside the tangent path to keep the belt against both pulleys. |
 | A cover that lifts off two screws | [Dimensioned Keyhole](#sketch-a-keyhole-slot) | Size the round entry for the screw head and the narrow end for the shank. |
@@ -213,6 +214,17 @@ Choose **Center** to rotate around the middle of the profile. Choose **Lower lef
 **X span** and **Y span** measure the actual rounded outline. At an oblique angle, increasing the corner radius reduces both spans even if the overall width and height stay the same. Leave at least **0.001 mm** of straight edge between the corner arcs.
 
 In [Avior Port Rotor](../Examples/README.md#162-avior-port-rotor), the two rows of ports share a width angle and a corner radius. See [MCP rectangle profiles](mcp.md#rotate-a-rectangle-about-its-anchor).
+
+## Cut a dogbone pocket
+
+A round end mill leaves material in the corners of a rectangular pocket. A dogbone extends the cut past each corner so a square tab can seat against the straight walls. Try the [Talitha Tab Fixture](../Examples/README.md#188-talitha-tab-fixture) to see the relief around the brass inserts.
+
+1. Start a sketch on the face of a plate. Press **⌘K**, search for **Dogbone Pocket** and choose **Center** or **Lower left**. The anchor belongs to the nominal rectangle.
+2. For a **23.6 × 15.6 mm** tab with **0.20 mm** clearance on each side, enter **24 mm** for **Nominal width** and **16 mm** for **Nominal height**.
+3. Enter **4 mm** for **Cutter diameter** or use a length parameter such as `cutter_diameter`. The highlighted arcs extend about **0.586 mm** past each wall. Check **X span** and **Y span** when placing pockets near an edge.
+4. Click **Add Dogbone Pocket**, finish the sketch and choose **Extrude → Cut**. Set the cut depth and check its direction before applying.
+
+Increasing the cutter to **8 mm** doubles the relief to **1.172 mm** per side. The straight walls stay in place. Leave at least **0.001 mm** of straight edge between adjacent reliefs. The minimum nominal dimension on each axis is the cutter diameter multiplied by √2 plus 0.001 mm. The sketch ledger shows the cutter **radius**, half the diameter. See [Dogbone pockets through MCP](mcp.md#cut-a-dogbone-pocket).
 
 ## Sketch a dimensioned slot
 

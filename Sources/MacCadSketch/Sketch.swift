@@ -1094,6 +1094,103 @@ public struct SketchDraft: Equatable, Sendable {
                                           radius: drivingRadius.id, edgeIDs: ids, angle: box.angle)
     }
 
+    func dogboneCurves(anchor: Point2, placement: RectanglePlacement, width: Double, height: Double,
+                       radius: Double, bearing: Double, clockwise: Bool) throws -> [Curve] {
+        guard SketchConstraint.linearDimensionRange.contains(width), SketchConstraint.linearDimensionRange.contains(height),
+              Curve.supportedRadiusRange.contains(radius) else {
+            throw SketchError.invalid("Use nominal dimensions from 0.001 to 200,000 mm and a cutter radius from 0.001 to 100,000 mm.")
+        }
+        let trim = sqrt(2.0) * radius, minimum = SketchConstraint.linearDimensionRange.lowerBound
+        guard min(width, height) >= 2 * trim + minimum else {
+            throw SketchError.invalid("Leave at least 0.001 mm of straight edge between adjacent dogbone reliefs.")
+        }
+        let frame = SketchRotation(angle: bearing, pivot: .zero)
+        let x = frame.x, y = clockwise ? -frame.y : frame.y
+        let directions = [x, y, -x, -y]
+        let diagonal = width * x + height * y
+        let origin = placement == .center ? anchor - diagonal / 2 : anchor
+        let corners = [origin, origin + width * x, origin + diagonal, origin + height * y]
+        var profile: [Curve] = [], guides: [Curve] = []
+        for i in 0..<4 {
+            let next = (i + 1) % 4, u = directions[i], v = directions[next]
+            let corner = corners[next], middle = (corners[i] + corner) / 2
+            let span = max(minimum, (i.isMultiple(of: 2) ? width : height) - 2 * trim)
+            let half = (span / 2) * u
+            // The chord is the diameter of the cutter. Its midpoint lies
+            // inside the nominal box, and the outer half passes through the corner.
+            let center = corner + (trim / 2) * (v - u)
+            let start = Curve.positiveAngle(atan2(-u.y - v.y, -u.x - v.x))
+            profile.append(.line(middle - half, middle + half))
+            profile.append(.arc(center: center, radius: radius, startAngle: start, sweep: clockwise ? -.pi : .pi))
+            guides += [.line(corner, corner - trim * u), .line(corner, corner + trim * v)]
+        }
+        if placement == .center { guides.append(.line(origin, corners[2])) }
+        let curves = profile + guides
+        guard curves.allSatisfy({ $0.isValid(in: coordinateSpace) }), profile.allSatisfy(arcExtremaFit) else {
+            throw SketchError.invalid("Place the entire dogbone pocket, including the cutter reliefs, within the sketch coordinate range.")
+        }
+        return curves
+    }
+
+    // Each pair of equal construction legs locates a sharp nominal corner
+    // on the relief arc without requiring any additional driving dimensions.
+    static func dogboneLinks(_ profile: [CADID], _ legs: [CADID], vertical: Bool) -> [(SketchConstraint.Kind, [SketchRef])] {
+        var links: [(SketchConstraint.Kind, [SketchRef])] = []
+        let first = SketchRef(profile[1], .entity)
+        for i in stride(from: 0, to: 8, by: 2) {
+            let side = profile[i], arc = profile[i + 1], a = legs[i], b = legs[i + 1]
+            let alongY = i.isMultiple(of: 4) == vertical
+            let axis: SketchConstraint.Kind = alongY ? .vertical : .horizontal
+            links += [
+                (axis, [SketchRef(side, .entity)]),
+                (axis, [SketchRef(a, .entity)]),
+                (alongY ? .horizontal : .vertical, [SketchRef(b, .entity)]),
+                (.coincident, [SketchRef(side, .end), SketchRef(arc, .start)]),
+                (.coincident, [SketchRef(arc, .end), SketchRef(profile[(i + 2) % 8], .start)]),
+                (.coincident, [SketchRef(arc, .start), SketchRef(a, .end)]),
+                (.coincident, [SketchRef(arc, .end), SketchRef(b, .end)]),
+                (.coincident, [SketchRef(b, .start), SketchRef(a, .start)]),
+                (.equalLength, [SketchRef(a, .entity), SketchRef(b, .entity)]),
+                (.pointOnCurve, [SketchRef(a, .start), SketchRef(arc, .entity)])
+            ]
+            if i > 0 { links.append((.equalRadius, [first, SketchRef(arc, .entity)])) }
+        }
+        return links
+    }
+
+    /// Nominal dimensions describe the sharp-cornered part that fits inside
+    /// the pocket. Each semicircular cutter relief projects beyond those bounds.
+    @discardableResult
+    public mutating func positionedDogboneRectangle(anchor: Point2, placement: RectanglePlacement,
+                                                    width: Double, height: Double, radius: Double) throws -> RoundedRectangleDimensions {
+        let curves = try dogboneCurves(anchor: anchor, placement: placement, width: width, height: height,
+                                       radius: radius, bearing: 0, clockwise: false)
+        let profile = curves.prefix(8).map { SketchEntity($0) }
+        guard !entities.contains(where: { existing in
+            existing.contributesToProfile && profile.contains { $0.curve.coincidesWithWholeCurve(existing.curve) }
+        }) else { throw SketchError.invalid("A dogbone edge would coincide with an existing profile curve.") }
+        let guides = curves.dropFirst(8).map { SketchEntity($0, construction: true) }
+        let ids = profile.map(\.id), legs = guides.map(\.id)
+        let origin = SketchRef(legs[6], .start)
+        var reference = origin
+        if placement == .center {
+            reference = guides[8].wholeReference
+            constraints += [
+                SketchConstraint(.coincident, [origin, SketchRef(legs[8], .start)]),
+                SketchConstraint(.coincident, [SketchRef(legs[2], .start), SketchRef(legs[8], .end)])
+            ]
+        }
+        let fixed = SketchConstraint(.fixPoint, [reference], .point(anchor))
+        let span = SketchConstraint(.distance, [origin, SketchRef(legs[0], .start)], .scalar(width))
+        let rise = SketchConstraint(.distance, [origin, SketchRef(legs[4], .start)], .scalar(height))
+        let relief = SketchConstraint(.radius, [profile[1].wholeReference], .scalar(radius))
+        entities += profile + guides
+        constraints += [fixed, span, rise, relief]
+        constraints += Self.dogboneLinks(ids, legs, vertical: false).map { SketchConstraint($0.0, $0.1) }
+        return RoundedRectangleDimensions(anchor: fixed.id, width: span.id, height: rise.id, radius: relief.id,
+                                          edgeIDs: ids, angle: nil)
+    }
+
     public enum PolygonOrientation: String, CaseIterable, Sendable {
         case flatBottom = "Flat bottom", vertexRight = "Vertex right"
     }

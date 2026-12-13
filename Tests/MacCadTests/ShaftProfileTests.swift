@@ -5,6 +5,118 @@ import XCTest
 @testable import MacCadCore
 
 final class ShaftProfileTests: XCTestCase {
+    func testDogboneRectangleReliefsAndStableEdits() throws {
+        for placement in SketchDraft.RectanglePlacement.allCases {
+            var draft = SketchDraft()
+            let ids = try draft.positionedDogboneRectangle(anchor: .zero, placement: placement,
+                                                           width: 60, height: 20, radius: 2)
+            XCTAssertNil(ids.angle)
+            XCTAssertEqual(ids.edgeIDs.count, 8)
+            let original = draft.entities.map(\.id)
+            let encoder = JSONEncoder(), decoder = JSONDecoder()
+            draft = SketchDraft(
+                entities: try decoder.decode([SketchEntity].self, from: encoder.encode(draft.entities)),
+                constraints: try decoder.decode([SketchConstraint].self, from: encoder.encode(draft.constraints))
+            )
+            draft.entities.reverse()
+            draft.constraints.reverse()
+            let edits: [(Point2, Double, Double, Double)] = [
+                (.zero, 60, 20, 2), (Point2(80, -14), 18, 52, 6), (Point2(-23, 45), 82, 9, 1.25)
+            ]
+            for (anchor, width, height, radius) in edits {
+                let values: [CADID: SketchConstraint.Value] = [
+                    ids.anchor: .point(anchor), ids.width: .scalar(width), ids.height: .scalar(height), ids.radius: .scalar(radius)
+                ]
+                for i in draft.constraints.indices {
+                    if let value = values[draft.constraints[i].id] { draft.constraints[i].value = value }
+                }
+                let solved = try SketchSolver().solve(draft)
+                XCTAssertEqual(solved.status, .fullyConstrained)
+                XCTAssertEqual(solved.degreesOfFreedom, 0)
+                draft = solved.sketch
+                XCTAssertEqual(draft.dimensionedDogboneRectangles(), [ids])
+                XCTAssertEqual(draft.entities.reversed().map(\.id), original)
+                let profile = draft.entities.reversed().filter(\.contributesToProfile)
+                XCTAssertEqual(profile.map(\.id), ids.edgeIDs)
+                let origin = placement == .center ? anchor - Point2(width, height) / 2 : anchor
+                let corners = [origin + Point2(width, 0), origin + Point2(width, height), origin + Point2(0, height), origin]
+                for i in 0..<4 {
+                    guard case .line(let a, let b) = profile[2 * i].curve,
+                          case .arc(let center, let r, let start, let sweep) = profile[2 * i + 1].curve else {
+                        return XCTFail("Expected alternating straight sides and semicircular reliefs.")
+                    }
+                    let nominal = i.isMultiple(of: 2) ? width : height
+                    XCTAssertEqual(simd_distance(a, b), nominal - 2 * sqrt(2.0) * radius, accuracy: 1e-7)
+                    XCTAssertEqual(r, radius, accuracy: 1e-8)
+                    XCTAssertEqual(sweep, .pi, accuracy: 1e-8)
+                    let middle = start + sweep / 2
+                    let corner = center + r * Point2(cos(middle), sin(middle))
+                    XCTAssertLessThan(simd_distance(corner, corners[i]), 1e-7)
+                }
+                let regions = try SketchRegions.find(in: draft)
+                XCTAssertEqual(regions.count, 1)
+                // Each corner replaces a right triangle with a half disk.
+                let expected = width * height + 4 * (.pi / 2 - 1) * radius * radius
+                XCTAssertEqual(try XCTUnwrap(regions.first).area, expected, accuracy: 1e-5)
+            }
+        }
+    }
+
+    func testDogboneRectangleMirrorPreservesWindingAndNominalAxes() throws {
+        var draft = SketchDraft()
+        let ids = try draft.positionedDogboneRectangle(anchor: Point2(40, 0), placement: .center,
+                                                       width: 22, height: 14, radius: 2)
+        let axis = SketchEntity(.line(.zero, Point2(10, 10)), construction: true)
+        draft.entities.append(axis)
+        let copy = try draft.mirror(Set(draft.entities.map(\.id)), across: axis.id)
+        var edited = copy.draft
+        for (id, value) in [(ids.width, 32.0), (ids.height, 10.0), (ids.radius, 3.0)] {
+            let mirrored = try XCTUnwrap(copy.constraintIDs[id])
+            let index = try XCTUnwrap(edited.constraints.firstIndex { $0.id == mirrored })
+            edited.constraints[index].value = .scalar(value)
+        }
+        let result = try SketchSolver().solve(edited)
+        XCTAssertTrue(result.status.accepted)
+        XCTAssertEqual(result.sketch.dimensionedDogboneRectangles().count, 2)
+        let curves = Dictionary(uniqueKeysWithValues: result.sketch.entities.map { ($0.id, $0.curve) })
+        let side = try XCTUnwrap(copy.entityIDs[ids.edgeIDs[0]])
+        let relief = try XCTUnwrap(copy.entityIDs[ids.edgeIDs[1]])
+        guard case .line(let a, let b) = curves[side], case .arc(_, let r, _, let sweep) = curves[relief],
+              case .arc(_, let original, _, let turn) = curves[ids.edgeIDs[1]] else { return XCTFail("Missing relief.") }
+        XCTAssertLessThan(simd_distance(a, Point2(-5, 24 + 3 * sqrt(2.0))), 1e-7)
+        XCTAssertLessThan(simd_distance(b, Point2(-5, 56 - 3 * sqrt(2.0))), 1e-7)
+        XCTAssertEqual(r, 3, accuracy: 1e-8)
+        XCTAssertEqual(sweep, -.pi, accuracy: 1e-8)
+        XCTAssertEqual(original, 2, accuracy: 1e-8)
+        XCTAssertEqual(turn, .pi, accuracy: 1e-8)
+        XCTAssertEqual(try SketchRegions.find(in: result.sketch).count, 2)
+    }
+
+    func testDogboneRectangleRejectsCollapsedSidesAndReliefOverhang() throws {
+        var draft = SketchDraft()
+        let trim = 2 * sqrt(2.0) * 3
+        for width in [trim, trim + 0.0009, .nan, .infinity] {
+            XCTAssertThrowsError(try draft.positionedDogboneRectangle(anchor: .zero, placement: .center,
+                                                                      width: width, height: 16, radius: 3))
+        }
+        // The nominal box fits. The cutter extends past the right limit.
+        XCTAssertThrowsError(try draft.positionedDogboneRectangle(anchor: Point2(99_979.5, 0), placement: .lowerLeft,
+                                                                  width: 20, height: 16, radius: 3))
+        XCTAssertEqual(draft, SketchDraft())
+        let ids = try draft.positionedDogboneRectangle(anchor: .zero, placement: .lowerLeft,
+                                                       width: 20, height: 16, radius: 3)
+        for (id, value) in [(ids.width, trim), (ids.height, trim), (ids.radius, 6.0)] {
+            var edit = draft
+            let i = try XCTUnwrap(edit.constraints.firstIndex { $0.id == id })
+            edit.constraints[i].value = .scalar(value)
+            XCTAssertThrowsError(try SketchSolver().solve(edit))
+        }
+        let link = try XCTUnwrap(draft.constraints.firstIndex { $0.kind == .equalLength })
+        draft.constraints.remove(at: link)
+        XCTAssertTrue(draft.dimensionedDogboneRectangles().isEmpty)
+        XCTAssertEqual(try SketchSolver().solve(draft).degreesOfFreedom, 1)
+    }
+
     func testBeltTangenciesSurviveEqualAndExchangedPulleyRadii() throws {
         let directions: [(SketchDraft.ShaftFlat, Point2)] = [
             (.top, Point2(0, 1)), (.right, Point2(1, 0)), (.bottom, Point2(0, -1)), (.left, Point2(-1, 0))

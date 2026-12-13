@@ -233,6 +233,7 @@ def check(client, scratch):
     check_polygon_clocking(client, scratch)
     check_angled_rectangle(client, scratch)
     check_angled_rounded_rectangle(client, scratch)
+    check_dogbone(client, scratch)
     check_arc_slot(client, scratch)
     check_dimensioned_arc(client, scratch)
     check_shaft_profile(client, scratch)
@@ -2189,6 +2190,73 @@ def check_angled_rounded_rectangle(client, scratch):
     assert set(edges) == set(profiles[0]["edgeIDs"] + profiles[1]["edgeIDs"])
     arcs = [e for e in edges.values() if e["type"] == "arc"]
     assert len(arcs) == 8 and all(math.isclose(e["radiusMM"], 5) for e in arcs)
+    call("save_document")
+    call("close_document")
+
+
+def check_dogbone(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def parameters(diameter):
+        return [dict(name="cutter_diameter", kind="length", formula=dict(text=f"{diameter} mm", lengthUnit="mm"))]
+
+    left = dict(id="left", shape="dogboneRectangle", x=-18, y=0, anchor="center", width=24, height=16,
+                cutterDiameter="cutter_diameter")
+    right = dict(left, id="right", x=6, y=-8, anchor="lowerLeft")
+    for invalid in [dict(cutterDiameter=0), dict(cutterDiameter=12), dict(cutterDiameter=4, width=5),
+                    dict(cutterDiameter=4, radius=2), dict(cutterDiameter=4, angleDegrees=30)]:
+        trial = call("create_sketch_geometry", revision=0, plane="XY", entities=[], profiles=[dict(left, **invalid)])
+        assert wait_for_plan(client, doc, trial, "failed")["completedSteps"] == 0
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": dict(parameters=parameters(4))},
+        {"command": "maccad_create_sketch", "as": "stock",
+         "arguments": dict(plane="XY", shape="rectangle", origin=[-40, -20], width=80, height=40)},
+        {"command": "maccad_extrude", "as": "plate", "arguments": dict(sketch="$stock", distance=10)},
+        {"command": "maccad_create_sketch_geometry", "as": "pockets",
+         "arguments": dict(plane="XY", entities=[], profiles=[left])},
+        {"command": "maccad_edit_sketch_geometry",
+         "arguments": dict(sketch="$pockets", edits=[dict(type="addProfile", profile=right)])},
+        {"command": "maccad_extrude",
+         "arguments": dict(sketch="$pockets", target="$plate.bodyID", mode="cut", distance=6)},
+    ]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    plate, sketch, added = plan["results"][2:5]
+    profiles = [sketch["profiles"]["left"], added["profiles"]["right"]]
+    for profile in profiles:
+        assert len(profile["edgeIDs"]) == 8 and set(profile["constraintIDs"]) == {"anchor", "width", "height", "radius"}
+
+    def check(model, radii):
+        body, = model["bodies"]
+        assert body["id"] == plate["bodyID"] and body["solidCount"] == 1
+        # Each relieved corner replaces a right triangle with a semicircle.
+        area = sum(24 * 16 + (2 * math.pi - 4) * r**2 for r in radii)
+        assert math.isclose(body["volumeMM3"], 80 * 40 * 10 - 6 * area, abs_tol=1e-5)
+        solved = call("get_sketch", sketch=sketch["featureID"], limit=100, expectedDegreesOfFreedom=0)
+        edges = {e["id"]: e for e in solved["items"] if not e["construction"]}
+        for profile, x, r in zip(profiles, [-18, 18], radii):
+            arcs = [edges[key] for key in profile["edgeIDs"] if edges[key]["type"] == "arc"]
+            assert len(arcs) == 4
+            inset = r / math.sqrt(2)
+            for arc in arcs:
+                assert math.isclose(arc["radiusMM"], r) and math.isclose(abs(arc["sweepDegrees"]), 180)
+                cx, cy = arc["localMM"]["center"]
+                assert math.dist([abs(cx - x), abs(cy)], [12 - inset, 8 - inset]) < 1e-6
+
+    check(call("apply_plan", planId=plan["planId"]), [2, 2])
+    path = str(scratch / "Dogbone pockets.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    opened = client.call("open_document", path=path)
+    doc = opened["id"]
+    changed = call("set_parameters", revision=opened["revision"], parameters=parameters(8))
+    check(changed, [4, 4])
+    edit = dict(type="setDimension", constraint=profiles[0]["constraintIDs"]["radius"], field="scalar", value=3)
+    trial = call("edit_sketch_geometry", revision=changed["revision"], sketch=sketch["featureID"], edits=[edit])
+    ready = wait_for_plan(client, doc, trial, "ready")
+    check(call("apply_plan", planId=ready["planId"]), [3, 4])
     call("save_document")
     call("close_document")
 

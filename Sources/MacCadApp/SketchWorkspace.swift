@@ -694,7 +694,7 @@ final class SketchTools: ObservableObject {
     enum PrecisionInput: Hashable {
         case dimensionedRectangle, angledRectangle, dimensionedSlot, dimensionedKeyhole, dimensionedBelt, dimensionedArc, dimensionedArcSlot
         case dimensionedShaft, dimensionedKeyway, angledKeyway, dimensionedSplinedShaft, indexedSplinedShaft
-        case regularPolygon, angledPolygon, roundedRectangle, angledRoundedRectangle
+        case regularPolygon, angledPolygon, roundedRectangle, angledRoundedRectangle, dogbonePocket
 
         var panel: Self {
             switch self {
@@ -3292,6 +3292,22 @@ extension SceneDocument {
         }
     }
 
+    func addDogbonePocket(anchorX: SketchDimensionInput, anchorY: SketchDimensionInput,
+                          placement: SketchDraft.RectanglePlacement, width: SketchDimensionInput,
+                          height: SketchDimensionInput, cutterDiameter: SketchDimensionInput) {
+        editSketchWithFormulas(selectAddedProfile: true) { draft, formulas in
+            let radius = try cutterDiameter.asRadius()
+            let dims = try draft.positionedDogboneRectangle(anchor: Point2(anchorX.value, anchorY.value),
+                                                            placement: placement, width: width.value,
+                                                            height: height.value, radius: radius.value)
+            formulas[.coordinate(dims.anchor, 0)] = anchorX.formula
+            formulas[.coordinate(dims.anchor, 1)] = anchorY.formula
+            formulas[.scalar(dims.width)] = width.formula
+            formulas[.scalar(dims.height)] = height.formula
+            formulas[.scalar(dims.radius)] = radius.formula
+        }
+    }
+
     func addDimensionedSplinedShaft(centerX: SketchDimensionInput, centerY: SketchDimensionInput,
                                     rootRadius: SketchDimensionInput, tipRadius: SketchDimensionInput,
                                     width: SketchDimensionInput, teeth: Int, angle: SketchDimensionInput? = nil) {
@@ -3419,6 +3435,7 @@ struct SketchInspector: View {
         case splinedX, splinedY, splinedRoot, splinedTip, splinedWidth, splinedAngle
         case polygonX, polygonY, polygonDiameter, polygonAngle
         case roundedX, roundedY, roundedWidth, roundedHeight, roundedRadius, roundedAngle
+        case dogboneX, dogboneY, dogboneWidth, dogboneHeight, dogboneCutter
     }
     private enum SplineOrientation: String, CaseIterable {
         case toothRight = "Tooth Right", toothAngle = "Tooth Angle"
@@ -3476,6 +3493,8 @@ struct SketchInspector: View {
         var roundedPlacement: SketchDraft.RectanglePlacement
         var roundedAngled = false, roundedAngle = "30"
         var roundedX = "0", roundedY = "0", roundedWidth: String, roundedHeight: String, roundedRadius: String
+        var dogbonePlacement: SketchDraft.RectanglePlacement
+        var dogboneX = "0", dogboneY = "0", dogboneWidth: String, dogboneHeight: String, dogboneCutter: String
 
         init(unit: LengthUnit, defaultPlacement: SketchDraft.RectanglePlacement) {
             rectanglePlacement = defaultPlacement; roundedPlacement = defaultPlacement
@@ -3496,6 +3515,9 @@ struct SketchInspector: View {
             polygonDiameter = Dimensions.format(24, unit: unit)
             roundedWidth = Dimensions.format(60, unit: unit); roundedHeight = Dimensions.format(40, unit: unit)
             roundedRadius = Dimensions.format(6, unit: unit)
+            dogbonePlacement = defaultPlacement
+            dogboneWidth = Dimensions.format(30, unit: unit); dogboneHeight = Dimensions.format(16, unit: unit)
+            dogboneCutter = Dimensions.format(6, unit: unit)
         }
     }
 
@@ -3514,6 +3536,7 @@ struct SketchInspector: View {
     @State private var splinedInputsExpanded = false
     @State private var polygonInputsExpanded = false
     @State private var roundedInputsExpanded = false
+    @State private var dogboneInputsExpanded = false
     @State private var inputIssue: InputIssue?
     @State private var dimensionDrafts: [CADID: SketchDimensionDraft] = [:]
     @State private var dimensionFailure: SketchDimensionDraft.Failure?
@@ -3597,6 +3620,7 @@ struct SketchInspector: View {
                         roundedInputsExpanded = true
                         inputs.roundedAngled = request.input == .angledRoundedRectangle
                         field = inputs.roundedAngled ? .roundedAngle : .roundedX
+                    case .dogbonePocket: dogboneInputsExpanded = true; field = .dogboneX
                     }
                     Task { @MainActor in
                         await Task.yield()
@@ -3849,6 +3873,7 @@ struct SketchInspector: View {
             splinedShaftInputs
             polygonInputs
             roundedRectangleInputs
+            dogboneInputs
         }
     }
 
@@ -3873,6 +3898,80 @@ struct SketchInspector: View {
                 Button("Add Rounded Rectangle", action: positionedRoundedRectangle).disabled(document.isSolvingSketchDraft)
             }
         }.id(SketchTools.PrecisionInput.roundedRectangle).onSubmit(positionedRoundedRectangle)
+    }
+
+    private var dogboneInputs: some View {
+        DisclosureGroup("Dogbone Pocket", isExpanded: $dogboneInputsExpanded) {
+            VStack(alignment: .leading, spacing: 7) {
+                rectangleAnchorPicker("Dogbone pocket", selection: $inputs.dogbonePlacement)
+                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                    rectangleAnchorRows("Dogbone pocket", placement: inputs.dogbonePlacement,
+                                        x: $inputs.dogboneX, y: $inputs.dogboneY, xInput: .dogboneX, yInput: .dogboneY)
+                    precisionRow("Nominal width", label: "Dogbone pocket width", value: $inputs.dogboneWidth, input: .dogboneWidth)
+                    precisionRow("Nominal height", label: "Dogbone pocket height", value: $inputs.dogboneHeight, input: .dogboneHeight)
+                    precisionRow("Cutter diameter", label: "Dogbone cutter diameter", value: $inputs.dogboneCutter, input: .dogboneCutter)
+                        .help("Sets the radius of each corner relief to half the cutter diameter.")
+                }
+                .onChange(of: inputs.dogboneWidth) { _, _ in if inputIssue?.field == .dogboneCutter { inputIssue = nil } }
+                .onChange(of: inputs.dogboneHeight) { _, _ in if inputIssue?.field == .dogboneCutter { inputIssue = nil } }
+                if dogboneInputsExpanded { dogbonePreview }
+                Button("Add Dogbone Pocket", action: positionedDogbonePocket).disabled(document.isSolvingSketchDraft)
+            }
+        }.id(SketchTools.PrecisionInput.dogbonePocket).onSubmit(positionedDogbonePocket)
+    }
+
+    @ViewBuilder private var dogbonePreview: some View {
+        switch Result(catching: { try dogboneGeometry() }) {
+        case .success(let pocket):
+            let width = pocket.width.value, height = pocket.height.value, radius = pocket.cutter.value / 2
+            let relief = radius - radius / sqrt(2.0)
+            HStack(spacing: 10) {
+                dogboneDiagram(width: width, height: height, radius: radius, relief: relief, placement: inputs.dogbonePlacement)
+                    .frame(width: 88, height: 88).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    LabeledContent("Relief per side", value: document.unit.formatEditableLength(relief))
+                    LabeledContent("X span", value: document.unit.formatEditableLength(width + 2 * relief))
+                    LabeledContent("Y span", value: document.unit.formatEditableLength(height + 2 * relief))
+                }.font(.caption).monospacedDigit()
+            }
+            Text("Size the rectangle for the tab and any clearance. The highlighted arcs extend past its sides. Finish the sketch and use Extrude → Cut.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        case .failure(let error):
+            if inputIssue?.field != (error as? InputIssue)?.field {
+                Text(error.localizedDescription).font(.caption).foregroundStyle(style.invalid)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func dogboneDiagram(width: Double, height: Double, radius: Double, relief: Double,
+                                placement: SketchDraft.RectanglePlacement) -> some View {
+        let ink = style.linear, highlight = style.count, guide = style.secondary
+        return Canvas { context, size in
+            let scale = (Double(min(size.width, size.height)) - 10) / (max(width, height) + 2 * relief)
+            guard scale > 0 else { return }
+            context.translateBy(x: size.width / 2, y: size.height / 2)
+            context.scaleBy(x: 1, y: -1)
+            let w = width * scale / 2, h = height * scale / 2, r = radius * scale
+            let box = CGRect(x: -w, y: -h, width: 2 * w, height: 2 * h)
+            let x = w - r / sqrt(2.0), y = h - r / sqrt(2.0)
+            let centers = [CGPoint(x: x, y: -y), CGPoint(x: x, y: y), CGPoint(x: -x, y: y), CGPoint(x: -x, y: -y)]
+            var profile = Path(), arcs = Path()
+            for (index, center) in centers.enumerated() {
+                let start = (Double(index) * 2 - 3) * .pi / 4
+                profile.addRelativeArc(center: center, radius: r, startAngle: .radians(start), delta: .radians(.pi))
+                var arc = Path()
+                arc.addRelativeArc(center: center, radius: r, startAngle: .radians(start), delta: .radians(.pi))
+                arcs.addPath(arc)
+            }
+            profile.closeSubpath()
+            context.fill(profile, with: .color(ink.opacity(0.2)))
+            context.stroke(Path(box), with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
+            context.stroke(profile, with: .color(ink), lineWidth: 1.25)
+            context.stroke(arcs, with: .color(highlight), lineWidth: 2)
+            let anchor = placement == .center ? CGPoint.zero : box.origin
+            context.fill(Path(ellipseIn: CGRect(x: anchor.x - 2.5, y: anchor.y - 2.5, width: 5, height: 5)), with: .color(ink))
+        }
     }
 
     private var shaftInputs: some View {
@@ -4670,6 +4769,13 @@ struct SketchInspector: View {
 
     private func precisionDimensionLabels(belts: [SketchDraft.BeltDimensions]) -> [CADID: String] {
         var labels: [CADID: String] = [:]
+        for (index, pocket) in session.draft.dimensionedDogboneRectangles().enumerated() {
+            let name = "Dogbone \(index + 1)"
+            labels[pocket.anchor] = "\(name) anchor"
+            labels[pocket.width] = "\(name) nominal width"
+            labels[pocket.height] = "\(name) nominal height"
+            labels[pocket.radius] = "\(name) cutter radius"
+        }
         for (index, rectangle) in session.draft.angledRoundedRectangles().enumerated() {
             let name = "Rounded rectangle \(index + 1)"
             labels[rectangle.anchor] = "\(name) anchor"
@@ -5162,6 +5268,34 @@ struct SketchInspector: View {
             let size = try roundedRectangleGeometry()
             document.addDimensionedRoundedRectangle(anchorX: x, anchorY: y, placement: placement, width: size.width,
                                                     height: size.height, radius: size.radius, angle: size.angle)
+        }
+    }
+
+    private func dogboneGeometry() throws -> (width: SketchDimensionInput, height: SketchDimensionInput, cutter: SketchDimensionInput) {
+        let lengths = SketchConstraint.linearDimensionRange, radii = Curve.supportedRadiusRange
+        let width = try length(inputs.dogboneWidth, field: .dogboneWidth, label: "width", range: lengths)
+        let height = try length(inputs.dogboneHeight, field: .dogboneHeight, label: "height", range: lengths)
+        let cutter = try length(inputs.dogboneCutter, field: .dogboneCutter, label: "cutter diameter",
+                                range: (2 * radii.lowerBound)...((lengths.upperBound - lengths.lowerBound) / sqrt(2.0)))
+        let minimum = sqrt(2.0) * cutter.value + lengths.lowerBound
+        guard min(width.value, height.value) >= minimum else {
+            let step = document.unit.multiplier / 1_000_000
+            let size = document.unit.formatEditableLength(ceil(minimum / step) * step)
+            throw InputIssue(field: .dogboneCutter, message: "Use a smaller cutter or keep each side at least \(size) long to separate the reliefs.")
+        }
+        return (width, height, cutter)
+    }
+
+    private func positionedDogbonePocket() {
+        guard !document.isSolvingSketchDraft else { return }
+        attempt {
+            let placement = inputs.dogbonePlacement, prefix = placement == .center ? "center" : "lower-left"
+            let limit = session.draft.coordinateSpace.coordinateLimit
+            let x = try length(inputs.dogboneX, field: .dogboneX, label: "\(prefix) X", range: -limit...limit)
+            let y = try length(inputs.dogboneY, field: .dogboneY, label: "\(prefix) Y", range: -limit...limit)
+            let pocket = try dogboneGeometry()
+            document.addDogbonePocket(anchorX: x, anchorY: y, placement: placement,
+                                      width: pocket.width, height: pocket.height, cutterDiameter: pocket.cutter)
         }
     }
 

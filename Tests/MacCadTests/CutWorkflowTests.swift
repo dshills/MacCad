@@ -9616,6 +9616,58 @@ extension CutWorkflowTests {
 }
 
 extension CutWorkflowTests {
+    @MainActor func testDogbonePocketCommandKeepsNominalSizeAndCutterLinkedThroughCutAndReopen() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(50, 40), thickness: 5)
+        func dimensions(_ width: Int, _ height: Int, _ cutter: Int) throws -> [DocumentParameter] {
+            try [("tab_width", width), ("tab_height", height), ("cutter_dia", cutter)]
+                .map { try DocumentParameter(name: $0.0, kind: .length, formula: .init("\($0.1) mm", unit: .mm)) }
+        }
+        try await setParameters(dimensions(22, 14, 4), in: history)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        doc.showSketch()
+        let command = try XCTUnwrap(CommandSearch.Command.search("corner relief", in: doc).defaultCommand)
+        XCTAssertEqual(command, .dogbonePocket)
+        command.run(in: doc)
+        XCTAssertEqual(doc.sketchTools.precisionInputRequest?.input, .dogbonePocket)
+        func driver(_ name: String) throws -> SketchDimensionInput {
+            try SketchDimensionInput(name, kind: .length, unit: .mm, parameters: doc.parameterValues)
+        }
+        try doc.addDogbonePocket(anchorX: .init(value: 25), anchorY: .init(value: 20), placement: .center,
+                                 width: driver("tab_width"), height: driver("tab_height"), cutterDiameter: driver("cutter_dia"))
+        try await waitUntil { !doc.isSolvingSketchDraft }
+        let session = try XCTUnwrap(doc.sketch)
+        let pocket = try XCTUnwrap(session.draft.dimensionedDogboneRectangles().first)
+        XCTAssertEqual(session.status, .fullyConstrained)
+        XCTAssertEqual(session.dimensionFormulas.count, 3)
+        XCTAssertEqual(doc.sketchTools.selection.compactMap(\.entityId), pocket.edgeIDs)
+        await doc.finishSketchAndWait()
+        let profile = try XCTUnwrap(doc.part.package.manifest.features.last)
+        history.open(try await history.prepareOpen(doc.part.package))
+        let cut = try await add(.extrude(.init(distance: 5, mode: .cut, extent: .throughAll)),
+                                inputs: [.profile(profile.id), .target(stock.version)], to: history)
+        try await setParameters(dimensions(26, 16, 8), in: history, checkDownstream: true)
+        let saved = try await roundTrip(history, named: "Dogbone fixture.maccad")
+        let body = try firstBody(in: saved)
+        XCTAssertEqual(body.version.featureId, cut.id)
+        // Each semicircle replaces a right triangle with legs of length sqrt(2) times the cutter radius.
+        let opening = 26.0 * 16 + 64 * (Double.pi / 2 - 1)
+        XCTAssertEqual(body.scene.properties.volume, (2000 - opening) * 5, accuracy: 1e-5)
+        let solved = try XCTUnwrap(saved.sketches[profile.id]?.solution)
+        XCTAssertEqual(solved.status, .fullyConstrained)
+        XCTAssertEqual(solved.sketch.dimensionedDogboneRectangles(), [pocket])
+        let corners = solved.sketch.entities.compactMap { edge -> Point2? in
+            guard edge.contributesToProfile, case .arc(let center, let r, let start, let sweep) = edge.curve else { return nil }
+            XCTAssertEqual(r, 4, accuracy: 1e-6)
+            let middle = start + sweep / 2
+            return center + r * Point2(cos(middle), sin(middle))
+        }
+        XCTAssertEqual(corners.count, 4)
+        for corner in [Point2(12, 12), Point2(38, 12), Point2(38, 28), Point2(12, 28)] {
+            XCTAssertTrue(corners.contains { simd_distance($0, corner) < 1e-6 })
+        }
+    }
+
     @MainActor func testAngledRoundedRectangleCommandKeepsTheVirtualCornerThroughAThroughCut() async throws {
         let (history, stock, _) = try await makeStockHistory(size: Point2(60, 60), thickness: 5)
         func dimensions(_ degrees: Int, _ radius: Int) throws -> [DocumentParameter] {

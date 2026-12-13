@@ -8,9 +8,9 @@ extension MacCadMCP {
         let teeth = SketchDraft.splinedShaftTeethRange
         return modelingObject([
             "id": string, "shape": choice(["rectangle", "circle", "arc", "slot", "belt", "keyhole", "arcSlot", "shaft", "keyway",
-                                            "splinedShaft", "roundedRectangle", "regularPolygon"]),
+                                            "splinedShaft", "roundedRectangle", "dogboneRectangle", "regularPolygon"]),
             "x": dimension, "y": dimension, "width": dimension, "height": dimension, "radius": dimension,
-            "anchor": choice(["lowerLeft", "center"]), "centerDistance": dimension,
+            "anchor": choice(["lowerLeft", "center"]), "centerDistance": dimension, "cutterDiameter": dimension,
             "firstRadius": dimension, "secondRadius": dimension,
             "axis": choice(["horizontal", "vertical"]), "angleDegrees": dimension,
             "pathRadius": dimension, "startAngleDegrees": dimension, "sweepDegrees": dimension,
@@ -49,6 +49,11 @@ extension MacCadMCP {
                 throw MCPFailure("Supply exactly one \(shape) radius or diameter.")
             }
             return try diameter ? dimension("diameter").asRadius() : dimension("radius")
+        }
+        func rectanglePlacement() throws -> SketchDraft.RectanglePlacement {
+            let placement: String = try args.optional("anchor") ?? "lowerLeft"
+            guard ["center", "lowerLeft"].contains(placement) else { throw MCPFailure("Choose the center or lowerLeft anchor.") }
+            return placement == "center" ? .center : .lowerLeft
         }
         let x = try dimension("x"), y = try dimension("y"), origin = Point2(x.value, y.value)
         let count = draft.entities.count
@@ -184,6 +189,16 @@ extension MacCadMCP {
             }
             anchor = position.id
             bind("radius", size.id, radius)
+        case "dogboneRectangle":
+            try checkFields(["anchor", "width", "height", "cutterDiameter"])
+            let width = try dimension("width"), height = try dimension("height")
+            let radius = try dimension("cutterDiameter").asRadius()
+            let dimensions = try draft.positionedDogboneRectangle(anchor: origin, placement: rectanglePlacement(),
+                                                                   width: width.value, height: height.value, radius: radius.value)
+            anchor = dimensions.anchor
+            bind("width", dimensions.width, width)
+            bind("height", dimensions.height, height)
+            bind("radius", dimensions.radius, radius)
         case "rectangle", "roundedRectangle":
             let rounded = shape == "roundedRectangle"
             let fields: Set<String> = ["anchor", "width", "height", "angleDegrees"]
@@ -191,9 +206,7 @@ extension MacCadMCP {
             let width = try dimension("width"), height = try dimension("height")
             let bearing = args.values["angleDegrees"] == nil ? nil : try dimension("angleDegrees", .angle)
             let angleID: CADID?
-            let placement: String = try args.optional("anchor") ?? "lowerLeft"
-            guard ["center", "lowerLeft"].contains(placement) else { throw MCPFailure("Choose the center or lowerLeft anchor.") }
-            let location: SketchDraft.RectanglePlacement = placement == "center" ? .center : .lowerLeft
+            let location = try rectanglePlacement()
             if rounded {
                 let radius = try dimension("radius")
                 let dimensions = try draft.positionedRoundedRectangle(anchor: origin, placement: location,
@@ -236,7 +249,7 @@ extension MacCadMCP {
             }
             anchor = dimensions.anchor
             bind("radius", dimensions.radius, radius)
-        default: throw MCPFailure("Choose rectangle, circle, arc, slot, belt, keyhole, arcSlot, shaft, keyway, splinedShaft, roundedRectangle or regularPolygon.")
+        default: throw MCPFailure("Choose rectangle, circle, arc, slot, belt, keyhole, arcSlot, shaft, keyway, splinedShaft, roundedRectangle, dogboneRectangle or regularPolygon.")
         }
         drivers["anchor"] = anchor
         for (index, input) in [x, y].enumerated() {

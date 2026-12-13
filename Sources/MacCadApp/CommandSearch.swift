@@ -54,7 +54,7 @@ struct CommandSearch: View {
         case productConfigurations, manufacturingChecks, modelingWorkflows, dependencyInspector
         case sketchPattern, sketchCircularPattern, dimensionedRectangle, angledRectangle, resizeRectangle, dimensionedSlot, dimensionedKeyhole, dimensionedBelt, dimensionedArc, dimensionedArcSlot
         case dimensionedShaft, dimensionedKeyway, angledKeyway, dimensionedSplinedShaft, indexedSplinedShaft
-        case regularPolygon, angledPolygon, roundedRectangle, angledRoundedRectangle
+        case regularPolygon, angledPolygon, roundedRectangle, angledRoundedRectangle, dogbonePocket
         case sketchLocalRequest(SketchLocalRequest)
 
         private struct Spec {
@@ -205,6 +205,7 @@ struct CommandSearch: View {
             case .angledPolygon: Spec("Vertex Angle Polygon", "rotated angled regular polygon first vertex orientation precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.angledPolygon) }
             case .roundedRectangle: Spec("Rounded Rectangle", "box enclosure panel housing round rectangle corner radius center anchor precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.roundedRectangle) }
             case .angledRoundedRectangle: Spec("Angled Rounded Rectangle", "rotated inclined oriented dimensioned angle bearing box corner radius center anchor width height precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.angledRoundedRectangle) }
+            case .dogbonePocket: Spec("Dogbone Pocket", "dog bone rectangle corner relief cutter diameter end mill router mortise tab CNC precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.dogbonePocket) }
             case .featureMove: Spec("Move Feature in History", "reorder timeline earlier later dependency", {
                 guard $0.selectedRecord != nil else { return "Select a feature" }
                 return $0.canMoveSelectedFeature ? nil : "The selected feature has no other positions allowed by its references"
@@ -300,6 +301,7 @@ struct CommandSearch: View {
             case .modeling(.cut), .modeling(.bodySplit): "scissors"
             case .modeling(.hole), .sketchPlaneHole, .measurePitchCircle: "circle.dotted.circle"
             case .modeling(.fillet), .sketchFillet, .roundedRectangle, .angledRoundedRectangle: "rectangle.roundedtop"
+            case .dogbonePocket: "rectangle.dashed"
             case .modeling(.chamfer), .sketchChamfer: "triangle"
             case .modeling(.revolve), .thinRevolve, .symmetricRevolve, .twoSidedRevolve, .sketchRotate: "arrow.trianglehead.clockwise.rotate.90"
             case .modeling(.thread), .modeling(.leadScrew), .screwDrive: "cylinder"
@@ -345,7 +347,7 @@ struct CommandSearch: View {
             case .modeling, .sketchTool(.point), .sketchTool(.line), .sketchTool(.rectangle), .sketchTool(.circle),
                  .sketchTool(.arc), .sketchTool(.spline), .dimensionedRectangle, .angledRectangle, .dimensionedSlot, .dimensionedKeyhole, .dimensionedBelt, .dimensionedArc, .dimensionedArcSlot,
                  .dimensionedShaft, .dimensionedKeyway, .angledKeyway, .dimensionedSplinedShaft, .indexedSplinedShaft,
-                 .regularPolygon, .angledPolygon, .roundedRectangle, .angledRoundedRectangle,
+                 .regularPolygon, .angledPolygon, .roundedRectangle, .angledRoundedRectangle, .dogbonePocket,
                  .sketchPattern, .sketchCircularPattern,
                  .sketchOutline, .thinExtrude, .thinRevolve, .symmetricRevolve, .twoSidedRevolve: title
             default: nil
@@ -381,7 +383,7 @@ struct CommandSearch: View {
                     .sketchMirror, .sketchOutline, .projectEdge, .projectFaceBoundary,
                     .dimensionedRectangle, .angledRectangle, .resizeRectangle, .dimensionedSlot, .dimensionedKeyhole, .dimensionedBelt, .dimensionedArc, .dimensionedArcSlot,
                     .dimensionedShaft, .dimensionedKeyway, .angledKeyway, .dimensionedSplinedShaft, .indexedSplinedShaft,
-                    .regularPolygon, .angledPolygon, .roundedRectangle, .angledRoundedRectangle,
+                    .regularPolygon, .angledPolygon, .roundedRectangle, .angledRoundedRectangle, .dogbonePocket,
                     .imageExport(.sketch), .dependencyInspector
                 ]
             } else if document.canStartFeature {

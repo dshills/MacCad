@@ -333,6 +333,7 @@ Use the `profiles` array in `maccad_create_sketch_geometry` for standard profile
 | `circle` | Place the center at `x`, `y`. Supply exactly one of `radius` and `diameter`. Both create a radius constraint. |
 | [`arc`](#drive-a-guide-arc-with-dimensions) | Locate the center at `x`, `y`. Supply `radius` or `diameter`, plus `startAngleDegrees` and `sweepDegrees`. |
 | [`roundedRectangle`](#rotate-a-rectangle-about-its-anchor) | Use the same `anchor` and optional `angleDegrees` as a rectangle. Supply overall `width`, `height` and corner `radius`. |
+| [`dogboneRectangle`](#cut-a-dogbone-pocket) | Locate the nominal `lowerLeft` corner (default) or `center`. Supply the tab's `width`, `height` and a `cutterDiameter` for the four corner reliefs. |
 | `slot` | Locate the first cap center and specify overall `width` and `centerDistance`. Use `axis` of `horizontal` (default) or `vertical`, or specify `angleDegrees` counterclockwise from +X, strictly between 0 and 360. |
 | [`belt`](#sketch-a-belt-path) | Locate the first pulley center. Set `firstRadius`, `secondRadius`, `centerDistance` and the `side` toward the second pulley. The default is `right`. |
 | [`keyhole`](#sketch-a-keyhole-slot) | Locate the head center. Set its `radius` or `diameter`, neck `width` and `centerDistance` to the rounded end. Choose `side` from `top` (default), `right`, `bottom` or `left`. |
@@ -434,6 +435,37 @@ To compare both anchors, define an angle named `bearing` at 30° and a length na
 ```
 
 Change `bearing` to 225° and `corner_size` to 5 mm. The left profile turns around its center at [−36, 4] mm. The right profile swings around the fixed corner at [36, −4] mm. Both keep their 32 × 20 mm overall dimensions along the rotated axes and gain larger corner arcs. The receipt exposes the `radius` and `angle` drivers alongside `anchor`, `width` and `height` in each profile’s `constraintIDs`.
+
+#### Cut a dogbone pocket
+
+Use [dogbone reliefs](sketching.md#cut-a-dogbone-pocket) to let a square-cornered tab sit in a pocket cut with a round tool. On a copy of [Talitha Tab Fixture](../Examples/README.md#188-talitha-tab-fixture), change `cutter_diameter` from 4 mm to 8 mm with [`maccad_edit_parameter`](#edit-a-single-parameter). Apply the ready plan. The four reliefs grow from 2 mm to 4 mm radius while the nominal opening stays **24 × 16 mm**.
+
+In an empty document, pass these steps to `maccad_preview_plan` to cut two pockets 6 mm deep into the underside of a 10 mm plate. The left pocket uses a center anchor. The right one uses the lower-left corner of the nominal rectangle.
+
+```json
+[
+  {"command":"maccad_set_parameters","arguments":{"parameters":[
+    {"name":"cutter_diameter","kind":"length","formula":{"text":"4 mm","lengthUnit":"mm"}}
+  ]}},
+  {"command":"maccad_create_sketch","as":"stock","arguments":{
+    "plane":"XY","shape":"rectangle","origin":[-40,-20],"width":80,"height":40}},
+  {"command":"maccad_extrude","as":"plate","arguments":{"sketch":"$stock","distance":10}},
+  {"command":"maccad_create_sketch_geometry","as":"pockets","arguments":{
+    "plane":"XY","entities":[],"profiles":[
+      {"id":"left","shape":"dogboneRectangle","x":-18,"y":0,"anchor":"center",
+       "width":24,"height":16,"cutterDiameter":"cutter_diameter"}]}},
+  {"command":"maccad_edit_sketch_geometry","arguments":{"sketch":"$pockets","edits":[
+    {"type":"addProfile","profile":{"id":"right","shape":"dogboneRectangle","x":6,"y":-8,
+     "anchor":"lowerLeft","width":24,"height":16,"cutterDiameter":"cutter_diameter"}}]}},
+  {"command":"maccad_extrude","arguments":{"sketch":"$pockets","target":"$plate.bodyID","mode":"cut","distance":6}}
+]
+```
+
+Apply the plan and repeat the diameter change. Check `bodies[0].volumeMM3` in each applied result. The plate volume drops from **27,282.41 mm³** to **26,953.63 mm³**. The straight portion of each 16 mm side shortens from 10.34 mm to 4.69 mm.
+
+Keep both nominal dimensions at least `sqrt(2) × cutterDiameter + 0.001 mm` so a straight segment remains between neighboring semicircles. Each relief passes through the nominal corner and extends beyond the rectangle. The profile is axis-aligned. Omit `angleDegrees` and supply `cutterDiameter` as a length or formula.
+
+The receipt stores the **radius** driver alongside `anchor`, `width` and `height`. To give the left pocket a 6 mm cutter independently, use `profiles.left.constraintIDs.radius` in a [`setDimension` edit](#edit-a-saved-sketch) with `field: "scalar"` and `value: 3`.
 
 #### Drive a guide arc with dimensions
 

@@ -12,6 +12,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Fit a square tab into a milled pocket | [Change Talitha’s cutter](#188-talitha-tab-fixture) | [Dogbone Pocket](../docs/sketching.md#cut-a-dogbone-pocket) |
 | Turn a shaft key and both slots | [Rotate the key in Celaeno](#187-celaeno-keyed-rotor) | [Key angle](../docs/sketching.md#turn-a-keyway) |
 | Align a splined shaft with a bore | [Turn the Alzirr coupling](#186-alzirr-indexed-coupling) | [Tooth Angle](../docs/sketching.md#turn-a-splined-shaft) |
 | Bow a duct around a part | [Narrow the Zaurak bridge](#185-zaurak-flow-bridge) | [Guide a polygon to a circle](../docs/solid-modeling.md#guide-a-polygon-to-a-circle) |
@@ -2364,3 +2365,13 @@ Open the [twin helix](163%20Almach%20Twin%20Helix.maccad) and recall **Light fro
 | [![Celaeno rotor with eight brass bobbins](screenshots/187-celaeno.png)](screenshots/187-celaeno.png) | [![Red key on the near side](screenshots/187-celaeno-25.png)](screenshots/187-celaeno-25.png) | [![Red key on the far side](screenshots/187-celaeno-115.png)](screenshots/187-celaeno-115.png) |
 
 Open a copy and recall **Rotor**. In **Model → Parameters…**, change `key_angle` from **25 deg** to **115 deg**, then **Preview** and **Apply**. The red key and both slots turn 90° while the vents stay put. Zoom in on the hub to compare with the detail views. Measure clearance from **Key** to **Shaft** and **Key** to **Hub**. Both gaps stay at **0.10 mm**.
+
+### 188 Talitha Tab Fixture
+
+[Editable fixture](188%20Talitha%20Tab%20Fixture.maccad) · [Dogbone Pocket](../docs/sketching.md#cut-a-dogbone-pocket) · [MCP](../docs/mcp.md#cut-a-dogbone-pocket)
+
+| Fixture | 4 mm cutter | 8 mm cutter |
+| --- | --- | --- |
+| [![Three brass inserts in the six-pocket Talitha fixture](screenshots/188-talitha.png)](screenshots/188-talitha.png) | [![Small reliefs at the corners of each pocket](screenshots/188-talitha-4.png)](screenshots/188-talitha-4.png) | [![Larger corner reliefs with the same straight walls](screenshots/188-talitha-8.png)](screenshots/188-talitha-8.png) |
+
+Open a copy and recall **Pockets**. In **Model → Parameters…**, change `cutter_diameter` from **4 mm** to **8 mm**. Choose **Preview**, then **Apply**. Look at an empty pocket to see all four corner reliefs grow. The straight walls stay **24 × 16 mm** apart. Measure **Fixture** against **Index**, **Stop** or **Gauge** to check that each brass tab still has **0.20 mm** of clearance.
