@@ -6,6 +6,65 @@ import XCTest
 @testable import MacCadCore
 
 final class InlineSolidDimensionTests: XCTestCase {
+    func testSheetKeyholeDefaultsAndSuggestedPunchRespectHeadPosition() throws {
+        var draft = SheetMetalDraft()
+        let stock = try draft.parameters(thickness: 1, unit: .mm)
+        var punch = SheetMetalDraft.Punch(stock.suggestedPunch(), unit: .mm)
+        punch.kind = .window
+        punch.windowWidth = "window_size"
+        punch.kind = .keyhole
+        punch.along = "2.5" // Fits at the start because the neck extends only toward the end.
+        draft.punches = [punch]
+        let sheet = try draft.parameters(thickness: 1, unit: .mm)
+        let next = sheet.suggestedPunch()
+        XCTAssertEqual(next.kind, .keyhole)
+        XCTAssertEqual(next.along, 2.5)
+        XCTAssertEqual(next.windowWidth, 2)
+        XCTAssertEqual(next.centerDistance, 4)
+        draft.punches.append(.init(next, unit: .mm))
+        XCTAssertEqual(try draft.parameters(thickness: 1, unit: .mm).cutouts.count, 2)
+        draft.punches[0].kind = .window
+        XCTAssertEqual(draft.punches[0].windowWidth, "window_size")
+    }
+
+    func testSheetKeyholePunchKeepsDimensionsAndFormulasAcrossUnits() throws {
+        let values: [String: ParameterValue] = [
+            "head": .init(kind: .length, value: 8), "shank": .init(kind: .length, value: 4),
+            "travel": .init(kind: .length, value: 7), "angle": .init(kind: .angle, value: .pi / 6)
+        ]
+        var draft = ModelCommand(kind: .sheetMetal, amount: "1 mm").usingParameters(values)
+        draft.sheet.firstRun = "60"
+        var punch = SheetMetalDraft.Punch(.init(run: 1, along: 45, across: 30, diameter: 4), unit: .mm)
+        punch.kind = .keyhole
+        punch.diameter = "head"
+        punch.windowWidth = "shank"
+        punch.span = "travel"
+        punch.rotation = "angle"
+        punch.circular = true
+        punch.centerAlong = "30"
+        punch.centerAcross = "30"
+        punch.rotateCopies = true
+        draft.sheet.punches = [punch]
+        let feature = try draft.feature(unit: .mm)
+        guard case .sheetMetal(let sheet) = feature.parameters else { return XCTFail("Expected a punched sheet.") }
+        XCTAssertEqual(Set(feature.expressions.map(\.field)), [
+            .punchDiameter(punch.id), .punchWidth(punch.id), .punchSpan(punch.id), .punchRotation(punch.id)
+        ])
+        XCTAssertEqual(sheet.cutouts.count, 4)
+        XCTAssertTrue(sheet.cutouts.allSatisfy { $0.kind == .keyhole && $0.windowLength == nil })
+        var edit = ModelCommand(id: feature.id, kind: .sheetMetal, amount: "1 mm")
+        edit.sheet = SheetMetalDraft(sheet, unit: .inch)
+        edit = edit.usingParameters(values, expressions: feature.expressions)
+        XCTAssertEqual(try edit.feature(unit: .inch), feature)
+        edit.sheet.punches[0].kind = .round
+        XCTAssertEqual(try edit.feature(unit: .inch).expressions.map(\.field), [.punchDiameter(punch.id)])
+        edit.sheet.punches[0].kind = .keyhole
+        edit.sheet.punches[0].windowWidth = "0.2 in"
+        let resized = try edit.resolvedSheet(unit: .inch)
+        XCTAssertFalse(resized.expressions.contains { $0.field == .punchWidth(punch.id) })
+        XCTAssertEqual(try XCTUnwrap(resized.sheet.cutouts.last?.windowWidth), 5.08, accuracy: 1e-8)
+    }
+
     func testStripSectionKeepsRoundDriversAndRestoresStripDimensionsAcrossUnits() throws {
         let values: [String: ParameterValue] = [
             "stock": .init(kind: .length, value: 3), "gauge": .init(kind: .length, value: 0.5),

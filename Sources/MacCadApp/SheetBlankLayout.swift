@@ -34,6 +34,8 @@ struct SheetBlankLayout: View {
             let shape: String
             if punch.kind == .hexagon {
                 shape = "Hexagon · \(length(punch.diameter)) across flats"
+            } else if punch.kind == .keyhole, let distance = punch.centerDistance, let width = punch.windowWidth {
+                shape = "Keyhole · Head Ø\(length(punch.diameter)) · Neck \(length(width)) · Centers \(length(distance))"
             } else if let l = punch.windowLength, let w = punch.windowWidth {
                 shape = punch.kind == .cornerClip ? "Corner clip · \(length(l)) across × \(length(w)) along"
                     : punch.kind.isVNotch ? "V-notch · \(length(l)) × \(length(w)) deep · \(Dimensions.formatAngle(2 * atan2(l / 2, w)))°"
@@ -175,6 +177,10 @@ struct SheetBlankLayout: View {
             let ring: Path
             if cut.kind.isNotch {
                 ring = outline(cut.notchEdges(at: center))
+            } else if cut.kind == .keyhole {
+                var keyhole = outline(cut.boundary(at: center))
+                keyhole.closeSubpath()
+                ring = keyhole
             } else if cut.kind == .hexagon {
                 var polygon = Path()
                 polygon.addLines(cut.hexagonOffsets.map { map.point(center + $0) })

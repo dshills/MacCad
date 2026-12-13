@@ -77,6 +77,7 @@ struct DocumentParametersView: View {
     @FocusState private var renameFocused: Bool
     @FocusState private var focusedExpression: UUID?
     @State private var inspectedUses: UUID?
+    @State private var showsFormulaHelp = false
     @CurrentWorkspaceStyle private var style
 
     init(document: SceneDocument) {
@@ -96,9 +97,22 @@ struct DocumentParametersView: View {
         let canApply = hasChanges && (evaluation.validDraft.map(document.canApplyParameterPreview) ?? false)
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Document Parameters").font(.headline).accessibilityAddTraits(.isHeader)
+                ViewThatFits(in: .horizontal) {
+                    Text("Document Parameters").fixedSize()
+                    Text("Parameters")
+                }.font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 6)
-                Button("Add Parameter", systemImage: "plus", action: add).controlSize(.small).disabled(items.count >= 128)
+                Button { showsFormulaHelp.toggle() } label: {
+                    ViewThatFits(in: .horizontal) {
+                        Label("Functions", systemImage: "function").fixedSize()
+                        Image(systemName: "function")
+                    }
+                }
+                .controlSize(.small)
+                .accessibilityLabel("Formula Help")
+                .help("Show functions, units and example formulas")
+                .popover(isPresented: $showsFormulaHelp) { formulaHelp }
+                Button("Add Parameter", systemImage: "plus", action: add).controlSize(.small).fixedSize().disabled(items.count >= 128)
             }
             if !items.isEmpty { filterField }
             parameterList(canOpenFeature: !hasChanges && !document.isWorking)
@@ -136,6 +150,70 @@ struct DocumentParametersView: View {
             } else {
                 document.parameterDraftChanged(evaluation.validDraft)
             }
+        }
+    }
+
+    private var formulaHelp: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Formula Help", systemImage: "function").font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button { showsFormulaHelp = false } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.borderless).foregroundStyle(.secondary).accessibilityLabel("Close formula help")
+            }
+            Text("Use lowercase function names with parentheses. Choose Length, Angle or Number to match the result.")
+                .fixedSize(horizontal: false, vertical: true)
+            Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 6) {
+                GridRow { Text("sin  cos  tan").monospaced(); Text("Angle → Number") }
+                GridRow { Text("asin acos atan").monospaced(); Text("Number → Angle") }
+                GridRow { Text("sqrt").monospaced(); Text("Square root of a number or area") }
+                GridRow { Text("abs").monospaced(); Text("Absolute value, same units") }
+            }
+            Text("Angles default to degrees. Add `rad` for radians. For a length, try `80 mm * sin(30)`.")
+                .foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            Divider()
+            Text("Right triangle").font(.subheadline.weight(.semibold))
+            formulaExampleTable
+            Text("Select an expression to copy it. Define the named parameters above it first.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.callout)
+        .padding(16)
+        .frame(width: 396)
+    }
+
+    static func formulaExamples() throws -> [DocumentParameter] {
+        try [
+            .init(name: "arm", kind: .length, formula: .init("100 mm", unit: .mm)),
+            .init(name: "tilt", kind: .angle, formula: .init("asin(3 / 5)", unit: .mm)),
+            .init(name: "rise", kind: .length, formula: .init("arm * sin(tilt)", unit: .mm)),
+            .init(name: "run", kind: .length, formula: .init("sqrt(arm * arm - rise * rise)", unit: .mm)),
+            .init(name: "gap", kind: .length, formula: .init("abs(run - arm)", unit: .mm))
+        ]
+    }
+
+    @ViewBuilder private var formulaExampleTable: some View {
+        switch Result(catching: {
+            let examples = try Self.formulaExamples()
+            return (examples, try DocumentParameter.values(of: examples))
+        }) {
+        case .success(let (examples, values)):
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 7) {
+                GridRow {
+                    Text("Name")
+                    Text("Expression")
+                    Text("Result").gridColumnAlignment(.trailing)
+                }.fontWeight(.medium).foregroundStyle(.secondary)
+                ForEach(examples) { example in
+                    GridRow {
+                        Text(example.name)
+                        Text(verbatim: example.formula.localized()).monospaced().textSelection(.enabled)
+                        Text(valueText(values[example.name]?.value, kind: example.kind)).monospacedDigit()
+                    }
+                }
+            }.font(.caption)
+        case .failure(let error):
+            ErrorBanner(message: error.localizedDescription)
         }
     }
 

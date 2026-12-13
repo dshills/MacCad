@@ -248,6 +248,9 @@ public struct DocumentParameter: Codable, Equatable, Identifiable, Sendable {
             }
             path.append(name)
             defer { path.removeLast() }
+            // Finish nested formulas before evaluating this one, so a chain
+            // of parameters cannot multiply the parser's nesting depth.
+            for symbol in try source.formula.references().sorted() { _ = try resolve(symbol) }
             let value = ParameterValue(kind: source.kind, value: try source.formula.evaluate(as: source.kind, resolve: resolve))
             values[name] = value
             return value
@@ -661,7 +664,8 @@ extension Feature.Parameters {
                 if punch.grid?.acrossPitch != nil { fields.append((.punchAcrossPitch(punch.id), .length)) }
                 fields += [(.punchAlong(punch.id), .length), (.punchAcross(punch.id), .length), (.punchDiameter(punch.id), .length)]
                 if punch.centerDistance != nil { fields.append((.punchSpan(punch.id), .length)) }
-                if punch.kind == .window || punch.kind.isNotch { fields += [(.punchLength(punch.id), .length), (.punchWidth(punch.id), .length)] }
+                if punch.windowLength != nil { fields.append((.punchLength(punch.id), .length)) }
+                if punch.windowWidth != nil { fields.append((.punchWidth(punch.id), .length)) }
             }
             return fields
         case .helicalCoil(let p):

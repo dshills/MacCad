@@ -210,6 +210,7 @@ def check(client, scratch):
     check_body_alignment(client, scratch)
     check_dependencies(client, scratch)
     check_parameter_edits(client, scratch)
+    check_formula_functions(client, scratch)
     check_move_bodies(client, scratch)
     check_sketch_patterns(client, scratch)
     check_sketch_mirror(client, scratch)
@@ -230,11 +231,14 @@ def check(client, scratch):
     check_dimensioned_arc(client, scratch)
     check_shaft_profile(client, scratch)
     check_keyway(client, scratch)
+    check_keyhole(client, scratch)
+    check_belt_path(client, scratch)
     check_splined_shaft(client, scratch)
     check_resize_rectangle(client, scratch)
     check_sketch_copy(client, scratch)
     check_group_clearances(client, scratch)
     check_punch_grids(client, scratch)
+    check_sheet_keyholes(client, scratch)
     check_sheet_windows(client, scratch)
     check_sheet_curls(client, scratch)
     check_bend_radii(client, scratch)
@@ -962,6 +966,74 @@ def check_parameter_edits(client, scratch):
     fixed = call("apply_plan", planId=repair["planId"])
     assert math.isclose(fixed["bodies"][0]["volumeMM3"], 1470) and not call("list_parameters")["missingLinks"]
     call("save_document")
+    call("close_document")
+
+
+def check_formula_functions(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def preview(steps, status="ready"):
+        rev = call("list_parameters")["revision"]
+        return wait_for_plan(client, doc, call("preview_plan", revision=rev, steps=steps), status)
+
+    def parameter(name, kind, text):
+        return dict(name=name, kind=kind, formula=dict(text=text, lengthUnit="mm"))
+
+    def set_value(name, text):
+        return dict(command="maccad_edit_parameter", arguments=dict(
+            action="set", name=name, formula=dict(text=text, lengthUnit="mm")))
+
+    definitions = [
+        parameter("arm", "length", "80 mm"), parameter("tilt", "angle", "30 deg"),
+        parameter("rise", "length", "arm * sin(tilt)"),
+        parameter("reach", "length", "sqrt(arm * arm - rise * rise)"),
+        parameter("ratio", "number", "tan(45)"),
+        parameter("incline", "angle", "atan(rise / reach)"),
+        parameter("from_sine", "angle", "asin(rise / arm)"),
+        parameter("from_cosine", "angle", "acos(reach / arm)")]
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": dict(parameters=definitions)},
+        {"command": "maccad_create_sketch_geometry", "as": "base", "arguments": dict(plane="XY", entities=[],
+            profiles=[dict(id="envelope", shape="rectangle", x=0, y=0, width="arm * cos(tilt)", height="20 mm * ratio")])},
+        {"command": "maccad_extrude", "arguments": dict(sketch="$base", distance=1, distanceFormula="abs(-rise)")},
+        {"command": "maccad_list_parameters", "arguments": {}}]
+
+    def verify(plan, degrees):
+        rows = {p["name"]: p for p in plan["results"][-1]["items"]}
+        rise = 80 * math.sin(math.radians(degrees))
+        reach = 80 * math.cos(math.radians(degrees))
+        assert math.isclose(rows["rise"]["valueMM"], rise) and math.isclose(rows["reach"]["valueMM"], reach)
+        assert math.isclose(rows["ratio"]["value"], 1)
+        for name in ["incline", "from_sine", "from_cosine"]:
+            assert math.isclose(rows[name]["valueDegrees"], degrees)
+        assert_body_bounds(plan["bodies"][0], [0, 0, 0], [reach, 20, rise], tolerance=1e-5)
+        return rows
+
+    created = preview(steps)
+    initial = verify(created, 30)
+    original = call("apply_plan", planId=created["planId"])
+    tilt = initial["tilt"]["parameterID"]
+    renamed = preview([dict(command="maccad_edit_parameter", arguments=dict(
+        action="rename", parameterID=tilt, newName="opening")), set_value("opening", "45 deg"), steps[-1]])
+    updated = verify(renamed, 45)
+    assert updated["opening"]["parameterID"] == tilt and "sin(opening)" in updated["rise"]["formula"]["text"]
+    changed = call("apply_plan", planId=renamed["planId"])
+    assert changed["bodies"][0]["id"] == original["bodies"][0]["id"]
+    path = str(scratch / "Formula functions.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    doc = client.call("open_document", path=path)["id"]
+    before = call("get_model")
+    assert call("list_parameters")["items"] == renamed["results"][-1]["items"]
+    # Even a successful first edit must roll back if the next expression fails.
+    for name, text in [("reach", "sqrt(arm)"), ("rise", "sqrt(-1 mm * 1 mm)"),
+                       ("incline", "asin(2)"), ("ratio", "sin(arm)"), ("rise", "80 mm * cos(ratio)")]:
+        failed = preview([set_value("opening", "60 deg"), set_value(name, text)], "failed")
+        assert failed["completedSteps"] == 1
+    assert call("get_model") == before
     call("close_document")
 
 
@@ -2302,6 +2374,135 @@ def check_keyway(client, scratch):
     call("close_document")
 
 
+def keyhole_area(radius, width, span):
+    # Head disk minus the intercepted segment, plus straight neck and half-round cap.
+    h = width / 2
+    shoulder = math.sqrt(radius**2 - h**2)
+    segment = radius**2 * math.asin(h / radius) - h * shoulder
+    return math.pi * radius**2 - segment + width * (span - shoulder) + math.pi * h**2 / 2
+
+
+def check_keyhole(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def parameters(delta):
+        sizes = dict(head_x=-12-delta, head_y=-5+delta, head_dia=10+2*delta, neck=4+delta, slide=12+delta)
+        return [dict(name=k, kind="length", formula=dict(text=f"{v} mm", lengthUnit="mm")) for k, v in sizes.items()]
+
+    mount = dict(id="mount", shape="keyhole", x=-12, y=-5, diameter=10, width=4, centerDistance=12)
+    for bad in [dict(radius=5), dict(width=10), dict(centerDistance=5), dict(axis="horizontal")]:
+        trial = call("create_sketch_geometry", revision=0, plane="XY", entities=[], profiles=[dict(mount, **bad)])
+        wait_for_plan(client, doc, trial, "failed")
+    plate = dict(id="panel", shape="rectangle", anchor="center", x=0, y=0, width=60, height=40)
+    mount.update(x="head_x", y="head_y", diameter="head_dia", width="neck", centerDistance="slide")
+    across = dict(id="across", shape="keyhole", x=8, y=0, radius=5, width=4, centerDistance=12, side="right")
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": dict(parameters=parameters(0))},
+        {"command": "maccad_create_sketch_geometry", "as": "outline",
+         "arguments": dict(plane="XY", entities=[], profiles=[plate, mount])},
+        {"command": "maccad_edit_sketch_geometry", "arguments": dict(sketch="$outline",
+            edits=[dict(type="addProfile", profile=across)])},
+        {"command": "maccad_extrude", "arguments": dict(sketch="$outline", distance=3)}]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    _, outline, addition, _ = plan["results"]
+    first, second = outline["profiles"]["mount"], addition["profiles"]["across"]
+    for profile in [first, second]:
+        assert set(profile["constraintIDs"]) == {"anchor", "radius", "width", "centerDistance"}
+        assert len(profile["edgeIDs"]) == 4 and len(profile["constructionIDs"]) == 2
+
+    applied = call("apply_plan", planId=plan["planId"])
+    (body,) = applied["bodies"]
+    assert math.isclose(body["volumeMM3"], 3 * (60 * 40 - 2 * keyhole_area(5, 4, 12)), abs_tol=1e-5)
+    edit = dict(type="setDimension", constraint=second["constraintIDs"]["centerDistance"], field="scalar", value=14)
+    preview = call("edit_sketch_geometry", revision=applied["revision"], sketch=outline["featureID"], edits=[edit])
+    ready = wait_for_plan(client, doc, preview, "ready")
+    (longer,) = call("apply_plan", planId=ready["planId"])["bodies"]
+    assert math.isclose(body["volumeMM3"] - longer["volumeMM3"], 2 * 4 * 3, abs_tol=1e-5)
+    path = str(scratch / "Keyhole panel.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    saved = client.call("open_document", path=path)
+    doc = saved["id"]
+    (changed,) = call("set_parameters", revision=saved["revision"], parameters=parameters(1))["bodies"]
+    assert changed["id"] == body["id"]
+    assert math.isclose(changed["volumeMM3"], 3 * (60 * 40 - keyhole_area(6, 5, 13) - keyhole_area(5, 4, 14)), abs_tol=1e-5)
+    solved = call("get_sketch", sketch=outline["featureID"], expectedDegreesOfFreedom=0, limit=100)
+    curves = {item["id"]: item for item in solved["items"]}
+    for profile, center, end in [(first, [-13, -4], [-13, 9]), (second, [8, 0], [22, 0])]:
+        _, cap, _, head = (curves[key] for key in profile["edgeIDs"])
+        assert math.dist(head["localMM"]["center"], center) < 1e-6
+        assert math.dist(cap["localMM"]["center"], end) < 1e-6
+        assert all(curves[key]["construction"] for key in profile["constructionIDs"])
+    call("save_document")
+    call("close_document")
+
+
+def check_belt_path(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def dimensions(delta):
+        sizes = dict(drive_x=-delta, drive_y=delta, driver=18+delta, follower=10+2*delta, spacing=60+4*delta)
+        return [dict(name=k, kind="length", formula=dict(text=f"{v} mm", lengthUnit="mm")) for k, v in sizes.items()]
+
+    belt = dict(id="drive", shape="belt", x=0, y=0, firstRadius=18, secondRadius=10, centerDistance=60)
+    for bad in [dict(centerDistance=28), dict(secondRadius=0), dict(width=2)]:
+        trial = call("create_sketch_geometry", revision=0, plane="XY", entities=[], profiles=[dict(belt, **bad)])
+        wait_for_plan(client, doc, trial, "failed")
+    belt.update(x="drive_x", y="drive_y", firstRadius="driver", secondRadius="follower", centerDistance="spacing")
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": dict(parameters=dimensions(0))},
+        {"command": "maccad_create_sketch_geometry", "as": "path",
+         "arguments": dict(plane="XY", entities=[], profiles=[belt])},
+        {"command": "maccad_extrude", "arguments": dict(sketch="$path", distance=6,
+            thinWallPlacement="outside", thinWallThickness=2)}]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    sketch = plan["results"][1]["featureID"]
+    profile = plan["results"][1]["profiles"]["drive"]
+    ids = profile["constraintIDs"]
+    assert set(ids) == {"anchor", "firstRadius", "secondRadius", "centerDistance"}
+    assert len(profile["edgeIDs"]) == 4 and len(profile["constructionIDs"]) == 1
+
+    def check(model, x, y, first, second, spacing):
+        angle = math.asin((first - second) / spacing)
+        length = 2 * spacing * math.cos(angle) + first * (math.pi + 2*angle) + second * (math.pi - 2*angle)
+        solved = call("get_sketch", sketch=sketch, expectedDegreesOfFreedom=0)
+        curves = {item["id"]: item for item in solved["items"]}
+        edges = [curves[key] for key in profile["edgeIDs"]]
+        assert math.isclose(sum(e["lengthMM"] for e in edges), length, abs_tol=1e-6)
+        assert math.dist(edges[3]["localMM"]["center"], [x, y]) < 1e-6
+        assert math.dist(edges[1]["localMM"]["center"], [x + spacing, y]) < 1e-6
+        (body,) = model["bodies"]
+        height = max(first, second) + 2
+        assert_body_bounds(body, [x - first - 2, y - height, 0], [x + spacing + second + 2, y + height, 6], tolerance=1e-5)
+        # Offsetting the convex contact path by t adds area tL + πt².
+        assert math.isclose(body["volumeMM3"], 6 * (2 * length + 4 * math.pi), abs_tol=1e-5)
+        return length
+
+    applied = call("apply_plan", planId=plan["planId"])
+    assert math.isclose(profile["pathLengthMM"], check(applied, 0, 0, 18, 10, 60))
+    path = str(scratch / "Belt drive.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    saved = client.call("open_document", path=path)
+    doc = saved["id"]
+    changed = call("set_parameters", revision=saved["revision"], parameters=dimensions(1))
+    check(changed, -1, 1, 19, 12, 64)
+    edit = dict(type="setDimension", constraint=ids["secondRadius"], field="scalar", value=19)
+    preview = call("edit_sketch_geometry", revision=changed["revision"], sketch=sketch, edits=[edit])
+    ready = wait_for_plan(client, doc, preview, "ready")
+    equal = call("apply_plan", planId=ready["planId"])
+    check(equal, -1, 1, 19, 19, 64)
+    assert equal["bodies"][0]["id"] == applied["bodies"][0]["id"]
+    call("save_document")
+    call("close_document")
+
+
 def check_splined_shaft(client, scratch):
     doc = client.call("new_document")["id"]
 
@@ -2697,6 +2898,75 @@ def check_punch_grids(client, scratch):
     assert "punchRotation" not in json.dumps(call("get_model")["manifest"])
     assert "rotationDegrees" not in table()[0]
     change(dict(ref, rotationDegrees=10), "failed")
+    call("save_document")
+    call("close_document")
+
+
+def check_sheet_keyholes(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def parameters(span):
+        return [dict(name="slide", kind="length", formula=dict(text=f"{span} mm", lengthUnit="mm"))]
+
+    stock = dict(width=80, thickness=2, insideRadius=2, kFactor=0.5, runs=[120, 12], bendDegrees=[90])
+    opening = dict(kind="keyhole", run=1, along=25, across=20, diameter=10, centerDistance="slide",
+                   rotationDegrees=30, grid=dict(columns=2, rows=1, alongPitch=60))
+    rev = call("set_parameters", revision=0, parameters=parameters(12))["revision"]
+    for bad in [{}, dict(windowWidth=4), dict(neckWidth=10), dict(neckWidth=4, centerDistance=5)]:
+        call("sheet_metal", revision=rev, **stock, punches=[dict(opening, **bad)], error=True)
+    made = call("sheet_metal", revision=rev, **stock, punches=[dict(opening, neckWidth="slide / 3")])
+    feature = made["feature"]["id"]
+
+    def table():
+        return call("get_sheet_metal", featureID=feature)
+
+    def check_stock(model, width, span):
+        (body,) = model["bodies"]
+        area = made["flatLength"] * 80 - 2 * keyhole_area(5, width, span)
+        assert body["solidCount"] == 1 and math.isclose(body["volumeMM3"], 2 * area, abs_tol=1e-5)
+
+    check_stock(made, 4, 12)
+    rows = table()["punches"]
+    assert [p["flatCenter"] for p in rows] == [[25, 20], [85, 20]]
+    assert all(p["kind"] == "keyhole" and p["neckWidth"] == 4 and p["centerDistance"] == 12
+               and "windowWidth" not in p and "windowLength" not in p for p in rows)
+    seed = rows[0]["seedID"]
+
+    def change(status="ready", **patch):
+        preview = call("edit_sheet_metal", revision=table()["revision"], featureID=feature,
+                       punchEdits=[dict(action="update", id=seed, **patch)])
+        plan = wait_for_plan(client, doc, preview, status)
+        if status == "ready":
+            call("apply_plan", planId=plan["planId"])
+            return plan["results"][0]["punches"]
+
+    change("failed", windowWidth=5)
+    change("failed", kind="window", windowLength=20, diameter=2)
+    changed = change(neckWidth="slide / 2", ring=dict(count=2, centerAlong=55, centerAcross=40, rotateCopies=True))
+    assert all(p["seedID"] == seed and p["neckWidth"] == 6 for p in changed)
+    assert math.dist(changed[1]["flatCenter"], [85, 60]) < 1e-7
+    assert math.isclose(changed[1]["rotationDegrees"], 210)
+    path = str(scratch / "Keyhole punches.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    saved = client.call("open_document", path=path)
+    doc = saved["id"]
+    updated = call("set_parameters", revision=saved["revision"], parameters=parameters(14))
+    check_stock(updated, 7, 14)
+    assert all(p["neckWidth"] == 7 and p["centerDistance"] == 14 for p in table()["punches"])
+    report = scratch / "Keyhole punches.csv"
+    call("export_punch_csv", revision=updated["revision"], featureID=feature, path=str(report))
+    punches = list(csv.DictReader(report.read_text().splitlines()))
+    assert len(punches) == 2 and all(row["Shape"] == "keyhole" and float(row["Width_mm"]) == 7
+                                     and float(row["Length_mm"]) == 5 + 14 + 3.5 for row in punches)
+    round_holes = change(kind="round")
+    assert all("neckWidth" not in p and "centerDistance" not in p for p in round_holes)
+    assert not call("get_model")["manifest"]["features"][-1].get("expressions")
+    change("failed", neckWidth=4)
+    change(kind="keyhole", neckWidth=4, centerDistance=12)
     call("save_document")
     call("close_document")
 

@@ -2071,6 +2071,8 @@ final class PhaseTwoTests: XCTestCase {
         XCTAssertNotNil(Command.sketchFillet.prerequisite(in: document))
         XCTAssertNil(Command.search("add fillet", in: document).defaultCommand)
         XCTAssertEqual(Command.matching("circle", in: document), [.sketchTool(.circle)])
+        XCTAssertEqual(Command.matching("Semicircle", in: document), [.dimensionedArc])
+        XCTAssertFalse(Command.matching("LINE", in: document).contains(.sketchTool(.spline)))
         XCTAssertEqual(Command.search("new circle", in: document).defaultCommand, .sketchTool(.circle))
         document.cancelCommand()
         XCTAssertFalse(document.commandSearch)

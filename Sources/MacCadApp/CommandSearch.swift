@@ -52,7 +52,7 @@ struct CommandSearch: View {
         case makeInstanceIndependent, insertReusablePart, partLibrary, saveBodyToLibrary, saveComponentToLibrary, partsList
         case savedViews, studio, zebraStripes, draftAnalysis, blueprint, section, focusMode, saveOrExport, imageExport(SceneDocument.ImageExportSubject)
         case productConfigurations, manufacturingChecks, modelingWorkflows, dependencyInspector
-        case sketchPattern, sketchCircularPattern, dimensionedRectangle, angledRectangle, resizeRectangle, dimensionedSlot, dimensionedArc, dimensionedArcSlot
+        case sketchPattern, sketchCircularPattern, dimensionedRectangle, angledRectangle, resizeRectangle, dimensionedSlot, dimensionedKeyhole, dimensionedBelt, dimensionedArc, dimensionedArcSlot
         case dimensionedShaft, dimensionedKeyway, dimensionedSplinedShaft, regularPolygon, roundedRectangle, angledRoundedRectangle
         case sketchLocalRequest(SketchLocalRequest)
 
@@ -76,7 +76,7 @@ struct CommandSearch: View {
             case .gearRack: ("rack and pinion linear motion drive teeth module pitch pressure angle base thickness travel tooth thinning backlash clearance mounting extensions left right flat ends toothed length", "Finish the current edit")
             case .helicalCoil: ("spring helix spiral winding cylindrical conical cone tapered expanding narrowing solid round wire hollow tube pipe tubing wall thickness bore rectangular strip width flat ribbon square wire constant variable pitch progressive spacing turns fractional phase rise start end mean diameter right left hand", "Finish the current edit")
             case .matchingNut: ("nut acme trapezoidal lead screw threaded radial clearance", "Create a Lead Screw")
-            case .sheetMetal: ("bend table flange bracket channel unfold flat pattern blank K-factor DXF CSV SVG layout round punch perforation", "Finish the current edit")
+            case .sheetMetal: ("bend table flange bracket channel unfold flat pattern blank K-factor DXF CSV SVG layout round punch keyhole mounting slot perforation", "Finish the current edit")
             case .fastenerBlank: ("insert bolt screw smooth socket head hex allen metric unc unf hardware", "Finish the current edit")
             case .cut: ("pocket rectangular circular pattern array through face taper tapered draft angle multiple bodies multi body target scope capture intersecting", "Finish a closed sketch and create a body")
             case .fillet: ("round roundover radius edge variable radius stations multiple radii taper blend", solid)
@@ -191,6 +191,8 @@ struct CommandSearch: View {
                     $0.sketchRelationChoices.contains(kind) ? nil : "Select editable lines that can accept this relation"
                 }) { $0.beginSketchRelation(kind) }
             case .dimensionedSlot: Spec("Dimensioned Slot", "slotted hole obround capsule angle anchor center distance sketch", needTool) { $0.sketchTools.openPrecisionInput(.dimensionedSlot) }
+            case .dimensionedKeyhole: Spec("Dimensioned Keyhole", "key hole mounting slot hanger screw head diameter neck width center distance precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.dimensionedKeyhole) }
+            case .dimensionedBelt: Spec("Dimensioned Belt Path", "belt drive pulley pulleys tangent wrap length center distance precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.dimensionedBelt) }
             case .dimensionedArc: Spec("Dimensioned Arc", "parametric arc radius start angle sweep semicircle major arc bend guide rail path pattern precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.dimensionedArc) }
             case .dimensionedArcSlot: Spec("Dimensioned Arc Slot", "curved slot circular radial slotted hole round ends center path radius width start angle sweep precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.dimensionedArcSlot) }
             case .dimensionedShaft: Spec("Dimensioned D Shaft", "D-shaft D-shaped double-D double D shaft round bar opposing flats diameter bore hub motor precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.dimensionedShaft) }
@@ -337,7 +339,7 @@ struct CommandSearch: View {
             case .sketchChamfer: "Chamfer"
             case .sketch: "Sketch"
             case .modeling, .sketchTool(.point), .sketchTool(.line), .sketchTool(.rectangle), .sketchTool(.circle),
-                 .sketchTool(.arc), .sketchTool(.spline), .dimensionedRectangle, .angledRectangle, .dimensionedSlot, .dimensionedArc, .dimensionedArcSlot,
+                 .sketchTool(.arc), .sketchTool(.spline), .dimensionedRectangle, .angledRectangle, .dimensionedSlot, .dimensionedKeyhole, .dimensionedBelt, .dimensionedArc, .dimensionedArcSlot,
                  .dimensionedShaft, .dimensionedKeyway, .dimensionedSplinedShaft, .regularPolygon, .roundedRectangle, .angledRoundedRectangle,
                  .sketchPattern, .sketchCircularPattern,
                  .sketchOutline, .thinExtrude, .thinRevolve, .symmetricRevolve, .twoSidedRevolve: title
@@ -372,7 +374,7 @@ struct CommandSearch: View {
                 entries = SketchTools.Tool.allCases.map(Self.sketchTool) + [
                     .sketchMove, .sketchRotate, .sketchScale, .sketchPattern, .sketchCircularPattern, .sketchFillet, .sketchChamfer,
                     .sketchMirror, .sketchOutline, .projectEdge, .projectFaceBoundary,
-                    .dimensionedRectangle, .angledRectangle, .resizeRectangle, .dimensionedSlot, .dimensionedArc, .dimensionedArcSlot,
+                    .dimensionedRectangle, .angledRectangle, .resizeRectangle, .dimensionedSlot, .dimensionedKeyhole, .dimensionedBelt, .dimensionedArc, .dimensionedArcSlot,
                     .dimensionedShaft, .dimensionedKeyway, .dimensionedSplinedShaft, .regularPolygon, .roundedRectangle, .angledRoundedRectangle,
                     .imageExport(.sketch), .dependencyInspector
                 ]
@@ -394,6 +396,12 @@ struct CommandSearch: View {
             let titleQuery = words.joined(separator: " ")
             let insertionWords = words.count > 1 && ["add", "new"].contains(words[0].lowercased()) ? words.dropFirst() : []
             let insertedTitle = insertionWords.joined(separator: " ")
+            // Keep partial searches flexible. A named drawing tool should only
+            // find related words at their start (Circle vs. semicircle, Line vs. spline).
+            let toolName = (insertionWords.isEmpty ? titleQuery : insertedTitle).lowercased()
+            let exactTool = document.showsSketchCanvas && SketchTools.Tool.allCases.contains {
+                $0.rawValue.lowercased() == toolName
+            }
             let matches = entries.enumerated().compactMap { index, command -> (row: SearchResults.Row, order: (Int, Int, Int, Int))? in
                 let spec = command.spec
                 let text = "\(spec.title) \(spec.keywords)"
@@ -402,6 +410,10 @@ struct CommandSearch: View {
                 let isExactTitle = spec.title.localizedCaseInsensitiveCompare(titleQuery) == .orderedSame
                 let isExactInsertion = insertionTitle?.localizedCaseInsensitiveCompare(insertedTitle) == .orderedSame
                 guard isExactInsertion || terms.allSatisfy({ text.localizedCaseInsensitiveContains($0) }) else { return nil }
+                if exactTool && !isExactTitle && !isExactInsertion {
+                    let tokens = text.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+                    guard tokens.contains(where: { $0.hasPrefix(toolName) }) else { return nil }
+                }
                 let titleMatch = terms.allSatisfy { spec.title.localizedCaseInsensitiveContains($0) }
                 let group = isExactTitle ? 0 : isExactInsertion ? 1 : 2
                 let row = SearchResults.Row(command: command, prerequisite: spec.prerequisite(document))

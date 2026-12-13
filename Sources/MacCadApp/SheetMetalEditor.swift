@@ -28,7 +28,15 @@ struct SheetMetalDraft: Equatable {
         var alongFrom: SheetMetalParameters.Punch.AlongReference
         var acrossFrom: SheetMetalParameters.Punch.AcrossReference
         var along, across, diameter, span, windowLength, windowWidth: String
-        var kind: SheetMetalParameters.Punch.Kind
+        // Window width and neck width share a saved field, but have distinct defaults and formulas.
+        private var alternateWidth: String
+        var kind: SheetMetalParameters.Punch.Kind {
+            didSet {
+                if (kind == .keyhole) != (oldValue == .keyhole) {
+                    swap(&windowWidth, &alternateWidth)
+                }
+            }
+        }
         var skipped: Set<Int>
         var columns: Int {
             didSet {
@@ -81,6 +89,7 @@ struct SheetMetalDraft: Equatable {
             acrossPitch = Dimensions.format(source.grid?.acrossPitch ?? 2 * (source.halfSpan.y + spacing), unit: unit)
             windowLength = Dimensions.format(source.windowLength ?? source.diameter * 3, unit: unit)
             windowWidth = Dimensions.format(source.windowWidth ?? source.diameter * 2, unit: unit)
+            alternateWidth = Dimensions.format(source.kind == .keyhole ? source.diameter * 2 : source.diameter / 2, unit: unit)
             span = Dimensions.format(source.centerDistance ?? source.diameter, unit: unit)
         }
     }
@@ -259,12 +268,12 @@ struct SheetMetalDraft: Equatable {
                 along: p.kind.isEndNotch ? 0 : read(p.along, .punchAlong(p.id), .length, p.source.along),
                 across: p.kind == .cornerClip || (p.kind.isNotch && !p.kind.isEndNotch) ? 0 : read(p.across, .punchAcross(p.id), .length, p.source.across),
                 diameter: p.kind.usesDiamond ? 0 : read(p.diameter, .punchDiameter(p.id), .length, p.source.diameter), kind: p.kind,
-                centerDistance: p.kind == .slotAlong || p.kind == .slotAcross
+                centerDistance: p.kind == .slotAlong || p.kind == .slotAcross || p.kind == .keyhole
                     ? read(p.span, .punchSpan(p.id), .length, p.source.centerDistance ?? p.source.diameter) : nil,
                 windowLength: p.kind == .window || p.kind.isNotch
                     ? read(p.windowLength, .punchLength(p.id), .length, p.source.windowLength ?? p.source.diameter * 3) : nil,
-                windowWidth: p.kind == .window || p.kind.isNotch
-                    ? read(p.windowWidth, .punchWidth(p.id), .length, p.source.windowWidth ?? p.source.diameter * 2) : nil, grid: grid, ring: ring,
+                windowWidth: p.kind == .window || p.kind.isNotch || p.kind == .keyhole
+                    ? read(p.windowWidth, .punchWidth(p.id), .length, p.source.windowWidth ?? p.source.diameter * (p.kind == .keyhole ? 0.5 : 2)) : nil, grid: grid, ring: ring,
                 rotationDegrees: p.kind == .round || p.kind.isNotch ? 0 : read(p.rotation, .punchRotation(p.id), .angle, p.source.degrees),
                 skippedPositions: Array(p.skipped), alongFrom: p.alongFrom, acrossFrom: p.acrossFrom)
         }
@@ -460,13 +469,39 @@ struct SheetMetalEditor: View {
         if let exportError { Text(exportError).foregroundStyle(.red) }
     }
 
+    private var punchHelp: String {
+        let kinds = Set(draft.punches.map(\.kind))
+        var tips: [String] = []
+        if kinds.contains(.keyhole) {
+            tips.append("For keyholes, Along and Across locate the head center. Diameter sizes the head, Span measures between centers and Width sets the neck. Turn 0° points along the run, 90° across the sheet.")
+        }
+        if kinds.contains(.slotAlong) || kinds.contains(.slotAcross) {
+            tips.append("For slots, diameter is the width and span is the distance between end centers.")
+        }
+        if kinds.contains(.window) {
+            tips.append("For windows, enter the corner diameter, length and width. Use zero diameter for square corners.")
+        }
+        if kinds.contains(.hexagon) { tips.append("For hexagons, diameter is the distance across flats.") }
+        if kinds.contains(.cornerClip) {
+            tips.append("For corner clips, select Start or End and Near or Far. Length runs across the sheet and Width runs along the leg.")
+        }
+        if kinds.contains(.notch) || kinds.contains(.vNotch) { tips.append("For edge notches, choose Near or Far under From.") }
+        if kinds.contains(.endNotch) || kinds.contains(.endVNotch) { tips.append("For end notches choose the first run and Start or the last run and End.") }
+        if kinds.contains(where: { $0.isNotch && $0 != .cornerClip }) { tips.append("Length follows the edge and Width sets the depth.") }
+        if kinds.contains(.notch) || kinds.contains(.endNotch) { tips.append("Match the diameter to the notch length for a U-slot.") }
+        if kinds.contains(where: \.isVNotch) { tips.append("For a 90° V-notch, use a depth of half the length.") }
+        return tips.joined(separator: " ")
+    }
+
     private var punchEditor: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Punches and Edge Notches").font(.headline)
             Text("Choose where to measure Along and Across under From. Ring centers use the same references. Pitch and turn directions stay fixed. Enter lengths in \(unit.rawValue) or use parameter names.")
                 .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
-            Text("For slots, diameter is the width and span is the distance between end centers. For windows, enter the corner diameter, length and width. Use zero diameter for square corners. For hexagons, diameter is the distance across flats. For edge notches, choose Near or Far under From. For corner clips, select Start or End and Near or Far. Length runs across the sheet and Width runs along the leg. For end notches choose the first run and Start or the last run and End. Length follows the edge and Width sets the depth. Match the diameter to the notch length for a U-slot. For a 90° V-notch, use a depth of half the length.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            let help = punchHelp
+            if !help.isEmpty {
+                Text(help).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             if !draft.punches.isEmpty {
                 HStack {
                     Text("#").frame(width: 22)
@@ -491,6 +526,7 @@ struct SheetMetalEditor: View {
                                         Text("Round").tag(SheetMetalParameters.Punch.Kind.round)
                                         Text("Slot along").tag(SheetMetalParameters.Punch.Kind.slotAlong)
                                         Text("Slot across").tag(SheetMetalParameters.Punch.Kind.slotAcross)
+                                        Text("Keyhole").tag(SheetMetalParameters.Punch.Kind.keyhole)
                                         Text("Window").tag(SheetMetalParameters.Punch.Kind.window)
                                         Text("Hexagon").tag(SheetMetalParameters.Punch.Kind.hexagon)
                                         Text("Edge notch").tag(SheetMetalParameters.Punch.Kind.notch)
@@ -503,7 +539,7 @@ struct SheetMetalEditor: View {
                                     if punch.kind.isEndNotch {
                                         Text(punch.alongFrom == .start || punch.alongFrom == .outsideStart ? "Start edge" : "End edge")
                                     } else {
-                                        entry("Along run", $punch.along)
+                                        entry(punch.kind == .keyhole ? "Head center along run" : "Along run", $punch.along)
                                     }
                                     if punch.kind.isNotch {
                                         if punch.kind.isEndNotch && punch.kind != .cornerClip {
@@ -518,11 +554,17 @@ struct SheetMetalEditor: View {
                                         } else {
                                             entry("Notch corner diameter", $punch.diameter)
                                         }
+                                    } else if punch.kind == .keyhole {
+                                        entry("Head center across sheet", $punch.across)
+                                        entry("Head diameter", $punch.diameter).help("Diameter of the round opening for the fastener head.")
                                     } else {
                                         entry("Across sheet", $punch.across)
                                         entry(punch.kind == .hexagon ? "Across flats" : (punch.kind == .window ? "Corner diameter" : "Punch diameter"), $punch.diameter)
                                     }
-                                    if punch.kind == .window || punch.kind.isNotch {
+                                    if punch.kind == .keyhole {
+                                        entry("Center distance", $punch.span).help("Distance from the head center to the center of the rounded neck end.")
+                                        entry("Neck width", $punch.windowWidth).help("Width of the narrow slot for the fastener shank.")
+                                    } else if punch.kind == .window || punch.kind.isNotch {
                                         entry(punch.kind == .cornerClip ? "Across setback" : punch.kind.isNotch ? "Notch length" : "Window length", $punch.windowLength)
                                         entry(punch.kind == .cornerClip ? "Along setback" : punch.kind.isNotch ? "Notch depth" : "Window width", $punch.windowWidth)
                                     } else {
@@ -791,11 +833,9 @@ extension SheetMetalParameters {
                 let cut = Punch(id: id, run: run, along: point.x, across: point.y, diameter: kind == .round ? gap : diameter,
                                 kind: kind, centerDistance: kind == .round ? nil : previous?.centerDistance,
                                 windowLength: kind == .window ? previous?.windowLength : nil,
-                                windowWidth: kind == .window ? previous?.windowWidth : nil,
+                                windowWidth: kind == .window || kind == .keyhole ? previous?.windowWidth : nil,
                                 rotationDegrees: kind == .round ? 0 : previous?.degrees.truncatingRemainder(dividingBy: 360) ?? 0)
-                let margin = cut.cornerRadius + 0.01
-                let x = margin + cut.axisSpan.x, y = margin + cut.axisSpan.y
-                if point.x >= x && point.x <= length - x && point.y >= y && point.y <= width - y &&
+                if cut.fits(runLength: length, sheetWidth: width) &&
                     existing.allSatisfy({ cut.edgeGap(to: $0) >= 0.01 }) { return cut }
             }
         }

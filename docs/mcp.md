@@ -48,14 +48,15 @@ The tools available to a client come from the executable it starts. Use `tools/l
 
 | Task | Create or change | Verify or export |
 | --- | --- | --- |
-| Fit a transmission | [Spur gears](#create-and-edit-a-spur-gear), [profile shift](#shift-a-pinion-profile), [racks](#create-and-edit-a-gear-rack), [rack extensions](#extend-a-gear-rack), [pressure angle](#match-the-pressure-angle) | [Pair placement](#fit-two-spur-gears), [group clearances](#check-clearances-between-groups) |
+| Drive dimensions | [Parameter edits](#edit-a-single-parameter), [formula functions](#use-formula-functions) | [Trace dependencies](#trace-dependencies) |
+| Fit a transmission | [Belt paths](#sketch-a-belt-path), [spur gears](#create-and-edit-a-spur-gear), [profile shift](#shift-a-pinion-profile), [racks](#create-and-edit-a-gear-rack), [rack extensions](#extend-a-gear-rack), [pressure angle](#match-the-pressure-angle) | [Pair placement](#fit-two-spur-gears), [group clearances](#check-clearances-between-groups) |
 | Match a shaft and bore | [D profiles](#sketch-a-d-shaft-or-double-d-bore), [keyways](#sketch-a-keyed-shaft-and-matching-hub), [straight splines](#sketch-a-splined-shaft-or-bore) | [Profile dimensions](#inspect-a-solved-sketch), [measurements](#measure-trimmed-geometry) |
 | Wind wire, tube or strip | [Helical coil](#create-and-edit-a-helical-coil), [tube](#wind-a-hollow-tube), [strip](#wind-a-rectangular-strip), [taper](#taper-a-coil), [pitch](#vary-coil-pitch) | [Preview a change](#try-a-coil-edit), [compare the feature](#compare-a-feature) |
 | Repeat parts on a route | [Helical pattern](#pattern-a-body-along-a-helix), [path pattern](#copy-a-body-along-a-sketch-curve), [connected curves](#follow-connected-sketch-curves) | [Fixed pitch and seam gap](#set-a-fixed-pitch) |
 | Shape walls and edges | [Surface thickening](#thicken-one-surface-or-round-an-outer-shell), [thin revolutions](#revolve-a-thin-wall), [fillet stations](#vary-the-radius-at-several-stations) | [Draft analysis](#inspect-draft-angles), [section measurements](#measure-section-areas) |
 | Revise a sketch | [Dimensioned profiles](#build-dimensioned-profiles), [curve edits](#edit-a-saved-sketch), [projected edges](#project-a-single-edge) | [Solved geometry](#inspect-a-solved-sketch), [dependencies](#trace-dependencies), [before and after](#compare-a-feature) |
 | Shape a solid | [Sweeps](#sweep-a-section-along-a-route), [lofts](#edit-an-existing-loft), [shells](#edit-an-existing-shell), [patterns](#pattern-cutters-cut-a-plate-and-split-the-result) | [Section areas and moments](#measure-section-areas), [trimmed geometry](#measure-trimmed-geometry) |
-| Develop sheet metal | [Bends and punches](#edit-a-saved-sheet), [hems](#make-an-open-hem), [curls](#roll-an-edge-around-a-shaft) | [Flat DXF](#sheet-metal-and-flat-dxf), [SVG](#export-the-developed-blank-as-svg), [bend and punch CSV](#inspect-and-export-bend-stations) |
+| Develop sheet metal | [Bends and punches](#edit-a-saved-sheet), [keyholes](#punch-a-keyhole), [hems](#make-an-open-hem), [curls](#roll-an-edge-around-a-shaft) | [Flat DXF](#sheet-metal-and-flat-dxf), [SVG](#export-the-developed-blank-as-svg), [bend and punch CSV](#inspect-and-export-bend-stations) |
 | Assemble parts | [Part Library](#reuse-a-part-library-component), [joints](#define-and-edit-assembly-joints), [screw drives](#build-and-connect-a-screw-drive) | [Group clearances](#check-clearances-between-groups), [travel](#check-assembly-travel), [parts list](#inspect-and-export-a-parts-list) |
 | Prepare variants | [Product configurations](#compare-and-switch-product-configurations), [manufacturing corrections](#review-manufacturing-corrections) | [Fabrication packages](#export-configuration-archives), [shop drawings](#export-a-shop-drawing) |
 | Present a design | [Body finishes](#compare-body-finishes), [camera angles](#set-exact-camera-angles), [highlights](#shape-studio-highlights), [light filters](#filter-studio-lights) | [Zebra stripes](#inspect-zebra-stripes), [Studio PNG](#render-a-native-studio-image), [exploded PDF](#edit-an-exploded-layout-and-export-a-pdf) |
@@ -103,6 +104,38 @@ On a fresh [Spindle Cartridge](../Examples/README.md#trace-the-bolt-circle-on-ex
   {"command":"maccad_trace_dependencies","arguments":{"root":{"parameterID":"$renamed.parameterID"},"direction":"outputs"}}
 ]
 ```
+
+### Use formula functions
+
+Use functions in parameter definitions or directly in sketch and feature formulas. To see an angle drive several parts, open a copy of [Alula Scissor Lift](../Examples/README.md#175-alula-scissor-lift). For a smaller test, send the following steps to `maccad_preview_plan` in an empty document. The block shows the horizontal reach and vertical rise of an 80 mm arm.
+
+```json
+[
+  {"command":"maccad_set_parameters","arguments":{"parameters":[
+    {"name":"arm","kind":"length","formula":{"text":"80 mm","lengthUnit":"mm"}},
+    {"name":"tilt","kind":"angle","formula":{"text":"30 deg","lengthUnit":"mm"}},
+    {"name":"rise","kind":"length","formula":{"text":"arm * sin(tilt)","lengthUnit":"mm"}},
+    {"name":"reach","kind":"length","formula":{"text":"sqrt(arm * arm - rise * rise)","lengthUnit":"mm"}}
+  ]}},
+  {"command":"maccad_create_sketch_geometry","as":"base","arguments":{
+    "plane":"XY","entities":[],"profiles":[
+      {"id":"envelope","shape":"rectangle","x":0,"y":0,"width":"arm * cos(tilt)","height":20}
+    ]}},
+  {"command":"maccad_extrude","arguments":{"sketch":"$base","distance":1,"distanceFormula":"abs(-rise)"}},
+  {"command":"maccad_list_parameters","arguments":{}}
+]
+```
+
+The final result reports `rise` of 40 mm and `reach` of about 69.282 mm. The body should measure 69.282 × 20 × 40 mm. Apply the plan, then [set the angle](#edit-a-single-parameter) `tilt` to `45 deg`. Both reach and rise become about 56.569 mm. Renaming `tilt` updates references inside the function calls.
+
+| Functions | Input and result |
+| --- | --- |
+| `sin`, `cos`, `tan` | Supply an angle or a bare literal in degrees. The result is unitless. For a length, use `80 mm * sin(30)`. Define a named angle with `kind: "angle"`. |
+| `asin`, `acos`, `atan` | Supply a unitless value or a ratio such as `atan(rise / reach)`. Read the angle in `valueDegrees`. The inputs to `asin` and `acos` must be between −1 and 1 inclusive. |
+| `sqrt` | Supply a nonnegative value with even powers of each unit. For example, `sqrt(reach * reach + rise * rise)` gives a length. |
+| `abs` | Return the magnitude with the original units. For example, `abs(-5 mm)` gives 5 mm. |
+
+Use lowercase names and parentheses. Expressions such as `sqrt(arm)` and `tan(90)` fail validation. A failed preview leaves the committed model unchanged, including edits earlier in the plan.
 
 ### Trace dependencies
 
@@ -243,6 +276,8 @@ Use the `profiles` array in `maccad_create_sketch_geometry` for standard profile
 | [`arc`](#drive-a-guide-arc-with-dimensions) | Locate the center at `x`, `y`. Supply `radius` or `diameter`, plus `startAngleDegrees` and `sweepDegrees`. |
 | [`roundedRectangle`](#rotate-a-rectangle-about-its-anchor) | Use the same `anchor` and optional `angleDegrees` as a rectangle. Supply overall `width`, `height` and corner `radius`. |
 | `slot` | Locate the first cap center and specify overall `width` and `centerDistance`. Use `axis` of `horizontal` (default) or `vertical`, or specify `angleDegrees` counterclockwise from +X, strictly between 0 and 360. |
+| [`belt`](#sketch-a-belt-path) | Locate the first pulley center. Set `firstRadius`, `secondRadius`, `centerDistance` and the `side` toward the second pulley. The default is `right`. |
+| [`keyhole`](#sketch-a-keyhole-slot) | Locate the head center. Set its `radius` or `diameter`, neck `width` and `centerDistance` to the rounded end. Choose `side` from `top` (default), `right`, `bottom` or `left`. |
 | `arcSlot` | Locate the center of the circular path. Supply `pathRadius`, either `width` or cap `radius`, and both `startAngleDegrees` and `sweepDegrees`. |
 | `shaft` | Locate the circle center. Enter `radius` or `diameter` and the center-to-flat distance `flatOffset`. Choose `flat` from `top` (default), `right`, `bottom` or `left`. Set `doubleFlat` to `true` for two opposing flats. |
 | [`keyway`](#sketch-a-keyed-shaft-and-matching-hub) | Locate the circle center. Enter `radius` or `diameter`, the key `width`, and the center-to-floor `offset`. Choose `side` from `top` (default), `right`, `bottom` or `left`. |
@@ -343,6 +378,67 @@ Pass these steps to `maccad_preview_plan` to sweep a tube along a semicircle. Th
 Change `turn` to 190° and `guide_diameter` to 42 mm with `maccad_set_parameters`. The same tube now follows a 21 mm radius past the half turn. Its centerline grows from about 62.83 to 69.64 mm.
 
 `$route.profiles.bend.arc` and `$route.profiles.bend.edgeIDs.0` identify the same curve. Use that ID as `entity` in [Path Pattern](#copy-a-body-along-a-sketch-curve) or as the segment in [Sweep](#sweep-a-section-along-a-route). The construction lines are listed separately in `constructionIDs`. Use the `anchor`, `radius`, `startAngle` and `sweep` IDs under `profiles.bend.constraintIDs` to inspect or edit individual dimensions. An `addProfile` sketch edit returns the same fields.
+
+#### Sketch a belt path
+
+Use `shape: "belt"` to draw a closed, uncrossed path around two pulleys. Two straight runs meet the contact arcs tangentially. These `maccad_preview_plan` steps build a belt 2 mm thick and 6 mm wide. For a complete drive, open [Algedi Belt Drive](../Examples/README.md#174-algedi-belt-drive).
+
+```json
+[
+  {"command":"maccad_set_parameters","arguments":{"parameters":[
+    {"name":"spacing","kind":"length","formula":{"text":"60 mm","lengthUnit":"mm"}}
+  ]}},
+  {"command":"maccad_create_sketch_geometry","as":"path","arguments":{
+    "plane":"XY","entities":[],"profiles":[
+      {"id":"drive","shape":"belt","x":0,"y":0,"firstRadius":18,"secondRadius":10,
+       "centerDistance":"spacing","side":"right"}
+    ]}},
+  {"command":"maccad_extrude","arguments":{"sketch":"$path","distance":6,
+    "thinWallThickness":2,"thinWallPlacement":"outside"}}
+]
+```
+
+The first pulley center is at (0, 0) mm and the second at (60, 0) mm. Use `side` of `right`, `left`, `top` or `bottom` to locate the second center along local +X, −X, +Y or −Y. Both radii, the two coordinates and the center distance accept length formulas. Leave at least 0.001 mm between pulley rims.
+
+Check `profiles.drive.pathLengthMM` in the sketch result. It measures about 209.033 mm along the pulley contact surface. [Thin Wall Outside](#extrude-a-thin-wall-or-cut-a-slot-pattern) adds the belt stock outward from that path, keeping the inner face on the pulleys.
+
+Increase `spacing` to 64 mm after applying the plan. Read the solved sketch with `maccad_get_sketch` and sum `lengthMM` for the four IDs in `profiles.drive.edgeIDs`. The contact path grows to about 216.966 mm. Exclude the construction centerline. To edit a radius directly, pass `profiles.drive.constraintIDs.firstRadius` or `secondRadius` as the constraint ID in a scalar `setDimension` edit.
+
+#### Sketch a keyhole slot
+
+Use `keyhole` for a mounting slot with a round entry and a narrower neck. This plan cuts two openings in a 60 × 40 × 3 mm panel. The first slot points up and the second points right. Try the steps in an empty document or open [Phecda Keyhole Panel](../Examples/README.md#172-phecda-keyhole-panel) to inspect a complete example.
+
+```json
+[
+  {"command":"maccad_set_parameters","arguments":{"parameters":[
+    {"name":"slide","kind":"length","formula":{"text":"12 mm","lengthUnit":"mm"}}
+  ]}},
+  {"command":"maccad_create_sketch_geometry","as":"panel","arguments":{
+    "plane":"XY","entities":[],"profiles":[
+      {"id":"plate","shape":"rectangle","anchor":"center","x":0,"y":0,"width":60,"height":40},
+      {"id":"mount","shape":"keyhole","x":-12,"y":-5,"diameter":10,"width":4,"centerDistance":"slide"}
+    ]}},
+  {"command":"maccad_edit_sketch_geometry","as":"second","arguments":{
+    "sketch":"$panel","edits":[{"type":"addProfile","profile":{
+      "id":"across","shape":"keyhole","x":8,"y":0,"radius":5,"width":4,"centerDistance":12,"side":"right"}
+    }]}},
+  {"command":"maccad_extrude","arguments":{"sketch":"$panel","distance":3}}
+]
+```
+
+The `x` and `y` coordinates locate the head center. Measure `centerDistance` to the center of the round end, which has radius `width / 2`. The first end center is at (−12, 7) mm. Increase `slide` to 14 mm to move it to (−12, 9) mm. The longer opening removes another 24 mm³ of stock.
+
+Use a neck width of at least 0.002 mm and at least 0.001 mm less than the head diameter. Set the center distance at least 0.001 mm beyond the head radius. All five lengths accept formulas.
+
+The first sketch step returns `profiles.mount`. Its `edgeIDs` identify the first wall, end arc, return wall and head arc in order. The `constructionIDs` identify the centerline and end diameter. Under `constraintIDs`, use `anchor` to edit `x` or `y` and the scalar IDs `radius`, `width` or `centerDistance` to resize the slot. The head always uses a radius constraint, even when created with `diameter`.
+
+To lengthen only the second slot, insert this step before Extrude. For an existing sketch, substitute the saved sketch and constraint IDs for the plan references.
+
+```json
+{"command":"maccad_edit_sketch_geometry","arguments":{"sketch":"$panel","edits":[
+  {"type":"setDimension","constraint":"$second.profiles.across.constraintIDs.centerDistance","field":"scalar","value":14}
+]}}
+```
 
 #### Sketch an arc slot
 
@@ -2185,6 +2281,36 @@ For a slot, add `kind` of `slotAlong` or `slotAcross` and a positive `centerDist
 ```
 
 For a saved slot, update just `centerDistance` by ID with `maccad_edit_sheet_metal`. Changing its `kind` to `round` removes the span formula and keeps the diameter, center and ID. Omit `centerDistance` for round holes.
+
+### Punch a keyhole
+
+Use `kind: "keyhole"` on a straight run. The `along` and `across` dimensions locate the center of the large opening. Set `diameter` for the head, `neckWidth` for the narrow slot, and `centerDistance` from head center to round end center. At zero rotation the slot points along the run. At 90° it points across the sheet toward +Y.
+
+Try these steps in `maccad_preview_plan` in an empty document, or inspect the [Gacrux Mounting Rail](../Examples/README.md#173-gacrux-mounting-rail).
+
+```json
+[
+  {"command":"maccad_set_parameters","arguments":{"parameters":[
+    {"name":"slide","kind":"length","formula":{"text":"12 mm","lengthUnit":"mm"}}
+  ]}},
+  {"command":"maccad_sheet_metal","as":"rail","arguments":{
+    "width":80,"thickness":2,"insideRadius":2,"kFactor":0.5,"runs":[120,12],"bendDegrees":[90],
+    "punches":[{"kind":"keyhole","run":1,"along":25,"across":20,"diameter":10,
+      "neckWidth":"slide / 3","centerDistance":"slide","rotationDegrees":30,
+      "grid":{"columns":2,"rows":1,"alongPitch":60}}]}},
+  {"command":"maccad_get_sheet_metal","arguments":{"featureID":"$rail.featureID"}}
+]
+```
+
+In the last result, check `punches` for two 4 mm necks and `flatCenter` values of [25, 20] and [85, 20] mm. To widen both necks to 6 mm, apply the plan and send `maccad_edit_sheet_metal` the current document, revision, feature ID and the following edit using the pattern's `seedID`.
+
+```json
+{"punchEdits":[{"action":"update","id":"<seedID>","neckWidth":"slide / 2"}]}
+```
+
+Keep the neck at least 0.02 mm wide and at least 0.02 mm narrower than the head. Set the center distance at least 0.01 mm beyond the head radius. Omit `windowWidth` and `windowLength`. For a [ring](#repeat-sheet-punches), use `rotateCopies: true` to turn each neck with the pattern.
+
+In the punch CSV, `Radius_mm` gives the head radius, `Width_mm` the neck width and `Length_mm` the full distance from the back of the head to the tip of the rounded end. To make the same opening in a regular solid, [sketch a keyhole slot](#sketch-a-keyhole-slot).
 
 ### Punch rounded windows
 

@@ -12,6 +12,10 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Drive a mechanism with one angle | [Raise the Alula table](#175-alula-scissor-lift) | [Formula functions](../docs/solid-modeling.md#drive-a-mechanism-with-formulas) |
+| Resize a belt drive | [Swap the larger pulley on Algedi](#174-algedi-belt-drive) | [Dimensioned Belt Path](../docs/sketching.md#sketch-a-belt-path) |
+| Lay out a folded mounting rail | [Lengthen six keyholes on Gacrux](#173-gacrux-mounting-rail) | [Keyhole punch](../docs/solid-modeling.md#punch-a-keyhole) |
+| Hang a removable panel | [Slide the screws into the Phecda keyholes](#172-phecda-keyhole-panel) | [Dimensioned Keyhole](../docs/sketching.md#sketch-a-keyhole-slot) |
 | Make room for mounting screws | [Lengthen one end of the Rasalas rack](#171-rasalas-rack-slide) | [Mounting extensions](../docs/solid-modeling.md#extend-a-gear-rack) |
 | Fit small gears | [Shift a 12-tooth pinion](#165-menkent-twin-pinion) | [Check a planetary drive](#157-ankaa-planetary-drive) |
 | Inspect a section | [Find the plate centroid](#find-the-section-centroid-on-example-01) | [Show principal axes](#watch-the-principal-axes-turn) |
@@ -2150,3 +2154,52 @@ Open the [twin helix](163%20Almach%20Twin%20Helix.maccad) and recall **Light fro
 1. Open a copy and recall **Rack and pinion**. Find the round hole at the left end and the slot on the right.
 2. In **Model → Parameters…**, change `right_pad` from **26 mm** to **42 mm**. The rack and the slot grow 16 mm to the right. The left end stays at **−68.265 mm**. Check **Travel rack** against **Drive pinion** for about **0.075 mm** clearance in both positions.
 3. Set `stroke` to **6 mm**. Now both ends move 6 mm to the right, the screw seats follow, and the pinion turns about **14.32°**.
+
+### 172 Phecda Keyhole Panel
+
+[Editable vent panel](172%20Phecda%20Keyhole%20Panel.maccad) · [Dimensioned Keyhole](../docs/sketching.md#sketch-a-keyhole-slot) · [MCP](../docs/mcp.md#sketch-a-keyhole-slot)
+
+| Ready to lift off | Seated 14 mm up the slot |
+| --- | --- |
+| [![Two screw heads centered in the round openings on the left of the vent panel](screenshots/172-phecda.png)](screenshots/172-phecda.png) | [![The screws sit in the necks and leave the round openings exposed](screenshots/172-phecda-seated.png)](screenshots/172-phecda-seated.png) |
+
+1. Open a copy and recall **Slot detail**. The right pair of keyholes shows the full profile. On the left, each 11 mm screw head fits through a 13 mm opening.
+2. In **Model → Parameters…**, change `slide` from **0 mm** to **14 mm** and choose **Preview → Apply**. Both screws move to the narrow ends. Check **Vent panel** against **Stem 1**. Clearance falls from **4 mm** to **0.5 mm**.
+3. Reduce `neck` from **6 mm** to **5.5 mm**. Clearance drops to **0.25 mm** while the head openings stay the same size.
+
+### 173 Gacrux Mounting Rail
+
+[Editable sheet](173%20Gacrux%20Mounting%20Rail.maccad) · [Keyhole punch](../docs/solid-modeling.md#punch-a-keyhole) · [MCP](../docs/mcp.md#punch-a-keyhole) · [Original DXF](drawings/gacrux.dxf) · [SVG](drawings/gacrux.svg) · [Punch CSV](drawings/gacrux.csv)
+
+| Folded with 14 mm between centers | Flat with 22 mm between centers |
+| --- | --- |
+| [![A copper-colored rail with three radial vents and two mounting feet](screenshots/173-gacrux.png)](screenshots/173-gacrux.png) | [![The unfolded blank with six longer keyholes along its two edges](screenshots/173-gacrux-flat.png)](screenshots/173-gacrux-flat.png) |
+
+1. Open a copy and recall **Mounting feet**. Each foot has three 13 mm entry holes on 60 mm centers. The 6 mm necks all point the same way.
+2. In **Model → Parameters…**, change `travel` from **14 mm** to **22 mm** and choose **Preview → Apply**. Each keyhole grows from **23.5 mm** to **31.5 mm** overall. The round entries stay put.
+3. Select the sheet, choose **Edit Feature → Flat** and inspect **Blank Layout…**. The blank still measures **176.127 × 180 mm**. Compare **Punch CSV…** with the original above. All six keyholes retain their coordinates and 90° direction.
+
+### 174 Algedi Belt Drive
+
+[Editable drive](174%20Algedi%20Belt%20Drive.maccad) · [Dimensioned Belt Path](../docs/sketching.md#sketch-a-belt-path) · [MCP](../docs/mcp.md#sketch-a-belt-path)
+
+| Larger driver | Equal pulleys | Larger follower |
+| --- | --- | --- |
+| [![A black belt wrapped around a large bronze drive pulley and a smaller titanium pulley](screenshots/174-algedi.png)](screenshots/174-algedi.png) | [![The two belt runs become parallel at equal radii](screenshots/174-algedi-equal.png)](screenshots/174-algedi-equal.png) | [![The longer contact arc moves to the right pulley](screenshots/174-algedi-reversed.png)](screenshots/174-algedi-reversed.png) |
+
+1. Open a copy and recall **Belt line**. The bronze pulley has a **34 mm** radius and the titanium pulley an **18 mm** radius. Edit **Belt outline** to see a contact length of **373.829 mm**. Close the sketch.
+2. In **Model → Parameters…**, set `spacing` to **116 mm** and choose **Preview → Apply**. The right carriage slides out 12 mm and the contact length increases to **397.573 mm**.
+3. Set `driver` to **18 mm**. With equal radii, the straight runs become parallel and each pulley carries half a turn. The contact length is **345.097 mm**.
+4. Set `follower` to **30 mm** and `gauge` to **4 mm**. The longer arc moves to the right and the belt thickens outward. Check **Belt** against each pulley for zero gap and zero overlap.
+
+### 175 Alula Scissor Lift
+
+[Editable lift](175%20Alula%20Scissor%20Lift.maccad) · [Formula functions](../docs/solid-modeling.md#drive-a-mechanism-with-formulas) · [MCP](../docs/mcp.md#use-formula-functions)
+
+| 24° · Scissor action | 54° · Raised table |
+| --- | --- |
+| [![Alula’s slotted blue table on folded bronze and steel arms](screenshots/175-alula.png)](screenshots/175-alula.png) | [![The pins slide toward the fixed hinges as the table rises](screenshots/175-alula-raised.png)](screenshots/175-alula-raised.png) |
+
+1. Open a copy and recall **Scissor action**. In **Model → Parameters…**, find `span` and `rise`. Both use the same **130 mm** arm length and **24°** tilt.
+2. Change only `tilt` to **54 deg**. Choose **Preview → Apply**, then recall **Raised table**. The view sets the camera. The formulas set the height.
+3. The distance between the lower pins falls from **118.761 mm** to **76.412 mm**. The gap from **Base** to **Table** grows from **74.876 mm** to **127.172 mm**. Check **Lower slide pin** against **Front Lower track** for **0.1 mm** clearance in either position.

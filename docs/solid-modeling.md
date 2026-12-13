@@ -91,6 +91,28 @@ Select a part to show its available actions. Right-click the part for the full m
 - Use **Filter parameters** to find a parameter by name. For example, searching for `stock width` shows `stock_width`. Change or clear the filter as you edit different parameters. Preview and Apply evaluate all draft edits together. A parameter link in the **Uses** list scrolls to that parameter and clears the filter if needed. **Add Parameter** remains available above the list.
 - Click a parameter name to rename it. **Apply** updates its references throughout the document in one undo step. Click the link count beside a parameter to see dependent parameters, features with linked formulas, and later features that use their results.
 
+### Drive a mechanism with formulas
+
+In the [Alula Scissor Lift](../Examples/README.md#175-alula-scissor-lift), one angle raises the table and moves the sliding pins. Open **Model → Parameters…** and choose **Functions** (ƒ) for a worked example with selectable expressions. To recreate the lift calculations, add these four parameters in order.
+
+| Name | Kind | Formula | At 24° |
+| --- | --- | --- | --- |
+| `arm` | Length | `130 mm` | 130 mm |
+| `tilt` | Angle | `24 deg` | 24° |
+| `span` | Length | `arm * cos(tilt)` | 118.761 mm |
+| `rise` | Length | `arm * sin(tilt)` | 52.876 mm |
+
+Use `span` for the horizontal distance between the lower pins and `rise` for the vertical distance between the lower and upper pins. Set `tilt` to **54 deg** and choose **Preview**. The lift gets taller as the pins move closer together. Choose **Apply** to keep the position.
+
+| Function | Input and result | Try it |
+| --- | --- | --- |
+| `sin`, `cos`, `tan` | An angle gives a number. Bare literals use degrees. | `80 mm * sin(30 deg)` gives 40 mm. Use a named length or include the length unit. |
+| `asin`, `acos`, `atan` | A number or ratio gives an angle. | `atan(rise / span)` recovers the arm angle. |
+| `sqrt` | Square root of a nonnegative value. Unit powers must be even. | `sqrt(span * span + rise * rise)` gives the 130 mm arm length. |
+| `abs` | Magnitude with the same units. | `abs(rise - span)` gives the absolute difference. |
+
+Use lowercase function names. The editor flags invalid values such as `tan(90 deg)`, `asin(2)` or `sqrt(-1)`. For a complete modeling plan see [Use formula functions with MCP](mcp.md#use-formula-functions).
+
 ### Repair a missing parameter link
 
 Use **Model → Parameters…**, then remove the parameter and choose **Preview**. Review any affected features before applying the deletion. MacCad keeps the original link in each expression, including when another parameter later uses the same name. Affected features show a repair diagnostic. Independent solids can still rebuild and export, and the part remains saveable.
@@ -971,7 +993,8 @@ On the [Castor deck](../Examples/README.md#105-castor-twin-dial), one shaft hole
 Open **Sheet Metal → Blank Layout… → Punch CSV…**. The file lists each physical opening in **Inspect** order, including all grid and ring copies. It describes the sheet feature before any downstream cuts. Coordinates and dimensions use millimeters, including in inch documents.
 
 - **FlatX** and **FlatY** start at the lower-left corner of the blank. **Along** starts at the incoming tangent of the numbered run. **Across** starts at the sheet edge.
-- **Length** and **Width** are overall dimensions before rotation. **Radius** is the end, corner or hole radius. **CenterDistance** applies only to slots.
+- **Length** and **Width** are overall dimensions before rotation. **Radius** is the end, corner or hole radius. **CenterDistance** measures the span between end centers for slots and keyholes.
+- A **keyhole** row locates the head center. **Length** spans the entire opening, **Width** is the neck width and **Radius** is the head radius. **Axis** points toward the narrow end.
 - **Turn** is the signed rotation from the chosen starting orientation. **Axis** measures the length direction from flat +X. A slot across the sheet starts at 90°. A 10° turn therefore gives a 100° axis. Both angle fields are empty for circles.
 - **PunchID** identifies the opening across parameter changes. Use it to compare exports after an edit.
 
@@ -1043,6 +1066,17 @@ Choose **Punches… → Add Punch**. Set **Shape** to **Slot along** for a slot 
 - **Add Punch** tries to continue the previous slot with its current dimensions. Switch a row to **Round** to remove its slot length.
 - The [Lynx tray](../Examples/README.md#52-lynx-instrument-tray) uses both directions. Its DXF contains two straight lines and two semicircular arcs per slot on CUT. The SVG represents the same outline with a rounded rectangle.
 
+### Punch a keyhole
+
+Give a folded bracket a quick-release mount like the [Gacrux rail](../Examples/README.md#173-gacrux-mounting-rail). A sheet punch follows its wall as you bend the part and appears in the flat exports. For a machined panel, use a [sketched keyhole](sketching.md#sketch-a-keyhole-slot).
+
+1. In **Sheet Metal → Punches… → Add Punch**, choose **Keyhole** under **Shape**. Use **Run**, **Along** and **Across** to place the center of the large round entry.
+2. Enter **13 mm** for **Diameter**, **14 mm** for **Span / Length** and **6 mm** for **Width**. These size the head opening, the distance between centers and the narrow neck. The overall length is 6.5 + 14 + 3 = **23.5 mm**.
+3. Leave **Turn (°)** at **0°** to point along the run or enter **90°** to point across the sheet. A [grid](#repeat-a-punch-in-a-grid) keeps the necks parallel. On a ring, choose **Rotate copies** to turn each neck with its position.
+4. Choose **Done** and inspect the outline in **Blank Layout…**. Compare **Folded** and **Flat**, then choose **Apply**. Use [Punch CSV](#export-punch-coordinates) to check the dimensions or [MCP](mcp.md#punch-a-keyhole) to repeat the operation.
+
+Keep the neck at least 0.02 mm wide and at least 0.02 mm narrower than the head. The center distance must exceed the head radius by at least 0.01 mm. Leave 0.01 mm or more between the whole cut and any edge, bend tangent or neighboring cut.
+
 ### Punch rounded windows
 
 Choose **Punches… → Add Punch** and set **Shape** to **Window**. Pick a straight run and locate the center with **Along** and **Across**. For a 52 × 42 mm opening with 5 mm corner radii, enter **10** for **Diameter**, **52** for **Span / Length** and **42** for **Width** in a millimeter document.
@@ -1101,7 +1135,7 @@ Open **Blank Layout…** from the Sheet Metal editor to inspect the current inpu
 
 Click a hole, slot, window or bend line, or choose its number in **Inspect**. Slots show width and overall length. Punch coordinates start at the lower-left corner of the blank. Bend positions use the same X origin. Click empty space to return to the stock summary.
 
-Choose **Export SVG…** for a full-scale vector file. **Cuts Only…** includes the perimeter with [notches](#cut-edge-notches) and [clipped corners](#clip-a-sheet-corner), plus round holes, slots, windows and [hexagonal punches](#punch-hexagonal-openings). **Cuts and Bend Lines…** adds separate BEND_UP and BEND_DOWN groups. Keep these groups out of the cutting operation. The files use millimeters in every display unit. Try [Cygnus](../Examples/README.md#48-cygnus-vent-bridge) and select punch 22.
+Choose **Export SVG…** for a full-scale vector file. **Cuts Only…** includes the perimeter with [notches](#cut-edge-notches) and [clipped corners](#clip-a-sheet-corner), plus round holes, slots, [keyholes](#punch-a-keyhole), windows and [hexagonal punches](#punch-hexagonal-openings). **Cuts and Bend Lines…** adds separate BEND_UP and BEND_DOWN groups. Keep these groups out of the cutting operation. The files use millimeters in every display unit. Try [Cygnus](../Examples/README.md#48-cygnus-vent-bridge) and select punch 22.
 
 ### Read a bend table
 

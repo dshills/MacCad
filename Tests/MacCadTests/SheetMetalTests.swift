@@ -279,6 +279,95 @@ final class SheetMetalTests: XCTestCase {
         }
     }
 
+    @MainActor func testKeyholeRingRetainsAnalyticalCutsThroughFoldAndExports() async throws {
+        let seed = SheetMetalParameters.Punch(run: 2, along: 60, across: 40, diameter: 10,
+            kind: .keyhole, centerDistance: 12, windowWidth: 6,
+            ring: .init(count: 4, centerAlong: 40, centerAcross: 40, rotateCopies: true), rotationDegrees: 30)
+        func sheet(flat: Bool) throws -> SheetMetalParameters {
+            try SheetMetalParameters(width: 80, thickness: 2, insideRadius: 3, kFactor: 0.5, runs: [14, 80],
+                                     bendDegrees: [90], flat: flat, punches: [seed])
+        }
+        let formed = try sheet(flat: false), flat = try sheet(flat: true)
+        XCTAssertEqual(flat.cutouts.map(\.degrees), [30, 120, 210, 300])
+        XCTAssertEqual(flat.cutouts.map(\.id), formed.cutouts.map(\.id))
+        // Subtract the removed circular segment from the head, then add
+        // the two parallel walls' rectangle and the semicircular cap.
+        let angle = atan2(3.0, 4.0)
+        let area = 25 * (Double.pi - angle) + 12 + 6 * (12 - 4) + 4.5 * Double.pi
+        let volume = 2 * (flat.flatLength * flat.width - 4 * area)
+        let history = makeHistory()
+        let (body, feature) = try await addBody(.sheetMetal(formed), inputs: [], to: history)
+        XCTAssertEqual(body.scene.properties.volume, volume, accuracy: 1e-5)
+        try await editFeature(feature.id, in: history) { $0.parameters = .sheetMetal(flat) }
+        let replay = try await roundTrip(history, named: "Keyhole ring.maccad")
+        XCTAssertEqual(try firstBody(in: replay).scene.properties.volume, volume, accuracy: 1e-5)
+        guard case .sheetMetal(let saved) = replay.package.manifest.features.first?.parameters else { return XCTFail() }
+        XCTAssertEqual(saved, flat)
+
+        let curves = try SketchDXF.decode(flat.flatDXF(includeBends: false)).entities.map(\.curve)
+        XCTAssertEqual(curves.filter { $0.kind == .line }.count, 12)
+        var heads = [Point2](), caps = [Point2]()
+        for case .arc(let center, let radius, _, let sweep) in curves {
+            if radius > 4 {
+                XCTAssertEqual(radius, 5, accuracy: 1e-8)
+                XCTAssertEqual(sweep, 2 * (.pi - angle), accuracy: 1e-8)
+                heads.append(center)
+            } else {
+                XCTAssertEqual(radius, 3, accuracy: 1e-8)
+                XCTAssertEqual(sweep, .pi, accuracy: 1e-8)
+                caps.append(center)
+            }
+        }
+        for (cut, head) in zip(flat.cutouts, flat.flatPunchCenters) {
+            let cap = head + Point2(cos(cut.rotation), sin(cut.rotation)) * 12
+            XCTAssertTrue(heads.contains { simd_distance($0, head) < 1e-6 })
+            XCTAssertTrue(caps.contains { simd_distance($0, cap) < 1e-6 })
+        }
+        let svg = String(decoding: flat.flatSVG(includeBends: false), as: UTF8.self)
+        XCTAssertEqual(svg.components(separatedBy: " A 5.0 5.0 0 1 0 ").count, 5)
+        XCTAssertEqual(svg.components(separatedBy: " A 3.0 3.0 0 0 0 ").count, 5)
+        let rows = String(decoding: flat.punchCSV(), as: UTF8.self).components(separatedBy: "\r\n")
+        let fields = rows[4].components(separatedBy: ",")
+        XCTAssertEqual(fields[2], "keyhole")
+        XCTAssertEqual(fields[7...13].compactMap(Double.init), [20, 6, 5, 300, 300, 12, 2])
+    }
+
+    func testKeyholeGridChecksAsymmetricClearancesAndDrivenDimensions() throws {
+        typealias Punch = SheetMetalParameters.Punch
+        func sheet(_ cuts: [Punch]) throws -> SheetMetalParameters {
+            try SheetMetalParameters(width: 40, thickness: 2, insideRadius: 3, kFactor: 0.5,
+                                     runs: [42, 10], bendDegrees: [90], punches: cuts)
+        }
+        let seed = Punch(run: 1, along: 6, across: 10, diameter: 10, kind: .keyhole, centerDistance: 10,
+                         windowWidth: 4, grid: .init(columns: 2, rows: 1, alongPitch: 22))
+        let nearNeck = Punch(run: 1, along: 13, across: 13.02, diameter: 2)
+        XCTAssertEqual(seed.edgeGap(to: nearNeck), 0.02, accuracy: 1e-10)
+        _ = try sheet([nearNeck, seed])
+        let crossed = Punch(run: 1, along: 13, across: 17, diameter: 6, kind: .keyhole,
+                            centerDistance: 14, windowWidth: 2, rotationDegrees: -90)
+        XCTAssertThrowsError(try sheet([seed, crossed]))
+        XCTAssertThrowsError(try sheet([seed, .init(run: 1, along: 38, across: 13, diameter: 2)]))
+        let raw = Feature.Parameters.sheetMetal(try sheet([seed]))
+        let fields = Dictionary(uniqueKeysWithValues: raw.expressionFields)
+        XCTAssertEqual(fields[.punchWidth(seed.id)], .length)
+        XCTAssertNil(fields[.punchLength(seed.id)])
+        let neck = FeatureExpression(field: .punchWidth(seed.id), formula: try .init("neck", unit: .mm))
+        let reach = FeatureExpression(field: .punchSpan(seed.id), formula: try .init("11 mm", unit: .mm))
+        func edit(_ value: Double) throws -> Feature.Parameters {
+            try raw.resolving([neck, reach], parameters: ["neck": .init(kind: .length, value: value)])
+        }
+        guard case .sheetMetal(let resized) = try edit(5) else { return XCTFail() }
+        XCTAssertEqual(resized.cutouts.map(\.windowWidth), [5, 5])
+        XCTAssertEqual(resized.cutouts.map(\.centerDistance), [11, 11])
+        XCTAssertThrowsError(try edit(6)) // Second cap would touch the bend tangent.
+        for (w, d) in [(0.019, 12.0), (9.99, 12), (4, 5.009)] {
+            XCTAssertThrowsError(try sheet([.init(run: 1, along: 12, across: 12, diameter: 10,
+                kind: .keyhole, centerDistance: d, windowWidth: w)]))
+        }
+        XCTAssertThrowsError(try sheet([.init(run: 1, along: 12, across: 12, diameter: 10,
+            kind: .keyhole, centerDistance: 12, windowLength: 18, windowWidth: 4)]))
+    }
+
     @MainActor func testHexPunchMeasuresAcrossFlatsAndExportsSixEdgesThroughFold() async throws {
         typealias Punch = SheetMetalParameters.Punch
         let hex = Punch(run: 2, along: 12, across: 12, diameter: 10, kind: .hexagon,

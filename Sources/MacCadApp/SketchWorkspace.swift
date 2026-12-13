@@ -692,7 +692,7 @@ final class SketchTools: ObservableObject {
     }
 
     enum PrecisionInput: Hashable {
-        case dimensionedRectangle, angledRectangle, dimensionedSlot, dimensionedArc, dimensionedArcSlot
+        case dimensionedRectangle, angledRectangle, dimensionedSlot, dimensionedKeyhole, dimensionedBelt, dimensionedArc, dimensionedArcSlot
         case dimensionedShaft, dimensionedKeyway, dimensionedSplinedShaft, regularPolygon, roundedRectangle, angledRoundedRectangle
 
         var panel: Self {
@@ -3281,6 +3281,36 @@ extension SceneDocument {
         }
     }
 
+    func addDimensionedKeyhole(centerX: SketchDimensionInput, centerY: SketchDimensionInput,
+                               diameter: SketchDimensionInput, width: SketchDimensionInput,
+                               centerDistance: SketchDimensionInput, side: SketchDraft.ShaftFlat = .top) {
+        editSketchWithFormulas(selectAddedProfile: true) { draft, formulas in
+            let radius = try diameter.asRadius()
+            let dims = try draft.positionedKeyhole(center: Point2(centerX.value, centerY.value), radius: radius.value,
+                                                   width: width.value, centerDistance: centerDistance.value, side: side)
+            formulas[.coordinate(dims.anchor, 0)] = centerX.formula
+            formulas[.coordinate(dims.anchor, 1)] = centerY.formula
+            formulas[.scalar(dims.radius)] = radius.formula
+            formulas[.scalar(dims.width)] = width.formula
+            formulas[.scalar(dims.centerDistance)] = centerDistance.formula
+        }
+    }
+
+    func addDimensionedBelt(centerX: SketchDimensionInput, centerY: SketchDimensionInput,
+                            firstDiameter: SketchDimensionInput, secondDiameter: SketchDimensionInput,
+                            centerDistance: SketchDimensionInput, side: SketchDraft.ShaftFlat = .right) {
+        editSketchWithFormulas(selectAddedProfile: true) { draft, formulas in
+            let first = try firstDiameter.asRadius(), second = try secondDiameter.asRadius()
+            let dims = try draft.positionedBelt(center: Point2(centerX.value, centerY.value), firstRadius: first.value,
+                                                secondRadius: second.value, centerDistance: centerDistance.value, side: side)
+            formulas[.coordinate(dims.anchor, 0)] = centerX.formula
+            formulas[.coordinate(dims.anchor, 1)] = centerY.formula
+            formulas[.scalar(dims.firstRadius)] = first.formula
+            formulas[.scalar(dims.secondRadius)] = second.formula
+            formulas[.scalar(dims.centerDistance)] = centerDistance.formula
+        }
+    }
+
     func addDimensionedKeyway(centerX: SketchDimensionInput, centerY: SketchDimensionInput,
                               diameter: SketchDimensionInput, width: SketchDimensionInput,
                               offset: SketchDimensionInput, side: SketchDraft.ShaftFlat = .top) {
@@ -3345,6 +3375,8 @@ struct SketchInspector: View {
         case rectangleX, rectangleY, width, height, rectangleAngle
         case centeredDiameter, centerX, centerY, positionedDiameter
         case slotX, slotY, slotDistance, slotWidth, slotAngle
+        case keyholeX, keyholeY, keyholeDiameter, keyholeWidth, keyholeDistance
+        case beltX, beltY, beltFirstDiameter, beltSecondDiameter, beltDistance
         case arcX, arcY, arcRadius, arcStart, arcSweep
         case arcSlotX, arcSlotY, arcSlotRadius, arcSlotWidth, arcSlotStart, arcSlotSweep
         case shaftX, shaftY, shaftDiameter, shaftOffset
@@ -3379,6 +3411,10 @@ struct SketchInspector: View {
         var slotDirection = SlotDirection.horizontal
         var slotAngle = "45"
         var slotX: String, slotY: String, slotDistance: String, slotWidth: String
+        var keyholeX = "0", keyholeY = "0", keyholeDiameter: String, keyholeWidth: String, keyholeDistance: String
+        var keyholeSide = SketchDraft.ShaftFlat.top
+        var beltX = "0", beltY = "0", beltFirstDiameter: String, beltSecondDiameter: String, beltDistance: String
+        var beltSide = SketchDraft.ShaftFlat.right
         var arcX = "0", arcY = "0", arcRadius: String, arcStart = "30", arcSweep = "270"
         var arcSlotX = "0", arcSlotY = "0", arcSlotStart = "30", arcSlotSweep = "90"
         var arcSlotRadius: String, arcSlotWidth: String
@@ -3402,6 +3438,11 @@ struct SketchInspector: View {
             rectanglePlacement = defaultPlacement; roundedPlacement = defaultPlacement
             slotX = Dimensions.format(10, unit: unit); slotY = Dimensions.format(20, unit: unit)
             slotDistance = Dimensions.format(25, unit: unit); slotWidth = Dimensions.format(8, unit: unit)
+            keyholeDiameter = Dimensions.format(12, unit: unit); keyholeWidth = Dimensions.format(6, unit: unit)
+            keyholeDistance = Dimensions.format(15, unit: unit)
+            beltFirstDiameter = Dimensions.format(40, unit: unit)
+            beltSecondDiameter = Dimensions.format(24, unit: unit)
+            beltDistance = Dimensions.format(60, unit: unit)
             arcRadius = Dimensions.format(24, unit: unit)
             arcSlotRadius = Dimensions.format(24, unit: unit); arcSlotWidth = Dimensions.format(8, unit: unit)
             shaftDiameter = Dimensions.format(20, unit: unit); shaftOffset = Dimensions.format(7, unit: unit)
@@ -3421,6 +3462,8 @@ struct SketchInspector: View {
     let planeOffsetFocus: UUID?
     @State private var inputs: PrecisionInputs
     @State private var slotInputsExpanded = false
+    @State private var keyholeInputsExpanded = false
+    @State private var beltInputsExpanded = false
     @State private var arcInputsExpanded = false
     @State private var arcSlotInputsExpanded = false
     @State private var shaftInputsExpanded = false
@@ -3490,6 +3533,8 @@ struct SketchInspector: View {
                         inputs.rectangleAngled = request.input == .angledRectangle
                         field = inputs.rectangleAngled ? .rectangleAngle : .rectangleX
                     case .dimensionedSlot: slotInputsExpanded = true; field = .slotX
+                    case .dimensionedKeyhole: keyholeInputsExpanded = true; field = .keyholeX
+                    case .dimensionedBelt: beltInputsExpanded = true; field = .beltX
                     case .dimensionedArc: arcInputsExpanded = true; field = .arcX
                     case .dimensionedArcSlot: arcSlotInputsExpanded = true; field = .arcSlotX
                     case .dimensionedShaft: shaftInputsExpanded = true; field = .shaftX
@@ -3743,6 +3788,8 @@ struct SketchInspector: View {
                 }
                 Button("Add Dimensioned Slot", action: positionedSlot)
             }.id(SketchTools.PrecisionInput.dimensionedSlot).onSubmit(positionedSlot)
+            keyholeInputs
+            beltInputs
             arcInputs
             arcSlotInputs
             shaftInputs
@@ -3889,6 +3936,140 @@ struct SketchInspector: View {
         }
     }
 
+    private var keyholeInputs: some View {
+        DisclosureGroup("Dimensioned Keyhole", isExpanded: $keyholeInputsExpanded) {
+            VStack(alignment: .leading, spacing: 7) {
+                Picker("Slot toward", selection: $inputs.keyholeSide) {
+                    ForEach(SketchDraft.ShaftFlat.allCases, id: \.self) { side in
+                        Text(side.rawValue.capitalized).tag(side)
+                    }
+                }.help("Direction from the head opening to the round end of the slot.")
+                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                    precisionRow("Head center X", label: "Keyhole head center X", value: $inputs.keyholeX, input: .keyholeX)
+                    precisionRow("Head center Y", label: "Keyhole head center Y", value: $inputs.keyholeY, input: .keyholeY)
+                    precisionRow("Head diameter", label: "Keyhole head diameter", value: $inputs.keyholeDiameter, input: .keyholeDiameter)
+                    precisionRow("Neck width", label: "Keyhole neck width", value: $inputs.keyholeWidth, input: .keyholeWidth)
+                    precisionRow("Center distance", label: "Keyhole center distance", value: $inputs.keyholeDistance, input: .keyholeDistance)
+                }
+                if keyholeInputsExpanded { keyholePreview }
+                Button("Add Dimensioned Keyhole", action: positionedKeyhole).disabled(document.isSolvingSketchDraft)
+            }
+        }.id(SketchTools.PrecisionInput.dimensionedKeyhole).onSubmit(positionedKeyhole)
+        .onChange(of: inputs.keyholeDiameter) { _, _ in
+            if inputIssue?.field == .keyholeWidth || inputIssue?.field == .keyholeDistance { inputIssue = nil }
+        }
+    }
+
+    @ViewBuilder private var keyholePreview: some View {
+        switch Result(catching: { try keyholeGeometry() }) {
+        case .success(let hole):
+            let radius = hole.diameter.value / 2, endRadius = hole.width.value / 2
+            let overall = radius + hole.distance.value + endRadius
+            HStack(spacing: 10) {
+                keyedProfileDiagram(radius: radius, width: hole.width.value, offset: hole.distance.value,
+                                    side: inputs.keyholeSide, roundedEnd: true)
+                    .frame(width: 84, height: 84).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Mounting Slot").fontWeight(.semibold)
+                    LabeledContent("End radius", value: document.unit.formatEditableLength(endRadius))
+                    LabeledContent("Overall length", value: document.unit.formatEditableLength(overall))
+                }.font(.caption).monospacedDigit()
+            }
+            Text("Size the opening for the screw head and the neck for the shank. Center distance runs from the head center to the center of the round end.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        case .failure(let error):
+            if inputIssue?.field != (error as? InputIssue)?.field {
+                Text(error.localizedDescription).font(.caption).foregroundStyle(style.invalid)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var beltInputs: some View {
+        DisclosureGroup("Dimensioned Belt Path", isExpanded: $beltInputsExpanded) {
+            VStack(alignment: .leading, spacing: 7) {
+                Picker("Pulley 2 toward", selection: $inputs.beltSide) {
+                    ForEach(SketchDraft.ShaftFlat.allCases, id: \.self) { side in
+                        Text(side.rawValue.capitalized).tag(side)
+                    }
+                }.help("Direction from the first pulley center to the second.")
+                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                    precisionRow("First center X", label: "First pulley center X", value: $inputs.beltX, input: .beltX)
+                    precisionRow("First center Y", label: "First pulley center Y", value: $inputs.beltY, input: .beltY)
+                    precisionRow("Diameter 1", label: "First pulley diameter", value: $inputs.beltFirstDiameter, input: .beltFirstDiameter)
+                    precisionRow("Diameter 2", label: "Second pulley diameter", value: $inputs.beltSecondDiameter, input: .beltSecondDiameter)
+                    precisionRow("Center distance", label: "Pulley center distance", value: $inputs.beltDistance, input: .beltDistance)
+                }
+                if beltInputsExpanded { beltPreview }
+                Button("Add Dimensioned Belt Path", action: positionedBelt).disabled(document.isSolvingSketchDraft)
+            }
+        }.id(SketchTools.PrecisionInput.dimensionedBelt).onSubmit(positionedBelt)
+        .onChange(of: [inputs.beltFirstDiameter, inputs.beltSecondDiameter]) { _, _ in
+            if inputIssue?.field == .beltDistance { inputIssue = nil }
+        }
+    }
+
+    @ViewBuilder private var beltPreview: some View {
+        switch Result(catching: { try beltGeometry() }) {
+        case .success(let belt):
+            beltDiagram(first: belt.first.value / 2, second: belt.second.value / 2,
+                        distance: belt.distance.value, side: inputs.beltSide)
+                .frame(height: inputs.beltSide == .top || inputs.beltSide == .bottom ? 124 : 86)
+                .accessibilityHidden(true)
+            LabeledContent("Path length", value: document.unit.formatEditableLength(belt.pathLength))
+                .font(.callout.weight(.medium)).monospacedDigit()
+            Text("The closed path follows the pulley surfaces. To add belt stock, finish the sketch and use Extrude with Thin Wall set to Outside.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        case .failure(let error):
+            if inputIssue == nil || inputIssue?.field != (error as? InputIssue)?.field {
+                Text(error.localizedDescription).font(.caption).foregroundStyle(style.invalid)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func beltDiagram(first: Double, second: Double, distance: Double, side: SketchDraft.ShaftFlat) -> some View {
+        let ink = style.linear, highlight = style.count, guide = style.secondary
+        let rotation = profileRotation(side), vertical = side == .top || side == .bottom
+        return Canvas { context, size in
+            guard min(size.width, size.height) > 8 else { return }
+            let length = distance + first + second
+            let scale = min(((vertical ? size.height : size.width) - 8) / length,
+                            ((vertical ? size.width : size.height) - 8) / (2 * max(first, second)))
+            let r1 = first * scale, r2 = second * scale, span = distance * scale
+            context.translateBy(x: size.width / 2, y: size.height / 2)
+            context.rotate(by: .radians(rotation))
+            context.translateBy(x: r1 - length * scale / 2, y: 0)
+            var axis = Path()
+            axis.move(to: .zero)
+            axis.addLine(to: CGPoint(x: span, y: 0))
+            context.stroke(axis, with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            for (index, radius) in [r1, r2].enumerated() {
+                var pulley = context
+                pulley.translateBy(x: index == 0 ? 0 : span, y: 0)
+                pulley.rotate(by: .radians(-rotation))
+                let disk = Path(ellipseIn: CGRect(x: -radius, y: -radius, width: radius * 2, height: radius * 2))
+                pulley.fill(disk, with: .color(ink.opacity(0.14)))
+                pulley.stroke(disk, with: .color(ink), lineWidth: 1)
+                if radius >= 9 {
+                    pulley.draw(Text(String(index + 1)).font(.caption.bold()).foregroundColor(ink), at: .zero)
+                } else {
+                    pulley.fill(Path(ellipseIn: CGRect(x: -1.5, y: -1.5, width: 3, height: 3)), with: .color(ink))
+                }
+            }
+            // The common normal at each tangent projects the difference in radii onto the centerline.
+            let angle = acos((first - second) / distance)
+            var belt = Path()
+            belt.move(to: CGPoint(x: r1 * cos(angle), y: -r1 * sin(angle)))
+            belt.addLine(to: CGPoint(x: span + r2 * cos(angle), y: -r2 * sin(angle)))
+            belt.addRelativeArc(center: CGPoint(x: span, y: 0), radius: r2, startAngle: .radians(-angle), delta: .radians(2 * angle))
+            belt.addLine(to: CGPoint(x: r1 * cos(angle), y: r1 * sin(angle)))
+            belt.addRelativeArc(center: .zero, radius: r1, startAngle: .radians(angle), delta: .radians(2 * (.pi - angle)))
+            belt.closeSubpath()
+            context.stroke(belt, with: .color(highlight), lineWidth: 2)
+        }
+    }
+
     private var keywayInputs: some View {
         DisclosureGroup("Dimensioned Keyway", isExpanded: $keywayInputsExpanded) {
             VStack(alignment: .leading, spacing: 7) {
@@ -3917,7 +4098,8 @@ struct SketchInspector: View {
             let radius = key.diameter.value / 2, offset = key.offset.value
             let bore = offset > radius
             HStack(spacing: 10) {
-                keywayDiagram(radius: radius, width: key.width.value, offset: offset)
+                keyedProfileDiagram(radius: radius, width: key.width.value, offset: offset,
+                                    side: inputs.keywaySide, roundedEnd: false)
                     .frame(width: 84, height: 84).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(bore ? "Bore Keyway" : "Shaft Keyseat").fontWeight(.semibold)
@@ -3938,24 +4120,28 @@ struct SketchInspector: View {
         }
     }
 
-    private func keywayDiagram(radius: Double, width: Double, offset: Double) -> some View {
+    private func keyedProfileDiagram(radius: Double, width: Double, offset: Double,
+                                     side: SketchDraft.ShaftFlat, roundedEnd: Bool) -> some View {
         let ink = style.linear, highlight = style.count, guide = style.secondary
-        let rotation = profileRotation(inputs.keywaySide)
+        let rotation = profileRotation(side)
         return Canvas { context, size in
             guard min(size.width, size.height) > 8 else { return }
             context.translateBy(x: size.width / 2, y: size.height / 2)
             context.rotate(by: .radians(rotation))
             context.scaleBy(x: 1, y: -1)
-            let scale = (Double(min(size.width, size.height)) - 8) / (radius + max(radius, offset))
-            let r = radius * scale, half = width * scale / 2, floor = offset * scale
-            context.translateBy(x: min(0, (r - floor) / 2), y: 0)
+            let reach = max(radius, offset + (roundedEnd ? width / 2 : 0))
+            let scale = (Double(min(size.width, size.height)) - 8) / (radius + reach)
+            let r = radius * scale, half = width * scale / 2, end = offset * scale
+            context.translateBy(x: (radius - reach) * scale / 2, y: 0)
             let angle = asin(half / r), lip = r * cos(angle)
             let circle = Path(ellipseIn: CGRect(x: -r, y: -r, width: 2 * r, height: 2 * r))
             context.stroke(circle, with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
             var slot = Path()
             slot.move(to: CGPoint(x: lip, y: -half))
-            slot.addLine(to: CGPoint(x: floor, y: -half))
-            slot.addLine(to: CGPoint(x: floor, y: half))
+            slot.addLine(to: CGPoint(x: end, y: -half))
+            if roundedEnd {
+                slot.addRelativeArc(center: CGPoint(x: end, y: 0), radius: half, startAngle: .radians(-.pi / 2), delta: .radians(.pi))
+            } else { slot.addLine(to: CGPoint(x: end, y: half)) }
             slot.addLine(to: CGPoint(x: lip, y: half))
             var profile = slot
             profile.addRelativeArc(center: .zero, radius: r, startAngle: .radians(angle), delta: .radians(2 * .pi - 2 * angle))
@@ -3965,9 +4151,12 @@ struct SketchInspector: View {
             context.stroke(slot, with: .color(highlight), lineWidth: 2)
             var axis = Path()
             axis.move(to: .zero)
-            axis.addLine(to: CGPoint(x: floor, y: 0))
+            axis.addLine(to: CGPoint(x: end, y: 0))
             context.stroke(axis, with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
             context.fill(Path(ellipseIn: CGRect(x: -2, y: -2, width: 4, height: 4)), with: .color(guide))
+            if roundedEnd {
+                context.fill(Path(ellipseIn: CGRect(x: end - 2, y: -2, width: 4, height: 4)), with: .color(guide))
+            }
         }
     }
 
@@ -4271,16 +4460,39 @@ struct SketchInspector: View {
     @ViewBuilder private var drivingDimensions: some View {
         let dimensions = session.visibleConstraints.filter { $0.kind.hasScalar || $0.kind == .fixPoint }
         if !dimensions.isEmpty {
-            let labels = precisionDimensionLabels
+            let belts = session.draft.dimensionedBelts()
+            let labels = precisionDimensionLabels(belts: belts)
+            let lengths = beltLengths(belts, dimensions: dimensions)
             VStack(alignment: .leading, spacing: 7) {
                 Text("Driving dimensions").font(.subheadline.weight(.semibold))
                 ForEach(dimensions) { constraintLine($0, title: labels[$0.id]).id($0.id) }
+                ForEach(Array(belts.enumerated()), id: \.element.centerDistance) { index, belt in
+                    if let length = lengths[belt.centerDistance] {
+                        LabeledContent("Belt \(index + 1) path length", value: document.unit.formatEditableLength(length))
+                            .font(.callout).monospacedDigit()
+                    }
+                }
                 Divider()
             }
         }
     }
 
-    private var precisionDimensionLabels: [CADID: String] {
+    private func beltLengths(_ belts: [SketchDraft.BeltDimensions], dimensions: [SketchConstraint]) -> [CADID: Double] {
+        guard !belts.isEmpty else { return [:] }
+        var values: [CADID: Double] = [:], lengths: [CADID: Double] = [:]
+        for dimension in dimensions {
+            if case .scalar(let value) = dimension.value { values[dimension.id] = value }
+        }
+        for belt in belts {
+            guard let first = values[belt.firstRadius], let second = values[belt.secondRadius],
+                  let distance = values[belt.centerDistance] else { continue }
+            lengths[belt.centerDistance] = try? SketchDraft.beltPathLength(firstRadius: first, secondRadius: second,
+                                                                          centerDistance: distance)
+        }
+        return lengths
+    }
+
+    private func precisionDimensionLabels(belts: [SketchDraft.BeltDimensions]) -> [CADID: String] {
         var labels: [CADID: String] = [:]
         for (index, rectangle) in session.draft.angledRoundedRectangles().enumerated() {
             let name = "Rounded rectangle \(index + 1)"
@@ -4303,6 +4515,20 @@ struct SketchInspector: View {
             labels[spline.rootRadius] = "\(name) root radius"
             labels[spline.tipRadius] = "\(name) tip radius"
             labels[spline.width] = "\(name) tooth width"
+        }
+        for (index, hole) in session.draft.dimensionedKeyholes().enumerated() {
+            let name = "Keyhole \(index + 1)"
+            labels[hole.anchor] = "\(name) head center"
+            labels[hole.radius] = "\(name) head radius"
+            labels[hole.width] = "\(name) neck width"
+            labels[hole.centerDistance] = "\(name) center distance"
+        }
+        for (index, belt) in belts.enumerated() {
+            let name = "Belt \(index + 1)"
+            labels[belt.anchor] = "\(name) first center"
+            labels[belt.firstRadius] = "\(name) pulley 1 radius"
+            labels[belt.secondRadius] = "\(name) pulley 2 radius"
+            labels[belt.centerDistance] = "\(name) center distance"
         }
         for (index, key) in session.draft.dimensionedKeyways().enumerated() {
             let name = "Keyway \(index + 1)"
@@ -4839,6 +5065,59 @@ struct SketchInspector: View {
             let shaft = try shaftGeometry()
             document.addDimensionedShaft(centerX: x, centerY: y, diameter: shaft.diameter, flatOffset: shaft.offset,
                                          flat: inputs.shaftDirection, doubleFlat: inputs.shaftDouble)
+        }
+    }
+
+    private func keyholeGeometry() throws -> (diameter: SketchDimensionInput, width: SketchDimensionInput, distance: SketchDimensionInput) {
+        let radii = Curve.supportedRadiusRange, lengths = SketchConstraint.linearDimensionRange
+        let minWidth = 2 * radii.lowerBound
+        let diameter = try length(inputs.keyholeDiameter, field: .keyholeDiameter, label: "head diameter",
+                                  range: (minWidth + lengths.lowerBound)...(2 * radii.upperBound))
+        let width = try length(inputs.keyholeWidth, field: .keyholeWidth, label: "neck width",
+                               range: minWidth...(diameter.value - lengths.lowerBound))
+        let distance = try length(inputs.keyholeDistance, field: .keyholeDistance, label: "center distance",
+                                  range: (diameter.value / 2 + lengths.lowerBound)...lengths.upperBound)
+        return (diameter, width, distance)
+    }
+
+    private func positionedKeyhole() {
+        guard !document.isSolvingSketchDraft else { return }
+        attempt {
+            let limit = session.draft.coordinateSpace.coordinateLimit
+            let x = try length(inputs.keyholeX, field: .keyholeX, label: "head center X", range: -limit...limit)
+            let y = try length(inputs.keyholeY, field: .keyholeY, label: "head center Y", range: -limit...limit)
+            let hole = try keyholeGeometry()
+            document.addDimensionedKeyhole(centerX: x, centerY: y, diameter: hole.diameter, width: hole.width,
+                                           centerDistance: hole.distance, side: inputs.keyholeSide)
+        }
+    }
+
+    private func beltGeometry() throws -> (first: SketchDimensionInput, second: SketchDimensionInput,
+                                           distance: SketchDimensionInput, pathLength: Double) {
+        let radii = Curve.supportedRadiusRange, lengths = SketchConstraint.linearDimensionRange
+        let diameters = (2 * radii.lowerBound)...(2 * radii.upperBound)
+        let first = try length(inputs.beltFirstDiameter, field: .beltFirstDiameter, label: "first pulley diameter", range: diameters)
+        let second = try length(inputs.beltSecondDiameter, field: .beltSecondDiameter, label: "second pulley diameter", range: diameters)
+        let distance = try length(inputs.beltDistance, field: .beltDistance, label: "center distance", range: lengths)
+        let pathLength: Double
+        do {
+            pathLength = try SketchDraft.beltPathLength(firstRadius: first.value / 2, secondRadius: second.value / 2,
+                                                         centerDistance: distance.value)
+        } catch {
+            throw InputIssue(field: .beltDistance, message: error.localizedDescription)
+        }
+        return (first, second, distance, pathLength)
+    }
+
+    private func positionedBelt() {
+        guard !document.isSolvingSketchDraft else { return }
+        attempt {
+            let limit = session.draft.coordinateSpace.coordinateLimit
+            let x = try length(inputs.beltX, field: .beltX, label: "first center X", range: -limit...limit)
+            let y = try length(inputs.beltY, field: .beltY, label: "first center Y", range: -limit...limit)
+            let belt = try beltGeometry()
+            document.addDimensionedBelt(centerX: x, centerY: y, firstDiameter: belt.first, secondDiameter: belt.second,
+                                        centerDistance: belt.distance, side: inputs.beltSide)
         }
     }
 
