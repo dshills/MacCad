@@ -118,6 +118,12 @@ Adjust **Softbox Reflections** to control the broad highlights on metal finishes
 
 Turn on **Ray Tracing** to see how parts shadow and reflect one another. Try **Polished Steel** beside a colored part, raise **Softbox Reflections** and orbit until the color appears in the steel. Set the slider to zero for shadows alone. Shadows follow all three lights and can come from outside the camera frame. Hidden solids and geometry removed by Section have no effect.
 
+Under **Ray Tracing**, use **Shadow Softness** to control how widely the three lights cast shadows onto other surfaces. At **0%** each light gives a crisp outline. At **100%** the lights use their original spread. Higher settings soften the edges as a part moves farther from the surface receiving its shadow. The separate ground shadow stays unchanged.
+
+**Shadow Quality** controls how many rays Studio traces per light. Use **Fast** (4) while composing, **Standard** (12) for everyday work or **Fine** (48) to reduce grain on broad shadows. The setting applies to the preview and Studio PNG. A crisp shadow only needs one ray per light. Older saved views open at 100% and Standard.
+
+Try the [Solstice clock](../Examples/README.md#72-solstice-shadow-clock). Recall **Hard shadows** and **Soft shadows** from Saved Views. Look at the spokes on the silver dial. The camera, finishes and light directions are identical.
+
 With **Ray Tracing** on, choose **1 Bounce** to see a nearby part in a polished face. Choose **2 Bounces** to see a reflection within that reflection. Try the [Iris reflection bench](../Examples/README.md#60-iris-reflection-bench). Recall **One bounce**, then **Two bounces**. The colored rings behind the upper mirror appear in the lower mirror. The saved views use identical framing. Older saved setups default to one bounce.
 
 Studio rasterizes the camera view and traces direct shadows and reflections against the display triangles. The second bounce adds GPU work on reflective surfaces. The section hatch, ground shadow and ambient occlusion remain separate effects. Ray tracing uses more GPU memory and may slow down large assemblies. It requires Metal support for ray tracing from render shaders. Choose a preset first, then enable tracing. A saved Studio view keeps the choice and falls back to standard lighting on Macs without support.

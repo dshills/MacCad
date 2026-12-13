@@ -96,6 +96,8 @@ final class StudioWorkspaceTests: XCTestCase {
         document.studioSettings = StudioSettings.Preset.workshop.settings
         document.studioSettings.lightRotation = -70
         document.studioSettings.reflectionDepth = 2
+        document.studioSettings.shadowSoftness = 165
+        document.studioSettings.shadowQuality = .fine
         document.studioSettings.rayTracing = StudioSettings.rayTracingSupported
         document.studioSettings.framesForHD = true
         document.composeStudio(.front)

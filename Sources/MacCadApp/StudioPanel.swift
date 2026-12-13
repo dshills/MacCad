@@ -51,6 +51,16 @@ struct StudioPanel: View {
                     .disabled(!StudioSettings.rayTracingSupported)
                     .help("Trace shadows and reflections between visible solids in the preview and exported PNG.")
                 if document.studioSettings.rayTracing {
+                    slider("Shadow Softness", value: $document.studioSettings.shadowSoftness,
+                           in: StudioSettings.shadowSoftnessRange, step: 5, suffix: "%", fractionalDigits: 0)
+                        .help("Adjust the spread of cast shadows. Choose 0% for crisp edges or 100% for the original lights.")
+                    Picker("Shadow Quality", selection: $document.studioSettings.shadowQuality) {
+                        Text("Fast").tag(StudioSettings.ShadowQuality.fast)
+                        Text("Standard").tag(StudioSettings.ShadowQuality.standard)
+                        Text("Fine").tag(StudioSettings.ShadowQuality.fine)
+                    }.pickerStyle(.segmented)
+                        .disabled(document.studioSettings.shadowSoftness == 0)
+                        .help("Fast, Standard and Fine trace 4, 12 and 48 rays per light. Fine reduces grain and uses more GPU time.")
                     Picker("Reflections", selection: $document.studioSettings.reflectionDepth) {
                         Text("1 Bounce").tag(1)
                         Text("2 Bounces").tag(2)

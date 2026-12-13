@@ -902,4 +902,14 @@ Change `mid_width` from **18 mm** to **46 mm**. All four ducts widen between the
 
 In **Assembly Motion**, choose **Index wheel**, set **360°** and use **Adaptive** with **Gap against → Stop pin**. Try **0.24 mm** and **0.26 mm**. The second check finds a brief shortfall between regular samples. Set **37.37°** and measure the **Orbit pin** against **Stop pin** to see the 0.25 mm gap.
 
+### 72 Solstice Shadow Clock
+
+[Editable assembly](72%20Solstice%20Shadow%20Clock.maccad) · [Photo Studio](../docs/inspection-and-exchange.md#photo-studio) · [MCP](../docs/mcp.md#render-a-native-studio-image)
+
+| 0% softness | 175% softness · Fine |
+| --- | --- |
+| [![Crisp shadows from the raised wheel on the dial](screenshots/72-solstice-hard.png)](screenshots/72-solstice-hard.png) | [![Soft spoke shadows on the same dial](screenshots/72-solstice-soft.png)](screenshots/72-solstice-soft.png) |
+
+On a Mac with Studio ray tracing, recall **Hard shadows** and then **Soft shadows** in **Saved Views**. Watch the spoke shadows spread across the silver dial. Change **Shadow Softness** to **75%** for a sharper outline and try **Fast** and **Fine** at the same zoom.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

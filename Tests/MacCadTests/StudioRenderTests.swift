@@ -35,6 +35,19 @@ final class StudioRenderTests: XCTestCase {
         let png = try await Raster(ViewportPNG.image(snapshot, resolution: .viewport))
         XCTAssertEqual(png.bytes, shadow.bytes)
         XCTAssertEqual(png.pixel(atX: 0, y: 0).w, 0)
+        studio.shadowSoftness = 0
+        let hard = try await image()
+        studio.shadowQuality = .fine
+        let hardFine = try await image()
+        XCTAssertEqual(hard.bytes, hardFine.bytes, "Point lighting needs just one shadow ray per light.")
+        studio.shadowSoftness = 200
+        let soft = try await image()
+        XCTAssertGreaterThan(Int(soft.center.y) - Int(hard.center.y), 8, "The blocker should cover less of the wider light.")
+        XCTAssertLessThan(soft.center.y, standard.center.y)
+        studio.shadowQuality = .fast
+        let quick = try await image()
+        XCTAssertNotEqual(quick.bytes, soft.bytes)
+        XCTAssertEqual(renderer.traceBuildCount, 1)
         let cut = try await image(section: .init(axis: .z, offset: scene.properties.maximum.z + 2, keepPositive: false))
         XCTAssertEqual(cut.center, standard.center)
         camera.projection = .perspective

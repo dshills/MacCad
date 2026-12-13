@@ -5260,12 +5260,16 @@ def check_studio(client, scratch, document, revision):
     assert state["settings"]["exposure"] == -0.2 and state["settings"]["reflections"] == 62
     assert state["settings"]["framesForHD"]
     assert not state["settings"]["rayTracing"] and state["settings"]["reflectionDepth"] == 1
-    invalid = client.request("tools/call", name="maccad_studio", arguments={
-        "document": document, "action": "show", "settings": {"reflectionDepth": 3},
-    })
-    assert invalid["error"]["code"] == -32602
+    assert state["settings"]["shadowSoftness"] == 100 and state["settings"]["shadowQuality"] == "standard"
+    for bad in [{"reflectionDepth": 3}, {"shadowSoftness": -1}, {"shadowSoftness": 201}, {"shadowQuality": "max"}]:
+        invalid = client.request("tools/call", name="maccad_studio", arguments={
+            "document": document, "action": "show", "settings": bad,
+        })
+        assert invalid["error"]["code"] == -32602
     if state["rayTracingSupported"]:
-        state = client.call("studio", document=document, action="show", settings={"rayTracing": True, "reflectionDepth": 2})
+        state = client.call("studio", document=document, action="show", settings={
+            "rayTracing": True, "reflectionDepth": 2, "shadowSoftness": 170, "shadowQuality": "fine"})
+        assert state["settings"]["shadowSoftness"] == 170 and state["settings"]["shadowQuality"] == "fine"
         assert state["settings"]["rayTracing"] and state["settings"]["framesForHD"]
         assert state["settings"]["reflectionDepth"] == 2
     else:
@@ -5277,6 +5281,7 @@ def check_studio(client, scratch, document, revision):
     assert path.read_bytes() == data
     precision = client.call("studio", document=document, action="show", preset="precision")
     assert precision["preset"] == "precision" and precision["settings"]["showsModelEdges"]
+    assert precision["settings"]["shadowSoftness"] == 100 and precision["settings"]["shadowQuality"] == "standard"
     assert not precision["settings"]["rayTracing"] and precision["settings"]["reflectionDepth"] == 1
     client.call("export_image", overwrite=True, **export)
     assert path.read_bytes() != data

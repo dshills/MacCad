@@ -24,6 +24,7 @@ struct StudioSettings: Equatable, Sendable {
         }
     }
 
+    typealias ShadowQuality = SavedCameraView.Studio.ShadowQuality
     typealias LightRig = SavedCameraView.Studio.LightRig
     typealias Finish = SavedCameraView.Studio.Finish
     typealias Backdrop = SavedCameraView.Studio.Backdrop
@@ -36,17 +37,21 @@ struct StudioSettings: Equatable, Sendable {
         framesForHD = saved.framesForHD
         rayTracing = saved.rayTracing
         reflectionDepth = saved.reflectionDepth
+        shadowSoftness = saved.shadowSoftness
+        shadowQuality = saved.shadowQuality
     }
 
     func snapshot() throws -> SavedCameraView.Studio {
         try .init(lightRig: lightRig, finish: finish, backdrop: backdrop, lightRotation: lightRotation,
                   exposure: exposure, reflections: reflections, showsModelEdges: showsModelEdges,
                   showsGroundShadow: showsGroundShadow, showsAmbientOcclusion: showsAmbientOcclusion,
-                  transparentPNG: transparentPNG, framesForHD: framesForHD, rayTracing: rayTracing, reflectionDepth: reflectionDepth)
+                  transparentPNG: transparentPNG, framesForHD: framesForHD, rayTracing: rayTracing, reflectionDepth: reflectionDepth,
+                  shadowSoftness: shadowSoftness, shadowQuality: shadowQuality)
     }
 
     static let lightRotationRange = -180.0...180.0
     static let exposureRange = -2.0...2.0
+    static let shadowSoftnessRange = 0.0...200.0
     static let reflectionsRange = 0.0...100.0
     static let slateGradient = (top: rgb(0x496178), bottom: rgb(0x94A8B4))
 
@@ -66,6 +71,10 @@ struct StudioSettings: Equatable, Sendable {
     var framesForHD = false
     var rayTracing = false
     var reflectionDepth = 1
+    var shadowSoftness = 100.0 {
+        didSet { shadowSoftness = Self.bounded(shadowSoftness, to: Self.shadowSoftnessRange) }
+    }
+    var shadowQuality: ShadowQuality = .standard
     static let rayTracingSupported = MTLCreateSystemDefaultDevice()?.supportsRaytracingFromRender == true
 
     static func hdFrame(in size: CGSize) -> CGSize {
@@ -125,6 +134,8 @@ struct StudioSettings: Equatable, Sendable {
         var enabled: Float = 0
         var reflections: Float = 0
         var reflectionDepth: UInt32 = 1
+        var shadowSpread: Float = 1
+        var shadowSamples: UInt32 = 12
     }
 
     var lighting: Lighting {
@@ -135,10 +146,16 @@ struct StudioSettings: Equatable, Sendable {
             SIMD4(rotation.act(simd_normalize(light.direction)), light.spread)
         }
         func tint(_ light: Source) -> SIMD4<Float> { SIMD4(light.tint * (scale * light.energy), 0) }
+        let samples: UInt32 = switch shadowQuality {
+        case .fast: 4
+        case .standard: 12
+        case .fine: 48
+        }
         return Lighting(keyDirection: direction(key), fillDirection: direction(fill), rimDirection: direction(rim),
                         keyTint: tint(key), fillTint: tint(fill), rimTint: tint(rim),
                         exposure: Float(exp2(exposure)), ambient: 0.20, enabled: 1, reflections: Float(reflections / 100),
-                        reflectionDepth: reflectionDepth == 2 ? 2 : 1)
+                        reflectionDepth: reflectionDepth == 2 ? 2 : 1, shadowSpread: Float(shadowSoftness / 100),
+                        shadowSamples: shadowSoftness == 0 ? 1 : samples)
     }
 
     private typealias Source = (direction: SIMD3<Float>, spread: Float, energy: Float, tint: SIMD3<Float>)

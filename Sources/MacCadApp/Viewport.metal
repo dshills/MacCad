@@ -34,6 +34,8 @@ struct StudioLighting {
     float enabled;
     float reflections;
     uint reflectionDepth;
+    float shadowSpread;
+    uint shadowSamples;
 };
 
 static float3 linearFromSRGB(float3 color) {
@@ -233,7 +235,7 @@ fragment float4 studioTraceFragment(Varying v [[stage_in]], constant SurfaceStyl
     // temporal accumulation. Its angular radius follows each Studio source.
     const float4 lights[] = {lighting.keyDirection, lighting.fillDirection, lighting.rimDirection};
     const float phase = 6.2831853 * fract(52.9829189 * fract(dot(v.position.xy, float2(0.06711056, 0.00583715))));
-    const uint samples = 12;
+    const uint samples = lighting.shadowSamples;
     for (uint i = 0; i < 3; ++i) {
         const float3 light = lights[i].xyz;
         if (dot(light, n) <= 0) { continue; }
@@ -242,7 +244,7 @@ fragment float4 studioTraceFragment(Varying v [[stage_in]], constant SurfaceStyl
         float blocked = 0, total = 0;
         for (uint j = 0; j < samples; ++j) {
             const float angle = phase + float(j) * 2.3999632;
-            const float radius = 0.58 * lights[i].w * sqrt((float(j) + 0.5) / float(samples));
+            const float radius = 0.58 * lighting.shadowSpread * lights[i].w * sqrt((float(j) + 0.5) / float(samples));
             const float3 sample = normalize(light + radius * (cos(angle) * horizontal + sin(angle) * vertical));
             // At grazing angles part of the source can fall below the horizon.
             // Those rays would intersect the receiver itself.

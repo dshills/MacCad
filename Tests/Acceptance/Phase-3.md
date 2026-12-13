@@ -4049,3 +4049,7 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 ## Orbiting pin clearance
 
 - On a disposable [Horologium](../../Examples/README.md#71-horologium-pin-indexer), check a full turn against **Stop pin**. Verify 0.24 mm clears every interval and 0.26 mm reports a shortfall without overlap. Measure 0.25 mm at 37.37°, apply, reopen and check the reverse sweep to zero.
+
+## Ray-traced shadow controls
+
+- On a supported Mac, open a disposable [Solstice](../../Examples/README.md#72-solstice-shadow-clock). Recall **Hard shadows** and **Soft shadows**. Verify 0% and 175% softness with identical framing. Compare both native HD exports. At zero, the quality control is disabled. Confirm that a preset restores Standard and 100%.

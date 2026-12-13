@@ -5,6 +5,7 @@ import simd
 public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
     public struct Studio: Codable, Equatable, Sendable {
         public enum LightRig: String, Codable, CaseIterable, Sendable { case softbox, rim, warm }
+        public enum ShadowQuality: String, Codable, CaseIterable, Sendable { case fast, standard, fine }
         public enum Finish: String, Codable, CaseIterable, Sendable { case original, metallic, powder }
         public enum Backdrop: String, Codable, CaseIterable, Sendable { case theme, paper, sand, midnight, slateGradient }
 
@@ -19,17 +20,21 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
         public let showsAmbientOcclusion: Bool
         public let rayTracing: Bool
         public let reflectionDepth: Int
+        public let shadowSoftness: Double
+        public let shadowQuality: ShadowQuality
         public let transparentPNG: Bool
         public let framesForHD: Bool
 
         public init(lightRig: LightRig, finish: Finish, backdrop: Backdrop, lightRotation: Double, exposure: Double,
                     reflections: Double, showsModelEdges: Bool, showsGroundShadow: Bool,
                     showsAmbientOcclusion: Bool, transparentPNG: Bool, framesForHD: Bool = false,
-                    rayTracing: Bool = false, reflectionDepth: Int = 1) throws {
+                    rayTracing: Bool = false, reflectionDepth: Int = 1,
+                    shadowSoftness: Double = 100, shadowQuality: ShadowQuality = .standard) throws {
             guard (1...2).contains(reflectionDepth) else {
                 throw SketchError.invalid("Choose one or two reflection bounces.")
             }
-            guard (-180...180).contains(lightRotation), (-2...2).contains(exposure), (0...100).contains(reflections) else {
+            guard (-180...180).contains(lightRotation), (-2...2).contains(exposure), (0...100).contains(reflections),
+                  (0...200).contains(shadowSoftness) else {
                 throw SketchError.invalid("The saved view has unsupported Studio lighting values.")
             }
             self.lightRig = lightRig
@@ -43,20 +48,25 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
             self.showsAmbientOcclusion = showsAmbientOcclusion
             self.rayTracing = rayTracing
             self.reflectionDepth = reflectionDepth
+            self.shadowSoftness = shadowSoftness
+            self.shadowQuality = shadowQuality
             self.transparentPNG = transparentPNG
             self.framesForHD = framesForHD
         }
 
         public init(from decoder: Decoder) throws {
             let object = try decoder.wireContainer(requiring: ["lightRig", "finish", "backdrop", "lightRotation", "exposure",
-                "reflections", "showsModelEdges", "showsGroundShadow", "showsAmbientOcclusion", "transparentPNG", "framesForHD", "rayTracing", "reflectionDepth"])
+                "reflections", "showsModelEdges", "showsGroundShadow", "showsAmbientOcclusion", "transparentPNG", "framesForHD", "rayTracing", "reflectionDepth",
+                "shadowSoftness", "shadowQuality"])
             try self.init(lightRig: object.get("lightRig"), finish: object.get("finish"), backdrop: object.get("backdrop"),
                           lightRotation: object.get("lightRotation"), exposure: object.get("exposure"),
                           reflections: object.get("reflections"), showsModelEdges: object.get("showsModelEdges"),
                           showsGroundShadow: object.get("showsGroundShadow"),
                           showsAmbientOcclusion: object.get("showsAmbientOcclusion"), transparentPNG: object.get("transparentPNG"),
                           framesForHD: object.getPresent("framesForHD") ?? false, rayTracing: object.getPresent("rayTracing") ?? false,
-                          reflectionDepth: object.getPresent("reflectionDepth") ?? 1)
+                          reflectionDepth: object.getPresent("reflectionDepth") ?? 1,
+                          shadowSoftness: object.getPresent("shadowSoftness") ?? 100,
+                          shadowQuality: object.getPresent("shadowQuality") ?? .standard)
         }
     }
 
