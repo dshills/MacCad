@@ -1809,6 +1809,7 @@ To give a solid a lasting finish, call `maccad_set_body` with `document`, its cu
 | --- | --- |
 | Cool metals | `steel`, `polishedSteel`, `aluminum`, `brushedAluminum`, `brushedTitanium`, `castIron` |
 | Warm metals | `brass`, `copper`, `satinBronze`, `polishedGold` |
+| Turned metals (Z spindle) | `turnedAluminum`, `turnedSteel`, `turnedBrass` |
 | Anodized finishes | `anodizedBlue`, `anodizedBlack`, `anodizedRed` |
 | Ceramic and enamel | `ceramicIvory`, `racingEnamel` (glossy deep green) |
 | Plastics and rubber | `plastic`, `texturedNylon` (graphite), `rubber` |

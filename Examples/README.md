@@ -2227,3 +2227,7 @@ Open the [twin helix](163%20Almach%20Twin%20Helix.maccad) and recall **Light fro
 1. Open a copy and recall **Trim station**. All eight inserts have the same shape. The red one has a higher saved density.
 2. Choose **Measure → Mass Properties**, **Scope → Visible** and **Density → Saved**. With all **35** bodies visible, the rotor weighs **0.602230 kg**. Its center of mass is **0.954 mm** off the shaft axis in +X.
 3. Under **Edit body**, choose **Trim insert**. Change **7800** to **2700 kg/m³** and choose **Save**. The rotor loses **11.049 g** and X and Y return to zero within rounding. The red finish stays in place. Use **⌘Z** to compare.
+
+**Try the [turned finishes](../docs/solid-modeling.md#solid-appearance).** In the body inspector set **Web** to **Turned Steel**, **Collar** to **Turned Brass** and **Arbor** to **Turned Aluminum**. Recall **Trim station**, choose **Preset → Gallery**, enable ray tracing and set **Light Rotation** to **−24°**. Rotate the lights and watch the highlights sweep around the shaft while the circular tool marks stay in place.
+
+[![Syrma in Photo Studio with steel tool marks around the web and a bright brass collar](screenshots/177-syrma-turned.png)](screenshots/177-syrma-turned.png)

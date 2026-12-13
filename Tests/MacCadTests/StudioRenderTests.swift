@@ -479,6 +479,32 @@ final class StudioRenderTests: XCTestCase {
         XCTAssertLessThan(black.y, try XCTUnwrap(pixels[.brushedTitanium]).y)
     }
 
+    @MainActor func testTurnedHighlightsFollowLightAndStayCenteredOnTranslatedBody() async throws {
+        let scene = try await box()
+        func render(_ angle: Double, offset: SIMD3<Double> = .zero) async throws -> Raster {
+            var camera = Camera()
+            camera.angles = Camera.Orientation.top.angles
+            camera.fit(minimum: scene.properties.minimum + offset, maximum: scene.properties.maximum + offset)
+            let body = ViewportPNG.Body(mesh: scene.mesh, preset: .turnedAluminum, offset: offset)
+            var studio = StudioSettings(lightRotation: angle, reflections: 100)
+            studio.fillIntensity = 0
+            studio.rimIntensity = 0
+            let shot = ViewportPNG.Snapshot(bodies: [body], camera: camera, viewportSize: CGSize(width: 320, height: 240),
+                                            studio: studio)
+            return try await Raster(ViewportPNG.image(shot, resolution: .viewport))
+        }
+        // The Softbox key starts at -122°. Turn it onto X, then Y.
+        let horizontal = try await render(-58)
+        let vertical = try await render(32)
+        let moved = try await render(-58, offset: SIMD3(1e7, -2e7, 3e7))
+        func contrast(_ image: Raster) -> Int {
+            Int(image.pixel(atX: 200, y: 120).y) - Int(image.pixel(atX: 160, y: 160).y)
+        }
+        XCTAssertGreaterThan(contrast(horizontal), 30)
+        XCTAssertLessThan(contrast(vertical), -30)
+        XCTAssertEqual(contrast(moved), contrast(horizontal))
+    }
+
     @MainActor func testGalleryLightingGradesAFlatFaceAndFollowsTranslatedModel() async throws {
         let scene = try await box()
         var camera = Camera()

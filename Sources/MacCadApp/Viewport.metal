@@ -198,6 +198,33 @@ static float brushedGrain(float coordinate, float footprint) {
     return mix(finishValue(i), finishValue(i + 1u), blend) * (1.0 - smoothstep(0.32, 0.95, footprint));
 }
 
+// A lathe cuts around the Z spindle through the mesh center. The half
+// vector can tilt across the grooves much more readily than along them.
+// The opposed highlights follow the lamps, while the cut stays on the part.
+static float turnedLight(float3 normal, float3 eye, float2 tangent, float width, float4 light) {
+    const float3 halfVector = eye + light.xyz;
+    // A nearly head-on lamp has no preferred azimuth. Let its ordinary
+    // specular reflection carry the center instead of washing out the face.
+    const float projected = length(halfVector.xy);
+    const float across = dot(halfVector.xy, tangent) / (max(projected, 0.001) * (width + 0.12 * light.w));
+    return exp(-across * across) * saturate(dot(normal, light.xyz) * 1.6) * smoothstep(0.02, 0.28, projected);
+}
+
+static float3 turnedReflection(float3 radiance, float3 color, float3 point, float3 normal, float3 eye,
+                                float roughness, constant StudioLighting &lighting, float4 visibility, float coverage) {
+    const float radius = length(point.xy);
+    const float2 tangent = float2(-point.y, point.x) / max(radius, 1e-5);
+    const float footprint = max(fwidth(radius), 1e-5);
+    const float width = 0.045 + 0.45 * roughness;
+    const float3 lobes =
+        lighting.keyTint.rgb * visibility.x * turnedLight(normal, eye, tangent, width, lighting.keyDirection)
+        + lighting.fillTint.rgb * visibility.y * turnedLight(normal, eye, tangent, width, lighting.fillDirection)
+        + lighting.rimTint.rgb * visibility.z * turnedLight(normal, eye, tangent, width, lighting.rimDirection);
+    const float weight = smoothstep(0.45, 0.98, abs(normal.z)) * smoothstep(footprint, 6.0 * footprint, radius);
+    const float3 turned = radiance * 0.31 + linearFromSRGB(saturate(color)) * lobes * (0.29 / width);
+    return mix(radiance, turned, weight * lighting.reflections * (1.0 - coverage));
+}
+
 static float nylonGrain(float3 coordinate) {
     const float3 footprint = fwidth(coordinate);
     const float fade = 1.0 - smoothstep(0.32, 0.95, max3(footprint.x, footprint.y, footprint.z));
@@ -288,10 +315,23 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
                           + 0.78 * nylonGrain(v.color.rgb * 22.0);
         color *= 1.0 + 0.11 * grain;
         surface.y -= 0.075 * grain;
+    } else if (style.response.w == 4.0) {
+        // Face cuts are concentric, side cuts wrap at constant height.
+        const float across = abs(normal.z) > 0.5 ? length(v.color.xy) : v.color.z;
+        const float footprint = fwidth(across);
+        const float grain = 0.62 * brushedGrain(across * 2.4, footprint * 2.4)
+                          + 0.86 * brushedGrain(across * 8.0, footprint * 8.0)
+                          + 0.55 * sin(52.0 * across) * (1.0 - smoothstep(0.02, 0.06, footprint));
+        color *= 1.0 + 0.098 * grain;
+        surface.y -= 0.043 * grain;
     }
     if (lighting.enabled != 0.0 && surface.y > 0.0) {
         float3 towardEye = normalize(eye.xyz - v.cameraRelative * eye.w);
-        const float3 radiance = studioRadiance(color, normal, towardEye, surface, lighting, visibility, reflectedScene, v.cameraRelative, indirect);
+        float3 radiance = studioRadiance(color, normal, towardEye, surface, lighting, visibility, reflectedScene, v.cameraRelative, indirect);
+        if (style.response.w == 4.0) {
+            radiance = turnedReflection(radiance, color, v.color.rgb, normal, towardEye, surface.y,
+                                        lighting, visibility, reflectedScene.a);
+        }
         return float4(studioDisplayColor(radiance * lighting.exposure), v.color.a);
     }
     float3 lightDirection = normalize(float3(-0.35, -0.55, 1.0));

@@ -180,9 +180,12 @@ The swatches show the color and a preview of the highlights. Choose **Default** 
 | --- | --- |
 | Steel, iron and light metals | Steel, Polished Steel, Cast Iron, Aluminum, Brushed Aluminum, Brushed Titanium |
 | Warm metals | Brass, Copper, Satin Bronze, Polished Gold |
+| Turned metals | Turned Aluminum, Turned Steel, Turned Brass |
 | Anodized | Black, Blue, Red |
 | Ceramic and enamel | Ceramic Ivory, Racing Enamel |
 | Polymers | Plastic, Textured Nylon, Rubber |
+
+**Turned Metals** work best on discs, collars and rings with a vertical shaft. The spindle runs parallel to Z through the center of the body's bounding box. Look for circular tool marks on the end faces and fine bands around the sides. In [Photo Studio](inspection-and-exchange.md#photograph-a-part-with-gallery), rotate the lights to sweep paired highlights across the face. Try it on the [Syrma rotor](../Examples/README.md#177-syrma-trim-rotor).
 
 ![MacCad close-up of parallel brush marks on a titanium washer and fine stippling on a nylon washer](screenshots/titanium-nylon.png)
 
