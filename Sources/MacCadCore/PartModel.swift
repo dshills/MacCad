@@ -738,10 +738,14 @@ public struct SketchParameters: Codable, Equatable, Sendable {
 
 public struct RectangularCutPattern: Codable, Equatable, Sendable {
     public static let spacingMagnitude = ModelLimits.positiveLength
+    public static let angleRange = SketchRectangularPattern.angleRange
     public let columns: Int, rows: Int
     public let columnSpacing: Double, rowSpacing: Double
+    /// Signed counterclockwise rotation of the placement grid, in radians.
+    /// The seed and the orientation of each copy are unchanged.
+    public let angle: Double
 
-    public init(columns: Int, rows: Int, columnSpacing: Double, rowSpacing: Double) throws {
+    public init(columns: Int, rows: Int, columnSpacing: Double, rowSpacing: Double, angle: Double = 0) throws {
         let range = 1...CutPattern.maximumInstances
         guard range.contains(columns) else { throw ModelInputError("Enter a column count from 1 to \(range.upperBound).", fields: .columns) }
         guard range.contains(rows) else { throw ModelInputError("Enter a row count from 1 to \(range.upperBound).", fields: .rows) }
@@ -757,13 +761,41 @@ public struct RectangularCutPattern: Codable, Equatable, Sendable {
         guard validSpacing(rowSpacing, count: rows) else {
             throw ModelInputError("Use a row step with magnitude 0.001 to 100,000 mm on a repeated axis.", fields: .rowSpacing)
         }
+        self.angle = try requireInRange(angle, Self.angleRange, "Enter a grid angle from −360° to 360°.", fields: .gridAngle)
         self.columns = columns; self.rows = rows; self.columnSpacing = columnSpacing; self.rowSpacing = rowSpacing
     }
 
+    public static func axes(angle: Double) -> (column: Point2, row: Point2) {
+        SketchRectangularPattern.axes(angle: angle)
+    }
+
+    /// Grid indices start at zero. Signs belong to the spacings, not the axes.
+    public func offset(row: Int, column: Int) -> Point2 {
+        let step = Point2(Double(column) * columnSpacing, Double(row) * rowSpacing)
+        guard angle != 0 else { return step }
+        let basis = Self.axes(angle: angle)
+        return step.x * basis.column + step.y * basis.row
+    }
+
+    func displacement(row: Int, column: Int, in frame: SketchFrame) -> SIMD3<Double> {
+        let step = offset(row: row, column: column)
+        return step.x * frame.xDirection + step.y * frame.yDirection
+    }
+
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["columns", "rows", "columnSpacing", "rowSpacing"])
+        let object = try decoder.wireContainer(requiring: ["columns", "rows", "columnSpacing", "rowSpacing", "angle"])
         try self.init(columns: object.get("columns"), rows: object.get("rows"),
-                      columnSpacing: object.get("columnSpacing"), rowSpacing: object.get("rowSpacing"))
+                      columnSpacing: object.get("columnSpacing"), rowSpacing: object.get("rowSpacing"),
+                      angle: object.getPresent("angle") ?? 0)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var object = encoder.container(keyedBy: WireKey.self)
+        try object.encode(columns, forKey: "columns")
+        try object.encode(rows, forKey: "rows")
+        try object.encode(columnSpacing, forKey: "columnSpacing")
+        try object.encode(rowSpacing, forKey: "rowSpacing")
+        if angle != 0 { try object.encode(angle, forKey: "angle") }
     }
 }
 
@@ -898,7 +930,7 @@ extension CutPattern {
         case .rectangular(let grid):
             (0..<grid.rows).flatMap { row in
                 (0..<grid.columns).map { col in
-                    InstanceTransform(pivot: .zero, translation: Point2(Double(col) * grid.columnSpacing, Double(row) * grid.rowSpacing), angle: 0)
+                    InstanceTransform(pivot: .zero, translation: grid.offset(row: row, column: col), angle: 0)
                 }
             }
         case .circular(let circle):
@@ -1066,8 +1098,7 @@ public struct BodyPatternParameters: Codable, Equatable, Sendable {
             for row in 0..<grid.rows {
                 for column in 0..<grid.columns where row != 0 || column != 0 {
                     guard !omittedPositions.contains(.rectangular(row: row + 1, column: column + 1)) else { continue }
-                    let step = Point2(Double(column) * grid.columnSpacing, Double(row) * grid.rowSpacing)
-                    let translation = step.x * frame.xDirection + step.y * frame.yDirection
+                    let translation = grid.displacement(row: row, column: column, in: frame)
                     copies.append(Placement(provenanceKey: "\(prefix)/rectangular/\(row)/\(column)",
                                             label: "Row \(row + 1), column \(column + 1)",
                                             motion: .rigid(RigidTransform(translation: translation))))

@@ -34,8 +34,9 @@ extension MacCadMCP {
                     fields, requiring: ["revision", "target"])
     }
 
-    private static let patternFields: [String: ModelInputError.Field] = [
+    static let patternFields: [String: ModelInputError.Field] = [
         "columns": .columns, "rows": .rows, "columnSpacing": .columnSpacing, "rowSpacing": .rowSpacing,
+        "gridAngle": .gridAngle,
         "instances": .instances, "patternCenterX": .patternCenterX, "patternCenterY": .patternCenterY, "sweep": .sweep
     ]
 
@@ -193,7 +194,7 @@ extension MacCadMCP {
     }
 
     static var editBodyPatternTool: Tool {
-        tool("edit_body_pattern", "Preview a change to a saved Body Pattern by featureID, keeping its original source and support. Change keepOrientation on circles or helices, or result for any layout. Use omittedPositions with one-based row/column or instance addresses to skip copies, or [] to restore all. A replacement pattern resets omissions and dimension formulas. Without pattern, formulas update only the named dimensions. Use angleStepDegrees and axialStep formulas for per-copy helical steps, sweep for a circle's total angle. A rectangular replacement turns off keepOrientation.",
+        tool("edit_body_pattern", "Preview a change to a saved Body Pattern by featureID, keeping its original source and support. Change keepOrientation on circles or helices, or result for any layout. Use omittedPositions with one-based row/column or instance addresses to skip copies, or [] to restore all. A replacement pattern resets omissions and dimension formulas. Without pattern, formulas update only the named dimensions. Use angleStepDegrees and axialStep formulas for per-copy helical steps, sweep for a circle's total angle. Bind a rectangular grid angle with formulas.gridAngle. A rectangular replacement turns off keepOrientation.",
              ["revision": integer, "featureID": string, "pattern": bodyPatternSelector, "keepOrientation": boolean, "omittedPositions": patternOmissions,
               "result": choice(BodyCopyResult.allCases.map(\.rawValue)),
               "formulas": bodyPatternFormulas], requiring: ["revision", "featureID"])
@@ -206,7 +207,7 @@ extension MacCadMCP {
         fields["omittedPositions"] = patternOmissions
         fields["result"] = choice(BodyCopyResult.allCases.map(\.rawValue))
         fields["formulas"] = bodyPatternFormulas
-        return tool("body_pattern", "Preview a rectangular, circular or helical pattern of a solid on one datum plane or planar face. Counts include the source. Use omittedPositions with one-based row/column or instance addresses. Keep the source and at least one copy. A circle takes center, count and total sweepDegrees. A helix takes center, count, signed angleStepDegrees and signed axialStep in mm along the support normal per position. Use those same step names in formulas. Set keepOrientation true on circles or helices to orbit the source bounds center without rotating copies. Default newBody, or joinSource for overlapping copies.",
+        return tool("body_pattern", "Preview a rectangular, circular or helical pattern of a solid on one datum plane or planar face. Counts include the source. Use omittedPositions with one-based row/column or instance addresses. Keep the source and at least one copy. Use pattern.angleDegrees or formulas.gridAngle to rotate a rectangular grid without turning the copies. A circle takes center, count and total sweepDegrees. A helix takes center, count, signed angleStepDegrees and signed axialStep in mm along the support normal per position. Use those same step names in formulas. Set keepOrientation true on circles or helices to orbit the source bounds center without rotating copies. Default newBody, or joinSource for overlapping copies.",
                     fields, requiring: ["revision", "target", "pattern"])
     }
 

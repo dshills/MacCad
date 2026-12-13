@@ -84,6 +84,8 @@ struct MacCadMCP {
         var properties: Object = [
             "type": choice(forBodies ? ["rectangular", "circular", "helical"] : ["rectangular", "circular"]),
             "columns": integer, "rows": integer, "columnSpacing": number, "rowSpacing": number,
+            "angleDegrees": ["type": "number", "minimum": -360, "maximum": 360,
+                             "description": "Rectangular only. Rotate the grid counterclockwise in the support plane without turning the seed. Defaults to zero. Bind with formulas.gridAngle."] as Object,
             "count": integer, "center": coordinates, "sweepDegrees": number
         ]
         if forBodies {
@@ -238,7 +240,7 @@ struct MacCadMCP {
              requiring: ["revision", "featureID", "path"]),
         tool("capture_targets", "Preview recapturing stock at a saved Extrude or Revolve Join or Cut, or a sketch-plane Hole. Includes hidden earlier bodies with measurable overlap. A Join keeps its primary if possible. Review targetVersions before applying.",
              ["revision": integer, "featureID": string, "primaryTarget": string], requiring: ["revision", "featureID"]),
-        tool("extrude", "Create a Fixed Depth or To Face Extrude, Join, or Cut, or a Through All Cut. Lengths are millimeters and draftAngle is degrees. Taper one circle, rounded rectangle or convex polygon with 3 to 16 sides. \(thinWallDescription) Join and Cut accept rectangular or circular pattern. Use distanceFormula for depth and formulas for other active dimensions. Set captureTargets instead of explicit targets for a fixed-depth Join or a fixed-depth or Through All Cut. Capture returns a modeling plan for review, omit preview.",
+        tool("extrude", "Create a Fixed Depth or To Face Extrude, Join, or Cut, or a Through All Cut. Lengths are millimeters and draftAngle is degrees. Taper one circle, rounded rectangle or convex polygon with 3 to 16 sides. \(thinWallDescription) Join and Cut accept rectangular or circular pattern. Rotate rectangular grids with pattern.angleDegrees or formulas.gridAngle. Use distanceFormula for depth and formulas for other active dimensions. Set captureTargets instead of explicit targets for a fixed-depth Join or a fixed-depth or Through All Cut. Capture returns a modeling plan for review, omit preview.",
              ["revision": integer, "sketch": string, "distance": number, "direction": choice(["normal", "reverse", "symmetric", "twoSides"]),
               "mode": choice(["newBody", "join", "cut"]), "target": string, "targets": strings, "reverseDepth": number, "startOffset": number,
               "captureTargets": boolean, "primaryTarget": string,
@@ -1404,12 +1406,14 @@ struct MacCadMCP {
         let pattern = Arguments(values: try args.object("pattern"))
         switch try pattern.required("type") as String {
         case "rectangular":
-            guard Set(pattern.values.keys).isSubset(of: ["type", "columns", "rows", "columnSpacing", "rowSpacing"]) else {
-                throw MCPFailure("A rectangular pattern uses rows, columns, and their spacings.")
+            guard Set(pattern.values.keys).isSubset(of: ["type", "columns", "rows", "columnSpacing", "rowSpacing", "angleDegrees"]) else {
+                throw MCPFailure("A rectangular pattern uses rows, columns, their spacings and an optional angleDegrees.")
             }
+            let degrees: Double = try pattern.optional("angleDegrees") ?? 0
             let grid = try RectangularCutPattern(columns: pattern.required("columns"), rows: pattern.required("rows"),
                                                  columnSpacing: pattern.optional("columnSpacing") ?? 0,
-                                                 rowSpacing: pattern.optional("rowSpacing") ?? 0)
+                                                 rowSpacing: pattern.optional("rowSpacing") ?? 0,
+                                                 angle: degrees * (.pi / 180))
             return (.rectangular(grid), nil)
         case "circular":
             guard Set(pattern.values.keys).isSubset(of: ["type", "count", "center", "sweepDegrees"]) else {
@@ -1838,6 +1842,18 @@ struct MacCadMCP {
         if let id = edit.bodyID { ids.insert(id) }
         let outputs = part.assembledBodies.filter { ids.contains($0.id) }
         var receipt: Object = ["bodies": outputs.map(Self.bodySummary)]
+        if let editedFeature {
+            let pattern: CutPattern? = switch editedFeature.parameters {
+            case .extrude(let p): p.pattern
+            case .revolve(let p): p.pattern
+            case .hole(let p): p.pattern
+            case .bodyPattern(let p): p.pattern
+            default: nil
+            }
+            if case .rectangular(let grid) = pattern {
+                receipt["gridAngleDegrees"] = grid.angle * 180 / .pi
+            }
+        }
         if command == .setBody, let id = edit.bodyID,
            let record = part.package.manifest.bodies.first(where: { $0.id == id }) {
             receipt["appearance"] = try? json(record.appearance)

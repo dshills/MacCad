@@ -2879,6 +2879,85 @@ final class PhaseThreeTests: XCTestCase {
         try await check(roundTrip(history, named: "Edited Instance Source.maccad"))
     }
 
+    func testSolidGridAngleValidationAndLegacyArchive() throws {
+        let decoder = JSONDecoder(), encoder = JSONEncoder()
+        let old = Data(#"{"columns":3,"rows":2,"columnSpacing":-10,"rowSpacing":5}"#.utf8)
+        let restored = try decoder.decode(CutPattern.self, from: old)
+        guard case .rectangular(let original) = restored else { return XCTFail("Expected a grid.") }
+        XCTAssertEqual(original.angle, 0)
+        XCTAssertFalse(String(decoding: try encoder.encode(restored), as: UTF8.self).contains("angle"))
+        func pattern(_ angle: Double) throws -> CutPattern {
+            .rectangular(try .init(columns: 3, rows: 2, columnSpacing: -10, rowSpacing: 5, angle: angle))
+        }
+        for angle in [-7.0, 7, .nan, .infinity] {
+            XCTAssertThrowsError(try pattern(angle)) { error in
+                XCTAssertEqual((error as? ModelInputError)?.fields, [.gridAngle])
+            }
+        }
+        for angle in [2 * Double.pi, -2 * Double.pi] {
+            XCTAssertEqual(try pattern(angle).instanceTransforms, restored.instanceTransforms)
+        }
+        let turned = try pattern(atan2(4.0, 3.0))
+        XCTAssertEqual(try decoder.decode(CutPattern.self, from: encoder.encode(turned)), turned)
+        // Column = (−6, −8), row = (−4, 3). A nonzero station
+        // translates an off-origin point without rotating it.
+        let transform = try XCTUnwrap(turned.instanceTransforms.last)
+        assertDistance(transform.apply(to: Point2(2, 6)), Point2(-14, -7))
+        let linear = try Feature.Parameters.repeatFeature(.init(mode: .cut, arrangement: .linearX, count: 3, spacing: 5))
+        XCTAssertFalse(linear.expressionFields.contains { $0.0 == .gridAngle })
+    }
+
+    @MainActor func testBodyGridAngleFollowsSignedXZOffsetsThroughZero() async throws {
+        let (history, seed, _) = try await makeStockHistory(size: Point2(4, 2), origin: Point2(3, 5), thickness: 3)
+        let layout = try RectangularCutPattern(columns: 2, rows: 2, columnSpacing: -10, rowSpacing: 5)
+        let params = try BodyPatternParameters(plane: .xz, pattern: .rectangular(layout),
+                                               omittedPositions: [.rectangular(row: 1, column: 2)])
+        func turn(_ degrees: Int) throws -> DocumentParameter {
+            try DocumentParameter(name: "grid_turn", kind: .angle, formula: .init("\(degrees) deg", unit: .mm))
+        }
+        try await setParameters([turn(90)], in: history)
+        let feature = try await add(.bodyPattern(params), inputs: [.target(seed.version)],
+                                    expressions: [.init(field: .gridAngle, formula: .init("grid_turn", unit: .mm))], to: history)
+        let initial = history.current.bodies.filter { $0.version.featureId == feature.id }
+        XCTAssertEqual(initial.count, 2)
+        let corner = try XCTUnwrap(initial.first { $0.scene.properties.minimum.z < -5 })
+        func check(_ part: PartEvaluation, _ minimum: SIMD3<Double>) throws {
+            XCTAssertEqual(part.active[seed.id], seed.version)
+            XCTAssertEqual(part.bodies.count, 3)
+            let copy = try XCTUnwrap(part.versions[corner.version])
+            assertSolid(copy.scene.properties, volume: 24, min: minimum, max: minimum + SIMD3(4, 2, 3))
+        }
+        try check(history.current, SIMD3(-2, 5, -10))
+        try await setParameters([turn(0)], in: history, checkDownstream: true)
+        try check(history.current, SIMD3(-7, 5, 5))
+        try await setParameters([turn(-90)], in: history, checkDownstream: true)
+        try await check(roundTrip(history, named: "Turned body grid.maccad"), SIMD3(8, 5, 10))
+    }
+
+    @MainActor func testGridAngleTranslatesExtrudedAndRevolvedCuts() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(40, 20), origin: Point2(-10, -10), thickness: 8)
+        // The local negative row direction turns onto +X in both XY and XZ.
+        let grid = try CutPattern.rectangular(.init(columns: 1, rows: 2, columnSpacing: 0, rowSpacing: -14))
+        let angle = FeatureExpression(field: .gridAngle, formula: try .init("90 deg", unit: .mm))
+        let drill = try await add(Feature.sketch(.circleDraft(radius: 1)), to: history)
+        let cut = try await add(.extrude(.init(distance: 8, mode: .cut, extent: .throughAll, pattern: grid)),
+                                inputs: [.profile(drill.id), .target(stock.version)], expressions: [angle], to: history)
+        let path = try await add(Feature.rectSketch(Point2(2, 6), Point2(4, 9), on: .xz), to: history)
+        let grooves = try await add(.revolve(.init(angle: 2 * .pi, mode: .cut, axis: .sketchY, pattern: grid)),
+                                    inputs: [.profile(path.id), .target(BodyVersion(stock.id, cut.id))],
+                                    expressions: [angle], to: history)
+        let body = try bodyFor(grooves.id, in: history), mesh = body.scene.mesh
+        assertSolid(body.scene.properties, volume: 6400 - 64 * .pi, volumeAccuracy: 1e-6)
+        for x in [0.0, 14] {
+            for radius in [1.0, 2, 4] {
+                let center = SIMD3(x, 0, 8)
+                XCTAssertTrue(mesh.circularEdges.contains {
+                    abs($0.radius - radius) < 1e-7 && simd_distance(mesh.worldPoint($0.center), center) < 1e-7
+                }, "Missing rim of radius \(radius) at \(center)")
+            }
+        }
+    }
+
     @MainActor func testBodyPatternSkipRestoresTheSameCopyAfterGridResizeAndReplay() async throws {
         let (history, seed, _) = try await makeStockHistory(size: Point2(4, 2), thickness: 3)
         let grid = try RectangularCutPattern(columns: 2, rows: 2, columnSpacing: 10, rowSpacing: -8)

@@ -44,7 +44,7 @@ private extension ModelInputError.Field {
         switch self {
         case .amount, .filletEndRadius, .filletMiddleRadius, .filletStationRadius, .thinWallThickness, .startOffset, .endOffset, .reverseDistance, .reverseAngle, .extrudeDraftAngle, .otherChamferDistance,
              .chamferAngle, .floorThickness, .outwardThickness, .rotation, .translation, .pivot, .alignmentGap, .alignmentTwist,
-             .columnSpacing, .rowSpacing, .patternCenterX, .patternCenterY, .sweep, .axialStep, .pathDistance, .pathEndPitch,
+             .columnSpacing, .rowSpacing, .gridAngle, .patternCenterX, .patternCenterY, .sweep, .axialStep, .pathDistance, .pathEndPitch,
              .threadDiameter, .threadPitch, .threadLength, .threadStartOffset, .fitClearance, .nutClearance,
              .gearModule, .gearBore, .gearRim, .gearThinning, .gearPhase, .gearPressure, .gearHelix,
              .rackBase, .rackTravel, .rackLeftExtension, .rackRightExtension,
@@ -953,8 +953,8 @@ enum HolePatternPick: Equatable {
     private var copy: (action: String, cancel: String, prompt: String) {
         switch self {
         case .center: ("Pick Center on Face", "Cancel Center Pick", "Click the selected face to place the pattern center.")
-        case .columnStep: ("Pick X Step", "Cancel X Pick", "Click the selected face to set the X step from the seed hole.")
-        case .rowStep: ("Pick Y Step", "Cancel Y Pick", "Click the selected face to set the Y step from the seed hole.")
+        case .columnStep: ("Pick Column", "Cancel Pick", "Click the face to set the spacing from the seed hole along the grid’s column direction.")
+        case .rowStep: ("Pick Row", "Cancel Pick", "Click the face to set the spacing from the seed hole along the grid’s row direction.")
         }
     }
 
@@ -1483,7 +1483,7 @@ struct ModelCommand: Equatable {
         if let storedAmount { originals[.amount] = storedAmount }
         self.fields = NumericFieldStore([
             .amount: amount, .chamferAngle: "45", .extrudeDraftAngle: "0", .endOffset: "0", .columns: "2", .rows: "1",
-            .columnSpacing: "15", .rowSpacing: "15", .instances: "6",
+            .columnSpacing: "15", .rowSpacing: "15", .gridAngle: "0", .instances: "6",
             .patternCenterX: "0", .patternCenterY: "0", .sweep: "360",
             .rotation(0): "0", .rotation(1): "0", .rotation(2): "0",
             .translation(0): "0", .translation(1): "0", .translation(2): "0",
@@ -1941,6 +1941,7 @@ struct ModelCommand: Equatable {
     var patternRows: String { get { fields[.rows] } set { fields[.rows] = newValue } }
     var columnSpacing: String { get { fields[.columnSpacing] } set { fields[.columnSpacing] = newValue } }
     var rowSpacing: String { get { fields[.rowSpacing] } set { fields[.rowSpacing] = newValue } }
+    var gridAngle: String { get { fields[.gridAngle] } set { fields[.gridAngle] = newValue } }
     var circularCount: String { get { fields[.instances] } set { fields[.instances] = newValue } }
     var circularCenterX: String { get { fields[.patternCenterX] } set { fields[.patternCenterX] = newValue } }
     var circularCenterY: String { get { fields[.patternCenterY] } set { fields[.patternCenterY] = newValue } }
@@ -2632,7 +2633,7 @@ struct ModelCommand: Equatable {
         for (field, type) in parameters.expressionFields {
             guard let text = ModelNumericInput(field, for: self, sketchSpace: .datum, unit: unit)?.text(in: self) else { continue }
             let preserveArithmetic = kind == .repeatFeature || kind.usesGearDimensions || kind == .helicalCoil
-                || usesHelicalPattern || kind == .pathPattern
+                || usesHelicalPattern || kind == .pathPattern || field == .gridAngle
                 || (usesTwoSidedRevolve && (field == .amount || field == .reverseAngle))
             if let previous = fields.formula(for: text, field: field) {
                 expressions.append(.init(field: field, formula: previous))
@@ -2710,14 +2711,16 @@ struct ModelCommand: Equatable {
             fields.reset([.axialStep])
             fields.setLoaded(axialStep ?? Self.defaultPatternStep, for: .axialStep, unit: unit)
         }
-        fields.reset([.columnSpacing, .rowSpacing, .patternCenterX, .patternCenterY, .sweep])
+        fields.reset([.columnSpacing, .rowSpacing, .gridAngle, .patternCenterX, .patternCenterY, .sweep])
         fields.setLoaded(Self.defaultPatternStep, for: .columnSpacing, unit: unit)
         fields.setLoaded(Self.defaultPatternStep, for: .rowSpacing, unit: unit)
+        fields.setLoaded(0, for: .gridAngle, ofAngle: true, unit: unit)
         switch pattern {
         case nil: patternKind = .none
         case .rectangular(let grid):
             patternKind = .rectangular
             patternColumns = String(grid.columns); patternRows = String(grid.rows)
+            fields.setLoaded(grid.angle, for: .gridAngle, ofAngle: true, unit: unit)
             if grid.columns > 1 { fields.setLoaded(grid.columnSpacing, for: .columnSpacing, unit: unit) }
             if grid.rows > 1 { fields.setLoaded(grid.rowSpacing, for: .rowSpacing, unit: unit) }
         case .circular(let circle):
@@ -2738,7 +2741,13 @@ struct ModelCommand: Equatable {
         case .columnStep, .rowStep:
             let column = pick == .columnStep
             let field: ModelInputError.Field = column ? .columnSpacing : .rowSpacing
-            let step = (column ? local.x : local.y) - (try hole.dimensionValue(column ? .centerX : .centerY, unit: unit))
+            // Project onto the grid, independent of the old spacing being repaired.
+            let angle = try dimensionValue(.gridAngle, unit: unit)
+            guard RectangularCutPattern.angleRange.contains(angle) else {
+                throw ModelInputError("Enter a grid angle from −360° to 360°.", fields: .gridAngle)
+            }
+            let axes = RectangularCutPattern.axes(angle: angle)
+            let step = simd_dot(local - (try hole.cartesianCenter(unit: unit)), column ? axes.column : axes.row)
             guard RectangularCutPattern.spacingMagnitude.contains(abs(step)) else {
                 throw ModelInputError("Pick a step from 0.001 to 100,000 mm from the seed along this axis.", fields: field)
             }
@@ -2915,7 +2924,8 @@ struct ModelCommand: Equatable {
             return .rectangular(try RectangularCutPattern(
                 columns: columns, rows: rows,
                 columnSpacing: columns == 1 ? 0 : dimensionValue(.columnSpacing, unit: unit),
-                rowSpacing: rows == 1 ? 0 : dimensionValue(.rowSpacing, unit: unit)))
+                rowSpacing: rows == 1 ? 0 : dimensionValue(.rowSpacing, unit: unit),
+                angle: dimensionValue(.gridAngle, unit: unit)))
         case .circular:
             return .circular(try CircularCutPattern(count: patternCount(circularCount, field: .instances, unit: unit),
                                                     center: patternCenter(unit: unit), sweep: dimensionValue(.sweep, unit: unit)))
@@ -3220,7 +3230,7 @@ struct ModelCommand: Equatable {
     }
     private func isAngle(_ field: ModelInputError.Field) -> Bool {
         switch field {
-        case .rotation, .alignmentTwist, .chamferAngle, .extrudeDraftAngle, .sweep, .gearPhase, .gearPressure, .gearHelix, .coilPhase, .reverseAngle: true
+        case .rotation, .alignmentTwist, .chamferAngle, .extrudeDraftAngle, .gridAngle, .sweep, .gearPhase, .gearPressure, .gearHelix, .coilPhase, .reverseAngle: true
         case .amount: kind == .revolve || kind == .draft
         default: false
         }
@@ -3497,6 +3507,9 @@ struct ModelNumericInput {
         case .columns: self.init(field, .count, count(command.patternRows))
         case .rows: self.init(field, .count, count(command.patternColumns))
         case .columnSpacing, .rowSpacing: self.init(field, .length, RectangularCutPattern.spacingMagnitude, keepSign: true)
+        case .gridAngle:
+            guard command.supportsPattern, command.patternKind == .rectangular else { return nil }
+            self.init(field, .angle, RectangularCutPattern.angleRange)
         case .axialStep:
             guard command.usesHelicalPattern else { return nil }
             self.init(field, .length, BodyPatternParameters.axialStepMagnitude, keepSign: true)

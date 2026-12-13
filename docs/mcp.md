@@ -1002,7 +1002,7 @@ For a Join or Cut, pass a rectangular or circular `pattern` to repeat the tool w
 {"command":"maccad_extrude","arguments":{"sketch":"$line","mode":"cut","target":"$blank.bodyID","direction":"reverse","termination":{"type":"throughAll"},"thinWallThickness":1.2,"pattern":{"type":"circular","count":28,"center":[0,0],"sweepDegrees":360},"formulas":{"thinWallThickness":"slot_width","instances":"slot_count"}}}
 ```
 
-Use `distanceFormula` for fixed depth. The `formulas` object accepts active dimensions only. Other keys include `startOffset`, `endOffset`, `reverseDepth` and `draftAngle`. For rectangular patterns use `columns`, `rows`, `columnSpacing` or `rowSpacing`. For circular patterns use `instances`, `patternCenterX`, `patternCenterY` or `sweep`.
+Use `distanceFormula` for fixed depth. The `formulas` object accepts active dimensions only. Other keys include `startOffset`, `endOffset`, `reverseDepth` and `draftAngle`. For rectangular patterns use `columns`, `rows`, `columnSpacing`, `rowSpacing` or [`gridAngle`](#rotate-a-rectangular-solid-pattern). For circular patterns use `instances`, `patternCenterX`, `patternCenterY` or `sweep`.
 
 ### Draft a polygon
 
@@ -1599,9 +1599,29 @@ In a new document, pass these `steps` to `maccad_preview_plan`. The plate is 24 
 
 New bodies from a pattern, mirror or split start with the source appearance and [saved density](#measure-with-saved-densities). Set these on the source with `maccad_set_body` before copying it. To give one copy its own finish or density, use its returned ID in a second `maccad_set_body` step. Changing a preset leaves the original STEP color intact.
 
-- **Body Pattern** takes one datum `plane` or a planar `face` selector. Counts include the source. For a circular pattern use `{"type":"circular","count":6,"center":[0,0],"sweepDegrees":360}`. The default `newBody` result returns only the new copies in `copyBodyIDs`. Choose `joinSource` for overlapping copies. The optional `formulas` object accepts `columns`, `rows`, `columnSpacing`, `rowSpacing` for grids or `instances`, `patternCenterX`, `patternCenterY`, `sweep` for circles.
+- **Body Pattern** takes one datum `plane` or a planar `face` selector. Counts include the source. For a circular pattern use `{"type":"circular","count":6,"center":[0,0],"sweepDegrees":360}`. The default `newBody` result returns only the new copies in `copyBodyIDs`. Choose `joinSource` for overlapping copies. The optional `formulas` object accepts `columns`, `rows`, `columnSpacing`, `rowSpacing`, `gridAngle` for grids or `instances`, `patternCenterX`, `patternCenterY`, `sweep` for circles.
 - **Boolean** accepts `union`, `cut` or `intersect` and 1–32 distinct tool body IDs. The target retains its ID. Set `keepTools` to true to preserve the tools.
 - **Split Body** takes one `plane`, `face` or earlier `sketch` ID. The signed `offset` follows the support normal in millimeters and defaults to zero. Use `offsetFormula` for a named length. Set `result` to `both` (default), `keepPositive` or `keepNegative`. Only retained sides have a `negativeBodyID` or `positiveBodyID`. The negative half keeps the target ID.
+
+### Rotate a rectangular solid pattern
+
+Use `pattern.angleDegrees` to set the grid direction for Body Pattern, a face Hole with one center, or a patterned Extrude or Revolve in Join or Cut mode. The angle runs from −360° to 360° and defaults to zero. Positive angles turn the steps counterclockwise in the support plane. The seed stays put and each copy keeps its orientation. On Revolve, the top-level `angleDegrees` still sets the sweep.
+
+To drive the grid with a parameter, use `formulas.gridAngle`. Pass these steps to `maccad_preview_plan` in a new document. The four tabs stay parallel. At 20°, the second column starts 11.28 mm to the right and 4.10 mm above the seed.
+
+```json
+[
+  {"command":"maccad_set_parameters","arguments":{"parameters":[{"name":"rake","kind":"angle","formula":{"text":"20 deg","lengthUnit":"mm"}}]}},
+  {"command":"maccad_create_sketch","as":"tab","arguments":{"plane":"XY","shape":"rectangle","origin":[0,0],"width":3,"height":2}},
+  {"command":"maccad_extrude","as":"source","arguments":{"sketch":"$tab","distance":4}},
+  {"command":"maccad_body_pattern","arguments":{"target":"$source.bodyID","plane":"XY",
+    "pattern":{"type":"rectangular","columns":2,"rows":2,"columnSpacing":12,"rowSpacing":-8},"formulas":{"gridAngle":"rake"}}}
+]
+```
+
+Check `gridAngleDegrees` in the preview step result. For a fixed direction, remove `formulas` and put `"angleDegrees":20` inside `pattern`. To change only the binding on a saved Body Pattern, send `maccad_edit_body_pattern` with the document, revision, feature ID and `formulas`. Leave out `pattern` to keep skipped positions and other bindings.
+
+Try a copy of [Furud Index Plate](../Examples/README.md#197-furud-index-plate). Change `rake` from `20 deg` to `-20 deg` with `maccad_set_parameters`. The column direction now slopes down from the seed. See [Rotate a rectangular solid pattern](solid-modeling.md#rotate-a-rectangular-solid-pattern) for the corresponding editor controls.
 
 ### Pattern a body along a helix
 
@@ -2155,7 +2175,7 @@ In [Delphinus](../Examples/README.md#68-delphinus-float-gauge), call `maccad_mea
 
 Specify Hole `diameter` in millimeters or a catalog `preset` with `size` and `kind`. For Blind, use `depth: {"type":"blind","distance":8}` and add `drillPointAngleDegrees` for a pointed tip. Use `{"type":"throughAll"}` for Through All. On a single face-based stock body, use `{"type":"toFace","face":{...}}` and optional `endOffset`. Both placements accept a counterbore with `diameter` and `depth`, or a countersink with `diameter` and `angleDegrees`, in the `entrance` object. The [`socketHeadClearance` preset](#fit-a-socket-head) supplies its own counterbore. `formulas` binds enabled numeric Hole fields, such as `diameter` or `blindDepth`, to named parameters or expressions.
 
-For Revolve Join, Revolve Cut, or patterned face holes, pass a rectangular `pattern` with `columns`, `rows`, and spacings in millimeters, or a circular pattern with `count`, `center`, and signed `sweepDegrees`. Set `type` to `"rectangular"` or `"circular"`. For face holes, `omittedPositions` accepts one-based row and column pairs or circular instance numbers.
+For Revolve Join, Revolve Cut, or patterned face holes, pass a rectangular `pattern` with `columns`, `rows`, spacings in millimeters and an optional [`angleDegrees`](#rotate-a-rectangular-solid-pattern), or a circular pattern with `count`, `center`, and signed `sweepDegrees`. Set `type` to `"rectangular"` or `"circular"`. For face holes, `omittedPositions` accepts one-based row and column pairs or circular instance numbers.
 
 #### Drill seats from a sketch plane
 

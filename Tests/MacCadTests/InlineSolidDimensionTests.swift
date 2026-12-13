@@ -114,6 +114,57 @@ final class InlineSolidDimensionTests: XCTestCase {
         XCTAssertTrue(try edit.feature(unit: .inch).expressions.isEmpty)
     }
 
+    func testSolidGridAngleKeepsDriverAcrossModesAndUnits() throws {
+        let target = BodyVersion(CADID(), CADID())
+        let values: [String: ParameterValue] = ["slope": .init(kind: .angle, value: .pi / 6)]
+        var draft = ModelCommand(kind: .bodyPattern, target: target, amount: "").usingParameters(values)
+        draft.loadPattern(nil, unit: .mm)
+        draft.setPatternKind(.rectangular, unit: .mm)
+        draft.patternColumns = "2"
+        draft.patternRows = "2"
+        draft.columnSpacing = "-12"
+        draft.rowSpacing = "9"
+        draft.gridAngle = "slope"
+        let feature = try draft.feature(unit: .mm)
+        guard case .bodyPattern(let body) = feature.parameters else { return XCTFail() }
+        XCTAssertEqual(feature.expressions.map(\.field), [.gridAngle])
+        var edit = ModelCommand(id: feature.id, kind: .bodyPattern, target: target, amount: "")
+        edit.loadPattern(body.pattern, unit: .inch)
+        edit = edit.usingParameters(values, expressions: feature.expressions)
+        XCTAssertEqual(edit.gridAngle, "slope")
+        XCTAssertEqual(try edit.feature(unit: .inch), feature)
+        edit.setPatternKind(.circular, unit: .inch)
+        XCTAssertNil(ModelNumericInput(.gridAngle, for: edit, sketchSpace: .datum))
+        XCTAssertTrue(try edit.feature(unit: .inch).expressions.isEmpty)
+        edit.setPatternKind(.rectangular, unit: .inch)
+        let angle = try XCTUnwrap(ModelNumericInput(.gridAngle, for: edit, sketchSpace: .datum, unit: .inch))
+        XCTAssertEqual(angle.kind, .angle)
+        XCTAssertEqual(angle.bounds(at: 0), RectangularCutPattern.angleRange)
+        _ = try angle.scrub(to: 0, unit: .inch, gesture: nil, previous: nil, in: &edit)
+        XCTAssertNotNil(angle.linkedExpression(in: edit, unit: .inch))
+        let straight = try edit.feature(unit: .inch)
+        XCTAssertEqual(straight.expressions.map(\.field), [.gridAngle])
+        let inline = InlineSolidDimension.fields(of: straight.parameters)
+        XCTAssertEqual(try XCTUnwrap(inline.first { $0.0 == .gridAngle }?.2), 0, accuracy: 1e-12)
+        edit.gridAngle = "361 deg"
+        XCTAssertThrowsError(try edit.feature(unit: .inch)) {
+            XCTAssertEqual(($0 as? ModelInputError)?.fields, [.gridAngle])
+        }
+        for kind in [ModelCommand.Kind.extrude, .revolve] {
+            var profile = ModelCommand(kind: kind, profile: CADID(), target: target, amount: kind == .revolve ? "90" : "2")
+            profile.mode = .cut
+            profile.revolveAxisSource = .sketchY
+            profile.loadPattern(body.pattern, unit: .mm)
+            profile = profile.usingParameters(values, expressions: feature.expressions)
+            let cut = try profile.feature(unit: .mm)
+            XCTAssertEqual(cut.expressions.map(\.field), [.gridAngle])
+            let fields = InlineSolidDimension.fields(of: cut.parameters)
+            XCTAssertEqual(try XCTUnwrap(fields.first { $0.0 == .gridAngle }?.2), .pi / 6, accuracy: 1e-12)
+            profile.mode = .newBody
+            XCTAssertNil(ModelNumericInput(.gridAngle, for: profile, sketchSpace: .datum))
+        }
+    }
+
     func testVariablePitchScrubPreservesLoopSeamAndLinkedEndPitchAcrossUnits() throws {
         let rail = SketchEntity(.circle(center: .zero, radius: 10))
         let sketch = SketchDraft(entities: [rail])

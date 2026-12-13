@@ -70,7 +70,7 @@ struct CommandSearch: View {
         private static func modelingSpec(_ kind: ModelCommand.Kind) -> Spec {
             let solid = "Create or import a solid"
             let (keywords, missing): (String, String) = switch kind {
-            case .hole: ("drill blind through countersink counterbore bolt circle layout sketch centers stacked stock", "Select one planar face")
+            case .hole: ("drill blind through countersink counterbore bolt circle grid angle layout sketch centers stacked stock", "Select one planar face")
             case .thread: ("tap tapped metric unc unf unified screw bolt shaft bore helix pitch internal external left hand relief", "Create or import a cylindrical bore or shaft")
             case .leadScrew: ("leadscrew acme trapezoidal threaded shaft power screw motion left hand starts", "Finish the current edit")
             case .spurGear: ("external internal ring gear annulus rim thickness involute cog pinion teeth module pressure angle profile shift undercut pitch diameter bore hardware phase tooth thinning backlash clearance helical gear helix angle face twist herringbone double helical", "Finish the current edit")
@@ -79,13 +79,13 @@ struct CommandSearch: View {
             case .matchingNut: ("nut acme trapezoidal lead screw threaded radial clearance", "Create a Lead Screw")
             case .sheetMetal: ("bend table flange bracket channel unfold flat pattern blank K-factor DXF CSV SVG layout round punch keyhole mounting slot perforation", "Finish the current edit")
             case .fastenerBlank: ("insert bolt screw smooth socket head hex allen metric unc unf hardware seat circular edge rim counterbore", "Finish the current edit")
-            case .cut: ("pocket rectangular circular pattern array through face taper tapered draft angle multiple bodies multi body target scope capture intersecting", "Finish a closed sketch and create a body")
+            case .cut: ("pocket rectangular circular pattern array grid angle through face taper tapered draft angle multiple bodies multi body target scope capture intersecting", "Finish a closed sketch and create a body")
             case .fillet: ("round roundover radius edge variable radius stations multiple radii taper blend", solid)
             case .chamfer: ("bevel edge two distances unequal asymmetric setback distance and angle slope", solid)
             case .boolean: ("join union cut subtract intersect intersection overlap common keep tool bodies", "Create or import two bodies")
             case .transform: ("translate move rotate body rotation pivot centroid center centre world point", solid)
             case .bodyScale: ("resize shrink enlarge solid imported STEP uniform factor pivot", solid)
-            case .bodyPattern: ("rectangular circular polar helical helix spiral axial step angle per step rise array duplicate repeat solid join connected tile", solid)
+            case .bodyPattern: ("rectangular grid angle rotated rows columns circular polar helical helix spiral axial step angle per step rise array duplicate repeat solid join connected tile", solid)
             case .pathPattern: ("curve driven body pattern along path connected curves chain route loop line arc circle cubic spline tangent equal spacing set pitch fixed pitch vary pitch variable pitch start pitch end pitch seam gap array copies repeat join reverse", "Create a body and a sketch with a line, arc, circle or spline")
             case .pointPattern: ("sketch driven pattern layout points circle arc centers duplicate solid array repeat copies join seed reference", "Create a body and a sketch with at least two points or centers")
             case .repeatFeature: ("pattern machining operation array linear circular repeat hole pocket boss extrude copies", "Create a supported Hole, Extrude Cut, or Extrude Join")
@@ -97,8 +97,8 @@ struct CommandSearch: View {
             case .draft: ("taper mold mould casting neutral face pull", solid)
             case .loft: ("transition reducer eccentric offset polygon to circle rectangle regular convex trapezoid hexagon octagon rounded corner adapter taper profiles sections hollow duct join boss cut tapered pocket paired opposite spline guides rails", "Finish two sections on separate parallel planes")
             case .sweep: ("tube pipe routing tangent path hollow wall thickness side inward centered outward elbow return bend semicircle half turn major arc torus circle rectangle rounded corners convex polygon hexagon trapezoid duct spline closed loop gasket channel groove rib", "Finish a section sketch and a path sketch")
-            case .extrude: ("raise protrusion thickness face taper tapered draft angle join connected bodies bridge primary absorb capture intersecting", "Finish a closed sketch")
-            case .revolve: ("turn spin lathe axis reference edge groove radial port rectangular circular pattern cut join multiple bodies connected bridge primary target scope capture intersecting", "Finish a profile sketch")
+            case .extrude: ("raise protrusion thickness face taper tapered draft angle grid pattern join connected bodies bridge primary absorb capture intersecting", "Finish a closed sketch")
+            case .revolve: ("turn spin lathe axis reference edge groove radial port rectangular circular pattern grid angle cut join multiple bodies connected bridge primary target scope capture intersecting", "Finish a profile sketch")
             }
             return Spec(kind.rawValue, keywords, { $0.canBegin(kind) ? nil : missing }) { $0.beginCommand(kind) }
         }

@@ -296,6 +296,7 @@ def check(client, scratch):
     check_edit_loft(client, scratch)
     check_sheet_metal(client, scratch)
     check_solid_operations(client, scratch)
+    check_solid_grid_angle(client, scratch)
     check_helical_body_pattern(client, scratch)
     check_path_pattern(client, scratch)
     check_point_pattern(client, scratch)
@@ -9434,6 +9435,86 @@ def check_solid_operations(client, scratch):
     assert joined["bodyID"] == plate and math.isclose(joined["bodies"][0]["volumeMM3"], 31 * 10 * 8)
     client.call("save_document", document=document)
     client.call("close_document", document=document)
+
+
+def check_solid_grid_angle(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def rake(degrees):
+        return [dict(name="rake", kind="angle", formula=dict(text=f"{degrees} deg", lengthUnit="mm"))]
+
+    pair = dict(type="rectangular", columns=2, rows=1, columnSpacing=12)
+    grid = dict(pair, rows=2, rowSpacing=-8)
+    omissions = [dict(row=1, column=2), dict(row=2, column=1)]
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": dict(parameters=rake(20))},
+        {"command": "maccad_create_sketch", "as": "base", "arguments": dict(
+            plane="XY", shape="rectangle", origin=[-40, -40], width=80, height=80)},
+        {"command": "maccad_extrude", "as": "plate", "arguments": dict(sketch="$base", distance=10)},
+        {"command": "maccad_hole", "arguments": dict(
+            placement=dict(type="face", face=dict(body="$plate.bodyID", cap="end"), origin="faceCentroid", center=[0, 0]),
+            depth=dict(type="throughAll"), diameter=4, pattern=pair, formulas=dict(gridAngle="rake"))},
+        {"command": "maccad_create_sketch", "as": "port", "arguments": dict(
+            plane="XY", shape="circle", origin=[-24, -15], radius=1.5)},
+        {"command": "maccad_extrude", "arguments": dict(sketch="$port", mode="cut", target="$plate.bodyID",
+            distance=10, pattern=pair, formulas=dict(gridAngle="rake"))},
+        {"command": "maccad_create_sketch", "as": "groove", "arguments": dict(
+            plane="XY", shape="rectangle", origin=[1, 16], width=1, height=3)},
+        {"command": "maccad_revolve", "arguments": dict(sketch="$groove", axis=dict(type="sketchY"),
+            angleDegrees=360, mode="cut", target="$plate.bodyID", pattern=dict(pair, angleDegrees=90))},
+        {"command": "maccad_create_sketch", "as": "tab", "arguments": dict(
+            plane="XY", shape="rectangle", origin=[50, 0], width=3, height=2)},
+        {"command": "maccad_extrude", "as": "source", "arguments": dict(sketch="$tab", distance=4)},
+        {"command": "maccad_body_pattern", "arguments": dict(target="$source.bodyID", plane="XY", pattern=grid,
+            omittedPositions=omissions, formulas=dict(gridAngle="rake"))}]
+    ready = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    results = ready["results"]
+    plate = results[2]["bodyID"]
+    pattern = results[-1]
+    copy, = pattern["copyBodyIDs"]
+    assert all(math.isclose(results[i]["gridAngleDegrees"], 20) for i in (3, 5, 10))
+    assert math.isclose(results[7]["gridAngleDegrees"], 90)
+    applied = call("apply_plan", planId=ready["planId"])
+
+    def check(degrees, model):
+        c, s = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+        dx, dy = 12*c + 8*s, 12*s - 8*c
+        bodies = {body["id"]: body for body in model["bodies"]}
+        assert_body_bounds(bodies[copy], [50+dx, dy, 0], [53+dx, dy+2, 4])
+        # Four through bores and two half-annular grooves in the underside.
+        assert math.isclose(bodies[plate]["volumeMM3"], 64000 - 134*math.pi, abs_tol=1e-5)
+        call("get_topology", body=plate, kind="edge", expectedCount=1,
+             filter=dict(curve="circle", radiusMM=1.5, nearPointMM=[-24+12*c, -15+12*s, 10], withinMM=0.001))
+
+    check(20, applied)
+    check(0, call("set_parameters", revision=applied["revision"], parameters=rake(0)))
+    path = str(scratch / "Solid grid angle.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    opened = client.call("open_document", path=path)
+    doc = opened["id"]
+    changed = call("set_parameters", revision=opened["revision"], parameters=rake(-20))
+    check(-20, changed)
+
+    def edit(expected, **args):
+        plan = call("edit_body_pattern", revision=changed["revision"], featureID=pattern["featureID"], **args)
+        return wait_for_plan(client, doc, plan, expected)
+
+    edit("failed", pattern=dict(grid, angleDegrees=361))
+    edit("failed", formulas=dict(gridAngle="1 mm"))
+    edit("failed", pattern=dict(type="circular", count=3, center=[0, 0], sweepDegrees=360),
+         formulas=dict(gridAngle="rake"))
+    plan = edit("ready", formulas=dict(gridAngle="90 deg"))
+    result, = plan["results"]
+    assert result["copyBodyIDs"] == [copy] and result["omittedPositions"] == omissions
+    assert math.isclose(result["gridAngleDegrees"], 90)
+    assert_body_bounds(next(b for b in result["bodies"] if b["id"] == copy), [58, 12, 0], [61, 14, 4])
+    call("apply_plan", planId=plan["planId"])
+    call("save_document")
+    call("close_document")
 
 
 def check_helical_body_pattern(client, scratch):

@@ -295,8 +295,11 @@ struct BlueprintHoleAnnotation {
         switch hole.pattern {
         case .rectangular(let grid):
             let label = isSubset ? "Source grid" : "Grid"
-            result.append("\(label) \(grid.columns)×\(grid.rows)")
-            let steps = [(grid.columns > 1, "X", grid.columnSpacing), (grid.rows > 1, "Y", grid.rowSpacing)]
+            let rotated = grid.angle != 0
+            let heading = rotated ? " · \(signedAngle(grid.angle * angularSense))°" : ""
+            result.append("\(label) \(grid.columns)×\(grid.rows)\(heading)")
+            let steps = [(grid.columns > 1, rotated ? "Col" : "X", grid.columnSpacing),
+                         (grid.rows > 1, rotated ? "Row" : "Y", grid.rowSpacing)]
                 .compactMap { $0.0 ? "\($0.1) \(signedLength($0.2))" : nil }
             result.append(steps.joined(separator: " · "))
         case .circular(let pattern):

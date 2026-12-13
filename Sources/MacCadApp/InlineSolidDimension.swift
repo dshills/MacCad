@@ -24,11 +24,19 @@ struct InlineSolidDimension: Identifiable, Equatable {
     let scope: Scope
     var id: ModelInputError.Field { field }
 
+    private static func gridFields(_ pattern: CutPattern?) -> [(ModelInputError.Field, String, Double)] {
+        guard case .rectangular(let grid) = pattern else { return [] }
+        return [(.gridAngle, "Grid Angle", grid.angle)]
+    }
+
     static func fields(of parameters: Feature.Parameters) -> [(ModelInputError.Field, String, Double)] {
         switch parameters {
-        case .extrude(let p) where p.extent == .distance:
-            if let reverse = p.reverseDistance { return [(.amount, "Forward Depth", p.distance), (.reverseDistance, "Reverse Depth", reverse)] }
-            return [(.amount, "Depth", p.distance)]
+        case .extrude(let p):
+            guard p.extent == .distance else { return gridFields(p.pattern) }
+            if let reverse = p.reverseDistance {
+                return [(.amount, "Forward Depth", p.distance), (.reverseDistance, "Reverse Depth", reverse)] + gridFields(p.pattern)
+            }
+            return [(.amount, "Depth", p.distance)] + gridFields(p.pattern)
         case .sweep(let p):
             guard let thickness = p.wallThickness else { return [] }
             return [(.amount, "Wall Thickness", thickness)]
@@ -36,7 +44,7 @@ struct InlineSolidDimension: Identifiable, Equatable {
             var fields: [(ModelInputError.Field, String, Double)] = [(.amount, ModelCommand.RevolveDirection(p).angleLabel, p.angle)]
             if let reverse = p.reverseAngle { fields.append((.reverseAngle, "Reverse Angle", reverse)) }
             if let thickness = p.thinWallThickness { fields.append((.thinWallThickness, "Wall Thickness", thickness)) }
-            return fields
+            return fields + gridFields(p.pattern)
         case .shell(let p) where p.method?.isThickening == true:
             if let outward = p.outwardThickness {
                 return [(.amount, "Inward Thickness", p.thickness), (.outwardThickness, "Outward Thickness", outward)]
@@ -45,7 +53,7 @@ struct InlineSolidDimension: Identifiable, Equatable {
         case .hole(let p):
             var fields: [(ModelInputError.Field, String, Double)] = p.preset == nil ? [(.diameter, "Diameter", p.diameter)] : []
             if case .blind(let depth) = p.depth { fields.append((.blindDepth, "Blind Depth", depth)) }
-            return fields
+            return fields + gridFields(p.pattern)
         case .fillet(let radius): return [(.amount, "Radius", radius)]
         case .pathPattern(let p):
             var fields: [(ModelInputError.Field, String, Double)] = [(.instances, "Instances", Double(p.count))]
@@ -53,7 +61,7 @@ struct InlineSolidDimension: Identifiable, Equatable {
             if let end = p.endPitch { fields.append((.pathEndPitch, "End Pitch", end)) }
             return fields
         case .bodyPattern(let p):
-            guard let step = p.axialStep, case .circular(let circle) = p.pattern else { return [] }
+            guard let step = p.axialStep, case .circular(let circle) = p.pattern else { return gridFields(p.pattern) }
             return [(.instances, "Instances", Double(circle.count)), (.sweep, "Angle per Step", circle.sweep),
                     (.axialStep, "Axial Step", step)]
         case .spurGear(let p):

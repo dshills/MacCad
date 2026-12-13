@@ -2169,8 +2169,7 @@ public struct PartEvaluator: Sendable {
         case .rectangular(let grid):
             return (0..<grid.rows).flatMap { row in
                 (0..<grid.columns).map { column in
-                    ResolvedFaceMove(rotation: identity, translation: Double(row) * grid.rowSpacing * frame.yDirection
-                                     + Double(column) * grid.columnSpacing * frame.xDirection)
+                    ResolvedFaceMove(rotation: identity, translation: grid.displacement(row: row, column: column, in: frame))
                 }
             }
         case .circular(let circle):
@@ -2195,7 +2194,7 @@ public struct PartEvaluator: Sendable {
             let key: String
             switch (pattern, address) {
             case (.rectangular(let grid), .rectangular(let row, let column)):
-                point = parameters.center + Point2(Double(column - 1) * grid.columnSpacing, Double(row - 1) * grid.rowSpacing)
+                point = parameters.center + grid.offset(row: row - 1, column: column - 1)
                 key = "grid/\(row)/\(column)"
             case (.circular(let circle), .circular(let instance)):
                 let angle = circle.angle(at: instance - 1), c = cos(angle), s = sin(angle)

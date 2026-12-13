@@ -30,7 +30,7 @@ extension MacCadMCP {
             "kind": choice(HolePreset.Kind.allCases.map(\.rawValue))
         ], requiring: ["size", "kind"])
         let formulas = modelingObject(Dictionary(uniqueKeysWithValues: holeFormulaFields.keys.map { ($0, string) }), requiring: [])
-        return tool("hole", "Preview a native Hole on a face or from a sketch plane. Choose diameter or preset. A socketHeadClearance preset supplies the shaft diameter and matching counterbore from the hardware catalog. Omit diameter, entrance and their formulas for this preset. Other holes accept an optional entrance of type counterbore (diameter and depth) or countersink (diameter and included angleDegrees). Bind formulas with entranceDiameter, entranceDepth or entranceAngle. Sketch-plane holes use ordered targets or captureTargets and blind or throughAll depth. The cutter starts once at the sketch plane, including any air gaps in the seat and blind depth. Face holes use the selected face's body and may specify additionalTargets. Lengths use millimeters, angles use degrees. Apply or cancel the returned modeling plan.",
+        return tool("hole", "Preview a native Hole on a face or from a sketch plane. Choose diameter or preset. A socketHeadClearance preset supplies the shaft diameter and matching counterbore from the hardware catalog. Omit diameter, entrance and their formulas for this preset. Other holes accept an optional entrance of type counterbore (diameter and depth) or countersink (diameter and included angleDegrees). Bind formulas with entranceDiameter, entranceDepth or entranceAngle. Sketch-plane holes use ordered targets or captureTargets and blind or throughAll depth. The cutter starts once at the sketch plane, including any air gaps in the seat and blind depth. Face holes use the selected face's body and may specify additionalTargets. Rotate a rectangular pattern of single-center face holes with pattern.angleDegrees or formulas.gridAngle. Lengths use millimeters, angles use degrees. Apply or cancel the returned modeling plan.",
                     ["revision": integer, "placement": placement, "depth": depth, "diameter": number, "preset": preset,
                      "targets": stocks, "captureTargets": boolean, "additionalTargets": stocks,
                      "entrance": entrance, "pattern": cutPatternSelector,
@@ -39,14 +39,12 @@ extension MacCadMCP {
                     requiring: ["revision", "placement", "depth"])
     }
 
-    private static let holeFormulaFields: [String: ModelInputError.Field] = [
+    private static let holeFormulaFields = patternFields.merging([
         "centerX": .centerX, "centerY": .centerY, "diameter": .diameter,
         "blindDepth": .blindDepth, "drillPointAngle": .drillPointAngle, "endOffset": .endOffset,
         "entranceDiameter": .entranceDiameter, "entranceDepth": .entranceDepth, "entranceAngle": .entranceAngle,
-        "pitchDiameter": .pitchDiameter, "seedAngle": .seedAngle, "columns": .columns, "rows": .rows,
-        "columnSpacing": .columnSpacing, "rowSpacing": .rowSpacing, "instances": .instances,
-        "patternCenterX": .patternCenterX, "patternCenterY": .patternCenterY, "sweep": .sweep
-    ]
+        "pitchDiameter": .pitchDiameter, "seedAngle": .seedAngle
+    ], uniquingKeysWith: { _, value in value })
 
     private struct HolePlacement {
         let frame: SketchFrame

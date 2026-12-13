@@ -6,6 +6,34 @@ import XCTest
 @testable import MacCadCore
 
 final class HardwareCatalogTests: XCTestCase {
+    @MainActor func testAngledGridDrawingFindsTheRotatedRimsAndLabelsSignedSteps() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(size: Point2(80, 80), thickness: 8, geometry: service)
+        let top = try await stock.topFace(at: 8, geometry: service)
+        let origin = SIMD3<Double>(40, 40, 8)
+        let grid = try RectangularCutPattern(columns: 3, rows: 2, columnSpacing: 12, rowSpacing: -14, angle: .pi / 6)
+        let drill = try HoleParameters(frame: top.frame, center: local(origin, on: top.frame),
+                                       diameter: 4, depth: .throughAll, pattern: .rectangular(grid),
+                                       omittedPositions: [.rectangular(row: 1, column: 2)])
+        let cut = try await add(.hole(drill), inputs: [.target(stock.version), .face(stock.version, top.key)], to: history)
+        let body = try bodyFor(cut.id, in: history)
+        let sheet = try await ShopDrawingSheet.prepare(for: body, named: "Diagonal grid", sectionFraction: 0.5,
+                                                        in: history.current, geometry: service)
+        let note = try XCTUnwrap(sheet.holes.first { $0.id == cut.id })
+        XCTAssertNil(note.issue)
+        XCTAssertTrue(note.lines.contains("Grid 3×2 · +30°"), "\(note.lines)")
+        XCTAssertTrue(note.lines.contains("Col +12 mm · Row \(Dimensions.format(-14, unit: .mm)) mm"))
+        XCTAssertEqual(note.centers.count, 5)
+        let column = Point2(6 * sqrt(3.0), 6), row = Point2(7, -7 * sqrt(3.0))
+        for displacement in [Point2.zero, column * 2, row, row + column, row + column * 2] {
+            let position = top.frame.world(drill.center + displacement)
+            let entry = try XCTUnwrap(note.centers.first { simd_distance($0.world, position) < 1e-6 })
+            XCTAssertNotNil(sheet.visibleEntries[.top]?[entry.id])
+        }
+        let mirrored = BlueprintHoleAnnotation(hole: drill, unit: .mm, diagnostics: nil, angularSense: -1)
+        XCTAssertTrue(mirrored.lines.contains("Grid 3×2 · \(Dimensions.formatAngle(-.pi / 6))°"))
+    }
+
     @MainActor func testPointPatternDrawingKeepsTheSourceHoleAtTheTranslatedRim() async throws {
         let service = geometry
         let (history, stock, _) = try await makeStockHistory(thickness: 12, geometry: service)

@@ -46,6 +46,7 @@ The 34 new models in this release each pose a design question. Can you make a sp
 - Choose [T-bone reliefs](sketching.md#cut-a-t-bone-pocket) along X or Y to protect the webs between adjacent slots. Compare the two layouts on [Saiph](../Examples/README.md#194-saiph-mortise-plate).
 - Cut [helical or herringbone teeth inside a ring](solid-modeling.md#build-a-helical-ring-gear). In [Dabih](../Examples/README.md#195-dabih-planetary-drive), one parameter reverses all five gears’ chevrons.
 - [Rotate a rectangular sketch pattern](sketching.md#rotate-a-rectangular-sketch-pattern) while keeping the copies parallel. One angle tilts [Rukbat’s two vent banks](../Examples/README.md#196-rukbat-vent-panel) in opposite directions.
+- [Rotate rectangular solid patterns](solid-modeling.md#rotate-a-rectangular-solid-pattern) for holes, extrusions, revolutions and bodies. [Furud](../Examples/README.md#197-furud-index-plate) keeps twelve controls aligned with their bores as the rows change slope.
 
 ## Check a planetary drive
 

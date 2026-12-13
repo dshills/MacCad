@@ -12,6 +12,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Match angled bores to their pins | [Turn Furud’s grid](#197-furud-index-plate) | [Solid Grid Angle](../docs/solid-modeling.md#rotate-a-rectangular-solid-pattern) |
 | Keep slots horizontal along a slope | [Tilt Rukbat’s vents](#196-rukbat-vent-panel) | [Grid Angle](../docs/sketching.md#rotate-a-rectangular-sketch-pattern) |
 | Mesh helical planets inside a ring | [Reverse Dabih’s chevrons](#195-dabih-planetary-drive) | [Helical ring gear](../docs/solid-modeling.md#build-a-helical-ring-gear) |
 | Cut square-ended mortises close together | [Change Saiph’s cutter](#194-saiph-mortise-plate) | [T-Bone Pocket](../docs/sketching.md#cut-a-t-bone-pocket) |
@@ -2469,3 +2470,15 @@ Open a copy and recall **Teeth**. In **Model → Parameters…**, change `helix`
 | [![Two rows of vents rise toward the center](screenshots/196-rukbat-15.png)](screenshots/196-rukbat-15.png) | [![The vent banks slope down toward the center](screenshots/196-rukbat-reverse.png)](screenshots/196-rukbat-reverse.png) |
 
 Open a copy and recall **Vents**. In **Model → Parameters…**, set `slant` to **0°** and choose **Preview**. The two banks line up. Enter **−15°**, then **Preview** and **Apply**. The rows now slope down toward the center, while all 32 slots stay horizontal. Recall **Console** for the angled view.
+
+### 197 Furud Index Plate
+
+[Editable index plate](197%20Furud%20Index%20Plate.maccad) · [Rotate a rectangular solid pattern](../docs/solid-modeling.md#rotate-a-rectangular-solid-pattern) · [MCP](../docs/mcp.md#rotate-a-rectangular-solid-pattern)
+
+[![Furud’s garnet plate with twelve brass bushings and marked black knobs](screenshots/197-furud.png)](screenshots/197-furud.png)
+
+| +20° | −20° |
+| --- | --- |
+| [![Rows climb to the right](screenshots/197-furud-20.png)](screenshots/197-furud-20.png) | [![Rows fall to the right](screenshots/197-furud-reverse.png)](screenshots/197-furud-reverse.png) |
+
+Open a copy and recall **Rake**. In **Model → Parameters…**, set `rake` to **0°** and choose **Preview** to line the knobs up with the plate edges. Enter **−20°**, then **Preview** and **Apply**. The rows now slope down to the right. The twelve brass bushings and steel pins follow the cuts while the white marks stay level. Recall **Plate** for the three-quarter view.

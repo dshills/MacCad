@@ -1646,8 +1646,8 @@ public final class GeometryService: Sendable {
 
     private static func patternGrid(_ pattern: RectangularCutPattern, in frame: SketchFrame) -> MCGCutGrid {
         MCGCutGrid(columns: UInt32(pattern.columns), rows: UInt32(pattern.rows),
-                   columnStep: MCGPoint(frame.xDirection * pattern.columnSpacing),
-                   rowStep: MCGPoint(frame.yDirection * pattern.rowSpacing))
+                   columnStep: MCGPoint(pattern.displacement(row: 0, column: 1, in: frame)),
+                   rowStep: MCGPoint(pattern.displacement(row: 1, column: 0, in: frame)))
     }
 
     private static func patternCircle(_ pattern: CircularCutPattern, in frame: SketchFrame) -> MCGCutCircle {

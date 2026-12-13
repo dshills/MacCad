@@ -347,6 +347,26 @@ struct SketchOutlineInspector: View {
     }
 }
 
+struct GridStepSummary: View {
+    let unit: LengthUnit
+    let angle: Double
+    let column: Point2?
+    let row: Point2?
+    var axes = ("X", "Y")
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            LabeledContent("Grid rotation", value: LengthUnit.formatAngle(angle))
+            if let column { step("Column step", column) }
+            if let row { step("Row step", row) }
+        }.font(.caption).monospacedDigit()
+    }
+
+    private func step(_ label: String, _ delta: Point2) -> some View {
+        LabeledContent(label, value: "\(axes.0) \(Dimensions.format(delta.x, unit: unit)) · \(axes.1) \(unit.formatEditableLength(delta.y))")
+    }
+}
+
 struct SketchPatternInspector: View {
     @ObservedObject var document: SceneDocument
     let pattern: SketchPatternDraft
@@ -400,21 +420,14 @@ struct SketchPatternInspector: View {
             if let grid = draft.rectangularPatterns.first(where: { $0.id == pattern.linkID }) {
                 LabeledContent("Positions", value: (grid.columns * grid.rows).formatted()).monospacedDigit()
                 if grid.angle != 0 || pattern.preview?.session.dimensionFormulas[.pattern(grid.id, .gridAngle)] != nil {
-                    VStack(alignment: .leading, spacing: 5) {
-                        LabeledContent("Grid rotation", value: LengthUnit.formatAngle(grid.angle))
-                        if grid.columns > 1 { step("Column step", grid.offset(row: 0, column: 1)) }
-                        if grid.rows > 1 { step("Row step", grid.offset(row: 1, column: 0)) }
-                    }.font(.caption).monospacedDigit()
+                    GridStepSummary(unit: document.unit, angle: grid.angle,
+                                    column: grid.columns > 1 ? grid.offset(row: 0, column: 1) : nil,
+                                    row: grid.rows > 1 ? grid.offset(row: 1, column: 0) : nil)
                 }
             } else if let circle = draft.circularPatterns.first(where: { $0.id == pattern.linkID }) {
                 LabeledContent("Positions", value: circle.count.formatted()).monospacedDigit()
             }
         }
-    }
-
-    private func step(_ label: String, _ delta: Point2) -> some View {
-        let unit = document.unit
-        return LabeledContent(label, value: "X \(Dimensions.format(delta.x, unit: unit)) · Y \(unit.formatEditableLength(delta.y))")
     }
 
     private func patternField(_ field: SketchPatternDimension) -> some View {

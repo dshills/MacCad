@@ -2314,6 +2314,7 @@ struct WorkspaceView: View {
                                      .init("Rows", .count(g.rows), input: .rows)]
             if g.columns > 1 { v.append(.init("Column spacing", .length(g.columnSpacing), input: .columnSpacing)) }
             if g.rows > 1 { v.append(.init("Row spacing", .length(g.rowSpacing), input: .rowSpacing)) }
+            v.append(.init("Grid Angle", .angle(g.angle), input: .gridAngle))
             return v
         case .circular(let c):
             var values: [FeatureValue] = [
@@ -5718,21 +5719,31 @@ private struct ModelingInspectorView: View {
 
     private var rectangularPatternFields: some View {
         let axes = command.kind == .bodyPattern && command.patternFace == nil ? command.patternPlane.planeAxisLabels : ("X", "Y")
-        let basis = command.kind == .bodyPattern ? (command.patternFace == nil ? "World axis" : "Face axis")
-            : command.kind == .hole ? "Face axis" : "Sketch axis"
+        let basis = command.kind == .bodyPattern ? (command.patternFace == nil ? "world" : "face")
+            : command.kind == .hole ? "face" : "sketch"
         return VStack(alignment: .leading, spacing: 8) {
             Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
-                GridRow { Text(basis); Text("Count"); Text("Step (\(document.unit.rawValue))") }.font(.caption).foregroundStyle(.secondary)
+                GridRow { Text("Grid"); Text("Count"); Text("Step (\(document.unit.rawValue))") }.font(.caption).foregroundStyle(.secondary)
                 GridRow {
-                    Text("\(axes.0) · Columns"); commandDimension("Columns", input: .columns).frame(width: 72)
+                    Text("Columns"); commandDimension("Columns", input: .columns).frame(width: 72)
                     if (try? command.patternCount(command.patternColumns, field: .columns)) == 1 { Text("—") }
                     else { commandDimension("Column spacing", input: .columnSpacing) }
                 }
                 GridRow {
-                    Text("\(axes.1) · Rows"); commandDimension("Rows", input: .rows).frame(width: 72)
+                    Text("Rows"); commandDimension("Rows", input: .rows).frame(width: 72)
                     if (try? command.patternCount(command.patternRows, field: .rows)) == 1 { Text("—") }
                     else { commandDimension("Row spacing", input: .rowSpacing) }
                 }
+            }
+            labeledDimension("Grid Angle (°)", label: "Grid angle", input: .gridAngle, maxWidth: 130)
+                .help("Enter −360° to 360° or an angle parameter. Copies keep the original orientation.")
+            Text("Positive angles turn the grid from \(basis) +\(axes.0) toward +\(axes.1). Copies stay parallel to the original.")
+                .font(.caption).foregroundStyle(.secondary)
+            if case .rectangular(let grid) = try? command.repetitionPattern(unit: document.unit),
+               grid.angle != 0 || document.numericInput(.gridAngle, for: command)?.linkedExpression(in: command, unit: document.unit) != nil {
+                GridStepSummary(unit: document.unit, angle: grid.angle,
+                                column: grid.columns > 1 ? grid.offset(row: 0, column: 1) : nil,
+                                row: grid.rows > 1 ? grid.offset(row: 1, column: 0) : nil, axes: axes)
             }
             if HolePatternPick.columnStep.isAvailable(in: command) || HolePatternPick.rowStep.isAvailable(in: command) {
                 HStack {
@@ -5740,7 +5751,7 @@ private struct ModelingInspectorView: View {
                     if HolePatternPick.rowStep.isAvailable(in: command) { holePatternPickButton(.rowStep) }
                 }
             }
-            Text("Counts include the original. Negative steps reverse an axis.").font(.caption).foregroundStyle(.secondary)
+            Text("Counts include the original. Negative steps reverse a grid direction.").font(.caption).foregroundStyle(.secondary)
         }
     }
 

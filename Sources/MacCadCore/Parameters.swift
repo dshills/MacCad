@@ -593,7 +593,7 @@ extension Feature.Parameters {
     public var expressionFields: [(ModelInputError.Field, ParameterKind)] {
         func patternFields(_ pattern: CutPattern?) -> [(ModelInputError.Field, ParameterKind)] {
             switch pattern {
-            case .rectangular: [(.columns, .number), (.rows, .number), (.columnSpacing, .length), (.rowSpacing, .length)]
+            case .rectangular: [(.columns, .number), (.rows, .number), (.columnSpacing, .length), (.rowSpacing, .length), (.gridAngle, .angle)]
             case .circular: [(.instances, .number), (.patternCenterX, .length), (.patternCenterY, .length), (.sweep, .angle)]
             case nil: []
             }
@@ -793,7 +793,8 @@ extension Feature.Parameters {
                 let columns = try count(.columns, p.columns), rows = try count(.rows, p.rows)
                 return .rectangular(try RectangularCutPattern(columns: columns, rows: rows,
                     columnSpacing: columns == 1 ? 0 : value(.columnSpacing, p.columns == 1 ? 15 : p.columnSpacing),
-                    rowSpacing: rows == 1 ? 0 : value(.rowSpacing, p.rows == 1 ? 15 : p.rowSpacing)))
+                    rowSpacing: rows == 1 ? 0 : value(.rowSpacing, p.rows == 1 ? 15 : p.rowSpacing),
+                    angle: value(.gridAngle, p.angle)))
             case .circular(let p):
                 return .circular(try CircularCutPattern(count: count(.instances, p.count),
                     center: Point2(value(.patternCenterX, p.center.x), value(.patternCenterY, p.center.y)),

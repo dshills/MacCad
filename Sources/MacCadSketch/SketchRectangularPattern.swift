@@ -66,10 +66,20 @@ public struct SketchRectangularPattern: Codable, Equatable, Identifiable, Sendab
         copies.first { $0.sourceID == sourceID && $0.row == row && $0.column == column }?.id
     }
 
+    /// Unit axes of a sketch-plane grid. Exact quarter turns preserve
+    /// horizontal and vertical placement even at large grid spacings.
+    public static func axes(angle: Double) -> (column: Point2, row: Point2) {
+        guard angle.isFinite else { return (.init(repeating: .nan), .init(repeating: .nan)) }
+        let rotation = SketchRotation(angle: angle, pivot: .zero)
+        return (rotation.x, rotation.y)
+    }
+
     /// Translation relative to the source at row zero, column zero.
     public func offset(row: Int, column: Int) -> Point2 {
         let step = Point2(Double(column) * columnSpacing, Double(row) * rowSpacing)
-        return angle == 0 ? step : SketchRotation(angle: angle, pivot: .zero).point(step)
+        guard angle != 0 else { return step }
+        let basis = Self.axes(angle: angle)
+        return step.x * basis.column + step.y * basis.row
     }
 
     private enum CodingKeys: String, CodingKey, CaseIterable { case id, sourceIDs, columns, rows, columnSpacing, rowSpacing, angle }

@@ -5,6 +5,27 @@ import XCTest
 @testable import MacCadCore
 
 final class GroupedHoleTests: XCTestCase {
+    @MainActor func testGridAngleResolvesOmittedCellsOnStackedStock() async throws {
+        let history = makeHistory()
+        let entry = try await plate(x: 0, offset: 8, height: 6, in: history)
+        let rear = try await plate(x: 20, offset: 0, height: 5, in: history)
+        let support = try await entry.topFace(at: 14, geometry: geometry)
+        // The grid columns advance up the entry plate and the second row
+        // moves 30 mm to the right, crossing only the rear plate.
+        let grid = try CutPattern.rectangular(.init(columns: 2, rows: 2, columnSpacing: 10, rowSpacing: -30))
+        var feature = try hole(entry: entry, key: support.key, extras: [rear], center: Point2(10, 5),
+                               pattern: grid, omitted: [.rectangular(row: 2, column: 1)])
+        feature.expressions = [.init(field: .gridAngle, formula: try .init("90 deg", unit: .mm))]
+        try await append(feature, to: history)
+        let result = try await roundTrip(history, named: "Quarter-turn holes.maccad")
+        try assertRemoval(result, of: feature.id, [48 * .pi, 20 * .pi])
+        let back = BodyVersion(rear.id, feature.id)
+        XCTAssertEqual(result.holeCutPositionOffsets[BodyVersion(entry.id, feature.id)], [0, 1])
+        XCTAssertEqual(result.holeCutPositionOffsets[back], [3])
+        let mesh = try XCTUnwrap(result.versions[back]).scene.mesh
+        XCTAssertTrue(mesh.circularEdges.contains { simd_distance(mesh.worldPoint($0.center), SIMD3(40, 15, 5)) < 1e-7 })
+    }
+
     @MainActor func testThroughStackKeepsSeatOnEntryAndReplaysEachBody() async throws {
         let history = makeHistory()
         let rear = try await plate(x: 20, offset: 0, height: 5, in: history)

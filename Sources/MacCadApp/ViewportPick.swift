@@ -45,7 +45,7 @@ struct SketchPatternLayout: Equatable {
         case .rectangular(let grid):
             (0..<grid.rows).flatMap { row in
                 (0..<grid.columns).map { column in
-                    let offset = Point2(Double(column) * grid.columnSpacing, Double(row) * grid.rowSpacing)
+                    let offset = grid.offset(row: row, column: column)
                     return SketchFrame(origin: frame.world(offset), xDirection: frame.xDirection, yDirection: frame.yDirection)
                 }
             }
