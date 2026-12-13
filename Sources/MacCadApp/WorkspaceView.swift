@@ -2259,8 +2259,10 @@ struct WorkspaceView: View {
                                 }
                             }
                         }
-                        Button("Fit Pair", systemImage: "viewfinder", action: document.fitSelection)
-                            .disabled(document.clearanceBodies.first == nil || document.clearanceBodies.second == nil || !document.canFitSelection)
+                        ViewThatFits(in: .horizontal) {
+                            HStack { clearanceActions }
+                            VStack(alignment: .leading) { clearanceActions }
+                        }
                     }
                     switch document.measuresSketchPoints && document.isWorking ? .working : document.measurement {
                     case .ready:
@@ -2324,6 +2326,12 @@ struct WorkspaceView: View {
                 Button("Done", action: document.finishMeasurement).keyboardShortcut(.cancelAction)
             }
         }.padding(14)
+    }
+
+    @ViewBuilder private var clearanceActions: some View {
+        Button("Fit Pair", systemImage: "viewfinder", action: document.fitSelection)
+            .disabled(document.clearanceBodies.first == nil || document.clearanceBodies.second == nil || !document.canFitSelection)
+        GroupClearanceButton(document: document).id(document.part.evaluationID)
     }
 
     @ViewBuilder private var sketchPointMeasurementPickers: some View {

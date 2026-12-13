@@ -3953,4 +3953,5 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 ## Group clearances
 
 - Run `check_group_clearances` in the MCP harness. Check a 96 mm³ overlap, face contact and a 2 mm gap. Verify pair counts, the inclusive minimum on a positive gap, duplicate rejection, stale revisions, abort on a shortfall and one Undo for a passing edit.
+- In [Check Groups](../../docs/inspection-and-exchange.md#compare-groups-of-bodies), assign four runners to A and six washers and six sockets to B by filtering. At 3 mm verify 46 of 48 clear, then toggle Issues only and select Runner 1 and Socket 4. Interference shows 2.46976 mm. Reopen the panel and verify the filtered results remain.
 - On [Fornax](../../Examples/README.md#check-all-four-runners) compare all 48 distances against individual Interference measurements in both positions. Require 3 mm after the parameter edit. Verify failure at 36 mm with no live change and success at −18 mm, including after save and reopen.

@@ -710,6 +710,6 @@ On a copy, change `outlet_shift` from **36 mm** to **−18 mm** under **Model �
 
 #### Check all four runners
 
-Follow the [group clearance exercise](../docs/mcp.md#check-clearances-between-groups) with a 3 mm minimum. Check the four runners against all six sockets and six washers. Runner 1 and Socket 4, and Runner 4 and Socket 6, fall short at **2.470 mm** each. Change `outlet_shift` to **−18 mm**. All 48 pairs should pass with a minimum of **3.321 mm**.
+Open [Measure → Interference → Check Groups…](../docs/inspection-and-exchange.md#compare-groups-of-bodies). Filter for **Runner** and click **Assign to A**. Replace the filter with **Socket**, click **Assign to B**, then repeat for **Washer** in B. Enter **3 mm** for the minimum gap and click **Check Pairs**. You can also [run this check with MCP](../docs/mcp.md#check-clearances-between-groups). Check the four runners against all six sockets and six washers. Runner 1 and Socket 4, and Runner 4 and Socket 6, fall short at **2.470 mm** each. Change `outlet_shift` to **−18 mm**. All 48 pairs should pass with a minimum of **3.321 mm**.
 
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

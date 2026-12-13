@@ -13008,6 +13008,11 @@ final class SceneDocument: ObservableObject {
         setClearanceBodies(pair)
     }
 
+    func inspectClearancePair(_ pair: ClearanceReport.Pair) {
+        guard measurementMode == .clearance, part.active[pair.first] != nil, part.active[pair.second] != nil else { return }
+        setClearanceBodies(.init(first: pair.first, second: pair.second))
+    }
+
     private func selectClearanceBody(_ body: CADID, additive: Bool) {
         guard additive else { setClearanceBodies(ClearanceBodyPair(first: body)); return }
         if clearanceBodies.first == body { setClearanceBody(nil, for: .first) }

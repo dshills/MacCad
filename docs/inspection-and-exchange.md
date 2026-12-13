@@ -89,6 +89,16 @@ Open a copy of the Cyclone Reducer and choose **View → Show Exploded View**. I
 - Distance endpoints stay selected when unrelated bodies change. Hiding or replacing an endpoint’s geometry drops that endpoint so you can pick a new one.
 - Use **Fit Reading** to zoom to the measured span for Distance, Wall Thickness, or a positive clearance. In a single-pane Section, it frames the part of the span that the cut leaves visible. With Blueprint open, it frames the full span in the shaded pane. **Fit** returns to the model view.
 
+### Compare groups of bodies
+
+Choose **Measure → Interference → Check Groups…**. Use the A and B switches beside the body names, or type part of a name and use **Assign to A** or **Assign to B** for every matching body, including hidden ones. A body can belong to one group. Use **–** to remove it.
+
+- Leave B empty to check each pair within A. With both groups filled, MacCad checks only A against B. Split large jobs into sets of up to 256 pairs.
+- Set **Minimum gap** in document units or include a unit, then click **Check Pairs**. Contact and shared volume always count as issues. A positive gap equal to the minimum passes. Measurements use the assembled pose.
+- Use **Issues only** to narrow the results. Click a row to inspect the exact pair in Interference. Use **Fit Pair** when both bodies are visible. Reopen **Check Groups…** in the same inspection to return to the list. Changing the membership or threshold clears the report.
+
+Try the [Fornax exercise](../Examples/README.md#check-all-four-runners) or [check a proposed edit through MCP](mcp.md#check-clearances-between-groups).
+
 ## Export a viewport image
 
 Choose **File → Export Viewport PNG…** to capture the solid viewport. The PNG follows the camera, visible or isolated bodies, material colors, and the current Blueprint, Section, or saved exploded view as applicable. It omits selection aids and editor controls. Select a solid and choose **Export Selected Part PNG…** for a fitted image of that part alone at the current viewing angle. Both commands offer the viewport pixel size, 1920 × 1080, and 3840 × 2160.

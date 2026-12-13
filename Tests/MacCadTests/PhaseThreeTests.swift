@@ -3204,6 +3204,51 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertFalse(positions.contains { $0 > 2 + 1e-8 && $0 < 6 - 1e-8 })
     }
 
+    @MainActor func testClearanceGroupsUseActiveBodiesAndInspectTheSelectedPair() async throws {
+        let history = makeHistory()
+        for x in [0.0, 8, 24] {
+            let sketch = Feature(.sketch(.init(frame: SketchFrame(.xy),
+                                               draft: try SketchDraft.rectangle(Point2(x, 0), Point2(x + 10, 10)))),
+                                 inputs: [.datum(.xy)])
+            try await append(sketch, to: history)
+            try await append(Feature.extrude(sketch.id, distance: 5), to: history)
+        }
+        let doc = try await openDocument(copyOf: history.current.package, assertNoError: false)
+        let ids = doc.part.bodies.map(\.id), original = doc.part.package.manifest
+        var groups = ClearanceGroups()
+        groups.assign(ids, to: .a)
+        XCTAssertEqual(groups.pairCount, 3)
+        let within = try await groups.check(part: doc.part, geometry: doc.geometry)
+        XCTAssertEqual(within.pairs.map(\.status), [.overlap, .clear, .clear])
+        XCTAssertEqual(within.issueCount, 1)
+        XCTAssertNil(within.pairs.first?.reading.overlapMesh)
+        groups.assign([ids[2]], to: .b)
+        groups.minimumText = "10 mm"
+        XCTAssertEqual(groups.pairCount, 2)
+        let across = try await groups.check(part: doc.part, geometry: doc.geometry)
+        XCTAssertEqual(across.pairs.map(\.status), [.belowMinimum, .clear])
+        XCTAssertEqual(across.pairs.map(\.reading.distance), [6, 14])
+        let first = try XCTUnwrap(across.pairs.first)
+        doc.measure()
+        doc.setMeasurementMode(.clearance)
+        doc.inspectClearancePair(first)
+        XCTAssertEqual(doc.clearanceBodies, .init(first: ids[1], second: ids[2]))
+        doc.finishMeasurement()
+        XCTAssertEqual(doc.part.package.manifest, original)
+        groups.assign([ids[1]], to: nil)
+        XCTAssertEqual(groups.pairCount, 1)
+        groups.assign([CADID()], to: .b)
+        do {
+            _ = try await groups.check(part: doc.part, geometry: doc.geometry)
+            XCTFail("Do not silently skip inactive members.")
+        } catch ClearanceReport.InputError.groups {}
+        do {
+            _ = try await ClearanceReport.check((0..<24).map { _ in CADID() }, against: nil, minimum: 0,
+                                                 part: doc.part, geometry: doc.geometry)
+            XCTFail("Prevent oversized scans before resolving the bodies.")
+        } catch ClearanceReport.InputError.count {}
+    }
+
     @MainActor func testInterferenceSelectionRefreshesWithoutPublishingARevision() async throws {
         let history = makeHistory()
         for x in [0.0, 8, 24] {
