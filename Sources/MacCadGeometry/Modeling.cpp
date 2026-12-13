@@ -1646,7 +1646,16 @@ MCGStatus mcg_extrude(const MCGCurve *curves, size_t count, MCGFrame frame, doub
     if (!out) { return status(MCG_INVALID_INPUT, "A solid output is required."); }
     *out = nullptr;
     if (!curves || !count) { return status(MCG_MISSING_INPUT, "Select a profile to extrude.", MCG_INPUT_PROFILE); }
-    return extrudeProfile(curves, count, frame, start, distance, mode, out);
+    const auto report = extrudeProfile(curves, count, frame, start, distance, mode, out);
+    // Retain the profile only for large spline extrusions where solid-to-solid
+    // extrema become expensive. The cap includes every inner wire.
+    if (report.code == MCG_OK && mode == MCG_SWEEP_NEW_BODY && count >= 100 && (*out)->shapes.size() == 1
+        && std::any_of(curves, curves + count, [](const MCGCurve &curve) { return curve.kind == MCG_SPLINE; })) {
+        auto &body = *(*out)->shapes.front();
+        const auto startCap = body.sweepCapTags[0];
+        if (startCap) { body.prismEnvelope = MCGShape::PrismEnvelope{body.tags[startCap - 1].shape, distance}; }
+    }
+    return report;
 }
 
 MCGStatus mcg_extrude_to_plane(const MCGCurve *curves, size_t count, MCGFrame frame, MCGPlane end,
@@ -5801,6 +5810,7 @@ using StockDescendants = std::array<std::vector<uint32_t>, 2>;
 
 void relocateBooleanGeometry(MCGShape &shape, const TopLoc_Location &location) {
     shape.solid.Move(location);
+    if (shape.prismEnvelope) { shape.prismEnvelope->startCap.Move(location); }
     forEachMutableTag(shape, [&](ShapeTag &tag) { tag.shape.Move(location); });
 }
 
@@ -6210,6 +6220,8 @@ MCGStatus booleanResult(const MCGShape *target, const MCGShape *const *tools, si
                     }
                 }
                 if (!toWorld.IsIdentity()) { relocateBooleanGeometry(*result, toWorld); }
+                // Only subtraction preserves containment in the original world-space prism.
+                if constexpr (cut) { result->prismEnvelope = target->prismEnvelope; }
                 if (outAfter) { *outAfter = after; }
                 *out = result.release();
                 return status();
@@ -11118,6 +11130,7 @@ MCGStatus buildGroupedHoleStock(const MCGShape &stock, const GroupedHoleStock &p
     mapHistory(*result, operation, inputs);
     aliasBooleanSource(*result, operation, localStock);
     if (!toWorld.IsIdentity()) { relocateBooleanGeometry(*result, toWorld); }
+    result->prismEnvelope = stock.prismEnvelope;
     out = std::move(result);
     return status();
 }
@@ -11308,6 +11321,7 @@ MCGStatus updateFeatureRepeatStock(const MCGShape &stock, const MCGProperties &b
     mapTaperWalls(*result, operation, inputs, true);
     aliasBooleanSource(*result, operation, localStock);
     if (!toWorld.IsIdentity()) { relocateBooleanGeometry(*result, toWorld); }
+    if constexpr (std::is_same_v<Operation, BRepAlgoAPI_Cut>) { result->prismEnvelope = stock.prismEnvelope; }
     out = std::move(result);
     return status();
 }
@@ -12301,6 +12315,13 @@ MCGStatus publishTransformedSolid(const MCGShape &target, const gp_Trsf &transfo
     if (const auto check = oneValidSolid(operation.Shape(), measured, kEnvelopeLimit, rigidVolume); check.code != MCG_OK) { return check; }
     auto result = makeResultShape(soleSolid(operation.Shape()), target.bodyKey);
     result->rigidVolume = rigidVolume;
+    if (rigidVolume && target.prismEnvelope) {
+        guarded([&] {
+            const auto &original = *target.prismEnvelope;
+            result->prismEnvelope = MCGShape::PrismEnvelope{original.startCap.Moved(TopLoc_Location(transform)), original.depth};
+            return status();
+        });
+    }
     mapHistory(*result, operation, {&target});
     if (!transform.IsNegative()) { aliasRigidSubshapes(*result, target, operation); }
     if (!target.filletFaceKeys.empty() || !target.chamferFaceKeys.empty()) {
@@ -12981,6 +13002,54 @@ bool closestExtremaPair(const TopoDS_Shape &left, const TopoDS_Shape &right, dou
     }
     return std::isfinite(distance);
 }
+
+// With parallel axes and overlapping depths, the distance between disjoint
+// extrusion profiles is attained at every shared height. After drilling this
+// is a lower bound, exact only if both witnesses survive on the final solids.
+std::optional<MCGClearance> prismEnvelopeGap(const MCGShape &first, const MCGShape &second, const gp_Vec &center) {
+    if (!first.prismEnvelope || !second.prismEnvelope) { return std::nullopt; }
+    try {
+        const auto &a = *first.prismEnvelope, &b = *second.prismEnvelope;
+        const auto planeA = BRepAdaptor_Surface(TopoDS::Face(a.startCap)).Plane();
+        const auto planeB = BRepAdaptor_Surface(TopoDS::Face(b.startCap)).Plane();
+        const auto axis = planeA.Axis().Direction(), other = planeB.Axis().Direction();
+        if (!axis.IsParallel(other, 1e-14)) { return std::nullopt; }
+        const gp_Vec normal(axis);
+        const double start = gp_Vec(planeA.Location(), planeB.Location()).Dot(normal);
+        const double end = start + b.depth * axis.Dot(other);
+        const double low = std::max(std::min(0.0, a.depth), std::min(start, end));
+        const double high = std::min(std::max(0.0, a.depth), std::max(start, end));
+        const double tolerance = 100 * Precision::Confusion();
+        if (high - low <= tolerance) { return std::nullopt; }
+        const double middle = (low + high) / 2;
+        const auto section = [&](const TopoDS_Shape &face, double shift) {
+            const auto local = face.Oriented(TopAbs_FORWARD).Moved(translationLocation(normal * shift - center));
+            return BRepBuilderAPI_Copy(local, false, false).Shape();
+        };
+        const auto left = section(a.startCap, middle), right = section(b.startCap, middle - start);
+        // Boundary distance alone cannot detect containment or overlapping material
+        // around a bore. First rule out common area on the complete trimmed faces.
+        BRepAlgoAPI_Common common;
+        if (!runBoolean(common, left, right) || common.HasWarnings() || common.Shape().IsNull()
+            || !mapShapes(common.Shape(), TopAbs_FACE).IsEmpty()) { return std::nullopt; }
+        double distance = 0;
+        gp_Pnt p, q;
+        if (!closestExtremaPair(makeCompound(mapShapes(left, TopAbs_WIRE)), makeCompound(mapShapes(right, TopAbs_WIRE)),
+                                distance, p, q) || distance <= tolerance) { return std::nullopt; }
+        p.Translate(center);
+        q.Translate(center);
+        const auto onBoundary = [](const TopoDS_Shape &solid, const gp_Pnt &point) {
+            BRepClass3d_SolidClassifier classifier(solid);
+            classifier.Perform(point, Precision::Confusion());
+            return classifier.State() == TopAbs_ON;
+        };
+        if (!onBoundary(first.solid, p) || !onBoundary(second.solid, q)) { return std::nullopt; }
+        return MCGClearance{distance, 0, toPoint(p), toPoint(q)};
+    } catch (...) {
+        // Any uncertainty in this optional proof leaves the full solid check in charge.
+        return std::nullopt;
+    }
+}
 }
 
 MCGStatus mcg_clearance(const MCGShape *first, const MCGShape *second, MCGClearance *out, MCGShape **overlap) {
@@ -12999,6 +13068,10 @@ MCGStatus mcg_clearance(const MCGShape *first, const MCGShape *second, MCGCleara
         const MCGPoint lo{std::min(a.minimum.x, b.minimum.x), std::min(a.minimum.y, b.minimum.y), std::min(a.minimum.z, b.minimum.z)};
         const MCGPoint hi{std::max(a.maximum.x, b.maximum.x), std::max(a.maximum.y, b.maximum.y), std::max(a.maximum.z, b.maximum.z)};
         const auto center = roundedCenter(lo, hi);
+        if (const auto gap = prismEnvelopeGap(*first, *second, center)) {
+            *out = *gap;
+            return status();
+        }
         const auto local = localCenterLocation(center);
         const auto left = BRepBuilderAPI_Copy(first->solid.Moved(local), false, false).Shape();
         const auto right = BRepBuilderAPI_Copy(second->solid.Moved(local), false, false).Shape();

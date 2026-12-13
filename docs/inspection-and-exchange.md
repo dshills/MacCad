@@ -120,6 +120,8 @@ Choose **Measure → Interference → Check Groups…**. Use the A and B switche
 - Set **Minimum gap** in document units or include a unit, then click **Check Pairs**. Contact and shared volume always count as issues. A positive gap equal to the minimum passes. Measurements use the assembled pose.
 - Use **Issues only** to narrow the results. Click a row to inspect the exact pair in Interference. Use **Fit Pair** when both bodies are visible. Reopen **Check Groups…** in the same inspection to return to the list. Changing the membership or threshold clears the report.
 
+In [Ankaa Planetary Drive](../Examples/README.md#157-ankaa-planetary-drive), put **Sun** and **Annulus** in A and **Planet 1**, **Planet 2** and **Planet 3** in B. Check the six pairs at **0.11 mm**. All six pass. Raise **Minimum gap** to **0.12 mm** and check again. All six fall below that threshold, with about 0.113 mm between the teeth and no overlap. MacCad can reuse the distances when only the threshold changes. Moving or reshaping a gear requires fresh measurements for that gear.
+
 Try the [Fornax exercise](../Examples/README.md#check-all-four-runners) or [check a proposed edit through MCP](mcp.md#check-clearances-between-groups).
 
 ## Export a viewport image

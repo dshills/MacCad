@@ -620,6 +620,28 @@ public final class GeometryService: Sendable {
         let cancellation: WorkerCancellation
     }
 
+    // Solids are immutable. Match live objects rather than pointer values, which can be reused
+    // after a document closes. Keep only the measurements, never the interference mesh.
+    private struct CachedClearance: Sendable {
+        weak var first: Solid?
+        weak var second: Solid?
+        let distance, overlapVolume: Double
+        let firstPoint, secondPoint: SIMD3<Double>
+
+        func matches(_ a: Solid, _ b: Solid) -> Bool {
+            (first === a && second === b) || (first === b && second === a)
+        }
+
+        func result(startingAt a: Solid, mesh: DisplayMesh? = nil) -> BodyClearance {
+            let reversed = first !== a
+            return BodyClearance(distance: distance, overlapVolume: overlapVolume,
+                                 firstPoint: reversed ? secondPoint : firstPoint,
+                                 secondPoint: reversed ? firstPoint : secondPoint, overlapMesh: mesh)
+        }
+    }
+
+    private let clearanceCache = OSAllocatedUnfairLock(initialState: [CachedClearance]())
+
     private static let performance = OSSignposter(subsystem: "org.maccad.app", category: "performance")
     static let worker = DispatchQueue(label: "org.maccad.geometry", qos: .userInitiated)
     private static let workerBusy = OSAllocatedUnfairLock(initialState: false)
@@ -2028,15 +2050,41 @@ public final class GeometryService: Sendable {
     }
 
     public func clearance(between first: Solid, and second: Solid, includeOverlapMesh: Bool = true) async throws -> BodyClearance {
-        try await run {
+        @Sendable func cachedResult() -> BodyClearance? {
+            self.clearanceCache.withLock { entries in
+                guard let index = entries.lastIndex(where: { $0.matches(first, second) }),
+                      !includeOverlapMesh || entries[index].overlapVolume == 0 else { return nil }
+                let hit = entries.remove(at: index)
+                entries.append(hit)
+                return hit.result(startingAt: first)
+            }
+        }
+        try Task.checkCancellation()
+        if let hit = cachedResult() {
+            try Task.checkCancellation()
+            return hit
+        }
+        return try await runCancellable { cancellation in
+            try cancellation()
+            // An earlier queued call may have populated the cache while we waited.
+            if let hit = cachedResult() { return hit }
             var result = MCGClearance(), handle: OpaquePointer?
             defer { if let handle { mcg_release_shape(handle) } }
             try Self.check(mcg_clearance(first.pointer, second.pointer, &result, &handle))
+            try cancellation()
             let overlapMesh = includeOverlapMesh ? handle.flatMap {
                 try? self.tessellate($0, linear: 0.1, angular: 0.25, includesReferences: false, buildPickIndex: false)
             } : nil
-            return BodyClearance(distance: result.distance, overlapVolume: result.overlapVolume,
-                                 firstPoint: result.first.vector, secondPoint: result.second.vector, overlapMesh: overlapMesh)
+            try cancellation()
+            let measurement = CachedClearance(first: first, second: second, distance: result.distance,
+                                              overlapVolume: result.overlapVolume, firstPoint: result.first.vector,
+                                              secondPoint: result.second.vector)
+            self.clearanceCache.withLock { entries in
+                if let index = entries.lastIndex(where: { $0.matches(first, second) }) { entries.remove(at: index) }
+                if entries.count == 64 { entries.removeFirst() }
+                entries.append(measurement)
+            }
+            return measurement.result(startingAt: first, mesh: overlapMesh)
         }
     }
 

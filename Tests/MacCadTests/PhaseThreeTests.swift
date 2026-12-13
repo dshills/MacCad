@@ -3308,6 +3308,37 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(checkedSecond, originalSecond)
     }
 
+    func testRepeatedClearanceReusesOnlyTheSameSolidsAndNeverDropsARequestedOverlapMesh() async throws {
+        let runs = OSAllocatedUnfairLock(initialState: 0)
+        let reader = GeometryService(resources: testResources, didRelease: nil, willRun: { runs.withLock { $0 += 1 } })
+        let first = try await geometry.box(width: 4, depth: 2, height: 3)
+        let second = try await geometry.transform(first, by: .init(translation: SIMD3(7, 0, 0)))
+        let gap = try await reader.clearance(between: first, and: second, includeOverlapMesh: false)
+        let reverse = try await reader.clearance(between: second, and: first)
+        XCTAssertEqual(reverse.distance, 3, accuracy: 1e-8)
+        XCTAssertEqual(reverse.firstPoint, gap.secondPoint)
+        XCTAssertEqual(reverse.secondPoint, gap.firstPoint)
+        XCTAssertEqual(runs.withLock { $0 }, 1)
+        let moved = try await geometry.transform(second, by: .init(translation: SIMD3(-4, 0, 0)))
+        let numeric = try await reader.clearance(between: first, and: moved, includeOverlapMesh: false)
+        XCTAssertEqual(numeric.overlapVolume, 6, accuracy: 1e-8)
+        XCTAssertNil(numeric.overlapMesh)
+        let detailed = try await reader.clearance(between: moved, and: first)
+        XCTAssertFalse(try XCTUnwrap(detailed.overlapMesh).indices.isEmpty)
+        let repeated = try await reader.clearance(between: moved, and: first, includeOverlapMesh: false)
+        XCTAssertEqual(repeated.overlapVolume, numeric.overlapVolume, accuracy: 1e-8)
+        XCTAssertNil(repeated.overlapMesh)
+        XCTAssertEqual(runs.withLock { $0 }, 3)
+        let canceled = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await reader.clearance(between: first, and: second)
+        }
+        do {
+            _ = try await canceled.value
+            XCTFail("A cached measurement must respect cancellation.")
+        } catch is CancellationError {}
+    }
+
     func testClearanceIncludesEveryDisconnectedInterferenceRegion() async throws {
         let outline = [Point2(0, 0), Point2(8, 0), Point2(8, 6), Point2(6, 6), Point2(6, 2), Point2(2, 2), Point2(2, 6), Point2(0, 6)]
         var draft = SketchDraft()

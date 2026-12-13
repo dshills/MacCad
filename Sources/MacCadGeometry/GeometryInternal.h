@@ -54,6 +54,7 @@ struct ShapeLookupCache {
 
 struct MCGShape {
     struct RoundExtrusion { MCGPoint2 center; MCGFrame frame; };
+    struct PrismEnvelope { TopoDS_Shape startCap; double depth; };
     struct FaceLineage { ShapeTag tag; bool published; };
 
     TopoDS_Shape solid;
@@ -73,6 +74,7 @@ struct MCGShape {
     std::vector<ShapeTag> rigidReferenceAliases; // Exact source keys carried through rigid motion, kept out of history naming.
     std::vector<FaceLineage> faceLineage;        // One unchanged key per face with unique direct ancestry.
     std::optional<double> rigidVolume;          // Verified source volume preserved by a direct unit rigid transform.
+    std::optional<PrismEnvelope> prismEnvelope; // The finished solid is contained in this original straight extrusion.
     struct CachePtr {
         mutable std::unique_ptr<ShapeLookupCache> ptr;
         CachePtr() = default;

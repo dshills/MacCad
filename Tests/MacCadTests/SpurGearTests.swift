@@ -113,6 +113,63 @@ final class SpurGearTests: XCTestCase {
         }
     }
 
+    func testCutAwayToothCannotSupplyAClearancePoint() async throws {
+        let service = geometry
+        let wheel = try SpurGearParameters(teeth: 18, module: 1, faceWidth: 2)
+        let source = try await service.spurGear(wheel, id: CADID())
+        let neighbor = try await service.transform(source, by: .init(translation: SIMD3(21, 0, 0)))
+        let gap = try await service.clearance(between: source, and: neighbor)
+        XCTAssertEqual(gap.distance, 1, accuracy: 1e-6)
+        let box = try await service.box(width: 4, depth: 24, height: 4)
+        let cutter = try await service.transform(box, by: .init(translation: SIMD3(8.75, -12, -1)))
+        let trimmed = try await service.cut(source, with: [cutter])
+        let changed = try await service.clearance(between: trimmed, and: neighbor)
+        // The original profile ends at x=10. Only the finished solid ends at x=8.75.
+        XCTAssertEqual(changed.distance, 2.25, accuracy: 1e-6)
+        XCTAssertEqual(changed.firstPoint.x, 8.75, accuracy: 1e-6)
+        XCTAssertEqual(changed.secondPoint.x, 11, accuracy: 1e-6)
+    }
+
+    func testInternalGearClearanceAfterCutAndMoveMatchesBRepAndDetectsWrongPhase() async throws {
+        let service = geometry
+        func extrude(_ profile: SketchDraft, start: Double = 0, width: Double) async throws -> Solid {
+            let bodies = try await service.extrude(profile, frame: SketchFrame(.xy), start: start, distance: width)
+            return try XCTUnwrap(bodies.first?.solid)
+        }
+        let ring = try SpurGearParameters(teeth: 36, module: 1, faceWidth: 4, toothThinning: 0.075, rimThickness: 3)
+        let pinion = try SpurGearParameters(teeth: 18, module: 1, faceWidth: 2, boreDiameter: 4,
+                                            toothThinning: 0.075, phase: .pi / 18)
+        let blank = try await extrude(ring.profile(id: CADID()), width: ring.faceWidth)
+        let drill = try await extrude(.circleDraft(Point2(0, 20.75), radius: 0.75), start: -1, width: 6)
+        let drilled = try await service.cut(blank, with: [drill])
+        let wheel = try await extrude(pinion.profile(id: CADID()), width: pinion.faceWidth)
+        let offset = SIMD3<Double>(9, 0, 1)
+        let placed = try await service.transform(wheel, by: .init(translation: offset))
+        let gap = try await service.clearance(between: drilled, and: placed)
+
+        // Reloading strips extrusion metadata, forcing the full solid-to-solid calculation.
+        func reload(_ solid: Solid) async throws -> Solid {
+            let bytes = try await service.encodeBRep(solid)
+            return try await service.decodeBRep(bytes, requiringSingleSolid: true)
+        }
+        let reference = try await service.clearance(between: reload(drilled), and: reload(placed))
+        XCTAssertEqual(reference.overlapVolume, 0)
+        XCTAssertGreaterThan(reference.distance, 0)
+        XCTAssertEqual(gap.overlapVolume, 0)
+        XCTAssertEqual(gap.distance, reference.distance, accuracy: 1e-6)
+        XCTAssertEqual(simd_distance(gap.firstPoint, gap.secondPoint), gap.distance, accuracy: 1e-7)
+        for point in [gap.firstPoint, gap.secondPoint] {
+            XCTAssertGreaterThanOrEqual(point.z, offset.z - 1e-7)
+            XCTAssertLessThanOrEqual(point.z, offset.z + pinion.faceWidth + 1e-7)
+        }
+
+        // Undo the half-tooth shift so the teeth collide at the same center distance.
+        let aligned = try await service.transform(wheel, by: .init(rotation: SIMD3(0, 0, -pinion.phase), translation: offset))
+        let clash = try await service.clearance(between: drilled, and: aligned, includeOverlapMesh: false)
+        XCTAssertEqual(clash.distance, 0)
+        XCTAssertGreaterThan(clash.overlapVolume, 0)
+    }
+
     func testSpurGearThinningAndPhaseKeepLegacyRecordsAndRejectInvalidValues() throws {
         let legacy = Data(#"{"teeth":24,"module":2,"faceWidth":8,"boreDiameter":10}"#.utf8)
         let decoder = JSONDecoder(), encoder = JSONEncoder()

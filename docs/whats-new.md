@@ -6,6 +6,10 @@ These exercises use the models and app from the same [source checkout](developme
 
 [Sheet metal](#roll-a-hinge-and-check-its-blank) · [Loft and Shell](#change-a-passage-while-keeping-its-connections-fixed) · [Motion](#catch-a-tight-spot-between-sampled-positions) · [Variants](#compare-two-versions-of-a-part) · [Studio](#save-the-shot-and-reproduce-it) · [MCP](#automate-the-same-checks)
 
+## Recheck gear clearances
+
+MacCad speeds up the first measurement for complex parallel extrusions when it can verify the closest points on both finished parts. It also reuses recent measurements for unchanged solids. Try [two gap thresholds on Ankaa](inspection-and-exchange.md#compare-groups-of-bodies).
+
 ## Add internal gears to a planetary drive
 
 [Internal spur gears](solid-modeling.md#build-an-internal-ring-gear) have inward-facing teeth and a separate rim thickness. In [Ankaa Planetary Drive](../Examples/README.md#157-ankaa-planetary-drive), rotate the sun to move three planets and the ring, or thicken the rim without changing the tooth geometry.
