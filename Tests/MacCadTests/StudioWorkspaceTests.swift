@@ -108,6 +108,7 @@ final class StudioWorkspaceTests: XCTestCase {
         document.studioSettings.reflectionDepth = 2
         document.studioSettings.shadowSoftness = 165
         document.studioSettings.shadowQuality = .fine
+        document.studioSettings.softboxShape = .wide
         document.studioSettings.reflectionQuality = .standard
         document.studioSettings.occlusionRadiusMM = 25
         document.studioSettings.colorBounce = 72

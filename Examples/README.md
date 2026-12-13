@@ -150,6 +150,16 @@ A 160 × 112 × 45 mm housing built as one solid with 22 editable features. It c
 2. Change `crown_height` from 20 to 22 mm. The crown face rises from Z45 to Z47 while **To Face** holds the upper bearing seat floor at Z32.
 3. Open **File → Shop Drawing…** to see the saved XZ section at Y = 0, hole callouts, and pocket dimensions. Export the refreshed drawing from that window. Page two of the supplied PDF records the original model's bearing seat dimensions, locating coordinates, and machining sequence.
 
+#### Compare the softboxes on Aster
+
+| Tall | Strip |
+| --- | --- |
+| [![Tall Studio highlight on the raised bearing shoulder](screenshots/19-aster-tall.png)](screenshots/19-aster-tall.png) | [![Narrow highlight around the outside of the bore](screenshots/19-aster-strip.png)](screenshots/19-aster-strip.png) |
+| **Square** | **Wide** |
+| [![Broad square reflection on the aluminum shoulder](screenshots/19-aster-square.png)](screenshots/19-aster-square.png) | [![Wide reflection across the facing edge of the casting](screenshots/19-aster-wide.png)](screenshots/19-aster-wide.png) |
+
+In **Saved Views**, recall **Tall softbox**, then **Strip softbox**. Watch the bright band just left of the center bore narrow. Recall **Square softbox** and **Wide softbox** to spread light across the shoulder. These four native Studio images use the same camera, lighting levels and aluminum finish. [Reflections and shadows](../docs/inspection-and-exchange.md#reflections-and-shadows) · [MCP](../docs/mcp.md#shape-studio-highlights)
+
 ### 20 Solstice R9
 
 [Open the editable model](20%20Solstice%20R9.maccad) · [Assembled](../docs/screenshots/solstice-r9.png) · [Exploded](../docs/screenshots/solstice-exploded.png) · [Blueprint section](../docs/screenshots/solstice-blueprint-section.png)

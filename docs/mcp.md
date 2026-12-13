@@ -1010,6 +1010,16 @@ Pass these `settings` to `maccad_studio` with `action` set to `show` to match th
 
 Colors use six hexadecimal sRGB digits after the #. Set the angle between −180° and 180°. Zero runs down the screen, 90° runs right and −90° runs left. Omit a field to retain it during edits. A saved Studio view includes both colors and the angle.
 
+### Shape Studio highlights
+
+Pass `softboxShape` in `maccad_studio` settings. Choose `tall` (default), `strip`, `square` or `wide`. The choice affects the reflected key and fill lights, including in ray-traced views. Saved Studio views retain it. Older views use `tall`.
+
+Recall **Tall softbox** on [Aster](../Examples/README.md#compare-the-softboxes-on-aster). Send the following fields with its document ID to narrow the highlight without moving the camera.
+
+```json
+{"action":"show","settings":{"softboxShape":"strip"}}
+```
+
 ### Balance Studio lights
 
 Pass `keyIntensity`, `fillIntensity` and `rimIntensity` in `settings` to `maccad_studio`. Each accepts 0 to 300 percent. Omit the preset to keep current settings for any sources you leave out. A preset restores all three to 100% before applying overrides. Saved views created before these controls use 100% on each source.

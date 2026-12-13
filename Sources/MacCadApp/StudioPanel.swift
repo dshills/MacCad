@@ -70,6 +70,13 @@ struct StudioPanel: View {
                 slider("Softbox Reflections", value: $document.studioSettings.reflections,
                        in: StudioSettings.reflectionsRange, step: 5, suffix: "%", fractionalDigits: 0)
                     .help("Adjust the broad light reflections in the Studio preview and exported PNG.")
+                Picker("Softbox Shape", selection: $document.studioSettings.softboxShape) {
+                    ForEach(StudioSettings.SoftboxShape.allCases, id: \.self) { shape in
+                        Text(shape.rawValue.capitalized).tag(shape)
+                    }
+                }
+                .disabled(document.studioSettings.reflections == 0)
+                .help("Change the reflected highlights on metal without changing the direct lights or shadows.")
                 slider("Exposure", value: $document.studioSettings.exposure,
                        in: StudioSettings.exposureRange, step: 0.1, suffix: " EV", fractionalDigits: 1)
                 HStack(spacing: 5) {

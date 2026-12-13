@@ -456,6 +456,18 @@ final class StudioRenderTests: XCTestCase {
                              "The inside bore should reflect the key softbox.")
         XCTAssertLessThan(after.pixel(atX: 1030, y: 688).y, before.pixel(atX: 1030, y: 688).y,
                           "The shoulder between the highlights should keep its contrast.")
+        document.studioSettings.softboxShape = .strip
+        let strip = try await renderAster(document, viewport: viewport, preset: .aluminum,
+                                          output: folder.appendingPathComponent("Aster - Strip.png"))
+        // Only the reflection cards change. A narrow strip illuminates
+        // fewer pixels on the same curved shoulder.
+        func highlightWidth(_ image: Raster) -> Int {
+            (720..<950).filter { x in
+                Int(image.pixel(atX: x, y: 688).y) - Int(before.pixel(atX: x, y: 688).y) > 20
+            }.count
+        }
+        XCTAssertLessThan(highlightWidth(strip), highlightWidth(after))
+        XCTAssertEqual(strip.pixel(atX: 0, y: 0), after.pixel(atX: 0, y: 0))
     }
 
     @MainActor func testAsterSlateGradientWithNativeSteelAndPlastic() async throws {

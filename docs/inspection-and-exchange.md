@@ -138,6 +138,8 @@ White passes the original rig color. **Clear Color Filters** clears all three sw
 
 Adjust **Softbox Reflections** to control the broad highlights on metal finishes. **Light Rotation** moves the highlights around the part, which helps show curved shoulders and bores. Set reflections to 0% to turn them off. The control affects both the preview and Studio PNG export.
 
+Use **Softbox Shape** to change the reflected shape of the key and fill lights. **Tall** is the original setup. **Strip** makes narrow highlights on cylinders. **Square** spreads the reflection across more of a curved wall. **Wide** stretches it sideways. Light levels and shadows stay the same. Set **Softbox Reflections** above zero to enable the picker. Compare [Aster’s four saved views](../Examples/README.md#compare-the-softboxes-on-aster).
+
 Turn on **Ray Tracing** to see how parts shadow and reflect one another. Try **Polished Steel** beside a colored part, raise **Softbox Reflections** and orbit until the color appears in the steel. Set the slider to zero for shadows alone. Shadows follow all three lights and can come from outside the camera frame. Hidden solids and geometry removed by Section have no effect.
 
 Under **Ray Tracing**, use **Shadow Softness** to control how widely the three lights cast shadows onto other surfaces. At **0%** each light gives a crisp outline. At **100%** the lights use their original spread. Higher settings soften the edges as a part moves farther from the surface receiving its shadow. The separate ground shadow stays unchanged.

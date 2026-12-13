@@ -5620,6 +5620,8 @@ def check_studio(client, scratch, document, revision):
     assert state["settings"]["reflectionQuality"] == "mirror"
     assert state["settings"]["occlusionRadiusMM"] == 0
     assert state["settings"]["colorBounce"] == 0
+    assert state["settings"]["softboxShape"] == "tall"
+    state = client.call("studio", document=document, action="show", settings={"softboxShape": "strip"})
     lights = ("keyIntensity", "fillIntensity", "rimIntensity")
     assert all(state["settings"][key] == 100 for key in lights)
     filters = ("keyFilter", "fillFilter", "rimFilter")
@@ -5632,13 +5634,14 @@ def check_studio(client, scratch, document, revision):
     state = client.call("studio", document=document, action="show", settings={"fillIntensity": 0, "rimIntensity": 240})
     state = client.call("studio", document=document, action="show", settings={"keyIntensity": 75})
     assert [state["settings"][key] for key in lights] == [75, 0, 240]
+    assert state["settings"]["softboxShape"] == "strip"
     state = client.call("studio", document=document, action="show", settings={
         "backdrop": "customGradient", "gradientStart": "#103a5b", "gradientEnd": "#ffa500"})
     client.call("studio", document=document, action="show", settings={"gradientStart": "red"}, error=True)
     state = client.call("studio", document=document, action="show", settings={"gradientAngle": -46})
     assert state["settings"]["gradientStart"] == "#103A5B" and state["settings"]["gradientEnd"] == "#FFA500"
     assert state["settings"]["gradientAngle"] == -46 and state["settings"]["backdrop"] == "customGradient"
-    for bad in [{"gradientAngle": 181}, {"fillIntensity": -1}, {"rimIntensity": 301}, {"keyIntensity": 450}, {"colorBounce": -1}, {"colorBounce": 101}, {"occlusionRadiusMM": -1}, {"occlusionRadiusMM": 101}, {"reflectionQuality": "max"}, {"reflectionDepth": 3}, {"shadowSoftness": -1}, {"shadowSoftness": 201}, {"shadowQuality": "max"}]:
+    for bad in [{"gradientAngle": 181}, {"fillIntensity": -1}, {"rimIntensity": 301}, {"keyIntensity": 450}, {"colorBounce": -1}, {"colorBounce": 101}, {"occlusionRadiusMM": -1}, {"occlusionRadiusMM": 101}, {"softboxShape": "round"}, {"reflectionQuality": "max"}, {"reflectionDepth": 3}, {"shadowSoftness": -1}, {"shadowSoftness": 201}, {"shadowQuality": "max"}]:
         invalid = client.request("tools/call", name="maccad_studio", arguments={
             "document": document, "action": "show", "settings": bad,
         })
@@ -5663,6 +5666,7 @@ def check_studio(client, scratch, document, revision):
     assert all(precision["settings"][key] == 100 for key in lights)
     assert precision["settings"]["shadowSoftness"] == 100 and precision["settings"]["shadowQuality"] == "standard"
     assert precision["settings"]["reflectionQuality"] == "mirror"
+    assert precision["settings"]["softboxShape"] == "tall"
     assert precision["settings"]["occlusionRadiusMM"] == 0 and precision["settings"]["colorBounce"] == 0
     assert not precision["settings"]["rayTracing"] and precision["settings"]["reflectionDepth"] == 1
     client.call("export_image", overwrite=True, **export)

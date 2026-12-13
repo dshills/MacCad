@@ -39,6 +39,7 @@ struct StudioLighting {
     uint reflectionSamples;
     float occlusionRadius;
     float colorBounce;
+    float4 softboxExtents;
 };
 
 static float3 linearFromSRGB(float3 color) {
@@ -84,8 +85,8 @@ static float3 studioRadiance(float3 color, float3 normal, float3 eye, float2 sur
     if (lighting.reflections > 0.0) {
         const float3 ray = reflect(-eye, normal);
         const float feather = mix(0.04, 0.39, surface.y);
-        const float key = studioSoftbox(ray, lighting.keyDirection.xyz, float2(0.29, 0.81), feather);
-        const float fill = studioSoftbox(ray, lighting.fillDirection.xyz, float2(0.23, 0.70), feather);
+        const float key = studioSoftbox(ray, lighting.keyDirection.xyz, lighting.softboxExtents.xy, feather);
+        const float fill = studioSoftbox(ray, lighting.fillDirection.xyz, lighting.softboxExtents.zw, feather);
         const float grazing = 1.0 - saturate(dot(normal, eye));
         const float3 fresnel = mix(reflectedColor, float3(1.0), powr(grazing, 5.0));
         const float3 cards = key * lighting.keyTint.rgb + 1.45 * fill * lighting.fillTint.rgb;

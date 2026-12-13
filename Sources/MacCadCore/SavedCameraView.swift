@@ -5,6 +5,7 @@ import simd
 public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
     public struct Studio: Codable, Equatable, Sendable {
         public enum LightRig: String, Codable, CaseIterable, Sendable { case softbox, rim, warm }
+        public enum SoftboxShape: String, Codable, CaseIterable, Sendable { case tall, strip, square, wide }
         public enum ReflectionQuality: String, Codable, CaseIterable, Sendable { case mirror, standard, fine }
         public enum ShadowQuality: String, Codable, CaseIterable, Sendable { case fast, standard, fine }
         public enum Finish: String, Codable, CaseIterable, Sendable { case original, metallic, powder }
@@ -31,6 +32,7 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
         public let occlusionRadiusMM: Double
         public let colorBounce: Double
         public let shadowSoftness: Double
+        public let softboxShape: SoftboxShape
         public let reflectionQuality: ReflectionQuality
         public let shadowQuality: ShadowQuality
         public let transparentPNG: Bool
@@ -41,7 +43,7 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
                     showsAmbientOcclusion: Bool, transparentPNG: Bool, framesForHD: Bool = false,
                     rayTracing: Bool = false, reflectionDepth: Int = 1,
                     shadowSoftness: Double = 100, shadowQuality: ShadowQuality = .standard,
-                    reflectionQuality: ReflectionQuality = .mirror, occlusionRadiusMM: Double = 0,
+                    softboxShape: SoftboxShape = .tall, reflectionQuality: ReflectionQuality = .mirror, occlusionRadiusMM: Double = 0,
                     colorBounce: Double = 0, keyIntensity: Double = 100, fillIntensity: Double = 100,
                     rimIntensity: Double = 100, keyFilter: OpaqueSRGB = Self.clearFilter,
                     fillFilter: OpaqueSRGB = Self.clearFilter, rimFilter: OpaqueSRGB = Self.clearFilter,
@@ -81,6 +83,7 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
             self.reflectionDepth = reflectionDepth
             self.shadowSoftness = shadowSoftness
             self.shadowQuality = shadowQuality
+            self.softboxShape = softboxShape
             self.reflectionQuality = reflectionQuality
             self.occlusionRadiusMM = occlusionRadiusMM
             self.colorBounce = colorBounce
@@ -91,7 +94,7 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
         public init(from decoder: Decoder) throws {
             let object = try decoder.wireContainer(requiring: ["lightRig", "finish", "backdrop", "lightRotation", "exposure",
                 "reflections", "showsModelEdges", "showsGroundShadow", "showsAmbientOcclusion", "transparentPNG", "framesForHD", "rayTracing", "reflectionDepth",
-                "shadowSoftness", "shadowQuality", "reflectionQuality", "occlusionRadiusMM", "colorBounce",
+                "shadowSoftness", "shadowQuality", "softboxShape", "reflectionQuality", "occlusionRadiusMM", "colorBounce",
                 "keyIntensity", "fillIntensity", "rimIntensity", "keyFilter", "fillFilter", "rimFilter", "gradientStart", "gradientEnd", "gradientAngle"])
             try self.init(lightRig: object.get("lightRig"), finish: object.get("finish"), backdrop: object.get("backdrop"),
                           lightRotation: object.get("lightRotation"), exposure: object.get("exposure"),
@@ -102,6 +105,7 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
                           reflectionDepth: object.getPresent("reflectionDepth") ?? 1,
                           shadowSoftness: object.getPresent("shadowSoftness") ?? 100,
                           shadowQuality: object.getPresent("shadowQuality") ?? .standard,
+                          softboxShape: object.getPresent("softboxShape") ?? .tall,
                           reflectionQuality: object.getPresent("reflectionQuality") ?? .mirror,
                           occlusionRadiusMM: object.getPresent("occlusionRadiusMM") ?? 0,
                           colorBounce: object.getPresent("colorBounce") ?? 0,
