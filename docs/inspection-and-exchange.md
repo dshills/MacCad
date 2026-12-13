@@ -159,6 +159,17 @@ Use **Softbox**, **Rim Highlights**, or **Warm Workshop** and adjust the light r
 
 Choose **Slate Gradient** for a cool, darker top and a lighter base. It appears in Studio and opaque Studio PNGs. Turn on **Transparent PNG** to export the model and its optional soft ground shadow without the backdrop.
 
+### Inspect zebra stripes
+
+Open [Merak Fairing](../Examples/README.md#169-merak-fairing) in a build after 0.5.0. Look along the top of the red intake from the wide opening toward the narrower collar. Reflected stripes make it easier to see where the slope changes.
+
+1. Press **⌘K** and choose **Zebra Stripes**, or open **Views → Photo Studio** and switch on **Zebra Stripes**. The bands follow the reflections on the surfaces. Body appearances, lights and shadows are set aside for the inspection.
+2. Orbit slowly. Look for a stripe that jumps, changes direction abruptly or changes width as it crosses a join. Try **Stripe Angle** at **0°** and **90°** to inspect both directions. Flat faces can show a single color.
+3. Use fewer bands to see broad changes. Increase **Stripe Count** toward **64** to inspect a local transition. Zoom in if the bands start to blend at a silhouette. Switch on model edges briefly to locate the seam.
+4. Save the inspection in **Saved Views** or export a Studio PNG. Turn off **Zebra Stripes** to restore the normal finishes and lighting.
+
+This is a visual check of the displayed surface. A sharp transition can be intentional, and smooth bands alone cannot prove tangent or curvature continuity. [Inspect stripes through MCP](mcp.md#inspect-zebra-stripes).
+
 ### Set the camera by angle
 
 Open **Camera Angles**. Drag a slider for whole degrees or type a fractional value. **Azimuth** turns around Z from +X toward +Y, between −180° and 180°. **Elevation** runs from −90° underneath the model to 90° overhead. Front is −90° azimuth and 0° elevation.

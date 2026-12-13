@@ -42,6 +42,7 @@ struct StudioLighting {
     uint reflectedShadowSamples;
     float4 softboxExtents;
     float2 softboxDirection;
+    float4 zebra;
 };
 
 static float3 linearFromSRGB(float3 color) {
@@ -165,6 +166,18 @@ static float nylonGrain(float3 coordinate) {
     return fade * mix(alongY.x, alongY.y, t.z);
 }
 
+// Sample a striped environment with the reflected view direction. The
+// projection spans [-1, 1], with one light and one dark band per period.
+static float3 zebraColor(float3 normal, float3 towardEye, float4 zebra) {
+    const float phase = dot(reflect(-towardEye, normal), zebra.xyz) * (0.25 * zebra.w);
+    const float footprint = max(fwidth(phase), 1e-5);
+    const float distance = abs(fract(phase + 0.5) - 0.5);
+    const float edge = smoothstep(0.25 - 0.5 * footprint, 0.25 + 0.5 * footprint, distance);
+    // Fade unresolved pairs at silhouettes and at high stripe densities.
+    const float ink = mix(edge, 0.5, smoothstep(0.35, 0.75, footprint));
+    return mix(float3(0.985, 0.966, 0.91), float3(0.045, 0.069, 0.10), ink);
+}
+
 static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant float4 &section,
                             constant float4 &eye, constant StudioLighting &lighting,
                             float4 visibility, float4 reflectedScene, float3 indirect = float3(0)) {
@@ -181,6 +194,10 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
     if (dot(v.normal, v.normal) == 0.0) { return float4(color, v.color.a); }
 
     float3 normal = normalize(v.normal);
+    if (lighting.zebra.w > 0.0) {
+        const float3 towardEye = normalize(eye.xyz - v.cameraRelative * eye.w);
+        return float4(zebraColor(normal, towardEye, lighting.zebra), v.color.a);
+    }
     float2 surface = style.response.xy;
     if (style.response.w == 1.0) {
         // Parallel polishing marks in model space. Filter away unresolved bands at a distance.

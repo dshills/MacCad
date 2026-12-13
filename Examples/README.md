@@ -56,6 +56,7 @@
 | Combine rotation and lift | [Drive a helical joint](#132-carina-helical-dial) | [Move a matching nut](#try-the-meridian-screw-lift) |
 | Route a duct | [Sweep Izar’s trapezoid](#115-izar-radial-diffuser) | [Control Canopus with two rails](#129-canopus-offset-manifold) |
 | Check moving parts | [Set the minimum gap on Ara](#61-ara-clearance-tower) | [Find the closest approach on Acrux](#128-acrux-incline-gauge) |
+| Inspect surface joins | [Follow reflected stripes on Merak](#169-merak-fairing) | [Zebra Stripes](../docs/inspection-and-exchange.md#inspect-zebra-stripes) |
 | Set up a Studio shot | [Aim the Alcyone camera](#aim-the-camera-on-alcyone) | [Project light in Mirach’s mirror](#121-mirach-shadow-theater) |
 
 ## First models
@@ -2097,3 +2098,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. Open a copy and recall **Saved Views → Emerald dial**. Compare the polished gold center wheel with the satin bronze wheels above and below it.
 2. Return to the model and select **Chapter ring** in the body list. In **Appearance**, choose **Anodized Blue**. Recall **Emerald dial**. Only the ring beneath the minute marks changes color.
 3. Try the **Crown detail** view to see the brushed titanium case and the fluted crown. **Chapter ring** gives a nearly straight-on view of all 60 minute marks.
+
+### 169 Merak Fairing
+
+[Editable intake](169%20Merak%20Fairing.maccad) · [Zebra Stripes](../docs/inspection-and-exchange.md#inspect-zebra-stripes) · [Paired guide curves](../docs/solid-modeling.md#shape-a-rounded-duct-with-two-guides) · [MCP](../docs/mcp.md#inspect-zebra-stripes)
+
+| Candy red | Inspect crown · 45° | Horizontal bands · 0° |
+| --- | --- | --- |
+| [![Red intake fairing with metal vanes and a dark mounting flange](screenshots/169-merak.png)](screenshots/169-merak.png) | [![Reflected bands following the crown of the fairing](screenshots/169-merak-stripes.png)](screenshots/169-merak-stripes.png) | [![The same surface with the reflected bands rotated to zero degrees](screenshots/169-merak-horizontal.png)](screenshots/169-merak-horizontal.png) |
+
+1. Open a copy and recall **Saved Views → Candy red**. Two spline guides shape the 2.3 mm wall between the front and rear openings.
+2. Recall **Inspect crown**. Follow one of the 24 bands over the curved shoulder. Compare its path with the abrupt change where the separate mounting flange begins.
+3. In Photo Studio, change **Stripe Angle** from **45°** to **0°**. A broad light region appears across the crown. Switch off **Zebra Stripes** to return to the red finish with the same framing.

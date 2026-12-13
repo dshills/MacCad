@@ -1,12 +1,98 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import MacCadSketch
 import simd
 import XCTest
 @testable import MacCad
 @testable import MacCadCore
 
 final class StudioRenderTests: XCTestCase {
+    @MainActor func testZebraStripesFollowReflectedNormalsAndCameraAxes() async throws {
+        let a = Point2(0, -10), b = Point2(0, 10), axis = SketchEntity(.line(a, b), construction: true)
+        let arc = SketchEntity(.arc(center: .zero, radius: 10, startAngle: -.pi / 2, sweep: .pi))
+        let profile = SketchDraft(entities: [axis, arc, SketchEntity(.line(b, a))])
+        let service = geometry
+        let result = try await service.revolve(profile, frame: SketchFrame(.xy), axis: axis.id, angle: 2 * .pi)
+        let scene = try await service.scene(for: XCTUnwrap(result.first?.solid))
+        var camera = Camera()
+        camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
+        let size = CGSize(width: 320, height: 240)
+        func render(angle: Double, count: Int) async throws -> Raster {
+            var studio = StudioSettings(transparentPNG: true)
+            studio.zebraStripes = true
+            studio.zebraAngle = angle
+            studio.zebraCount = count
+            let body = ViewportPNG.Body(mesh: scene.mesh, preset: .anodizedRed)
+            let snapshot = ViewportPNG.Snapshot(bodies: [body], camera: camera, viewportSize: size, studio: studio)
+            return try await Raster(ViewportPNG.image(snapshot, resolution: .viewport))
+        }
+        // On a sphere the reflected direction sweeps almost its full range
+        // across the central 80 pixels. A projected screen mask would also
+        // stripe a flat end face, which the planar test below rules out.
+        func transitions(_ raster: Raster, across: Bool) -> Int {
+            let samples = (-40...40).map { i in
+                raster.pixel(atX: 160 + (across ? i : 0), y: 120 + (across ? 0 : i)).y
+            }
+            XCTAssertGreaterThan(samples.max() ?? 0, 225)
+            return zip(samples, samples.dropFirst()).filter { ($0 < 128) != ($1 < 128) }.count
+        }
+        let horizontal = try await render(angle: 0, count: 8)
+        XCTAssertEqual(horizontal.pixel(atX: 0, y: 0).w, 0)
+        XCTAssertEqual(horizontal.center.w, 255)
+        XCTAssertEqual(transitions(horizontal, across: true), 0)
+        XCTAssertEqual(transitions(horizontal, across: false), 8)
+        camera.angles = Camera.Orientation.top.angles
+        let vertical = try await render(angle: 90, count: 16)
+        XCTAssertEqual(transitions(vertical, across: true), 16)
+        XCTAssertEqual(transitions(vertical, across: false), 0)
+    }
+
+    @MainActor func testZebraBypassesStudioPassesAndMatchesPNGWithoutChangingBackdrop() async throws {
+        let scene = try await box(), renderer = try ViewportRenderer()
+        let size = CGSize(width: 240, height: 180)
+        var camera = Camera()
+        camera.angles = Camera.Orientation.top.angles
+        camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
+        try renderer.setMeshes([scene.mesh])
+        renderer.bodyAppearance.presets = [0: .texturedNylon]
+        func capture(_ studio: StudioSettings, section: ViewportSection? = nil) async throws -> Raster {
+            let clear = StudioSettings.clearColor(studio, light: false, increasedContrast: false)
+            return try await Raster(renderer.captureViewport(width: 240, height: 180, camera: camera, framing: nil,
+                                                            blueprintSplit: nil, section: section, clearColor: clear,
+                                                            contourWidth: 1, studio: studio))
+        }
+        let original = StudioSettings(backdrop: .slateGradient)
+        let normal = try await capture(original)
+        var zebra = StudioSettings.Preset.showcase.settings
+        zebra.zebraStripes = true
+        let inspection = try await capture(zebra)
+        XCTAssertEqual(inspection.pixel(atX: 0, y: 0), normal.pixel(atX: 0, y: 0))
+        XCTAssertNotEqual(inspection.center, normal.center)
+        XCTAssertGreaterThan(inspection.center.y, 225)
+        for y in 65...115 {
+            XCTAssertEqual(inspection.pixel(atX: 120, y: y), inspection.center)
+        }
+        zebra.rayTracing = true
+        zebra.exposure = -2
+        let traced = try await capture(zebra)
+        XCTAssertEqual(inspection.bytes, traced.bytes)
+        XCTAssertEqual(renderer.traceBuildCount, 0)
+        XCTAssertEqual(renderer.studioGroundShadowMaskPassCount, 0)
+        XCTAssertEqual(renderer.studioAmbientOcclusionPassCount, 0)
+        let body = ViewportPNG.Body(mesh: scene.mesh, preset: .polishedGold)
+        let snapshot = ViewportPNG.Snapshot(bodies: [body], camera: camera, viewportSize: size, studio: zebra)
+        let png = try await Raster(ViewportPNG.image(snapshot, resolution: .viewport))
+        XCTAssertEqual(png.bytes, inspection.bytes)
+        zebra.showsModelEdges = true
+        let outlined = try await capture(zebra)
+        XCTAssertNotEqual(outlined.bytes, inspection.bytes)
+        let cut = try await capture(zebra, section: .init(axis: .x, offset: scene.properties.maximum.x + 1, keepPositive: true))
+        XCTAssertNotEqual(cut.center, inspection.center)
+        let restored = try await capture(original)
+        XCTAssertEqual(restored.bytes, normal.bytes)
+    }
+
     @MainActor func testStudioRaysSeeOffscreenCastersAndRespectCutsAndMovement() async throws {
         try XCTSkipUnless(StudioSettings.rayTracingSupported)
         let scene = try await box(), renderer = try ViewportRenderer()
@@ -30,6 +116,12 @@ final class StudioRenderTests: XCTestCase {
         studio.rayTracing = true
         let shadow = try await image()
         XCTAssertGreaterThan(Int(standard.center.y) - Int(shadow.center.y), 20)
+        studio.zebraStripes = true
+        _ = try await image()
+        studio.zebraStripes = false
+        let restored = try await image()
+        XCTAssertEqual(restored.bytes, shadow.bytes)
+        XCTAssertEqual(renderer.traceBuildCount, 1, "Inspection should reuse the scene when traced lighting resumes.")
         let snapshot = ViewportPNG.Snapshot(bodies: [.init(mesh: scene.mesh), .init(mesh: scene.mesh, offset: blocker)],
                                             camera: camera, viewportSize: size, studio: studio)
         let png = try await Raster(ViewportPNG.image(snapshot, resolution: .viewport))

@@ -58,7 +58,7 @@ The tools available to a client come from the executable it starts. Use `tools/l
 | Develop sheet metal | [Bends and punches](#edit-a-saved-sheet), [hems](#make-an-open-hem), [curls](#roll-an-edge-around-a-shaft) | [Flat DXF](#sheet-metal-and-flat-dxf), [SVG](#export-the-developed-blank-as-svg), [bend and punch CSV](#inspect-and-export-bend-stations) |
 | Assemble parts | [Part Library](#reuse-a-part-library-component), [joints](#define-and-edit-assembly-joints), [screw drives](#build-and-connect-a-screw-drive) | [Group clearances](#check-clearances-between-groups), [travel](#check-assembly-travel), [parts list](#inspect-and-export-a-parts-list) |
 | Prepare variants | [Product configurations](#compare-and-switch-product-configurations), [manufacturing corrections](#review-manufacturing-corrections) | [Fabrication packages](#export-configuration-archives), [shop drawings](#export-a-shop-drawing) |
-| Present a design | [Body finishes](#compare-body-finishes), [camera angles](#set-exact-camera-angles), [highlights](#shape-studio-highlights), [light filters](#filter-studio-lights) | [Studio PNG](#render-a-native-studio-image), [exploded PDF](#edit-an-exploded-layout-and-export-a-pdf) |
+| Present a design | [Body finishes](#compare-body-finishes), [camera angles](#set-exact-camera-angles), [highlights](#shape-studio-highlights), [light filters](#filter-studio-lights) | [Zebra stripes](#inspect-zebra-stripes), [Studio PNG](#render-a-native-studio-image), [exploded PDF](#edit-an-exploded-layout-and-export-a-pdf) |
 
 ## Work with documents and geometry
 
@@ -1758,6 +1758,27 @@ To compare shadows, recall **Hard shadows** on [Solstice](../Examples/README.md#
 Call `maccad_export_image` with the same `document`, `subject: "studio"`, `resolution: "hd"` and an absolute local `path` ending in `.png`. Use `viewport` (default), `hd` (1920 × 1080) or `uhd` (3840 × 2160) for resolution. Set `overwrite: true` to replace a file. Other subjects are `viewport` for the current solid view, `selectedPart` for a focused body and `sketch` for a solved sketch. Omit resolution for a sketch.
 
 Use `maccad_studio` with only `document` and `action: "status"` to read the session settings or `action: "model"` to return to modeling. These calls preserve the model revision.
+
+### Inspect zebra stripes
+
+Use zebra stripes to see how a reflection flows across adjacent faces. On a copy of [Merak Fairing](../Examples/README.md#169-merak-fairing), pass these arguments to `maccad_studio`. Reflected light and dark bands replace the surface lighting across all body finishes. The saved materials stay intact.
+
+```json
+{
+  "document": "<window handle>",
+  "action": "show",
+  "orientation": "Isometric",
+  "projection": "Orthographic",
+  "frameFill": 0.88,
+  "settings": {"zebraStripes": true, "zebraAngle": 0, "zebraCount": 16}
+}
+```
+
+Follow one stripe across a seam. A sudden step or kink is a reason to inspect that join more closely. Repeat the call with just the document, `action: "show"` and `"settings":{"zebraAngle":45,"zebraCount":24}` to check the same join from a different stripe direction. This is a visual check. It cannot certify continuity.
+
+The angle ranges from −180° to 180°, with 0° horizontal. Use a whole count from 4 to 64. Higher counts make the bands narrower. The defaults are 0° and 16 bands with inspection off.
+
+[Export a Studio PNG](#render-a-native-studio-image) to share the inspection, or [save the camera](#save-and-recall-a-camera) and the document to recall the stripe settings later. Send `"settings":{"zebraStripes":false}` with `action: "show"` to restore the original lighting.
 
 ### Set exact camera angles
 

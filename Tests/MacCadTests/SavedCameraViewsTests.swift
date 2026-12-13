@@ -6,6 +6,31 @@ import XCTest
 @testable import MacCadCore
 
 final class SavedCameraViewsTests: XCTestCase {
+    func testSavedStripeInspectionPreservesLightingAndDefaultsToOffForOlderViews() throws {
+        let view = try SavedCameraView.Studio(lightRig: .rim, finish: .metallic, backdrop: .midnight,
+                                              lightRotation: 75, exposure: 0.5, reflections: 90, showsModelEdges: true,
+                                              showsGroundShadow: true, showsAmbientOcclusion: true, transparentPNG: false,
+                                              rayTracing: true, zebraStripes: true, zebraAngle: -45, zebraCount: 24)
+        let data = try JSONEncoder().encode(view)
+        XCTAssertEqual(try JSONDecoder().decode(SavedCameraView.Studio.self, from: data), view)
+        var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        func decode(_ json: [String: Any]) throws -> SavedCameraView.Studio {
+            try JSONDecoder().decode(SavedCameraView.Studio.self, from: JSONSerialization.data(withJSONObject: json))
+        }
+        for (key, value) in [("zebraCount", 3), ("zebraCount", 65), ("zebraAngle", -181), ("zebraAngle", 181)] {
+            var invalid = fields
+            invalid[key] = value
+            XCTAssertThrowsError(try decode(invalid))
+        }
+        for key in ["zebraStripes", "zebraAngle", "zebraCount"] { fields.removeValue(forKey: key) }
+        let legacy = try decode(fields)
+        XCTAssertFalse(legacy.zebraStripes)
+        XCTAssertEqual(legacy.zebraAngle, 0)
+        XCTAssertEqual(legacy.zebraCount, 16)
+        XCTAssertTrue(legacy.rayTracing)
+        XCTAssertEqual(legacy.lightRotation, 75)
+    }
+
     @MainActor func testMetadataEditsRetainExactNativeGeometryAndUseOneUndoEach() async throws {
         let (history, stock, _) = try await makeStockHistory(thickness: 6)
         let initial = history.current

@@ -42,6 +42,11 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
         public let shadowQuality: ShadowQuality
         public let transparentPNG: Bool
         public let framesForHD: Bool
+        public static let zebraAngleRange = -180.0...180.0
+        public static let zebraCountRange = 4...64
+        public let zebraStripes: Bool
+        public let zebraAngle: Double
+        public let zebraCount: Int
 
         public init(lightRig: LightRig, finish: Finish, backdrop: Backdrop, lightRotation: Double, exposure: Double,
                     reflections: Double, showsModelEdges: Bool, showsGroundShadow: Bool,
@@ -54,7 +59,14 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
                     rimIntensity: Double = 100, keyFilter: OpaqueSRGB = Self.clearFilter,
                     fillFilter: OpaqueSRGB = Self.clearFilter, rimFilter: OpaqueSRGB = Self.clearFilter,
                     gradientStart: OpaqueSRGB = Self.defaultStart,
-                    gradientEnd: OpaqueSRGB = Self.defaultEnd, gradientAngle: Double = 0) throws {
+                    gradientEnd: OpaqueSRGB = Self.defaultEnd, gradientAngle: Double = 0,
+                    zebraStripes: Bool = false, zebraAngle: Double = 0, zebraCount: Int = 16) throws {
+            guard Self.zebraAngleRange.contains(zebraAngle), Self.zebraCountRange.contains(zebraCount) else {
+                throw SketchError.invalid("Choose 4 to 64 zebra stripes and an angle from −180° to 180°.")
+            }
+            self.zebraStripes = zebraStripes
+            self.zebraAngle = zebraAngle
+            self.zebraCount = zebraCount
             guard (-180...180).contains(gradientAngle) else {
                 throw SketchError.invalid("Choose a backdrop angle from −180° to 180°.")
             }
@@ -105,7 +117,8 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
             let object = try decoder.wireContainer(requiring: ["lightRig", "finish", "backdrop", "lightRotation", "exposure",
                 "reflections", "showsModelEdges", "showsGroundShadow", "showsAmbientOcclusion", "transparentPNG", "framesForHD", "rayTracing", "reflectionDepth", "reflectionShadows",
                 "shadowSoftness", "shadowQuality", "softboxShape", "softboxSize", "softboxLift", "reflectionQuality", "occlusionRadiusMM", "colorBounce",
-                "keyIntensity", "fillIntensity", "rimIntensity", "keyFilter", "fillFilter", "rimFilter", "gradientStart", "gradientEnd", "gradientAngle"])
+                "keyIntensity", "fillIntensity", "rimIntensity", "keyFilter", "fillFilter", "rimFilter", "gradientStart", "gradientEnd", "gradientAngle",
+                "zebraStripes", "zebraAngle", "zebraCount"])
             try self.init(lightRig: object.get("lightRig"), finish: object.get("finish"), backdrop: object.get("backdrop"),
                           lightRotation: object.get("lightRotation"), exposure: object.get("exposure"),
                           reflections: object.get("reflections"), showsModelEdges: object.get("showsModelEdges"),
@@ -130,7 +143,10 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
                           rimFilter: object.getPresent("rimFilter") ?? Self.clearFilter,
                           gradientStart: object.getPresent("gradientStart") ?? Self.defaultStart,
                           gradientEnd: object.getPresent("gradientEnd") ?? Self.defaultEnd,
-                          gradientAngle: object.getPresent("gradientAngle") ?? 0)
+                          gradientAngle: object.getPresent("gradientAngle") ?? 0,
+                          zebraStripes: object.getPresent("zebraStripes") ?? false,
+                          zebraAngle: object.getPresent("zebraAngle") ?? 0,
+                          zebraCount: object.getPresent("zebraCount") ?? 16)
         }
     }
 

@@ -57,6 +57,9 @@ struct StudioSettings: Equatable, Sendable {
         gradientStart = saved.gradientStart
         gradientEnd = saved.gradientEnd
         gradientAngle = saved.gradientAngle
+        zebraStripes = saved.zebraStripes
+        zebraAngle = saved.zebraAngle
+        zebraCount = saved.zebraCount
     }
 
     func snapshot() throws -> SavedCameraView.Studio {
@@ -71,7 +74,8 @@ struct StudioSettings: Equatable, Sendable {
                   occlusionRadiusMM: occlusionRadiusMM, colorBounce: colorBounce,
                   keyIntensity: keyIntensity, fillIntensity: fillIntensity, rimIntensity: rimIntensity,
                   keyFilter: keyFilter, fillFilter: fillFilter, rimFilter: rimFilter,
-                  gradientStart: gradientStart, gradientEnd: gradientEnd, gradientAngle: gradientAngle)
+                  gradientStart: gradientStart, gradientEnd: gradientEnd, gradientAngle: gradientAngle,
+                  zebraStripes: zebraStripes, zebraAngle: zebraAngle, zebraCount: zebraCount)
     }
 
     static let intensityRange = 0.0...300.0
@@ -127,6 +131,15 @@ struct StudioSettings: Equatable, Sendable {
     var backdrop: Backdrop
     var transparentPNG: Bool
     var framesForHD = false
+    static let zebraAngleRange = SavedCameraView.Studio.zebraAngleRange
+    static let zebraCountRange = SavedCameraView.Studio.zebraCountRange
+    var zebraStripes = false
+    var zebraAngle = 0.0 {
+        didSet { zebraAngle = Self.bounded(zebraAngle, to: Self.zebraAngleRange) }
+    }
+    var zebraCount = 16 {
+        didSet { zebraCount = min(Self.zebraCountRange.upperBound, max(Self.zebraCountRange.lowerBound, zebraCount)) }
+    }
     var rayTracing = false
     var reflectionDepth = 1
     var reflectionShadows = false
@@ -146,7 +159,7 @@ struct StudioSettings: Equatable, Sendable {
     var colorBounce = 0.0 {
         didSet { colorBounce = Self.bounded(colorBounce, to: Self.colorBounceRange) }
     }
-    var tracesOcclusion: Bool { rayTracing && showsAmbientOcclusion && occlusionRadiusMM > 0 }
+    var tracesOcclusion: Bool { !zebraStripes && rayTracing && showsAmbientOcclusion && occlusionRadiusMM > 0 }
     var shadowSoftness = 100.0 {
         didSet { shadowSoftness = Self.bounded(shadowSoftness, to: Self.shadowSoftnessRange) }
     }
@@ -220,6 +233,7 @@ struct StudioSettings: Equatable, Sendable {
         var reflectedShadowSamples: UInt32 = 0
         var softboxExtents = SIMD4<Float>.zero
         var softboxDirection = SIMD2<Float>(0.8944, -0.4472)
+        var zebra = SIMD4<Float>.zero
     }
 
     var lighting: Lighting {

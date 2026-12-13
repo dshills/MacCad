@@ -177,6 +177,7 @@ def check(client, scratch):
     client.call("shop_drawing", document=reopened["id"], body=body_id, action="export", path=str(pdf_path))
     assert pdf_path.read_bytes().startswith(b"%PDF-")
     check_saved_view(client, reopened, model_path)
+    check_studio_zebra(client, scratch)
 
     imported = client.call("new_document")
     imported = client.call("import_step", document=imported["id"], revision=0, path=str(step))
@@ -7222,6 +7223,57 @@ def check_studio(client, scratch, document, revision):
     assert path.read_bytes() != data
     assert not client.call("studio", document=document, action="model")["active"]
     assert client.call("get_model", document=document)["document"]["revision"] == revision
+
+
+def check_studio_zebra(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def capture(name):
+        output = scratch / f"Zebra {name}.png"
+        call("export_image", subject="studio", resolution="hd", path=str(output))
+        data = output.read_bytes()
+        assert data.startswith(b"\x89PNG\r\n\x1a\n") and struct.unpack(">II", data[16:24]) == (1920, 1080)
+        return data
+
+    sketch = call("create_sketch", revision=0, plane="XY", shape="circle", radius=10)
+    solid = call("extrude", revision=sketch["revision"], sketch=sketch["feature"]["id"], distance=22)
+    body = solid["bodies"][0]["id"]
+    stock = call("set_body", revision=solid["revision"], body=body, appearance="racingEnamel")
+    state = call("studio", action="show", preset="showcase", orientation="Isometric",
+                 projection="Orthographic", frameFill=0.82)
+    defaults = dict(zebraStripes=False, zebraAngle=0, zebraCount=16)
+    assert defaults.items() <= state["settings"].items()
+    for bad in [dict(zebraStripes=1), dict(zebraAngle=-181), dict(zebraAngle=181),
+                dict(zebraCount=3), dict(zebraCount=65), dict(zebraCount=12.5)]:
+        response = client.request("tools/call", name="maccad_studio",
+                                  arguments=dict(document=doc, action="show", settings=bad))
+        assert response["error"]["code"] == -32602
+
+    # Hold camera and lighting fixed. Each control must affect the native image.
+    normal = capture("enamel")
+    call("studio", action="show", settings=dict(zebraStripes=True))
+    horizontal = capture("horizontal")
+    call("studio", action="show", settings=dict(zebraAngle=45))
+    diagonal = capture("diagonal")
+    state = call("studio", action="show", settings=dict(zebraCount=24))
+    expected = dict(zebraStripes=True, zebraAngle=45, zebraCount=24)
+    assert expected.items() <= state["settings"].items() and state["revision"] == stock["revision"]
+    assert len({normal, horizontal, diagonal, capture("dense")}) == 4
+    saved = call("saved_view", action="save", name="Check curvature", revision=stock["revision"])
+    call("studio", action="show", settings=dict(zebraStripes=False))
+    assert capture("restored") == normal
+    path = str(scratch / "Zebra inspection.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    doc = client.call("open_document", path=path)["id"]
+    call("saved_view", action="recall", viewID=saved["views"][0]["id"])
+    state = call("studio", action="status")
+    assert state["active"] and expected.items() <= state["settings"].items()
+    assert call("get_model")["manifest"]["bodies"][0]["appearance"] == "racingEnamel"
+    call("close_document")
 
 
 def check_saved_view(client, model, path):

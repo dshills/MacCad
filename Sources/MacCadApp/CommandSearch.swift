@@ -50,7 +50,7 @@ struct CommandSearch: View {
         case thinExtrude, thinRevolve, symmetricRevolve, twoSidedRevolve, sketchPlaneHole, projectFaceBoundary, massProperties, measureCenterDistance, measurePitchCircle, measureWallThickness
         case vertexPlaneSketch, explodedView, assemblyMotion, screwDrive
         case makeInstanceIndependent, insertReusablePart, partLibrary, saveBodyToLibrary, saveComponentToLibrary, partsList
-        case savedViews, studio, blueprint, section, focusMode, saveOrExport, imageExport(SceneDocument.ImageExportSubject)
+        case savedViews, studio, zebraStripes, blueprint, section, focusMode, saveOrExport, imageExport(SceneDocument.ImageExportSubject)
         case productConfigurations, manufacturingChecks, modelingWorkflows, dependencyInspector
         case sketchPattern, sketchCircularPattern, dimensionedRectangle, angledRectangle, resizeRectangle, dimensionedSlot, dimensionedArc, dimensionedArcSlot
         case dimensionedShaft, dimensionedKeyway, dimensionedSplinedShaft, regularPolygon, roundedRectangle, angledRoundedRectangle
@@ -243,6 +243,13 @@ struct CommandSearch: View {
             case .studio: Spec("Photo Studio", "render lighting background finish exposure move to model", {
                 $0.canSwitchStudio || $0.showsStudio ? nil : "Show a solid in the viewport"
             }) { $0.toggleStudio() }
+            case .zebraStripes: Spec("Zebra Stripes", "photo studio inspect surface continuity seams reflections bands tangent curvature", {
+                $0.canSwitchStudio ? nil : "Show a solid in the viewport"
+            }) { document in
+                let enable = document.effectiveStudioSettings?.zebraStripes != true
+                if !document.showsStudio { document.toggleStudio() }
+                document.studioSettings.zebraStripes = enable
+            }
             case .saveOrExport: Spec("Save or Export", "editable file copy step stl png printing image library backup", {
                 $0.canRequestSaveOrExport ? nil : "Finish the current operation"
             }) { $0.requestSaveOrExport() }
@@ -299,6 +306,7 @@ struct CommandSearch: View {
             case .modeling(.bodyMirror), .sketchMirror: "arrow.left.and.right.righttriangle.left.righttriangle.right"
             case .modeling, .addComponent, .insertReusablePart: "cube.transparent"
             case .studio: "camera.aperture"
+            case .zebraStripes: "rectangle.split.3x1"
             case .savedViews: "bookmark"
             case .blueprint: "rectangle.split.2x1"
             case .section: "square.split.diagonal"
@@ -375,7 +383,7 @@ struct CommandSearch: View {
                        .measureAngle, .measureFaceDistance, .measureEdgeDistance,
                        .measureEdgeFaceDistance, .measureVertexFaceDistance, .measureVertexEdgeDistance,
                        .measureCenterDistance, .measureSketchPointDistance, .measurePitchCircle, .measureWallThickness, .massProperties, .clearance, .explodedView,
-                       .assemblyMotion, .screwDrive, .productConfigurations, .manufacturingChecks, .modelingWorkflows, .dependencyInspector, .savedViews, .studio, .blueprint, .section, .focusMode,
+                       .assemblyMotion, .screwDrive, .productConfigurations, .manufacturingChecks, .modelingWorkflows, .dependencyInspector, .savedViews, .studio, .zebraStripes, .blueprint, .section, .focusMode,
                        .saveOrExport, .imageExport(.viewport), .imageExport(.selectedPart), .imageExport(.sketch), .imageExport(.studio)] : []
                 entries = [.sketch, .sketchPlane, .faceSketch, .pathSketch, .midplaneSketch, .angledSketch, .vertexPlaneSketch]
                     + ModelCommand.Kind.allCases.map(Self.modeling) + historyAndInspection

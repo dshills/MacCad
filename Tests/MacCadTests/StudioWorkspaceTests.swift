@@ -7,6 +7,46 @@ import XCTest
 @testable import MacCad
 
 final class StudioWorkspaceTests: XCTestCase {
+    @MainActor func testZebraCommandRetainsStudioSetupAcrossCaptureAndRecall() async throws {
+        let (history, _, _) = try await makeStockHistory(thickness: 7)
+        let document = try await openDocument(copyOf: history.current.package)
+        defer { document.cancelOperations() }
+        let viewport = try DrawableViewport(document: document)
+        viewport.frame.size = CGSize(width: 480, height: 270)
+        viewport.drawableSize = viewport.frame.size
+        var photo = StudioSettings.Preset.workshop.settings
+        photo.finish = .powder
+        photo.showsModelEdges = true
+        photo.framesForHD = true
+        photo.rayTracing = StudioSettings.rayTracingSupported
+        document.studioSettings = photo
+        let command = try XCTUnwrap(CommandSearch.Command.search("Zebra Stripes", in: document).defaultCommand)
+        XCTAssertEqual(command, .zebraStripes)
+        command.run(in: document)
+        XCTAssertEqual(document.effectiveStudioSettings?.zebraStripes, true)
+        document.studioSettings.zebraCount = 31
+        document.studioSettings.zebraAngle = -45
+        document.composeStudio(.front)
+        viewport.update(increasedContrast: false, light: false)
+        let request = try document.imageExportRequest(for: .studio)
+        guard case .solid(let snapshot) = request.content else { return XCTFail("Expected the Studio preview.") }
+        let inspection = document.studioSettings
+        XCTAssertEqual(snapshot.studio, inspection)
+        XCTAssertFalse(snapshot.preservesViewportFraming)
+        try document.saveCameraView(named: "Surface continuity")
+        let view = try XCTUnwrap(document.part.package.manifest.savedCameraViews.last)
+        document.toggleStudio()
+        command.run(in: document)
+        XCTAssertEqual(document.effectiveStudioSettings, inspection)
+        command.run(in: document)
+        photo.zebraCount = 31
+        photo.zebraAngle = -45
+        XCTAssertEqual(document.effectiveStudioSettings, photo)
+        document.studioSettings = StudioSettings.Preset.classic.settings
+        document.recallCameraView(view.id)
+        XCTAssertEqual(document.effectiveStudioSettings, inspection)
+    }
+
     @MainActor func testHDFramingFitsVisibleMeshAtBothLensesAndRespectsSectionAndPlacement() async throws {
         let source = fixtures.deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Examples/01 First Plate.maccad")

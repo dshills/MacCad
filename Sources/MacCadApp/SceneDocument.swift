@@ -3491,7 +3491,9 @@ final class SceneDocument: ObservableObject {
              "Select one part in the Solid workspace."),
             (.sketch, "Selected Sketch", sketchName.map { "Capture \($0) with its dimensions." } ?? "",
              "Select a solved sketch with geometry in the feature list."),
-            (.studio, "Photo Studio", "Capture the current Studio lighting and backdrop.", "Open Photo Studio with a visible solid.")
+            (.studio, "Photo Studio", effectiveStudioSettings?.zebraStripes == true
+                ? "Capture reflected stripes for surface inspection." : "Capture the current Studio lighting and backdrop.",
+             "Open Photo Studio with a visible solid.")
         ]
         return choices.map { subject, title, detail, unavailable in
             let needsRebuild = subject != .sketch && hasRebuildIssues
