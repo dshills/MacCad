@@ -485,8 +485,10 @@ private extension ModelInputError.Field {
             case .sheetMetal: "Sheet thickness"
             default: "Driving amount"
             }
-        case .punchAlong(let id), .punchAcross(let id), .punchDiameter(let id), .punchSpan(let id):
+        case .punchAlong(let id), .punchAcross(let id), .punchDiameter(let id), .punchSpan(let id),
+             .punchLength(let id), .punchWidth(let id):
             let dimension = self == .punchAlong(id) ? "along" : self == .punchAcross(id) ? "across"
+                : self == .punchLength(id) ? "window length" : self == .punchWidth(id) ? "window width"
                 : self == .punchSpan(id) ? "center distance" : "diameter"
             if case .sheetMetal(let sheet) = feature.parameters, let i = sheet.cutouts.firstIndex(where: { $0.id == id }) {
                 return "Punch \(i + 1) \(dimension)"

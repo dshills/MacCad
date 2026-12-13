@@ -22,7 +22,7 @@ struct SheetMetalDraft: Equatable {
         let source: SheetMetalParameters.Punch
         var id: CADID { source.id }
         var run: Int
-        var along, across, diameter, span: String
+        var along, across, diameter, span, windowLength, windowWidth: String
         var kind: SheetMetalParameters.Punch.Kind
 
         init(_ source: SheetMetalParameters.Punch, unit: LengthUnit) {
@@ -32,6 +32,8 @@ struct SheetMetalDraft: Equatable {
             across = Dimensions.format(source.across, unit: unit)
             diameter = Dimensions.format(source.diameter, unit: unit)
             kind = source.kind
+            windowLength = Dimensions.format(source.windowLength ?? source.diameter * 3, unit: unit)
+            windowWidth = Dimensions.format(source.windowWidth ?? source.diameter * 2, unit: unit)
             span = Dimensions.format(source.centerDistance ?? source.diameter, unit: unit)
         }
     }
@@ -80,6 +82,10 @@ struct SheetMetalDraft: Equatable {
                 if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].along = text }
             case .punchAcross(let id):
                 if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].across = text }
+            case .punchLength(let id):
+                if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].windowLength = text }
+            case .punchWidth(let id):
+                if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].windowWidth = text }
             case .punchSpan(let id):
                 if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].span = text }
             case .punchDiameter(let id):
@@ -139,7 +145,12 @@ struct SheetMetalDraft: Equatable {
                 along: read(p.along, .punchAlong(p.id), .length, p.source.along),
                 across: read(p.across, .punchAcross(p.id), .length, p.source.across),
                 diameter: read(p.diameter, .punchDiameter(p.id), .length, p.source.diameter), kind: p.kind,
-                centerDistance: p.kind == .round ? nil : read(p.span, .punchSpan(p.id), .length, p.source.centerDistance ?? p.source.diameter))
+                centerDistance: p.kind == .slotAlong || p.kind == .slotAcross
+                    ? read(p.span, .punchSpan(p.id), .length, p.source.centerDistance ?? p.source.diameter) : nil,
+                windowLength: p.kind == .window
+                    ? read(p.windowLength, .punchLength(p.id), .length, p.source.windowLength ?? p.source.diameter * 3) : nil,
+                windowWidth: p.kind == .window
+                    ? read(p.windowWidth, .punchWidth(p.id), .length, p.source.windowWidth ?? p.source.diameter * 2) : nil)
         }
         return (try SheetMetalParameters(width: w, thickness: thickness, insideRadius: r, kFactor: k,
                                          runs: runs, bendDegrees: angles, flat: flat, punches: cuts), expressions)
@@ -224,17 +235,17 @@ struct SheetMetalEditor: View {
 
     private var punchEditor: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Holes and Slots").font(.headline)
+            Text("Holes, Slots and Windows").font(.headline)
             Text("Measure along each straight run from its start, and across the sheet from Y = 0. Enter lengths in \(unit.rawValue) or use parameter names.")
                 .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
-            Text("For slots, diameter is the width. Add the distance between end centers to get the overall length.")
+            Text("For slots, diameter is the width and span is the distance between end centers. For windows, enter the corner diameter, overall length along the run and width across the sheet.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if !draft.punches.isEmpty {
                 HStack {
                     Text("#").frame(width: 22)
                     Text("Run").frame(width: 66)
                     Text("Shape").frame(width: 125)
-                    ForEach(["Along", "Across", "Diameter", "Center dist."], id: \.self) { Text($0).frame(maxWidth: .infinity) }
+                    ForEach(["Along", "Across", "Diameter", "Span / Length", "Width"], id: \.self) { Text($0).frame(maxWidth: .infinity) }
                     Spacer().frame(width: 24)
                 }.font(.caption)
                 ScrollViewReader { reader in
@@ -251,14 +262,21 @@ struct SheetMetalEditor: View {
                                         Text("Round").tag(SheetMetalParameters.Punch.Kind.round)
                                         Text("Slot along").tag(SheetMetalParameters.Punch.Kind.slotAlong)
                                         Text("Slot across").tag(SheetMetalParameters.Punch.Kind.slotAcross)
+                                        Text("Window").tag(SheetMetalParameters.Punch.Kind.window)
                                     }.labelsHidden().frame(width: 125)
                                     entry("Along run", $punch.along)
                                     entry("Across sheet", $punch.across)
-                                    entry("Punch diameter", $punch.diameter)
-                                    if punch.kind == .round {
-                                        Text("—").frame(maxWidth: .infinity).foregroundStyle(.secondary)
+                                    entry(punch.kind == .window ? "Corner diameter" : "Punch diameter", $punch.diameter)
+                                    if punch.kind == .window {
+                                        entry("Window length", $punch.windowLength)
+                                        entry("Window width", $punch.windowWidth)
                                     } else {
-                                        entry("Distance between slot centers", $punch.span)
+                                        if punch.kind == .round {
+                                            Text("—").frame(maxWidth: .infinity).foregroundStyle(.secondary)
+                                        } else {
+                                            entry("Distance between slot centers", $punch.span)
+                                        }
+                                        Text("—").frame(maxWidth: .infinity).foregroundStyle(.secondary)
                                     }
                                     Button("Remove punch", systemImage: "minus.circle") {
                                         let id = punch.id
@@ -283,7 +301,7 @@ struct SheetMetalEditor: View {
                 Spacer()
                 Button("Done") { showsPunches = false }
             }
-        }.padding(16).frame(width: 678)
+        }.padding(16).frame(width: 782)
     }
 
     private func addPunch() {
@@ -378,16 +396,22 @@ extension SheetMetalParameters {
         for x in [along, length / 2, length / 4, length * 0.75] {
             candidates += across.map { Point2(x, $0) }
         }
+        if let previous, let width = previous.windowWidth, let length = previous.windowLength {
+            candidates.insert(Point2(along + length + diameter, previous.across), at: 0)
+            candidates.insert(Point2(along, previous.across + width + diameter), at: 0)
+        }
         if let previous, previous.kind == .slotAcross {
             candidates.insert(Point2(along + 2 * diameter, previous.across), at: 0)
         }
         let id = CADID()
-        // Continue an existing slot row first. Offer a round hole if there is only a short gap.
+        // Continue an existing row first. Offer a round hole if there is only a short gap.
         let preferred = previous?.kind ?? .round
         for kind in preferred == .round ? [.round] : [preferred, .round] {
             for point in candidates {
                 let cut = Punch(id: id, run: run, along: point.x, across: point.y, diameter: diameter,
-                                kind: kind, centerDistance: kind == .round ? nil : previous?.centerDistance)
+                                kind: kind, centerDistance: kind == .round ? nil : previous?.centerDistance,
+                                windowLength: kind == .window ? previous?.windowLength : nil,
+                                windowWidth: kind == .window ? previous?.windowWidth : nil)
                 let x = margin + cut.halfSpan.x, y = margin + cut.halfSpan.y
                 if point.x >= x && point.x <= length - x && point.y >= y && point.y <= width - y &&
                     existing.allSatisfy({ cut.edgeGap(to: $0) >= 0.01 }) { return cut }

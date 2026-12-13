@@ -712,4 +712,14 @@ On a copy, change `outlet_shift` from **36 mm** to **−18 mm** under **Model �
 
 Open [Measure → Interference → Check Groups…](../docs/inspection-and-exchange.md#compare-groups-of-bodies). Filter for **Runner** and click **Assign to A**. Replace the filter with **Socket**, click **Assign to B**, then repeat for **Washer** in B. Enter **3 mm** for the minimum gap and click **Check Pairs**. You can also [run this check with MCP](../docs/mcp.md#check-clearances-between-groups). Check the four runners against all six sockets and six washers. Runner 1 and Socket 4, and Runner 4 and Socket 6, fall short at **2.470 mm** each. Change `outlet_shift` to **−18 mm**. All 48 pairs should pass with a minimum of **3.321 mm**.
 
+### 54 Rigel Inverter Shield
+
+[Editable assembly](54%20Rigel%20Inverter%20Shield.maccad) · [Original DXF](drawings/rigel-blank.dxf) · [Original SVG](drawings/rigel-blank.svg) · [Rounded windows](../docs/solid-modeling.md#punch-rounded-windows) · [MCP](../docs/mcp.md#punch-rounded-windows)
+
+| 52 mm openings | 78 mm openings |
+| --- | --- |
+| [![Three top windows in a five-run shield over copper fins](screenshots/54-rigel-standard.png)](screenshots/54-rigel-standard.png) | [![The same blue cover with longer openings revealing more of the copper vanes](screenshots/54-rigel-long.png)](screenshots/54-rigel-long.png) |
+
+On a copy, change `aperture` from **52 mm** to **78 mm** in **Model → Parameters…**. All three top windows grow by 13 mm at each end. The 28 side vents, eight bolt holes and 63 copper fins stay put. Open **Window shield → Edit Feature → Blank Layout…** and select **Punch 37**. It should read **78 × 42 mm** with a **5 mm** corner radius.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

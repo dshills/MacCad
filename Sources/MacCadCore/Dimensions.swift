@@ -9,7 +9,7 @@ public struct ModelInputError: LocalizedError, Equatable, Sendable {
         case pitchDiameter, seedAngle, alignmentGap, alignmentTwist, fitClearance
         case threadDiameter, threadPitch, threadLength, threadStartOffset, leadStarts, nutClearance
         case otherChamferDistance, chamferAngle, filletEndRadius, thinWallThickness, startOffset, endOffset, reverseDistance, extrudeDraftAngle
-        case punchAlong(CADID), punchAcross(CADID), punchDiameter(CADID), punchSpan(CADID)
+        case punchAlong(CADID), punchAcross(CADID), punchDiameter(CADID), punchSpan(CADID), punchLength(CADID), punchWidth(CADID)
         case sheetWidth, sheetRadius, sheetKFactor, sheetRun(Int), sheetBend(Int)
         case rotation(Int), translation(Int), pivot(Int), sketchDimension(SketchDimensionField)
     }

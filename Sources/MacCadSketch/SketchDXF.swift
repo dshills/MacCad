@@ -53,12 +53,25 @@ public enum SketchDXF {
 
     /// Writes the analytic boundary curves of a validated closed profile, including its openings.
     public static func encode(_ curves: [Curve], unit: Unit, layers: [Layer]? = nil) throws -> Data {
+        try encode(curves, unit: unit, layers: layers, limit: maximumCurveCount)
+    }
+
+    /// A developed blank needs four edges, up to eight curves per punch, and one line per bend.
+    /// The fabrication file is independent of the constrained sketch import limit.
+    public static func encodeFlatBlank(_ curves: [Curve], layers: [Layer]) throws -> Data {
+        try encode(curves, unit: .mm, layers: layers, limit: 4 + 8 * 64 + 16)
+    }
+
+    private static func encode(_ curves: [Curve], unit: Unit, layers: [Layer]?, limit: Int) throws -> Data {
         guard layers == nil || layers?.count == curves.count else {
             throw SketchError.invalid("Each exported curve needs one layer.")
         }
         let profile = curves.enumerated().filter { $0.element.isProfileEdge }
         guard !profile.isEmpty else { throw SketchError.invalid("Choose a closed profile to export.") }
-        guard profile.count <= maximumCurveCount else { throw curveLimit }
+        guard profile.count <= limit else {
+            if limit == maximumCurveCount { throw curveLimit }
+            throw SketchError.invalid("This flat blank exceeds the DXF limit of \(limit) curves.")
+        }
         var output = [
             "0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1015",
             "9", "$INSUNITS", "70", String(unit.code), "0", "ENDSEC", "0", "SECTION", "2", "ENTITIES"

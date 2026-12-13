@@ -112,6 +112,88 @@ final class SheetMetalTests: XCTestCase {
         }
     }
 
+    @MainActor func testRoundedWindowFollowsFoldAndExportsFourCircularCorners() async throws {
+        let sheet = try SheetMetalParameters(width: 50, thickness: 2, insideRadius: 3, kFactor: 0.5,
+            runs: [30, 24, 30], bendDegrees: [90, 90], punches: [
+                .init(run: 2, along: 12, across: 15, diameter: 4, kind: .window, windowLength: 16, windowWidth: 20)])
+        let history = makeHistory()
+        let (body, feature) = try await addBody(.sheetMetal(sheet), inputs: [], to: history)
+        let volume = (sheet.flatLength * 50 - (16 * 20 - (4 - Double.pi) * 4)) * 2
+        XCTAssertEqual(body.scene.properties.volume, volume, accuracy: 1e-5)
+        let mesh = body.scene.mesh
+        let centers = mesh.circularEdges.map { mesh.worldPoint($0.center) }
+        for x in [33.0, 35] {
+            for y in [7.0, 23] {
+                for z in [11.0, 23] {
+                    XCTAssertTrue(centers.contains { simd_distance($0, SIMD3(x, y, z)) < 1e-6 })
+                }
+            }
+        }
+        let curves = try SketchDXF.decode(sheet.flatDXF(includeBends: false)).entities.map(\.curve)
+        XCTAssertEqual(curves.count, 12)
+        let arcs = curves.compactMap { curve -> Point2? in
+            guard case .arc(let center, let r, _, let sweep) = curve else { return nil }
+            XCTAssertEqual(r, 2, accuracy: 1e-8)
+            XCTAssertEqual(abs(sweep), .pi / 2, accuracy: 1e-8)
+            return center
+        }
+        XCTAssertEqual(arcs.count, 4)
+        for center in arcs {
+            XCTAssertEqual(abs(center.x - (42 + 2 * Double.pi)), 6, accuracy: 1e-6)
+            XCTAssertEqual(abs(center.y - 15), 8, accuracy: 1e-6)
+        }
+        let svg = String(decoding: sheet.flatSVG(includeBends: false), as: UTF8.self)
+        XCTAssertTrue(svg.contains(#"width="16.0" height="20.0" rx="2.0" ry="2.0""#))
+        var draft = SheetMetalDraft(sheet, unit: .inch)
+        draft.flat = true
+        let flat = try draft.parameters(thickness: 2, unit: .inch)
+        XCTAssertEqual(flat.cutouts, sheet.cutouts)
+        try await edit(history, editing: feature.id) { $0.manifest.features[0].parameters = .sheetMetal(flat) }
+        let reopened = try await roundTrip(history, named: "Window.maccad")
+        let blank = try firstBody(in: reopened)
+        XCTAssertEqual(blank.id, body.id)
+        XCTAssertEqual(blank.scene.properties.volume, volume, accuracy: 1e-5)
+        draft.punches[0].windowLength = "0.5 in"
+        let resized = try draft.parameters(thickness: 2, unit: .inch)
+        XCTAssertEqual(resized.cutouts.first?.windowLength, 12.7)
+        XCTAssertEqual(resized.suggestedPunch().kind, .window)
+    }
+
+    func testFullyPunchedBlankExportsWithoutIncreasingSketchComplexityLimit() throws {
+        var windows: [SheetMetalParameters.Punch] = []
+        for i in 0..<SheetMetalParameters.maxPunches {
+            windows.append(.init(run: 1, along: 5 + 10 * Double(i % 8), across: 5 + 10 * Double(i / 8),
+                                 diameter: 2, kind: .window, windowLength: 8, windowWidth: 6))
+        }
+        let bends = SheetMetalParameters.maxBends
+        let sheet = try SheetMetalParameters(width: 80, thickness: 1, insideRadius: 1, kFactor: 0.4,
+                                             runs: [80] + Array(repeating: 10, count: bends),
+                                             bendDegrees: Array(repeating: 5, count: bends), punches: windows)
+        let data = try sheet.flatDXF(includeBends: true)
+        let lines = String(decoding: data, as: UTF8.self).split(separator: "\n")
+        XCTAssertEqual(lines.filter { $0 == "CUT" }.count, 4 + 8 * windows.count)
+        XCTAssertEqual(lines.filter { $0 == "ARC" }.count, 4 * windows.count)
+        XCTAssertEqual(lines.filter { $0 == "BEND_UP" }.count, bends)
+        XCTAssertThrowsError(try SketchDXF.decode(data))
+        let many = Array(repeating: Curve.circle(center: .zero, radius: 1), count: SketchDXF.maximumCurveCount + 1)
+        XCTAssertThrowsError(try SketchDXF.encode(many, unit: .mm))
+    }
+
+    func testWindowChecksCornerClearanceAndRejectsMixedShapeFields() throws {
+        typealias Punch = SheetMetalParameters.Punch
+        func validate(_ punches: [Punch]) throws {
+            _ = try SheetMetalParameters(width: 60, thickness: 2, insideRadius: 3, kFactor: 0.5,
+                                         runs: [40], bendDegrees: [], punches: punches)
+        }
+        let window = Punch(run: 1, along: 15, across: 15, diameter: 8, kind: .window, windowLength: 20, windowWidth: 20)
+        try validate([window, .init(run: 1, along: 25, across: 25, diameter: 2)])
+        XCTAssertThrowsError(try validate([window, .init(run: 1, along: 24, across: 24, diameter: 2)]))
+        XCTAssertThrowsError(try validate([window, .init(run: 1, along: 28, across: 15, diameter: 2, kind: .slotAlong, centerDistance: 6)]))
+        XCTAssertThrowsError(try validate([.init(run: 1, along: 10, across: 20, diameter: 4, kind: .window, windowLength: 20, windowWidth: 12)]))
+        XCTAssertThrowsError(try validate([.init(run: 1, along: 15, across: 15, diameter: 8, kind: .window, windowLength: 8, windowWidth: 20)]))
+        XCTAssertThrowsError(try validate([.init(run: 1, along: 15, across: 15, diameter: 8, windowLength: 20)]))
+    }
+
     @MainActor func testSheetSlotsKeepTangentEndsOnFoldedRunsAndInFlatExports() async throws {
         let history = makeHistory()
         let sheet = try SheetMetalParameters(width: 40, thickness: 2, insideRadius: 3, kFactor: 0.5,

@@ -7,18 +7,21 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
     public static let maxBends = 16
     public static let maxPunches = 64
 
-    /// A round hole or straight slot on a one-based straight run, measured from its incoming tangent and the Y = 0 edge.
+    /// A round hole, straight slot or rounded window on a one-based straight run, measured from its incoming tangent and the Y = 0 edge.
     public struct Punch: Identifiable, Equatable, Codable, Sendable {
-        public enum Kind: String, Codable, Sendable { case round, slotAlong, slotAcross }
+        public enum Kind: String, Codable, Sendable { case round, slotAlong, slotAcross, window }
         public let id: CADID
         public let run: Int
         public let along, across, diameter: Double
         private let shape: Kind?
         public var kind: Kind { shape ?? .round }
         public let centerDistance: Double?
+        /// Outside dimensions along the run and across the stock. Diameter specifies the corner arcs.
+        public let windowLength, windowWidth: Double?
 
         public init(id: CADID = CADID(), run: Int, along: Double, across: Double, diameter: Double,
-                    kind: Kind = .round, centerDistance: Double? = nil) {
+                    kind: Kind = .round, centerDistance: Double? = nil,
+                    windowLength: Double? = nil, windowWidth: Double? = nil) {
             self.id = id
             self.run = run
             self.along = along
@@ -26,26 +29,30 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             self.diameter = diameter
             self.shape = kind == .round ? nil : kind
             self.centerDistance = centerDistance
+            self.windowLength = windowLength
+            self.windowWidth = windowWidth
         }
 
         public init(from decoder: Decoder) throws {
-            let c = try decoder.wireContainer(requiring: ["id", "run", "along", "across", "diameter", "shape", "centerDistance"])
+            let c = try decoder.wireContainer(requiring: ["id", "run", "along", "across", "diameter", "shape", "centerDistance", "windowLength", "windowWidth"])
             try self.init(id: c.get("id"), run: c.get("run"), along: c.get("along"), across: c.get("across"),
                           diameter: c.get("diameter"), kind: c.getPresent("shape") ?? .round,
-                          centerDistance: c.getPresent("centerDistance"))
+                          centerDistance: c.getPresent("centerDistance"), windowLength: c.getPresent("windowLength"),
+                          windowWidth: c.getPresent("windowWidth"))
         }
 
-        /// Half of the centerline, excluding both semicircular ends.
+        /// Half-extents of the box swept by the corner circle. A slot reduces to a segment, a hole to a point.
         public var halfSpan: Point2 {
             switch kind {
             case .round: .zero
             case .slotAlong: Point2((centerDistance ?? 0) / 2, 0)
             case .slotAcross: Point2(0, (centerDistance ?? 0) / 2)
+            case .window: Point2(((windowLength ?? diameter) - diameter) / 2, ((windowWidth ?? diameter) - diameter) / 2)
             }
         }
 
         public func edgeGap(to other: Punch) -> Double {
-            // The closest points on two axis-aligned segments may be inside both segments.
+            // Measure between the two inner boxes before subtracting the circular offsets.
             let span = halfSpan + other.halfSpan
             let dx = max(0, abs(along - other.along) - span.x)
             let dy = max(0, abs(across - other.across) - span.y)
@@ -56,6 +63,14 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             let r = diameter / 2
             guard kind != .round else { return [.circle(center: center, radius: r)] }
             let a = center - halfSpan, b = center + halfSpan
+            if kind == .window {
+                let c = Point2(b.x, a.y), d = Point2(a.x, b.y)
+                let x = Point2(r, 0), y = Point2(0, r)
+                return [.line(a - y, c - y), .arc(center: c, radius: r, startAngle: -.pi / 2, sweep: .pi / 2),
+                        .line(c + x, b + x), .arc(center: b, radius: r, startAngle: 0, sweep: .pi / 2),
+                        .line(b + y, d + y), .arc(center: d, radius: r, startAngle: .pi / 2, sweep: .pi / 2),
+                        .line(d - x, a - x), .arc(center: a, radius: r, startAngle: .pi, sweep: .pi / 2)]
+            }
             let normal = kind == .slotAlong ? Point2(0, r) : Point2(-r, 0)
             let start = kind == .slotAlong ? -Double.pi / 2 : 0
             return [.line(a - normal, b - normal),
@@ -93,7 +108,16 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             throw ModelInputError("Use up to 64 distinct sheet punches.", fields: .profile)
         }
         for (i, punch) in punches.enumerated() {
-            guard punch.kind == .round ? punch.centerDistance == nil : (punch.centerDistance ?? 0) >= 0.02 else {
+            if punch.kind == .window {
+                guard let length = punch.windowLength, let width = punch.windowWidth,
+                      length >= punch.diameter + 0.02, width >= punch.diameter + 0.02 else {
+                    throw ModelInputError("Window length and width must each exceed the corner diameter by at least 0.02 mm.", fields: .profile)
+                }
+            } else if punch.windowLength != nil || punch.windowWidth != nil {
+                throw ModelInputError("Only windows use window length and width.", fields: .profile)
+            }
+            let slot = punch.kind == .slotAlong || punch.kind == .slotAcross
+            guard slot ? (punch.centerDistance ?? 0) >= 0.02 : punch.centerDistance == nil else {
                 throw ModelInputError("Use a center distance of at least 0.02 mm for slots only.", fields: .profile)
             }
             let margin = punch.diameter / 2 + 0.01
@@ -223,8 +247,9 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             try Task.checkCancellation()
             let frame = layout.frames[flat ? 0 : punch.run - 1]
             let key = "sheet/\(id)/punch/\(punch.id)"
+            let shapeKey = punch.kind == .window ? "window" : "slot"
             let entities = punch.boundary(at: center).enumerated().map { index, curve in
-                SketchEntity(curve, id: .derived(from: punch.kind == .round ? key : "\(key)/slot/\(index)"))
+                SketchEntity(curve, id: .derived(from: punch.kind == .round ? key : "\(key)/\(shapeKey)/\(index)"))
             }
             // Stop at the two skins so a close return flange cannot be punched through as well.
             let solids = try await geometry.extrude(SketchDraft(entities: entities), frame: frame, distance: thickness)
@@ -286,6 +311,6 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
                 layers.append(degrees > 0 ? .up : .down)
             }
         }
-        return try SketchDXF.encode(curves, unit: .mm, layers: layers)
+        return try SketchDXF.encodeFlatBlank(curves, layers: layers)
     }
 }

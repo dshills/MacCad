@@ -3955,3 +3955,8 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 - Run `check_group_clearances` in the MCP harness. Check a 96 mm³ overlap, face contact and a 2 mm gap. Verify pair counts, the inclusive minimum on a positive gap, duplicate rejection, stale revisions, abort on a shortfall and one Undo for a passing edit.
 - In [Check Groups](../../docs/inspection-and-exchange.md#compare-groups-of-bodies), assign four runners to A and six washers and six sockets to B by filtering. At 3 mm verify 46 of 48 clear, then toggle Issues only and select Runner 1 and Socket 4. Interference shows 2.46976 mm. Reopen the panel and verify the filtered results remain.
 - On [Fornax](../../Examples/README.md#check-all-four-runners) compare all 48 distances against individual Interference measurements in both positions. Require 3 mm after the parameter edit. Verify failure at 36 mm with no live change and success at −18 mm, including after save and reopen.
+
+## Rounded sheet windows
+
+- Run `SheetMetalTests`, `SketchDXFTests` and `check_sheet_windows` in the MCP harness. Verify inner and outer corner locations, measured volume after unfolding, rounded-corner clearance and shape-specific bindings. Check 64 windows with 16 bends export all 532 DXF curves without relaxing the 180-curve sketch limit.
+- On [Rigel](../../Examples/README.md#54-rigel-inverter-shield), lengthen `aperture` from 52 to 78 mm. The folded shield loses 6,552 mm³ and retains the same bounding box. Check all 31 window sizes and centers in SVG and count 124 arcs and eight full circles in DXF. Unfold the cover and reopen the saved copy. The enlarged blank should still export byte-for-byte identical files.

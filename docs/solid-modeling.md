@@ -454,19 +454,29 @@ Both DXF options include these circles on CUT. Holes made by later operations st
 
 ### Punch slots in a folded sheet
 
-Choose **Punches… → Add Punch**. Set **Shape** to **Slot along** for a slot parallel to the straight run or **Slot across** for one parallel to the bend lines. **Along** and **Across** locate the midpoint of the entire opening. **Diameter** is the width and **Center dist.** is the distance between the semicircular ends’ centers. Both accept length parameters. To make an 8 × 48 mm opening, enter 8 and 40 mm.
+Choose **Punches… → Add Punch**. Set **Shape** to **Slot along** for a slot parallel to the straight run or **Slot across** for one parallel to the bend lines. **Along** and **Across** locate the midpoint of the entire opening. **Diameter** is the width and **Span / Length** is the distance between the semicircular ends’ centers. Both accept length parameters. To make an 8 × 48 mm opening, enter 8 and 40 mm.
 
 - Keep center distance at least 0.02 mm. Both rounded ends and the straight sides must clear every edge, bend and neighboring punch by at least 0.01 mm.
 - **Add Punch** tries to continue the previous slot with its current dimensions. Switch a row to **Round** to remove its slot length.
 - The [Lynx tray](../Examples/README.md#52-lynx-instrument-tray) uses both directions. Its DXF contains two straight lines and two semicircular arcs per slot on CUT. The SVG represents the same outline with a rounded rectangle.
 
+### Punch rounded windows
+
+Choose **Punches… → Add Punch** and set **Shape** to **Window**. Pick a straight run and locate the center with **Along** and **Across**. For a 52 × 42 mm opening with 5 mm corner radii, enter **10** for **Diameter**, **52** for **Span / Length** and **42** for **Width** in a millimeter document.
+
+- Length follows the straight run and width follows the bend lines. Both include the corners. Each dimension must exceed the corner diameter by at least 0.02 mm. The minimum corner diameter is 0.02 mm.
+- Maintain at least 0.01 mm of material to nearby cuts, edges and bend tangencies. MacCad accounts for the actual rounded corners.
+- **Blank Layout…** shows the developed opening and its radius. The flat DXF writes four lines and four quarter arcs per window on CUT. A full sheet can export up to 532 curves. The sketch importer still accepts at most 180 curves per sketch.
+
+Use the [Rigel shield](../Examples/README.md#54-rigel-inverter-shield) to try a shared length on three windows.
+
 ### Inspect the blank layout
 
 Open **Blank Layout…** from the Sheet Metal editor to inspect the current inputs while the model stays folded. White outlines represent cuts. A shaded band shows where each bend uses material. Cyan lines with up arrows mark positive bends. Orange lines with down arrows mark negative bends.
 
-Click a hole, slot or bend line, or choose its number in **Inspect**. Slots show width and overall length. Punch coordinates start at the lower-left corner of the blank. Bend positions use the same X origin. Click empty space to return to the stock summary.
+Click a hole, slot, window or bend line, or choose its number in **Inspect**. Slots show width and overall length. Punch coordinates start at the lower-left corner of the blank. Bend positions use the same X origin. Click empty space to return to the stock summary.
 
-Choose **Export SVG…** for a full-scale vector file. **Cuts Only…** contains the perimeter, round holes and slots. **Cuts and Bend Lines…** adds separate BEND_UP and BEND_DOWN groups. Keep these groups out of the cutting operation. The files use millimeters in every display unit. Try [Cygnus](../Examples/README.md#48-cygnus-vent-bridge) and select punch 22.
+Choose **Export SVG…** for a full-scale vector file. **Cuts Only…** contains the perimeter, round holes, slots and windows. **Cuts and Bend Lines…** adds separate BEND_UP and BEND_DOWN groups. Keep these groups out of the cutting operation. The files use millimeters in every display unit. Try [Cygnus](../Examples/README.md#48-cygnus-vent-bridge) and select punch 22.
 
 ### Read a bend table
 

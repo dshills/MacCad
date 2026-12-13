@@ -21,7 +21,12 @@ struct SheetBlankLayout: View {
             return "\(bend.direction) \(Dimensions.formatAngle(bend.degrees * .pi / 180))°   ·   Center \(length(bend.center))   ·   Allowance \(length(bend.allowance))"
         case .punch(let i) where sheet.cutouts.indices.contains(i):
             let punch = sheet.cutouts[i], center = sheet.flatPunchCenters[i]
-            let shape = punch.centerDistance.map { "\(length(punch.diameter)) × \(length($0 + punch.diameter))" } ?? "Ø\(length(punch.diameter))"
+            let shape: String
+            if let l = punch.windowLength, let w = punch.windowWidth {
+                shape = "\(length(l)) × \(length(w)) R\(length(punch.diameter / 2))"
+            } else {
+                shape = punch.centerDistance.map { "\(length(punch.diameter)) × \(length($0 + punch.diameter))" } ?? "Ø\(length(punch.diameter))"
+            }
             return "Run \(punch.run)   ·   \(shape)   ·   X \(length(center.x))   ·   Y \(length(center.y))"
         default:
             return "\(sheet.bendDegrees.count) bends   ·   \(sheet.cutouts.count) punches   ·   Stock \(length(sheet.thickness))"
@@ -54,7 +59,7 @@ struct SheetBlankLayout: View {
                 Text(summary).monospacedDigit().font(.callout).textSelection(.enabled)
             }
             HStack {
-                Text("Select a hole, slot or bend line. X and Y start at the lower left.")
+                Text("Select a hole, slot, window or bend line. X and Y start at the lower left.")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Menu("Export SVG…") {

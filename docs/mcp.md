@@ -972,7 +972,7 @@ For a full-scale blank, pass the returned `feature.id` as `featureID` to `maccad
 
 ### Export the developed blank as SVG
 
-Call `maccad_export_flat_svg` with the sheet’s `document`, `revision`, `featureID` and an absolute `.svg` path. The exported SVG uses physical millimeter dimensions. The CUT group contains the perimeter, punched circles and rounded rectangles for slots. Set `includeBends: true` to add dashed centerlines in BEND_UP and BEND_DOWN groups. Set `overwrite: true` only to replace a file.
+Call `maccad_export_flat_svg` with the sheet’s `document`, `revision`, `featureID` and an absolute `.svg` path. The exported SVG uses physical millimeter dimensions. The CUT group contains the perimeter, punched circles and rounded rectangles for slots and windows. Set `includeBends: true` to add dashed centerlines in BEND_UP and BEND_DOWN groups. Set `overwrite: true` only to replace a file.
 
 SVG measures Y from the top. Subtract each circle’s `cy` from the sheet width to compare it with a DXF Y coordinate. See [Cygnus’s developed blank](../Examples/drawings/cygnus-blank.svg).
 
@@ -993,6 +993,16 @@ For a slot, add `kind` of `slotAlong` or `slotAcross` and a positive `centerDist
 ```
 
 For a saved slot, update just `centerDistance` by ID with `maccad_edit_sheet_metal`. Changing its `kind` to `round` removes the span formula and keeps the diameter, center and ID. Omit `centerDistance` for round holes.
+
+### Punch rounded windows
+
+Set `kind` to `window`. Give `windowLength` along the run, `windowWidth` across the sheet and `diameter` for the four corner arcs. The first two dimensions include the corners. Omit `centerDistance`. Use `along` and `across` for the center of the opening. The following row matches punch 37 on [Rigel](../Examples/README.md#54-rigel-inverter-shield).
+
+```json
+{"kind":"window","run":3,"along":46,"across":34,"diameter":"corner_dia","windowLength":"aperture","windowWidth":"port_width"}
+```
+
+Use `maccad_get_sheet_metal` to read the punch ID and flat center. In `maccad_edit_sheet_metal`, pass an update in `punchEdits` with that ID and the dimensions to change. A change from slot to window requires both overall dimensions. Changing back to a slot requires its center distance. MacCad removes bindings that no longer apply.
 
 ### Edit a saved sheet
 
