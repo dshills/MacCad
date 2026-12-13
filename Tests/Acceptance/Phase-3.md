@@ -3982,3 +3982,8 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 
 - In the hosted test, open a 20 × 14 × 8 mm block with 5 mm walls. The cup occupies 7,120 mm³. Edit to 2 mm and reopen. Its inner floor remains at Z = 0. Remove the base to get a 1,216 mm³ sleeve and undo.
 - In [Borealis](../../Examples/README.md#57-borealis-gauge-carousel), change `jacket` from 0.8 to 3 mm. Verify all ten sleeves against the volume of the difference of two hexagonal prisms. Each fitted pair keeps 0.25 mm clearance with no overlap. All 116 body IDs survive the change and reopening.
+
+## Sheet punch grids
+
+- On a copy of [Pavo](../../Examples/README.md#58-pavo-patch-bay), change `vent_pitch` from 7 to 20 mm. The slot centers move from 12.5 and 19.5 mm to 6 and 26 mm along each side run. Check all 60 IDs, 24 socket locations and 133 body IDs after reopening. The flat DXF contains 28 circles and 64 semicircles. The flat SVG contains 28 circles and 32 slotted cutouts plus the outside rectangle.
+- In the native editor choose **Single** on the second punch, a 2 × 8 array. Check 45 remaining openings, disabled pitch fields and a preview volume of 49,056.514 mm³. Cancel to restore the 47,839.522 mm³ panel.

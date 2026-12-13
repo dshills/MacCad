@@ -195,6 +195,59 @@ final class SheetMetalTests: XCTestCase {
         XCTAssertEqual(resized.suggestedPunch().kind, .window)
     }
 
+    @MainActor func testPunchGridKeepsExistingCellsWhenColumnsGrowAndAcrossFoldChanges() async throws {
+        let sheet = try SheetMetalParameters(width: 60, thickness: 2, insideRadius: 3, kFactor: 0.5,
+            runs: [20, 50], bendDegrees: [90], punches: [
+                .init(run: 2, along: 7, across: 8, diameter: 4, kind: .slotAlong, centerDistance: 5,
+                      grid: .init(columns: 2, rows: 3, alongPitch: 13, acrossPitch: 15))])
+        let history = makeHistory()
+        let (body, feature) = try await addBody(.sheetMetal(sheet), inputs: [], to: history)
+        let slot = 20 + 4 * Double.pi
+        XCTAssertEqual(body.scene.properties.volume, (60 * sheet.flatLength - 6 * slot) * 2, accuracy: 1e-5)
+        var draft = SheetMetalDraft(sheet, unit: .inch)
+        XCTAssertEqual(draft.punches.count, 1)
+        draft.punches[0].columns = 3
+        draft.flat = true
+        let flat = try draft.parameters(thickness: 2, unit: .inch)
+        XCTAssertEqual(flat.cutouts.count, 9)
+        XCTAssertEqual(Set(flat.cutouts.map(\.id)).count, 9)
+        for (i, old) in sheet.cutouts.enumerated() {
+            let index = i / 2 * 3 + i % 2
+            XCTAssertEqual(flat.cutouts[index].id, old.id)
+            XCTAssertEqual(flat.flatPunchCenters[index], sheet.flatPunchCenters[i])
+        }
+        let centers = flat.flatPunchCenters
+        XCTAssertEqual(centers[8].x, 53 + 2 * Double.pi, accuracy: 1e-6)
+        XCTAssertEqual(centers[8].y, 38)
+        XCTAssertEqual(try SketchDXF.decode(flat.flatDXF(includeBends: false)).entities.count, 40)
+        let svg = String(decoding: flat.flatSVG(includeBends: false), as: UTF8.self)
+        XCTAssertEqual(svg.components(separatedBy: "<rect ").count - 1, 10)
+        try await edit(history, editing: feature.id) { $0.manifest.features[0].parameters = .sheetMetal(flat) }
+        let reopened = try await roundTrip(history, named: "Flange slots.maccad")
+        let blank = try firstBody(in: reopened)
+        XCTAssertEqual(blank.id, body.id)
+        XCTAssertEqual(blank.scene.properties.volume, (60 * flat.flatLength - 9 * slot) * 2, accuracy: 1e-5)
+        guard case .sheetMetal(let saved) = reopened.package.manifest.features.first?.parameters else { return XCTFail() }
+        XCTAssertEqual(saved, flat)
+    }
+
+    func testGridValidatesEveryCopyAndBoundsCountsBeforeMultiplication() throws {
+        typealias Punch = SheetMetalParameters.Punch
+        func check(_ grid: Punch.Grid, extra: [Punch] = []) throws -> SheetMetalParameters {
+            try .init(width: 90, thickness: 1, insideRadius: 2, kFactor: 0.5, runs: [90], bendDegrees: [],
+                      punches: [.init(run: 1, along: 5, across: 5, diameter: 4, grid: grid)] + extra)
+        }
+        let full = Punch.Grid(columns: 8, rows: 8, alongPitch: 10, acrossPitch: 10)
+        XCTAssertEqual(try check(full).cutouts.count, 64)
+        XCTAssertThrowsError(try check(full, extra: [.init(run: 1, along: 85, across: 85, diameter: 2)]))
+        XCTAssertThrowsError(try check(.init(columns: Int.max, rows: Int.max, alongPitch: 1, acrossPitch: 1)))
+        XCTAssertThrowsError(try check(.init(columns: 2, rows: 1, alongPitch: 3)))
+        XCTAssertThrowsError(try check(.init(columns: 1, rows: 2, acrossPitch: 85)))
+        XCTAssertThrowsError(try check(.init(columns: 1, rows: 2, alongPitch: 12)))
+        XCTAssertThrowsError(try check(.init(columns: 2, rows: 1, alongPitch: 20),
+                                       extra: [.init(run: 1, along: 27, across: 5, diameter: 3)]))
+    }
+
     func testFullyPunchedBlankExportsWithoutIncreasingSketchComplexityLimit() throws {
         var windows: [SheetMetalParameters.Punch] = []
         for i in 0..<SheetMetalParameters.maxPunches {

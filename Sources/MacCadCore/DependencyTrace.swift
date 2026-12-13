@@ -486,11 +486,18 @@ private extension ModelInputError.Field {
             default: "Driving amount"
             }
         case .punchAlong(let id), .punchAcross(let id), .punchDiameter(let id), .punchSpan(let id),
-             .punchLength(let id), .punchWidth(let id):
-            let dimension = self == .punchAlong(id) ? "along" : self == .punchAcross(id) ? "across"
-                : self == .punchLength(id) ? "window length" : self == .punchWidth(id) ? "window width"
-                : self == .punchSpan(id) ? "center distance" : "diameter"
-            if case .sheetMetal(let sheet) = feature.parameters, let i = sheet.cutouts.firstIndex(where: { $0.id == id }) {
+             .punchLength(let id), .punchWidth(let id), .punchAlongPitch(let id), .punchAcrossPitch(let id):
+            let dimension = switch self {
+            case .punchAlong: "along"
+            case .punchAcross: "across"
+            case .punchLength: "window length"
+            case .punchWidth: "window width"
+            case .punchAlongPitch: "along pitch"
+            case .punchAcrossPitch: "across pitch"
+            case .punchSpan: "center distance"
+            default: "diameter"
+            }
+            if case .sheetMetal(let sheet) = feature.parameters, let i = sheet.punchSeeds.firstIndex(where: { $0.id == id }) {
                 return "Punch \(i + 1) \(dimension)"
             }
             return "Punch \(dimension)"

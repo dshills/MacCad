@@ -25,6 +25,9 @@ struct SheetMetalDraft: Equatable {
         var run: Int
         var along, across, diameter, span, windowLength, windowWidth: String
         var kind: SheetMetalParameters.Punch.Kind
+        var columns, rows: Int
+        var alongPitch, acrossPitch: String
+        var count: Int { columns * rows }
 
         init(_ source: SheetMetalParameters.Punch, unit: LengthUnit) {
             self.source = source
@@ -33,6 +36,10 @@ struct SheetMetalDraft: Equatable {
             across = Dimensions.format(source.across, unit: unit)
             diameter = Dimensions.format(source.diameter, unit: unit)
             kind = source.kind
+            columns = source.grid?.columns ?? 1
+            rows = source.grid?.rows ?? 1
+            alongPitch = Dimensions.format(source.grid?.alongPitch ?? 2 * (source.halfSpan.x + source.diameter), unit: unit)
+            acrossPitch = Dimensions.format(source.grid?.acrossPitch ?? 2 * (source.halfSpan.y + source.diameter), unit: unit)
             windowLength = Dimensions.format(source.windowLength ?? source.diameter * 3, unit: unit)
             windowWidth = Dimensions.format(source.windowWidth ?? source.diameter * 2, unit: unit)
             span = Dimensions.format(source.centerDistance ?? source.diameter, unit: unit)
@@ -47,7 +54,7 @@ struct SheetMetalDraft: Equatable {
 
     init(_ source: SheetMetalParameters? = nil, unit: LengthUnit = .mm) {
         original = source
-        punches = (source?.cutouts ?? []).map { Punch($0, unit: unit) }
+        punches = (source?.punchSeeds ?? []).map { Punch($0, unit: unit) }
         func text(_ length: Double) -> String { Dimensions.format(length, unit: unit) }
         width = text(source?.width ?? 60)
         radius = text(source?.insideRadius ?? 2)
@@ -80,6 +87,10 @@ struct SheetMetalDraft: Equatable {
         for expression in expressions {
             let text = expression.formula.localized()
             switch expression.field {
+            case .punchAlongPitch(let id):
+                if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].alongPitch = text }
+            case .punchAcrossPitch(let id):
+                if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].acrossPitch = text }
             case .punchAlong(let id):
                 if let i = punches.firstIndex(where: { $0.id == id }) { punches[i].along = text }
             case .punchAcross(let id):
@@ -151,7 +162,11 @@ struct SheetMetalDraft: Equatable {
                                  originalField: bend.savedIndex.map { .sheetRun($0 + 1) }))
         }
         let cuts = try punches.map { p in
-            try SheetMetalParameters.Punch(id: p.id, run: p.run,
+            let grid: SheetMetalParameters.Punch.Grid? = p.count == 1 ? nil : try .init(
+                columns: p.columns, rows: p.rows,
+                alongPitch: p.columns > 1 ? read(p.alongPitch, .punchAlongPitch(p.id), .length, p.source.grid?.alongPitch ?? 0) : nil,
+                acrossPitch: p.rows > 1 ? read(p.acrossPitch, .punchAcrossPitch(p.id), .length, p.source.grid?.acrossPitch ?? 0) : nil)
+            return try SheetMetalParameters.Punch(id: p.id, run: p.run,
                 along: read(p.along, .punchAlong(p.id), .length, p.source.along),
                 across: read(p.across, .punchAcross(p.id), .length, p.source.across),
                 diameter: read(p.diameter, .punchDiameter(p.id), .length, p.source.diameter), kind: p.kind,
@@ -160,7 +175,7 @@ struct SheetMetalDraft: Equatable {
                 windowLength: p.kind == .window
                     ? read(p.windowLength, .punchLength(p.id), .length, p.source.windowLength ?? p.source.diameter * 3) : nil,
                 windowWidth: p.kind == .window
-                    ? read(p.windowWidth, .punchWidth(p.id), .length, p.source.windowWidth ?? p.source.diameter * 2) : nil)
+                    ? read(p.windowWidth, .punchWidth(p.id), .length, p.source.windowWidth ?? p.source.diameter * 2) : nil, grid: grid)
         }
         return (try SheetMetalParameters(width: w, thickness: thickness, insideRadius: r, kFactor: k,
                                          runs: runs, bendDegrees: angles, flat: flat, punches: cuts, bendRadii: radii), expressions)
@@ -175,6 +190,8 @@ struct SheetMetalEditor: View {
     @State private var exportError: String?
     @State private var showsTable = false
     @State private var showsPunches = false
+    @State private var gridID: CADID?
+    private var openingCount: Int { draft.punches.reduce(0) { $0 + $1.count } }
     @State private var showsLayout = false
 
     var body: some View {
@@ -188,7 +205,7 @@ struct SheetMetalEditor: View {
                     .disabled(sheet == nil)
                     .popover(isPresented: $showsTable, arrowEdge: .leading) { if let sheet { bendTable(sheet) } }
             }
-            Button("Punches (\(draft.punches.count))…", systemImage: "circle.dashed") { showsPunches = true }
+            Button("Punches (\(openingCount))…", systemImage: "circle.dashed") { showsPunches = true }
                 .popover(isPresented: $showsPunches, arrowEdge: .leading) { punchEditor }
         }
         Button("Blank Layout…", systemImage: "rectangle.dashed") { showsLayout = true }
@@ -260,6 +277,7 @@ struct SheetMetalEditor: View {
                     Text("Run").frame(width: 66)
                     Text("Shape").frame(width: 125)
                     ForEach(["Along", "Across", "Diameter", "Span / Length", "Width"], id: \.self) { Text($0).frame(maxWidth: .infinity) }
+                    Text("Grid").frame(width: 66)
                     Spacer().frame(width: 24)
                 }.font(.caption)
                 ScrollViewReader { reader in
@@ -292,8 +310,12 @@ struct SheetMetalEditor: View {
                                         }
                                         Text("—").frame(maxWidth: .infinity).foregroundStyle(.secondary)
                                     }
+                                    Button(punch.count == 1 ? "Grid…" : "\(punch.columns) × \(punch.rows)") {
+                                        gridID = gridID == punch.id ? nil : punch.id
+                                    }.frame(width: 66).accessibilityLabel("Punch \(number) grid")
                                     Button("Remove punch", systemImage: "minus.circle") {
                                         let id = punch.id
+                                        if id == gridID { gridID = nil }
                                         draft.punches.removeAll { $0.id == id }
                                     }.labelStyle(.iconOnly).buttonStyle(.borderless).frame(width: 24)
                                 }.id(punch.id)
@@ -304,6 +326,9 @@ struct SheetMetalEditor: View {
                             if new > old, let last = draft.punches.last { reader.scrollTo(last.id) }
                         }
                 }
+                if let gridID, let index = draft.punches.firstIndex(where: { $0.id == gridID }) {
+                    gridEditor($draft.punches[index], number: index + 1)
+                }
             }
             if case .failure(let error) = resolution {
                 Text(error.localizedDescription)
@@ -311,15 +336,42 @@ struct SheetMetalEditor: View {
             }
             HStack {
                 Button("Add Punch", systemImage: "plus") { addPunch() }
-                    .disabled(sheet == nil || draft.punches.count >= SheetMetalParameters.maxPunches)
+                    .disabled(sheet == nil || openingCount >= SheetMetalParameters.maxPunches)
+                Text("\(openingCount) of \(SheetMetalParameters.maxPunches) openings").foregroundStyle(.secondary)
                 Spacer()
                 Button("Done") { showsPunches = false }
             }
         }.padding(16).frame(width: 782)
     }
 
+    private func gridEditor(_ punch: Binding<SheetMetalDraft.Punch>, number: Int) -> some View {
+        let p = punch.wrappedValue
+        return GroupBox {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Punch \(number) · Rectangular grid").font(.headline)
+                Text("Counts include the first opening. Set pitch from center to center, in \(unit.rawValue) or by parameter.")
+                    .font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Stepper("Columns along run  \(p.columns)", value: punch.columns, in: 1...SheetMetalParameters.maxPunches)
+                    entry("Along pitch", punch.alongPitch).disabled(p.columns == 1)
+                    Spacer()
+                    Stepper("Rows across  \(p.rows)", value: punch.rows, in: 1...SheetMetalParameters.maxPunches)
+                    entry("Across pitch", punch.acrossPitch).disabled(p.rows == 1)
+                    Spacer()
+                    Button("Single") {
+                        var single = p
+                        single.columns = 1
+                        single.rows = 1
+                        punch.wrappedValue = single
+                    }.disabled(p.count == 1)
+                }
+            }.padding(4)
+        }
+    }
+
     private func addPunch() {
         guard let sheet else { return }
+        gridID = nil
         draft.punches.append(.init(sheet.suggestedPunch(), unit: unit))
     }
 

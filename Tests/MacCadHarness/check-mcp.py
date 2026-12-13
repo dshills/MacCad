@@ -219,6 +219,7 @@ def check(client, scratch):
     check_resize_rectangle(client, scratch)
     check_sketch_copy(client, scratch)
     check_group_clearances(client, scratch)
+    check_punch_grids(client, scratch)
     check_sheet_windows(client, scratch)
     check_bend_radii(client, scratch)
     check_multi_shell(client, scratch)
@@ -1770,6 +1771,66 @@ def check_group_clearances(client, scratch):
     edit("history", action="undo")
     assert edit("check_clearances", bodyIDs=[a, b])["minimumDistanceMM"] == 2
     call("save_document", path=str(scratch / "Group fit.maccad"))
+    call("close_document")
+
+
+def check_punch_grids(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def edit(tool, **args):
+        return call(tool, revision=call("get_model")["document"]["revision"], **args)
+
+    def preview(tool, status="ready", **args):
+        return wait_for_plan(client, doc, edit(tool, **args), status)
+
+    def parameters(span):
+        return [dict(name="span", kind="length", formula=dict(text=f"{span} mm", lengthUnit="mm"))]
+
+    edit("set_parameters", parameters=parameters(12))
+    seed = dict(kind="window", run=2, along=7, across=8, diameter=2, windowLength=8, windowWidth=6,
+                grid=dict(columns=2, rows=3, alongPitch="span", acrossPitch="span + 2 mm"))
+    single = dict(run=1, along=7, across=8, diameter=5)
+    stock = dict(width=60, thickness=2, insideRadius=2, kFactor=0.5, runs=[14, 46], bendDegrees=[90])
+    made = edit("sheet_metal", punches=[seed, single], **stock)
+    feature = made["feature"]["id"]
+
+    def table():
+        return call("get_sheet_metal", featureID=feature)["punches"]
+
+    def change(patch, status="ready"):
+        plan = preview("edit_sheet_metal", status, featureID=feature, punchEdits=[patch])
+        if status == "ready":
+            call("apply_plan", planId=plan["planId"])
+
+    openings = table()
+    assert len(openings) == 7 and "seedID" not in openings[-1]
+    key = openings[0]["id"]
+    assert all(row["seedID"] == key for row in openings[:-1])
+    ref = dict(action="update", id=key)
+    change(dict(ref, id=openings[1]["id"], diameter=3), "failed")
+    for bad in [dict(columns=2, rows=1, alongPitch=7), dict(columns=12, rows=7, alongPitch=12, acrossPitch=14),
+                dict(columns=2, rows=2, alongPitch=12), dict(columns=2, rows=1, alongPitch=40)]:
+        change(dict(ref, grid=bad), "failed")
+    assert table() == openings
+    change(dict(ref, diameter=3))
+    edit("set_parameters", parameters=parameters(14))
+    updated = table()
+    assert updated[0]["grid"] == dict(columns=2, rows=3, alongPitch=14, acrossPitch=16)
+    assert [row["id"] for row in updated] == [row["id"] for row in openings]
+    assert updated[5]["along"] == 21 and updated[5]["across"] == 40
+    change(dict(ref, grid=dict(columns=3, rows=2, alongPitch="span", acrossPitch=19)))
+    assert table()[4]["id"] == updated[3]["id"] and table()[4]["column"] == 2 and table()[4]["row"] == 2
+    change(dict(ref, grid=dict(columns=1, rows=1)))
+    assert len(table()) == 2 and table()[0]["id"] == key and "grid" not in table()[0]
+    assert "punchAlongPitch" not in json.dumps(call("get_model")["manifest"])
+    change(dict(action="add", run=1, along=7, across=20, diameter=4, grid=dict(columns=1, rows=3, acrossPitch="span")))
+    assert len(table()) == 5
+    change(dict(action="remove", id=table()[-1]["seedID"]))
+    assert len(table()) == 2 and "punchAcrossPitch" not in json.dumps(call("get_model")["manifest"])
+    call("save_document", path=str(scratch / "Grid edits.maccad"))
     call("close_document")
 
 
@@ -5671,4 +5732,4 @@ if __name__ == "__main__":
             print(log_path.read_text(errors="replace")[-4000:], file=sys.stderr)
             raise
     if not benchmark_only:
-        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, thread discovery and machining, catalog hardware, Draft Faces, Sweep, Thin Wall Extrude, body alignment, dependency tracing, native before/after images, parameter edits, group placement, linked sketch patterns, sketch mirrors, outline offsets, sketch transforms, face-aligned sections, section areas, sketch corners, Trim and Extend, closing edge, adding sketch geometry, single-edge projection, solved sketch inspection, precision sketch profiles, rectangle resizing, sheet metal, bend tables and blank SVG, same-document sketch copy, group clearance checks, sheet windows, bend radii, multiple shell openings, Mirror Body, body placement and scale, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")
+        print("MacCad MCP verified: sketch, isolated body, viewport and Studio PNG, saved views, sketch regions, staged geometry discovery, face sketch, sketch DXF, typed sketch creation and editing, linked face boundaries, Revolve, Hole, Fillet and Chamfer, pocket, scoped and associative modeling, component insertion, placement and alignment, joint definitions, lead screws, matching nuts, drive edits and detachment, product configurations and archives, exploded layouts and PDFs, exact measurements, manufacturing checks and corrections, parts-list CSV, linked and independent instances, historical insertion, thread discovery and machining, catalog hardware, Draft Faces, Sweep, Thin Wall Extrude, body alignment, dependency tracing, native before/after images, parameter edits, group placement, linked sketch patterns, sketch mirrors, outline offsets, sketch transforms, face-aligned sections, section areas, sketch corners, Trim and Extend, closing edge, adding sketch geometry, single-edge projection, solved sketch inspection, precision sketch profiles, rectangle resizing, sheet metal, bend tables and blank SVG, same-document sketch copy, group clearance checks, punch grids, sheet windows, bend radii, multiple shell openings, Mirror Body, body placement and scale, fitted parts, associative repeats, three-vertex planes, historical stock capture, Hole entry and To Face reference repair, workflow replay, native save, STEP, PDF, SVG and drawing DXF")

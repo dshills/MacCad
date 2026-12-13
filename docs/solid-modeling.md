@@ -474,6 +474,16 @@ Use **Punches… → Add Punch** in Sheet Metal for round holes that belong on t
 
 Both DXF options include these circles on CUT. Holes made by later operations stay outside the blank. Try the [Cygnus Vent Bridge](../Examples/README.md#48-cygnus-vent-bridge) to drive 35 holes from a single diameter.
 
+### Repeat a punch in a grid
+
+Open **Sheet Metal → Punches…** and add a hole, slot or rounded window. Position the first opening. Click **Grid…** in that row. For an existing pattern the button shows its column and row counts.
+
+1. Increase **Columns along run** for copies along the tangent. Set the first pitch field to the center spacing. Increase **Rows across** for copies toward increasing Y. Use the second pitch field for that spacing. Both accept length parameters.
+2. The counts include the first opening. Use one row or one column for a line. Keep all openings on the same straight run. The total shown beside **Add Punch** includes copies, up to 64 across the whole sheet.
+3. Click **Done** and check the individual openings in **Blank Layout**. Adjust the source row to change every copy. **Single** keeps just the first opening. The minus button removes the entire row and its copies.
+
+Try the [Pavo patch bay](../Examples/README.md#58-pavo-patch-bay). The two vent grids share a pitch parameter. Changing it moves the slots on both flanges while the top sockets stay aligned.
+
 ### Punch slots in a folded sheet
 
 Choose **Punches… → Add Punch**. Set **Shape** to **Slot along** for a slot parallel to the straight run or **Slot across** for one parallel to the bend lines. **Along** and **Across** locate the midpoint of the entire opening. **Diameter** is the width and **Span / Length** is the distance between the semicircular ends’ centers. Both accept length parameters. To make an 8 × 48 mm opening, enter 8 and 40 mm.

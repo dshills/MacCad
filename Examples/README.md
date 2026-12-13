@@ -760,4 +760,14 @@ Edit **Through shell 5** to see both end faces selected. Cancel the edit. On a c
 
 Open **Outside wall 1 → Edit Feature** and check **Outward** and the two selected faces. Cancel. On a copy, change `jacket` from **0.8 mm** to **3 mm**. **Sleeve 1** grows from **13.6 to 18 mm** across its outer flats. The opening stays **12 mm** across. In **Measure → Interference**, check **Sleeve 1** against **Gauge 1**. Expect **0.25 mm** clearance. Try the other installed gauges at stations 3, 5, 7 and 9.
 
+### 58 Pavo Patch Bay
+
+[Editable assembly](58%20Pavo%20Patch%20Bay.maccad) · [Repeat a punch in a grid](../docs/solid-modeling.md#repeat-a-punch-in-a-grid) · [MCP](../docs/mcp.md#repeat-sheet-punches)
+
+| 7 mm vent pitch | 20 mm vent pitch |
+| --- | --- |
+| [![Pavo with two closely spaced rows of side vents beneath 24 sockets](screenshots/58-pavo-compact.png)](screenshots/58-pavo-compact.png) | [![Pavo with the rows spread toward the upper and lower bends](screenshots/58-pavo-spaced.png)](screenshots/58-pavo-spaced.png) |
+
+Open **Patch panel → Edit Feature → Punches (60)…**. Five grids define 24 socket holes, 32 vents and four mounting holes. Click **2 × 8** on the second row to find the linked pitch. Cancel the edit. On a copy, change `vent_pitch` from **7 mm** to **20 mm**. The two rows of vents on each side move apart by 13 mm. The sockets stay in place. Inspect **Blank Layout** to see the wider spacing on both flanges.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

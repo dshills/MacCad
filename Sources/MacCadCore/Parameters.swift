@@ -628,7 +628,9 @@ extension Feature.Parameters {
             for (i, radius) in p.bendRadii.enumerated() where radius != nil {
                 fields.append((.sheetBendRadius(i), .length))
             }
-            for punch in p.cutouts {
+            for punch in p.punchSeeds {
+                if punch.grid?.alongPitch != nil { fields.append((.punchAlongPitch(punch.id), .length)) }
+                if punch.grid?.acrossPitch != nil { fields.append((.punchAcrossPitch(punch.id), .length)) }
                 fields += [(.punchAlong(punch.id), .length), (.punchAcross(punch.id), .length), (.punchDiameter(punch.id), .length)]
                 if punch.centerDistance != nil { fields.append((.punchSpan(punch.id), .length)) }
                 if punch.kind == .window { fields += [(.punchLength(punch.id), .length), (.punchWidth(punch.id), .length)] }
@@ -835,14 +837,19 @@ extension Feature.Parameters {
             let bends = p.bendDegrees.indices.map { index in
                 values[.sheetBend(index)].map { $0 * (180 / .pi) } ?? p.bendDegrees[index]
             }
-            let punches = p.cutouts.map { punch in
+            let punches = p.punchSeeds.map { punch in
                 SheetMetalParameters.Punch(id: punch.id, run: punch.run,
                                            along: value(.punchAlong(punch.id), punch.along),
                                            across: value(.punchAcross(punch.id), punch.across),
                                            diameter: value(.punchDiameter(punch.id), punch.diameter), kind: punch.kind,
                                            centerDistance: punch.centerDistance.map { value(.punchSpan(punch.id), $0) },
                                            windowLength: punch.windowLength.map { value(.punchLength(punch.id), $0) },
-                                           windowWidth: punch.windowWidth.map { value(.punchWidth(punch.id), $0) })
+                                           windowWidth: punch.windowWidth.map { value(.punchWidth(punch.id), $0) },
+                                           grid: punch.grid.map { grid in
+                                               .init(columns: grid.columns, rows: grid.rows,
+                                                     alongPitch: grid.alongPitch.map { value(.punchAlongPitch(punch.id), $0) },
+                                                     acrossPitch: grid.acrossPitch.map { value(.punchAcrossPitch(punch.id), $0) })
+                                           })
             }
             let radii = p.bendRadii.enumerated().map { i, radius in
                 radius.map { value(.sheetBendRadius(i), $0) }

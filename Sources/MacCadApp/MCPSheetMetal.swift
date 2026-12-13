@@ -16,9 +16,9 @@ extension MacCadMCP {
         let punches = rows(["action": choice(["add", "update", "remove"]), "id": string, "run": index,
                             "along": sheetDimension, "across": sheetDimension, "diameter": sheetDimension,
                             "kind": punchKind, "centerDistance": sheetDimension,
-                            "windowLength": sheetDimension, "windowWidth": sheetDimension],
+                            "windowLength": sheetDimension, "windowWidth": sheetDimension, "grid": punchGrid],
                            requiring: ["action"], limit: SheetMetalParameters.maxPunches)
-        return tool("edit_sheet_metal", "Preview changes to a saved sheet by featureID. Set flat, stock dimensions, one-based runEdits or bendEdits, or punchEdits by ID. Use numbers or formulas. Omitted dimensions retain their bindings. Each bend edit can set degrees, insideRadius or useDefaultRadius true. Choose slotAlong or slotAcross with centerDistance, window with overall windowLength, windowWidth and corner diameter, or round for a hole. Review the native plan before applying.",
+        return tool("edit_sheet_metal", "Preview changes to a saved sheet by featureID. Set flat, stock dimensions, one-based runEdits or bendEdits, or punchEdits by ID. Use numbers or formulas. Omitted dimensions retain their bindings. Each bend edit can set degrees, insideRadius or useDefaultRadius true. Choose slotAlong or slotAcross with centerDistance, window with overall windowLength, windowWidth and corner diameter, or round for a hole. Edit a grid by seedID. Omit grid to retain it, replace it with counts and pitches, or set columns and rows to 1 to keep only the seed. Review the native plan before applying.",
                     ["featureID": string, "revision": integer, "flat": boolean, "width": sheetDimension,
                      "thickness": sheetDimension, "insideRadius": sheetDimension, "kFactor": sheetDimension,
                      "runEdits": runs, "bendEdits": bends, "punchEdits": punches], requiring: ["featureID", "revision"])
@@ -49,7 +49,13 @@ extension MacCadMCP {
              "insideRadius": bend.insideRadius, "usesDefaultRadius": sheet.bendRadii[bend.number - 1] == nil,
              "start": bend.start, "center": bend.center, "end": bend.end, "allowance": bend.allowance]
         }
+        var seedID: CADID?, grid: SheetMetalParameters.Punch.Grid?, index = 0
         let holes: [Object] = zip(sheet.cutouts, sheet.flatPunchCenters).map { punch, center in
+            if let pattern = punch.grid {
+                seedID = punch.id
+                grid = pattern
+                index = 0
+            }
             var row: Object = ["id": punch.id.description, "run": punch.run, "along": punch.along, "across": punch.across,
                                "diameter": punch.diameter, "kind": punch.kind.rawValue, "flatCenter": [center.x, center.y]]
             if let length = punch.windowLength, let width = punch.windowWidth {
@@ -57,10 +63,36 @@ extension MacCadMCP {
                 row["windowWidth"] = width
             }
             if let span = punch.centerDistance { row["centerDistance"] = span }
+            if let pattern = grid, let seedID {
+                row["seedID"] = seedID.description
+                row["column"] = index % pattern.columns + 1
+                row["row"] = index / pattern.columns + 1
+                if index == 0 {
+                    var definition: Object = ["columns": pattern.columns, "rows": pattern.rows]
+                    if let pitch = pattern.alongPitch { definition["alongPitch"] = pitch }
+                    if let pitch = pattern.acrossPitch { definition["acrossPitch"] = pitch }
+                    row["grid"] = definition
+                }
+                index += 1
+                if index == pattern.columns * pattern.rows { grid = nil }
+            }
             return row
         }
         return ["revision": revision, "width": sheet.width, "thickness": sheet.thickness, "insideRadius": sheet.insideRadius, "punches": holes,
                 "kFactor": sheet.kFactor, "runs": sheet.runs, "flat": sheet.flat, "flatLength": sheet.flatLength, "bends": rows]
+    }
+
+    private func punchGrid(_ raw: Any, id: CADID, dimension: (Any, ModelInputError.Field) throws -> Double) throws
+        -> SheetMetalParameters.Punch.Grid? {
+        guard let item = raw as? Object, Set(item.keys).isSubset(of: ["rows", "columns", "alongPitch", "acrossPitch"]) else {
+            throw MCPFailure("Supply grid counts and pitches for the repeated axes.")
+        }
+        let args = Arguments(values: item)
+        let columns: Int = try args.required("columns"), rows: Int = try args.required("rows")
+        if columns == 1, rows == 1, item.count == 2 { return nil }
+        return try .init(columns: columns, rows: rows,
+                         alongPitch: item["alongPitch"].map { try dimension($0, .punchAlongPitch(id)) },
+                         acrossPitch: item["acrossPitch"].map { try dimension($0, .punchAcrossPitch(id)) })
     }
 
     func sheetMetal(_ args: Arguments, in part: PartEvaluation) throws -> (feature: Feature, sheet: SheetMetalParameters) {
@@ -89,17 +121,20 @@ extension MacCadMCP {
         let rawPunches = try args.values["punches"] == nil ? [] : args.array("punches")
         guard rawPunches.count <= SheetMetalParameters.maxPunches else { throw MCPFailure("Use up to 64 punches.") }
         let punches = try rawPunches.map { raw -> SheetMetalParameters.Punch in
-            guard let item = raw as? Object, Set(item.keys).subtracting(["kind", "centerDistance", "windowLength", "windowWidth"]) == ["run", "along", "across", "diameter"] else {
+            guard let item = raw as? Object, Set(item.keys).subtracting(["kind", "centerDistance", "windowLength", "windowWidth", "grid"]) == ["run", "along", "across", "diameter"] else {
                 throw MCPFailure("Each punch needs run, along, across and diameter.")
             }
             let id = CADID()
+            let grid = try item["grid"].flatMap { raw in
+                try punchGrid(raw, id: id) { try dimension($0, $1) }
+            }
             return try .init(id: id, run: Arguments(values: item).required("run"),
                              along: dimension(item["along"], .punchAlong(id)), across: dimension(item["across"], .punchAcross(id)),
                              diameter: dimension(item["diameter"], .punchDiameter(id)),
                              kind: Arguments(values: item).optional("kind") ?? .round,
                              centerDistance: item["centerDistance"].map { try dimension($0, .punchSpan(id)) },
                              windowLength: item["windowLength"].map { try dimension($0, .punchLength(id)) },
-                             windowWidth: item["windowWidth"].map { try dimension($0, .punchWidth(id)) })
+                             windowWidth: item["windowWidth"].map { try dimension($0, .punchWidth(id)) }, grid: grid)
         }
         let sheet = try SheetMetalParameters(
             width: dimension(args.values["width"], .sheetWidth), thickness: dimension(args.values["thickness"], .amount),
@@ -135,7 +170,7 @@ extension MacCadMCP {
             }
         }
 
-        var runs = original.runs, angles = original.bendDegrees, punches = original.cutouts, radii = original.bendRadii
+        var runs = original.runs, angles = original.bendDegrees, punches = original.punchSeeds, radii = original.bendRadii
         var seenRuns = Set<Int>(), seenBends = Set<Int>(), seenPunches = Set<CADID>()
         for row in try changes("runEdits") {
             let n: Int = try row.required("run")
@@ -175,13 +210,14 @@ extension MacCadMCP {
             } else {
                 punchID = try row.required("id")
                 guard let i = punches.firstIndex(where: { $0.id == punchID }), seenPunches.insert(punchID).inserted else {
-                    throw MCPFailure("Use an existing punch ID once per sheet edit.")
+                    throw MCPFailure("Use a punch ID or grid seedID once per sheet edit.")
                 }
                 if action == "remove" {
                     guard row.values.count == 2 else { throw MCPFailure("Remove a punch with just action and id.") }
                     punches.remove(at: i)
                     let fields: Set<ModelInputError.Field> = [.punchAlong(punchID), .punchAcross(punchID), .punchDiameter(punchID),
-                                                                .punchSpan(punchID), .punchLength(punchID), .punchWidth(punchID)]
+                                                                .punchSpan(punchID), .punchLength(punchID), .punchWidth(punchID),
+                                                                .punchAlongPitch(punchID), .punchAcrossPitch(punchID)]
                     expressions.removeAll { fields.contains($0.field) }
                     continue
                 }
@@ -210,11 +246,16 @@ extension MacCadMCP {
             } else {
                 span = try dimension(row.values["centerDistance"], .punchSpan(punchID), prior?.centerDistance)
             }
+            var grid = prior?.grid
+            if let raw = row.values["grid"] {
+                expressions.removeAll { $0.field == .punchAlongPitch(punchID) || $0.field == .punchAcrossPitch(punchID) }
+                grid = try punchGrid(raw, id: punchID) { try dimension($0, $1, nil) }
+            }
             let punch = try SheetMetalParameters.Punch(id: punchID, run: run,
                 along: dimension(row.values["along"], .punchAlong(punchID), prior?.along),
                 across: dimension(row.values["across"], .punchAcross(punchID), prior?.across),
                 diameter: dimension(row.values["diameter"], .punchDiameter(punchID), prior?.diameter), kind: kind,
-                centerDistance: span, windowLength: length, windowWidth: width)
+                centerDistance: span, windowLength: length, windowWidth: width, grid: grid)
             if let i = punches.firstIndex(where: { $0.id == punchID }) { punches[i] = punch }
             else { punches.append(punch) }
         }

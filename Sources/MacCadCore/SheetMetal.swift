@@ -10,6 +10,26 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
     /// A round hole, straight slot or rounded window on a one-based straight run, measured from its incoming tangent and the Y = 0 edge.
     public struct Punch: Identifiable, Equatable, Codable, Sendable {
         public enum Kind: String, Codable, Sendable { case round, slotAlong, slotAcross, window }
+        /// Counts include the seed. Columns follow the run and rows follow sheet width.
+        public struct Grid: Equatable, Codable, Sendable {
+            public let columns, rows: Int
+            public let alongPitch, acrossPitch: Double?
+
+            public init(columns: Int, rows: Int, alongPitch: Double? = nil, acrossPitch: Double? = nil) {
+                self.columns = columns
+                self.rows = rows
+                self.alongPitch = alongPitch
+                self.acrossPitch = acrossPitch
+            }
+
+            public init(from decoder: Decoder) throws {
+                let c = try decoder.wireContainer(requiring: ["columns", "rows", "alongPitch", "acrossPitch"])
+                try self.init(columns: c.get("columns"), rows: c.get("rows"),
+                              alongPitch: c.getPresent("alongPitch"), acrossPitch: c.getPresent("acrossPitch"))
+            }
+        }
+
+        public let grid: Grid?
         public let id: CADID
         public let run: Int
         public let along, across, diameter: Double
@@ -21,7 +41,8 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
 
         public init(id: CADID = CADID(), run: Int, along: Double, across: Double, diameter: Double,
                     kind: Kind = .round, centerDistance: Double? = nil,
-                    windowLength: Double? = nil, windowWidth: Double? = nil) {
+                    windowLength: Double? = nil, windowWidth: Double? = nil, grid: Grid? = nil) {
+            self.grid = grid
             self.id = id
             self.run = run
             self.along = along
@@ -34,11 +55,11 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         }
 
         public init(from decoder: Decoder) throws {
-            let c = try decoder.wireContainer(requiring: ["id", "run", "along", "across", "diameter", "shape", "centerDistance", "windowLength", "windowWidth"])
+            let c = try decoder.wireContainer(requiring: ["id", "run", "along", "across", "diameter", "shape", "centerDistance", "windowLength", "windowWidth", "grid"])
             try self.init(id: c.get("id"), run: c.get("run"), along: c.get("along"), across: c.get("across"),
                           diameter: c.get("diameter"), kind: c.getPresent("shape") ?? .round,
                           centerDistance: c.getPresent("centerDistance"), windowLength: c.getPresent("windowLength"),
-                          windowWidth: c.getPresent("windowWidth"))
+                          windowWidth: c.getPresent("windowWidth"), grid: c.getPresent("grid"))
         }
 
         /// Half-extents of the box swept by the corner circle. A slot reduces to a segment, a hole to a point.
@@ -81,7 +102,46 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
     }
 
     private let punches: [Punch]?
-    public var cutouts: [Punch] { punches ?? [] }
+    public var punchSeeds: [Punch] { punches ?? [] }
+    /// Expanded openings are rebuilt on load and are never serialized separately.
+    public let cutouts: [Punch]
+    private enum CodingKeys: String, CodingKey {
+        case width, thickness, insideRadius, kFactor, runs, bendDegrees, flat, punches, radiusOverrides
+    }
+
+    private static func expanded(_ seeds: [Punch]) throws -> [Punch] {
+        var cuts: [Punch] = []
+        for seed in seeds {
+            let columns = seed.grid?.columns ?? 1, rows = seed.grid?.rows ?? 1
+            guard (1...maxPunches).contains(columns), (1...maxPunches).contains(rows),
+                  cuts.count + columns * rows <= maxPunches else {
+                throw ModelInputError("Use positive counts with at most 64 openings across all sheet punches.", fields: .profile)
+            }
+            cuts.append(seed)
+            guard let grid = seed.grid else { continue }
+            guard columns * rows > 1,
+                  columns == 1 ? grid.alongPitch == nil : (grid.alongPitch ?? 0) > 0,
+                  rows == 1 ? grid.acrossPitch == nil : (grid.acrossPitch ?? 0) > 0 else {
+                throw ModelInputError("Repeat a punch at least twice. Enter a positive pitch only on each repeated axis.", fields: .profile)
+            }
+            for row in 0..<rows {
+                for column in 0..<columns where row != 0 || column != 0 {
+                    // Address by grid position so adding a column preserves later rows' face keys.
+                    let id = CADID.derived(from: "sheet/grid/\(seed.id)/\(row)/\(column)")
+                    cuts.append(.init(id: id, run: seed.run,
+                                      along: seed.along + Double(column) * (grid.alongPitch ?? 0),
+                                      across: seed.across + Double(row) * (grid.acrossPitch ?? 0),
+                                      diameter: seed.diameter, kind: seed.kind, centerDistance: seed.centerDistance,
+                                      windowLength: seed.windowLength, windowWidth: seed.windowWidth))
+                }
+            }
+        }
+        guard Set(cuts.map(\.id)).count == cuts.count else {
+            throw ModelInputError("Use distinct sheet punch IDs.", fields: .profile)
+        }
+        return cuts
+    }
+
     public var roundPunches: [Punch] { cutouts.filter { $0.kind == .round } }
     public let width, thickness, insideRadius, kFactor: Double
     public let runs: [Double]
@@ -115,10 +175,8 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             }
         }
         radiusOverrides = bendRadii?.contains(where: { $0 != nil }) == true ? bendRadii : nil
-        guard punches.count <= Self.maxPunches, Set(punches.map(\.id)).count == punches.count else {
-            throw ModelInputError("Use up to 64 distinct sheet punches.", fields: .profile)
-        }
-        for (i, punch) in punches.enumerated() {
+        cutouts = try Self.expanded(punches)
+        for (i, punch) in cutouts.enumerated() {
             if punch.kind == .window {
                 guard let length = punch.windowLength, let width = punch.windowWidth,
                       length >= punch.diameter + 0.02, width >= punch.diameter + 0.02 else {
@@ -138,7 +196,7 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
                   punch.across >= y, punch.across <= width - y else {
                 throw ModelInputError("Punch \(i + 1) needs a diameter of at least 0.02 mm and 0.01 mm clearance to edges and bend tangencies.", fields: .profile)
             }
-            for other in punches.prefix(i) where other.run == punch.run {
+            for other in cutouts.prefix(i) where other.run == punch.run {
                 guard punch.edgeGap(to: other) >= 0.01 - 1e-10 else {
                     throw ModelInputError("Punch \(i + 1) needs 0.01 mm clearance from other punches on run \(punch.run).", fields: .profile)
                 }

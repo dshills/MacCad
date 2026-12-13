@@ -1035,6 +1035,22 @@ Set `kind` to `window`. Give `windowLength` along the run, `windowWidth` across 
 
 Use `maccad_get_sheet_metal` to read the punch ID and flat center. In `maccad_edit_sheet_metal`, pass an update in `punchEdits` with that ID and the dimensions to change. A change from slot to window requires both overall dimensions. Changing back to a slot requires its center distance. MacCad removes bindings that no longer apply.
 
+### Repeat sheet punches
+
+Add a `grid` to a punch in `maccad_sheet_metal` or to an add or update row in `maccad_edit_sheet_metal`. Counts include the first opening. Set `alongPitch` for multiple columns and `acrossPitch` for multiple rows. Omit pitch on an axis with count 1. All copies must fit the run and the 64-opening sheet limit.
+
+This row drives one side of [Pavo](../Examples/README.md#58-pavo-patch-bay). Define `vent_pitch` as a 7 mm length first.
+
+```json
+{
+  "run":2, "kind":"slotAcross", "along":"16 mm - vent_pitch / 2", "across":8.5,
+  "diameter":4, "centerDistance":7,
+  "grid":{"columns":2,"rows":8,"alongPitch":"vent_pitch","acrossPitch":13}
+}
+```
+
+`maccad_get_sheet_metal` returns each opening with its own ID and flat center. Grid members include `seedID` and one-based `column` and `row`. The first also includes the evaluated `grid`. For edits, pass the seed ID as `id`. Omit `grid` to keep its values and formulas. To resize, replace the whole grid including its pitches. Use `{"columns":1,"rows":1}` to keep just the first opening, or remove the seed to delete all members.
+
 ### Edit a saved sheet
 
 Call `maccad_edit_sheet_metal` with the current `document`, `revision`, `featureID` and only the fields that should change. A new formula replaces the existing link on that field. A number fixes the dimension. Omitted fields retain their values or formulas.
