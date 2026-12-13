@@ -53,7 +53,8 @@ struct CommandSearch: View {
         case savedViews, studio, zebraStripes, draftAnalysis, blueprint, section, focusMode, saveOrExport, imageExport(SceneDocument.ImageExportSubject)
         case productConfigurations, manufacturingChecks, modelingWorkflows, dependencyInspector
         case sketchPattern, sketchCircularPattern, dimensionedRectangle, angledRectangle, resizeRectangle, dimensionedSlot, dimensionedKeyhole, dimensionedBelt, dimensionedArc, dimensionedArcSlot
-        case dimensionedShaft, dimensionedKeyway, dimensionedSplinedShaft, regularPolygon, angledPolygon, roundedRectangle, angledRoundedRectangle
+        case dimensionedShaft, dimensionedKeyway, dimensionedSplinedShaft, indexedSplinedShaft
+        case regularPolygon, angledPolygon, roundedRectangle, angledRoundedRectangle
         case sketchLocalRequest(SketchLocalRequest)
 
         private struct Spec {
@@ -198,6 +199,7 @@ struct CommandSearch: View {
             case .dimensionedShaft: Spec("Dimensioned D Shaft", "D-shaft D-shaped double-D double D shaft round bar opposing flats diameter bore hub motor precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.dimensionedShaft) }
             case .dimensionedKeyway: Spec("Dimensioned Keyway", "keyed shaft keyseat key seat slot notch key way bore hub keyway width floor offset precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.dimensionedKeyway) }
             case .dimensionedSplinedShaft: Spec("Dimensioned Splined Shaft", "straight sided straight-sided spline splines bore hub parallel flanks coupling teeth tooth width root tip radius precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.dimensionedSplinedShaft) }
+            case .indexedSplinedShaft: Spec("Indexed Splined Shaft", "rotated angled first tooth angle orientation phase spline bore coupling precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.indexedSplinedShaft) }
             case .regularPolygon: Spec("Regular Polygon", "hexagon triangle pentagon octagon precision sketch across flats diameter", needTool) { $0.sketchTools.openPrecisionInput(.regularPolygon) }
             case .angledPolygon: Spec("Vertex Angle Polygon", "rotated angled regular polygon first vertex orientation precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.angledPolygon) }
             case .roundedRectangle: Spec("Rounded Rectangle", "box enclosure panel housing round rectangle corner radius center anchor precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.roundedRectangle) }
@@ -341,7 +343,8 @@ struct CommandSearch: View {
             case .sketch: "Sketch"
             case .modeling, .sketchTool(.point), .sketchTool(.line), .sketchTool(.rectangle), .sketchTool(.circle),
                  .sketchTool(.arc), .sketchTool(.spline), .dimensionedRectangle, .angledRectangle, .dimensionedSlot, .dimensionedKeyhole, .dimensionedBelt, .dimensionedArc, .dimensionedArcSlot,
-                 .dimensionedShaft, .dimensionedKeyway, .dimensionedSplinedShaft, .regularPolygon, .angledPolygon, .roundedRectangle, .angledRoundedRectangle,
+                 .dimensionedShaft, .dimensionedKeyway, .dimensionedSplinedShaft, .indexedSplinedShaft,
+                 .regularPolygon, .angledPolygon, .roundedRectangle, .angledRoundedRectangle,
                  .sketchPattern, .sketchCircularPattern,
                  .sketchOutline, .thinExtrude, .thinRevolve, .symmetricRevolve, .twoSidedRevolve: title
             default: nil
@@ -376,7 +379,8 @@ struct CommandSearch: View {
                     .sketchMove, .sketchRotate, .sketchScale, .sketchPattern, .sketchCircularPattern, .sketchFillet, .sketchChamfer,
                     .sketchMirror, .sketchOutline, .projectEdge, .projectFaceBoundary,
                     .dimensionedRectangle, .angledRectangle, .resizeRectangle, .dimensionedSlot, .dimensionedKeyhole, .dimensionedBelt, .dimensionedArc, .dimensionedArcSlot,
-                    .dimensionedShaft, .dimensionedKeyway, .dimensionedSplinedShaft, .regularPolygon, .angledPolygon, .roundedRectangle, .angledRoundedRectangle,
+                    .dimensionedShaft, .dimensionedKeyway, .dimensionedSplinedShaft, .indexedSplinedShaft,
+                    .regularPolygon, .angledPolygon, .roundedRectangle, .angledRoundedRectangle,
                     .imageExport(.sketch), .dependencyInspector
                 ]
             } else if document.canStartFeature {

@@ -240,6 +240,7 @@ def check(client, scratch):
     check_keyhole(client, scratch)
     check_belt_path(client, scratch)
     check_splined_shaft(client, scratch)
+    check_spline_clocking(client, scratch)
     check_resize_rectangle(client, scratch)
     check_sketch_copy(client, scratch)
     check_group_clearances(client, scratch)
@@ -2634,6 +2635,69 @@ def check_splined_shaft(client, scratch):
     assert check(call("apply_plan", planId=proposal["planId"]), 13, 16, 6, 1) == identity
     solved = call("get_sketch", sketch=sketch, limit=100, expectedDegreesOfFreedom=0)
     assert {e["id"] for e in solved["items"] if not e["construction"]} == set(profile["edgeIDs"])
+    call("save_document")
+    call("close_document")
+
+
+def check_spline_clocking(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def parameters(angle):
+        return [dict(name="clocking", kind="angle", formula=dict(text=f"{angle} deg", lengthUnit="mm"))]
+
+    drive = dict(id="drive", shape="splinedShaft", x=0, y=0, rootRadius=12, tipRadius=15, width=4, teeth=8,
+                 angleDegrees="clocking")
+    for invalid in (0, 360, "12 mm"):
+        trial = call("create_sketch_geometry", revision=0, plane="XY", entities=[], profiles=[dict(drive, angleDegrees=invalid)])
+        assert wait_for_plan(client, doc, trial, "failed")["completedSteps"] == 0
+    rim = dict(id="rim", shape="circle", x=0, y=0, radius=20)
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": dict(parameters=parameters(12))},
+        {"command": "maccad_create_sketch_geometry", "as": "shaft",
+         "arguments": dict(plane="XY", entities=[], profiles=[drive])},
+        {"command": "maccad_extrude", "arguments": dict(sketch="$shaft", distance=8)},
+        {"command": "maccad_create_sketch_geometry", "as": "socket",
+         "arguments": dict(plane="XY", entities=[], profiles=[rim, drive])},
+        {"command": "maccad_extrude", "arguments": dict(sketch="$socket", distance=8)},
+    ]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    shaft, socket = plan["results"][1::2]
+    body_ids = {result["bodyID"] for result in plan["results"][2::2]}
+
+    def check(model, shaft_angle, socket_angle):
+        assert {body["id"] for body in model["bodies"]} == body_ids
+        volume = sum(body["volumeMM3"] for body in model["bodies"])
+        assert math.isclose(volume, math.pi * 20**2 * 8, abs_tol=1e-5)
+        for sketch, angle in [(shaft, shaft_angle), (socket, socket_angle)]:
+            profile = sketch["profiles"]["drive"]
+            assert set(profile["constraintIDs"]) == {"anchor", "rootRadius", "tipRadius", "width", "angle"}
+            solved = call("get_sketch", sketch=sketch["featureID"], limit=100, expectedDegreesOfFreedom=0)
+            curves = {curve["id"]: curve for curve in solved["items"]}
+            tips = profile["edgeIDs"][1::4]
+            assert len(tips) == 8
+            for index, tip in enumerate(tips):
+                arc = curves[tip]
+                actual = arc["startAngleDegrees"] + arc["sweepDegrees"] / 2
+                expected = angle + 45 * index
+                assert abs((actual - expected + 180) % 360 - 180) < 1e-5, (actual, expected)
+
+    check(call("apply_plan", planId=plan["planId"]), 12, 12)
+    path = str(scratch / "Indexed coupling.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    opened = client.call("open_document", path=path)
+    doc = opened["id"]
+    edited = call("set_parameters", revision=opened["revision"], parameters=parameters(32))
+    check(edited, 32, 32)
+    # Move just the shaft's first tooth back one pitch through the zero crossing.
+    angle_id = shaft["profiles"]["drive"]["constraintIDs"]["angle"]
+    edit = dict(type="setDimension", constraint=angle_id, field="scalar", value=347)
+    trial = call("edit_sketch_geometry", revision=edited["revision"], sketch=shaft["featureID"], edits=[edit])
+    ready = wait_for_plan(client, doc, trial, "ready")
+    check(call("apply_plan", planId=ready["planId"]), 347, 32)
     call("save_document")
     call("close_document")
 

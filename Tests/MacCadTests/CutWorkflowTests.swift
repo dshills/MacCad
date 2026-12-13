@@ -9845,6 +9845,48 @@ extension CutWorkflowTests {
         XCTAssertLessThan(simd_distance(b, Point2(17, 9)), 1e-6)
     }
 
+    @MainActor func testIndexedSplinedShaftCommandKeepsTheToothAngleLinkedThroughCutAndReopen() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(40, 40), thickness: 8)
+        func index(_ degrees: Int) throws -> [DocumentParameter] {
+            try [.init(name: "tooth_index", kind: .angle, formula: .init("\(degrees) deg", unit: .mm))]
+        }
+        try await setParameters(index(350), in: history)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        doc.showSketch()
+        let command = try XCTUnwrap(CommandSearch.Command.search("tooth angle", in: doc).defaultCommand)
+        XCTAssertEqual(command, .indexedSplinedShaft)
+        command.run(in: doc)
+        XCTAssertEqual(doc.sketchTools.precisionInputRequest?.input, .indexedSplinedShaft)
+        let turn = try SketchDimensionInput("tooth_index", kind: .angle, unit: .mm, parameters: doc.parameterValues)
+        doc.addDimensionedSplinedShaft(centerX: .init(value: 20), centerY: .init(value: 20),
+                                      rootRadius: .init(value: 12), tipRadius: .init(value: 15),
+                                      width: .init(value: 4), teeth: 8, angle: turn)
+        try await waitUntil { !doc.isSolvingSketchDraft }
+        let session = try XCTUnwrap(doc.sketch)
+        let spline = try XCTUnwrap(session.draft.dimensionedSplinedShafts().first)
+        let angle = try XCTUnwrap(spline.angle)
+        XCTAssertEqual(session.dimensionFormulas[.scalar(angle)]?.text, "tooth_index")
+        let edges = session.draft.entities.filter(\.contributesToProfile).map(\.id)
+        XCTAssertEqual(doc.sketchTools.selection.compactMap(\.entityId), edges)
+        await doc.finishSketchAndWait()
+        let profile = try XCTUnwrap(doc.part.package.manifest.features.last)
+        history.open(try await history.prepareOpen(doc.part.package))
+        let cut = try await add(.extrude(.init(distance: 8, mode: .cut, extent: .throughAll)),
+                                inputs: [.profile(profile.id), .target(stock.version)], to: history)
+        try await setParameters(index(12), in: history, checkDownstream: true)
+        let saved = try await roundTrip(history, named: "Indexed hub.maccad")
+        XCTAssertEqual(try firstBody(in: saved).version.featureId, cut.id)
+        let solved = try XCTUnwrap(saved.sketches[profile.id]?.solution)
+        XCTAssertEqual(solved.status, .fullyConstrained)
+        XCTAssertEqual(solved.sketch.dimensionedSplinedShafts(), [spline])
+        let boundary = solved.sketch.entities.filter(\.contributesToProfile)
+        XCTAssertEqual(boundary.map(\.id), edges)
+        guard case .line(let a, let b) = try XCTUnwrap(boundary.first).curve else { return XCTFail("Expected a tooth flank.") }
+        let expected = Point2(cos(.pi / 15), sin(.pi / 15))
+        XCTAssertLessThan(simd_distance(simd_normalize(b - a), expected), 1e-6)
+    }
+
     @MainActor func testSplinedBoreResizesEveryToothThroughCutAndReopen() async throws {
         let (history, stock, _) = try await makeStockHistory(size: Point2(40, 40), thickness: 8)
         func dimensions(_ root: Int, _ tip: Int, _ width: Int) throws -> [DocumentParameter] {
@@ -9864,6 +9906,7 @@ extension CutWorkflowTests {
         try await waitUntil { !doc.isSolvingSketchDraft }
         XCTAssertEqual(doc.sketch?.status, .fullyConstrained)
         XCTAssertEqual(doc.sketch?.dimensionFormulas.count, 3)
+        XCTAssertNil(try XCTUnwrap(doc.sketch?.draft.dimensionedSplinedShafts().first).angle)
         await doc.finishSketchAndWait()
         let profile = try XCTUnwrap(doc.part.package.manifest.features.last)
         history.open(try await history.prepareOpen(doc.part.package))

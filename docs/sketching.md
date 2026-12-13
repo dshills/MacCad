@@ -280,7 +280,7 @@ In [Regor Keyed Hub](../Examples/README.md#158-regor-keyed-hub) the key, shaft a
 
 ## Sketch a splined shaft or bore
 
-Use **Dimensioned Splined Shaft** to draw a straight-sided drive profile. The first tooth points along +X. Each tooth has parallel sides, a circular tip and a circular gap at its root.
+Use **Dimensioned Splined Shaft** to draw a straight-sided drive profile. The first tooth points along +X by default. Each tooth has parallel sides, a circular tip and a circular gap at its root.
 
 1. In a sketch, open **Precision tools** or press Command-K and search for **Dimensioned Splined Shaft**. Set the center and choose **4–16 teeth**. The count is fixed when you add the profile.
 2. Set **Root radius** to the radius at the bottom of a gap. Set **Tip radius** to the outer radius. Set **Tooth width** to the distance between the parallel sides. For an eight-tooth shaft, start with **12 mm**, **15 mm** and **4 mm**.
@@ -288,6 +288,17 @@ Use **Dimensioned Splined Shaft** to draw a straight-sided drive profile. The fi
 4. Use a named length to drive both widths. In [Sargas Spline Coupling](../Examples/README.md#160-sargas-spline-coupling), the sleeve has **0.18 mm** more radius at the tips and roots. Its recesses are **0.24 mm** wider, leaving **0.12 mm** on either side.
 
 Leave at least 0.001 mm between root and tip radii and between neighboring teeth at the root. If the teeth meet, reduce the width or increase the root radius.
+
+### Turn a splined shaft
+
+Use [Alzirr Indexed Coupling](../Examples/README.md#186-alzirr-indexed-coupling) to align a splined shaft with a hub. A red dot marks the first tooth. The right-hand gauge shows the matching recesses without the shaft in the way.
+
+1. Create an angle parameter named `clocking` under **Model → Parameters…** and give it a value of **12 deg**.
+2. In a sketch, search for **Indexed Splined Shaft**. Choose **8 teeth**, a **14 mm** root radius, a **19 mm** tip radius and a **6 mm** tooth width. Under **Orientation**, choose **Tooth Angle** and enter `clocking`. The angle runs counterclockwise from +X to the centerline of the first tooth.
+3. For the matching bore, use **14.2 mm**, **19.2 mm** and **6.3 mm** with the same tooth count, center and angle. The extra width leaves **0.15 mm** on each flank.
+4. Preview a change to **32 deg**. The tooth and recess move together by 20°. Check **Clearance** on the assembled pair.
+
+Use **Tooth Right** for zero. A custom angle must be greater than 0° and less than 360°. With eight teeth, each 45° step brings the next tooth into the same position. [Drive the matching profiles through MCP](mcp.md#turn-a-splined-shaft).
 
 ## Offset a sketch plane
 

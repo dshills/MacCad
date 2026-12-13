@@ -152,15 +152,17 @@ extension MacCadMCP {
             bind("width", dimensions.width, width)
             bind("offset", dimensions.offset, offset)
         case "splinedShaft":
-            try checkFields(["rootRadius", "tipRadius", "width", "teeth"])
+            try checkFields(["rootRadius", "tipRadius", "width", "teeth", "angleDegrees"])
             let root = try dimension("rootRadius"), tip = try dimension("tipRadius"), width = try dimension("width")
+            let angle = args.values["angleDegrees"] == nil ? nil : try dimension("angleDegrees", .angle)
             let dimensions = try draft.positionedSplinedShaft(center: origin, rootRadius: root.value, tipRadius: tip.value,
-                                                              width: width.value, teeth: args.required("teeth"))
+                                                              width: width.value, teeth: args.required("teeth"), angle: angle?.value)
             anchor = dimensions.anchor
             toothCount = dimensions.teeth
             bind("rootRadius", dimensions.rootRadius, root)
             bind("tipRadius", dimensions.tipRadius, tip)
             bind("width", dimensions.width, width)
+            if let angle, let id = dimensions.angle { bind("angle", id, angle) }
         case "circle":
             try checkFields(["radius", "diameter"])
             let radius = try circularRadius()

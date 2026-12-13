@@ -12,6 +12,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Align a splined shaft with a bore | [Turn the Alzirr coupling](#186-alzirr-indexed-coupling) | [Tooth Angle](../docs/sketching.md#turn-a-splined-shaft) |
 | Bow a duct around a part | [Narrow the Zaurak bridge](#185-zaurak-flow-bridge) | [Guide a polygon to a circle](../docs/solid-modeling.md#guide-a-polygon-to-a-circle) |
 | Loft between hexagons and circles | [Resize the seven openings on Matar](#184-matar-intake) | [Polygon to circle](../docs/solid-modeling.md#loft-from-a-polygon-to-a-circle) |
 | Mesh a herringbone rack | [Straighten the teeth on Kochab](#183-kochab-rack-drive) | [Helical racks](../docs/solid-modeling.md#mesh-a-helical-rack) |
@@ -2340,3 +2341,15 @@ Open the [twin helix](163%20Almach%20Twin%20Helix.maccad) and recall **Light fro
 2. Choose **Model → Parameters…**, change `bow` from **28 mm** to **8 mm**, then **Preview → Apply**. The circular pattern brings all eight ducts inward together.
 3. Inspect **Section** at **Z = 42 mm**. Each duct center moves from **67 mm** to **52 mm** off the axis. Both end centers stay **46 mm** off the axis.
 4. Select **Bridge** alone. Choose **File → Export STL** and save one **Standard** and one **Fine** mesh. Compare the round outlet in a slicer. At **8 mm**, our export produced 3,252 triangles on Standard and 15,940 on Fine. The volume difference from the solid fell from 0.264% to 0.055%. [Choose STL mesh quality](../docs/inspection-and-exchange.md#choose-stl-mesh-quality) · [Export through MCP](../docs/mcp.md#choose-stl-mesh-quality)
+
+### 186 Alzirr Indexed Coupling
+
+[Editable coupling](186%20Alzirr%20Indexed%20Coupling.maccad) · [Tooth Angle](../docs/sketching.md#turn-a-splined-shaft) · [MCP](../docs/mcp.md#turn-a-splined-shaft)
+
+| First tooth at 12° | First tooth at 32° |
+| --- | --- |
+| [![Steel splined shaft seated in a brass hub beside an open eight-tooth gauge](screenshots/186-alzirr.png)](screenshots/186-alzirr.png) | [![The red tooth marker and both brass sockets rotated by twenty degrees against fixed scales](screenshots/186-alzirr-32.png)](screenshots/186-alzirr-32.png) |
+
+1. Open a copy and recall **Tooth angle**. Find the red dot on **Shaft** and the matching red marks on **Hub** and **Gauge**.
+2. Choose **Model → Parameters…**. Set `clocking` from **12 deg** to **32 deg**, then **Preview → Apply**. Both marks advance four small divisions. The empty gauge shows the matching recesses turning with the shaft.
+3. Measure clearance between **Shaft** and **Hub**. Expect **0.15 mm** with zero overlap before and after the edit.

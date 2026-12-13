@@ -1613,6 +1613,7 @@ public struct SketchDraft: Equatable, Sendable {
     public struct SplinedShaftDimensions: Equatable, Sendable {
         public let anchor: CADID, rootRadius: CADID, tipRadius: CADID, width: CADID
         public let teeth: Int
+        public let angle: CADID?
     }
 
     public static let splinedShaftTeethRange = 4...16
@@ -1624,8 +1625,11 @@ public struct SketchDraft: Equatable, Sendable {
     }
 
     func splinedShaftCurves(center: Point2, rootRadius: Double, tipRadius: Double, width: Double, teeth: Int,
-                            bearing: Double, clockwise: Bool) throws -> (profile: [Curve], guides: [Curve]) {
+                            angle: Double?, baseline: Double = 0, clockwise: Bool = false) throws -> (profile: [Curve], guides: [Curve]) {
         guard Self.splinedShaftTeethRange.contains(teeth) else { throw SketchError.invalid("Choose 4 to 16 spline teeth.") }
+        if let angle, !(angle > 0 && angle < 2 * .pi) {
+            throw SketchError.invalid("Enter a tooth angle greater than 0° and less than 360°.")
+        }
         let minimum = SketchConstraint.linearDimensionRange.lowerBound
         guard Curve.supportedRadiusRange.contains(rootRadius), Curve.supportedRadiusRange.contains(tipRadius),
               tipRadius >= rootRadius + minimum else {
@@ -1634,6 +1638,7 @@ public struct SketchDraft: Equatable, Sendable {
         guard width >= minimum, width <= Self.maximumSplineWidth(rootRadius: rootRadius, teeth: teeth) else {
             throw SketchError.invalid("Use a spline tooth width of at least 0.001 mm and leave 0.001 mm between adjacent teeth.")
         }
+        let bearing = baseline + (angle ?? 0)
         let pitch = 2 * Double.pi / Double(teeth), sign = clockwise ? -1.0 : 1.0
         let half = width / 2, rootAngle = asin(half / rootRadius), tipAngle = asin(half / tipRadius)
         let rootReach = sqrt((rootRadius - half) * (rootRadius + half))
@@ -1654,6 +1659,11 @@ public struct SketchDraft: Equatable, Sendable {
             let next = angle + sign * (pitch - rootAngle)
             guides += [.line(tip - across, tip + across), .line(root + across, center + rootRadius * Point2(cos(next), sin(next)))]
         }
+        if angle != nil {
+            // A centered line as long as the tooth is wide fits inside the root.
+            let leg = half * SketchRotation(angle: baseline, pivot: .zero).x
+            guides.append(.line(center - leg, center + leg))
+        }
         guard (profile + guides).allSatisfy({ $0.isValid(in: coordinateSpace) }) else {
             throw SketchError.invalid("Keep the spline inside the sketch range with each edge at least 0.001 mm long.")
         }
@@ -1672,8 +1682,8 @@ public struct SketchDraft: Equatable, Sendable {
 
     // Equal tip chords control tooth width. Equal root chords ensure uniform
     // angular spacing without a separate driving angle for each tooth.
-    static func splineLinks(_ profile: [CADID], _ guides: [CADID], vertical: Bool) -> [(SketchConstraint.Kind, [SketchRef])] {
-        var links: [(SketchConstraint.Kind, [SketchRef])] = [(vertical ? .vertical : .horizontal, [SketchRef(guides[0], .entity)])]
+    static func splineLinks(_ profile: [CADID], _ guides: [CADID]) -> [(SketchConstraint.Kind, [SketchRef])] {
+        var links: [(SketchConstraint.Kind, [SketchRef])] = []
         let first = SketchRef(profile[1], .entity)
         for i in guides.indices {
             let index = 2 * i + 1, arc = profile[index], guide = guides[i]
@@ -1696,12 +1706,13 @@ public struct SketchDraft: Equatable, Sendable {
         return links
     }
 
-    /// Straight parallel flanks join circular lands. Tooth zero faces +X.
+    /// Straight parallel flanks join circular lands. The first tooth faces
+    /// +X unless given an editable counterclockwise angle in radians.
     @discardableResult
     public mutating func positionedSplinedShaft(center: Point2, rootRadius: Double, tipRadius: Double,
-                                               width: Double, teeth: Int) throws -> SplinedShaftDimensions {
+                                               width: Double, teeth: Int, angle: Double? = nil) throws -> SplinedShaftDimensions {
         let curves = try splinedShaftCurves(center: center, rootRadius: rootRadius, tipRadius: tipRadius,
-                                            width: width, teeth: teeth, bearing: 0, clockwise: false)
+                                            width: width, teeth: teeth, angle: angle)
         let profile = curves.profile.map { SketchEntity($0) }
         let guides = curves.guides.map { SketchEntity($0, construction: true) }
         guard !entities.contains(where: { existing in
@@ -1714,11 +1725,24 @@ public struct SketchDraft: Equatable, Sendable {
         let tip = SketchConstraint(.radius, [profile[1].wholeReference], .scalar(tipRadius))
         let span = SketchConstraint(.length, [guides[0].wholeReference], .scalar(width))
         let ids = profile.map(\.id)
-        let links = Self.splineLinks(ids, guides.map(\.id), vertical: true)
+        let links = Self.splineLinks(ids, guides.prefix(2 * teeth).map(\.id))
         entities += profile + guides
         constraints += [anchor, root, tip, span] + Self.closedLoopCoincidences(ids)
+        var angleID: CADID?
+        if let angle {
+            let base = guides[2 * teeth].wholeReference
+            // The first outward flank points along the tooth centerline.
+            let bearing = SketchConstraint(.angle, [base, profile[0].wholeReference], .scalar(angle))
+            angleID = bearing.id
+            constraints += [bearing, SketchConstraint(.horizontal, [base]),
+                            SketchConstraint(.midpoint, [anchor.refs[0], base]),
+                            SketchConstraint(.equalLength, [base, guides[0].wholeReference])]
+        } else {
+            constraints.append(SketchConstraint(.vertical, [guides[0].wholeReference]))
+        }
         constraints += links.map { SketchConstraint($0.0, $0.1) }
-        return SplinedShaftDimensions(anchor: anchor.id, rootRadius: root.id, tipRadius: tip.id, width: span.id, teeth: teeth)
+        return SplinedShaftDimensions(anchor: anchor.id, rootRadius: root.id, tipRadius: tip.id, width: span.id,
+                                       teeth: teeth, angle: angleID)
     }
 
     public struct ArcDimensions: Equatable, Sendable {

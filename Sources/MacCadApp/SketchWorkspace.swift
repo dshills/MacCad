@@ -693,11 +693,13 @@ final class SketchTools: ObservableObject {
 
     enum PrecisionInput: Hashable {
         case dimensionedRectangle, angledRectangle, dimensionedSlot, dimensionedKeyhole, dimensionedBelt, dimensionedArc, dimensionedArcSlot
-        case dimensionedShaft, dimensionedKeyway, dimensionedSplinedShaft, regularPolygon, angledPolygon, roundedRectangle, angledRoundedRectangle
+        case dimensionedShaft, dimensionedKeyway, dimensionedSplinedShaft, indexedSplinedShaft
+        case regularPolygon, angledPolygon, roundedRectangle, angledRoundedRectangle
 
         var panel: Self {
             switch self {
             case .angledRectangle: .dimensionedRectangle
+            case .indexedSplinedShaft: .dimensionedSplinedShaft
             case .angledPolygon: .regularPolygon
             case .angledRoundedRectangle: .roundedRectangle
             default: self
@@ -3291,16 +3293,17 @@ extension SceneDocument {
 
     func addDimensionedSplinedShaft(centerX: SketchDimensionInput, centerY: SketchDimensionInput,
                                     rootRadius: SketchDimensionInput, tipRadius: SketchDimensionInput,
-                                    width: SketchDimensionInput, teeth: Int) {
+                                    width: SketchDimensionInput, teeth: Int, angle: SketchDimensionInput? = nil) {
         editSketchWithFormulas(selectAddedProfile: true) { draft, formulas in
             let dims = try draft.positionedSplinedShaft(center: Point2(centerX.value, centerY.value),
                                                         rootRadius: rootRadius.value, tipRadius: tipRadius.value,
-                                                        width: width.value, teeth: teeth)
+                                                        width: width.value, teeth: teeth, angle: angle?.value)
             formulas[.coordinate(dims.anchor, 0)] = centerX.formula
             formulas[.coordinate(dims.anchor, 1)] = centerY.formula
             formulas[.scalar(dims.rootRadius)] = rootRadius.formula
             formulas[.scalar(dims.tipRadius)] = tipRadius.formula
             formulas[.scalar(dims.width)] = width.formula
+            if let id = dims.angle { formulas[.scalar(id)] = angle?.formula }
         }
     }
 
@@ -3404,9 +3407,12 @@ struct SketchInspector: View {
         case arcSlotX, arcSlotY, arcSlotRadius, arcSlotWidth, arcSlotStart, arcSlotSweep
         case shaftX, shaftY, shaftDiameter, shaftOffset
         case keywayX, keywayY, keywayDiameter, keywayWidth, keywayOffset
-        case splinedX, splinedY, splinedRoot, splinedTip, splinedWidth
+        case splinedX, splinedY, splinedRoot, splinedTip, splinedWidth, splinedAngle
         case polygonX, polygonY, polygonDiameter, polygonAngle
         case roundedX, roundedY, roundedWidth, roundedHeight, roundedRadius, roundedAngle
+    }
+    private enum SplineOrientation: String, CaseIterable {
+        case toothRight = "Tooth Right", toothAngle = "Tooth Angle"
     }
     private enum PolygonOrientation: String, CaseIterable {
         case flatBottom = "Flat Bottom", vertexRight = "Vertex Right", vertexAngle = "Vertex Angle"
@@ -3449,7 +3455,7 @@ struct SketchInspector: View {
         var keywayX = "0", keywayY = "0", keywayDiameter: String, keywayWidth: String, keywayOffset: String
         var keywaySide = SketchDraft.ShaftFlat.top
         var splinedX = "0", splinedY = "0", splinedRoot: String, splinedTip: String, splinedWidth: String
-        var splinedTeeth = 8
+        var splinedTeeth = 8, splinedOrientation = SplineOrientation.toothRight, splinedAngle = "15"
         var shaftDirection: SketchDraft.ShaftFlat {
             guard shaftDouble else { return shaftFlat }
             return shaftFlat == .top || shaftFlat == .bottom ? .top : .right
@@ -3566,7 +3572,10 @@ struct SketchInspector: View {
                     case .dimensionedArcSlot: arcSlotInputsExpanded = true; field = .arcSlotX
                     case .dimensionedShaft: shaftInputsExpanded = true; field = .shaftX
                     case .dimensionedKeyway: keywayInputsExpanded = true; field = .keywayX
-                    case .dimensionedSplinedShaft: splinedInputsExpanded = true; field = .splinedX
+                    case .dimensionedSplinedShaft, .indexedSplinedShaft:
+                        splinedInputsExpanded = true
+                        if request.input == .indexedSplinedShaft { inputs.splinedOrientation = .toothAngle }
+                        field = request.input == .indexedSplinedShaft ? .splinedAngle : .splinedX
                     case .regularPolygon, .angledPolygon:
                         polygonInputsExpanded = true
                         if request.input == .angledPolygon { inputs.polygonOrientation = .vertexAngle }
@@ -4183,6 +4192,10 @@ struct SketchInspector: View {
                 }.onChange(of: inputs.splinedTeeth) { _, _ in
                     if inputIssue?.field == .splinedWidth || inputIssue?.field == .splinedRoot { inputIssue = nil }
                 }
+                enumPicker("Orientation", selection: $inputs.splinedOrientation)
+                    .onChange(of: inputs.splinedOrientation) { _, _ in
+                        if inputIssue?.field == .splinedAngle { inputIssue = nil }
+                    }
                 Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
                     precisionRow("Center X", label: "Splined shaft center X", value: $inputs.splinedX, input: .splinedX)
                     precisionRow("Center Y", label: "Splined shaft center Y", value: $inputs.splinedY, input: .splinedY)
@@ -4190,11 +4203,15 @@ struct SketchInspector: View {
                     precisionRow("Tip radius", label: "Spline tip radius", value: $inputs.splinedTip, input: .splinedTip)
                     precisionRow("Tooth width", label: "Spline tooth width", value: $inputs.splinedWidth, input: .splinedWidth)
                         .help("Distance between the two parallel sides of each tooth.")
+                    if inputs.splinedOrientation == .toothAngle {
+                        precisionRow("Tooth angle (°)", label: "Spline first tooth angle", value: $inputs.splinedAngle, input: .splinedAngle)
+                            .help("Measure counterclockwise from +X to the first tooth centerline. Choose Tooth Right for 0°.")
+                    }
                 }.onChange(of: inputs.splinedRoot) { _, _ in
                     if inputIssue?.field == .splinedTip || inputIssue?.field == .splinedWidth { inputIssue = nil }
                 }
                 if splinedInputsExpanded { splinedShaftPreview }
-                Text("The first tooth points along +X. Tooth count is fixed at creation. Extrude the profile for a shaft or cut it through a hub for a matching bore.")
+                Text("Tooth count is fixed at creation. Extrude for a shaft or cut through a hub for a matching bore.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Button("Add Splined Shaft", action: positionedSplinedShaft).disabled(document.isSolvingSketchDraft)
             }
@@ -4207,14 +4224,21 @@ struct SketchInspector: View {
         case .success(let shaft):
             let root = shaft.root.value, tip = shaft.tip.value
             HStack(spacing: 10) {
-                splineDiagram(root: root, tip: tip, width: shaft.width.value, teeth: inputs.splinedTeeth)
+                splineDiagram(root: root, tip: tip, width: shaft.width.value, teeth: inputs.splinedTeeth, angle: shaft.angle?.value ?? 0)
                     .frame(width: 88, height: 88).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     LabeledContent("Root Ø", value: unit.formatEditableLength(2 * root))
                     LabeledContent("Tip Ø", value: unit.formatEditableLength(2 * tip))
                     LabeledContent("Tooth depth", value: unit.formatEditableLength(tip - root))
                     LabeledContent("Pitch angle", value: "\(Dimensions.formatAngle(2 * .pi / Double(inputs.splinedTeeth)))°")
+                    if let angle = shaft.angle {
+                        LabeledContent("From +X", value: "\(Dimensions.formatAngle(angle.value))°")
+                    }
                 }.font(.caption).monospacedDigit()
+            }
+            if shaft.angle != nil {
+                Text("The highlighted tooth turns counterclockwise from +X. Choose Tooth Right for 0°.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         case .failure(let error):
             if inputIssue?.field != (error as? InputIssue)?.field {
@@ -4224,7 +4248,7 @@ struct SketchInspector: View {
         }
     }
 
-    private func splineDiagram(root: Double, tip: Double, width: Double, teeth: Int) -> some View {
+    private func splineDiagram(root: Double, tip: Double, width: Double, teeth: Int, angle: Double) -> some View {
         let ink = style.linear, highlight = style.count, guide = style.secondary
         let pitch = 2 * Double.pi / Double(teeth)
         let halfTip = asin(width / (2 * tip)), halfRoot = asin(width / (2 * root))
@@ -4237,6 +4261,16 @@ struct SketchInspector: View {
             for radius in [inner, outer] {
                 let circle = Path(ellipseIn: CGRect(x: -radius, y: -radius, width: 2 * radius, height: 2 * radius))
                 context.stroke(circle, with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            }
+            if angle > 0 {
+                var axis = Path()
+                axis.move(to: .zero)
+                axis.addLine(to: CGPoint(x: outer + 3, y: 0))
+                context.stroke(axis, with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                var bearing = Path()
+                bearing.addRelativeArc(center: .zero, radius: inner * 0.55, startAngle: .radians(0), delta: .radians(angle))
+                context.stroke(bearing, with: .color(highlight), lineWidth: 1.5)
+                context.rotate(by: .radians(angle))
             }
             // Each pair of concentric arcs is joined by the straight flank between their endpoints.
             var profile = Path()
@@ -4255,6 +4289,8 @@ struct SketchInspector: View {
             firstTooth.move(to: CGPoint(x: lip, y: -half))
             firstTooth.addRelativeArc(center: .zero, radius: outer, startAngle: .radians(-halfTip), delta: .radians(2 * halfTip))
             firstTooth.addLine(to: CGPoint(x: lip, y: half))
+            firstTooth.move(to: .zero)
+            firstTooth.addLine(to: CGPoint(x: outer, y: 0))
             context.stroke(firstTooth, with: .color(highlight), lineWidth: 2)
             context.fill(Path(ellipseIn: CGRect(x: -2, y: -2, width: 4, height: 4)), with: .color(guide))
         }
@@ -4620,6 +4656,7 @@ struct SketchInspector: View {
             labels[spline.rootRadius] = "\(name) root radius"
             labels[spline.tipRadius] = "\(name) tip radius"
             labels[spline.width] = "\(name) tooth width"
+            if let angle = spline.angle { labels[angle] = "\(name) tooth angle" }
         }
         for (index, hole) in session.draft.dimensionedKeyholes().enumerated() {
             let name = "Keyhole \(index + 1)"
@@ -5267,7 +5304,8 @@ struct SketchInspector: View {
         }
     }
 
-    private func splinedShaftGeometry() throws -> (root: SketchDimensionInput, tip: SketchDimensionInput, width: SketchDimensionInput) {
+    private func splinedShaftGeometry() throws -> (root: SketchDimensionInput, tip: SketchDimensionInput,
+                                                   width: SketchDimensionInput, angle: SketchDimensionInput?) {
         let radii = Curve.supportedRadiusRange, minimum = SketchConstraint.linearDimensionRange.lowerBound
         let root = try length(inputs.splinedRoot, field: .splinedRoot, label: "root radius",
                               range: radii.lowerBound...(radii.upperBound - minimum))
@@ -5284,7 +5322,8 @@ struct SketchInspector: View {
             let maximum = unit.formatEditableLength(floor(limit / step) * step)
             throw InputIssue(field: .splinedWidth, message: "Use a width up to \(maximum), increase the root radius or choose fewer teeth.")
         }
-        return (root, tip, width)
+        let angle = inputs.splinedOrientation == .toothAngle ? try precisionAngle(inputs.splinedAngle, field: .splinedAngle) : nil
+        return (root, tip, width, angle)
     }
 
     private func positionedSplinedShaft() {
@@ -5295,7 +5334,7 @@ struct SketchInspector: View {
             let y = try length(inputs.splinedY, field: .splinedY, label: "center Y", range: -limit...limit)
             let shaft = try splinedShaftGeometry()
             document.addDimensionedSplinedShaft(centerX: x, centerY: y, rootRadius: shaft.root,
-                                                tipRadius: shaft.tip, width: shaft.width, teeth: inputs.splinedTeeth)
+                                                tipRadius: shaft.tip, width: shaft.width, teeth: inputs.splinedTeeth, angle: shaft.angle)
         }
     }
 

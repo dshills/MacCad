@@ -232,6 +232,7 @@ final class ShaftProfileTests: XCTestCase {
             var draft = SketchDraft()
             let ids = try draft.positionedSplinedShaft(center: .zero, rootRadius: 10, tipRadius: 12, width: 3, teeth: teeth)
             XCTAssertEqual(ids.teeth, teeth)
+            XCTAssertNil(ids.angle)
             let original = draft.entities.map(\.id)
             let encoder = JSONEncoder(), decoder = JSONDecoder()
             draft = SketchDraft(
@@ -288,6 +289,100 @@ final class ShaftProfileTests: XCTestCase {
                 XCTAssertEqual(try XCTUnwrap(regions.first).area, area, accuracy: 1e-5)
             }
         }
+    }
+
+    func testSplinedShaftToothAngleReseedsAcrossTheSeam() throws {
+        var draft = SketchDraft()
+        let ids = try draft.positionedSplinedShaft(center: .zero, rootRadius: 8, tipRadius: 11, width: 2,
+                                                   teeth: 7, angle: 350 * .pi / 180)
+        let angleID = try XCTUnwrap(ids.angle)
+        let original = draft.entities.map(\.id)
+        let encoder = JSONEncoder(), decoder = JSONDecoder()
+        draft = SketchDraft(
+            entities: try decoder.decode([SketchEntity].self, from: encoder.encode(draft.entities)),
+            constraints: try decoder.decode([SketchConstraint].self, from: encoder.encode(draft.constraints))
+        )
+        draft.entities.reverse()
+        draft.constraints.reverse()
+        let center = Point2(37, -16)
+        for angle in [Double.pi / 30, .pi, 1.75 * .pi] {
+            let changes: [CADID: SketchConstraint.Value] = [
+                ids.anchor: .point(center), ids.rootRadius: .scalar(12), ids.tipRadius: .scalar(19),
+                ids.width: .scalar(4), angleID: .scalar(angle)
+            ]
+            for i in draft.constraints.indices {
+                if let value = changes[draft.constraints[i].id] { draft.constraints[i].value = value }
+            }
+            let solved = try SketchSolver().solve(draft)
+            XCTAssertEqual(solved.status, .fullyConstrained)
+            XCTAssertEqual(solved.degreesOfFreedom, 0)
+            draft = solved.sketch
+            XCTAssertEqual(draft.dimensionedSplinedShafts(), [ids])
+            XCTAssertEqual(draft.entities.reversed().map(\.id), original)
+            let curves = draft.entities.reversed().map(\.curve)
+            for i in 0..<ids.teeth {
+                guard case .line(let a, let b) = curves[4 * i],
+                      case .arc(let c, let tip, let start, let sweep) = curves[4 * i + 1] else {
+                    return XCTFail("Missing tooth flank or tip.")
+                }
+                let bearing = angle + 2 * .pi * Double(i) / Double(ids.teeth)
+                let direction = Point2(cos(bearing), sin(bearing))
+                XCTAssertLessThan(simd_distance(simd_normalize(b - a), direction), 1e-8)
+                XCTAssertLessThan(simd_distance(c, center), 1e-7)
+                XCTAssertEqual(tip, 19, accuracy: 1e-7)
+                XCTAssertEqual(sweep, 2 * asin(2.0 / 19), accuracy: 1e-8)
+                XCTAssertEqual(cos(start + sweep / 2 - bearing), 1, accuracy: 1e-12)
+            }
+            XCTAssertEqual(try SketchRegions.find(in: draft).count, 1)
+        }
+    }
+
+    func testSplinedShaftToothAngleTracksRotatedAndMirroredGuides() throws {
+        var draft = SketchDraft()
+        let ids = try draft.positionedSplinedShaft(center: Point2(20, 0), rootRadius: 6, tipRadius: 8,
+                                                   width: 2, teeth: 5, angle: .pi / 6)
+        let tip = draft.entities[1].id
+        draft = try draft.rotating(Set(draft.entities.map(\.id)), by: .pi / 2, around: .zero).draft
+        let axis = SketchEntity(.line(.zero, Point2(10, 0)), construction: true)
+        draft.entities.append(axis)
+        let mirror = try draft.mirror(Set(draft.entities.map(\.id)), across: axis.id)
+        var edited = mirror.draft
+        let angle = try XCTUnwrap(mirror.constraintIDs[try XCTUnwrap(ids.angle)])
+        let index = try XCTUnwrap(edited.constraints.firstIndex { $0.id == angle })
+        guard case .scalar(let value) = edited.constraints[index].value else { return XCTFail("Missing mirrored angle.") }
+        XCTAssertEqual(value, 2 * .pi - .pi / 6, accuracy: 1e-10)
+        edited.constraints[index].value = .scalar(.pi / 3)
+        let solved = try SketchSolver().solve(edited)
+        XCTAssertTrue(solved.status.accepted)
+        XCTAssertEqual(solved.sketch.dimensionedSplinedShafts().count, 2)
+        let curves = Dictionary(uniqueKeysWithValues: solved.sketch.entities.map { ($0.id, $0.curve) })
+        let mirroredTip = try XCTUnwrap(mirror.entityIDs[tip])
+        guard case .arc(_, _, let start, let sweep) = curves[tip],
+              case .arc(_, _, let reflected, let turn) = curves[mirroredTip] else { return XCTFail("Missing tip.") }
+        XCTAssertGreaterThan(sweep, 0)
+        XCTAssertLessThan(turn, 0)
+        XCTAssertEqual(cos(start + sweep / 2 - (.pi / 2 + .pi / 6)), 1, accuracy: 1e-12)
+        XCTAssertEqual(cos(reflected + turn / 2 - (-.pi / 2 + .pi / 3)), 1, accuracy: 1e-12)
+        XCTAssertEqual(try SketchRegions.find(in: solved.sketch).count, 2)
+    }
+
+    func testSplinedShaftToothAngleRejectsInvalidEntriesAndRequiresItsGuide() throws {
+        var draft = SketchDraft()
+        for angle in [0.0, -0.1, 2 * .pi, .nan, .infinity] {
+            XCTAssertThrowsError(try draft.positionedSplinedShaft(center: .zero, rootRadius: 8, tipRadius: 10,
+                                                                 width: 2, teeth: 4, angle: angle))
+            XCTAssertEqual(draft, SketchDraft())
+        }
+        let ids = try draft.positionedSplinedShaft(center: .zero, rootRadius: 8, tipRadius: 10,
+                                                   width: 2, teeth: 4, angle: .pi / 4)
+        let angle = try XCTUnwrap(ids.angle)
+        let index = try XCTUnwrap(draft.constraints.firstIndex { $0.id == angle })
+        var invalid = draft
+        invalid.constraints[index].value = .scalar(0)
+        XCTAssertThrowsError(try SketchSolver().solve(invalid))
+        draft.constraints.removeAll { $0.kind == .horizontal }
+        XCTAssertTrue(draft.dimensionedSplinedShafts().isEmpty)
+        XCTAssertEqual(try SketchSolver().solve(draft).degreesOfFreedom, 1)
     }
 
     func testSplinedShaftOrientationAfterRotationMirrorAndIndependentWidthEdit() throws {

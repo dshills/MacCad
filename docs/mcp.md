@@ -339,7 +339,7 @@ Use the `profiles` array in `maccad_create_sketch_geometry` for standard profile
 | `arcSlot` | Locate the center of the circular path. Supply `pathRadius`, either `width` or cap `radius`, and both `startAngleDegrees` and `sweepDegrees`. |
 | `shaft` | Locate the circle center. Enter `radius` or `diameter` and the center-to-flat distance `flatOffset`. Choose `flat` from `top` (default), `right`, `bottom` or `left`. Set `doubleFlat` to `true` for two opposing flats. |
 | [`keyway`](#sketch-a-keyed-shaft-and-matching-hub) | Locate the circle center. Enter `radius` or `diameter`, the key `width`, and the center-to-floor `offset`. Choose `side` from `top` (default), `right`, `bottom` or `left`. |
-| [`splinedShaft`](#sketch-a-splined-shaft-or-bore) | Locate the shaft center. Enter `rootRadius`, `tipRadius`, the straight tooth `width` and a fixed integer `teeth` from 4 to 16. |
+| [`splinedShaft`](#sketch-a-splined-shaft-or-bore) | Locate the shaft center. Enter `rootRadius`, `tipRadius`, the straight tooth `width` and a fixed integer `teeth` from 4 to 16. Add [`angleDegrees`](#turn-a-splined-shaft) to turn the first tooth. |
 | [`regularPolygon`](#clock-a-regular-polygon) | Locate the center. Supply `sides` from 3 to 16 and either `diameter` through the vertices or `inscribedDiameter` for the tangent circle. Choose a fixed `orientation` or drive the first vertex with `angleDegrees`. |
 
 For a small plate using the same tools as [Corvus](../Examples/README.md#46-corvus-radial-fixture), add the current document and revision to these arguments.
@@ -597,7 +597,36 @@ For a matching bore, use the same profile as a cutter or add it inside the hub's
 
 Keep `tipRadius` at least 0.001 mm above `rootRadius`. To prevent neighboring teeth from touching, choose a width from 0.001 mm through `2 × rootRadius × sin(π / teeth) − 0.001` mm. For the example above the upper limit is about 9.18 mm.
 
-All five lengths accept formulas, including the center coordinates. For example, define `tooth_width` as 4 mm and use `"width":"tooth_width"`. Increasing it to 5 mm moves both flanks of each tooth outward by 0.5 mm and preserves the root and tip diameters. The receipt reports the fixed count in `profiles.drive.teeth` and the four driver IDs under `profiles.drive.constraintIDs` as `anchor`, `rootRadius`, `tipRadius` and `width`. Use these IDs with `setDimension`. To change the tooth count, create a new profile.
+All five lengths accept formulas, including the center coordinates. For example, define `tooth_width` as 4 mm and use `"width":"tooth_width"`. Increasing it to 5 mm moves both flanks of each tooth outward by 0.5 mm and preserves the root and tip diameters. The receipt reports the fixed count in `profiles.drive.teeth` and the driver IDs under `profiles.drive.constraintIDs` as `anchor`, `rootRadius`, `tipRadius`, `width` and optionally `angle`. Use these IDs with `setDimension`. To change the tooth count, create a new profile.
+
+#### Turn a splined shaft
+
+Open a copy of [Alzirr Indexed Coupling](../Examples/README.md#186-alzirr-indexed-coupling). Use [`maccad_edit_parameter`](#edit-a-single-parameter) to change `clocking` from 12° to 32° and apply the ready plan. The shaft and socket turn 20° together. Each tooth stays aligned with its opening.
+
+Use [`angleDegrees`](sketching.md#turn-a-splined-shaft) to set the first tooth's centerline counterclockwise from sketch +X. Enter a number or angle formula strictly between 0° and 360°. Omit the field to point the first tooth along +X.
+
+For a nominal fit with zero clearance, pass these steps to `maccad_preview_plan` in an empty document. The second sketch places the same spline inside a 40 mm circle to form the socket.
+
+```json
+[
+  {"command":"maccad_set_parameters","arguments":{"parameters":[
+    {"name":"clocking","kind":"angle","formula":{"text":"12 deg","lengthUnit":"mm"}}
+  ]}},
+  {"command":"maccad_create_sketch_geometry","as":"shaft","arguments":{
+    "plane":"XY","entities":[],"profiles":[
+      {"id":"drive","shape":"splinedShaft","x":0,"y":0,"rootRadius":12,"tipRadius":15,"width":4,"teeth":8,"angleDegrees":"clocking"}]}},
+  {"command":"maccad_extrude","arguments":{"sketch":"$shaft","distance":8}},
+  {"command":"maccad_create_sketch_geometry","as":"socket","arguments":{
+    "plane":"XY","entities":[],"profiles":[
+      {"id":"rim","shape":"circle","x":0,"y":0,"radius":20},
+      {"id":"drive","shape":"splinedShaft","x":0,"y":0,"rootRadius":12,"tipRadius":15,"width":4,"teeth":8,"angleDegrees":"clocking"}]}},
+  {"command":"maccad_extrude","arguments":{"sketch":"$socket","distance":8}}
+]
+```
+
+Apply the plan and change `clocking` to 32°. To check either sketch, call [`maccad_get_sketch`](#inspect-a-solved-sketch) with its `featureID` as `sketch` and `profiles.drive.edgeIDs[1]` as `entity`. For this tip arc, `startAngleDegrees + sweepDegrees / 2` gives the first tooth's direction. The other seven teeth follow at 45° intervals.
+
+To turn only the shaft, pass its `profiles.drive.constraintIDs.angle` to [`maccad_edit_sketch_geometry`](#edit-a-saved-sketch) in a `setDimension` edit with `field: "scalar"` and `value: 347`. This replaces the shaft's formula with a fixed angle one tooth pitch behind 32°. The socket still follows `clocking`.
 
 ### Edit a saved sketch
 
