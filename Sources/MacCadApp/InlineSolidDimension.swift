@@ -47,7 +47,10 @@ struct InlineSolidDimension: Identifiable, Equatable {
             if case .blind(let depth) = p.depth { fields.append((.blindDepth, "Blind Depth", depth)) }
             return fields
         case .fillet(let radius): return [(.amount, "Radius", radius)]
-        case .pathPattern(let p): return [(.instances, "Instances", Double(p.count))]
+        case .pathPattern(let p):
+            var fields: [(ModelInputError.Field, String, Double)] = [(.instances, "Instances", Double(p.count))]
+            if let pitch = p.pitch { fields.append((.pathDistance, "Pitch", pitch)) }
+            return fields
         case .bodyPattern(let p):
             guard let step = p.axialStep, case .circular(let circle) = p.pattern else { return [] }
             return [(.instances, "Instances", Double(circle.count)), (.sweep, "Angle per Step", circle.sweep),

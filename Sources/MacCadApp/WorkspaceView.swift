@@ -11,18 +11,6 @@ extension LengthUnit {
     func formatEditableLength(_ millimeters: Double) -> String { "\(Dimensions.format(millimeters, unit: self)) \(rawValue)" }
 }
 
-private struct PathPatternMetrics {
-    let length: Double
-    let closed: Bool
-    let spacing: Double
-
-    init(_ path: BodyPathPatternParameters, in sketch: SketchDraft) throws {
-        length = try path.pathLength(in: sketch)
-        closed = try path.isClosed(in: sketch)
-        spacing = length / Double(closed ? path.count : path.count - 1)
-    }
-}
-
 private extension RigidTransform.FaceAlignment.NormalRelation {
     var label: String { self == .opposed ? "Opposed" : "Same Direction" }
 }
@@ -1849,7 +1837,8 @@ struct WorkspaceView: View {
                                 }
                                     .inputFeedback(document.inputIssue?.fields.contains(field) == true ? document.inputIssue?.message : nil, tint: style.invalid)
                             }
-                        } else if let field = row.input, [.planeOffset, .planeAngle, .pathAngle, .pathDistance].contains(field),
+                        } else if case .sketch = feature.parameters, let field = row.input,
+                                  [.planeOffset, .planeAngle, .pathAngle, .pathDistance].contains(field),
                                   !document.editing {
                             Button {
                                 if field == .planeAngle { document.editAngledPlane() }
@@ -2050,10 +2039,12 @@ struct WorkspaceView: View {
                 .init("Orientation", .text(p.keepOrientation ? "Keep Orientation" : "Follow Tangent"))
             ]
             if !p.continuation.isEmpty { values.append(.init("Connected Curves", .count(p.continuation.count + 1))) }
+            if let pitch = p.pitch { values.append(.init("Pitch", .length(pitch), input: .pathDistance)) }
             if let sketch, let draft = document.authoringPart.sketches[sketch]?.solution.sketch,
                let metrics = try? PathPatternMetrics(p, in: draft) {
                 values.append(.init("Path Length", .length(metrics.length)))
-                values.append(.init("Spacing on Path", .length(metrics.spacing)))
+                if p.pitch != nil { values.append(.init(metrics.remainingLabel, .length(metrics.remaining))) }
+                else { values.append(.init("Spacing on Path", .length(metrics.spacing))) }
             }
             if !skipped.isEmpty { values.append(.init("Omitted", .text(skipped.map(String.init).joined(separator: ", ")))) }
             return values
@@ -5016,6 +5007,13 @@ private struct ModelingInspectorView: View {
                     .disabled(document.isWorking || document.fileFinalizing)
             }
             labeledDimension("Instances", label: "Path pattern instances", input: .instances, maxWidth: 100)
+                .help("Include the source as position 1. Skipped positions keep their spacing.")
+            Toggle("Fixed Pitch", isOn: Binding(get: { command.fixedPathPitch }, set: document.setFixedPathPitch))
+                .help("Keep a fixed distance between positions when the count or path length changes.")
+            if command.fixedPathPitch {
+                labeledDimension("Pitch (\(document.unit.rawValue))", label: "Path pattern pitch", input: .pathDistance, maxWidth: 130)
+                    .help("Distance along the path between successive positions. Enter at least 0.001 mm.")
+            }
             Toggle("Reverse Direction", isOn: field(\.reversePathPattern))
             pathPatternMetrics
             Picker("Orientation", selection: field(\.keepPatternOrientation)) {
@@ -5064,18 +5062,33 @@ private struct ModelingInspectorView: View {
 
     @ViewBuilder private var pathPatternMetrics: some View {
         if let profile = command.profile, let sketch = document.authoringPart.sketches[profile]?.solution.sketch,
-           let path = try? command.pathPatternParameters(unit: document.unit) {
-            switch Result(catching: { try PathPatternMetrics(path, in: sketch) }) {
+           command.pathPatternEntity != nil, command.pathPatternIssue == nil {
+            switch Result(catching: { try PathPatternMetrics(command.pathPatternParameters(unit: document.unit), in: sketch) }) {
             case .success(let metrics):
                 Group {
                     LabeledContent("Path Length", value: document.unit.formatEditableLength(metrics.length))
-                    LabeledContent("Spacing on Path", value: document.unit.formatEditableLength(metrics.spacing))
+                    if command.fixedPathPitch {
+                        LabeledContent(metrics.remainingLabel, value: document.unit.formatEditableLength(metrics.remaining))
+                            .help("Distance remaining after the last position, including skipped positions in the count.")
+                    } else {
+                        LabeledContent("Spacing on Path", value: document.unit.formatEditableLength(metrics.spacing))
+                    }
                 }.font(.caption).monospacedDigit()
-                let hint = if !metrics.closed { "Positions include both endpoints. Reverse starts at the other end." }
-                    else if command.connectedPathPattern { "The loop has no duplicate at the start. Reverse travels around the loop in the opposite direction." }
-                    else { "Start at local +X. Reverse runs clockwise. The last copy stops one step before the start." }
+                let hint = if metrics.closed {
+                    (command.connectedPathPattern ? "Reverse travels around the loop in the opposite direction." : "Start at local +X. Reverse runs clockwise.")
+                    + (command.fixedPathPitch ? " Leave at least 0.001 mm before returning to the start." : " The last position is one step from the start.")
+                } else if command.fixedPathPitch {
+                    "Pitch sets the distance along the path. Reverse measures from the other end."
+                } else { "Positions include both endpoints. Reverse starts at the other end." }
                 Text(hint).font(.caption).foregroundStyle(.secondary)
             case .failure(let error):
+                if command.fixedPathPitch, let fit = document.fittedPathMetrics(for: command),
+                   fit.maximumPitch >= SketchParameters.pathDistanceRange.lowerBound {
+                    Group {
+                        LabeledContent("Path Length", value: document.unit.formatEditableLength(fit.length))
+                        LabeledContent("Maximum Pitch", value: document.unit.formatEditableLength(fit.maximumPitch))
+                    }.font(.caption).monospacedDigit()
+                }
                 if document.inputIssue == nil { ErrorBanner(message: error.localizedDescription, tint: style.invalid) }
             }
         }
@@ -6235,7 +6248,9 @@ extension SceneDocument {
         let sketchSpace = command.kind.usesProfile
             ? (command.profile.flatMap { authoringPart.sketches[$0]?.solution.sketch.coordinateSpace } ?? .datum) : .datum
         let section = command.kind == .sweep && command.sweep.hollow && field == .amount ? sweepWallSection(for: command.profile) : nil
-        return ModelNumericInput(field, for: command, sketchSpace: sketchSpace, unit: unit, sweepSection: section)
+        let pitchLimit = field == .pathDistance && command.fixedPathPitch ? fittedPathMetrics(for: command)?.maximumPitch : nil
+        return ModelNumericInput(field, for: command, sketchSpace: sketchSpace, unit: unit,
+                                 sweepSection: section, pathPitchLimit: pitchLimit)
     }
 }
 

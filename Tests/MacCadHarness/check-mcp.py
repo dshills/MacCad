@@ -257,6 +257,7 @@ def check(client, scratch):
     check_helical_body_pattern(client, scratch)
     check_path_pattern(client, scratch)
     check_connected_path_pattern(client, scratch)
+    check_fixed_pitch_path_pattern(client, scratch)
     check_component_insertion(client, scratch)
     if client.call("list_library_parts")["temporary"]:
         check_part_library(client, scratch)
@@ -7100,6 +7101,81 @@ def check_connected_path_pattern(client, scratch):
     single = edit(connected=False)
     assert not single["closed"] and not single["connected"] and single["segments"] == [ring["entityIDs"]["top"]]
     assert math.isclose(single["pathLengthMM"], 10 * math.pi)
+    call("save_document")
+    call("close_document")
+
+
+def check_fixed_pitch_path_pattern(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def last_copy(record):
+        return next(body for body in record["bodies"] if body["id"] == record["copyBodyIDs"][-1])
+
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": {"parameters": [
+            dict(name="stations", kind="number", formula=dict(text="4", lengthUnit="mm")),
+            dict(name="spacing", kind="length", formula=dict(text="5 mm", lengthUnit="mm"))]}},
+        {"command": "maccad_create_sketch", "as": "tab", "arguments": dict(
+            plane="XY", shape="rectangle", width=2, height=1)},
+        {"command": "maccad_extrude", "as": "seed", "arguments": dict(sketch="$tab", distance=1)},
+        {"command": "maccad_create_sketch", "as": "loop", "arguments": dict(plane="XY", shape="circle", radius=10)},
+        {"command": "maccad_create_sketch_geometry", "as": "track", "arguments": dict(plane="XY", entities=[
+            dict(id="lead", type="line", start=[0, 0], end=[7, 0]),
+            dict(id="run", type="line", start=[7, 0], end=[20, 0])])},
+        {"command": "maccad_path_pattern", "arguments": dict(target="$seed.bodyID", sketch="$track",
+            entity="$track.entityIDs.lead", connected=True, count=3, pitch=4,
+            formulas=dict(count="stations", pitch="spacing"), omittedInstances=[3])}]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    loop, _, pattern = plan["results"][-3:]
+    assert pattern["count"] == 4 and not pattern["fit"] and pattern["pitchMM"] == pattern["spacingMM"] == 5
+    assert len(pattern["copyBodyIDs"]) == 2
+    assert_body_bounds(last_copy(pattern), [15, 0, 0], [17, 1, 1])
+    applied = call("apply_plan", planId=plan["planId"])
+    path = str(scratch / "Fixed pitch path pattern.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    saved = client.call("open_document", path=path)
+    assert saved["bodies"] == applied["bodies"]
+    doc = saved["id"]
+
+    def edit(expected="ready", **changes):
+        rev = call("get_model")["document"]["revision"]
+        preview = call("path_pattern", revision=rev, replace=pattern["featureID"], **changes)
+        proposal = wait_for_plan(client, doc, preview, expected)
+        if expected == "ready":
+            call("apply_plan", planId=proposal["planId"])
+            return proposal["results"][0]
+
+    edit("failed", fit=True, pitch=5)
+    edit("failed", fit=True, formulas=dict(pitch="spacing"))
+    edit("failed", pitch=7, omittedInstances=[4])  # An omitted last position must still fit.
+    adjusted = edit(reverse=True, formulas=dict(pitch="spacing + 1 mm"))
+    assert adjusted["pitchMM"] == 6 and adjusted["copyBodyIDs"] == pattern["copyBodyIDs"]
+    assert len(call("get_model")["manifest"]["features"][-1]["expressions"]) == 2
+    assert_body_bounds(last_copy(adjusted), [-18, 0, 0], [-16, 1, 1])
+    shorter = edit(count=3, omittedInstances=[])
+    assert shorter["spacingMM"] == 6
+    assert len(call("get_model")["manifest"]["features"][-1]["expressions"]) == 1
+    assert_body_bounds(last_copy(shorter), [-12, 0, 0], [-10, 1, 1])
+    fitted = edit(fit=True)
+    assert fitted["fit"] and "pitchMM" not in fitted and fitted["spacingMM"] == 10
+    assert_body_bounds(last_copy(fitted), [-20, 0, 0], [-18, 1, 1])
+    feature = call("get_model")["manifest"]["features"][-1]
+    assert not feature.get("expressions") and "pitch" not in feature["parameters"]
+    edit("failed", fit=False)
+    edit("failed", formulas=dict(pitch="spacing"))
+
+    # Reserve 0.001 mm at the seam. Fixed spacing can cover a partial circle.
+    circle = dict(sketch=loop["id"], connected=False, reverse=False, keepOrientation=True)
+    edit("failed", **circle, pitch=(20 * math.pi - 0.0005) / 2)
+    partial = edit(**circle, pitch=5 * math.pi)
+    assert partial["closed"] and math.isclose(partial["spacingMM"], 5 * math.pi)
+    assert_body_bounds(last_copy(partial), [-20, 0, 0], [-18, 1, 1])
+    around = edit(fit=True)
+    assert math.isclose(around["spacingMM"], 20 * math.pi / 3)
     call("save_document")
     call("close_document")
 

@@ -44,7 +44,7 @@ private extension ModelInputError.Field {
         switch self {
         case .amount, .filletEndRadius, .filletMiddleRadius, .filletStationRadius, .thinWallThickness, .startOffset, .endOffset, .reverseDistance, .reverseAngle, .extrudeDraftAngle, .otherChamferDistance,
              .chamferAngle, .floorThickness, .outwardThickness, .rotation, .translation, .pivot, .alignmentGap, .alignmentTwist,
-             .columnSpacing, .rowSpacing, .patternCenterX, .patternCenterY, .sweep, .axialStep,
+             .columnSpacing, .rowSpacing, .patternCenterX, .patternCenterY, .sweep, .axialStep, .pathDistance,
              .threadDiameter, .threadPitch, .threadLength, .threadStartOffset, .fitClearance, .nutClearance,
              .gearModule, .gearBore, .gearThinning, .gearPhase, .rackBase, .rackTravel,
              .coilDiameter, .coilWire, .coilWall, .coilPitch, .coilPhase: true
@@ -1190,6 +1190,27 @@ struct ProfileContour: Identifiable, Sendable {
     }
 }
 
+struct PathPatternMetrics {
+    let length: Double
+    let closed: Bool
+    let spacing: Double
+    let remaining: Double
+    let maximumPitch: Double
+    var remainingLabel: String { closed ? "Seam Gap" : "Unused Length" }
+
+    init(_ path: BodyPathPatternParameters, in sketch: SketchDraft) throws {
+        length = try path.pathLength(in: sketch)
+        closed = try path.isClosed(in: sketch)
+        spacing = try path.spacing(in: sketch)
+        let intervals = Double(path.count - 1)
+        remaining = max(0, length - spacing * intervals)
+        let available = length - (closed ? SketchParameters.pathDistanceRange.lowerBound : 0)
+        let limit = available / intervals
+        // A rounded-up quotient can put the last position just past the end.
+        maximumPitch = limit * intervals > available ? limit.nextDown : limit
+    }
+}
+
 struct ModelCommand: Equatable {
     enum Kind: String, CaseIterable {
         case extrude = "Extrude", cut = "Cut", hole = "Hole", thread = "Thread", revolve = "Revolve", boolean = "Boolean"
@@ -1318,6 +1339,8 @@ struct ModelCommand: Equatable {
         return [pathPatternEntity] + (connectedPathPattern ? pathPatternContinuation : [])
     }
     var reversePathPattern = false
+    var fixedPathPitch = false
+    var pathPitch: String { get { fields[.pathDistance] } set { fields[.pathDistance] = newValue } }
     var omittedPathInstances: Set<Int> = []
     var omittedBodyPositions: Set<HolePatternPosition> = []
     var patternKind = PatternKind.none, patternPlane: DatumPlane = .xy, patternFace: FeatureInput?
@@ -2425,6 +2448,11 @@ struct ModelCommand: Equatable {
         try fields.count(text, field: field, unit: unit)
     }
 
+    mutating func loadPathPitch(_ pitch: Double, unit: LengthUnit) {
+        fixedPathPitch = true
+        fields.setLoaded(pitch, for: .pathDistance, unit: unit)
+    }
+
     func pathPatternParameters(unit: LengthUnit) throws -> BodyPathPatternParameters {
         guard let pathPatternEntity else {
             throw ModelInputError("Choose a line, arc, spline or circle as the path.", fields: .path)
@@ -2438,7 +2466,8 @@ struct ModelCommand: Equatable {
         return try .init(entity: pathPatternEntity, count: patternCount(circularCount, field: .instances, unit: unit),
                          reverse: reversePathPattern, keepOrientation: keepPatternOrientation,
                          result: patternResult, omittedInstances: omittedPathInstances,
-                         continuation: connectedPathPattern ? pathPatternContinuation : [])
+                         continuation: connectedPathPattern ? pathPatternContinuation : [],
+                         pitch: fixedPathPitch ? dimensionValue(.pathDistance, unit: unit) : nil)
     }
 
     mutating func loadPattern(_ pattern: CutPattern?, unit: LengthUnit, axialStep: Double? = nil) {
@@ -3001,7 +3030,7 @@ struct ModelNumericInput {
     }
 
     init?(_ field: ModelInputError.Field, for command: ModelCommand, sketchSpace: SketchCoordinateSpace, unit: LengthUnit = .mm,
-          sweepSection: SweepWallSection? = nil) {
+          sweepSection: SweepWallSection? = nil, pathPitchLimit: Double? = nil) {
         if command.kind == .helicalCoil {
             typealias Coil = HelicalCoilParameters
             func valid(_ value: Double?, in range: ClosedRange<Double>) -> Double? {
@@ -3200,6 +3229,10 @@ struct ModelNumericInput {
             guard command.usesHelicalPattern else { return nil }
             self.init(field, .length, BodyPatternParameters.axialStepMagnitude, keepSign: true)
         case .instances: self.init(field, .count, 2...Double(CutPattern.maximumInstances))
+        case .pathDistance:
+            guard command.kind == .pathPattern, command.fixedPathPitch else { return nil }
+            let minimum = SketchParameters.pathDistanceRange.lowerBound
+            self.init(field, .length, minimum...max(minimum, pathPitchLimit ?? .greatestFiniteMagnitude))
         case .patternCenterX, .patternCenterY: self.init(field, .length, -patternLimit...patternLimit)
         case .sweep: self.init(field, .angle, sweep, keepSign: true)
         case .rotation: self.init(field, .angle, unrestricted)
@@ -3225,7 +3258,7 @@ struct ModelNumericInput {
         case .filletMiddlePercent, .filletStationPercent: return 1
         case .coilTurns: return 0.25
         case .coilWall: return 0.01
-        case .coilPitch, .coilWire: return 0.1
+        case .coilPitch, .coilWire, .pathDistance: return 0.1
         default: break
         }
         if field == .nutClearance || field == .gearThinning { return 0.01 }

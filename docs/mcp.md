@@ -876,7 +876,7 @@ In a new document, preview these steps to arrange tabs around a semicircle. The 
 ]
 ```
 
-The source stays in place. Copies rotate by the change in tangent and carry the source's offset from the starting point. Set `keepOrientation: true` to translate each copy without rotation. Open paths include both endpoints. With `reverse: true` the reference point moves to the other end, so an offset source can produce a different layout. Circles start at local +X, proceed counterclockwise by default or clockwise when reversed, and skip the duplicate endpoint.
+The source stays in place. Copies rotate by the change in tangent and carry the source's offset from the starting point. Set `keepOrientation: true` to translate each copy without rotation. By default, the pattern fits the entire path and includes both endpoints on open curves. Use [fixed pitch](#set-a-fixed-pitch) to control the distance between positions. With `reverse: true` the reference point moves to the other end, so an offset source can produce a different layout. Circles start at local +X, proceed counterclockwise by default or clockwise when reversed, and skip the duplicate endpoint.
 
 The default `newBody` result returns `copyBodyIDs` in travel order, excluding the source and omitted positions. Use `joinSource` for overlapping copies that form a connected solid. Omissions use unique one-based indices from 2 through 100. Keep at least one copy active. A skipped position beyond the current count stays reserved if the count grows.
 
@@ -903,9 +903,25 @@ Replace the last two steps of the tab example above with these steps to follow a
 
 The preview reports the three saved curve IDs in `segments`, `connected: true`, `closed: false` and a `pathLengthMM` of about 28.566. Spacing uses the full route length. With position 2 omitted, the first copy is at position 3, halfway around the bend and rotated 45°. The last tab is centered at (26, 16) mm and rotated 90°.
 
-Use `reverse: true` to traverse the whole route backward. A closed loop keeps its start and spaces the copies evenly around the loop, with one tab at the seam. The `segments` list stays in the original order.
+Use `reverse: true` to traverse the whole route backward. A closed loop keeps its start and places the source at the seam. The `segments` list stays in the original order.
 
 On a `replace` call, omit `connected` to keep the saved curve IDs. If you extend the sketch, send `connected: true` to retrace the route and include the extension. Send `connected: false` to use the first curve alone. When switching to a different sketch or starting curve on a connected pattern, specify which behavior to use.
+
+#### Set a fixed pitch
+
+Supply `count` and `pitch` to space positions a fixed distance apart along the curve. Try replacing the last step of the connected example with this one.
+
+```json
+{"command":"maccad_path_pattern","as":"tabs","arguments":{
+  "target":"$seed.bodyID","sketch":"$track","entity":"$track.entityIDs.lead",
+  "connected":true,"count":5,"pitch":6,"formulas":{"count":"stations"}}}
+```
+
+The five positions lie 0, 6, 12, 18 and 24 mm along the 28.566 mm route. The preview reports `fit: false`, `pitchMM: 6` and `spacingMM: 6`. Set `reverse: true` to measure from the other end. The pitch must be at least 0.001 mm. The last position, even if omitted, must fit within the open path or leave at least 0.001 mm before a closed path repeats.
+
+To drive the pitch from a length parameter named `spacing`, include `"formulas":{"pitch":"spacing"}` on a `replace` call. Supply a numeric `pitch` as well when first enabling fixed spacing. Editing only `count` preserves the pitch and its formula. Editing only `pitch` preserves the count and its formula. A numeric value replaces its own binding unless you resend that formula. An empty `formulas` object clears both bindings.
+
+Send `fit: true` without a pitch or pitch formula to return to fitted spacing. This clears the saved pitch and its binding. The preview always reports the effective `spacingMM`. In fit mode it equals `pathLengthMM / (count − 1)` on an open route or `pathLengthMM / count` on a loop.
 
 ### Sweep a section along a route
 

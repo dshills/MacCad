@@ -604,7 +604,10 @@ extension Feature.Parameters {
             if p.reverseDistance != nil { fields.append((.reverseDistance, .length)) }
             if p.draftAngle != nil { fields.append((.extrudeDraftAngle, .angle)) }
             return fields + patternFields(p.pattern)
-        case .pathPattern: return [(.instances, .number)]
+        case .pathPattern(let p):
+            var fields: [(ModelInputError.Field, ParameterKind)] = [(.instances, .number)]
+            if p.pitch != nil { fields.append((.pathDistance, .length)) }
+            return fields
         case .bodyPattern(let p):
             var fields = patternFields(p.pattern)
             if p.axialStep != nil { fields.append((.axialStep, .length)) }
@@ -853,7 +856,8 @@ extension Feature.Parameters {
             return .pathPattern(try BodyPathPatternParameters(entity: p.entity, count: count(.instances, p.count),
                                                               reverse: p.reverse, keepOrientation: p.keepOrientation,
                                                               result: p.result, omittedInstances: p.omittedInstances,
-                                                              continuation: p.continuation))
+                                                              continuation: p.continuation,
+                                                              pitch: p.pitch.map { value(.pathDistance, $0) }))
         case .bodyPattern(let p):
             let pattern = try resolvedPattern(p.pattern)
             let step = p.axialStep.map { value(.axialStep, $0) }

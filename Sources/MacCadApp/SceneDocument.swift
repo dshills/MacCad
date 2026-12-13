@@ -9617,6 +9617,7 @@ final class SceneDocument: ObservableObject {
             draft.pathPatternEntity = p.entity
             draft.connectedPathPattern = !p.continuation.isEmpty
             draft.pathPatternContinuation = p.continuation
+            if let pitch = p.pitch { draft.loadPathPitch(pitch, unit: unit) }
             draft.circularCount = String(p.count)
             draft.reversePathPattern = p.reverse
             draft.keepPatternOrientation = p.keepOrientation
@@ -9893,6 +9894,29 @@ final class SceneDocument: ObservableObject {
             $0.profile = profile
             $0.pathPatternEntity = entity
             updatePathPatternRoute(&$0)
+        }
+    }
+
+    func fittedPathMetrics(for command: ModelCommand) -> PathPatternMetrics? {
+        guard command.kind == .pathPattern, let profile = command.profile,
+              let sketch = authoringPart.sketches[profile]?.solution.sketch else { return nil }
+        var fitted = command
+        fitted.fixedPathPitch = false
+        guard let path = try? fitted.pathPatternParameters(unit: unit) else { return nil }
+        return try? PathPatternMetrics(path, in: sketch)
+    }
+
+    func setFixedPathPitch(_ enabled: Bool) {
+        guard let command, command.kind == .pathPattern, command.fixedPathPitch != enabled else { return }
+        changeCommand(livePreview: command.target != nil && command.pathPatternEntity != nil) { draft in
+            if enabled, draft.pathPitch.isEmpty {
+                let metrics = fittedPathMetrics(for: draft)
+                let pitch = metrics.map { min($0.spacing, $0.maximumPitch) } ?? 1
+                draft.loadPathPitch(max(SketchParameters.pathDistanceRange.lowerBound, pitch), unit: unit)
+            } else {
+                // Keep a previous pitch or formula available when comparing layouts.
+                draft.fixedPathPitch = enabled
+            }
         }
     }
 

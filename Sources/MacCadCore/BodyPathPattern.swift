@@ -12,9 +12,12 @@ public struct BodyPathPatternParameters: Codable, Equatable, Sendable {
     public let omittedInstances: Set<Int>
     /// Ordered, persistent identities of the curves following the selected edge.
     public let continuation: [CADID]
+    /// Distance along the path in millimeters. When omitted, distribute over the whole path.
+    public let pitch: Double?
 
     public init(entity: CADID, count: Int, reverse: Bool = false, keepOrientation: Bool = false,
-                result: BodyCopyResult = .newBody, omittedInstances: Set<Int> = [], continuation: [CADID] = []) throws {
+                result: BodyCopyResult = .newBody, omittedInstances: Set<Int> = [], continuation: [CADID] = [],
+                pitch: Double? = nil) throws {
         guard continuation.count < SweepParameters.pathCountRange.upperBound,
               Set(continuation).count == continuation.count, !continuation.contains(entity) else {
             throw ModelInputError("Use up to 16 distinct path curves.", fields: .path)
@@ -22,6 +25,9 @@ public struct BodyPathPatternParameters: Codable, Equatable, Sendable {
         let copyPositions = 2...CutPattern.maximumInstances
         guard copyPositions.contains(count) else {
             throw ModelInputError("A path pattern needs 2 to \(CutPattern.maximumInstances) positions.", fields: .instances)
+        }
+        if let pitch, !pitch.isFinite || pitch < SketchParameters.pathDistanceRange.lowerBound {
+            throw ModelInputError("Enter a path pitch of at least 0.001 mm.", fields: .pathDistance)
         }
         guard omittedInstances.allSatisfy(copyPositions.contains) else {
             throw ModelInputError("Omit only copy positions. The source must stay active.", fields: .instances)
@@ -36,17 +42,19 @@ public struct BodyPathPatternParameters: Codable, Equatable, Sendable {
         self.result = result
         self.omittedInstances = omittedInstances
         self.continuation = continuation
+        self.pitch = pitch
     }
 
     public init(from decoder: Decoder) throws {
         let object = try decoder.wireContainer(requiring: ["entity", "count", "reverse", "keepOrientation", "result",
-                                                          "omittedInstances", "continuation"])
+                                                          "omittedInstances", "continuation", "pitch"])
         let omissions: [Int] = try object.getPresent("omittedInstances") ?? []
         let positions = Set(omissions)
         guard positions.count == omissions.count else { throw SketchError.invalid("Duplicate path pattern omission.") }
         try self.init(entity: object.get("entity"), count: object.get("count"), reverse: object.getPresent("reverse") ?? false,
                       keepOrientation: object.getPresent("keepOrientation") ?? false, result: object.getPresent("result") ?? .newBody,
-                      omittedInstances: positions, continuation: object.getPresent("continuation") ?? [])
+                      omittedInstances: positions, continuation: object.getPresent("continuation") ?? [],
+                      pitch: object.getPresent("pitch"))
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -58,6 +66,7 @@ public struct BodyPathPatternParameters: Codable, Equatable, Sendable {
         if result != .newBody { try object.encode(result, forKey: "result") }
         if !omittedInstances.isEmpty { try object.encode(omittedInstances.sorted(), forKey: "omittedInstances") }
         if !continuation.isEmpty { try object.encode(continuation, forKey: "continuation") }
+        try object.encodeIfPresent(pitch, forKey: "pitch")
     }
 
     public static func supports(_ entity: SketchEntity) -> Bool { entity.contributesToProfile }
@@ -138,6 +147,36 @@ public struct BodyPathPatternParameters: Codable, Equatable, Sendable {
     public func pathLength(in draft: SketchDraft) throws -> Double { try resolve(in: draft).lengths().reduce(0, +) }
     public func isClosed(in draft: SketchDraft) throws -> Bool { try resolve(in: draft).closed }
 
+    public func spacing(in draft: SketchDraft) throws -> Double {
+        let route = try resolve(in: draft)
+        return try spacing(for: route, length: route.lengths().reduce(0, +))
+    }
+
+    private func spacing(for route: Route, length: Double) throws -> Double {
+        let minimum = SketchParameters.pathDistanceRange.lowerBound
+        if let pitch {
+            // Skipped positions retain their traveled distance, even at the end of the pattern.
+            let travel = pitch * Double(count - 1)
+            let limit = route.closed ? length - minimum : length
+            let hasSpline = route.spans.contains { $0.edge.curve.kind == .spline }
+            let roundoff = 16 * length.ulp + (hasSpline ? max(1e-9, length * 1e-13) : 0)
+            guard travel <= limit + roundoff else {
+                let message = route.closed
+                    ? "Reduce the pitch or count to leave at least 0.001 mm before the path repeats."
+                    : "Reduce the pitch or count to keep the last position on the path."
+                throw ModelInputError(message, fields: .pathDistance, .instances)
+            }
+            return pitch
+        }
+        let spacing = length / Double(route.closed ? count : count - 1)
+        // Existing complete circles use angular divisions, including small radii.
+        guard route.spans[0].edge.curve.kind == .circle || spacing >= minimum else {
+            throw ModelInputError("Reduce the count or lengthen the path to space positions at least 0.001 mm apart.",
+                                  fields: .instances, .path)
+        }
+        return spacing
+    }
+
     public func stationPoints(on entity: SketchEntity) throws -> [Point2] {
         try stationPoints(in: SketchDraft(entities: [entity]))
     }
@@ -152,6 +191,8 @@ public struct BodyPathPatternParameters: Codable, Equatable, Sendable {
     private func stations(in draft: SketchDraft, frame: SketchFrame) throws -> [Station] {
         let route = try resolve(in: draft)
         let lengths = try route.lengths()
+        let total = lengths.reduce(0, +)
+        let step = try spacing(for: route, length: total)
         var index = 0
         do {
             let curve = route.spans[0].edge.curve
@@ -159,37 +200,32 @@ public struct BodyPathPatternParameters: Codable, Equatable, Sendable {
                 // A closed route starts on +X in both directions and never repeats the seam.
                 let sign = reverse ? -1.0 : 1.0
                 return try (0..<count).map { position in
-                    let angle = sign * (Double(position) / Double(count)) * (2 * .pi)
+                    let turns = pitch == nil ? Double(position) / Double(count) : step * Double(position) / total
+                    let angle = sign * turns * (2 * .pi)
                     let station = try SketchFrame.perpendicularToPath(curve, at: .customAngle, in: frame, circleAngle: angle)
                     return (station.origin, sign * station.normal)
                 }
-            }
-            let total = lengths.reduce(0, +)
-            let spacing = total / Double(route.closed ? count : count - 1)
-            guard spacing >= SketchParameters.pathDistanceRange.lowerBound else {
-                throw ModelInputError("Reduce the count or lengthen the path to space positions at least 0.001 mm apart.",
-                                      fields: .instances, .path)
             }
             // Resolve numerical ties at a joint to the outgoing span. The sketch joining
             // tolerance is too large here and would snap nearby stations to the corner.
             let roundoff = max(1e-9, 16 * total.ulp)
             var prefix = 0.0
             return try (0..<count).map { position in
-                let distance = spacing * Double(position)
+                let distance = step * Double(position)
                 while index + 1 < lengths.count, distance + roundoff >= prefix + lengths[index] {
                     prefix += lengths[index]
                     index += 1
                 }
                 let span = route.spans[index]
                 let local = distance - prefix
-                let last = !route.closed && position == count - 1
-                if local <= roundoff || last {
-                    let endpoint: SketchPathEndpoint = last != span.fromEnd ? .end : .start
+                let atEnd = !route.closed && distance + roundoff >= total
+                if local <= roundoff || atEnd {
+                    let endpoint: SketchPathEndpoint = atEnd != span.fromEnd ? .end : .start
                     let station = try SketchFrame.perpendicularToPath(span.edge.curve, at: endpoint, in: frame)
                     // Preserve the original seam even when the closing endpoints differ by sketch tolerance.
                     if position == 0, let seam = route.seam { return (frame.world(seam), station.normal) }
                     // At the open route's end the incoming tangent points out of the curve.
-                    return (station.origin, last ? -station.normal : station.normal)
+                    return (station.origin, atEnd ? -station.normal : station.normal)
                 }
                 let station = try SketchFrame.pathStation(span.edge.curve, fromEnd: span.fromEnd, distance: local,
                                                           length: lengths[index], in: frame)

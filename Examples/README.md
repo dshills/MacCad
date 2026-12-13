@@ -13,6 +13,7 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | Fold and punch stock | [Drive the Phoenix bends](#47-phoenix-folded-heat-sink) | [Clip and notch Merope](#123-merope-roller-cradle) |
 | Form a return | [Fold Maia’s open hems](#126-maia-cassette-rack) | [Curl the Calypso hinge](#130-calypso-hinge) |
 | Hollow curved stock | [Shell the Polaris dome](#124-polaris-sensor-dome) | [Open both ends of Adhara](#127-adhara-spherical-coupling) |
+| Set a fixed distance between copies | [Adjust the contact spacing on a rotor](#154-electra-contact-rotor) | [Fixed Pitch](../docs/solid-modeling.md#set-a-fixed-pitch) |
 | Follow a connected route | [Fit more shoes around an oval track](#153-bellatrix-indexing-loop) | [Connected Curves](../docs/solid-modeling.md#follow-connected-curves) |
 | Space copies along a sketch curve | [Add slats around an S bend](#152-alhena-s-curve-conveyor) | [Path Pattern](../docs/solid-modeling.md#pattern-a-body-along-a-sketch-curve) |
 | Pattern bodies along a helix | [Twist a 21-vane rotor](#151-antares-helical-rotor) | [Helical Body Pattern](../docs/solid-modeling.md#pattern-bodies-along-a-helix) |
@@ -1897,3 +1898,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. Open a copy and edit **Shoes around loop**. The route has two straight runs and four quarter-circle arcs. Check **Spacing on Path**, then cancel the edit.
 2. In **Model → Parameters…**, change `shoe_count` from **20 to 32**. Twelve new shoes appear, each with a copper collar and a silver pivot.
 3. Choose **Top**. The spacing along the rail falls from **23.57 mm to 14.73 mm**. Follow the lower straight run into the right bend. The shoes rotate as they enter the curve and the spacing continues across the start of the loop.
+
+### 154 Electra Contact Rotor
+
+[Editable contact rotor](154%20Electra%20Contact%20Rotor.maccad) · [Fixed Pitch](../docs/solid-modeling.md#set-a-fixed-pitch) · [MCP](../docs/mcp.md#set-a-fixed-pitch)
+
+| 13 mm pitch | 17 mm pitch |
+| --- | --- |
+| [![Twenty copper contacts on a circular track with an open sector](screenshots/154-electra.png)](screenshots/154-electra.png) | [![The same contacts spread farther around the index boss](screenshots/154-electra-close.png)](screenshots/154-electra-close.png) |
+
+1. Open a copy and choose **Top**. Notice the blue index boss in the gap between the first and last copper contacts.
+2. In **Model → Parameters…**, change `contact_pitch` from **13 mm to 17 mm**. The first contact stays put. The other 19 spread counterclockwise around the track, carrying their silver rivets with them.
+3. Edit **Contact pitch**. On this 60 mm radius, **Seam Gap** falls from **129.99 mm to 53.99 mm**. This is the distance between contact centers along the circle.

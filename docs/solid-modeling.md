@@ -416,6 +416,14 @@ MacCad remembers the individual curves when you apply the pattern. After extendi
 
 In [Bellatrix Indexing Loop](../Examples/README.md#153-bellatrix-indexing-loop) the shoes, collars and pivots all follow the same six curves. See [Connected curves through MCP](mcp.md#follow-connected-sketch-curves).
 
+### Set a fixed pitch
+
+In **Path Pattern**, choose **Instances**, turn on **Fixed Pitch** and enter **Pitch** as a length or a parameter. The first position holds the original. Each subsequent position advances by that distance along the path, including any position you skip. Adding a position leaves earlier copies where they are.
+
+For example, five positions at a pitch of 20 mm occupy 80 mm of the path. On an open path, **Unused Length** measures the distance left at the end. On a loop, **Seam Gap** measures the distance along the path from the last position back to the first. Leave at least 0.001 mm at the seam. This check measures positions, so use the clearance tools to check whether the actual parts fit.
+
+Turn off **Fixed Pitch** to distribute the same count evenly across the whole path. Try [Electra Contact Rotor](../Examples/README.md#154-electra-contact-rotor) or [set the pitch through MCP](mcp.md#set-a-fixed-pitch).
+
 ## Move and rotate a body in the viewport
 
 Select one visible solid and start **Move / Rotate → By Axes**. Drag an **X**, **Y**, or **Z** arrow to move along a world axis. Drag a colored ring to adjust its matching Rotation field around the selected **Rotation Pivot**. Release to rebuild the native Preview, then choose **Apply** to commit the change in one Undo step. Dragging a linked field adds an adjustment to its expression.

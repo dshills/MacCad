@@ -1572,7 +1572,8 @@ final class CutWorkflowTests: XCTestCase {
         let extensionRail = SketchEntity(.line(Point2(96, 0), Point2(48, 0)))
         let guide = Feature.sketch(.init(entities: [other, extensionRail, rail]), name: "Drive path")
         try await append(guide, to: history)
-        try await setParameters([.init(name: "rollers", kind: .number, formula: try .init("5", unit: .mm))], in: history)
+        try await setParameters([.init(name: "rollers", kind: .number, formula: try .init("5", unit: .mm)),
+                                 .init(name: "roller_pitch", kind: .length, formula: try .init("20 mm", unit: .mm))], in: history)
         let doc = try await openDocument(copyOf: history.current.package)
         defer { doc.cancelOperations() }
         doc.selectBody(stock.id)
@@ -1608,6 +1609,19 @@ final class CutWorkflowTests: XCTestCase {
         doc.editFeature(feature.id)
         XCTAssertEqual(doc.command?.connectedPathPattern, true)
         XCTAssertEqual(doc.command?.pathPatternContinuation, [extensionRail.id])
+        doc.setFixedPathPitch(true)
+        await doc.waitUntilIdle()
+        XCTAssertEqual(try XCTUnwrap(doc.viewportPathPatternGuide).parameters.pitch, 24)
+        await doc.changeAndWait { $0.pathPitch = "25 mm" }
+        XCTAssertFalse(doc.canApplyPreview)
+        await doc.changeAndApply { $0.pathPitch = "roller_pitch" }
+        doc.editFeature(feature.id)
+        XCTAssertEqual(doc.command?.fixedPathPitch, true)
+        XCTAssertEqual(doc.command?.pathPitch, "roller_pitch")
+        XCTAssertEqual(try XCTUnwrap(doc.viewportPathPatternGuide).points().map(\.x), [0, 20, 40, 60, 80])
+        doc.setFixedPathPitch(false)
+        await doc.waitUntilIdle()
+        XCTAssertEqual(try XCTUnwrap(doc.viewportPathPatternGuide).points().map(\.x), [0, 24, 48, 72, 96])
         doc.cancelCommand()
         history.open(try await history.prepareOpen(doc.part.package))
         let saved = try await roundTrip(history, named: "Drive path.maccad")
@@ -1626,7 +1640,7 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertNotEqual(p.continuation.first, extensionRail.id)
         XCTAssertTrue(project.sketches[sketch]?.solution.sketch.entities.contains { $0.id == p.continuation.first } == true)
         let copies = project.bodies.filter { $0.version.featureId == copy.id }
-        XCTAssertEqual(copies.map { $0.scene.properties.minimum.x }.sorted(), [24, 72, 96])
+        XCTAssertEqual(copies.map { $0.scene.properties.minimum.x }.sorted(), [20, 60, 80])
         for body in copies {
             XCTAssertNotNil(project.independentBodyCopy(body.version, producedBy: copy))
         }
