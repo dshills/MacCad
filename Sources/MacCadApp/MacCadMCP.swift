@@ -1892,13 +1892,14 @@ struct MacCadMCP {
                 receipt["maximumBoreDiameterMM"] = gear.maximumBoreDiameter
             }
             receipt["pitchDiameterMM"] = gear.pitchDiameter
+            receipt["basePitchMM"] = gear.basePitch
             receipt["pitchToothThicknessMM"] = gear.pitchToothThickness
             receipt["toothThinningMM"] = gear.toothThinning
             receipt["phaseDegrees"] = gear.phase * 180 / .pi
             receipt["tipDiameterMM"] = gear.tipDiameter
             receipt["rootDiameterMM"] = gear.rootDiameter
             receipt["outsideDiameterMM"] = gear.outsideDiameter
-            receipt["pressureAngleDegrees"] = SpurGearParameters.pressureAngle * 180 / .pi
+            receipt["pressureAngleDegrees"] = gear.pressureAngleRadians * 180 / .pi
         }
         if command == .gearRack, let editedFeature, case .gearRack(let rack) = editedFeature.parameters {
             receipt["teeth"] = rack.teeth
@@ -1908,10 +1909,11 @@ struct MacCadMCP {
             receipt["toothThinningMM"] = rack.toothThinning
             receipt["travelMM"] = rack.travel
             receipt["circularPitchMM"] = rack.circularPitch
+            receipt["basePitchMM"] = rack.basePitch
             receipt["pitchToothThicknessMM"] = rack.pitchToothThickness
             receipt["lengthMM"] = rack.length
             receipt["overallHeightMM"] = rack.overallHeight
-            receipt["pressureAngleDegrees"] = GearRackParameters.pressureAngle * 180 / .pi
+            receipt["pressureAngleDegrees"] = rack.pressureAngleRadians * 180 / .pi
         }
         if command == .helicalCoil, let editedFeature, case .helicalCoil(let coil) = editedFeature.parameters {
             receipt["meanDiameterMM"] = coil.meanDiameter

@@ -13,6 +13,7 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | Fold and punch stock | [Drive the Phoenix bends](#47-phoenix-folded-heat-sink) | [Clip and notch Merope](#123-merope-roller-cradle) |
 | Form a return | [Fold Maia’s open hems](#126-maia-cassette-rack) | [Curl the Calypso hinge](#130-calypso-hinge) |
 | Hollow curved stock | [Shell the Polaris dome](#124-polaris-sensor-dome) | [Open both ends of Adhara](#127-adhara-spherical-coupling) |
+| Match a gear and rack | [Adjust two sets of teeth with one angle](#159-hadar-index-drive) | [Pressure Angle](../docs/solid-modeling.md#match-pressure-angles) |
 | Fit a key to a shaft and hub | [Widen the key and both slots together](#158-regor-keyed-hub) | [Dimensioned Keyway](../docs/sketching.md#sketch-a-keyed-shaft-or-bore) |
 | Build an internal ring gear | [Turn the sun of a planetary drive](#157-ankaa-planetary-drive) | [Internal gears](../docs/solid-modeling.md#build-an-internal-ring-gear) |
 | Drive a curved guide with dimensions | [Extend a gauge beyond a half turn](#156-suhail-travel-gauge) | [Dimensioned Arc](../docs/sketching.md#sketch-a-dimensioned-arc) |
@@ -1962,3 +1963,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. Open a copy and choose **Top**. Find the copper key between the silver shaft and the bronze bushing.
 2. In **Model → Parameters…**, change `key_width` from **6 mm to 14 mm**. The slot in the shaft widens to **14.2 mm** and the slot in the bushing widens to **14.3 mm**.
 3. In **Measure → Interference**, compare **Parallel key** with **Slotted shaft**, then with **Keyed bushing**. The minimum gaps remain **0.10 mm** and **0.15 mm**, respectively.
+
+### 159 Hadar Index Drive
+
+[Editable index drive](159%20Hadar%20Index%20Drive.maccad) · [Pressure Angle](../docs/solid-modeling.md#match-pressure-angles) · [MCP](../docs/mcp.md#match-the-pressure-angle)
+
+| 14.5° | 25° |
+| --- | --- |
+| [![Hadar with the copper pinion above the blue rack](screenshots/159-hadar.png)](screenshots/159-hadar.png) | [![Rack teeth with a broader base and narrower tips](screenshots/159-hadar-steep.png)](screenshots/159-hadar-steep.png) |
+
+1. Open a copy and choose **Top**. Zoom in where the pinion meets the rack. In **Model → Parameters…**, change `mesh_angle` from **14.5° to 25°**.
+2. The rack teeth narrow at the tips. The pinion still has a **64 mm** pitch diameter. Check **Base Pitch** on both parts. It decreases from about **6.083 mm** to **5.6945 mm**.
+3. Use **Measure → Interference** to compare **Index pinion** with **Index rack**. In this position, the minimum gap drops from about **0.194 mm** to **0.181 mm**.

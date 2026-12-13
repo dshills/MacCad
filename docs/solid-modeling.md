@@ -228,11 +228,22 @@ For a blocked Thread, choose **Replace Reference**. MacCad opens the picker for 
 1. Press **Command-K** and choose **Spur Gear**. The gear starts at the component’s XY origin and grows along +Z. By default its first tooth points along +X.
 2. Choose **Teeth** (18–60) and **Module** (0.5–5 mm). The pitch diameter is the tooth count times the module. The tips add two modules to that diameter and the roots subtract 2.5 modules.
 3. Enter **Face Width** and a **Bore Diameter**. Use zero for a solid center. A bore must leave at least 0.1 mm between its edge and the tooth roots. Check the calculated diameters, then preview and apply.
-4. To position a pair, use the same module for both. Start with half the sum of their pitch diameters as the center distance. For an even tooth count on the right, rotate the right wheel through half a tooth pitch (180° divided by its tooth count) to put a gap opposite the left gear’s first tooth. Use **Move / Rotate** for placement.
+4. To position a pair, use the same module and pressure angle for both. Start with half the sum of their pitch diameters as the center distance. For an even tooth count on the right, rotate the right wheel through half a tooth pitch (180° divided by its tooth count) to put a gap opposite the left gear’s first tooth. Use **Move / Rotate** for placement.
 
 [Mizar Spur Drive](../Examples/README.md#142-mizar-spur-drive) places two module 2 mm gears 52.2 mm apart, with the 32-tooth wheel turned 5.625°. Both widths use the same named parameter. Open the [MCP walkthrough](mcp.md#create-and-edit-a-spur-gear) to automate a gear.
 
-The 20° involute flanks use fitted curves with sharp roots. The default profile has zero tooth thinning and no root fillets. Check clearance through the required travel before relying on a fit.
+The involute flanks use fitted curves with sharp roots. The default profile has zero tooth thinning and no root fillets. Check clearance through the required travel before relying on a fit.
+
+### Match pressure angles
+
+When pairing a **Spur Gear** with another gear or a **Gear Rack**, give both the same **Module** and **Pressure Angle**. The angle controls the slope of each rack tooth and the shape of each gear flank. Changing it leaves the pitch diameter and rack length fixed.
+
+1. In **Model → Parameters…**, add an angle named `mesh_angle`. Start at **20°**, the default for existing models.
+2. In both features enter `mesh_angle` under **Pressure Angle**. Compare **Base Pitch** in the two previews. This is the spacing between successive tooth contacts along the line of action. For a 2 mm module at 20°, expect about **5.904 mm** on both parts.
+3. Try values from **14.5° to 25°**. Smaller angles require more teeth. At 14.5° use at least **32 teeth** on an external gear. No supported ring gear fits that angle. At 15° a ring needs at least **59 teeth**.
+4. After a change, use **Measure → Interference** to check the actual gap. Equal base pitches alone cannot confirm clearance.
+
+Try [Hadar Index Drive](../Examples/README.md#159-hadar-index-drive) or [set the angle through MCP](mcp.md#match-the-pressure-angle).
 
 ### Set tooth clearance and phase
 
@@ -248,7 +259,7 @@ Choose **Spur Gear** and select **Internal**. Enter **34–60 teeth**, a **Modul
 
 For a 54-tooth ring with a 2 mm module, the pitch diameter is 108 mm. The tips lie on a 104 mm diameter and the roots on a 113 mm diameter. A 9 mm rim gives a 131 mm outside diameter. Increasing the rim leaves all the tooth surfaces in place.
 
-For a pinion of the same module inside the ring, start with half the **difference** of their pitch diameters as the axis separation. Use **Phase** to face a gap toward a tooth. Check clearances at multiple positions, especially with small tooth counts. The fitted involute flanks and sharp roots describe nominal geometry.
+For a pinion of the same module and pressure angle inside the ring, start with half the **difference** of their pitch diameters as the axis separation. Use **Phase** to face a gap toward a tooth. Check clearances at multiple positions, especially with small tooth counts. The fitted involute flanks and sharp roots describe nominal geometry.
 
 In [Ankaa Planetary Drive](../Examples/README.md#157-ankaa-planetary-drive), three pinions run on fixed centers between a sun and the ring. See [Internal ring gears through MCP](mcp.md#create-an-internal-ring-gear).
 
@@ -259,7 +270,7 @@ In [Ankaa Planetary Drive](../Examples/README.md#157-ankaa-planetary-drive), thr
 3. Enter **Base Thickness** for the material below the roots. The tooth tips sit one module above the pitch line and the roots sit 1.25 modules below it. **Tooth Thinning** reduces the tooth width at the pitch line.
 4. Enter **Travel** to shift the rack midpoint along X. A positive value moves it right in Top view. Preview and apply.
 
-Pair a rack with a [spur gear](#build-a-spur-gear) of the same module and 20° pressure angle. Place the center of the pinion one pitch radius above the rack’s pitch line. Align a pinion tooth with a rack gap. In [Mintaka Opposed Racks](../Examples/README.md#144-mintaka-opposed-racks) the pinion pitch radius is 24 mm. Its **Phase** formula `stroke / 24 mm * 1 rad` converts a length into a rotation. Both racks use `stroke` as **Travel**, and the rear rack has a 180° placement rotation.
+Pair a rack with a [spur gear](#build-a-spur-gear) of the same module and [pressure angle](#match-pressure-angles). Place the center of the pinion one pitch radius above the rack’s pitch line. Align a pinion tooth with a rack gap. In [Mintaka Opposed Racks](../Examples/README.md#144-mintaka-opposed-racks) the pinion pitch radius is 24 mm. Its **Phase** formula `stroke / 24 mm * 1 rad` converts a length into a rotation. Both racks use `stroke` as **Travel**, and the rear rack has a 180° placement rotation.
 
 The rack has straight flanks and sharp roots. A parameter edit sets one position. Check for collisions at the positions you need. See the [MCP example](mcp.md#create-and-edit-a-gear-rack) for the same setup with one rack.
 

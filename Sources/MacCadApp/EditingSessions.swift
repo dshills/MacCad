@@ -46,7 +46,7 @@ private extension ModelInputError.Field {
              .chamferAngle, .floorThickness, .outwardThickness, .rotation, .translation, .pivot, .alignmentGap, .alignmentTwist,
              .columnSpacing, .rowSpacing, .patternCenterX, .patternCenterY, .sweep, .axialStep, .pathDistance,
              .threadDiameter, .threadPitch, .threadLength, .threadStartOffset, .fitClearance, .nutClearance,
-             .gearModule, .gearBore, .gearRim, .gearThinning, .gearPhase, .rackBase, .rackTravel,
+             .gearModule, .gearBore, .gearRim, .gearThinning, .gearPhase, .gearPressure, .rackBase, .rackTravel,
              .coilDiameter, .coilWire, .coilWall, .coilPitch, .coilPhase: true
         default: false
         }
@@ -1429,7 +1429,10 @@ struct ModelCommand: Equatable {
     var sheet = SheetMetalDraft()
     var leadScrewFamily = LeadScrewFamily.trapezoidal, leadScrewHand = LeadScrewHand.right
     var internalGear = false
-    private var previousExternalTeeth: String?
+    private struct RingSeed: Equatable {
+        let externalTeeth, ringTeeth: String
+    }
+    private var ringSeed: RingSeed?
     var coilHand = LeadScrewHand.right, coilHollow = false
     var fastenerSize = HolePreset.Size.m3
     var draftNeutral: String?, draftWalls: [String] = [], draftWallChoices: [String] = []
@@ -1516,6 +1519,7 @@ struct ModelCommand: Equatable {
     var gearRim: String { get { fields[.gearRim] } set { fields[.gearRim] = newValue } }
     var gearThinning: String { get { fields[.gearThinning] } set { fields[.gearThinning] = newValue } }
     var gearPhase: String { get { fields[.gearPhase] } set { fields[.gearPhase] = newValue } }
+    var gearPressure: String { get { fields[.gearPressure] } set { fields[.gearPressure] = newValue } }
     var rackBase: String { get { fields[.rackBase] } set { fields[.rackBase] = newValue } }
     var rackTravel: String { get { fields[.rackTravel] } set { fields[.rackTravel] = newValue } }
 
@@ -1524,9 +1528,13 @@ struct ModelCommand: Equatable {
         return internalGear ? SpurGearParameters.internalTeethRange : SpurGearParameters.teethRange
     }
 
+    var gearPressureRange: ClosedRange<Double> {
+        kind == .gearRack ? GearRackParameters.pressureAngleRange : SpurGearParameters.pressureAngleRange
+    }
+
     mutating func loadSpurGear(_ parameters: SpurGearParameters?, unit: LengthUnit) {
         internalGear = parameters?.isInternal ?? false
-        previousExternalTeeth = nil
+        ringSeed = nil
         gearTeeth = String(parameters?.teeth ?? 24)
         fields.setLoaded(parameters?.module ?? 2, for: .gearModule, unit: unit)
         fields.setLoaded(parameters?.faceWidth ?? 8, for: .amount, unit: unit)
@@ -1534,23 +1542,30 @@ struct ModelCommand: Equatable {
         fields.setLoaded(parameters?.rimThickness ?? 5, for: .gearRim, unit: unit)
         fields.setLoaded(parameters?.toothThinning ?? 0, for: .gearThinning, unit: unit)
         fields.setLoaded(parameters?.phase ?? 0, for: .gearPhase, ofAngle: true, unit: unit)
+        fields.setLoaded(parameters?.pressureAngleRadians ?? SpurGearParameters.pressureAngle,
+                         for: .gearPressure, ofAngle: true, unit: unit)
     }
 
     mutating func setInternalGear(_ enabled: Bool, unit: LengthUnit) {
         guard kind == .spurGear, enabled != internalGear else { return }
         internalGear = enabled
-        // Seed a valid ring without replacing a formula or losing the original count on a round trip.
-        let seed = "40"
         if enabled {
             guard fields.formula(for: gearTeeth, field: .gearTeeth) == nil,
                   Dimensions.isDimensionLiteral(gearTeeth, kind: .number, unit: unit),
-                  let count = Dimensions.integer(gearTeeth), SpurGearParameters.teethRange.contains(count),
-                  !gearTeethRange.contains(count) else { return }
-            previousExternalTeeth = gearTeeth
-            gearTeeth = seed
+                  let count = Dimensions.integer(gearTeeth), SpurGearParameters.teethRange.contains(count) else { return }
+            // A shallow pressure angle needs more teeth. Ask the same validator as the preview.
+            let lower = max(count, gearTeethRange.lowerBound)
+            var candidate = self
+            let seed = (lower...gearTeethRange.upperBound).first { teeth in
+                candidate.gearTeeth = String(teeth)
+                return (try? candidate.resolvedSpurGear(unit: unit)) != nil
+            } ?? lower
+            guard seed != count else { return }
+            ringSeed = RingSeed(externalTeeth: gearTeeth, ringTeeth: String(seed))
+            gearTeeth = String(seed)
         } else {
-            if let previousExternalTeeth, gearTeeth == seed { gearTeeth = previousExternalTeeth }
-            previousExternalTeeth = nil
+            if let ringSeed, gearTeeth == ringSeed.ringTeeth { gearTeeth = ringSeed.externalTeeth }
+            ringSeed = nil
         }
     }
 
@@ -1561,7 +1576,8 @@ struct ModelCommand: Equatable {
                                boreDiameter: includeBore && !internalGear ? dimensionValue(.gearBore, unit: unit) : 0,
                                toothThinning: dimensionValue(.gearThinning, unit: unit),
                                phase: dimensionValue(.gearPhase, unit: unit),
-                               rimThickness: internalGear ? dimensionValue(.gearRim, unit: unit) : nil)
+                               rimThickness: internalGear ? dimensionValue(.gearRim, unit: unit) : nil,
+                               pressureAngleRadians: dimensionValue(.gearPressure, unit: unit))
     }
 
     mutating func loadGearRack(_ parameters: GearRackParameters?, unit: LengthUnit) {
@@ -1571,6 +1587,8 @@ struct ModelCommand: Equatable {
         fields.setLoaded(parameters?.baseThickness ?? 6, for: .rackBase, unit: unit)
         fields.setLoaded(parameters?.toothThinning ?? 0, for: .gearThinning, unit: unit)
         fields.setLoaded(parameters?.travel ?? 0, for: .rackTravel, unit: unit)
+        fields.setLoaded(parameters?.pressureAngleRadians ?? GearRackParameters.pressureAngle,
+                         for: .gearPressure, ofAngle: true, unit: unit)
     }
 
     func resolvedGearRack(unit: LengthUnit) throws -> GearRackParameters {
@@ -1579,7 +1597,8 @@ struct ModelCommand: Equatable {
                                faceWidth: dimensionValue(.amount, unit: unit),
                                baseThickness: dimensionValue(.rackBase, unit: unit),
                                toothThinning: dimensionValue(.gearThinning, unit: unit),
-                               travel: dimensionValue(.rackTravel, unit: unit))
+                               travel: dimensionValue(.rackTravel, unit: unit),
+                               pressureAngleRadians: dimensionValue(.gearPressure, unit: unit))
     }
 
     var coilDiameter: String { get { fields[.coilDiameter] } set { fields[.coilDiameter] = newValue } }
@@ -3012,7 +3031,7 @@ struct ModelCommand: Equatable {
     }
     private func isAngle(_ field: ModelInputError.Field) -> Bool {
         switch field {
-        case .rotation, .alignmentTwist, .chamferAngle, .extrudeDraftAngle, .sweep, .gearPhase, .coilPhase, .reverseAngle: true
+        case .rotation, .alignmentTwist, .chamferAngle, .extrudeDraftAngle, .sweep, .gearPhase, .gearPressure, .coilPhase, .reverseAngle: true
         case .amount: kind == .revolve || kind == .draft
         default: false
         }
@@ -3221,6 +3240,9 @@ struct ModelNumericInput {
         case .gearPhase:
             guard command.kind == .spurGear else { return nil }
             self.init(field, .angle, SpurGearParameters.phaseRange)
+        case .gearPressure:
+            guard command.kind.usesGearDimensions else { return nil }
+            self.init(field, .angle, command.gearPressureRange)
         case .rackBase:
             guard command.kind == .gearRack else { return nil }
             self.init(field, .length, GearRackParameters.baseThicknessRange)
@@ -3290,6 +3312,7 @@ struct ModelNumericInput {
         switch field {
         case .filletMiddlePercent, .filletStationPercent: return 1
         case .coilTurns: return 0.25
+        case .gearPressure: return .pi / 360
         case .coilWall: return 0.01
         case .coilPitch, .coilWire, .pathDistance, .gearRim: return 0.1
         default: break

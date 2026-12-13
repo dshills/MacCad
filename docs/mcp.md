@@ -650,7 +650,7 @@ Review `maccad_plan_status` before applying. This gear has a 48 mm pitch diamete
 
 For external teeth, omit `rimThickness` and choose 18–60 whole teeth, a module of 0.5–5 mm and a face width of 0.1–1,000 mm. Omit `boreDiameter` or use zero for a solid center. A through bore must be at least 0.002 mm in diameter and leave 0.1 mm of material radially below the tooth roots. The preview reports `style: "external"` and `maximumBoreDiameterMM`, which is 42.8 mm here.
 
-The `formulas` object accepts `teeth` as a unitless whole number, `module`, `faceWidth`, `boreDiameter` and `toothThinning` as lengths, and `phaseDegrees` as an angle. Keep numeric inputs alongside formulas. For example, define a length named `shaft_diameter` and add `"formulas":{"boreDiameter":"shaft_diameter"}` to the arguments. Changing that length from 10 to 12 mm enlarges the bore while preserving the tooth profile.
+The `formulas` object accepts `teeth` as a unitless whole number, `module`, `faceWidth`, `boreDiameter` or `rimThickness` and `toothThinning` as lengths, and `phaseDegrees` and `pressureAngleDegrees` as angles. Supply numeric values for required inputs. For example, define a length named `shaft_diameter` and add `"formulas":{"boreDiameter":"shaft_diameter"}` to the arguments. Changing that length from 10 to 12 mm enlarges the bore while preserving the tooth profile.
 
 To edit the gear in place, pass the saved feature ID as `replace`, supply the full definition and omit `componentID`. Resend the formulas you want to keep or pass `"formulas":{}` to clear them. Apply keeps the feature and body IDs.
 
@@ -682,6 +682,20 @@ The preview reports `style: "internal"` and `rimThicknessMM: 3`. Read the diamet
 
 Change `ring_wall` to 5 mm with `maccad_set_parameters`. The outside diameter grows to 87 mm while the tooth dimensions stay fixed. To switch the same feature to external teeth, send its `featureID` as `replace`, omit `rimThickness` and drop the rim formula. For example, use `"formulas":{}` and `"boreDiameter":10` for a 10 mm bore.
 
+#### Match the pressure angle
+
+Use the same module and `pressureAngleDegrees` for mating gears and racks. The default is 20°. Enter a number from 14.5 to 25 or bind `formulas.pressureAngleDegrees` to a shared angle as in the [rack and pinion example](#create-and-edit-a-gear-rack). The preview reports the resolved `pressureAngleDegrees` and `basePitchMM`, calculated as π × module × cos(pressure angle). Changing this angle reshapes the tooth flanks while keeping pitch diameter and circular pitch fixed.
+
+Smaller angles require more teeth. For tooth count `z` and pressure angle `α`, use these limits when choosing a starting size.
+
+| Profile | Tooth count | Angle constraint | Example |
+| --- | --- | --- | --- |
+| External gear | 18–60 | z × sin²(α) ≥ 2 | At 14.5°, use at least 32 teeth. |
+| Internal gear | 34–60 | z × (1 − cos(α)) > 2 | At 15°, use 59 or 60 teeth. At 14.5°, no supported ring fits. |
+| Rack | 2–120 | Full 14.5°–25° range | Match the pinion angle. |
+
+Preview also checks that gear tooth tips, root arcs and any radial root extensions measure at least 0.001 mm. If a span is too short, adjust the tooth count, pressure angle or thinning before applying.
+
 #### Fit two spur gears
 
 Use `toothThinning` to reduce the total tooth thickness along the pitch circle in millimeters. Both flanks share the reduction equally. The range is zero to one quarter of the module. Set `phaseDegrees` from −360° to +360° to turn the first tooth from +X. Positive angles turn counterclockwise about +Z. Both settings default to zero.
@@ -705,14 +719,19 @@ Each gear reports `toothThinningMM`, `phaseDegrees` and `pitchToothThicknessMM`.
 
 Call `maccad_gear_rack` with the document and current revision, or use it in `maccad_preview_plan`. The rack runs along X with its pitch line at Y = 0, teeth pointing toward +Y and face width extending along +Z. The signed `travel` sets the X coordinate of its midpoint. With an even tooth count a gap sits at that midpoint.
 
-This plan places a 24-tooth pinion over a 16-tooth rack. Both use module 2 and a 20° pressure angle. The pinion center sits one pitch radius (24 mm) above the rack's pitch line.
+This plan places a 24-tooth pinion over a 16-tooth rack. Both use module 2 and share a 25° [pressure angle](#match-the-pressure-angle). The pinion center sits one pitch radius (24 mm) above the rack's pitch line.
 
 ```json
 [
+  {"command":"maccad_set_parameters","arguments":{"parameters":[
+    {"name":"mesh_angle","kind":"angle","formula":{"text":"25 deg","lengthUnit":"mm"}}
+  ]}},
   {"command":"maccad_gear_rack","as":"rack",
-   "arguments":{"teeth":16,"module":2,"faceWidth":8,"baseThickness":4,"toothThinning":0.1}},
+   "arguments":{"teeth":16,"module":2,"faceWidth":8,"baseThickness":4,"toothThinning":0.1,
+                "formulas":{"pressureAngleDegrees":"mesh_angle"}}},
   {"command":"maccad_spur_gear","as":"pinion",
-   "arguments":{"teeth":24,"module":2,"faceWidth":8,"boreDiameter":10,"toothThinning":0.1}},
+   "arguments":{"teeth":24,"module":2,"faceWidth":8,"boreDiameter":10,"toothThinning":0.1,
+                "formulas":{"pressureAngleDegrees":"mesh_angle"}}},
   {"command":"maccad_move_body","arguments":{"body":"$pinion.bodyID","translationMM":[0,24,0]}},
   {"command":"maccad_check_clearances","arguments":{"bodyIDs":["$rack.bodyID","$pinion.bodyID"]}}
 ]
@@ -720,7 +739,9 @@ This plan places a 24-tooth pinion over a 16-tooth rack. Both use module 2 and a
 
 In the rack's result, `circularPitchMM` is π × module, about 6.2832 mm. The rack spans 16 pitches, so `lengthMM` is about 100.531 mm. The 4 mm base extends below the tooth roots at Y = −2.5 mm, giving an `overallHeightMM` of 8.5 mm. Each tooth measures about 3.0416 mm at the pitch line (`pitchToothThicknessMM`).
 
-Choose 2–120 whole teeth, a module of 0.5–5 mm and a `faceWidth` and `baseThickness` of 0.1–1,000 mm each. Optional `travel` accepts −10,000 to 10,000 mm. Optional `toothThinning` reduces the total thickness per tooth by up to one quarter of the module. Both default to zero. The `formulas` object accepts all six input names. Use a unitless number for `teeth` and lengths for the other five.
+Both previews report `basePitchMM` of about 5.6945 mm. Change `mesh_angle` to 20° using `maccad_set_parameters`. The base pitch increases to about 5.9043 mm on both parts while the pinion stays at the same center distance.
+
+Choose 2–120 whole teeth, a module of 0.5–5 mm and a `faceWidth` and `baseThickness` of 0.1–1,000 mm each. Optional `travel` accepts −10,000 to 10,000 mm. Optional `toothThinning` reduces the total thickness per tooth by up to one quarter of the module. Both default to zero. The `formulas` object accepts all seven input names. Use a unitless number for `teeth`, an angle for `pressureAngleDegrees` and lengths for the others.
 
 To try another position, set the rack's `travel` to 6.283185307 mm and the pinion's `phaseDegrees` to 15. This advances each by one tooth. These are independent settings. For an in-place edit, pass the saved rack feature ID as `replace`, omit `componentID` and resend the full definition. Keep any desired formulas or explicitly clear them with `"formulas":{}`.
 

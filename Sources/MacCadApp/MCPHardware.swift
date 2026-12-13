@@ -18,12 +18,13 @@ extension MacCadMCP {
 
     private static let gearFields: [String: ModelInputError.Field] = [
         "teeth": .gearTeeth, "module": .gearModule, "faceWidth": .amount, "boreDiameter": .gearBore,
-        "rimThickness": .gearRim, "toothThinning": .gearThinning, "phaseDegrees": .gearPhase
+        "rimThickness": .gearRim, "toothThinning": .gearThinning, "phaseDegrees": .gearPhase,
+        "pressureAngleDegrees": .gearPressure
     ]
 
     private static let rackFields: [String: ModelInputError.Field] = [
         "teeth": .gearTeeth, "module": .gearModule, "faceWidth": .amount, "baseThickness": .rackBase,
-        "toothThinning": .gearThinning, "travel": .rackTravel
+        "toothThinning": .gearThinning, "travel": .rackTravel, "pressureAngleDegrees": .gearPressure
     ]
 
     private static let coilFields: [String: ModelInputError.Field] = [
@@ -52,11 +53,14 @@ extension MacCadMCP {
     private static func gearArguments(teeth: ClosedRange<Int>, module: ClosedRange<Double>, width: ClosedRange<Double>,
                                       fields: [String: ModelInputError.Field]) -> Object {
         let thinning = SpurGearParameters.toothThinningRange(module: module.upperBound)
+        let pressure = SpurGearParameters.pressureAngleRange
         return ["revision": integer, "name": string, "componentID": string, "replace": string,
                 "teeth": ["type": "integer", "minimum": teeth.lowerBound, "maximum": teeth.upperBound] as Object,
                 "module": ["type": "number", "minimum": module.lowerBound, "maximum": module.upperBound] as Object,
                 "faceWidth": ["type": "number", "minimum": width.lowerBound, "maximum": width.upperBound] as Object,
                 "toothThinning": ["type": "number", "minimum": thinning.lowerBound, "maximum": thinning.upperBound] as Object,
+                "pressureAngleDegrees": ["type": "number", "minimum": pressure.lowerBound * 180 / .pi,
+                                         "maximum": pressure.upperBound * 180 / .pi] as Object,
                 "formulas": modelingObject(fields.mapValues { _ in string }, requiring: [])]
     }
 
@@ -68,7 +72,7 @@ extension MacCadMCP {
         arguments["rimThickness"] = ["type": "number", "minimum": rim.lowerBound, "maximum": rim.upperBound] as Object
         arguments["phaseDegrees"] = ["type": "number", "minimum": phase.lowerBound * 180 / .pi,
                                      "maximum": phase.upperBound * 180 / .pi] as Object
-        return tool("spur_gear", "Preview a 20° spur gear at the local XY origin, width along +Z. Lengths are in mm. For an internal ring gear supply 34–60 teeth and rimThickness measured radially outward from the roots. Omit boreDiameter or use zero. A rim formula requires numeric rimThickness. Omit rimThickness for external teeth. External gears can have a solid center or a bore of at least 0.002 mm leaving 0.1 mm radially below the roots. Optional toothThinning reduces tooth thickness at pitch by up to one quarter of the module. Optional phaseDegrees turns the first tooth center counterclockwise from +X about +Z. Both default to zero. To edit, supply replace with the enabled gear feature ID and full definition. Resend formulas to keep them or pass an empty formulas object to clear them.",
+        return tool("spur_gear", "Preview a spur gear at the local XY origin, width along +Z. Lengths are in mm. Use pressureAngleDegrees from 14.5 to 25 (default 20). Match both module and pressure angle on mating parts. The preview reports basePitchMM. Smaller angles require more teeth (at 14.5°, external gears need at least 32 and ring gears are unavailable). For an internal ring gear supply 34–60 teeth and rimThickness measured radially outward from the roots. Omit boreDiameter or use zero. A rim formula requires numeric rimThickness. Omit rimThickness for external teeth. External gears can have a solid center or a bore of at least 0.002 mm leaving 0.1 mm radially below the roots. Optional toothThinning reduces tooth thickness at pitch by up to one quarter of the module. Optional phaseDegrees turns the first tooth center counterclockwise from +X about +Z. Both default to zero. To edit, supply replace with the enabled gear feature ID and full definition. Resend formulas to keep them or pass an empty formulas object to clear them.",
                     arguments, requiring: ["revision", "teeth", "module", "faceWidth"])
     }
 
@@ -78,8 +82,13 @@ extension MacCadMCP {
         let base = GearRackParameters.baseThicknessRange, travel = GearRackParameters.travelRange
         arguments["baseThickness"] = ["type": "number", "minimum": base.lowerBound, "maximum": base.upperBound] as Object
         arguments["travel"] = ["type": "number", "minimum": travel.lowerBound, "maximum": travel.upperBound] as Object
-        return tool("gear_rack", "Preview a 20° gear rack along X with pitch line at Y=0, tips toward +Y and faceWidth along +Z. Enter lengths in mm. baseThickness extends below the roots. Optional travel shifts the rack center along X. Optional toothThinning reduces total tooth thickness at pitch by up to one quarter of the module. Both default to zero. Use formulas for any dimension. To edit, supply replace with an enabled rack feature ID and the complete definition. Resend formulas to keep them or send an empty formulas object to clear them.",
+        return tool("gear_rack", "Preview a gear rack along X with pitch line at Y=0, tips toward +Y and faceWidth along +Z. Enter lengths in mm. Use pressureAngleDegrees from 14.5 to 25 (default 20). Match both module and pressure angle on mating parts. The preview reports basePitchMM. baseThickness extends below the roots. Optional travel shifts the rack center along X. Optional toothThinning reduces total tooth thickness at pitch by up to one quarter of the module. Both default to zero. Use formulas for any dimension. To edit, supply replace with an enabled rack feature ID and the complete definition. Resend formulas to keep them or send an empty formulas object to clear them.",
                     arguments, requiring: ["revision", "teeth", "module", "faceWidth", "baseThickness"])
+    }
+
+    private func gearPressureAngle(_ args: Arguments) throws -> Double {
+        guard let degrees: Double = try args.optional("pressureAngleDegrees") else { return SpurGearParameters.pressureAngle }
+        return degrees * .pi / 180
     }
 
     func spurGear(_ args: Arguments, in part: PartEvaluation, componentID: CADID?) throws -> Feature {
@@ -87,14 +96,15 @@ extension MacCadMCP {
         let gear = try SpurGearParameters(teeth: args.required("teeth"), module: args.required("module"),
                                           faceWidth: args.required("faceWidth"), boreDiameter: args.optional("boreDiameter") ?? 0,
                                           toothThinning: args.optional("toothThinning") ?? 0, phase: phase * .pi / 180,
-                                          rimThickness: args.optional("rimThickness"))
+                                          rimThickness: args.optional("rimThickness"), pressureAngleRadians: gearPressureAngle(args))
         return try hardwareFeature(.spurGear(gear), fields: Self.gearFields, args: args, in: part, componentID: componentID)
     }
 
     func gearRack(_ args: Arguments, in part: PartEvaluation, componentID: CADID?) throws -> Feature {
         let rack = try GearRackParameters(teeth: args.required("teeth"), module: args.required("module"),
                                           faceWidth: args.required("faceWidth"), baseThickness: args.required("baseThickness"),
-                                          toothThinning: args.optional("toothThinning") ?? 0, travel: args.optional("travel") ?? 0)
+                                          toothThinning: args.optional("toothThinning") ?? 0, travel: args.optional("travel") ?? 0,
+                                          pressureAngleRadians: gearPressureAngle(args))
         return try hardwareFeature(.gearRack(rack), fields: Self.rackFields, args: args, in: part, componentID: componentID)
     }
 

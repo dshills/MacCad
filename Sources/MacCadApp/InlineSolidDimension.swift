@@ -63,11 +63,13 @@ struct InlineSolidDimension: Identifiable, Equatable {
             }
             return [(.gearTeeth, "Teeth", Double(p.teeth)), (.gearModule, "Module", p.module),
                     (.amount, "Face Width", p.faceWidth), radial,
-                    (.gearThinning, "Tooth Thinning", p.toothThinning), (.gearPhase, "Phase", p.phase)]
+                    (.gearThinning, "Tooth Thinning", p.toothThinning), (.gearPhase, "Phase", p.phase),
+                    (.gearPressure, "Pressure Angle", p.pressureAngleRadians)]
         case .gearRack(let p):
             return [(.gearTeeth, "Teeth", Double(p.teeth)), (.gearModule, "Module", p.module),
                     (.amount, "Face Width", p.faceWidth), (.rackBase, "Base Thickness", p.baseThickness),
-                    (.gearThinning, "Tooth Thinning", p.toothThinning), (.rackTravel, "Travel", p.travel)]
+                    (.gearThinning, "Tooth Thinning", p.toothThinning), (.rackTravel, "Travel", p.travel),
+                    (.gearPressure, "Pressure Angle", p.pressureAngleRadians)]
         case .helicalCoil(let p):
             var fields: [(ModelInputError.Field, String, Double)] = [
                 (.coilDiameter, "Mean Diameter", p.meanDiameter),

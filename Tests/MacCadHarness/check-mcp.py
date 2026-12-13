@@ -243,6 +243,7 @@ def check(client, scratch):
     check_spur_gear(client, scratch)
     check_internal_spur_gear(client, scratch)
     check_gear_rack(client, scratch)
+    check_gear_pressure_angle(client, scratch)
     check_helical_coil(client, scratch)
     check_hollow_coil(client, scratch)
     check_fitted_parts(client, scratch)
@@ -3421,6 +3422,63 @@ def check_gear_rack(client, scratch):
     feature = client.call("get_model", document=saved["id"])["manifest"]["features"][-1]
     assert feature["type"] == "gearRack" and feature["id"] == record["featureID"] and len(feature["expressions"]) == 6
     client.call("close_document", document=saved["id"])
+
+
+def check_gear_pressure_angle(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def angle(value):
+        return dict(name="mesh_angle", kind="angle", formula=dict(text=f"{value} deg", lengthUnit="mm"))
+
+    pinion = dict(teeth=24, module=2, faceWidth=8, toothThinning=0.1)
+    rack = dict(teeth=16, module=2, faceWidth=8, baseThickness=4, toothThinning=0.1)
+    binding = dict(pressureAngleDegrees="mesh_angle")
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": dict(parameters=[angle(25)])},
+        {"command": "maccad_gear_rack", "arguments": dict(rack, formulas=binding)},
+        {"command": "maccad_spur_gear", "as": "pinion", "arguments": dict(pinion, formulas=binding)},
+        {"command": "maccad_move_body", "arguments": dict(body="$pinion.bodyID", translationMM=[0, 24, 0])}]
+    ready = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    rail, gear = ready["results"][1:3]
+    for result in [gear, rail]:
+        assert math.isclose(result["pressureAngleDegrees"], 25)
+        assert math.isclose(result["basePitchMM"], 2 * math.pi * math.cos(math.radians(25)))
+    assert gear["pitchDiameterMM"] == 48 and math.isclose(rail["circularPitchMM"], 2 * math.pi)
+    applied = call("apply_plan", planId=ready["planId"])
+    original = {b["id"]: b["volumeMM3"] for b in applied["bodies"]}
+    path = str(scratch / "Rack and pinion pressure angle.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    saved = client.call("open_document", path=path)
+    doc = saved["id"]
+    updated = call("set_parameters", revision=saved["revision"], parameters=[angle(20)])
+    changed = {b["id"]: b["volumeMM3"] for b in updated["bodies"]}
+    assert not math.isclose(original[gear["bodyID"]], changed[gear["bodyID"]])
+    # The average rack tooth width increases by 0.5 mm times the difference in flank slopes.
+    delta = 8 * 16 * 4.5 * 0.5 * (math.tan(math.radians(25)) - math.tan(math.radians(20)))
+    assert math.isclose(original[rail["bodyID"]] - changed[rail["bodyID"]], delta, abs_tol=1e-5)
+
+    def edit(tool, result, status="failed", **args):
+        trial = call(tool, revision=updated["revision"], replace=result["featureID"], **args)
+        return wait_for_plan(client, doc, trial, status)
+
+    edit("spur_gear", gear, **pinion, pressureAngleDegrees=14.5, formulas={})
+    ring = dict(pinion, teeth=36, rimThickness=3)
+    edit("spur_gear", gear, **ring, formulas={"pressureAngleDegrees": "15 deg"})
+    edit("gear_rack", rail, **rack, formulas={"pressureAngleDegrees": "25.1 deg"})
+    lower = edit("gear_rack", rail, "ready", **rack, pressureAngleDegrees=14.5, formulas={})
+    assert math.isclose(lower["results"][0]["pressureAngleDegrees"], 14.5)
+    call("cancel_plan", planId=lower["planId"])
+    replacement = edit("spur_gear", gear, "ready", **ring, pressureAngleDegrees=25, formulas={})
+    record = replacement["results"][0]
+    assert record["style"] == "internal" and record["bodyID"] == gear["bodyID"]
+    assert math.isclose(record["pressureAngleDegrees"], 25) and math.isclose(record["basePitchMM"], rail["basePitchMM"])
+    call("cancel_plan", planId=replacement["planId"])
+    call("save_document")
+    call("close_document")
 
 
 def check_helical_coil(client, scratch):

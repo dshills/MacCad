@@ -17,7 +17,8 @@ final class GearRackTests: XCTestCase {
             ("teeth", 1, .gearTeeth), ("teeth", 121, .gearTeeth), ("module", 0.49, .gearModule),
             ("faceWidth", 1001, .amount), ("baseThickness", 0, .rackBase), ("baseThickness", 1001, .rackBase),
             ("toothThinning", -0.01, .gearThinning), ("toothThinning", 0.51, .gearThinning),
-            ("travel", -10_001, .rackTravel), ("travel", 10_001, .rackTravel)
+            ("travel", -10_001, .rackTravel), ("travel", 10_001, .rackTravel),
+            ("pressureAngleRadians", 14 * .pi / 180, .gearPressure), ("pressureAngleRadians", 26 * .pi / 180, .gearPressure)
         ]
         for (key, value, field) in invalid {
             var bad = record
@@ -27,17 +28,50 @@ final class GearRackTests: XCTestCase {
                 XCTAssertEqual((error as? ModelInputError)?.fields, [field])
             }
         }
-        for key in ["toothThinning", "travel", "extra"] {
+        for key in ["toothThinning", "travel", "pressureAngleRadians", "extra"] {
             var bad = record
             bad[key] = NSNull()
             let bytes = try JSONSerialization.data(withJSONObject: bad)
             XCTAssertThrowsError(try decoder.decode(GearRackParameters.self, from: bytes), key)
         }
         let standard = try GearRackParameters(teeth: 4, module: 1, faceWidth: 5, baseThickness: 3)
+        XCTAssertEqual(standard.pressureAngleRadians, GearRackParameters.pressureAngle)
         let defaults = try encoder.encode(standard)
         let keys = try XCTUnwrap(JSONSerialization.jsonObject(with: defaults) as? [String: Any]).keys
         XCTAssertEqual(Set(keys), ["teeth", "module", "faceWidth", "baseThickness"])
         XCTAssertEqual(try decoder.decode(GearRackParameters.self, from: defaults), standard)
+    }
+
+    func testGearRackPressureFormulaMovesFlanksWithoutChangingPitchOrCurveReferences() throws {
+        let rack = try GearRackParameters(teeth: 5, module: 1.5, faceWidth: 6, baseThickness: 2, toothThinning: 0.3,
+                                          travel: 1.5, pressureAngleRadians: 14.5 * .pi / 180)
+        let pressure = FeatureExpression(field: .gearPressure, formula: try .init("25 deg", unit: .mm))
+        let travel = FeatureExpression(field: .rackTravel, formula: try .init("-10 mm", unit: .mm))
+        let raw = Feature.Parameters.gearRack(rack)
+        guard case .gearRack(let changed) = try raw.resolving([pressure], parameters: [:]),
+              case .gearRack(let moved) = try raw.resolving([travel], parameters: [:]) else {
+            return XCTFail("Changed feature kind.")
+        }
+        XCTAssertEqual(moved.pressureAngleRadians, rack.pressureAngleRadians)
+        XCTAssertEqual(changed.pressureAngleRadians, 25 * .pi / 180, accuracy: 1e-12)
+        XCTAssertEqual(changed.travel, rack.travel)
+        XCTAssertEqual(changed.length, rack.length)
+        XCTAssertEqual(changed.pitchToothThickness, rack.pitchToothThickness)
+        let id = CADID()
+        let original = try rack.profile(id: id), updated = try changed.profile(id: id)
+        XCTAssertEqual(original.entities.map(\.id), updated.entities.map(\.id))
+        XCTAssertNotEqual(original.entities, updated.entities)
+        let encoder = JSONEncoder(), decoder = JSONDecoder()
+        for candidate in [rack, changed] {
+            XCTAssertEqual(try decoder.decode(GearRackParameters.self, from: encoder.encode(candidate)), candidate)
+            let gear = try SpurGearParameters(teeth: 32, module: candidate.module, faceWidth: 6,
+                                              pressureAngleRadians: candidate.pressureAngleRadians)
+            XCTAssertEqual(candidate.basePitch, gear.basePitch, accuracy: 1e-12)
+            for entity in try candidate.profile(id: id).entities {
+                guard case .line(let a, let b) = entity.curve, a.y * b.y < 0 else { continue }
+                XCTAssertEqual(atan(abs((b.x - a.x) / (b.y - a.y))), candidate.pressureAngleRadians, accuracy: 1e-12)
+            }
+        }
     }
 
     func testGearRackFlanksMatchSpurPitchAndPressureAngleAtEveryTooth() throws {
@@ -93,6 +127,8 @@ final class GearRackTests: XCTestCase {
         let service = geometry
         let cases = [
             try GearRackParameters(teeth: 2, module: 0.5, faceWidth: 0.1, baseThickness: 0.1, toothThinning: 0.125, travel: -10_000),
+            try GearRackParameters(teeth: 6, module: 0.5, faceWidth: 2, baseThickness: 3, toothThinning: 0.125,
+                                   pressureAngleRadians: 25 * .pi / 180),
             try GearRackParameters(teeth: 120, module: 5, faceWidth: 1000, baseThickness: 1000, travel: 10_000)
         ]
         for rack in cases {
@@ -100,7 +136,7 @@ final class GearRackTests: XCTestCase {
             let properties = try await service.properties(of: solid)
             // The tooth trapezoid's midpoint is 0.125 modules below the pitch line.
             let m = rack.module, span = Double(rack.teeth) * .pi * m
-            let meanWidth = Double.pi * m / 2 - rack.toothThinning + 0.25 * m * tan(Double.pi / 9)
+            let meanWidth = Double.pi * m / 2 - rack.toothThinning + 0.25 * m * tan(rack.pressureAngleRadians)
             let area = span * rack.baseThickness + Double(rack.teeth) * 2.25 * m * meanWidth
             let volume = area * rack.faceWidth
             assertSolid(properties, volume: volume,

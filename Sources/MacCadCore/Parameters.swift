@@ -672,10 +672,11 @@ extension Feature.Parameters {
             return fields
         case .gearRack:
             return [(.gearTeeth, .number), (.gearModule, .length), (.amount, .length),
-                    (.rackBase, .length), (.gearThinning, .length), (.rackTravel, .length)]
+                    (.rackBase, .length), (.gearThinning, .length), (.rackTravel, .length), (.gearPressure, .angle)]
         case .spurGear(let p):
             return [(.gearTeeth, .number), (.gearModule, .length), (.amount, .length),
-                    (p.isInternal ? .gearRim : .gearBore, .length), (.gearThinning, .length), (.gearPhase, .angle)]
+                    (p.isInternal ? .gearRim : .gearBore, .length), (.gearThinning, .length), (.gearPhase, .angle),
+                    (.gearPressure, .angle)]
         case .socketHeadFastener: return [(.amount, .length)]
         case .leadScrew: return [(.threadDiameter, .length), (.threadPitch, .length), (.threadLength, .length), (.leadStarts, .number)]
         case .matchingNut: return [(.threadLength, .length), (.nutClearance, .length)]
@@ -945,14 +946,16 @@ extension Feature.Parameters {
             return .gearRack(try GearRackParameters(teeth: teeth, module: value(.gearModule, p.module),
                                                     faceWidth: value(.amount, p.faceWidth), baseThickness: value(.rackBase, p.baseThickness),
                                                     toothThinning: value(.gearThinning, p.toothThinning),
-                                                    travel: value(.rackTravel, p.travel)))
+                                                    travel: value(.rackTravel, p.travel),
+                                                    pressureAngleRadians: value(.gearPressure, p.pressureAngleRadians)))
         case .spurGear(let p):
             let teeth = try count(.gearTeeth, p.teeth, message: "Enter a whole number of teeth.")
             return .spurGear(try SpurGearParameters(teeth: teeth, module: value(.gearModule, p.module),
                                                      faceWidth: value(.amount, p.faceWidth), boreDiameter: value(.gearBore, p.boreDiameter),
                                                      toothThinning: value(.gearThinning, p.toothThinning),
                                                      phase: value(.gearPhase, p.phase),
-                                                     rimThickness: p.rimThickness.map { value(.gearRim, $0) }))
+                                                     rimThickness: p.rimThickness.map { value(.gearRim, $0) },
+                                                     pressureAngleRadians: value(.gearPressure, p.pressureAngleRadians)))
         case .socketHeadFastener(let p):
             return .socketHeadFastener(try SocketHeadFastenerParameters(size: p.size, length: value(.amount, p.length)))
         case .leadScrew(let p):

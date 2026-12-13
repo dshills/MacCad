@@ -1,7 +1,7 @@
 import Foundation
 import MacCadSketch
 
-/// Unshifted spur gear with a 20° pressure angle and full-depth teeth.
+/// Unshifted spur gear with full-depth teeth and a 20° default pressure angle.
 /// External flanks below the base circle continue radially to a sharp root.
 public struct SpurGearParameters: Codable, Equatable, Sendable {
     public static let teethRange = 18...60
@@ -11,6 +11,7 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
     public static let moduleRange = 0.5...5.0
     public static let faceWidthRange = 0.1...1000.0
     public static let pressureAngle: Double = 20 * .pi / 180
+    public static let pressureAngleRange = (14.5 * Double.pi / 180)...(25 * Double.pi / 180)
     public static let phaseRange = (-2 * Double.pi)...(2 * Double.pi)
 
     public static func toothThinningRange(module: Double) -> ClosedRange<Double> {
@@ -28,8 +29,10 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
     public let phase: Double
     /// Stock outside an internal gear's root circle. Omitted for external teeth.
     public let rimThickness: Double?
+    public let pressureAngleRadians: Double
 
     public var isInternal: Bool { rimThickness != nil }
+    public var basePitch: Double { .pi * module * cos(pressureAngleRadians) }
     public var pitchDiameter: Double { module * Double(teeth) }
     public var pitchToothThickness: Double { Double.pi * module / 2 - toothThinning }
     public var rootDiameter: Double { module * (Double(teeth) + (isInternal ? 2.5 : -2.5)) }
@@ -38,7 +41,8 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
     public var maximumBoreDiameter: Double { isInternal ? 0 : rootDiameter - 0.2 }
 
     public init(teeth: Int, module: Double, faceWidth: Double, boreDiameter: Double = 0,
-                toothThinning: Double = 0, phase: Double = 0, rimThickness: Double? = nil) throws {
+                toothThinning: Double = 0, phase: Double = 0, rimThickness: Double? = nil,
+                pressureAngleRadians: Double = Self.pressureAngle) throws {
         let range = rimThickness == nil ? Self.teethRange : Self.internalTeethRange
         guard range.contains(teeth) else {
             throw ModelInputError("Choose \(range.lowerBound) to \(range.upperBound) teeth.", fields: .gearTeeth)
@@ -52,6 +56,30 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
         self.phase = try requireInRange(phase, Self.phaseRange, "Enter a phase from −360° to 360°.", fields: .gearPhase)
         self.rimThickness = try rimThickness.map {
             try requireInRange($0, Self.rimThicknessRange, "Enter a rim thickness from 0.1 to 1,000 mm.", fields: .gearRim)
+        }
+        self.pressureAngleRadians = try requireInRange(pressureAngleRadians, Self.pressureAngleRange,
+                                                      "Enter a pressure angle from 14.5° to 25°.", fields: .gearPressure)
+        // A standard full-depth rack cutter would undercut a pinion when
+        // z sin²(α) < 2. Equality is the limiting unshifted tooth.
+        let sine = sin(pressureAngleRadians)
+        if !isInternal && Double(teeth) * sine * sine < 2 - 8 * Double.ulpOfOne {
+            throw ModelInputError("Increase the pressure angle or add teeth to avoid undercutting the tooth roots.",
+                                  fields: .gearPressure, .gearTeeth)
+        }
+        let section = toothSection
+        if isInternal && section.low <= section.base {
+            throw ModelInputError("Increase the pressure angle or add teeth to keep the ring tips above the base circle.",
+                                  fields: .gearPressure, .gearTeeth)
+        }
+        let minimum = SketchConstraint.linearDimensionRange.lowerBound
+        if section.base > section.low && section.base - section.low < minimum {
+            throw ModelInputError("Adjust the pressure angle or tooth count to avoid a root extension shorter than 0.001 mm.",
+                                  fields: .gearPressure, .gearTeeth)
+        }
+        guard section.high * 2 * section.halfHigh >= minimum,
+              section.low * (section.pitch - 2 * section.halfLow) >= minimum else {
+            throw ModelInputError("Adjust the pressure angle or thinning to leave at least 0.001 mm at each tooth tip and root.",
+                                  fields: .gearPressure, .gearThinning)
         }
         if isInternal {
             guard boreDiameter == 0 else {
@@ -68,11 +96,13 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
     }
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["teeth", "module", "faceWidth", "boreDiameter", "toothThinning", "phase", "rimThickness"])
+        let object = try decoder.wireContainer(requiring: ["teeth", "module", "faceWidth", "boreDiameter",
+                                                           "toothThinning", "phase", "rimThickness", "pressureAngleRadians"])
         try self.init(teeth: object.get("teeth"), module: object.get("module"),
                       faceWidth: object.get("faceWidth"), boreDiameter: object.get("boreDiameter"),
                       toothThinning: object.getPresent("toothThinning") ?? 0, phase: object.getPresent("phase") ?? 0,
-                      rimThickness: object.getPresent("rimThickness"))
+                      rimThickness: object.getPresent("rimThickness"),
+                      pressureAngleRadians: object.getPresent("pressureAngleRadians") ?? Self.pressureAngle)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -84,27 +114,52 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
         if toothThinning != 0 { try object.encode(toothThinning, forKey: "toothThinning") }
         if phase != 0 { try object.encode(phase, forKey: "phase") }
         try object.encodeIfPresent(rimThickness, forKey: "rimThickness")
+        if pressureAngleRadians != Self.pressureAngle { try object.encode(pressureAngleRadians, forKey: "pressureAngleRadians") }
+    }
+
+    private struct ToothSection {
+        let pitch, low, high, base, first, middle, last, halfBase, halfLow, halfHigh: Double
+    }
+
+    private var toothSection: ToothSection {
+        let pitch = 2 * Double.pi / Double(teeth)
+        let low = (isInternal ? tipDiameter : rootDiameter) / 2
+        let high = (isInternal ? rootDiameter : tipDiameter) / 2
+        let nominalBase = pitchDiameter / 2 * cos(pressureAngleRadians)
+        // A root exactly on the base circle must not grow a microscopic edge
+        // when the angle has made a round trip through degrees.
+        let base = abs(nominalBase - low) <= 8 * nominalBase.ulp ? low : nominalBase
+        func roll(at radius: Double) -> Double {
+            sqrt(max(0, (radius - base) * (radius + base))) / base
+        }
+        let first = roll(at: low), middle = tan(pressureAngleRadians), last = roll(at: high)
+        // Thinning widens an internal space and narrows an external tooth.
+        // Both pitch points remain exact interpolation knots.
+        let adjustment = (isInternal ? toothThinning : -toothThinning) / pitchDiameter
+        let halfBase = pitch / 4 + adjustment + middle - pressureAngleRadians
+        let halfLow = halfBase - (first - atan(first))
+        let halfHigh = halfBase - (last - atan(last))
+        return ToothSection(pitch: pitch, low: low, high: high, base: base, first: first, middle: middle, last: last,
+                            halfBase: halfBase, halfLow: halfLow, halfHigh: halfHigh)
     }
 
     /// Walk a counterclockwise involute outline. For a ring this loop cuts the
     /// opening, so the first space is half a pitch past the first tooth.
     func profile(id: CADID) throws -> SketchDraft {
-        let pitch = 2 * Double.pi / Double(teeth)
+        let section = toothSection
+        let pitch = section.pitch, low = section.low, high = section.high, base = section.base
+        let first = section.first, middle = section.middle, last = section.last
+        let halfBase = section.halfBase, halfLow = section.halfLow, halfHigh = section.halfHigh
         let rotation = phase.remainder(dividingBy: 2 * .pi) + (isInternal ? pitch / 2 : 0)
-        let low = (isInternal ? tipDiameter : rootDiameter) / 2
-        let high = (isInternal ? rootDiameter : tipDiameter) / 2
-        let base = pitchDiameter / 2 * cos(Self.pressureAngle)
-        func roll(at radius: Double) -> Double {
-            sqrt(max(0, (radius - base) * (radius + base))) / base
-        }
-        let first = roll(at: low), middle = tan(Self.pressureAngle), last = roll(at: high)
-        // Thinning widens an internal space and narrows an external tooth.
-        // Both pitch points remain exact interpolation knots.
-        let adjustment = (isInternal ? toothThinning : -toothThinning) / pitchDiameter
-        let halfBase = pitch / 4 + adjustment + middle - Self.pressureAngle
-        let halfLow = halfBase - (first - atan(first))
-        let halfHigh = halfBase - (last - atan(last))
-        let knots = [first, (first + middle) / 2, middle, (middle + last) / 2, last]
+        // At steep pressure angles two spans below pitch may exceed the
+        // Hermite error budget. Decide at maximum module so resizing a gear
+        // preserves its edge count. Keep the existing root and pitch keys.
+        let bound = base * Self.moduleRange.upperBound / module * sqrt(9 + middle * middle)
+            * pow((middle - first) / 2, 4) / 384
+        let split = bound + InvoluteSpan.minimumHandle * 4 / 9 >= 0.001
+        var knots = split ? [first, first + (middle - first) / 3, middle - (middle - first) / 3] : [first, (first + middle) / 2]
+        knots += [middle, (middle + last) / 2, last]
+        let roles = split ? ["0", "transition", "1", "2", "3"] : ["0", "1", "2", "3"]
         let flank = zip(knots, knots.dropFirst()).map { InvoluteSpan(base: base, from: $0, to: $1) }
 
         var entities: [SketchEntity] = []
@@ -125,12 +180,12 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
             let upperKey = isInternal ? "\(next)/lower" : "\(tooth)/upper"
             if low < base { add(.line(low * lower, base * lower), "\(lowerKey)/root") }
             for i in flank.indices {
-                add(flank[i].curve(direction: lower, mirrored: false), "\(lowerKey)/\(i)")
+                add(flank[i].curve(direction: lower, mirrored: false), "\(lowerKey)/\(roles[i])")
             }
             add(.arc(center: .zero, radius: high, startAngle: center - halfHigh, sweep: 2 * halfHigh),
                 isInternal ? "\(tooth)/root" : "\(tooth)/tip")
             for i in flank.indices.reversed() {
-                add(flank[i].curve(direction: upper, mirrored: true), "\(upperKey)/\(i)")
+                add(flank[i].curve(direction: upper, mirrored: true), "\(upperKey)/\(roles[i])")
             }
             if low < base { add(.line(base * upper, low * upper), "\(upperKey)/root") }
             add(.arc(center: .zero, radius: low, startAngle: center + halfLow, sweep: pitch - 2 * halfLow),
@@ -147,6 +202,7 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
 /// each interval by B√(9+tMax²) Δt⁴ / 384. Including the base handle below,
 /// the bound stays below 0.001 mm over the supported tooth and module ranges.
 private struct InvoluteSpan {
+    static let minimumHandle = 0.0002
     let start, control1, control2, end: Point2
 
     init(base: Double, from a: Double, to b: Double) {
@@ -156,9 +212,9 @@ private struct InvoluteSpan {
         let scale = base * (b - a) / 3
         start = point(a)
         end = point(b)
-        // At t=0 the derivative vanishes. A short radial handle preserves
-        // tangency to the root extension and moves the curve by at most 4δ/9.
-        control1 = start + (a == 0 ? 0.0002 : a * scale) * Point2(cos(a), sin(a))
+        // At the base circle the derivative vanishes. Keep a measurable
+        // tangent handle even just above it, moving the curve by at most 4δ/9.
+        control1 = start + max(Self.minimumHandle, a * scale) * Point2(cos(a), sin(a))
         control2 = end - (b * scale) * Point2(cos(b), sin(b))
     }
 

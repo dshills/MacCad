@@ -6,6 +6,59 @@ import XCTest
 @testable import MacCadCore
 
 final class InlineSolidDimensionTests: XCTestCase {
+    func testSwitchingToRingGearFindsAValidToothCountWithoutReplacingADriver() throws {
+        var draft = ModelCommand(kind: .spurGear, amount: "")
+            .usingParameters(["teeth_count": .init(kind: .number, value: 32)])
+        draft.loadSpurGear(nil, unit: .mm)
+        draft.gearTeeth = "32"
+        draft.gearPressure = "15"
+        draft.setInternalGear(true, unit: .mm)
+        XCTAssertEqual(try draft.resolvedSpurGear(unit: .mm).teeth, 59)
+        draft.setInternalGear(false, unit: .mm)
+        XCTAssertEqual(draft.gearTeeth, "32")
+        draft.gearTeeth = "teeth_count"
+        draft.setInternalGear(true, unit: .mm)
+        XCTAssertEqual(draft.gearTeeth, "teeth_count")
+        XCTAssertThrowsError(try draft.resolvedSpurGear(unit: .mm))
+        draft.gearTeeth = "60"
+        draft.setInternalGear(false, unit: .mm)
+        XCTAssertEqual(draft.gearTeeth, "60")
+    }
+
+    func testPinionAndRackShareAnAngleAcrossUnitsAndKeepIndependentScrubOffsets() throws {
+        let values: [String: ParameterValue] = ["mesh_angle": .init(kind: .angle, value: .pi / 9)]
+        var pinion = ModelCommand(kind: .spurGear, amount: "").usingParameters(values)
+        pinion.loadSpurGear(nil, unit: .mm)
+        pinion.gearTeeth = "32"
+        pinion.gearModule = "2"
+        pinion.gearPressure = "mesh_angle"
+        var rack = ModelCommand(kind: .gearRack, amount: "").usingParameters(values)
+        rack.loadGearRack(nil, unit: .mm)
+        rack.gearModule = "2"
+        rack.gearPressure = "mesh_angle"
+        let gearFeature = try pinion.feature(unit: .mm)
+        let rackFeature = try rack.feature(unit: .mm)
+        guard case .spurGear(let gear) = gearFeature.parameters,
+              case .gearRack(let rail) = rackFeature.parameters else { return XCTFail("Expected rack and pinion.") }
+
+        pinion.loadSpurGear(gear, unit: .inch)
+        rack.loadGearRack(rail, unit: .inch)
+        let changed: [String: ParameterValue] = ["mesh_angle": .init(kind: .angle, value: .pi / 8)]
+        pinion = pinion.usingParameters(changed, expressions: gearFeature.expressions)
+        rack = rack.usingParameters(changed, expressions: rackFeature.expressions)
+        for draft in [pinion, rack] {
+            XCTAssertEqual(draft.gearPressure, "mesh_angle")
+            let fields = InlineSolidDimension.fields(of: try draft.feature(unit: .inch).parameters)
+            XCTAssertEqual(try XCTUnwrap(fields.first { $0.0 == .gearPressure }?.2), .pi / 8, accuracy: 1e-12)
+        }
+        let pressure = try XCTUnwrap(ModelNumericInput(.gearPressure, for: rack, sketchSpace: .datum, unit: .inch))
+        _ = try pressure.scrub(to: 24 * .pi / 180, unit: .inch, gesture: nil, previous: nil, in: &rack)
+        let edited = try rack.feature(unit: .inch)
+        rack = rack.usingParameters(values, expressions: edited.expressions)
+        XCTAssertEqual(try rack.resolvedGearRack(unit: .inch).pressureAngleRadians, 21.5 * .pi / 180, accuracy: 1e-10)
+        XCTAssertEqual(try pinion.resolvedSpurGear(unit: .inch).pressureAngleRadians, .pi / 8, accuracy: 1e-12)
+    }
+
     func testGearRackScrubKeepsTravelFormulaAcrossUnits() throws {
         let values: [String: ParameterValue] = ["pitch_offset": .init(kind: .length, value: 4)]
         var draft = ModelCommand(kind: .gearRack, amount: "").usingParameters(values)

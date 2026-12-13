@@ -2116,7 +2116,8 @@ struct WorkspaceView: View {
             values += [
                 .init("Tooth Thinning", .length(p.toothThinning), input: .gearThinning),
                 .init("Phase", .angle(p.phase), input: .gearPhase),
-                .init("Pressure Angle", .angle(SpurGearParameters.pressureAngle)),
+                .init("Pressure Angle", .angle(p.pressureAngleRadians), input: .gearPressure),
+                .init("Base Pitch", .length(p.basePitch)),
                 .init("Pitch Diameter", .length(p.pitchDiameter)),
                 .init("Pitch Tooth Thickness", .length(p.pitchToothThickness)),
                 .init("Outside Diameter", .length(p.outsideDiameter)),
@@ -2131,8 +2132,9 @@ struct WorkspaceView: View {
                     .init("Base Thickness", .length(p.baseThickness), input: .rackBase),
                     .init("Tooth Thinning", .length(p.toothThinning), input: .gearThinning),
                     .init("Travel", .length(p.travel), input: .rackTravel),
-                    .init("Pressure Angle", .angle(GearRackParameters.pressureAngle)),
+                    .init("Pressure Angle", .angle(p.pressureAngleRadians), input: .gearPressure),
                     .init("Circular Pitch", .length(p.circularPitch)),
+                    .init("Base Pitch", .length(p.basePitch)),
                     .init("Pitch Tooth Thickness", .length(p.pitchToothThickness)),
                     .init("Rack Length", .length(p.length)),
                     .init("Overall Height", .length(p.overallHeight))]
@@ -5956,10 +5958,15 @@ private struct ModelingInspectorView: View {
         let rack = command.kind == .gearRack
         let teeth = command.gearTeethRange
         let module = rack ? GearRackParameters.moduleRange : SpurGearParameters.moduleRange
+        let pressure = command.gearPressureRange
         labeledDimension("Teeth", label: "Tooth count", input: .gearTeeth, maxWidth: 130)
             .help("Choose \(teeth.lowerBound)–\(teeth.upperBound) teeth.")
         labeledDimension("Module (\(unit.rawValue))", label: "Gear module", input: .gearModule, maxWidth: 130)
-            .help("Match the module of the mating gear. Use \(unit.formatEditableLength(module.lowerBound)) to \(unit.formatEditableLength(module.upperBound)).")
+            .help("Use \(unit.formatEditableLength(module.lowerBound)) to \(unit.formatEditableLength(module.upperBound)).")
+        labeledDimension("Pressure Angle (°)", label: "Pressure angle", input: .gearPressure, maxWidth: 130)
+            .help("Choose \(ModelCommand.angleText(pressure.lowerBound))° to \(ModelCommand.angleText(pressure.upperBound))°. Smaller angles require more gear teeth.")
+        Text("Use the same module and pressure angle on both mating parts.")
+            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         labeledDimension("Face Width (\(unit.rawValue))", label: "Gear face width", input: .amount, maxWidth: 130)
             .help("Width along +Z.")
     }
@@ -6028,7 +6035,7 @@ private struct ModelingInspectorView: View {
 
     private var gearRackFields: some View {
         let unit = document.unit
-        let rack = try? command.resolvedGearRack(unit: unit)
+        let result = Result { try command.resolvedGearRack(unit: unit) }
         return VStack(alignment: .leading, spacing: 8) {
             gearSizeFields
             labeledDimension("Base Thickness (\(unit.rawValue))", label: "Rack base thickness", input: .rackBase, maxWidth: 130)
@@ -6039,16 +6046,21 @@ private struct ModelingInspectorView: View {
             Text("Travel sets the center’s X coordinate. The pitch line stays at Y = 0 and the teeth point along +Y.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Divider()
-            Group {
-                LabeledContent("Pressure Angle", value: "\(ModelCommand.angleText(GearRackParameters.pressureAngle))°")
-                if let rack {
+            switch result {
+            case .success(let rack):
+                Group {
                     LabeledContent("Circular Pitch", value: unit.formatEditableLength(rack.circularPitch))
+                    LabeledContent("Base Pitch", value: unit.formatEditableLength(rack.basePitch))
                     LabeledContent("Pitch Tooth Thickness", value: unit.formatEditableLength(rack.pitchToothThickness))
                     LabeledContent("Rack Length", value: unit.formatEditableLength(rack.length))
                     LabeledContent("Overall Height", value: unit.formatEditableLength(rack.overallHeight))
                     LabeledContent("Rack Center", value: rack.teeth.isMultiple(of: 2) ? "Tooth gap" : "Tooth")
+                }.font(.caption).monospacedDigit()
+            case .failure(let error):
+                if document.inputIssue == nil {
+                    ErrorBanner(message: error.localizedDescription, tint: style.invalid)
                 }
-            }.font(.caption).monospacedDigit()
+            }
         }
     }
 
@@ -6077,10 +6089,11 @@ private struct ModelingInspectorView: View {
             Text("Thinning removes this much arc from each tooth at the pitch circle. Phase sets the first tooth’s angle from +X.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Divider()
-            Group {
-                LabeledContent("Pressure Angle", value: "\(ModelCommand.angleText(SpurGearParameters.pressureAngle))°")
-                if case .success(let blank) = gear {
+            switch gear {
+            case .success(let blank):
+                Group {
                     LabeledContent("Pitch Diameter", value: unit.formatEditableLength(blank.pitchDiameter))
+                    LabeledContent("Base Pitch", value: unit.formatEditableLength(blank.basePitch))
                     LabeledContent("Pitch Tooth Thickness", value: unit.formatEditableLength(blank.pitchToothThickness))
                     LabeledContent("Outside Diameter", value: unit.formatEditableLength(blank.outsideDiameter))
                     LabeledContent("Root Diameter", value: unit.formatEditableLength(blank.rootDiameter))
@@ -6090,10 +6103,11 @@ private struct ModelingInspectorView: View {
                     } else {
                         LabeledContent("Maximum Bore", value: unit.formatEditableLength(blank.maximumBoreDiameter))
                     }
+                }.font(.caption).monospacedDigit()
+            case .failure(let error):
+                if document.inputIssue == nil {
+                    ErrorBanner(message: error.localizedDescription, tint: style.invalid)
                 }
-            }.font(.caption).monospacedDigit()
-            if case .failure(let error) = gear, document.inputIssue == nil {
-                ErrorBanner(message: error.localizedDescription, tint: style.invalid)
             }
             Text("Fitted involute teeth with sharp roots. The gear extends from the XY origin along +Z.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
