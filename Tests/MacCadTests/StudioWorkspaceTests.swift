@@ -48,6 +48,16 @@ final class StudioWorkspaceTests: XCTestCase {
         XCTAssertTrue(document.studioSettings.framesForHD)
         XCTAssertEqual(document.camera, pose)
         XCTAssertEqual(document.camera.center.x, (half.offset + bounds.maximum.x) / 2, accuracy: 1e-5)
+        for (azimuth, elevation) in [(-72.5, 14.25), (37, 90), (-176, -90)] {
+            let angles = try XCTUnwrap(Camera.orbitAngles(azimuth: azimuth, elevation: elevation))
+            let custom = try XCTUnwrap(document.studioFrame(angles: angles, projection: .perspective, fill: 0.86))
+            XCTAssertEqual(custom.orbitDegrees.x, azimuth, accuracy: 0.0001)
+            XCTAssertEqual(custom.orbitDegrees.y, elevation, accuracy: 0.0001)
+            XCTAssertEqual(custom.eyeDirection.z, Float(sin(elevation * .pi / 180)), accuracy: 1e-6)
+            XCTAssertEqual(custom.projection, .perspective)
+        }
+        XCTAssertNil(Camera.orbitAngles(azimuth: .infinity, elevation: 0))
+        XCTAssertNil(Camera.orbitAngles(azimuth: 0, elevation: -91))
     }
 
     @MainActor func testAsterRimsAndSavedStudioComposition() async throws {

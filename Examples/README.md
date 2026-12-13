@@ -1530,6 +1530,14 @@ Recall **Edge highlights** from Saved Views. In [Photo Studio](../docs/inspectio
 
 Change `flare` from **12 to −8 mm**. At **Z = 40 mm**, the distance between the tips of each hexagon shrinks from **58 to 28 mm**. The two end plates and their ports stay fixed. In **Section**, check that each duct’s wall area falls from **177 to 87 mm²**.
 
+#### Aim the camera on Alcyone
+
+| Low three-quarter | Underside |
+| --- | --- |
+| [![Low view across the copper ducts](screenshots/125-alcyone-low.png)](screenshots/125-alcyone-low.png) | [![Looking up at the underside of the lower port ring](screenshots/125-alcyone-under.png)](screenshots/125-alcyone-under.png) |
+
+Recall **Low three-quarter** in [Photo Studio](../docs/inspection-and-exchange.md#photo-studio). In **Camera Angles**, change **Azimuth** from **−67.5° to −118°** and **Elevation** from **14° to −42°**. The lower port ring comes into view from below. Choose **Fill HD Frame**, then recall **Underside** to compare. [Set the angles over MCP](../docs/mcp.md#set-exact-camera-angles).
+
 ### 126 Maia Cassette Rack
 
 [Editable rack](126%20Maia%20Cassette%20Rack.maccad) · [Fold an open hem](../docs/solid-modeling.md#fold-an-open-hem) · [MCP](../docs/mcp.md#make-an-open-hem)

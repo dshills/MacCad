@@ -45,6 +45,19 @@ struct Camera: Equatable {
     private(set) var scale: Float = 1
     var eyeDirection: SIMD3<Float> { basis.2 }
 
+    /// Degrees from +X towards +Y and above the XY plane. Retain the
+    /// azimuth at the poles because it still controls the screen's up axis.
+    var orbitDegrees: SIMD2<Double> {
+        let turn = angles.x.truncatingRemainder(dividingBy: 2 * .pi)
+        let wrapped = turn > .pi ? turn - 2 * .pi : turn < -.pi ? turn + 2 * .pi : turn
+        return SIMD2(Double(wrapped / .pi) * 180, Double(angles.y / .pi) * 180)
+    }
+
+    static func orbitAngles(azimuth: Double, elevation: Double) -> SIMD2<Float>? {
+        guard (-180...180).contains(azimuth), (-90...90).contains(elevation) else { return nil }
+        return SIMD2(Float(azimuth / 180), Float(elevation / 180)) * .pi
+    }
+
     var standardOrientation: Orientation? {
         let eye = eyeDirection
         return Orientation.allCases.first { orientation in

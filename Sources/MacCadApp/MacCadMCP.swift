@@ -18,6 +18,10 @@ struct MacCadMCP {
     static let object: Object = ["type": "object"]
     static let strings: Object = ["type": "array", "items": string]
     static let modelDimension: Object = ["type": ["number", "string"]]
+    static let cameraAngles = modelingObject([
+        "azimuth": ["type": "number", "minimum": -180, "maximum": 180] as Object,
+        "elevation": ["type": "number", "minimum": -90, "maximum": 90] as Object
+    ], requiring: ["azimuth", "elevation"])
     static let punchAlongFrom = choice(SheetMetalParameters.Punch.AlongReference.allCases.map(\.rawValue))
     static let punchAcrossFrom = choice(SheetMetalParameters.Punch.AcrossReference.allCases.map(\.rawValue))
     static let punchKind = choice(["round", "slotAlong", "slotAcross", "window", "hexagon", "notch", "vNotch", "endNotch", "endVNotch", "cornerClip"])
@@ -94,10 +98,10 @@ struct MacCadMCP {
             "shadowQuality": choice(StudioSettings.ShadowQuality.allCases.map(\.rawValue)),
             "reflectionDepth": ["type": "integer", "minimum": 1.0, "maximum": 2.0] as Object
         ]
-        return tool("studio", "Read Photo Studio status, show it, or return to the model. Show accepts a preset, partial settings overrides, projection and an orientation to fit. Use backdrop customGradient with gradientStart and gradientEnd in #RRGGBB and gradientAngle in degrees (0 down, 90 right). Set frameFill (0.50 to 0.96) to center visible solids in the HD frame and enable framesForHD. Rotation is in degrees, exposure in EV and reflections in percent. Scale keyIntensity, fillIntensity and rimIntensity independently from 0 to 300 percent of the rig. Use keyFilter, fillFilter and rimFilter in #RRGGBB to tint the lights. White clears a filter. Choose tall, strip, square or wide for softboxShape to adjust the key and fill highlights. Set softboxSize to 25–200 percent and softboxLift to −45 through 105 degrees relative to the default, leaving direct light unchanged. For ray tracing set reflectionDepth to 1 or 2, reflectionQuality to mirror, standard or fine, shadowSoftness to 0–200 percent and shadowQuality to fast, standard or fine. Set reflectionShadows to true to trace direct shadows at both reflection depths. With showsAmbientOcclusion and rayTracing enabled, occlusionRadiusMM selects screen space at 0 or traced ambient shading up to 100 mm. With a positive radius, colorBounce (0–100 percent) adds one diffuse light bounce.",
+        return tool("studio", "Read Photo Studio status, show it, or return to the model. Show accepts a preset, partial settings overrides, projection and an orientation or cameraAngles to fit. Give azimuth in degrees from +X toward +Y and elevation above XY. Front is −90 and 0. Use backdrop customGradient with gradientStart and gradientEnd in #RRGGBB and gradientAngle in degrees (0 down, 90 right). Set frameFill (0.50 to 0.96) to center visible solids in the HD frame and enable framesForHD. Rotation is in degrees, exposure in EV and reflections in percent. Scale keyIntensity, fillIntensity and rimIntensity independently from 0 to 300 percent of the rig. Use keyFilter, fillFilter and rimFilter in #RRGGBB to tint the lights. White clears a filter. Choose tall, strip, square or wide for softboxShape to adjust the key and fill highlights. Set softboxSize to 25–200 percent and softboxLift to −45 through 105 degrees relative to the default, leaving direct light unchanged. For ray tracing set reflectionDepth to 1 or 2, reflectionQuality to mirror, standard or fine, shadowSoftness to 0–200 percent and shadowQuality to fast, standard or fine. Set reflectionShadows to true to trace direct shadows at both reflection depths. With showsAmbientOcclusion and rayTracing enabled, occlusionRadiusMM selects screen space at 0 or traced ambient shading up to 100 mm. With a positive radius, colorBounce (0–100 percent) adds one diffuse light bounce.",
                     ["action": choice(["status", "show", "model"]), "preset": choice(StudioSettings.Preset.allCases.map(\.rawValue)),
                      "settings": modelingObject(settings, requiring: []), "frameFill": range(0.50...0.96),
-                     "orientation": choice(Camera.Orientation.allCases.map(\.rawValue)),
+                     "orientation": choice(Camera.Orientation.allCases.map(\.rawValue)), "cameraAngles": cameraAngles,
                      "projection": choice(Camera.Projection.allCases.map(\.rawValue))], requiring: ["action"])
     }()
 
@@ -274,8 +278,8 @@ struct MacCadMCP {
              ["first": sketchPointSelector, "second": sketchPointSelector], requiring: ["first", "second"], readOnly: true),
         tool("select", "Select a feature, body, or persistent subshape in the visible MacCad window.",
              ["feature": string, "body": string, "kind": choice(["face", "edge", "vertex"]), "reference": string, "additive": boolean]),
-        tool("set_view", "Set view, projection, Blueprint divider, fit or section. Supply section.offset in mm and exactly one axis or planar face. A face offset runs inward in the assembled pose. Set lookAtSection to view the cut head-on instead of specifying orientation. Enable markSectionCentroid for a target and markSectionAxes for principal directions on the cut and viewport PNG. Equal moments omit axes. Optional sectionBody focuses one visible cut body, null resets it. Use null to clear divider or section.",
-             ["orientation": choice(Camera.Orientation.allCases.map(\.rawValue)),
+        tool("set_view", "Set view, projection, Blueprint divider, fit or section. Use orientation or cameraAngles with azimuth from +X toward +Y and elevation above XY in degrees. Front is −90 and 0. Supply section.offset in mm and exactly one axis or planar face. A face offset runs inward in the assembled pose. Set lookAtSection to view the cut head-on instead of specifying orientation. Enable markSectionCentroid for a target and markSectionAxes for principal directions on the cut and viewport PNG. Equal moments omit axes. Optional sectionBody focuses one visible cut body, null resets it. Use null to clear divider or section.",
+             ["orientation": choice(Camera.Orientation.allCases.map(\.rawValue)), "cameraAngles": cameraAngles,
               "projection": choice(Camera.Projection.allCases.map(\.rawValue)), "fit": choice(["all", "selection"]),
               "blueprintSplit": ["type": ["number", "null"], "minimum": 0.05, "maximum": 0.95],
               "lookAtSection": boolean, "markSectionCentroid": boolean, "markSectionAxes": boolean, "sectionBody": ["type": ["string", "null"]],
@@ -592,6 +596,7 @@ struct MacCadMCP {
         case "maccad_set_view":
             try await setView(args, in: doc)
             var result = summary(window)
+            result["cameraAngles"] = orbitSummary(doc.camera)
             result["markSectionCentroid"] = doc.marksSectionCentroid
             result["markSectionAxes"] = doc.marksSectionAxes
             result["sectionBody"] = doc.sectionFocus?.description
@@ -1958,13 +1963,31 @@ struct MacCadMCP {
         }
     }
 
+    private func orbitSummary(_ camera: Camera) -> Object {
+        let angles = camera.orbitDegrees
+        return ["azimuth": angles.x, "elevation": angles.y]
+    }
+
+    private func orbitAngles(_ args: Arguments) throws -> SIMD2<Float>? {
+        guard args.values["cameraAngles"] != nil else { return nil }
+        guard args.values["orientation"] == nil else { throw MCPFailure("Choose orientation or cameraAngles.") }
+        let pair = try Arguments(values: args.object("cameraAngles"))
+        guard let angles = try Camera.orbitAngles(azimuth: pair.required("azimuth"), elevation: pair.required("elevation")) else {
+            throw MCPFailure("Use azimuth from −180° to 180° and elevation from −90° to 90°.")
+        }
+        return angles
+    }
+
     private func setView(_ args: Arguments, in doc: SceneDocument) async throws {
         let orientation: String? = try args.optional("orientation"), projection: String? = try args.optional("projection")
         let fit: String? = try args.optional("fit")
         let split: Double? = try args.nullable("blueprintSplit")
         if let split, !(0.05...0.95).contains(split) { throw MCPFailure("The Blueprint divider must be between 0.05 and 0.95.") }
         let lookAtSection = try args.optional("lookAtSection") ?? false
-        guard !lookAtSection || orientation == nil else { throw MCPFailure("Use either lookAtSection or orientation.") }
+        let angles = try orbitAngles(args)
+        guard !lookAtSection || (orientation == nil && angles == nil) else {
+            throw MCPFailure("Choose lookAtSection, orientation or cameraAngles.")
+        }
         var section = args.values["section"] == nil ? doc.viewportSection : nil
         if args.values["section"] != nil, !(args.values["section"] is NSNull) {
             let part = doc.part
@@ -1989,6 +2012,7 @@ struct MacCadMCP {
             }
         }
         if let orientation = orientation.flatMap(Camera.Orientation.init(rawValue:)) { doc.orient(orientation, animated: false) }
+        if let angles { doc.orient(to: angles, animated: false) }
         if let projection = projection.flatMap(Camera.Projection.init(rawValue:)) { doc.setProjection(projection, animated: false) }
         if args.values["blueprintSplit"] != nil { doc.blueprintSplit = split }
         if args.values["section"] != nil { doc.viewportSection = section }
@@ -2014,6 +2038,7 @@ struct MacCadMCP {
             let preset = try args.choice("preset", as: StudioSettings.Preset.self)
             let projection = try args.choice("projection", as: Camera.Projection.self)
             let orientation = try args.choice("orientation", as: Camera.Orientation.self)
+            let angles = try orbitAngles(args)
             var settings = preset?.settings ?? doc.studioSettings
             if args.values["settings"] != nil {
                 let current = try json(settings.snapshot()) as? Object ?? [:]
@@ -2028,7 +2053,7 @@ struct MacCadMCP {
                 guard (args.values["settings"] as? Object)?["framesForHD"] as? Bool != false else {
                     throw MCPFailure("Omit framesForHD or set it to true when using frameFill.")
                 }
-                guard let pose = doc.studioFrame(orientation: orientation, projection: projection, fill: fill) else {
+                guard let pose = doc.studioFrame(orientation: orientation, angles: angles, projection: projection, fill: fill) else {
                     throw MCPFailure("Show a solid inside the section and use a frameFill from 0.50 to 0.96.")
                 }
                 framed = pose
@@ -2041,6 +2066,10 @@ struct MacCadMCP {
             } else {
                 if let projection { doc.setProjection(projection, animated: false) }
                 if let orientation { doc.composeStudio(orientation) }
+                if let angles {
+                    doc.orient(to: angles, animated: false)
+                    doc.fit()
+                }
             }
         default: throw MCPFailure("Choose status, show, or model.")
         }
@@ -2048,6 +2077,7 @@ struct MacCadMCP {
         let preset = StudioSettings.Preset.allCases.first { $0.settings == settings }?.rawValue ?? "custom"
         return try ["active": doc.effectiveStudioSettings != nil, "preset": preset, "settings": json(settings.snapshot()),
                 "rayTracingSupported": StudioSettings.rayTracingSupported,
+                "cameraAngles": orbitSummary(doc.camera),
                 "orientation": doc.camera.standardOrientation?.rawValue ?? "Custom", "projection": doc.camera.projection.rawValue,
                 "revision": doc.part.package.manifest.revision]
     }

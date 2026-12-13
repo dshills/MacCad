@@ -94,6 +94,11 @@ struct StudioPanel: View {
                     composition("Right", orientation: .right)
                     Button("Fit", action: document.fit)
                 }
+                DisclosureGroup("Camera Angles") {
+                    StudioCameraAngles(viewportCamera: document.viewportCamera) {
+                        document.orient(to: $0, animated: false)
+                    }
+                }
                 Toggle("Ray Tracing", isOn: $document.studioSettings.rayTracing)
                     .toggleStyle(.checkbox)
                     .disabled(!StudioSettings.rayTracingSupported)
@@ -210,6 +215,39 @@ struct StudioPanel: View {
         where T.AllCases: RandomAccessCollection, T: StudioChoice {
         Picker(name, selection: selection) {
             ForEach(T.allCases, id: \.self) { option in Text(option.title).tag(option) }
+        }
+    }
+}
+
+private struct StudioCameraAngles: View {
+    @ObservedObject var viewportCamera: ViewportCamera
+    let orient: (SIMD2<Float>) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            angle("Azimuth", index: 0, range: -180...180)
+            angle("Elevation", index: 1, range: -90...90)
+            Text("Front is −90° azimuth. Raise the elevation to look down on the model.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func angle(_ title: String, index: Int, range: ClosedRange<Double>) -> some View {
+        let value = Binding<Double>(get: { viewportCamera.value.orbitDegrees[index] }, set: { degrees in
+            guard degrees.isFinite else { return }
+            var next = viewportCamera.value.orbitDegrees
+            next[index] = min(range.upperBound, max(range.lowerBound, degrees))
+            if let target = Camera.orbitAngles(azimuth: next.x, elevation: next.y) { orient(target) }
+        })
+        return VStack(spacing: 2) {
+            HStack {
+                Text(title)
+                Spacer()
+                TextField(title, value: value, format: .number.precision(.fractionLength(0...2)))
+                    .labelsHidden().multilineTextAlignment(.trailing).frame(width: 72)
+                Text("°")
+            }
+            Slider(value: value, in: range, step: 1) { Text(title) }.labelsHidden().accessibilityLabel(title)
         }
     }
 }

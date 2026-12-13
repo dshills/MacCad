@@ -4177,11 +4177,12 @@ final class SceneDocument: ObservableObject {
         fit()
     }
 
-    func studioFrame(orientation: Camera.Orientation? = nil, projection: Camera.Projection? = nil,
+    func studioFrame(orientation: Camera.Orientation? = nil, angles: SIMD2<Float>? = nil,
+                     projection: Camera.Projection? = nil,
                      fill: Double = 0.88) -> Camera? {
         var pose = camera
         pose.projection = projection ?? camera.projection
-        if let orientation { pose.angles = orientation.angles }
+        if let target = angles ?? orientation?.angles { pose.angles = target }
         return pose.framedForHD(visibleGeometry, offsets: explodedPreviewOffsets,
                                 section: isShowingExplodedView ? nil : viewportSection, fill: fill)
     }
@@ -4289,7 +4290,7 @@ final class SceneDocument: ObservableObject {
         })
     }
 
-    private func orient(to destination: SIMD2<Float>, animated: Bool) {
+    func orient(to destination: SIMD2<Float>, animated: Bool) {
         stopCameraTurn()
         guard !showsSketchCanvas else { return }
         let start = camera.angles

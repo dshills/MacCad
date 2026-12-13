@@ -1018,6 +1018,18 @@ Call `maccad_export_image` with the same `document`, `subject: "studio"`, `resol
 
 Use `maccad_studio` with only `document` and `action: "status"` to read the session settings or `action: "model"` to return to modeling. These calls preserve the model revision.
 
+### Set exact camera angles
+
+Send this to `maccad_studio` for [Alcyone’s low three-quarter view](../Examples/README.md#aim-the-camera-on-alcyone).
+
+```json
+{"action":"show","cameraAngles":{"azimuth":-67.5,"elevation":14},"projection":"Perspective","frameFill":0.87}
+```
+
+Both angles are in degrees. Azimuth runs from −180 to 180, starting at +X and turning toward +Y. Elevation runs from −90 to 90 above the XY plane. Front is (−90, 0). At either pole, azimuth still controls the rotation of the image.
+
+Use the same `cameraAngles` object in `maccad_set_view` with optional `"fit":"all"`. Choose just one of `orientation`, `cameraAngles` or `lookAtSection: true`. Read back `cameraAngles` from the view result or from Studio’s `status` action. Allow for floating-point rounding.
+
 ### Set the Studio gradient
 
 Pass these `settings` to `maccad_studio` with `action` set to `show` to match the [Serpens](../Examples/README.md#106-serpens-recuperator) backdrop.

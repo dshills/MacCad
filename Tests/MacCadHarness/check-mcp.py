@@ -5684,9 +5684,22 @@ def check_saved_view(client, model, path):
     document = model["id"]
     finish = client.call("set_body", document=document, body=model["bodies"][0]["id"],
                          appearance="brushedAluminum", revision=model["revision"])
-    client.call("studio", document=document, action="show", preset="showcase")
+    angles = {"azimuth": -68.5, "elevation": 18.25}
+    def check_angles(result):
+        for axis, expected in angles.items():
+            assert math.isclose(result["cameraAngles"][axis], expected, abs_tol=1e-4), result
+    check_angles(client.call("set_view", document=document, cameraAngles=angles))
+    client.call("set_view", document=document, cameraAngles=angles, orientation="Right", error=True)
+    client.call("set_view", document=document, cameraAngles=angles, lookAtSection=True, error=True)
+    check_angles(client.call("set_view", document=document))
+    client.call("studio", document=document, action="show", preset="showcase", cameraAngles=angles, frameFill=0.91)
     saved = client.call("saved_view", document=document, action="save", name="Product", revision=finish["revision"])
     view = saved["views"][0]["id"]
+    client.call("studio", document=document, action="show", orientation="Front")
+    client.call("saved_view", document=document, action="recall", viewID=view)
+    check_angles(client.call("studio", document=document, action="status"))
+    client.call("studio", document=document, action="show", cameraAngles=angles, orientation="Left", error=True)
+    check_angles(client.call("studio", document=document, action="status"))
     client.call("studio", document=document, action="show", preset="workshop", orientation="Front")
     client.call("saved_view", document=document, action="update", viewID=view, revision=finish["revision"], error=True)
     changed = client.call("saved_view", document=document, action="update", viewID=view, revision=saved["revision"])

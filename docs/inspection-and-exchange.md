@@ -108,6 +108,8 @@ To capture a sketch with measurements, select its feature or finish the current 
 
 ## Photo Studio
 
+Open **Camera Angles** to turn the camera in whole degrees with the sliders or type fractional values. **Azimuth** turns around Z from +X toward +Y. **Elevation** raises the camera above the XY plane or takes it underneath. Front is −90° and 0°. Use **Fill HD Frame** after choosing the angle, then **Saved Views** to keep the composition. Try [Alcyone’s two camera positions](../Examples/README.md#aim-the-camera-on-alcyone).
+
 The Studio controls replace the sidebar while the model remains visible. Open **Preset** to apply a complete lighting setup. **Showcase** starts with Slate Gradient, reflected softboxes, a ground shadow and ambient occlusion. **Precision** adds model edges on a light background. **Workshop** uses warm lights against Midnight. **Classic** returns to the themed background with shadow and ambient occlusion off. Changing a preset also resets transparent PNG export, so set that option last.
 
 Choose **Views → Photo Studio** in the Solid toolbar. Use **Softbox**, **Rim Highlights**, or **Warm Workshop** and adjust the light rotation and exposure. Set a backdrop and choose **Original**, **Metallic**, or **Powder Coat**. Solids with a saved appearance keep their finish under the Studio lights.
