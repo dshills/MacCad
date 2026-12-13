@@ -24,6 +24,7 @@ The 34 new models in this release each pose a design question. Can you make a sp
 - [Algedi Belt Drive](../Examples/README.md#174-algedi-belt-drive) uses a [tangent belt path](sketching.md#sketch-a-belt-path). Slide the carriage and swap pulley sizes to see the wrap and contact length change.
 - [Alula Scissor Lift](../Examples/README.md#175-alula-scissor-lift) turns one angle into horizontal and vertical travel. Try [eight new formula functions](solid-modeling.md#drive-a-mechanism-with-formulas) and copy examples from the Parameters editor.
 - [Wasat Balance Beam](../Examples/README.md#176-wasat-balance-beam) demonstrates [assembly mass properties](inspection-and-exchange.md#measure-assembly-mass). Move a weight and track the combined centroid and inertia.
+- [Syrma Trim Rotor](../Examples/README.md#177-syrma-trim-rotor) uses [saved densities](inspection-and-exchange.md#measure-with-saved-densities) to calculate a mixed-material assembly’s center of mass. Change a single insert and keep its finish.
 
 ## Check a planetary drive
 

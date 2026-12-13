@@ -53,6 +53,7 @@ final class NativeInsertionTests: XCTestCase {
     @MainActor func testNativeInsertionTwiceRemapsMachiningAndKeepsParametersIndependent() async throws {
         let service = geometry
         let (stock, sourceBody) = try await machinedPlate(geometry: service)
+        XCTAssertTrue(try stock.setBodyDensity(2700, for: [sourceBody.id]))
         let sourceURL = try temporaryFolder().appendingPathComponent("Machined Plate.maccad")
         try await NativePackage.save(stock.current.package, to: sourceURL)
         let (destination, originalBody, _) = try await makeStockHistory(size: Point2(4, 6), origin: Point2(-30, 0),
@@ -69,6 +70,7 @@ final class NativeInsertionTests: XCTestCase {
         XCTAssertEqual(destination.current.package.manifest, original.package.manifest)
         let inserted = try XCTUnwrap(first.result.bodies.first { $0.id != originalBody.id })
         XCTAssertNotEqual(inserted.id, sourceBody.id)
+        XCTAssertEqual(first.result.package.manifest.bodies.first { $0.id == inserted.id }?.densityKgM3, 2700)
         try compare(inserted, sourceBody)
         XCTAssertEqual(first.result.package.manifest.documentId, original.package.manifest.documentId)
         XCTAssertEqual(first.result.package.manifest.displayLengthUnit, .inch)

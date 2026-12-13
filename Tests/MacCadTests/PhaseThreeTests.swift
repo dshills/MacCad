@@ -18319,7 +18319,7 @@ final class PhaseThreeTests: XCTestCase {
             document.select(pick, additive: false, generation: document.viewportGeneration)
             for _ in 0..<200 {
                 switch document.measurement {
-                case .reading, .clearance, .massProperties, .pitchCircle, .failed: return document.measurement
+                case .reading, .clearance, .massProperties, .physicalMassProperties, .pitchCircle, .failed: return document.measurement
                 case .ready, .working: try await Task.sleep(for: .milliseconds(5))
                 }
             }
@@ -18956,7 +18956,7 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(document.picks, [first, second])
         for _ in 0..<200 {
             switch document.measurement {
-            case .reading, .failed, .clearance, .massProperties, .pitchCircle: break
+            case .reading, .failed, .clearance, .massProperties, .physicalMassProperties, .pitchCircle: break
             case .ready, .working:
                 try await Task.sleep(for: .milliseconds(5))
                 continue
@@ -19313,7 +19313,7 @@ final class PhaseThreeTests: XCTestCase {
             document.select(second, additive: true, generation: document.viewportGeneration)
             for _ in 0..<200 {
                 switch document.measurement {
-                case .reading, .clearance, .massProperties, .pitchCircle, .failed: return document.measurement
+                case .reading, .clearance, .massProperties, .physicalMassProperties, .pitchCircle, .failed: return document.measurement
                 case .ready, .working: try await Task.sleep(for: .milliseconds(5))
                 }
             }
@@ -24005,6 +24005,46 @@ final class PhaseThreeTests: XCTestCase {
             _ = try await NativePackage.open(imports)
             XCTFail("Oversized imported geometry must be rejected before reading the B-rep.")
         } catch { XCTAssertTrue(error.localizedDescription.contains("256 MiB")) }
+    }
+
+    @MainActor func testBodyDensityIsUndoableAndNewCopiesKeepIndependentValuesOnReplay() async throws {
+        let (history, stock, extrusion) = try await makeStockHistory(size: Point2(12, 8), thickness: 6)
+        let revision = history.current.package.manifest.revision
+        XCTAssertThrowsError(try history.setBodyDensity(.nan, for: [stock.id]))
+        XCTAssertFalse(try history.setBodyDensity(2700, for: [stock.id, CADID()]))
+        XCTAssertEqual(history.current.package.manifest.revision, revision)
+        XCTAssertTrue(try history.setBodyDensity(2700, for: [stock.id]))
+        XCTAssertFalse(try history.setBodyDensity(2700, for: [stock.id]))
+        XCTAssertEqual(history.current.package.manifest.revision, revision + 1)
+        XCTAssertTrue(history.current.versions[stock.version]?.scene.solid === stock.scene.solid)
+        let grid = CutPattern.rectangular(try .init(columns: 2, rows: 1, columnSpacing: 25, rowSpacing: 0))
+        let pattern = try await add(.bodyPattern(try .init(plane: .xy, pattern: grid)),
+                                    inputs: [.target(stock.version)], to: history)
+        let copy = try bodyFor(pattern.id, in: history)
+        func density(_ id: CADID, in result: PartEvaluation) -> Double? {
+            result.package.manifest.bodies.first { $0.id == id }?.densityKgM3
+        }
+        XCTAssertEqual(density(copy.id, in: history.current), 2700)
+        XCTAssertTrue(try history.setBodyDensity(7800, for: [copy.id]))
+        XCTAssertTrue(try history.setBodyDensity(nil, for: [stock.id, copy.id]))
+        XCTAssertTrue(history.current.package.manifest.bodies.allSatisfy { $0.densityKgM3 == nil })
+        history.undo()
+        XCTAssertTrue(try history.setBodyAppearance(.copper, for: [stock.id, copy.id]))
+        try await editFeature(extrusion.id, in: history) { $0.parameters = .extrude(.init(distance: 9)) }
+        let replayed = try await roundTrip(history)
+        XCTAssertEqual(density(stock.id, in: replayed), 2700)
+        XCTAssertEqual(density(copy.id, in: replayed), 7800)
+    }
+
+    func testBodyDensityRejectsInvalidRecords() throws {
+        let record = BodyRecord(id: CADID(), name: "Stock")
+        let encoder = JSONEncoder()
+        var wire = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(record)) as? [String: Any])
+        for invalid in [0, -1, NSNull(), true, "2700"] as [Any] {
+            wire["densityKgM3"] = invalid
+            let data = try JSONSerialization.data(withJSONObject: wire)
+            XCTAssertThrowsError(try JSONDecoder().decode(BodyRecord.self, from: data))
+        }
     }
 
     func testBodyAppearanceWireIsOptionalAndStrict() throws {

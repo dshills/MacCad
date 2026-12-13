@@ -6,10 +6,10 @@ import simd
 extension MacCadMCP {
     static var measureTool: Tool {
         let ids: Object = ["type": "array", "items": string, "minItems": 1, "uniqueItems": true]
-        return tool("measure", "Measure exact assembled B-rep geometry in millimeters. Supply body for edge length, face area, vertex position or clearance to otherBody. For mass choose exactly one of body, distinct bodyIDs or visible:true. Each placed solid counts separately, including overlaps. Optional uniform densityKgM3 adds mass in kg and centroidal inertia in kg·m². Supply revision to reject stale inputs.",
+        return tool("measure", "Measure exact assembled B-rep geometry in millimeters. Supply body for edge length, face area, vertex position or clearance to otherBody. For mass choose exactly one of body, distinct bodyIDs or visible:true. Each placed solid counts separately, including overlaps. For kg and kg·m² supply uniform densityKgM3 or useBodyDensities:true. Saved densities must exist on every selected body and give a mass-weighted centroid and physical inertia only. Supply revision to reject stale inputs.",
                     ["revision": integer, "body": string, "kind": choice(["mass", "length", "area", "vertex", "clearance"]),
                      "reference": string, "otherBody": string, "bodyIDs": ids, "visible": boolean,
-                     "densityKgM3": ["type": "number", "exclusiveMinimum": 0] as Object], requiring: ["kind"], readOnly: true)
+                     "densityKgM3": densitySchema, "useBodyDensities": boolean], requiring: ["kind"], readOnly: true)
     }
 
     func measureMass(_ args: Arguments, in doc: SceneDocument) async throws -> Object {
@@ -18,12 +18,12 @@ extension MacCadMCP {
         let selected: [CADID]? = try args.optional("bodyIDs")
         let visible: Bool? = try args.optional("visible")
         let density: Double? = try args.optional("densityKgM3")
+        let useSaved: Bool = try args.optional("useBodyDensities") ?? false
         guard args.values["reference"] == nil, args.values["otherBody"] == nil else {
             throw MCPFailure("Mass measurements do not accept reference or otherBody.")
         }
-        if let density, !density.isFinite || density <= 0 {
-            throw MCPFailure("Enter a positive finite density in kg/m³.")
-        }
+        guard !useSaved || density == nil else { throw MCPFailure("Choose one density source, densityKgM3 or useBodyDensities.") }
+        try BodyRecord.validateDensity(density)
         let bodies: [EvaluatedBody]
         switch (body, selected, visible) {
         case (let id?, nil, nil): bodies = [try activeBody(id, in: part, authored: false)]
@@ -38,28 +38,45 @@ extension MacCadMCP {
         default: throw MCPFailure("Choose exactly one of body, bodyIDs or visible:true.")
         }
         guard !bodies.isEmpty else { throw MCPFailure("Choose at least one active body.") }
-        let p = try await doc.geometry.combinedMassProperties(of: bodies.map(\.scene.solid))
-        guard doc.part.evaluationID == part.evaluationID,
+        let solids = bodies.map(\.scene.solid)
+        var result: Object
+        if useSaved {
+            let records = Dictionary(uniqueKeysWithValues: part.package.manifest.bodies.map { ($0.id, $0) })
+            let densities = try bodies.map { body -> Double in
+                guard let record = records[body.id], let value = record.densityKgM3 else {
+                    let name = records[body.id]?.name ?? "Unknown body"
+                    throw MCPFailure("Set densityKgM3 on \(name) (\(body.id)) with maccad_set_body before measuring.")
+                }
+                return value
+            }
+            let p = try await doc.geometry.physicalMassProperties(of: solids, densitiesKgM3: densities)
+            result = ["volumeMM3": p.volume, "surfaceAreaMM2": p.surfaceArea, "centroidMM": vector(p.centroid),
+                      "useBodyDensities": true, "massKg": p.mass, "inertiaDiagonalKgM2": vector(p.diagonal),
+                      "inertiaOffDiagonalKgM2": vector(p.offDiagonal)]
+        } else {
+            let p = try await doc.geometry.combinedMassProperties(of: solids)
+            result = ["volumeMM3": p.volume, "surfaceAreaMM2": p.surfaceArea, "centroidMM": vector(p.centroid),
+                      "inertiaDiagonalMM5": vector(p.inertiaDiagonal), "inertiaOffDiagonalMM5": vector(p.inertiaOffDiagonal)]
+            if let density {
+                guard let weighted = p.weighted(densityKgM3: density) else {
+                    throw MCPFailure("The mass or inertia is outside the supported range at this density.")
+                }
+                result["densityKgM3"] = density
+                result["massKg"] = weighted.mass
+                result["inertiaDiagonalKgM2"] = vector(weighted.diagonal)
+                result["inertiaOffDiagonalKgM2"] = vector(weighted.offDiagonal)
+            }
+        }
+        guard doc.part.evaluationID == part.evaluationID, doc.part.package.manifest.revision == part.package.manifest.revision,
               visible == nil || (!doc.editing && bodies.elementsEqual(doc.visibleGeometry, by: {
                   $0.id == $1.id && $0.scene.solid === $1.scene.solid
               })) else {
             throw MCPFailure("The assembly or its visibility changed. Read the current model and measure again.")
         }
-        var result: Object = ["volumeMM3": p.volume, "surfaceAreaMM2": p.surfaceArea, "centroidMM": vector(p.centroid),
-                              "inertiaDiagonalMM5": vector(p.inertiaDiagonal), "inertiaOffDiagonalMM5": vector(p.inertiaOffDiagonal)]
         if body == nil {
             result["bodyIDs"] = bodies.map(\.id.description)
             result["bodyCount"] = bodies.count
             result["revision"] = part.package.manifest.revision
-        }
-        if let density {
-            guard let weighted = p.weighted(densityKgM3: density) else {
-                throw MCPFailure("The mass or inertia is outside the supported range at this density.")
-            }
-            result["densityKgM3"] = density
-            result["massKg"] = weighted.mass
-            result["inertiaDiagonalKgM2"] = vector(weighted.diagonal)
-            result["inertiaOffDiagonalKgM2"] = vector(weighted.offDiagonal)
         }
         return result
     }

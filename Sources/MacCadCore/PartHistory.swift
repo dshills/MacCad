@@ -1208,6 +1208,14 @@ public final class PartHistory {
         return true
     }
 
+    /// Assign or clear a physical density without rebuilding solid geometry.
+    public func setBodyDensity(_ densityKgM3: Double?, for ids: Set<CADID>) throws -> Bool {
+        var result = current
+        guard try result.setBodyDensity(densityKgM3, for: ids) else { return false }
+        try commit(Candidate(generation: generation, result: result, downstreamProblems: [], insertionContinuation: nil))
+        return true
+    }
+
     public func undo() {
         guard canUndo, let preceding = past.popLast() else { return }
         future.append(current); advance(to: preceding)

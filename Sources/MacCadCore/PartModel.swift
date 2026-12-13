@@ -3512,23 +3512,36 @@ public struct BodyRecord: Identifiable, Codable, Equatable, Sendable {
     public var name: String
     public var visible: Bool
     public var appearance: BodyAppearancePreset
+    /// Physical density is independent of the visual finish. Absent means unassigned.
+    public var densityKgM3: Double?
 
-    public init(id: CADID, name: String, visible: Bool = true, appearance: BodyAppearancePreset = .default) {
+    public init(id: CADID, name: String, visible: Bool = true, appearance: BodyAppearancePreset = .default,
+                densityKgM3: Double? = nil) {
         self.id = id; self.name = name; self.visible = visible; self.appearance = appearance
+        self.densityKgM3 = densityKgM3
+    }
+
+    public static func validateDensity(_ densityKgM3: Double?) throws {
+        if let densityKgM3, !densityKgM3.isFinite || densityKgM3 <= 0 {
+            throw SketchError.invalid("Enter a positive, finite density in kg/m³.")
+        }
     }
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["id", "name", "visible", "appearance"])
+        let object = try decoder.wireContainer(requiring: ["id", "name", "visible", "appearance", "densityKgM3"])
         self.init(id: try object.get("id"), name: try object.get("name"), visible: try object.get("visible"),
-                  appearance: try object.getPresent("appearance") ?? .default)
+                  appearance: try object.getPresent("appearance") ?? .default, densityKgM3: try object.getPresent("densityKgM3"))
+        try Self.validateDensity(densityKgM3)
     }
 
     public func encode(to encoder: Encoder) throws {
+        try Self.validateDensity(densityKgM3)
         var object = encoder.container(keyedBy: WireKey.self)
         try object.encode(id, forKey: "id")
         try object.encode(name, forKey: "name")
         try object.encode(visible, forKey: "visible")
         if appearance != .default { try object.encode(appearance, forKey: "appearance") }
+        try object.encodeIfPresent(densityKgM3, forKey: "densityKgM3")
     }
 }
 

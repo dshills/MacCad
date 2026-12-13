@@ -128,10 +128,22 @@ Open [Wasat Balance Beam](../Examples/README.md#176-wasat-balance-beam) to see h
 
 1. Choose **Measure → Mass Properties**. In **Body**, click a solid in the viewport or choose its name. Switch **Scope** to **Visible** to include every visible solid at its assembled position.
 2. Check **Visible bodies** before reading the result. Hide or isolate parts to narrow the selection. The center marker and the world coordinates under **Center of Mass** follow the new selection.
-3. Enter **2700** in **Density (kg/m³)**. With all 34 bodies visible, Wasat weighs about **0.781675 kg** and balances at **X = 0 mm**. Expand **Centroidal Inertia (kg·m²)** to see the tensor at the combined center, with axes parallel to world X, Y and Z.
+3. Choose **Uniform** and enter **2700** in **Density (kg/m³)**. With all 34 bodies visible, Wasat weighs about **0.781675 kg** and balances at **X = 0 mm**. Expand **Centroidal Inertia (kg·m²)** to see the tensor at the combined center, with axes parallel to world X, Y and Z.
 4. Close Measure, change `slider` from **84 mm** to **40 mm** and measure the visible assembly again. X moves to **−4.559 mm**. The moment about Z falls from **0.00299349** to **0.00253530 kg·m²**.
 
-This calculation assumes one uniform density for the selection. Surface finishes do not set density. Each solid contributes its entire volume and surface area, including material in overlaps and faces in contact. Use [Interference](#compare-groups-of-bodies) to check the fit first. To measure a list of bodies by ID, use [MCP](mcp.md#measure-assembly-mass).
+**Uniform** applies one temporary density to the selection. Choose [Saved](#measure-with-saved-densities) to use each body’s own density. Each solid contributes its entire volume and surface area, including material in overlaps and faces in contact. Use [Interference](#compare-groups-of-bodies) to check the fit first. To measure a list of bodies by ID, use [MCP](mcp.md#measure-assembly-mass).
+
+### Measure with saved densities
+
+Try the [Syrma Trim Rotor](../Examples/README.md#177-syrma-trim-rotor). Its eight inserts have identical dimensions, but the red one has a higher density. Change that value to bring the center of mass back to the shaft axis while keeping the red finish.
+
+1. Open **Measure → Mass Properties**. Set **Scope** to **Visible** and **Density** to **Saved**. The **Edit body** menu lists the visible solids and their densities.
+2. Choose **Trim insert**. Change **7800** to **2700** in the kg/m³ field and click **Save**. The assembly reading updates. **Center of Mass** should now show X and Y at zero within rounding.
+3. Choose **Clear** to remove that assignment. MacCad marks missing densities and waits for a complete selection before reporting physical mass. Use **⌘Z** to restore the value. To inspect a single solid, switch **Scope** to **Body**.
+
+Save the document to keep the assignments. New body pattern copies start with the source density and can be edited independently. Inserted native parts carry their values into the receiving document. Changing a color or finish never changes density. **Uniform** lets you try one value across all bodies without overwriting saved values.
+
+For automation, see [Measure with saved densities](mcp.md#measure-with-saved-densities).
 
 ### Compare groups of bodies
 

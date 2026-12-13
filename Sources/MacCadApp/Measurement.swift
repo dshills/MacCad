@@ -331,14 +331,89 @@ struct MeasurementReading: Equatable {
 enum MeasurementState: Equatable {
     case ready, working, reading(MeasurementReading), pitchCircle(PitchCircleMeasurement)
     case massProperties(BodyMassProperties), clearance(BodyClearance), failed(String)
+    case physicalMassProperties(PhysicalMassProperties)
 }
 
 enum MassPropertiesScope: String, CaseIterable {
     case body = "Body", visible = "Visible"
 }
 
+enum MassDensitySource: String, CaseIterable {
+    case uniform = "Uniform", saved = "Saved"
+
+    static func parse(_ text: String) -> Double? {
+        let density = try? Dimensions.evaluateFormula(text, kind: .number, unit: .mm) { _ in
+            throw SketchError.invalid("Enter a numeric density.")
+        }.value
+        guard let density, density.isFinite, density > 0 else { return nil }
+        return density
+    }
+}
+
+struct MassDensityEditor: View {
+    @ObservedObject var document: SceneDocument
+    @State private var drafts: [CADID: String] = [:]
+
+    var body: some View {
+        enumPicker("Density", selection: Binding(get: { document.massDensitySource }, set: { document.setMassDensitySource($0) }))
+            .pickerStyle(.segmented)
+            .help("Uniform uses one temporary density. Saved uses each body's own density, independent of its appearance.")
+        if document.massDensitySource == .saved {
+            let records = document.massDensityRecords
+            let focus = document.focusedBody?.id
+            if let record = records.first(where: { $0.id == focus }) ?? records.first(where: { $0.densityKgM3 == nil }) ?? records.first {
+                if document.massPropertiesScope == .visible {
+                    let names = document.bodyDisplayNames
+                    Picker("Edit body", selection: Binding(get: { record.id }, set: { document.selectBody($0) })) {
+                        ForEach(records) { item in
+                            Text("\(names.label(for: item.id)) · \(savedLabel(item))").tag(item.id)
+                        }
+                    }
+                }
+                densityFields(record)
+            }
+        }
+    }
+
+    private func savedLabel(_ record: BodyRecord) -> String {
+        record.densityKgM3.map { ModelCommand.numberText($0) + " kg/m³" } ?? "Missing"
+    }
+
+    private func densityFields(_ record: BodyRecord) -> some View {
+        let id = record.id
+        let text = Binding(get: { drafts[id] ?? record.densityKgM3.map(ModelCommand.numberText) ?? "" },
+                           set: { drafts[id] = $0 })
+        let density = MassDensitySource.parse(text.wrappedValue)
+        let canSave = density != nil && density != record.densityKgM3 && document.canStartFeature
+        func save() {
+            guard canSave, let density else { return }
+            if document.setBodyDensity(density, for: id) { drafts[id] = nil }
+        }
+        return VStack(alignment: .leading, spacing: 6) {
+            LabeledContent("Saved density", value: savedLabel(record)).font(.caption).monospacedDigit()
+            HStack {
+                TextField("Density", text: text).monospacedDigit()
+                    .accessibilityLabel("Body density in kilograms per cubic meter")
+                    .onSubmit(save).id(id)
+                Text("kg/m³").font(.caption)
+                Button("Save", action: save).disabled(!canSave)
+                    .help("Store this density on the body. This changes the document.")
+                Button("Clear") {
+                    if document.setBodyDensity(nil, for: id) { drafts[id] = nil }
+                }.disabled(record.densityKgM3 == nil || !document.canStartFeature)
+                    .help("Remove the saved density from this body.")
+            }
+            if !text.wrappedValue.isEmpty && density == nil {
+                Text("Enter a positive density in kg/m³.").font(.caption).foregroundStyle(.orange)
+            } else if canSave {
+                Text("Measurements use the saved value until you choose Save.").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
 struct MassPropertiesInspector: View {
-    let properties: BodyMassProperties
+    let measurement: MeasurementState
     let unit: LengthUnit
     let style: WorkspaceStyle
     @Binding var densityText: String
@@ -349,48 +424,55 @@ struct MassPropertiesInspector: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 6) {
-                geometryRow("Volume", .volume, properties.volume)
-                geometryRow("Surface area", .area, properties.surfaceArea)
-                Divider()
-                Text("Center of Mass").font(.subheadline.weight(.semibold))
-                    .help("World coordinates at uniform density.")
-                ForEach(0..<3, id: \.self) { geometryRow(Self.axes[$0], .length, properties.centroid[$0]) }
-            }
-            .padding(10).background(style.window, in: RoundedRectangle(cornerRadius: 7))
-
-            LabeledContent("Density (kg/m³)") {
-                TextField("Optional", text: $densityText).labelsHidden()
-                    .font(.system(.body, design: .monospaced)).frame(width: 110)
-                    .accessibilityLabel("Uniform density in kilograms per cubic meter")
-            }
-            .help("Enter a uniform density to calculate mass and inertia.")
-
-            if !densityText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                if let values = weightedProperties {
-                    valueRow("Mass", "\(format(values.mass)) kg")
-                    DisclosureGroup("Centroidal Inertia (kg·m²)") {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text("Axes parallel to world X, Y, and Z.").font(.caption).foregroundStyle(style.secondary)
-                            ForEach(0..<3, id: \.self) { valueRow(Self.diagonalLabels[$0], format(values.diagonal[$0])) }
-                            ForEach(0..<3, id: \.self) { valueRow(Self.offDiagonalLabels[$0], format(values.offDiagonal[$0])) }
-                        }.padding(.top, 5)
-                    }
-                } else {
-                    Label("Enter a positive density in kg/m³ that gives finite mass and inertia.",
-                          systemImage: "exclamationmark.circle")
-                        .font(.caption).foregroundStyle(style.invalid).fixedSize(horizontal: false, vertical: true)
-                }
+            switch measurement {
+            case .massProperties(let properties):
+                geometryRows(properties.volume, properties.surfaceArea, properties.centroid)
+                uniformDensity(properties)
+            case .physicalMassProperties(let properties):
+                geometryRows(properties.volume, properties.surfaceArea, properties.centroid)
+                weightedRows(properties.mass, properties.diagonal, properties.offDiagonal)
+            default: EmptyView()
             }
         }
     }
 
-    private var weightedProperties: (mass: Double, diagonal: SIMD3<Double>, offDiagonal: SIMD3<Double>)? {
-        let density = try? Dimensions.evaluateFormula(densityText, kind: .number, unit: .mm) { _ in
-            throw SketchError.invalid("Enter a numeric density.")
-        }.value
-        guard let density else { return nil }
-        return properties.weighted(densityKgM3: density)
+    private func geometryRows(_ volume: Double, _ area: Double, _ center: SIMD3<Double>) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            geometryRow("Volume", .volume, volume)
+            geometryRow("Surface area", .area, area)
+            Divider()
+            Text("Center of Mass").font(.subheadline.weight(.semibold)).help("World coordinates in the current model.")
+            ForEach(0..<3, id: \.self) { geometryRow(Self.axes[$0], .length, center[$0]) }
+        }
+        .padding(10).background(style.window, in: RoundedRectangle(cornerRadius: 7))
+    }
+
+    @ViewBuilder private func uniformDensity(_ properties: BodyMassProperties) -> some View {
+        LabeledContent("Density (kg/m³)") {
+            TextField("Optional", text: $densityText).labelsHidden()
+                .font(.system(.body, design: .monospaced)).frame(width: 110)
+                .accessibilityLabel("Uniform density in kilograms per cubic meter")
+        }
+        .help("Enter a temporary uniform density to calculate mass and inertia.")
+        if !densityText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if let density = MassDensitySource.parse(densityText), let values = properties.weighted(densityKgM3: density) {
+                weightedRows(values.mass, values.diagonal, values.offDiagonal)
+            } else {
+                Label("Enter a positive density in kg/m³ that gives finite mass and inertia.", systemImage: "exclamationmark.circle")
+                    .font(.caption).foregroundStyle(style.invalid).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    @ViewBuilder private func weightedRows(_ mass: Double, _ diagonal: SIMD3<Double>, _ offDiagonal: SIMD3<Double>) -> some View {
+        valueRow("Mass", "\(format(mass)) kg")
+        DisclosureGroup("Centroidal Inertia (kg·m²)") {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Axes parallel to world X, Y, and Z.").font(.caption).foregroundStyle(style.secondary)
+                ForEach(0..<3, id: \.self) { valueRow(Self.diagonalLabels[$0], format(diagonal[$0])) }
+                ForEach(0..<3, id: \.self) { valueRow(Self.offDiagonalLabels[$0], format(offDiagonal[$0])) }
+            }.padding(.top, 5)
+        }
     }
 
     private func geometryRow(_ label: String, _ mode: MeasurementMode, _ value: Double) -> some View {

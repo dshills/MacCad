@@ -393,17 +393,76 @@ final class PhaseOneTests: XCTestCase {
         try await assertBox(geometry.properties(of: replay))
     }
 
-    func testCombinedMassPropertiesPreserveCentroidAndSignedTensorFarFromOrigin() async throws {
-        let service = geometry
+    private func asymmetricMassPair(_ service: GeometryService, at offset: SIMD3<Double>) async throws -> [Solid] {
         let first = try await service.box(width: 2, depth: 3, height: 4)
         let second = try await service.box(width: 8, depth: 3, height: 2)
         let rotation = SIMD3<Double>(0, 0, .pi / 4)
         let rotatedCenter = SIMD3(2.5 / sqrt(2.0), 5.5 / sqrt(2.0), 1)
         let separation = SIMD3<Double>(12, -9, 6)
+        let a = try await service.transform(first, by: .init(translation: offset - SIMD3(1, 1.5, 2)))
+        let b = try await service.transform(second, by: .init(rotation: rotation, translation: offset + separation - rotatedCenter))
+        return [a, b]
+    }
+
+    func testPhysicalMassPropertiesUseEachDensityAndMetricDisplacements() async throws {
+        let service = geometry
+        let offset = SIMD3<Double>(72_000, -56_000, 41_000)
+        let pair = try await asymmetricMassPair(service, at: offset)
+        let combined = try await service.combinedMassProperties(of: pair)
+        let mixed = try await service.physicalMassProperties(of: pair, densitiesKgM3: [4000, 1000])
+        XCTAssertEqual(mixed.volume, combined.volume, accuracy: 1e-7)
+        XCTAssertEqual(mixed.surfaceArea, combined.surfaceArea, accuracy: 1e-7)
+        // The smaller box now weighs twice as much as the larger one. The
+        // parallel-axis contribution uses a reduced mass of 32 milligrams.
+        XCTAssertEqual(mixed.mass, 0.000144, accuracy: 1e-13)
+        assertDistance(mixed.centroid, offset + SIMD3(4, -3, 2))
+        assertDistance(mixed.diagonal, SIMD3<Double>(4106, 6082, 7596) * 1e-12, accuracy: 1e-16)
+        assertDistance(mixed.offDiagonal, SIMD3<Double>(3346, -2304, 1728) * 1e-12, accuracy: 1e-16)
+        let uniform = try await service.physicalMassProperties(of: pair, densitiesKgM3: [7800, 7800])
+        let expected = try XCTUnwrap(combined.weighted(densityKgM3: 7800))
+        XCTAssertEqual(uniform.mass, expected.mass, accuracy: 1e-15)
+        assertDistance(uniform.centroid, combined.centroid)
+        assertDistance(uniform.diagonal, expected.diagonal, accuracy: 1e-17)
+        assertDistance(uniform.offDiagonal, expected.offDiagonal, accuracy: 1e-17)
+        let shared = try await service.physicalMassProperties(of: [pair[0], pair[0]], densitiesKgM3: [1000, 4000])
+        XCTAssertEqual(shared.mass, 0.00012, accuracy: 1e-13)
+        assertDistance(shared.diagonal, SIMD3<Double>(50, 40, 26) * 5e-12, accuracy: 1e-17)
+    }
+
+    func testPhysicalMassPropertiesValidateCoverageAndNumericRange() async throws {
+        let service = geometry
+        func reject(_ solids: [Solid], _ densities: [Double], line: UInt = #line) async throws {
+            do {
+                _ = try await service.physicalMassProperties(of: solids, densitiesKgM3: densities)
+                XCTFail("Expected invalid mass inputs to fail.", line: line)
+            } catch is GeometryFailure {}
+        }
+        let cube = try await service.box(width: 800, depth: 800, height: 800)
+        try await reject([], [])
+        try await reject([cube], [])
+        try await reject([cube], [1000, 2000])
+        try await reject([cube, cube], [1000])
+        for invalid in [0.0, -1, .nan, .infinity, .leastNonzeroMagnitude] {
+            try await reject([cube, cube], [1000, invalid])
+        }
+        // Each 0.512 m³ cube is measurable. The sum can overflow, and so
+        // can the shifted inertia even if the mass itself remains finite.
+        let high = Double.greatestFiniteMagnitude
+        let one = try await service.physicalMassProperties(of: [cube], densitiesKgM3: [high])
+        XCTAssertTrue(one.mass.isFinite)
+        try await reject([cube, cube], [high, high])
+        let near = try await service.transform(cube, by: .init(translation: SIMD3(1000, 0, 0)))
+        let finite = try await service.physicalMassProperties(of: [cube, near], densitiesKgM3: [high / 2, high / 2])
+        assertDistance(finite.centroid, SIMD3(900, 400, 400))
+        let far = try await service.transform(cube, by: .init(translation: SIMD3(10_000, 0, 0)))
+        try await reject([cube, far], [high / 2, high / 2])
+    }
+
+    func testCombinedMassPropertiesPreserveCentroidAndSignedTensorFarFromOrigin() async throws {
+        let service = geometry
         for offset in [SIMD3<Double>.zero, SIMD3(72_000, -56_000, 41_000)] {
-            let a = try await service.transform(first, by: .init(translation: offset - SIMD3(1, 1.5, 2)))
-            let b = try await service.transform(second, by: .init(rotation: rotation, translation: offset + separation - rotatedCenter))
-            let measured = try await service.combinedMassProperties(of: [a, b])
+            let pair = try await asymmetricMassPair(service, at: offset)
+            let measured = try await service.combinedMassProperties(of: pair)
             XCTAssertEqual(measured.volume, 72, accuracy: 1e-7)
             XCTAssertEqual(measured.surfaceArea, 144, accuracy: 1e-7)
             assertDistance(measured.centroid, offset + SIMD3(8, -6, 4))

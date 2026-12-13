@@ -13,6 +13,7 @@ struct MacCadMCP {
 
     static let string: Object = ["type": "string"]
     static let number: Object = ["type": "number"]
+    static let densitySchema: Object = ["type": "number", "exclusiveMinimum": 0]
     static let integer: Object = ["type": "integer", "minimum": 0]
     static let boolean: Object = ["type": "boolean"]
     static let object: Object = ["type": "object"]
@@ -246,8 +247,9 @@ struct MacCadMCP {
              requiring: ["revision", "featureID", "distance"]),
         tool("set_parameters", "Replace the document's named parameter definitions using native {name, kind, formula} records. Read the manifest before changing a subset. \(formulaFunctionHelp)",
              ["revision": integer, "parameters": ["type": "array", "items": object]], requiring: ["revision", "parameters"]),
-        tool("set_body", "Set a body's name, appearance, or visibility as one undoable edit. Choose a preset in appearance, customFinish with hex (#RRGGBB), metallic (0–1) and roughness (0.01–1), or copyAppearanceFrom a body ID. additionalBodies receives only the finish. Use appearance default to clear it. Plan steps report the resulting appearance. Read saved body finishes in get_model under manifest.bodies.",
+        tool("set_body", "Set a body's name, appearance, visibility or density as one undoable edit. Supply positive densityKgM3 or clearDensity:true independently of the finish. Choose a preset in appearance, customFinish with hex (#RRGGBB), metallic (0–1) and roughness (0.01–1), or copyAppearanceFrom a body ID. additionalBodies receives only the finish. Use appearance default to clear it. Plan steps report appearance and densityKgM3. Read them in get_model under manifest.bodies.",
              ["revision": integer, "body": string, "name": string, "visible": boolean,
+              "densityKgM3": densitySchema, "clearDensity": boolean,
               "appearance": choice(BodyAppearancePreset.allCases.map(\.rawValue)), "customFinish": customFinish,
               "copyAppearanceFrom": string, "additionalBodies": ["type": "array", "items": string, "maxItems": 255] as Object],
              requiring: ["revision", "body"]),
@@ -1474,7 +1476,15 @@ struct MacCadMCP {
             let body = try activeBody(args, in: part)
             bodyID = body.id
             guard let index = package.manifest.bodies.firstIndex(where: { $0.id == body.id }) else { throw MCPFailure("Unknown body.") }
-            let record = package.manifest.bodies[index]
+            var record = package.manifest.bodies[index]
+            let clearDensity: Bool = try args.optional("clearDensity") ?? false
+            if let density: Double = try args.optional("densityKgM3") {
+                guard !clearDensity else { throw MCPFailure("Choose exactly one of densityKgM3 or clearDensity.") }
+                try BodyRecord.validateDensity(density)
+                record.densityKgM3 = density
+            } else if clearDensity {
+                record.densityKgM3 = nil
+            }
             let additional: [CADID] = try args.optional("additionalBodies") ?? []
             let ids = Set(additional)
             guard additional.count <= 255, ids.count == additional.count, !ids.contains(body.id),
@@ -1499,9 +1509,10 @@ struct MacCadMCP {
                     package.manifest.bodies[i].appearance = appearance
                 }
             }
-            package.manifest.bodies[index] = try BodyRecord(id: body.id, name: args.optional("name") ?? record.name,
-                                                          visible: args.optional("visible") ?? record.visible,
-                                                          appearance: appearance)
+            record.name = try args.optional("name") ?? record.name
+            record.visible = try args.optional("visible") ?? record.visible
+            record.appearance = appearance
+            package.manifest.bodies[index] = record
         case "maccad_set_sketch_visibility":
             let sketch: CADID = try args.required("sketch")
             guard package.manifest.features.contains(where: {
@@ -1801,6 +1812,7 @@ struct MacCadMCP {
         if command == .setBody, let id = edit.bodyID,
            let record = part.package.manifest.bodies.first(where: { $0.id == id }) {
             receipt["appearance"] = try? json(record.appearance)
+            receipt["densityKgM3"] = record.densityKgM3.map { $0 as Any } ?? NSNull()
         }
         if [.splitBody, .bodyMirror, .bodyPattern, .editBodyPattern, .pathPattern, .boolean].contains(command), let editedFeature {
             let published = Set(outputs.map(\.id))
@@ -2100,8 +2112,9 @@ struct MacCadMCP {
         let kind: String = try args.required("kind")
         if args.values["revision"] != nil { try requireRevision(args, in: doc) }
         if kind == "mass" { return try await measureMass(args, in: doc) }
-        guard args.values["bodyIDs"] == nil, args.values["visible"] == nil, args.values["densityKgM3"] == nil else {
-            throw MCPFailure("Only mass measurements accept bodyIDs, visible or densityKgM3.")
+        guard args.values["bodyIDs"] == nil, args.values["visible"] == nil,
+              args.values["densityKgM3"] == nil, args.values["useBodyDensities"] == nil else {
+            throw MCPFailure("Only mass measurements accept bodyIDs, visible, densityKgM3 or useBodyDensities.")
         }
         let body = try activeBody(args, in: doc), solid = body.scene.solid, geometry = doc.geometry
         switch kind {

@@ -12,6 +12,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Balance a rotor with different materials | [Change the red insert on Syrma](#177-syrma-trim-rotor) | [Saved densities](../docs/inspection-and-exchange.md#measure-with-saved-densities) |
 | Check a balance point | [Slide the red weight on Wasat](#176-wasat-balance-beam) | [Assembly mass](../docs/inspection-and-exchange.md#measure-assembly-mass) |
 | Drive a mechanism with one angle | [Raise the Alula table](#175-alula-scissor-lift) | [Formula functions](../docs/solid-modeling.md#drive-a-mechanism-with-formulas) |
 | Resize a belt drive | [Swap the larger pulley on Algedi](#174-algedi-belt-drive) | [Dimensioned Belt Path](../docs/sketching.md#sketch-a-belt-path) |
@@ -2202,3 +2203,13 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. Open a copy and recall **Balance**. Choose **Measure → Mass Properties → Visible**. With all **34** bodies visible, enter **2700 kg/m³** for a uniform-density comparison. Check for **0.781675 kg** and **X = 0 mm**.
 2. Close Measure. In **Model → Parameters…**, set `slider` to **40 mm** and choose **Preview → Apply**. The red weight moves **44 mm** toward the pivot.
 3. Measure the visible assembly again. The center moves to **X = −4.559 mm** and the mass stays constant. For just the two weights, the [MCP exercise](../docs/mcp.md#measure-assembly-mass) gives **X = −22 mm**.
+
+### 177 Syrma Trim Rotor
+
+[Editable rotor](177%20Syrma%20Trim%20Rotor.maccad) · [Saved densities](../docs/inspection-and-exchange.md#measure-with-saved-densities) · [MCP](../docs/mcp.md#measure-with-saved-densities)
+
+[![A vented rotor with seven blue inserts and one heavier red insert on a gold-trimmed rim](screenshots/177-syrma.png)](screenshots/177-syrma.png)
+
+1. Open a copy and recall **Trim station**. All eight inserts have the same shape. The red one has a higher saved density.
+2. Choose **Measure → Mass Properties**, **Scope → Visible** and **Density → Saved**. With all **35** bodies visible, the rotor weighs **0.602230 kg**. Its center of mass is **0.954 mm** off the shaft axis in +X.
+3. Under **Edit body**, choose **Trim insert**. Change **7800** to **2700 kg/m³** and choose **Save**. The rotor loses **11.049 g** and X and Y return to zero within rounding. The red finish stays in place. Use **⌘Z** to compare.

@@ -191,12 +191,20 @@ public struct PartEvaluation: Sendable {
         return changed
     }
     mutating func setBodyAppearance(_ appearance: BodyAppearancePreset, for ids: Set<CADID>) -> Bool {
+        updateActiveBodies(ids, field: \.appearance, value: appearance)
+    }
+    mutating func setBodyDensity(_ densityKgM3: Double?, for ids: Set<CADID>) throws -> Bool {
+        try BodyRecord.validateDensity(densityKgM3)
+        return updateActiveBodies(ids, field: \.densityKgM3, value: densityKgM3)
+    }
+    private mutating func updateActiveBodies<Value: Equatable>(_ ids: Set<CADID>,
+                                                              field: WritableKeyPath<BodyRecord, Value>, value: Value) -> Bool {
         guard !ids.isEmpty, ids.allSatisfy({ active[$0] != nil }) else { return false }
         var changed = false
         for index in package.manifest.bodies.indices {
             let record = package.manifest.bodies[index]
-            guard ids.contains(record.id), record.appearance != appearance else { continue }
-            package.manifest.bodies[index].appearance = appearance
+            guard ids.contains(record.id), record[keyPath: field] != value else { continue }
+            package.manifest.bodies[index][keyPath: field] = value
             changed = true
         }
         return changed
@@ -2500,10 +2508,10 @@ public struct PartEvaluator: Sendable {
                 produced.append(EvaluatedBody(version: BodyVersion(source.id, feature.id), scene: replacement, rgba: source.rgba))
             }
         }
-        // Seed only new records. Replayed and temporarily suppressed outputs keep their own finish.
-        let initialAppearance = original.flatMap { body in
-            result.package.manifest.bodies.first { $0.id == body.id }?.appearance
-        } ?? .default
+        // Seed only new records. Replayed and suppressed outputs keep independent finishes and densities.
+        let sourceRecord = original.flatMap { body in
+            result.package.manifest.bodies.first { $0.id == body.id }
+        }
         func reserve(_ key: String, sweepCaps: SweepCapKeys?) -> CADID {
             let priorIndex = outputs.firstIndex { $0.provenanceKey == key }
             let prior = priorIndex.map { outputs[$0] }
@@ -2512,8 +2520,8 @@ public struct PartEvaluator: Sendable {
             else {
                 outputs.append(output)
                 let name = initialName ?? "Body \(result.package.manifest.bodies.count + records.count + 1)"
-                records.append(BodyRecord(id: output.bodyId, name: name,
-                                          appearance: initialAppearance))
+                records.append(BodyRecord(id: output.bodyId, name: name, appearance: sourceRecord?.appearance ?? .default,
+                                          densityKgM3: sourceRecord?.densityKgM3))
             }
             return output.bodyId
         }

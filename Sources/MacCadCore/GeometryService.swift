@@ -118,6 +118,43 @@ public struct BodyMassProperties: Equatable, Sendable {
         return (mass, diagonal, offDiagonal)
     }
 
+    fileprivate init(geometric moments: AssemblyMoments) {
+        volume = moments.volume; surfaceArea = moments.surfaceArea; centroid = moments.centroid
+        inertiaDiagonal = moments.diagonal; inertiaOffDiagonal = moments.offDiagonal
+    }
+}
+
+/// Assembly geometry remains in world millimeters. Each component contributes
+/// mass and centroidal inertia at its own uniform density.
+public struct PhysicalMassProperties: Equatable, Sendable {
+    /// Cubic millimeters of material and square millimeters of boundary.
+    public let volume, surfaceArea: Double
+    /// Mass-weighted world coordinates in millimeters.
+    public let centroid: SIMD3<Double>
+    /// Kilograms.
+    public let mass: Double
+    /// Centroidal Ixx, Iyy, Izz and signed Ixy, Ixz, Iyz in kg·m².
+    public let diagonal, offDiagonal: SIMD3<Double>
+}
+
+/// The same parallel-axis calculation applies to geometric moments (mm³, mm⁵)
+/// and physical moments (kg, kg·m²). Only the displacement scale differs.
+private struct AssemblyMoments {
+    let volume, surfaceArea, mass: Double
+    let centroid, diagonal, offDiagonal: SIMD3<Double>
+
+    init(_ geometry: BodyMassProperties, densityKgM3: Double?) throws {
+        volume = geometry.volume; surfaceArea = geometry.surfaceArea; centroid = geometry.centroid
+        if let densityKgM3 {
+            guard let physical = geometry.weighted(densityKgM3: densityKgM3) else {
+                throw GeometryFailure(.invalidInput, "Choose a density that gives finite, positive mass and inertia.")
+            }
+            mass = physical.mass; diagonal = physical.diagonal; offDiagonal = physical.offDiagonal
+        } else {
+            mass = volume; diagonal = geometry.inertiaDiagonal; offDiagonal = geometry.inertiaOffDiagonal
+        }
+    }
+
     /// Keep small parts' contributions when a heavy component dominates the assembly.
     private struct Sum<Vector: SIMD> where Vector.Scalar == Double {
         var value = Vector(repeating: 0)
@@ -131,37 +168,46 @@ public struct BodyMassProperties: Equatable, Sendable {
         }
     }
 
-    fileprivate init(combining parts: [Self], checkCancellation: () throws -> Void) throws {
+    init(combining parts: [Self], millimetersPerUnit: Double, checkCancellation: () throws -> Void) throws {
         guard let first = parts.first else { throw GeometryFailure(.missingInput, "Choose at least one solid body.") }
-        // Work relative to one part throughout. Never subtract two moments
-        // about a distant world origin to get the small centroidal tensor.
-        let origin = first.centroid
-        var totals = Sum<SIMD2<Double>>(), firstMoment = Sum<SIMD3<Double>>()
+        guard parts.count > 1 else { self = first; return }
+        var totals = Sum<SIMD3<Double>>(), heaviest = first
         for part in parts {
             try checkCancellation()
-            totals.add(SIMD2(part.volume, part.surfaceArea))
-            firstMoment.add(part.volume * (part.centroid - origin))
+            totals.add(SIMD3(part.volume, part.surfaceArea, part.mass))
+            if part.mass > heaviest.mass { heaviest = part }
         }
         volume = totals.value.x
         surfaceArea = totals.value.y
-        let center = firstMoment.value / volume
-        centroid = origin + center
-        var diagonal = Sum<SIMD3<Double>>(), offDiagonal = Sum<SIMD3<Double>>()
+        mass = totals.value.z
+        guard volume.isFinite, volume > 0, surfaceArea.isFinite, surfaceArea > 0, mass.isFinite, mass > 0 else {
+            throw GeometryFailure(.invalidInput, "The combined volume, area or mass is outside the supported range.")
+        }
+        // Work near the heaviest component. Normalize before multiplication
+        // so a finite centroid need not have a representable raw first moment.
+        let origin = heaviest.centroid
+        var offset = Sum<SIMD3<Double>>()
         for part in parts {
             try checkCancellation()
-            let d = (part.centroid - origin) - center
-            let square = d * d
-            diagonal.add(part.inertiaDiagonal)
-            diagonal.add(part.volume * SIMD3(square.y + square.z, square.x + square.z, square.x + square.y))
-            // The tensor stores negative products of inertia in XY, XZ, YZ order.
-            offDiagonal.add(part.inertiaOffDiagonal)
-            offDiagonal.add(-part.volume * SIMD3(d.x * d.y, d.x * d.z, d.y * d.z))
+            offset.add((part.mass / mass) * (part.centroid - origin))
         }
-        inertiaDiagonal = diagonal.value
-        inertiaOffDiagonal = offDiagonal.value
-        guard volume.isFinite, volume > 0, surfaceArea.isFinite, surfaceArea > 0,
-              (0..<3).allSatisfy({ centroid[$0].isFinite && inertiaDiagonal[$0].isFinite &&
-                  inertiaDiagonal[$0] > 0 && inertiaOffDiagonal[$0].isFinite }) else {
+        let center = offset.value
+        centroid = origin + center
+        var moments = Sum<SIMD3<Double>>(), products = Sum<SIMD3<Double>>()
+        for part in parts {
+            try checkCancellation()
+            let d = ((part.centroid - origin) - center) / millimetersPerUnit
+            let square = d * d
+            moments.add(part.diagonal)
+            moments.add(part.mass * SIMD3(square.y + square.z, square.x + square.z, square.x + square.y))
+            // The tensor stores negative products of inertia in XY, XZ, YZ order.
+            products.add(part.offDiagonal)
+            products.add(-part.mass * SIMD3(d.x * d.y, d.x * d.z, d.y * d.z))
+        }
+        diagonal = moments.value
+        offDiagonal = products.value
+        guard (0..<3).allSatisfy({ centroid[$0].isFinite && diagonal[$0].isFinite &&
+                  diagonal[$0] > 0 && offDiagonal[$0].isFinite }) else {
             throw GeometryFailure(.invalidShape, "The combined mass properties could not be measured.")
         }
     }
@@ -745,19 +791,41 @@ public final class GeometryService: Sendable {
     /// shared surfaces and overlapping material once per component.
     public func combinedMassProperties(of solids: [Solid]) async throws -> BodyMassProperties {
         if solids.count == 1 { return try await massProperties(of: solids[0]) }
+        return try await BodyMassProperties(geometric: assemblyMoments(of: solids, densitiesKgM3: nil))
+    }
+
+    /// Each density belongs to the solid at the same index, even if several
+    /// components share a geometry handle. No default material is assumed.
+    public func physicalMassProperties(of solids: [Solid], densitiesKgM3: [Double]) async throws -> PhysicalMassProperties {
+        let result = try await assemblyMoments(of: solids, densitiesKgM3: densitiesKgM3)
+        return PhysicalMassProperties(volume: result.volume, surfaceArea: result.surfaceArea, centroid: result.centroid,
+                                      mass: result.mass, diagonal: result.diagonal, offDiagonal: result.offDiagonal)
+    }
+
+    private func assemblyMoments(of solids: [Solid], densitiesKgM3: [Double]?) async throws -> AssemblyMoments {
         return try await runCancellable { cancellation in
+            if let densitiesKgM3 {
+                guard densitiesKgM3.count == solids.count else {
+                    throw GeometryFailure(.invalidInput, "Provide one density for each solid body.")
+                }
+                for (index, density) in densitiesKgM3.enumerated() {
+                    try cancellation()
+                    guard density.isFinite, density > 0 else {
+                        throw GeometryFailure(.invalidInput, "Enter a positive finite density in kg/m³.", inputIndex: index)
+                    }
+                }
+            }
             // A Solid is immutable. Measure a shared handle only once but
-            // keep each occurrence in the assembly totals.
+            // apply the individual density to every occurrence.
             var measured = [ObjectIdentifier: BodyMassProperties]()
-            let parts = try solids.map { solid -> BodyMassProperties in
+            let parts = try solids.enumerated().map { index, solid -> AssemblyMoments in
                 try cancellation()
                 let id = ObjectIdentifier(solid)
-                if let prior = measured[id] { return prior }
-                let properties = try Self.measureMassProperties(solid)
+                let properties = try measured[id] ?? Self.measureMassProperties(solid)
                 measured[id] = properties
-                return properties
+                return try AssemblyMoments(properties, densityKgM3: densitiesKgM3?[index])
             }
-            return try BodyMassProperties(combining: parts) { try cancellation() }
+            return try AssemblyMoments(combining: parts, millimetersPerUnit: densitiesKgM3 == nil ? 1 : 1000) { try cancellation() }
         }
     }
 

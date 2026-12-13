@@ -776,6 +776,53 @@ final class NativeComponentTests: XCTestCase {
         XCTAssertNil(document.viewportMassCentroid)
     }
 
+    @MainActor func testSavedBodyDensitiesReweightTheVisibleAssemblyAndTrackUndo() async throws {
+        let fixture = try await componentPlacementFixture()
+        let document = try await openDocument(copyOf: fixture.history.current.package)
+        defer { document.cancelOperations() }
+        let bracket = fixture.bracket.id, neighbor = fixture.neighbor.id
+        let first = SIMD3<Double>(13, 7, 2), second = SIMD3<Double>(49, 20, 3)
+        func check(_ mass: Double, center: SIMD3<Double>, file: StaticString = #filePath, line: UInt = #line) async throws {
+            try await waitUntil {
+                switch document.measurement { case .physicalMassProperties, .failed: true; default: false }
+            }
+            guard case .physicalMassProperties(let value) = document.measurement else {
+                return XCTFail("Expected saved density result, received \(document.measurement)", file: file, line: line)
+            }
+            XCTAssertEqual(value.mass, mass, accuracy: 1e-10, file: file, line: line)
+            assertDistance(try XCTUnwrap(document.viewportMassCentroid), center, file: file, line: line)
+        }
+        document.selectBody(bracket)
+        document.measureMassProperties()
+        document.massDensityText = "1000"
+        document.setMassDensitySource(.saved)
+        guard case .failed = document.measurement else { return XCTFail("A missing density must block saved mode.") }
+        XCTAssertTrue(document.setBodyDensity(2700, for: bracket))
+        try await check(0.00216, center: first)
+        document.setMassPropertiesScope(.visible)
+        guard case .failed = document.measurement else { return XCTFail("The second body still needs a density.") }
+        XCTAssertNil(document.viewportMassCentroid)
+        XCTAssertEqual(document.massDensityRecords.filter { $0.densityKgM3 == nil }.map(\.id), [neighbor])
+        XCTAssertTrue(document.setBodyDensity(7500, for: neighbor))
+        try await check(0.00648, center: (first + second * 2) / 3)
+        XCTAssertTrue(document.setBodyDensity(3750, for: neighbor))
+        try await check(0.00432, center: (first + second) / 2)
+        XCTAssertTrue(document.setBodyDensity(nil, for: neighbor))
+        guard case .failed = document.measurement else { return XCTFail("Clearing a density left a stale measurement.") }
+        XCTAssertNil(document.viewportMassCentroid)
+        document.undo()
+        try await check(0.00432, center: (first + second) / 2)
+        document.redo()
+        XCTAssertNil(document.viewportMassCentroid)
+        document.isolateBodies([bracket])
+        try await check(0.00216, center: first)
+        document.exitBodyIsolation()
+        document.setMassDensitySource(.uniform)
+        try await waitUntil { document.viewportMassCentroid != nil }
+        XCTAssertEqual(document.massDensityText, "1000")
+        assertDistance(try XCTUnwrap(document.viewportMassCentroid), (first * 800 + second * 576) / 1376)
+    }
+
     @MainActor func testComponentPlacementPreviewsAndRebuildsInWorldSpaceWithoutChangingLocalHistory() async throws {
         let fixture = try await componentPlacementFixture()
         let document = try await openDocument(copyOf: fixture.history.current.package)

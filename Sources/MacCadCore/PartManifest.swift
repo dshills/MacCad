@@ -1619,6 +1619,7 @@ public struct PartManifest: Codable, Equatable, Sendable {
         guard bodies.count == bodyIds.count, Set(bodies.map(\.id)) == bodyIds, referencedPayloads == requiredPayloads else {
             throw SketchError.invalid("Body or payload records do not match their features.")
         }
+        for body in bodies { try BodyRecord.validateDensity(body.densityKgM3) }
         for joint in assemblyJoints {
             try define(joint.id)
         }

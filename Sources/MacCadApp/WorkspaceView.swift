@@ -2460,8 +2460,9 @@ struct WorkspaceView: View {
                             Text("Click another point to sample the thickness there.").font(.caption).foregroundStyle(style.secondary)
                         }
                     case .pitchCircle(let result): pitchCircleReading(result)
-                    case .massProperties(let properties):
-                        MassPropertiesInspector(properties: properties, unit: document.unit, style: style, densityText: $document.massDensityText)
+                    case .massProperties, .physicalMassProperties:
+                        MassPropertiesInspector(measurement: document.measurement, unit: document.unit, style: style,
+                                                densityText: $document.massDensityText)
                     case .clearance(let result):
                         if result.overlapVolume > 0 { measurementValue(.init(mode: .volume, magnitude: result.overlapVolume), title: "Overlap Volume") }
                         else if result.distance > 0 { measurementValue(result.distanceReading, title: "Minimum Clearance") }
@@ -2497,7 +2498,7 @@ struct WorkspaceView: View {
             .pickerStyle(.segmented)
         if document.massPropertiesScope == .visible {
             LabeledContent("Visible bodies", value: document.visibleMassBodyCount.formatted()).monospacedDigit()
-            Text("All bodies use the same density. Each body contributes its full volume and area, including overlaps and contact faces.")
+            Text("Each body contributes its full volume and area, including overlaps and contact faces.")
                 .font(.caption).foregroundStyle(style.secondary).fixedSize(horizontal: false, vertical: true)
         } else {
             let names = document.bodyDisplayNames
@@ -2508,6 +2509,7 @@ struct WorkspaceView: View {
                 ForEach(document.part.bodies) { Text(names.label(for: $0.id, includingVisibility: true)).tag(Optional($0.id)) }
             }
         }
+        MassDensityEditor(document: document)
     }
 
     @ViewBuilder private var clearanceActions: some View {

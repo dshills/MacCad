@@ -523,7 +523,8 @@ public struct NativePartInsertion: Sendable {
                 name = String(original.name.unicodeScalars.prefix(128 - suffix.unicodeScalars.count)) + suffix
                 copy += 1
             }
-            return BodyRecord(id: id, name: name, visible: original.visible, appearance: original.appearance)
+            return BodyRecord(id: id, name: name, visible: original.visible, appearance: original.appearance,
+                              densityKgM3: original.densityKgM3)
         }
     }
 

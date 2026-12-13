@@ -57,7 +57,7 @@ The tools available to a client come from the executable it starts. Use `tools/l
 | Revise a sketch | [Dimensioned profiles](#build-dimensioned-profiles), [curve edits](#edit-a-saved-sketch), [projected edges](#project-a-single-edge) | [Solved geometry](#inspect-a-solved-sketch), [dependencies](#trace-dependencies), [before and after](#compare-a-feature) |
 | Shape a solid | [Sweeps](#sweep-a-section-along-a-route), [lofts](#edit-an-existing-loft), [shells](#edit-an-existing-shell), [patterns](#pattern-cutters-cut-a-plate-and-split-the-result) | [Section areas and moments](#measure-section-areas), [trimmed geometry](#measure-trimmed-geometry) |
 | Develop sheet metal | [Bends and punches](#edit-a-saved-sheet), [keyholes](#punch-a-keyhole), [hems](#make-an-open-hem), [curls](#roll-an-edge-around-a-shaft) | [Flat DXF](#sheet-metal-and-flat-dxf), [SVG](#export-the-developed-blank-as-svg), [bend and punch CSV](#inspect-and-export-bend-stations) |
-| Assemble parts | [Part Library](#reuse-a-part-library-component), [joints](#define-and-edit-assembly-joints), [screw drives](#build-and-connect-a-screw-drive) | [Assembly mass](#measure-assembly-mass), [group clearances](#check-clearances-between-groups), [travel](#check-assembly-travel), [parts list](#inspect-and-export-a-parts-list) |
+| Assemble parts | [Part Library](#reuse-a-part-library-component), [joints](#define-and-edit-assembly-joints), [screw drives](#build-and-connect-a-screw-drive) | [Assembly mass](#measure-assembly-mass), [saved densities](#measure-with-saved-densities), [group clearances](#check-clearances-between-groups), [travel](#check-assembly-travel), [parts list](#inspect-and-export-a-parts-list) |
 | Prepare variants | [Product configurations](#compare-and-switch-product-configurations), [manufacturing corrections](#review-manufacturing-corrections) | [Fabrication packages](#export-configuration-archives), [shop drawings](#export-a-shop-drawing) |
 | Present a design | [Body finishes](#compare-body-finishes), [camera angles](#set-exact-camera-angles), [highlights](#shape-studio-highlights), [light filters](#filter-studio-lights) | [Zebra stripes](#inspect-zebra-stripes), [Studio PNG](#render-a-native-studio-image), [exploded PDF](#edit-an-exploded-layout-and-export-a-pdf) |
 
@@ -1217,7 +1217,7 @@ In a new document, pass these `steps` to `maccad_preview_plan`. The plate is 24 
 ]
 ```
 
-New bodies from a pattern, mirror or split start with the source appearance. Set the source finish with `maccad_set_body` before copying it. To give one copy its own finish, use its returned ID in a second `maccad_set_body` step. Changing a preset leaves the original STEP color intact.
+New bodies from a pattern, mirror or split start with the source appearance and [saved density](#measure-with-saved-densities). Set these on the source with `maccad_set_body` before copying it. To give one copy its own finish or density, use its returned ID in a second `maccad_set_body` step. Changing a preset leaves the original STEP color intact.
 
 - **Body Pattern** takes one datum `plane` or a planar `face` selector. Counts include the source. For a circular pattern use `{"type":"circular","count":6,"center":[0,0],"sweepDegrees":360}`. The default `newBody` result returns only the new copies in `copyBodyIDs`. Choose `joinSource` for overlapping copies. The optional `formulas` object accepts `columns`, `rows`, `columnSpacing`, `rowSpacing` for grids or `instances`, `patternCenterX`, `patternCenterY`, `sweep` for circles.
 - **Boolean** accepts `union`, `cut` or `intersect` and 1–32 distinct tool body IDs. The target retains its ID. Set `keepTools` to true to preserve the tools.
@@ -2511,7 +2511,29 @@ request = dict(document=model["document"]["id"], revision=model["document"]["rev
 
 At the original `slider` setting of 84 mm, the counterweights balance at X = 0. Use [`maccad_edit_parameter`](#edit-a-single-parameter) with `action: "set"`, `name: "slider"` and `formula: {"text":"40 mm","lengthUnit":"mm"}`. Apply the ready plan and repeat both measurements with the new revision. The counterweights' `centroidMM` moves to X = −22 mm. The full assembly's center shifts less because the supporting structure stays fixed. Both masses stay constant.
 
-Every scope returns `volumeMM3`, `surfaceAreaMM2`, `centroidMM`, `inertiaDiagonalMM5` and `inertiaOffDiagonalMM5`. Supply a positive `densityKgM3` to also get `massKg`, `inertiaDiagonalKgM2` and `inertiaOffDiagonalKgM2`. The inertia tensor uses world axes through the combined centroid. Diagonal entries are XX, YY, ZZ and signed off-diagonal entries are XY, XZ, YZ.
+With uniform density, every scope returns `volumeMM3`, `surfaceAreaMM2`, `centroidMM`, `inertiaDiagonalMM5` and `inertiaOffDiagonalMM5`. Supply a positive `densityKgM3` to also get `massKg`, `inertiaDiagonalKgM2` and `inertiaOffDiagonalKgM2`. The inertia tensor uses world axes through the combined centroid. Diagonal entries are XX, YY, ZZ and signed off-diagonal entries are XY, XZ, YZ.
+
+### Measure with saved densities
+
+Balance the [Syrma Trim Rotor](../Examples/README.md#177-syrma-trim-rotor) by changing one insert's density. Open a copy and call `maccad_get_model`. Find **Trim insert** under `manifest.bodies` and check its saved `densityKgM3` of 7800. Call `maccad_measure` with the rotor fully visible.
+
+```json
+{"document":"<document>","kind":"mass","visible":true,"useBodyDensities":true}
+```
+
+Record `massKg` and the first two coordinates of `centroidMM`. The heavier insert pulls the center of mass off the shaft axis. Send the following arguments to `maccad_set_body` using the insert's ID and the current document revision.
+
+```python
+insert = next(b for b in model["manifest"]["bodies"] if b["name"] == "Trim insert")
+request = dict(document=model["document"]["id"], revision=model["document"]["revision"],
+               body=insert["id"], densityKgM3=2700)
+```
+
+Repeat the measurement. Mass drops and X and Y return to approximately zero. The insert keeps its appearance and dimensions. Save the copy with `maccad_save_document` to keep the new balance.
+
+For any [measurement scope](#measure-assembly-mass), `useBodyDensities:true` requires a positive density on every included body. If a density is missing, the error identifies a body to update. Use `maccad_set_body` once per body to assign `densityKgM3` or remove it with `clearDensity:true`. Copying a finish or setting `additionalBodies` leaves each body's density alone.
+
+Saved-density results include volume and surface area, the mass-weighted center, mass and the two `KgM2` arrays about that center. They omit the geometric `MM5` arrays. To compare with a uniform material, replace `useBodyDensities` with `densityKgM3` in the measurement request. This leaves saved densities unchanged.
 
 ## Check clearances between groups
 

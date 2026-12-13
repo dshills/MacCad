@@ -200,6 +200,7 @@ def check(client, scratch):
     check_world_sketch_point_measurement(client, scratch)
     check_geometry_measurements(client, scratch)
     check_assembly_mass(client, scratch)
+    check_saved_densities(client, scratch)
     check_draft_faces(client, scratch)
     check_sweep(client, scratch)
     check_major_arc_sweep(client, scratch)
@@ -4771,6 +4772,60 @@ def check_assembly_mass(client, scratch):
         mass(error=True, **invalid)
     call("measure", kind="clearance", body=a, otherBody=b, densityKgM3=2700, error=True)
     call("save_document", path=str(scratch / "Assembly mass.maccad"))
+    call("close_document")
+
+
+def check_saved_densities(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def saved(**args):
+        return call("measure", kind="mass", useBodyDensities=True, **args)
+
+    steps = []
+    for label, origin in [("left", [0, 0]), ("right", [20, 8])]:
+        steps.extend([
+            {"command": "maccad_create_sketch", "as": label, "arguments":
+                dict(plane="XY", origin=origin, shape="rectangle", width=10, height=10)},
+            {"command": "maccad_extrude", "as": label + "Block", "arguments": dict(sketch="$" + label, distance=10)}])
+    steps.append({"command": "maccad_set_body", "arguments": dict(body="$leftBlock.bodyID", densityKgM3=1000)})
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    a, b = [plan["results"][i]["bodyID"] for i in (1, 3)]
+    assert plan["results"][-1]["densityKgM3"] == 1000
+    revision = call("apply_plan", planId=plan["planId"])["revision"]
+    assert b in saved(visible=True, error=True)
+    assert math.isclose(saved(body=a)["massKg"], 0.001)
+    for invalid in [dict(densityKgM3=0), dict(densityKgM3=-1), dict(densityKgM3=3000, clearDensity=True)]:
+        call("set_body", body=b, revision=revision, error=True, **invalid)
+    revision = call("set_body", body=b, revision=revision, densityKgM3=3000)["revision"]
+    saved(visible=True, densityKgM3=2700, error=True)
+    result = saved(visible=True)
+    assert result["useBodyDensities"] and math.isclose(result["massKg"], 0.004)
+    assert {"densityKgM3", "inertiaDiagonalMM5", "inertiaOffDiagonalMM5"}.isdisjoint(result)
+    assert math.dist(result["centroidMM"], [20, 11, 5]) < 1e-8
+    # The parallel-axis term for two masses is their reduced mass times separation squared.
+    expected = [(0.004 * 100 / 6 + 0.00075 * square) * 1e-6 for square in (64, 400, 464)]
+    assert math.dist(result["inertiaDiagonalKgM2"], expected) < 1e-15
+    assert math.dist(result["inertiaOffDiagonalKgM2"], [-1.2e-7, 0, 0]) < 1e-15
+    uniform = call("measure", kind="mass", visible=True, densityKgM3=2700)
+    assert math.dist(uniform["centroidMM"], [15, 9, 5]) < 1e-8
+    call("set_body", body=b, revision=revision, name="Insert", visible=False, appearance="steel", additionalBodies=[a])
+    path = str(scratch / "Saved densities.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    doc = client.call("open_document", path=path)["id"]
+    model = call("get_model")
+    records = {r["id"]: r for r in model["manifest"]["bodies"]}
+    assert records[a]["densityKgM3"] == 1000 and records[b]["densityKgM3"] == 3000
+    assert records[a]["appearance"] == records[b]["appearance"] == "steel" and records[b]["name"] == "Insert"
+    assert math.isclose(saved(visible=True)["massKg"], 0.001)
+    assert math.dist(saved(bodyIDs=[b, a])["centroidMM"], result["centroidMM"]) < 1e-8
+    call("set_body", body=b, revision=model["document"]["revision"], clearDensity=True)
+    assert "Insert" in saved(bodyIDs=[a, b], error=True)
+    assert math.isclose(call("measure", kind="mass", body=b, densityKgM3=3000)["massKg"], 0.003)
+    call("save_document")
     call("close_document")
 
 
