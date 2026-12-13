@@ -210,6 +210,23 @@ extension MacCadMCP {
                     fields, requiring: ["revision", "target", "pattern"])
     }
 
+    static var pathPatternTool: Tool {
+        let position: Object = ["type": "integer", "minimum": 2, "maximum": CutPattern.maximumInstances]
+        var fields = solidTarget
+        fields["sketch"] = string
+        fields["entity"] = string
+        fields["count"] = position
+        fields["keepOrientation"] = boolean
+        fields["reverse"] = boolean
+        fields["result"] = choice(BodyCopyResult.allCases.map(\.rawValue))
+        fields["omittedInstances"] = ["type": "array", "items": position, "uniqueItems": true,
+                                      "maxItems": CutPattern.maximumInstances - 1] as Object
+        fields["formulas"] = modelingObject(["count": string], requiring: [])
+        fields["replace"] = string
+        return tool("path_pattern", "Preview copies along one profile line, arc, cubic spline or circle. Supply target, sketch and count (2–100 including the stationary source). Supply entity if multiple curves qualify. Open paths include both ends, circles start at local +X without repeating it. Copies follow tangent changes at equal path distances. Set keepOrientation to translate only or reverse to start at the other end (clockwise on a circle). Skip one-based copy positions with omittedInstances. Default newBody, or joinSource for connected copies. To edit, supply replace with a Path Pattern feature ID and the changes. Keep the source fixed. A numeric count replaces formulas.count unless resupplied.",
+                    fields, requiring: ["revision"])
+    }
+
     private func solidTarget(_ args: Arguments, in part: PartEvaluation) throws -> BodyVersion {
         let target = try activeBody(args.required("target"), in: part, authored: true).version
         if let expected: CADID = try args.optional("featureID"), expected != target.featureId {
@@ -337,6 +354,73 @@ extension MacCadMCP {
         let result = Set(positions)
         guard result.count == positions.count else { throw MCPFailure("Omit each body pattern position at most once.") }
         return result
+    }
+
+    func pathPattern(_ args: Arguments, in part: PartEvaluation) throws -> Feature {
+        let source: PartEvaluation, target: BodyVersion
+        let saved: (feature: Feature, parameters: BodyPathPatternParameters, sketch: CADID)?
+        if let id: CADID = try args.optional("replace") {
+            guard let feature = part.package.manifest.features.first(where: { $0.id == id }), feature.enabled,
+                  case .pathPattern(let prior) = feature.parameters,
+                  case .target(let original)? = feature.inputs.first, case .profile(let sketch)? = feature.inputs.last,
+                  let prefix = part.historyPrefix(before: id), prefix.active[original.bodyId] == original else {
+                throw MCPFailure("Choose an enabled Path Pattern with an available source body.")
+            }
+            let requested: CADID? = try args.optional("target"), version: CADID? = try args.optional("featureID")
+            guard requested == nil || requested == original.bodyId, version == nil || version == original.featureId else {
+                throw MCPFailure("Keep the original Path Pattern source and feature version.")
+            }
+            source = prefix
+            target = original
+            saved = (feature, prior, sketch)
+        } else {
+            source = part
+            target = try solidTarget(args, in: source)
+            saved = nil
+        }
+
+        guard let sketch: CADID = try args.optional("sketch") ?? saved?.sketch,
+              let route = source.sketches[sketch] else {
+            throw MCPFailure("Choose an earlier solved path sketch.")
+        }
+        let curves = route.solution.sketch.entities.filter(BodyPathPatternParameters.supports)
+        let selected: CADID? = try args.optional("entity") ?? (saved?.sketch == sketch ? saved?.parameters.entity : nil)
+        let entity: CADID
+        if let selected {
+            guard curves.contains(where: { $0.id == selected }) else {
+                throw MCPFailure("Choose a profile line, arc, cubic spline or circle in the path sketch.")
+            }
+            entity = selected
+        } else {
+            guard curves.count == 1, let curve = curves.first else {
+                throw MCPFailure("Supply entity to choose one profile line, arc, cubic spline or circle.")
+            }
+            entity = curve.id
+        }
+
+        let prior = saved?.parameters
+        guard let count: Int = try args.optional("count") ?? prior?.count else {
+            throw MCPFailure("Enter a count including the source.")
+        }
+        let positions: [Int]? = try args.optional("omittedInstances")
+        let omitted = positions.map(Set.init) ?? prior?.omittedInstances ?? []
+        if let positions, positions.count != omitted.count { throw MCPFailure("Omit each path position at most once.") }
+        let layout = try BodyPathPatternParameters(entity: entity, count: count,
+            reverse: args.optional("reverse") ?? prior?.reverse ?? false,
+            keepOrientation: args.optional("keepOrientation") ?? prior?.keepOrientation ?? false,
+            result: args.optional("result") ?? prior?.result ?? .newBody, omittedInstances: omitted)
+        let parameters = Feature.Parameters.pathPattern(layout)
+        let inputs: [FeatureInput] = [.target(target), .profile(sketch)]
+        var feature = saved?.feature ?? Feature(parameters, inputs: inputs,
+            componentID: source.package.manifest.componentOwner(ofFeature: target.featureId))
+        feature.parameters = parameters
+        feature.inputs = inputs
+        if layout.result == .newBody { feature.outputs.removeAll { $0.disposition == .update } }
+        if args.values["formulas"] != nil || args.values["count"] != nil {
+            feature.expressions = try dimensionExpressions(args, parameters: parameters, fields: ["count": .instances])
+        }
+        if let name: String = try args.optional("name") { feature.name = name }
+        return feature
     }
 
     func dimensionExpressions(_ args: Arguments, parameters: Feature.Parameters,

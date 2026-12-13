@@ -1031,7 +1031,7 @@ public struct BodyPatternParameters: Codable, Equatable, Sendable {
         enum Motion: Sendable {
             case rigid(RigidTransform)
             case rotate(origin: SIMD3<Double>, normal: SIMD3<Double>, angle: Double)
-            case screw(rotation: simd_quatd, translation: SIMD3<Double>)
+            case oriented(rotation: simd_quatd, translation: SIMD3<Double>)
         }
         let provenanceKey: String, label: String, motion: Motion
         var helical = false
@@ -1083,7 +1083,7 @@ public struct BodyPatternParameters: Codable, Equatable, Sendable {
                 } else if axialStep != nil {
                     let origin = frame.world(circle.center)
                     let rotation = simd_quatd(angle: angle, axis: simd_normalize(frame.normal))
-                    motion = .screw(rotation: rotation, translation: origin - rotation.act(origin) + rise)
+                    motion = .oriented(rotation: rotation, translation: origin - rotation.act(origin) + rise)
                 } else {
                     motion = .rotate(origin: frame.world(circle.center), normal: frame.normal, angle: angle)
                 }
@@ -2714,6 +2714,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case variableFillet(VariableFilletParameters)
         case twoDistanceChamfer(TwoDistanceChamferParameters), distanceAngleChamfer(DistanceAngleChamferParameters)
         case transform(RigidTransform), bodyScale(BodyScaleParameters)
+        case pathPattern(BodyPathPatternParameters)
         case bodyPattern(BodyPatternParameters), bodyMirror(BodyMirrorParameters), bodySplit(BodySplitParameters), bodyInstance(RigidTransform)
         case repeatFeature(FeatureRepeatParameters)
         case fittedPart(FittedPartParameters)
@@ -2733,6 +2734,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             case .fillet, .variableFillet: "Fillet"
             case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: "Chamfer"
             case .shell: "Shell"; case .draft: "Draft Faces"; case .transform: "Move / Rotate"
+            case .pathPattern: "Path Pattern"
             case .bodyPattern: "Body Pattern"; case .bodyMirror: "Mirror Body"; case .bodySplit: "Split Body"; case .bodyScale: "Scale Body"
             case .repeatFeature: "Repeat Feature"
             case .bodyInstance: "Linked Instance"
@@ -3234,6 +3236,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case "draft": parameters = .draft(try object.get("parameters"))
         case "transform": parameters = .transform(try object.get("parameters"))
         case "bodyScale": parameters = .bodyScale(try object.get("parameters"))
+        case "pathPattern": parameters = .pathPattern(try object.get("parameters"))
         case "bodyPattern": parameters = .bodyPattern(try object.get("parameters"))
         case "bodyMirror": parameters = .bodyMirror(try object.get("parameters"))
         case "bodySplit": parameters = .bodySplit(try object.get("parameters"))
@@ -3330,6 +3333,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case .draft(let p): try encodePayload("draft", p)
         case .transform(let p): try encodePayload("transform", p)
         case .bodyScale(let p): try encodePayload("bodyScale", p)
+        case .pathPattern(let p): try encodePayload("pathPattern", p)
         case .bodyPattern(let p): try encodePayload("bodyPattern", p)
         case .bodyMirror(let p): try encodePayload("bodyMirror", p)
         case .bodySplit(let p): try encodePayload("bodySplit", p)

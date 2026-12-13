@@ -1542,6 +1542,59 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(body.id, stock.id)
     }
 
+    @MainActor func testPathPatternCommandAndNativeInsertionKeepTheSelectedCurveAndPlacement() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(5, 2), thickness: 3)
+        let rail = SketchEntity(.line(Point2(0, 0), Point2(48, 0)))
+        let other = SketchEntity(.line(Point2(0, 5), Point2(0, 45)))
+        let guide = Feature.sketch(.init(entities: [other, rail]), name: "Drive path")
+        try await append(guide, to: history)
+        try await setParameters([.init(name: "rollers", kind: .number, formula: try .init("5", unit: .mm))], in: history)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        doc.selectBody(stock.id)
+        XCTAssertTrue(doc.canBegin(.pathPattern))
+        doc.beginCommand(.pathPattern)
+        doc.setCommandProfile(guide.id)
+        await doc.previewCommand {
+            $0.pathPatternEntity = rail.id
+            $0.circularCount = "rollers"
+            $0.omittedPathInstances = [3]
+        }
+        XCTAssertTrue(doc.canApplyPreview)
+        let markers = try XCTUnwrap(doc.viewportPathPatternGuide)
+        XCTAssertEqual(try markers.points().map(\.x), [0, 12, 24, 36, 48])
+        XCTAssertEqual(markers.parameters.omittedInstances, [3])
+        await doc.changeAndWait { $0.circularCount = "1" }
+        XCTAssertFalse(doc.canApplyPreview)
+        await doc.changeAndApply { $0.circularCount = "rollers" }
+        let feature = try XCTUnwrap(doc.selectedRecord)
+        let expected = [12.0, 36, 48]
+        XCTAssertEqual(doc.part.bodies.filter { $0.version.featureId == feature.id }.map { $0.scene.properties.minimum.x }.sorted(), expected)
+        doc.editFeature(feature.id)
+        XCTAssertEqual(doc.command?.pathPatternEntity, rail.id)
+        XCTAssertEqual(doc.command?.circularCount, "rollers")
+        XCTAssertEqual(doc.command?.omittedPathInstances, [3])
+        doc.cancelCommand()
+        history.open(try await history.prepareOpen(doc.part.package))
+        let saved = try await roundTrip(history, named: "Drive path.maccad")
+        let destination = makeHistory()
+        let inserted = try await destination.prepareNativeInsertion(saved, selection: .all)
+        try destination.commit(inserted)
+        let project = destination.current
+        let copy = try XCTUnwrap(project.package.manifest.features.last)
+        guard case .pathPattern(let p) = copy.parameters, case .profile(let sketch)? = copy.inputs.last else {
+            return XCTFail("Missing inserted pattern.")
+        }
+        XCTAssertNotEqual(sketch, guide.id)
+        XCTAssertNotEqual(p.entity, rail.id)
+        XCTAssertTrue(project.sketches[sketch]?.solution.sketch.entities.contains { $0.id == p.entity } == true)
+        let copies = project.bodies.filter { $0.version.featureId == copy.id }
+        XCTAssertEqual(copies.map { $0.scene.properties.minimum.x }.sorted(), expected)
+        for body in copies {
+            XCTAssertNotNil(project.independentBodyCopy(body.version, producedBy: copy))
+        }
+    }
+
     @MainActor func testCircularBodyPatternPicksAnExactDatumCenterAndResumesPreview() async throws {
         let (history, stock, _) = try await makeStockHistory(thickness: 8)
         var package = history.current.package

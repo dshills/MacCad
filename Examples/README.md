@@ -13,6 +13,7 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | Fold and punch stock | [Drive the Phoenix bends](#47-phoenix-folded-heat-sink) | [Clip and notch Merope](#123-merope-roller-cradle) |
 | Form a return | [Fold Maia’s open hems](#126-maia-cassette-rack) | [Curl the Calypso hinge](#130-calypso-hinge) |
 | Hollow curved stock | [Shell the Polaris dome](#124-polaris-sensor-dome) | [Open both ends of Adhara](#127-adhara-spherical-coupling) |
+| Space copies along a sketch curve | [Add slats around an S bend](#152-alhena-s-curve-conveyor) | [Path Pattern](../docs/solid-modeling.md#pattern-a-body-along-a-sketch-curve) |
 | Pattern bodies along a helix | [Twist a 21-vane rotor](#151-antares-helical-rotor) | [Helical Body Pattern](../docs/solid-modeling.md#pattern-bodies-along-a-helix) |
 | Wind hollow tubing | [Thicken two coils without moving them](#150-arcturus-counterflow-coil) | [Hollow Tube](../docs/solid-modeling.md#wind-a-hollow-tube) |
 | Wind a helical coil | [Change the pitch of two press springs](#149-capella-spring-press) | [Helical Coil](../docs/solid-modeling.md#wind-a-helical-coil) |
@@ -1871,3 +1872,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. Open a copy and edit **Twisted rotor**. The 21 vanes include the starting vane, so there are 20 steps. Each vane is 3 mm thick and each spacer is 1 mm thick.
 2. In **Model → Parameters…**, change `index_angle` from **12° to 27°**. Total rotation grows from 240° to 540°, a turn and a half.
 3. Inspect the stack from the front. The vane spacing stays at **4 mm** and the top vane still starts **80 mm** above the first.
+
+### 152 Alhena S-Curve Conveyor
+
+[Editable conveyor](152%20Alhena%20S-Curve%20Conveyor.maccad) · [Path Pattern](../docs/solid-modeling.md#pattern-a-body-along-a-sketch-curve) · [MCP](../docs/mcp.md#copy-a-body-along-a-sketch-curve)
+
+| 11 slats | 17 slats |
+| --- | --- |
+| [![Slats following an S bend above a dark base](screenshots/152-alhena.png)](screenshots/152-alhena.png) | [![Additional slats with the endpoints held in place](screenshots/152-alhena-close.png)](screenshots/152-alhena-close.png) |
+
+1. Open a copy and choose **Top**. Edit **Slats on spline** to see the path and the spacing markers. Cancel the edit.
+2. In **Model → Parameters…**, change `slat_count` from **11 to 17**. Six slats appear with their silver treads and copper collars. The two end slats stay in place.
+3. Inspect the slats through the bend. **Follow Tangent** keeps each slat perpendicular to the direction of travel. The spacing along the guide changes from **24.12 mm to 15.07 mm**.

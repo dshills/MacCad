@@ -448,6 +448,7 @@ private extension FeatureInput {
         case .datum: "Sketch plane"
         case .profile:
             switch feature.parameters {
+            case .pathPattern: "Pattern path"
             case .bodySplit: "Split sketch plane"
             case .hole: "Hole layout sketch"
             case .sweep: index == 0 ? "Section sketch" : "Path sketch"
@@ -460,7 +461,7 @@ private extension FeatureInput {
             switch feature.parameters {
             case .fittedPart: "Fitted reference body"
             case .matchingNut: "Source lead screw"
-            case .bodyPattern, .bodyMirror, .bodyInstance: "Source body"
+            case .bodyPattern, .pathPattern, .bodyMirror, .bodyInstance: "Source body"
             default: "Target body"
             }
         case .tool: "Tool body"

@@ -604,6 +604,7 @@ extension Feature.Parameters {
             if p.reverseDistance != nil { fields.append((.reverseDistance, .length)) }
             if p.draftAngle != nil { fields.append((.extrudeDraftAngle, .angle)) }
             return fields + patternFields(p.pattern)
+        case .pathPattern: return [(.instances, .number)]
         case .bodyPattern(let p):
             var fields = patternFields(p.pattern)
             if p.axialStep != nil { fields.append((.axialStep, .length)) }
@@ -848,6 +849,10 @@ extension Feature.Parameters {
             }
             p.draftAngle = try resolveOptional(p.draftAngle, .extrudeDraftAngle, validate: ExtrudeParameters.validateDraftAngle)
             return .extrude(p)
+        case .pathPattern(let p):
+            return .pathPattern(try BodyPathPatternParameters(entity: p.entity, count: count(.instances, p.count),
+                                                              reverse: p.reverse, keepOrientation: p.keepOrientation,
+                                                              result: p.result, omittedInstances: p.omittedInstances))
         case .bodyPattern(let p):
             let pattern = try resolvedPattern(p.pattern)
             let step = p.axialStep.map { value(.axialStep, $0) }

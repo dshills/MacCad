@@ -6,7 +6,7 @@ import simd
 public enum ModelDiagnostics {
     public enum Command: String {
         case sketch, extrude, revolve, loft, sweep, cut, hole, boolean, fillet, chamfer, shell, draft
-        case transform, bodyScale, bodyPattern, bodyMirror, bodySplit, bodyInstance, fittedPart, thread, leadScrew, matchingNut, socketHeadFastener, spurGear, gearRack, helicalCoil, sheetMetal
+        case transform, bodyScale, bodyPattern, pathPattern, bodyMirror, bodySplit, bodyInstance, fittedPart, thread, leadScrew, matchingNut, socketHeadFastener, spurGear, gearRack, helicalCoil, sheetMetal
         case repeatFeature, stepImport, open, save
     }
     public enum Phase: String { case solve, evaluate, read, write }
@@ -93,7 +93,7 @@ private extension BodyPatternParameters.Placement {
                 * simd_quatd(angle: angles.y, axis: SIMD3(0, 1, 0))
                 * simd_quatd(angle: angles.x, axis: SIMD3(1, 0, 0))
             return .move(rotation: rotation, translation: move.translation)
-        case .screw(let rotation, let translation):
+        case .oriented(let rotation, let translation):
             return .move(rotation: rotation, translation: translation)
         case .rotate(let origin, let normal, let angle):
             let rotation = simd_quatd(angle: angle.remainder(dividingBy: 2 * .pi), axis: simd_normalize(normal))
@@ -150,6 +150,7 @@ public struct PartEvaluation: Sendable {
     public fileprivate(set) var patternCutDiagnostics: [CADID: CutPatternDiagnostics] = [:]
     public fileprivate(set) var scopedCutRemovals: [CADID: [ScopedCutRemoval]] = [:]
     public fileprivate(set) var scopedJoinResults: [CADID: ScopedJoinResult] = [:]
+    fileprivate var pathPlacements: [CADID: [String: BodyCopyPlacement]] = [:]
     public fileprivate(set) var bodyPatternFrames: [CADID: SketchFrame] = [:]
     fileprivate var bodyMirrorPlanes: [CADID: (origin: SIMD3<Double>, normal: SIMD3<Double>)] = [:]
     fileprivate var bodySplitPlanes: [CADID: (origin: SIMD3<Double>, normal: SIMD3<Double>)] = [:]
@@ -340,6 +341,9 @@ public struct PartEvaluation: Sendable {
         guard outputs.count == 1, let output = outputs.first, output.disposition == .create else { return nil }
 
         switch feature.parameters {
+        case .pathPattern(let parameters) where parameters.result == .newBody:
+            guard let placement = pathPlacements[feature.id]?[output.provenanceKey] else { return nil }
+            return (source, placement)
         case .bodyPattern(let parameters) where parameters.result == .newBody:
             guard let frame = bodyPatternFrames[producer.id], let body = versions[source],
                   let copy = try? parameters.copies(of: body, in: frame).first(where: { $0.provenanceKey == output.provenanceKey })
@@ -582,6 +586,7 @@ public struct PartEvaluation: Sendable {
         result.patternCutDiagnostics = patternCutDiagnostics.filter { featureIDs.contains($0.key) }
         result.scopedCutRemovals = scopedCutRemovals.filter { featureIDs.contains($0.key) }
         result.scopedJoinResults = scopedJoinResults.filter { featureIDs.contains($0.key) }
+        result.pathPlacements = pathPlacements.filter { featureIDs.contains($0.key) }
         result.bodyPatternFrames = bodyPatternFrames.filter { featureIDs.contains($0.key) }
         result.bodyMirrorPlanes = bodyMirrorPlanes.filter { featureIDs.contains($0.key) }
         result.bodySplitPlanes = bodySplitPlanes.filter { featureIDs.contains($0.key) }
@@ -783,6 +788,7 @@ public struct PartEvaluation: Sendable {
         case .revolve(let p) where output.disposition == .create && p.mode != .newBody: p.mode.title
         case .sweep(let p) where output.disposition == .create && p.mode != .newBody: p.mode.title
         case .loftOnBody(let p) where output.disposition == .create: p.mode.title
+        case .pathPattern(let p) where output.disposition == .create && p.result == .joinSource: p.result.title
         case .bodyPattern(let p) where output.disposition == .create && p.result == .joinSource: p.result.title
         case .bodyMirror(let p) where output.disposition == .create && p.result == .joinSource: p.result.title
         case .bodySplit(let p) where p.result == (output.disposition == .create ? .keepNegative : .keepPositive): p.result.title
@@ -867,6 +873,7 @@ public struct PartEvaluation: Sendable {
         patternCutDiagnostics[feature.id] = previous.patternCutDiagnostics[feature.id]
         scopedCutRemovals[feature.id] = previous.scopedCutRemovals[feature.id]
         scopedJoinResults[feature.id] = previous.scopedJoinResults[feature.id]
+        pathPlacements[feature.id] = previous.pathPlacements[feature.id]
         bodyPatternFrames[feature.id] = previous.bodyPatternFrames[feature.id]
         bodyMirrorPlanes[feature.id] = previous.bodyMirrorPlanes[feature.id]
         bodySplitPlanes[feature.id] = previous.bodySplitPlanes[feature.id]
@@ -1651,6 +1658,21 @@ public struct PartEvaluator: Sendable {
             let scaled = try await geometry.scaleResolvingPivot(body.scene.solid, by: parameters)
             try await publishUpdate(scaled.solid, of: body.version, feature, index, &result)
             result.resolvedBodyScalePivots[feature.id] = scaled.pivot
+        case .pathPattern(let parameters):
+            let source = try requireTarget(feature, in: result, role: .source, message: "Select a source body to pattern.")
+            guard case .profile(let id)? = feature.inputs.dropFirst().first else {
+                throw GeometryFailure(.reference, "Choose a sketch containing the path.", fields: .path)
+            }
+            guard let sketch = result.sketches[id] else {
+                throw GeometryFailure.unavailableInput("The pattern path sketch is unavailable.", producer: id, field: .path)
+            }
+            let placements = try await resolvingReference(from: id, role: .path) {
+                try parameters.copies(of: source, along: sketch)
+            }
+            try await publishPattern(placements, mode: parameters.result, source: source, feature: feature, index: index, result: &result)
+            if parameters.result == .newBody {
+                result.pathPlacements[feature.id] = Dictionary(uniqueKeysWithValues: placements.map { ($0.provenanceKey, $0.bodyPlacement) })
+            }
         case .bodyPattern(let parameters):
             let source = try requireTarget(feature, in: result, role: .source, message: "Select a source body to pattern.")
             let frame: SketchFrame
@@ -1665,7 +1687,8 @@ public struct PartEvaluator: Sendable {
                     try await geometry.patternFaceFrame(of: key, on: body.scene.solid, preserving: saved)
                 }
             }
-            try await publishPattern(parameters, in: frame, source: source, feature: feature, index: index, result: &result)
+            let placements = try parameters.copies(of: source, in: frame)
+            try await publishPattern(placements, mode: parameters.result, source: source, feature: feature, index: index, result: &result)
             result.bodyPatternFrames[feature.id] = frame
         case .bodyMirror(let parameters):
             let source = try requireTarget(feature, in: result, role: .source, message: "Select a source body to mirror.")
@@ -2424,14 +2447,13 @@ public struct PartEvaluator: Sendable {
         result.publish([updated], replacing: target, consuming: feature.consumedOperands, by: feature.id)
     }
 
-    private func publishPattern(_ parameters: BodyPatternParameters, in frame: SketchFrame,
+    private func publishPattern(_ placements: [BodyPatternParameters.Placement], mode: BodyCopyResult,
                                 source: EvaluatedBody, feature: Feature,
                                 index: Int, result: inout PartEvaluation) async throws {
-        let placements = try parameters.copies(of: source, in: frame)
         guard !placements.isEmpty else {
             throw GeometryFailure(.invalidInput, "Keep at least one body copy in addition to the source.")
         }
-        guard parameters.result == .joinSource else {
+        guard mode == .joinSource else {
             let copies = try await geometry.patternScenes(of: source.scene.solid, placements: placements)
             try publishBodies(copies.map { ($0.key, $0.scene, nil) }, copyingFrom: source, for: feature, at: index, result: &result)
             return
@@ -2442,6 +2464,9 @@ public struct PartEvaluator: Sendable {
             joined = try await geometry.joinBodyCopies(source.scene.solid, copies: copies, id: feature.id)
         } catch let failure as GeometryFailure
             where [.emptyResult, .multipleResults, .noMaterialEffect, .invalidShape].contains(failure.kind) {
+            guard case .bodyPattern(let parameters) = feature.parameters else {
+                throw GeometryFailure(failure.kind, failure.message, fields: .instances, .path)
+            }
             switch parameters.pattern {
             case .rectangular(let grid) where grid.rows == 1:
                 throw GeometryFailure(failure.kind, failure.message, fields: .columnSpacing)
@@ -2531,6 +2556,7 @@ extension Feature {
         case .extrude(let p) where p.mode != .newBody: break
         case .revolve(let p) where p.mode != .newBody: break
         case .sweep(let p) where p.mode != .newBody: break
+        case .pathPattern(let p) where p.result == .joinSource: break
         case .bodyPattern(let p) where p.result == .joinSource: break
         case .bodyMirror(let p) where p.result == .joinSource: break
         case .loftOnBody, .bodySplit, .hole, .repeatFeature, .thread, .shell, .draft, .boolean, .bodyScale,
@@ -2554,6 +2580,7 @@ extension Feature {
         case .helicalCoil: .helicalCoil
         case .socketHeadFastener: .socketHeadFastener
         case .leadScrew: .leadScrew; case .matchingNut: .matchingNut
+        case .pathPattern: .pathPattern
         case .bodyPattern: .bodyPattern; case .bodyMirror: .bodyMirror; case .bodySplit: .bodySplit; case .bodyScale: .bodyScale
         case .bodyInstance: .bodyInstance; case .fittedPart: .fittedPart
         case .fillet, .variableFillet: .fillet; case .importSTEP: .stepImport

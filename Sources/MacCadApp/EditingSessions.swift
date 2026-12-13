@@ -1194,7 +1194,8 @@ struct ModelCommand: Equatable {
     enum Kind: String, CaseIterable {
         case extrude = "Extrude", cut = "Cut", hole = "Hole", thread = "Thread", revolve = "Revolve", boolean = "Boolean"
         case fillet = "Fillet", chamfer = "Chamfer", transform = "Move / Rotate"
-        case bodyScale = "Scale Body", bodyPattern = "Body Pattern", bodyMirror = "Mirror Body", bodySplit = "Split Body"
+        case bodyScale = "Scale Body", bodyPattern = "Body Pattern", pathPattern = "Path Pattern"
+        case bodyMirror = "Mirror Body", bodySplit = "Split Body"
         case repeatFeature = "Repeat Feature"
         case bodyInstance = "Linked Instance", fittedPart = "Build Fitted Part"
         case shell = "Shell", draft = "Draft Faces", loft = "Loft", sweep = "Sweep"
@@ -1204,11 +1205,12 @@ struct ModelCommand: Equatable {
         case sheetMetal = "Sheet Metal"
         case fastenerBlank = "Socket Head Fastener Blank"
 
-        var usesProfile: Bool { self == .extrude || self == .cut || self == .revolve || self == .loft || self == .sweep }
+        var usesProfile: Bool { self == .extrude || self == .cut || self == .revolve || self == .loft || self == .sweep || self == .pathPattern }
+        var patternsBodies: Bool { self == .bodyPattern || self == .pathPattern }
         var usesEdges: Bool { self == .fillet || self == .chamfer }
         var usesGearDimensions: Bool { self == .spurGear || self == .gearRack }
         var createsCopies: Bool {
-            self == .bodyPattern || self == .bodyMirror || self == .bodyInstance || self == .fittedPart || self == .matchingNut
+            patternsBodies || self == .bodyMirror || self == .bodyInstance || self == .fittedPart || self == .matchingNut
         }
         var usesRigidPlacement: Bool { self == .transform || self == .bodyInstance }
         var usesSolidPlane: Bool { self == .bodyMirror || self == .bodySplit }
@@ -1307,6 +1309,9 @@ struct ModelCommand: Equatable {
     var mode = ExtrudeParameters.Mode.newBody, extent = ExtrudeParameters.Extent.distance, endFace: FeatureInput?
     var requiresEndFaceCoverage = false
     var keepPatternOrientation = false
+    var pathPatternEntity: CADID?
+    var reversePathPattern = false
+    var omittedPathInstances: Set<Int> = []
     var omittedBodyPositions: Set<HolePatternPosition> = []
     var patternKind = PatternKind.none, patternPlane: DatumPlane = .xy, patternFace: FeatureInput?
     var helicalPattern = false
@@ -1742,7 +1747,7 @@ struct ModelCommand: Equatable {
     var usesChamferReferenceFace: Bool { kind == .chamfer && chamferMethod != .symmetric }
     var bodyPatternFrame: SketchFrame? { patternFace == nil ? SketchFrame(patternPlane) : patternFaceFrame }
     var bodyPatternCoordinateSpace: SketchCoordinateSpace { patternFace == nil ? .datum : .planarFace }
-    var joinsPatternSource: Bool { kind == .bodyPattern && patternResult == .joinSource }
+    var joinsPatternSource: Bool { kind.patternsBodies && patternResult == .joinSource }
     var joinsMirrorSource: Bool { kind == .bodyMirror && mirrorResult == .joinSource }
     var joinsCopySource: Bool { joinsMirrorSource || joinsPatternSource }
     var alignsReferences: Bool { transformMode != .axes }
@@ -1832,7 +1837,7 @@ struct ModelCommand: Equatable {
     var usesPitchCircle: Bool { supportsPattern && patternKind == .circular && hole?.seedPlacement == .pitchCircle }
     var needsTarget: Bool {
         kind != .leadScrew && kind != .fastenerBlank && kind != .sheetMetal && !kind.usesGearDimensions && kind != .helicalCoil
-            && (!kind.usesProfile || kind == .cut || mode != .newBody)
+            && (!kind.usesProfile || kind == .cut || kind == .pathPattern || mode != .newBody)
     }
 
     func accepts(_ role: BodyRole) -> Bool {
@@ -2045,6 +2050,7 @@ struct ModelCommand: Equatable {
             }
         } else if kind.usesProfile {
             guard let profile else {
+                if kind == .pathPattern { throw ModelInputError("Select a path sketch.", fields: .profile) }
                 throw ModelInputError(usesThinWall ? "Select a sketch path or circle." : "Select a closed sketch profile.", fields: .profile)
             }
             inputs.append(.profile(profile))
@@ -2079,7 +2085,7 @@ struct ModelCommand: Equatable {
             targetInput = .target(target)
         } else { targetInput = nil }
         if let targetInput {
-            if kind == .loft { inputs.insert(targetInput, at: 0) }
+            if kind == .loft || kind == .pathPattern { inputs.insert(targetInput, at: 0) }
             else if kind != .sweep { inputs.append(targetInput) }
         }
         var expressions = [FeatureExpression]()
@@ -2268,6 +2274,8 @@ struct ModelCommand: Equatable {
             }
             inputs = [.featureSource(repeatSource)] + repeatTargets.map(FeatureInput.target)
             return .repeatFeature(try featureRepeatParameters(unit: unit))
+        case .pathPattern:
+            return .pathPattern(try pathPatternParameters(unit: unit))
         case .bodyPattern:
             guard let pattern = try repetitionPattern(unit: unit) else { throw ModelInputError("Choose a rectangular, circular or helical pattern.") }
             let parallel = patternKind == .circular && keepPatternOrientation
@@ -2364,7 +2372,7 @@ struct ModelCommand: Equatable {
         for (field, type) in parameters.expressionFields {
             guard let text = ModelNumericInput(field, for: self, sketchSpace: .datum, unit: unit)?.text(in: self) else { continue }
             let preserveArithmetic = kind == .repeatFeature || kind.usesGearDimensions || kind == .helicalCoil
-                || usesHelicalPattern
+                || usesHelicalPattern || kind == .pathPattern
                 || (usesTwoSidedRevolve && (field == .amount || field == .reverseAngle))
             if let previous = fields.formula(for: text, field: field) {
                 expressions.append(.init(field: field, formula: previous))
@@ -2408,6 +2416,15 @@ struct ModelCommand: Equatable {
 
     func patternCount(_ text: String, field: ModelInputError.Field, unit: LengthUnit = .mm) throws -> Int {
         try fields.count(text, field: field, unit: unit)
+    }
+
+    func pathPatternParameters(unit: LengthUnit) throws -> BodyPathPatternParameters {
+        guard let pathPatternEntity else {
+            throw ModelInputError("Choose a line, arc, spline or circle as the path.", fields: .path)
+        }
+        return try .init(entity: pathPatternEntity, count: patternCount(circularCount, field: .instances, unit: unit),
+                         reverse: reversePathPattern, keepOrientation: keepPatternOrientation,
+                         result: patternResult, omittedInstances: omittedPathInstances)
     }
 
     mutating func loadPattern(_ pattern: CutPattern?, unit: LengthUnit, axialStep: Double? = nil) {

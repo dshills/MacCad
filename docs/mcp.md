@@ -853,6 +853,35 @@ Try `maccad_edit_body_pattern` with the saved feature ID and `"formulas":{"axial
 
 The helical formula keys are `instances`, `patternCenterX`, `patternCenterY`, `angleStepDegrees` and `axialStep`. To return to a circular pattern, supply a complete circular layout with a total `sweepDegrees` and use `sweep` for its angle formula. Helical steps apply only to Body Pattern.
 
+### Copy a body along a sketch curve
+
+Use `maccad_path_pattern` to place copies at equal distances along one line, arc, cubic spline or circle. Pass the source body ID as `target`, a solved sketch ID as `sketch` and a `count` from 2 to 100 including the source. If the sketch has multiple eligible curves, pass the desired `entity` ID from `maccad_get_sketch` or a sketch creation receipt. Construction curves and isolated points are ineligible.
+
+In a new document, preview these steps to arrange tabs around a semicircle. The first tab is centered at (10, 0) mm. Position 3 would be at (0, 10) mm. Skipping it leaves an opening there and keeps the last tab at (−10, 0) mm.
+
+```json
+[
+  {"command":"maccad_set_parameters","arguments":{"parameters":[
+    {"name":"stations","kind":"number","formula":{"text":"5","lengthUnit":"mm"}}
+  ]}},
+  {"command":"maccad_create_sketch","as":"tab","arguments":{
+    "plane":"XY","shape":"rectangle","origin":[8,-1],"width":4,"height":2}},
+  {"command":"maccad_extrude","as":"seed","arguments":{"sketch":"$tab","distance":2}},
+  {"command":"maccad_create_sketch_geometry","as":"track","arguments":{"plane":"XY","entities":[
+    {"id":"rim","type":"arc","center":[0,0],"radius":10,"startAngleDegrees":0,"sweepDegrees":180}
+  ]}},
+  {"command":"maccad_path_pattern","as":"tabs","arguments":{
+    "target":"$seed.bodyID","sketch":"$track","entity":"$track.entityIDs.rim",
+    "count":5,"formulas":{"count":"stations"},"omittedInstances":[3]}}
+]
+```
+
+The source stays in place. Copies rotate by the change in tangent and carry the source's offset from the starting point. Set `keepOrientation: true` to translate each copy without rotation. Open paths include both endpoints. With `reverse: true` the reference point moves to the other end, so an offset source can produce a different layout. Circles start at local +X, proceed counterclockwise by default or clockwise when reversed, and skip the duplicate endpoint.
+
+The default `newBody` result returns `copyBodyIDs` in travel order, excluding the source and omitted positions. Use `joinSource` for overlapping copies that form a connected solid. Omissions use unique one-based indices from 2 through 100. Keep at least one copy active. A skipped position beyond the current count stays reserved if the count grows.
+
+To restore the missing tab and keep all five tabs parallel, call `maccad_path_pattern` with the document, current revision, `replace` set to the pattern's `featureID`, `omittedInstances: []` and `keepOrientation: true`. Omitted fields retain their values. To change spacing, edit the unitless `stations` parameter or supply a new `formulas.count` expression. A literal `count` with no formula removes the binding. A replacement keeps the source body and can use another sketch available before the pattern in history.
+
 ### Sweep a section along a route
 
 These `maccad_preview_plan` steps build a hollow elbow. The section starts 4 mm along the first line. The connected sweep follows the remaining 16 mm of that line and a quarter turn. Inspect the returned `segments` before Apply.

@@ -1629,7 +1629,7 @@ public final class GeometryService: Sendable {
                 switch copy.motion {
                 case .rigid(let t): return mcg_transform(source.pointer, MCGPoint(t.rotation), MCGPoint(t.translation), $0)
                 case .rotate(let o, let n, let a): return mcg_rotate_about(source.pointer, MCGPoint(o), MCGPoint(n), a, $0)
-                case .screw(let rotation, let translation):
+                case .oriented(let rotation, let translation):
                     let q = rotation.vector
                     let orientation = MCGQuaternion(x: q.x, y: q.y, z: q.z, w: q.w)
                     return mcg_transform_quaternion(source.pointer, orientation, MCGPoint(translation), $0)

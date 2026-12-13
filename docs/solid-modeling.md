@@ -397,6 +397,15 @@ Use a datum or a planar support. The option works for a signed partial sweep and
 
 On [Libra](../Examples/README.md#107-libra-socket-carousel), compare the slots in Top view. They all point the same way with **Keep Orientation** selected. Clear it to see a quarter-turn at the third socket.
 
+## Pattern a body along a sketch curve
+
+1. Position the original body at the start of a guide. Choose **Model → Path Pattern**. Select a **Path Sketch** and a single non-construction **Curve**, or click a line, arc, circle or cubic spline in the viewport.
+2. Enter **Instances**, including the original. MacCad measures equal distances along the curve. Open curves include both endpoints. A circle starts on sketch +X and stops one step short of repeating the original.
+3. Choose **Follow Tangent** to rotate each copy and its offset with the path. Choose **Keep Orientation** to keep the same offset and orientation throughout the pattern. **Reverse Direction** starts at the other end of an open curve or goes clockwise around a circle. The source stays put, so reposition it if you want it centered on the new starting point.
+4. In **Pattern Positions**, skip copies to leave gaps. The preview marks skipped positions with crosses and leaves the spacing unchanged. Use **New Bodies** for individual parts or **Join Source** for copies that touch or overlap to form one solid. Choose **Preview**, then **Apply**.
+
+In [Alhena S-Curve Conveyor](../Examples/README.md#152-alhena-s-curve-conveyor) four patterns share a spline and a count. The outer collars follow the turning slats because their offsets rotate with the tangent. See [Path Pattern through MCP](mcp.md#copy-a-body-along-a-sketch-curve).
+
 ## Move and rotate a body in the viewport
 
 Select one visible solid and start **Move / Rotate → By Axes**. Drag an **X**, **Y**, or **Z** arrow to move along a world axis. Drag a colored ring to adjust its matching Rotation field around the selected **Rotation Pivot**. Release to rebuild the native Preview, then choose **Apply** to commit the change in one Undo step. Dragging a linked field adds an adjustment to its expression.

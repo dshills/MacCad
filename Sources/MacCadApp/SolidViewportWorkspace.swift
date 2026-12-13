@@ -108,6 +108,7 @@ struct SolidViewportWorkspace: View {
     @State private var blueprintPins: [BlueprintPin] = []
     @State private var showBlueprintDimensions = false
     @State private var viewportDetail = ViewportDetailCache()
+    @State private var patternStations: (guide: PathPatternGuide, points: [SIMD3<Double>])?
     @State private var componentHandleSelection: ComponentViewportHandle?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
@@ -208,6 +209,7 @@ struct SolidViewportWorkspace: View {
                                        split: split, section: activeSection, style: style)
                 }
                 if !exploded, !studio, let guide = document.viewportBodyPatternGuide { bodyPatternGuide(guide, section: activeSection) }
+                if !exploded, !studio, let guide = document.viewportPathPatternGuide { pathPatternGuide(guide, section: activeSection) }
                 let alignmentAxes = exploded || studio ? [] : document.circularAlignmentGuides
                 if !alignmentAxes.isEmpty { circularAlignmentGuide(alignmentAxes, section: activeSection) }
                 if !exploded, !studio, document.showsVariableFilletGuide, let ends = document.orientedVariableFilletEndpoints {
@@ -863,6 +865,40 @@ struct SolidViewportWorkspace: View {
         }
     }
 
+    private func pathPatternGuide(_ guide: PathPatternGuide, section: ViewportSection?) -> some View {
+        let points = patternStations?.guide == guide ? patternStations?.points ?? [] : []
+        return guideCanvas(section: section) { context, _, _, pane, _, project in
+            for (index, world) in points.enumerated().reversed() {
+                guard let p = project(world) else { continue }
+                let omitted = guide.parameters.omittedInstances.contains(index + 1)
+                if index == 0 {
+                    strokeCrosshair(at: p, radius: 6, arm: 9, filled: true, haloWidth: 4, tint: style.count, in: &context)
+                } else if omitted {
+                    var cross = Path()
+                    for sign: CGFloat in [-1, 1] {
+                        cross.move(to: CGPoint(x: p.x - 4, y: p.y - sign * 4))
+                        cross.addLine(to: CGPoint(x: p.x + 4, y: p.y + sign * 4))
+                    }
+                    context.stroke(cross, with: .color(style.paper), lineWidth: 4)
+                    context.stroke(cross, with: .color(style.secondary), lineWidth: 2)
+                } else {
+                    let dot = Path(ellipseIn: CGRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6))
+                    context.fill(dot, with: .color(style.linear))
+                    context.stroke(dot, with: .color(style.paper), lineWidth: 1)
+                }
+                if index < 2 && (index == 0 || project(points[0]).map({ hypot($0.x - p.x, $0.y - p.y) > 26 }) != false) {
+                    drawPill("\(index + 1)", font: .caption2.bold(), tint: index == 0 ? style.count : style.linear,
+                             in: CGRect(x: p.x - 9, y: p.y - 28, width: 18, height: 16), pane: pane, context: &context)
+                }
+            }
+        }.task(id: guide) {
+            // Solving equal distances on splines is independent of the camera.
+            if patternStations?.guide == guide { return }
+            let points = await Task.detached(priority: .userInitiated) { (try? guide.points()) ?? [] }.value
+            if !Task.isCancelled { patternStations = (guide, points) }
+        }
+    }
+
     private func bodyPatternGuide(_ guide: BodyPatternGuide, section: ViewportSection?) -> some View {
         let camera = viewportCamera.value, frame = guide.frame
         return guideCanvas(section: section) { context, _, _, _, _, project in
@@ -1260,6 +1296,7 @@ struct BodyFeatureHistory: Sendable {
               let output = feature.outputs.first(where: { $0.bodyId == body.id }) else { return nil }
         let isIndependentCopy: Bool = switch feature.parameters {
         case .bodyPattern(let parameters): parameters.result == .newBody && output.disposition == .create
+        case .pathPattern(let parameters): parameters.result == .newBody && output.disposition == .create
         case .bodyMirror(let parameters): parameters.result == .newBody && output.disposition == .create
         case .bodyInstance: output.disposition == .create
         default: false
@@ -1859,7 +1896,7 @@ struct BlueprintFacePath: Sendable {
         self.body = body
         self.source = history.steps[index].body
         downstream = steps.map { step in
-            let isPattern = if case .bodyPattern = step.feature.parameters { true } else { false }
+            let isPattern = switch step.feature.parameters { case .bodyPattern, .pathPattern: true; default: false }
             return .init(solid: step.body.scene.solid, copies: part.joinedBodyCopies[step.feature.id] ?? [],
                          featureID: step.feature.id, isPattern: isPattern)
         }
@@ -2745,6 +2782,7 @@ extension Feature.Parameters {
         case .transform: "move.3d"
         case .bodyScale: "arrow.up.left.and.arrow.down.right"
         case .bodyPattern: "square.grid.2x2"
+        case .pathPattern: "point.topleft.down.to.point.bottomright.curvepath"
         case .repeatFeature: "square.dashed.inset.filled"
         case .bodyMirror: "rectangle.split.2x1"
         case .bodyInstance: "link"

@@ -25,6 +25,16 @@ struct BodyPatternGuide {
     var rise: Double?
 }
 
+struct PathPatternGuide: Equatable, Sendable {
+    let parameters: BodyPathPatternParameters
+    let entity: SketchEntity
+    let frame: SketchFrame
+
+    func points() throws -> [SIMD3<Double>] {
+        try parameters.stationPoints(on: entity).map { frame.world($0) }
+    }
+}
+
 struct SketchPatternLayout: Equatable {
     let profile: CADID; let frame: SketchFrame; let entities: [SketchEntity]; let pattern: CutPattern
     var snapPoints: [Point2] = []

@@ -84,6 +84,7 @@ struct CommandSearch: View {
             case .transform: ("translate move rotate body rotation pivot centroid center centre world point", solid)
             case .bodyScale: ("resize shrink enlarge solid imported STEP uniform factor pivot", solid)
             case .bodyPattern: ("rectangular circular polar helical helix spiral axial step angle per step rise array duplicate repeat solid join connected tile", solid)
+            case .pathPattern: ("curve driven body pattern along path line arc circle cubic spline tangent equal spacing array copies repeat join reverse", "Create a body and a sketch with a line, arc, circle or spline")
             case .repeatFeature: ("pattern machining operation array linear circular repeat hole pocket boss extrude copies", "Create a supported Hole, Extrude Cut, or Extrude Join")
             case .bodyMirror: ("reflect opposite handed duplicate solid plane symmetric join half merge", solid)
             case .bodyInstance: ("linked component instance source copy associative repeat placement", solid)
@@ -288,6 +289,7 @@ struct CommandSearch: View {
             case .modeling(.gearRack): "arrow.left.and.right"
             case .modeling(.helicalCoil): "tornado"
             case .modeling(.bodyPattern), .modeling(.repeatFeature), .sketchPattern: "square.grid.3x3"
+            case .modeling(.pathPattern): "point.topleft.down.to.point.bottomright.curvepath"
             case .modeling(.bodyMirror), .sketchMirror: "arrow.left.and.right.righttriangle.left.righttriangle.right"
             case .modeling, .addComponent, .insertReusablePart: "cube.transparent"
             case .studio: "camera.aperture"

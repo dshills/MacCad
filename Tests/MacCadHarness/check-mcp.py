@@ -104,7 +104,8 @@ def check(client, scratch):
             "maccad_get_sketch",
             "maccad_edit_loft", "maccad_edit_shell", "maccad_get_sheet_metal", "maccad_edit_sheet_metal", "maccad_export_bend_csv", "maccad_export_punch_csv", "maccad_export_flat_dxf", "maccad_export_flat_svg",
             "maccad_check_clearances",
-            "maccad_capture_targets", "maccad_boolean", "maccad_split_body", "maccad_body_mirror", "maccad_body_pattern", "maccad_edit_body_pattern", "maccad_list_motions", "maccad_set_motion",
+            "maccad_capture_targets", "maccad_boolean", "maccad_split_body", "maccad_body_mirror", "maccad_body_pattern",
+            "maccad_edit_body_pattern", "maccad_path_pattern", "maccad_list_motions", "maccad_set_motion",
             "maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole",
             "maccad_create_sketch_geometry", "maccad_edit_sketch_geometry", "maccad_fillet", "maccad_chamfer"} <= {
         tool["name"] for tool in tools
@@ -254,6 +255,7 @@ def check(client, scratch):
     check_sheet_metal(client, scratch)
     check_solid_operations(client, scratch)
     check_helical_body_pattern(client, scratch)
+    check_path_pattern(client, scratch)
     check_component_insertion(client, scratch)
     if client.call("list_library_parts")["temporary"]:
         check_part_library(client, scratch)
@@ -6946,6 +6948,81 @@ def check_helical_body_pattern(client, scratch):
                   keepOrientation=False, result="joinSource")
     assert not joined["copyBodyIDs"] and joined["bodyID"] == source["bodyID"]
     assert math.isclose(joined["bodies"][0]["volumeMM3"], 28)
+    call("save_document")
+    call("close_document")
+
+
+def check_path_pattern(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def stations(value):
+        return dict(name="stations", kind="number", formula=dict(text=str(value), lengthUnit="mm"))
+
+    def body(record, key):
+        return next(b for b in record["bodies"] if b["id"] == key)
+
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": {"parameters": [stations(4)]}},
+        {"command": "maccad_create_sketch", "as": "tab", "arguments": dict(
+            plane="XY", shape="rectangle", origin=[8, -1], width=4, height=2)},
+        {"command": "maccad_extrude", "as": "seed", "arguments": dict(sketch="$tab", distance=2)},
+        {"command": "maccad_create_sketch_geometry", "as": "routes", "arguments": dict(plane="XY", entities=[
+            dict(id="run", type="line", start=[0, 20], end=[4, 20]),
+            dict(id="curve", type="spline", start=[0, 30], control1=[1, 30], control2=[3, 30], end=[12, 30])])},
+        {"command": "maccad_create_sketch_geometry", "as": "loop", "arguments": dict(plane="XY", entities=[
+            dict(id="ring", type="circle", center=[0, 0], radius=10),
+            dict(id="axis", type="line", start=[0, 0], end=[10, 0], construction=True)])},
+        {"command": "maccad_path_pattern", "arguments": dict(target="$seed.bodyID", sketch="$loop", count=3,
+            formulas=dict(count="stations"), omittedInstances=[3])}]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    seed, paths, loop, pattern = plan["results"][-4:]
+    assert pattern["sketch"] == loop["id"] and pattern["entity"] == loop["entityIDs"]["ring"]
+    assert pattern["count"] == 4 and pattern["omittedInstances"] == [3] and not pattern["keepOrientation"]
+    second, fourth = pattern["copyBodyIDs"]
+    assert_body_bounds(body(pattern, second), [-1, 8, 0], [1, 12, 2])
+    assert_body_bounds(body(pattern, fourth), [-1, -12, 0], [1, -8, 2])
+    applied = call("apply_plan", planId=plan["planId"])
+    path = str(scratch / "Path pattern.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    saved = client.call("open_document", path=path)
+    doc = saved["id"]
+    assert saved["bodies"] == applied["bodies"]
+
+    def edit(expected="ready", **changes):
+        rev = call("get_model")["document"]["revision"]
+        preview = call("path_pattern", revision=rev, replace=pattern["featureID"], **changes)
+        proposal = wait_for_plan(client, doc, preview, expected)
+        if expected == "ready":
+            call("apply_plan", planId=proposal["planId"])
+            return proposal["results"][0]
+
+    edit("failed", target=second)
+    edit("failed", entity=loop["entityIDs"]["axis"])
+    edit("failed", sketch=paths["id"])
+    edit("failed", omittedInstances=[2, 2])
+    edit("failed", formulas=dict(count="3.5"))
+    clockwise = edit(reverse=True, keepOrientation=True, omittedInstances=[])
+    assert clockwise["reverse"] and clockwise["copyBodyIDs"][::2] == [second, fourth]
+    assert_body_bounds(body(clockwise, second), [-2, -11, 0], [2, -9, 2])
+    reduced = call("set_parameters", revision=call("get_model")["document"]["revision"], parameters=[stations(2)])
+    assert len(reduced["bodies"]) == 2
+    assert_body_bounds(body(reduced, second), [-12, -1, 0], [-8, 1, 2])
+    assert_body_bounds(body(reduced, seed["bodyID"]), [8, -1, 0], [12, 1, 2])
+
+    # Reversing an open segment advances from its end without snapping the seed to the sketch.
+    joined = edit(sketch=paths["id"], entity=paths["entityIDs"]["run"], count=3, result="joinSource")
+    assert not joined["copyBodyIDs"] and joined["bodyID"] == seed["bodyID"]
+    assert_body_bounds(joined["bodies"][0], [4, -1, 0], [12, 1, 2])
+    assert math.isclose(joined["bodies"][0]["volumeMM3"], 32)
+    # Half the length of this straight cubic is 6 mm, while evaluating it at t=0.5 gives 3 mm.
+    spaced = edit(entity=paths["entityIDs"]["curve"], reverse=False, result="newBody")
+    assert spaced["count"] == 3 and spaced["copyBodyIDs"] == clockwise["copyBodyIDs"][:2]
+    assert_body_bounds(body(spaced, second), [14, -1, 0], [18, 1, 2])
+    assert_body_bounds(body(spaced, spaced["copyBodyIDs"][1]), [20, -1, 0], [24, 1, 2])
     call("save_document")
     call("close_document")
 

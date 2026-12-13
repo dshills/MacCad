@@ -1572,6 +1572,10 @@ public struct PartManifest: Codable, Equatable, Sendable {
             case .bodyScale:
                 guard feature.inputs.count == 1, case .target(let target) = feature.inputs[0],
                       validUpdate(feature.outputs, target) else { throw invalidRoles() }
+            case .pathPattern(let parameters):
+                guard feature.inputs.count == 2, case .target(let target) = feature.inputs[0], case .profile = feature.inputs[1],
+                      feature.outputs.filter({ $0.disposition == .create }).allSatisfy({ $0.sweepCaps == nil }),
+                      validCopyUpdates(feature.outputs, result: parameters.result, target: target) else { throw invalidRoles() }
             case .bodyPattern(let parameters):
                 guard case .target(let target)? = feature.inputs.first,
                       feature.outputs.filter({ $0.disposition == .create }).allSatisfy({ $0.sweepCaps == nil }),

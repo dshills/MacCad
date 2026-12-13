@@ -300,7 +300,8 @@ struct FeatureReferences {
             let role = Role(input, for: feature.parameters)
             if role == .edge && index != edgeInputs.first { return nil }
             let label: String = switch (role, feature.parameters) {
-            case (.target, .bodyPattern), (.target, .bodyMirror), (.target, .bodyInstance): "Source body"
+            case (.target, .bodyPattern), (.target, .pathPattern), (.target, .bodyMirror), (.target, .bodyInstance): "Source body"
+            case (.profile, .pathPattern): "Path sketch"
             case (.source, .matchingNut): "Source screw"
             case (.face, .bodyPattern): "Pattern face"
             case (.datum, .bodyMirror): "Mirror plane"
@@ -2023,6 +2024,21 @@ struct WorkspaceView: View {
                 values += ["X", "Y", "Z"].enumerated().map { .init("Pivot \($1)", .length(point[$0]), input: .pivot($0)) }
             }
             return values
+        case .pathPattern(let p):
+            let sketch = feature.inputs.dropFirst().first?.producer
+            let curves = document.pathPatternCurves(in: sketch)
+            let curve = curves.firstIndex { $0.id == p.entity }.map { "Curve \($0 + 1) · \(curves[$0].curve.kind.rawValue.capitalized)" }
+            let skipped = p.omittedInstances.filter { $0 <= p.count }.sorted()
+            var values: [FeatureValue] = [
+                .init("Result", .text(p.result == .newBody ? "New Bodies" : p.result.title)),
+                .init("Path", .text(curve ?? "Unavailable curve")),
+                .init("Instances", .count(p.count), input: .instances),
+                .init("Copies", .count(p.count - skipped.count - 1)),
+                .init("Direction", .text(p.reverse ? "Reverse" : "Forward")),
+                .init("Orientation", .text(p.keepOrientation ? "Keep Orientation" : "Follow Tangent"))
+            ]
+            if !skipped.isEmpty { values.append(.init("Omitted", .text(skipped.map(String.init).joined(separator: ", ")))) }
+            return values
         case .bodyPattern(let p):
             let plane = p.plane?.rawValue ?? feature.inputs.dropFirst().first.map(document.modelPlaneLabel) ?? "Unavailable face"
             return [.init("Result", .text(p.result == .newBody ? "New Bodies" : p.result.title)), .init("Plane", .text(plane))]
@@ -3372,7 +3388,7 @@ private struct ModelingInspectorView: View {
                             .modelInput(.support, issue: document.inputIssue, tint: style.invalid)
                         if command.kind == .loft { loftFields }
                         else if command.kind == .sweep { sweepFields }
-                        else if command.kind.usesProfile {
+                        else if command.kind.usesProfile && command.kind != .pathPattern {
                             profileFields.disabled(document.isPickingProfileCutTargets || document.isPickingProfileJoinTargets)
                         }
                         if command.sketchHandoffFaceTarget == nil {
@@ -3403,6 +3419,7 @@ private struct ModelingInspectorView: View {
                         else if command.kind == .fittedPart { fittedPartFields }
                         else if command.kind == .bodyScale { bodyScaleFields }
                         else if command.kind == .bodyPattern { bodyPatternPlaneFields }
+                        else if command.kind == .pathPattern { pathPatternFields }
                         else if command.kind == .repeatFeature { featureRepeatFields }
                         else if command.kind.usesSolidPlane { solidPlaneFields }
                         else if command.kind == .shell { shellFields }
@@ -3516,7 +3533,7 @@ private struct ModelingInspectorView: View {
         if command.isScopedProfileCut { return "Fit Cut Targets" }
         if command.isScopedProfileJoin { return "Fit Join Bodies" }
         return switch command.kind {
-        case .bodyPattern, .repeatFeature: "Fit Pattern"
+        case .bodyPattern, .pathPattern, .repeatFeature: "Fit Pattern"
         case .bodyMirror: "Fit Mirror"
         case .bodyInstance: "Fit Source and Instance"
         case .fittedPart: "Fit Source and Part"
@@ -4436,6 +4453,9 @@ private struct ModelingInspectorView: View {
     private func profileOptions(section: Int? = nil, loftGuide: Bool = false, sweepRole: SweepCommandDraft.Picking? = nil) -> some View {
         let part = document.authoringPart, earlier = part.package.manifest.features.prefix { $0.id != command.id }
         let profiles = earlier.enumerated().filter { item in
+            if command.kind == .pathPattern {
+                return document.hasComponentProfile(item.element.id) && !document.pathPatternCurves(in: item.element.id).isEmpty
+            }
             if loftGuide {
                 let id = item.element.id
                 return document.hasComponentProfile(id) && !command.loftProfiles.contains(id) && document.isLoftRail(id)
@@ -4939,6 +4959,62 @@ private struct ModelingInspectorView: View {
         Binding(get: { draft[keyPath: path] }, set: { value in document.changeCommand { $0.hole?[keyPath: path] = value } })
     }
 
+    private var pathPatternFields: some View {
+        let curves = document.pathPatternCurves(in: command.profile)
+        let selected = curves.first { $0.id == command.pathPatternEntity }
+        let closed = selected?.curve.kind == .circle
+        let count = try? command.patternCount(command.circularCount, field: .instances, unit: document.unit)
+        let omitted = Set(command.omittedPathInstances.map { HolePatternPosition.circular(instance: $0) })
+        return VStack(alignment: .leading, spacing: 8) {
+            copyResultPicker(field(\.patternResult), newBodyLabel: "New Bodies")
+            if command.joinsPatternSource {
+                Text("The source and copies must form one connected solid.").font(.caption).foregroundStyle(.secondary)
+            }
+            Picker("Path Sketch", selection: Binding(get: { command.profile }, set: document.setCommandProfile)) {
+                Text("Select a sketch").tag(nil as CADID?)
+                profileOptions()
+            }.modelInput(.profile, issue: document.inputIssue, tint: style.invalid)
+            Picker("Curve", selection: Binding(get: { command.pathPatternEntity }, set: {
+                document.setPathPatternCurve($0, in: command.profile)
+            })) {
+                Text("Select a curve").tag(nil as CADID?)
+                if let id = command.pathPatternEntity, selected == nil {
+                    Text("Missing curve").tag(Optional(id)).disabled(true)
+                }
+                ForEach(Array(curves.enumerated()), id: \.element.id) { index, entity in
+                    Text("Curve \(index + 1) · \(entity.curve.kind.rawValue.capitalized)").tag(Optional(entity.id))
+                }
+            }.disabled(curves.isEmpty).modelInput(.path, issue: document.inputIssue, tint: style.invalid)
+            Text(document.preview == nil ? "Click a sketch line, arc, circle or spline in the viewport to change the path."
+                 : "Choose Show Inputs to pick a different path in the viewport.")
+                .font(.caption).foregroundStyle(.secondary)
+            if document.canEditCommandProfile {
+                Button("Edit Path", systemImage: "square.and.pencil", action: document.editCommandProfile)
+                    .disabled(document.isWorking || document.fileFinalizing)
+            }
+            labeledDimension("Instances", label: "Path pattern instances", input: .instances, maxWidth: 100)
+            if let selected, let count, (2...CutPattern.maximumInstances).contains(count),
+               let length = try? SketchFrame.pathLength(selected.curve) {
+                LabeledContent("Spacing on Path", value: document.unit.formatEditableLength(length / Double(closed ? count : count - 1)))
+                    .font(.caption).monospacedDigit()
+            }
+            Toggle("Reverse Direction", isOn: field(\.reversePathPattern))
+            Text(closed ? "Start at local +X. Reverse runs clockwise. The last copy stops one step before the start."
+                 : "Positions include both endpoints. Reverse starts at the other end.")
+                .font(.caption).foregroundStyle(.secondary)
+            Picker("Orientation", selection: field(\.keepPatternOrientation)) {
+                Text("Follow Tangent").tag(false)
+                Text("Keep Orientation").tag(true)
+            }.pickerStyle(.segmented).labelsHidden()
+            Text(command.keepPatternOrientation
+                 ? "The source stays fixed. Copies keep the same orientation and offset from the path."
+                 : "The source stays fixed. Copies rotate with the tangent, including their offset from the path.")
+                .font(.caption).foregroundStyle(.secondary)
+            if !omitted.isEmpty { Text("Crosses mark skipped positions.").font(.caption).foregroundStyle(.secondary) }
+            patternPositions(omitted, bodies: true, pathCount: count)
+        }
+    }
+
     private var patternFields: some View {
         let unit = document.unit
         return VStack(alignment: .leading, spacing: 8) {
@@ -4972,16 +5048,26 @@ private struct ModelingInspectorView: View {
         }
     }
 
-    private func patternPositions(_ omissions: Set<HolePatternPosition>, bodies: Bool) -> some View {
+    private func patternPositions(_ omissions: Set<HolePatternPosition>, bodies: Bool, pathCount: Int? = nil) -> some View {
         func toggle(_ position: HolePatternPosition) {
             guard bodies else { document.toggleHolePatternPosition(position); return }
+            if command.kind == .pathPattern, case .circular(let instance) = position {
+                document.changeCommand { $0.omittedPathInstances.formSymmetricDifference([instance]) }
+                return
+            }
             document.changeCommand { $0.omittedBodyPositions.formSymmetricDifference([position]) }
         }
         func restoreAll() {
-            if bodies { document.changeCommand { $0.omittedBodyPositions = [] } }
+            if command.kind == .pathPattern { document.changeCommand { $0.omittedPathInstances = [] } }
+            else if bodies { document.changeCommand { $0.omittedBodyPositions = [] } }
             else { document.restoreHolePatternPositions() }
         }
-        let positions = (try? command.repetitionPattern(unit: document.unit))?.holePositions ?? []
+        let positions: [HolePatternPosition]
+        if command.kind == .pathPattern {
+            if let pathCount, (2...CutPattern.maximumInstances).contains(pathCount) {
+                positions = (1...pathCount).map { .circular(instance: $0) }
+            } else { positions = [] }
+        } else { positions = (try? command.repetitionPattern(unit: document.unit))?.holePositions ?? [] }
         let cuts = bodies ? nil : document.currentHolePatternCuts
         let omitted = positions.filter(omissions.contains).count
         let dormant = omissions.subtracting(positions).sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
@@ -6062,7 +6148,7 @@ private struct ModelingInspectorView: View {
             Text("No affected bodies are visible.").font(.caption).foregroundStyle(style.secondary)
         } else {
             if includesDownstream { Text("Showing the result after downstream features.").font(.caption).foregroundStyle(style.secondary) }
-            let title = command.kind == .bodyPattern && !includesDownstream ? (document.previewJoinsCopySource ? "Joined Pattern" : "Pattern Copies")
+            let title = command.kind.patternsBodies && !includesDownstream ? (document.previewJoinsCopySource ? "Joined Pattern" : "Pattern Copies")
                 : command.kind == .bodyMirror && !includesDownstream ? (document.previewJoinsCopySource ? "Joined Body" : "Mirrored Body")
                 : includesDownstream && bodies.count == 1 ? "Preview · \(names.label(for: bodies[0].id))" : "Preview Geometry"
             GeometrySummaryView(bodies: bodies, title: title, showBreakdown: true, displayManifestBodies: manifestBodies, unit: document.unit)

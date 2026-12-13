@@ -225,7 +225,7 @@ struct MacCadMCP {
                               "required": ["type"], "additionalProperties": false]], requiring: ["revision", "sketch"]),
         revolveTool,
         holeTool,
-        booleanTool, splitBodyTool, bodyMirrorTool, bodyPatternTool, editBodyPatternTool, repeatFeatureTool, fittedPartTool,
+        booleanTool, splitBodyTool, bodyMirrorTool, bodyPatternTool, editBodyPatternTool, pathPatternTool, repeatFeatureTool, fittedPartTool,
         moveBodiesTool, alignBodyTool, bodyPlacementTool(.linked), bodyPlacementTool(.move), bodyPlacementTool(.scale),
         tool("make_independent", "Preview converting a Linked Instance feature to a separate editable history. Keeps the placed body ID. Inspect copied feature IDs and parameter names, then apply or cancel.",
              ["revision": integer, "featureID": string], requiring: ["revision", "featureID"]),
@@ -513,6 +513,7 @@ struct MacCadMCP {
         case "maccad_body_mirror": return try previewSingleStep(.bodyMirror, args, in: doc)
         case "maccad_body_pattern": return try previewSingleStep(.bodyPattern, args, in: doc)
         case "maccad_edit_body_pattern": return try previewSingleStep(.editBodyPattern, args, in: doc)
+        case "maccad_path_pattern": return try previewSingleStep(.pathPattern, args, in: doc)
         case "maccad_fillet": return try previewSingleStep(.fillet, args, in: doc)
         case "maccad_chamfer": return try previewSingleStep(.chamfer, args, in: doc)
         case "maccad_pocket":
@@ -1671,13 +1672,14 @@ struct MacCadMCP {
                     result["copiedParameters"] = (after.parameters ?? []).map(\.name).filter { !oldNames.contains($0) }
                     edit = NativeEdit(featureID: id, selection: id) { _ in candidate }
                 case .repeatFeature, .linkedInstance, .moveBody, .scaleBody, .fittedPart, .thread, .fastener, .spurGear, .gearRack, .helicalCoil,
-                     .bodyMirror, .draftFaces, .sweep, .alignBody:
+                     .bodyMirror, .pathPattern, .draftFaces, .sweep, .alignBody:
                     let feature: Feature
                     switch step.command {
                     case .sweep: feature = try sweepFeature(args, in: part)
                     case .draftFaces: feature = try await draftFaces(args, in: part, geometry: geometry)
                     case .alignBody: feature = try alignBody(args, in: part)
                     case .bodyMirror: feature = try bodyMirror(args, in: part)
+                    case .pathPattern: feature = try pathPattern(args, in: part)
                     case .linkedInstance: feature = try bodyPlacement(.linked, args, in: part)
                     case .moveBody: feature = try bodyPlacement(.move, args, in: part)
                     case .scaleBody: feature = try bodyPlacement(.scale, args, in: part)
@@ -1792,14 +1794,14 @@ struct MacCadMCP {
         if let id = edit.bodyID { ids.insert(id) }
         let outputs = part.assembledBodies.filter { ids.contains($0.id) }
         var receipt: Object = ["bodies": outputs.map(Self.bodySummary)]
-        if [.splitBody, .bodyMirror, .bodyPattern, .editBodyPattern, .boolean].contains(command), let editedFeature {
+        if [.splitBody, .bodyMirror, .bodyPattern, .editBodyPattern, .pathPattern, .boolean].contains(command), let editedFeature {
             let published = Set(outputs.map(\.id))
             let live = declaredOutputs.filter { published.contains($0.bodyId) }
             if command == .splitBody {
                 for output in live {
                     receipt[output.disposition == .update ? "negativeBodyID" : "positiveBodyID"] = output.bodyId.description
                 }
-            } else if command == .bodyMirror || command == .bodyPattern || command == .editBodyPattern {
+            } else if [.bodyMirror, .bodyPattern, .editBodyPattern, .pathPattern].contains(command) {
                 if case .bodyPattern(let p) = editedFeature.parameters {
                     receipt["keepOrientation"] = p.keepOrientation
                     receipt["omittedPositions"] = try? json(p.orderedOmissions)
@@ -1810,8 +1812,22 @@ struct MacCadMCP {
                         receipt["count"] = circle.count
                         receipt["center"] = [circle.center.x, circle.center.y]
                     }
+                } else if case .pathPattern(let p) = editedFeature.parameters,
+                          case .profile(let sketch)? = editedFeature.inputs.last {
+                    receipt["sketch"] = sketch.description
+                    receipt["entity"] = p.entity.description
+                    receipt["count"] = p.count
+                    receipt["reverse"] = p.reverse
+                    receipt["keepOrientation"] = p.keepOrientation
+                    receipt["omittedInstances"] = p.omittedInstances.sorted()
+                    receipt["result"] = p.result.rawValue
                 }
-                receipt["copyBodyIDs"] = live.filter { $0.disposition == .create }.map { $0.bodyId.description }
+                var copies = live.filter { $0.disposition == .create }
+                if command == .pathPattern {
+                    // Restoring a previously omitted station may append its ID after later positions.
+                    copies.sort { $0.provenanceKey.compare($1.provenanceKey, options: .numeric) == .orderedAscending }
+                }
+                receipt["copyBodyIDs"] = copies.map { $0.bodyId.description }
             }
             receipt["inputVersions"] = editedFeature.inputs.compactMap { input -> Object? in
                 switch input {

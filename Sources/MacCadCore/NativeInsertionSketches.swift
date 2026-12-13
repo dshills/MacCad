@@ -59,6 +59,11 @@ struct NativeInsertionSketches {
                 revolve.axis = .constructionLine(try entity(id, in: profile(of: sourceFeature)))
             }
             return .revolve(revolve)
+        case .pathPattern(let p):
+            guard case .profile(let path)? = sourceFeature.inputs.dropFirst().first else { throw missingSketch(for: sourceFeature) }
+            return .pathPattern(try BodyPathPatternParameters(entity: entity(p.entity, in: path), count: p.count,
+                                                              reverse: p.reverse, keepOrientation: p.keepOrientation,
+                                                              result: p.result, omittedInstances: p.omittedInstances))
         case .sweep(let sweep):
             let route = try sourceFeature.validatedSweepInputs(for: sweep.mode).path
             return .sweep(try SweepParameters(pathEntityIds: sweep.pathEntityIds.map { try entity($0, in: route) },
