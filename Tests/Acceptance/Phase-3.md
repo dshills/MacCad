@@ -3811,3 +3811,9 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 - Run `check_sketch_patterns` through stdio. Mix rectangular and circular patterns in one sketch, extrude and verify volume. Change a named count, resize a grid, compare stable copy identities and cancel. Reject a mismatched ID, nonintegral counts, extra fields, zero pitch and generated sources.
 - Detach the orbit, change its former count and remove the grid. Verify volumes after Undo, Redo and reopening.
 - On a copy of [Carina](../../Examples/README.md#42-carina-index-dial), verify the 748.8 mm³ reduction in brass and the centered 20 mm grid span after reopening.
+
+## Local MCP sketch mirrors
+
+- Run `check_sketch_mirror` through stdio. Reflect a parameterized bore, change its radius, switch axes and verify rim centers and stable entity IDs. Reject invalid axes and an independent copy of linked geometry.
+- Preview removal and cancel. Detach the mirror, then make an independent copy with a named dimension. Check different radii by volume, Undo, Redo and reopen.
+- On a copy of [Gemini](../../Examples/README.md#43-gemini-port-bridge) compare linked and detached bores with a 20 mm radius setting. Confirm all 16 bolt holes retain their original diameter.

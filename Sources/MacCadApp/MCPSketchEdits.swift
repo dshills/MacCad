@@ -7,6 +7,7 @@ extension MacCadMCP {
         case setDimension, setConstruction, addConstraint, removeConstraint, deleteEntities
         case projectFaceBoundary, replaceFaceBoundary, detachProjections
         case rectangularPattern, circularPattern, detachPattern, removePattern
+        case mirror, replaceMirrorAxis, detachMirror, removeMirror
 
         var fields: Set<String> {
             switch self {
@@ -17,6 +18,9 @@ extension MacCadMCP {
             case .deleteEntities, .detachProjections: ["entities"]
             case .rectangularPattern, .circularPattern: ["entities", "patternID", "layout"]
             case .detachPattern, .removePattern: ["patternID"]
+            case .mirror: ["entities", "axis", "linked"]
+            case .replaceMirrorAxis: ["mirrorID", "axis"]
+            case .detachMirror, .removeMirror: ["mirrorID"]
             case .projectFaceBoundary: ["face", "construction"]
             case .replaceFaceBoundary: ["face", "entities"]
             }
@@ -31,19 +35,20 @@ extension MacCadMCP {
         let dimension: Object = ["type": ["number", "string"]]
         let fields = Dictionary(uniqueKeysWithValues: SketchPatternDimension.allCases.map { ($0.rawValue, dimension) })
         let edit = modelingObject([
+            "mirrorID": string, "axis": string, "linked": boolean,
             "patternID": string, "layout": modelingObject(fields, requiring: []),
             "type": choice(SavedSketchEdit.allCases.map(\.rawValue)), "constraint": string,
             "field": choice(SavedSketchDimension.allCases.map(\.rawValue)), "value": number, "formula": string,
             "entity": string, "construction": boolean, "face": faceSelector, "definition": sketchConstraintDefinition,
             "entities": ["type": "array", "items": string, "minItems": 1, "uniqueItems": true]
         ], requiring: ["type"])
-        return tool("edit_sketch_geometry", "Stage an edit to a solved sketch by stable identity. Set a driving dimension or construction flag, add or remove a constraint, or delete entities with their dependent sketch geometry. Use projectFaceBoundary with face and optional construction, replaceFaceBoundary with face and linked entities, or detachProjections with linked entities. For rectangularPattern supply layout {columns,rows,columnSpacing,rowSpacing}. For circularPattern use {instances,centerX,centerY,sweep}. Use numbers in mm and degrees or formula strings. Counts include the original. Select source entities for creation or patternID to replace a layout. detachPattern keeps copies and removePattern drops them. Apply or cancel the returned native modeling plan.",
+        return tool("edit_sketch_geometry", "Stage an edit to a solved sketch by stable identity. Set a driving dimension or construction flag, add or remove a constraint, or delete entities with their dependent sketch geometry. Use projectFaceBoundary with face and optional construction, replaceFaceBoundary with face and linked entities, or detachProjections with linked entities. For rectangularPattern supply layout {columns,rows,columnSpacing,rowSpacing}. For circularPattern use {instances,centerX,centerY,sweep}. Use numbers in mm and degrees or formula strings. Counts include the original. Select source entities for creation or patternID to replace a layout. detachPattern keeps copies and removePattern drops them. Use mirror with entities and a line axis, linked by default. Use mirrorID to replaceMirrorAxis, detachMirror or removeMirror. Apply or cancel the returned native modeling plan.",
                     ["revision": integer, "sketch": string, "edits": ["type": "array", "items": edit, "minItems": 1]],
                     requiring: ["revision", "sketch", "edits"])
     }
 
     func sketchEdits(_ args: Arguments, in part: PartEvaluation, geometry: GeometryService) async throws
-        -> (feature: Feature, constraintIDs: [String: CADID], relationProfileBaseline: SketchDraft?, deletions: [SketchDeletion]) {
+        -> (feature: Feature, constraintIDs: [String: CADID], relationProfileBaseline: SketchDraft?, deletions: [SketchDeletion], independentMirrors: [Object]) {
         let id: CADID = try args.required("sketch")
         guard let original = part.package.manifest.features.first(where: { $0.id == id }), original.enabled,
               case .sketch(let parameters) = original.parameters, let solved = part.sketches[id] else {
@@ -59,6 +64,7 @@ extension MacCadMCP {
         })
         var draft = solved.solution.sketch, formulas = priorFormulas
         var aliases: [String: CADID] = [:], relations: Set<CADID> = [], deletions: [SketchDeletion] = []
+        var independentMirrors: [Object] = []
         for (index, object) in edits.enumerated() {
             try Task.checkCancellation()
             let change = Arguments(values: object)
@@ -70,6 +76,42 @@ extension MacCadMCP {
                 switch type {
                 case .rectangularPattern, .circularPattern, .detachPattern, .removePattern:
                     draft = try editingPattern(type, change, draft: draft, manifest: part.package.manifest, formulas: &formulas)
+                case .mirror:
+                    let sources: [CADID] = try change.required("entities")
+                    let axis: CADID = try change.required("axis")
+                    let selected = Set(sources)
+                    guard !selected.isEmpty, !selected.contains(axis), selected.count == sources.count else {
+                        throw MCPFailure("Choose distinct curves other than the mirror axis.")
+                    }
+                    if try change.optional("linked") ?? true {
+                        draft = try draft.settingSketchMirror(.init(sourceIDs: sources, axisID: axis))
+                    } else {
+                        guard selected.isDisjoint(with: projected), selected.isDisjoint(with: draft.linkedGeneratedEntities) else {
+                            throw MCPFailure("Make projected and linked curves independent before copying them.")
+                        }
+                        let reflection = try draft.mirror(selected, across: axis)
+                        let manifest = part.package.manifest
+                        formulas = try reflection.dimensionFormulas(copying: formulas, from: draft,
+                            parameters: manifest.parameterResolution().values, parameterIdentities: manifest.parameterIDsByName)
+                        draft = reflection.draft
+                        func mapping(_ pairs: [CADID: CADID]) -> [String: String] {
+                            Dictionary(uniqueKeysWithValues: pairs.map { ($0.key.description, $0.value.description) })
+                        }
+                        independentMirrors.append(["axis": axis.description, "entityIDs": mapping(reflection.entityIDs),
+                                                   "constraintIDs": mapping(reflection.constraintIDs)])
+                    }
+                case .replaceMirrorAxis, .detachMirror, .removeMirror:
+                    let id: CADID = try change.required("mirrorID")
+                    guard let link = draft.mirrorLinks.first(where: { $0.id == id }) else {
+                        throw MCPFailure("Choose a current mirrorID in this sketch.")
+                    }
+                    if type == .replaceMirrorAxis {
+                        draft = try draft.settingSketchMirror(.init(id: id, sourceIDs: link.sourceIDs, axisID: change.required("axis")))
+                    } else if type == .detachMirror {
+                        draft.makeSketchMirrorIndependent(id)
+                    } else {
+                        draft = try draft.removingSketchMirror(id)
+                    }
                 case .setDimension:
                     let index = try editableConstraint(change, in: draft, projected: projected)
                     try setSketchDimension(change, on: &draft.constraints[index], formulas: &formulas)
@@ -128,7 +170,7 @@ extension MacCadMCP {
             draftWithoutRelations(draft, dropping: relations)
         }
         guard draft != solved.solution.sketch || formulas != priorFormulas || inputs != original.inputs || worldIDs != parameters.worldProjectedEdgeIDs else {
-            return (original, [:], nil, [])
+            return (original, [:], nil, [], [])
         }
         let entities = Set(draft.entities.map(\.id))
         var feature = original
@@ -139,7 +181,7 @@ extension MacCadMCP {
                                            worldProjectedEdgeIDs: worldIDs.intersection(entities),
                                            usesPlacedFaceSupport: parameters.usesPlacedFaceSupport))
         feature.expressions = savedSketchExpressions(formulas, for: feature)
-        return (feature, aliases.filter { remainingConstraints.contains($0.value) }, baseline, deletions)
+        return (feature, aliases.filter { remainingConstraints.contains($0.value) }, baseline, deletions, independentMirrors)
     }
 
     private func editingPattern(_ type: SavedSketchEdit, _ args: Arguments, draft: SketchDraft,

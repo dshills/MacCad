@@ -468,4 +468,17 @@ Start with the saved fixture. Choose [Model → Move Bodies](../docs/solid-model
 2. In **Parameters**, change `divisions` from **48** to **60** and `grid_pitch` from **5 mm** to **4 mm**. The brass disc loses another **748.8 mm³**. The 36 holes stay centered because the first hole’s X and Y coordinates both use `-2.5 * grid_pitch`.
 3. Measure the center spacing between the first and last holes in one row. It drops from **25 mm** to **20 mm**. Undo once to recover the wider spacing and 48 slots.
 
+### 43 Gemini Port Bridge
+
+[Editable model](43%20Gemini%20Port%20Bridge.maccad) · [Sketch mirrors](../docs/sketching.md#mirror-curves-and-offset-outlines) · [Mirrors through MCP](../docs/mcp.md#mirror-sketch-curves)
+
+[![Gemini blue bridge with twin brass and steel couplings](screenshots/43-gemini-bridge.png)](screenshots/43-gemini-bridge.png)
+
+| Linked bores · both Ø40 mm | Left copy detached · Ø30 and Ø40 mm |
+| --- | --- |
+| [![Both port openings enlarged](screenshots/43-gemini-open.png)](screenshots/43-gemini-open.png) | [![The left port keeps its smaller opening](screenshots/43-gemini-detached.png)](screenshots/43-gemini-detached.png) |
+
+1. Change `throat_radius` from **15 mm** to **20 mm**. Both bores in the blue bridge grow to **Ø40 mm**. The 16 small bolt holes stay at **Ø5 mm**.
+2. Undo. Edit **Mirrored ports**, then choose **Make Independent** under **Linked Mirrors**. Finish the sketch and repeat the radius change. The left bore stays at **Ø30 mm**. Look straight down the couplings to compare the blue shoulders.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

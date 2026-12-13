@@ -209,6 +209,19 @@ These edits reproduce [Carina](../Examples/README.md#42-carina-index-dial) on tw
 
 Inspect `patterns` in the result. Each pattern includes `patternID`, `type`, `sourceIDs` and ordered `copyIDs`. To change a layout, use its `patternID` in place of `entities` and supply the complete layout of the same type. Resend any formulas you want to keep. Use `detachPattern` with `patternID` to keep the curves as independent geometry, or `removePattern` to keep only the sources. Review the rebuilt solids before Apply.
 
+### Mirror sketch curves
+
+Use `mirror` in `maccad_edit_sketch_geometry` with a straight line as `axis` and distinct source `entities` from the same sketch. Leave the axis out of the sources. This step reflects one opening across a construction line.
+
+```json
+{"command":"maccad_edit_sketch_geometry","as":"pair","arguments":{"sketch":"$ports","edits":[{"type":"mirror","axis":"$ports.entityIDs.axis","entities":["$ports.entityIDs.throat"]}]}}
+```
+
+The default linked mirror follows the original curves and axis. Inspect `mirrors` for `mirrorID`, `axis`, ordered `sourceIDs` and corresponding `copyIDs`. To change the axis, use `replaceMirrorAxis` with `mirrorID` and the new `axis`. The reflected entities keep their IDs. Use `removeMirror` with the ID to drop the copies.
+
+- **Detach a link.** Use `detachMirror` with `mirrorID` to keep the reflected geometry at its current dimensions. Try the two bore sizes in [Gemini](../Examples/README.md#43-gemini-port-bridge).
+- **Copy constraints at creation.** Set `linked: false` on `mirror` to create independent curves with compatible constraints and formulas. Include every curve needed by those constraints. A copied named radius still follows that parameter. Inspect `independentMirrors` for maps from original to copied entity and constraint IDs.
+
 ### Project and repair a face boundary
 
 Use `maccad_create_sketch_geometry` with a plane or support, a `boundaryFace` selector and `entities: []` to start a sketch from a parallel face with its openings. To add the same geometry to an existing sketch use `projectFaceBoundary` with `face` in `maccad_edit_sketch_geometry`. Review the plan's `projectedEntityIDs`. A saved sketch also records these IDs in its inputs with `role: "projection"` and `entityId`.

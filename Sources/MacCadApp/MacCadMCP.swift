@@ -1241,6 +1241,11 @@ struct MacCadMCP {
                              "sourceIDs": pattern.sourceIDs.map(\.description), "copyIDs": pattern.activeOutputIDs.map(\.description)]
                         }
                         result["patterns"] = grids + orbits
+                        result["mirrors"] = draft.mirrorLinks.map { link -> Object in
+                            ["mirrorID": link.id.description, "axis": link.axisID.description,
+                             "sourceIDs": link.sourceIDs.map(\.description), "copyIDs": link.activeOutputIDs.map(\.description)]
+                        }
+                        result["independentMirrors"] = sketch.independentMirrors
                     }
                     if !sketch.deletions.isEmpty {
                         result["deletions"] = sketch.deletions.map { deletion in
