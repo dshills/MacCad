@@ -1156,7 +1156,13 @@ Use `maccad_get_sheet_metal` to read the punch ID and flat center. In `maccad_ed
 
 ### Repeat sheet punches
 
-Add a `grid` to a punch in `maccad_sheet_metal` or to an add or update row in `maccad_edit_sheet_metal`. Counts include the first opening. Set `alongPitch` for multiple columns and `acrossPitch` for multiple rows. Omit pitch on an axis with count 1. All copies must fit the run and the 64-opening sheet limit.
+Add a `grid` to a punch in `maccad_sheet_metal` or to an add or update row in `maccad_edit_sheet_metal`. Counts include the first opening. Set `alongPitch` for multiple columns and `acrossPitch` for multiple rows. Omit pitch on an axis with count 1. A negative `alongPitch` steps toward the start of the run. A negative `acrossPitch` steps toward Y = 0. Zero is invalid on a repeated axis. All copies must fit the run and the 64-opening sheet limit.
+
+In [Crux](../Examples/README.md#97-crux-signal-panel), the far corner starts at (132, 132) mm on run 3. The last cell is reserved for the dial. At 18 mm pitch the second opening moves from (118, 132) to (114, 132) mm. Read the table in `maccad_get_sheet_metal` to compare IDs before and after.
+
+```json
+{"run":3,"along":132,"across":132,"diameter":11,"grid":{"columns":4,"rows":4,"alongPitch":"-pitch","acrossPitch":"-pitch"},"skip":[16]}
+```
 
 For two or more rows, set `rowOffset` to a signed length or formula. It shifts only even-numbered rows along the run. The [Lyra amplifier](../Examples/README.md#62-lyra-amplifier) uses `{"columns":8,"rows":7,"alongPitch":18,"acrossPitch":16,"rowOffset":"stagger"}` with a 9 mm parameter. Set it to 0 mm to align the vents. Replacing the grid without `rowOffset` removes its binding.
 

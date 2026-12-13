@@ -533,15 +533,19 @@ struct SheetMetalEditor: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 } else {
-                    Text("Counts include the first opening. Set pitch from center to center, in \(unit.rawValue) or by parameter.")
+                    Text("Counts include the first opening. Use a signed center spacing in \(unit.rawValue) or a length parameter.")
                         .font(.caption).foregroundStyle(.secondary)
                     HStack {
                         Stepper("Columns along run  \(p.columns)", value: punch.columns, in: 1...SheetMetalParameters.maxPunches)
                         entry("Along pitch", punch.alongPitch).disabled(p.columns == 1)
+                            .help("Negative pitch places columns toward the start of the run.")
                         Spacer()
                         Stepper("Rows across  \(p.rows)", value: punch.rows, in: 1...SheetMetalParameters.maxPunches)
                         entry("Across pitch", punch.acrossPitch).disabled(p.rows == 1)
+                            .help("Negative pitch places rows toward the Y = 0 edge.")
                     }
+                    Text("A negative pitch reverses columns toward the run start or rows toward Y = 0.")
+                        .font(.caption).foregroundStyle(.secondary)
                     if p.rows > 1 {
                         HStack {
                             Text("Row offset")

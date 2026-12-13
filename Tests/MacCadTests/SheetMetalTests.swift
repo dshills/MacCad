@@ -502,6 +502,31 @@ final class SheetMetalTests: XCTestCase {
         }
     }
 
+    func testSignedGridKeepsCellIdentityAndSkipOrderInEveryDirection() throws {
+        typealias Punch = SheetMetalParameters.Punch
+        let key = CADID()
+        func build(_ x: Double, _ y: Double) throws -> [Punch] {
+            let grid = Punch.Grid(columns: 3, rows: 3, alongPitch: x, acrossPitch: y, rowOffset: -2)
+            let sheet = try SheetMetalParameters(width: 80, thickness: 1, insideRadius: 2, kFactor: 0.5,
+                runs: [80], bendDegrees: [], punches: [.init(id: key, run: 1, along: 40, across: 40, diameter: 4,
+                                                             grid: grid, skippedPositions: [2, 6])])
+            return sheet.cutouts
+        }
+        let ids = try build(12, 14).map(\.id)
+        for x in [-12.0, 12.0] {
+            for y in [-14.0, 14.0] {
+                let holes = try build(x, y)
+                XCTAssertEqual(holes.map(\.id), ids)
+                XCTAssertEqual(holes.map(\.along), [40, 40 + 2*x, 38, 38 + x, 40, 40 + x, 40 + 2*x])
+                XCTAssertEqual(holes.map(\.across), [40, 40, 40 + y, 40 + y, 40 + 2*y, 40 + 2*y, 40 + 2*y])
+            }
+        }
+        for bad in [0.0, -.infinity, .nan, -20] {
+            XCTAssertThrowsError(try build(bad, 14))
+            XCTAssertThrowsError(try build(12, bad))
+        }
+    }
+
     func testGridValidatesEveryCopyAndBoundsCountsBeforeMultiplication() throws {
         typealias Punch = SheetMetalParameters.Punch
         func check(_ grid: Punch.Grid, extra: [Punch] = []) throws -> SheetMetalParameters {

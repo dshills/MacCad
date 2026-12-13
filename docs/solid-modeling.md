@@ -575,9 +575,11 @@ In [Alcor](../Examples/README.md#79-alcor-vent-panel), five rows of windows alte
 
 Open **Sheet Metal → Punches…** and add a hole, slot or rounded window. Position the first opening. Click **Repeat…** in that row and choose **Grid**. For an existing pattern the button shows its column and row counts.
 
-1. Increase **Columns along run** for copies along the tangent. Set the first pitch field to the center spacing. Increase **Rows across** for copies toward increasing Y. Use the second pitch field for that spacing. Both accept length parameters.
+1. Increase **Columns along run** for copies along the tangent. Set the first pitch field to the center spacing. Increase **Rows across** for copies across the width. Use the second pitch field for that spacing. Both accept signed length parameters.
 2. The counts include the first opening. Use one row or one column for a line. Keep all openings on the same straight run. The total shown beside **Add Punch** includes copies, up to 64 across the whole sheet.
 3. Click **Done** and check the individual openings in **Blank Layout**. Adjust the source row to change every copy. **Single** keeps just the first opening. The minus button removes the entire row and its copies.
+
+Negative **Along pitch** steps back toward the start of the run. Negative **Across pitch** steps toward Y = 0. Use both to start at the far corner. Changing a sign keeps position 1 fixed and preserves row and column numbers, including any skipped positions. In the [Crux panel](../Examples/README.md#97-crux-signal-panel), the four corner grids use the same length parameter with different signs.
 
 **Row offset** shifts rows 2, 4, 6 and so on along the run. A positive distance moves those rows forward, and a negative one moves them back. Leave it blank to align the columns. For a staggered grille like the [Lyra amplifier](../Examples/README.md#62-lyra-amplifier), use 18 mm between columns and a 9 mm offset. If a parameter drives the column pitch, use half that parameter as the offset to keep the vents centered between neighbors.
 

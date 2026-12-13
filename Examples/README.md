@@ -1156,4 +1156,14 @@ On a fresh copy, type **Sample** in the navigator and scroll to **Bodies**. Open
 
 Set **Parameters → web** to **7 mm**. All three hubs grow from Ø24 to Ø34 mm and the space between the tapered flanges shrinks from 44 to 34 mm. Measure **Roller** against **Pin**. The radial gap stays **0.2 mm**.
 
+### 97 Crux Signal Panel
+
+[Editable assembly](97%20Crux%20Signal%20Panel.maccad) · [Repeat a punch in a grid](../docs/solid-modeling.md#repeat-a-punch-in-a-grid) · [MCP](../docs/mcp.md#repeat-sheet-punches)
+
+| 14 mm pitch | 18 mm pitch |
+| --- | --- |
+| [![Four groups of colored openings at the corners of a folded panel](screenshots/97-crux-corners.png)](screenshots/97-crux-corners.png) | [![All four groups spread toward the center dial](screenshots/97-crux-spread.png)](screenshots/97-crux-spread.png) |
+
+Change **Parameters → pitch** to **18 mm**. The four corner holes stay put as the other openings move toward the center. Edit **Signal mask** and open **Punches…**. Each grid skips position 16 to leave space around the dial. The blank has 60 signal holes and four mounting holes.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

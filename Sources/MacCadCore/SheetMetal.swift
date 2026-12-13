@@ -13,6 +13,7 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         /// Counts include the seed. Columns follow the run and rows follow sheet width.
         public struct Grid: Equatable, Codable, Sendable {
             public let columns, rows: Int
+            /// Signed steps from the seed. Negative values run toward the incoming tangent or Y = 0.
             public let alongPitch, acrossPitch: Double?
 
             /// Signed shift along the run for rows 2, 4, 6, … (one-based). Never accumulates.
@@ -250,10 +251,18 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             try checkPositions(columns * rows)
             cuts.append(seed)
             guard let grid = seed.grid else { continue }
-            guard columns * rows > 1,
-                  columns == 1 ? grid.alongPitch == nil : (grid.alongPitch ?? 0) > 0,
-                  rows == 1 ? grid.acrossPitch == nil : (grid.acrossPitch ?? 0) > 0 else {
-                throw ModelInputError("Repeat a punch at least twice. Enter a positive pitch only on each repeated axis.", fields: .profile)
+            guard columns * rows > 1 else {
+                throw ModelInputError("Repeat a punch at least twice.", fields: .profile)
+            }
+            func validPitch(_ value: Double?, count: Int) -> Bool {
+                guard let value else { return count == 1 }
+                return count > 1 && value.isFinite && value != 0
+            }
+            guard validPitch(grid.alongPitch, count: columns) else {
+                throw ModelInputError("Use a nonzero along pitch only when repeating columns.", fields: .punchAlongPitch(seed.id))
+            }
+            guard validPitch(grid.acrossPitch, count: rows) else {
+                throw ModelInputError("Use a nonzero across pitch only when repeating rows.", fields: .punchAcrossPitch(seed.id))
             }
             if let offset = grid.rowOffset, rows == 1 || !offset.isFinite {
                 throw ModelInputError("Use a finite row offset with at least two rows.", fields: .punchRowOffset(seed.id))
