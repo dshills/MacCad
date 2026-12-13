@@ -150,6 +150,10 @@ Try the [Solstice clock](../Examples/README.md#72-solstice-shadow-clock). Recall
 
 With **Ray Tracing** on, choose **1 Bounce** to see a nearby part in a polished face. Choose **2 Bounces** to see a reflection within that reflection. Try the [Iris reflection bench](../Examples/README.md#60-iris-reflection-bench). Recall **One bounce**, then **Two bounces**. The colored rings behind the upper mirror appear in the lower mirror. The saved views use identical framing. Older saved setups default to one bounce.
 
+Enable **Shadows in Reflections** to show which lights reach the parts you see in a mirror. It works at both reflection depths and follows **Shadow Softness**, **Shadow Quality** and the Section plane. The option is off in older views. It adds GPU work, especially with two bounces. When **Reflection Quality** uses several rays, Studio shares the shadow samples among those rays.
+
+Try [Mirach](../Examples/README.md#121-mirach-shadow-theater). Recall **Unshaded reflection**, then turn on **Shadows in Reflections**. Light passing through the holes in the roof spells CAD on the rear screen. Look in the polished base to read the projection.
+
 Use **Reflection Quality** to control the edges of reflected parts. **Mirror** traces one sharp ray per pixel and preserves older saved views. **Standard** uses 8 rays and **Fine** uses 32. Both follow the finish of the first metal surface. Polished steel keeps a sharp image, while brushed aluminum spreads the color of distant parts. At two bounces, each first hit traces at most one further ray.
 
 Compare **Mirror rays** and **Finish reflections** on the [Arcturus tone bank](../Examples/README.md#81-arcturus-tone-bank). Watch the copper pipes in the two silver plates. Try Standard while positioning the camera and Fine for the final PNG.

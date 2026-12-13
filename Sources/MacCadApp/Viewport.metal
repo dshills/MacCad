@@ -39,6 +39,7 @@ struct StudioLighting {
     uint reflectionSamples;
     float occlusionRadius;
     float colorBounce;
+    uint reflectedShadowSamples;
     float4 softboxExtents;
 };
 
@@ -218,30 +219,16 @@ static float3 studioHitNormal(const device StudioTraceVertex *tri, float2 uv) {
                    + tri[1].normalAndBody.xyz * uv.x + tri[2].normalAndBody.xyz * uv.y);
 }
 
-fragment float4 studioTraceFragment(Varying v [[stage_in]], constant SurfaceStyle &style [[buffer(0)]],
-                                    constant float4 &section [[buffer(1)]], constant float4 &eye [[buffer(2)]],
-                                    constant StudioLighting &lighting [[buffer(3)]],
-                                    raytracing::primitive_acceleration_structure scene [[buffer(4)]],
-                                    const device StudioTraceVertex *vertices [[buffer(5)]],
-                                    const device SurfaceStyle *materials [[buffer(6)]],
-                                    constant float4 &relativeOrigin [[buffer(7)]]) {
-    if (dot(section, float4(v.cameraRelative, 1)) < 0) { discard_fragment(); }
-    const float3 n = normalize(v.normal);
-    const float3 towardEye = normalize(eye.xyz - v.cameraRelative * eye.w);
-    const float3 point = v.cameraRelative + relativeOrigin.xyz;
-    const float epsilon = max(0.0001, max3(abs(point.x), abs(point.y), abs(point.z)) * 2e-6);
-    const float3 origin = point + n * epsilon;
-    const float4 plane = float4(section.xyz, dot(section, float4(v.cameraRelative + n * epsilon, 1)));
+static float4 studioLightVisibility(raytracing::primitive_acceleration_structure scene,
+                                    constant StudioLighting &lighting, float3 n, float3 origin,
+                                    float4 plane, float epsilon, float phase, uint samples) {
+    if (samples == 0) { return float4(1); }
     raytracing::intersector<raytracing::triangle_data> tracer;
     tracer.assume_geometry_type(raytracing::geometry_type::triangle);
     tracer.accept_any_intersection(true);
     float4 visibility = 1;
-    // Rotate a low-discrepancy disk per pixel to soften penumbrae without
-    // temporal accumulation. Its angular radius follows each Studio source.
     const float3 tints[] = {lighting.keyTint.rgb, lighting.fillTint.rgb, lighting.rimTint.rgb};
     const float4 lights[] = {lighting.keyDirection, lighting.fillDirection, lighting.rimDirection};
-    const float phase = 6.2831853 * fract(52.9829189 * fract(dot(v.position.xy, float2(0.06711056, 0.00583715))));
-    const uint samples = lighting.shadowSamples;
     for (uint i = 0; i < 3; ++i) {
         const float3 light = lights[i].xyz;
         if (!any(tints[i] > 0) || dot(light, n) <= 0) { continue; }
@@ -262,6 +249,31 @@ fragment float4 studioTraceFragment(Varying v [[stage_in]], constant SurfaceStyl
         }
         visibility[i] = 1.0 - blocked / max(total, 1e-6);
     }
+    return visibility;
+}
+
+fragment float4 studioTraceFragment(Varying v [[stage_in]], constant SurfaceStyle &style [[buffer(0)]],
+                                    constant float4 &section [[buffer(1)]], constant float4 &eye [[buffer(2)]],
+                                    constant StudioLighting &lighting [[buffer(3)]],
+                                    raytracing::primitive_acceleration_structure scene [[buffer(4)]],
+                                    const device StudioTraceVertex *vertices [[buffer(5)]],
+                                    const device SurfaceStyle *materials [[buffer(6)]],
+                                    constant float4 &relativeOrigin [[buffer(7)]]) {
+    if (dot(section, float4(v.cameraRelative, 1)) < 0) { discard_fragment(); }
+    const float3 n = normalize(v.normal);
+    const float3 towardEye = normalize(eye.xyz - v.cameraRelative * eye.w);
+    const float3 point = v.cameraRelative + relativeOrigin.xyz;
+    const float epsilon = max(0.0001, max3(abs(point.x), abs(point.y), abs(point.z)) * 2e-6);
+    const float3 origin = point + n * epsilon;
+    const float4 plane = float4(section.xyz, dot(section, float4(v.cameraRelative + n * epsilon, 1)));
+    raytracing::intersector<raytracing::triangle_data> tracer;
+    tracer.assume_geometry_type(raytracing::geometry_type::triangle);
+    // Rotate a low-discrepancy disk per pixel to soften penumbrae without
+    // temporal accumulation. Its angular radius follows each Studio source.
+    const float3 tints[] = {lighting.keyTint.rgb, lighting.fillTint.rgb, lighting.rimTint.rgb};
+    const float4 lights[] = {lighting.keyDirection, lighting.fillDirection, lighting.rimDirection};
+    const float phase = 6.2831853 * fract(52.9829189 * fract(dot(v.position.xy, float2(0.06711056, 0.00583715))));
+    float4 visibility = studioLightVisibility(scene, lighting, n, origin, plane, epsilon, phase, lighting.shadowSamples);
     // Cosine-weighted hemisphere samples also integrate diffuse transfer:
     // the sampling density cancels the receiver's cosine and 1/pi.
     float3 indirect = 0;
@@ -327,28 +339,39 @@ fragment float4 studioTraceFragment(Varying v [[stage_in]], constant SurfaceStyl
                 const device StudioTraceVertex *tri = vertices + 3 * hit.primitive_id;
                 const float3 normal = studioHitNormal(tri, hit.triangle_barycentric_coord);
                 const SurfaceStyle other = materials[uint(tri[0].normalAndBody.w)];
+                // Rebase the clip distance and the self-hit bias at the intermediate reflector.
+                const float3 point2 = origin + hit.distance * direction;
+                const float bias = max(0.0001, max3(abs(point2.x), abs(point2.y), abs(point2.z)) * 2e-6);
+                const float3 origin2 = point2 + normal * bias;
+                const float4 plane2 = float4(plane.xyz, plane.w + dot(plane.xyz, origin2 - origin));
+                // Spread the shadow budget over the rough reflection lobe.
+                // Vary disk orientation between rays even for one shadow sample.
+                const float shadowPhase = phase + float(j) * 2.3999632;
+                const float4 visible2 = studioLightVisibility(scene, lighting, normal, origin2, plane2,
+                                                              bias, shadowPhase, lighting.reflectedShadowSamples);
                 float4 nested = 0;
                 if (lighting.reflectionDepth == 2 && other.response.x > 0 && other.response.y < 1
                     && dot(direction, normal) < 0) {
-                    // Rebase the clip distance and the self-hit bias at the intermediate reflector.
-                    const float3 point2 = origin + hit.distance * direction;
-                    const float bias = max(0.0001, max3(abs(point2.x), abs(point2.y), abs(point2.z)) * 2e-6);
-                    const float3 origin2 = point2 + normal * bias;
-                    const float4 plane2 = float4(plane.xyz, plane.w + dot(plane.xyz, origin2 - origin));
                     const float3 direction2 = reflect(direction, normal);
                     const auto hit2 = tracer.intersect(studioRay(origin2, direction2, plane2, bias), scene);
                     if (hit2.type == raytracing::intersection_type::triangle) {
                         const device StudioTraceVertex *tri2 = vertices + 3 * hit2.primitive_id;
                         const float3 normal2 = studioHitNormal(tri2, hit2.triangle_barycentric_coord);
                         const SurfaceStyle last = materials[uint(tri2[0].normalAndBody.w)];
+                        const float3 point3 = origin2 + hit2.distance * direction2;
+                        const float bias3 = max(0.0001, max3(abs(point3.x), abs(point3.y), abs(point3.z)) * 2e-6);
+                        const float3 origin3 = point3 + normal2 * bias3;
+                        const float4 plane3 = float4(plane.xyz, plane.w + dot(plane.xyz, origin3 - origin));
+                        const float4 visible3 = studioLightVisibility(scene, lighting, normal2, origin3, plane3,
+                                                                      bias3, shadowPhase + 1.618, lighting.reflectedShadowSamples);
                         nested = float4(studioRadiance(last.tint.rgb, normal2, -direction2, last.response.xy,
-                                                      lighting, float4(1), float4(0)), 1);
+                                                      lighting, visible3, float4(0)), 1);
                     }
                 }
                 // Each surface applies its own tint, Fresnel and roughness in scene-linear light.
                 // Exposure and display mapping happen only at the camera.
                 bounce += float4(studioRadiance(other.tint.rgb, normal, -direction, other.response.xy, lighting,
-                                               float4(1), nested), 1);
+                                               visible2, nested), 1);
             }
         }
         // Only hits contribute scene radiance. Misses retain the analytic

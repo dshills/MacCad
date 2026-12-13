@@ -188,6 +188,40 @@ final class StudioRenderTests: XCTestCase {
         XCTAssertEqual(repeatRed, brushed)
     }
 
+    @MainActor func testReflectionShadowsTraceFromTheReflectedFaceAndRespectSection() async throws {
+        try XCTSkipUnless(StudioSettings.rayTracingSupported)
+        let scene = try await box()
+        var camera = Camera()
+        camera.angles = SIMD2(-.pi / 2, .pi / 4)
+        let lift = SIMD3<Double>(0, 0, 4.5)
+        camera.fit(minimum: scene.properties.minimum + lift, maximum: scene.properties.maximum + lift)
+        var studio = StudioSettings(reflections: 100)
+        studio.rayTracing = true
+        studio.shadowSoftness = 0
+        studio.fillIntensity = 0
+        studio.rimIntensity = 0
+        studio.lightRotation = 0
+        // The mirror sees the front of the white plate 28 mm away.
+        // A third plate blocks its key light above the reflection ray.
+        func sample(blocked: Bool, clip: Bool = false) async throws -> SIMD4<UInt8> {
+            var bodies = [ViewportPNG.Body(mesh: scene.mesh, preset: .polishedSteel),
+                          .init(mesh: scene.mesh, color: .one, offset: SIMD3(0, 35, 32.5))]
+            if blocked { bodies.append(.init(mesh: scene.mesh, color: .one, offset: SIMD3(-6, 18, 44.5))) }
+            let snapshot = ViewportPNG.Snapshot(bodies: bodies, camera: camera, viewportSize: CGSize(width: 200, height: 160),
+                                                section: clip ? .init(axis: .z, offset: 43, keepPositive: false) : nil,
+                                                studio: studio)
+            return try await Raster(ViewportPNG.image(snapshot, resolution: .viewport)).center
+        }
+        let untraced = try await sample(blocked: true)
+        studio.reflectionShadows = true
+        let lit = try await sample(blocked: false)
+        let dark = try await sample(blocked: true)
+        let clipped = try await sample(blocked: true, clip: true)
+        XCTAssertEqual(lit, untraced)
+        XCTAssertEqual(clipped, lit)
+        XCTAssertGreaterThan(Int(lit.x) - Int(dark.x), 8)
+    }
+
     @MainActor func testSecondReflectionSeesOnlyUnclippedColorBeyondTheUpperMirror() async throws {
         try XCTSkipUnless(StudioSettings.rayTracingSupported)
         let scene = try await box()

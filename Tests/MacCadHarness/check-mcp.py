@@ -5621,6 +5621,7 @@ def check_studio(client, scratch, document, revision):
     assert state["settings"]["occlusionRadiusMM"] == 0
     assert state["settings"]["colorBounce"] == 0
     assert state["settings"]["softboxShape"] == "tall"
+    assert state["settings"]["reflectionShadows"] is False
     state = client.call("studio", document=document, action="show", settings={"softboxShape": "strip"})
     lights = ("keyIntensity", "fillIntensity", "rimIntensity")
     assert all(state["settings"][key] == 100 for key in lights)
@@ -5648,11 +5649,12 @@ def check_studio(client, scratch, document, revision):
         assert invalid["error"]["code"] == -32602
     if state["rayTracingSupported"]:
         state = client.call("studio", document=document, action="show", settings={
-            "rayTracing": True, "reflectionDepth": 2, "reflectionQuality": "fine", "occlusionRadiusMM": 15, "colorBounce": 90, "shadowSoftness": 170, "shadowQuality": "fine"})
+            "rayTracing": True, "reflectionDepth": 2, "reflectionShadows": True, "reflectionQuality": "fine", "occlusionRadiusMM": 15, "colorBounce": 90, "shadowSoftness": 170, "shadowQuality": "fine"})
         assert state["settings"]["shadowSoftness"] == 170 and state["settings"]["shadowQuality"] == "fine"
         assert state["settings"]["rayTracing"] and state["settings"]["framesForHD"]
         assert state["settings"]["reflectionDepth"] == 2
         assert state["settings"]["reflectionQuality"] == "fine"
+        assert state["settings"]["reflectionShadows"] is True
         assert state["settings"]["occlusionRadiusMM"] == 15 and state["settings"]["colorBounce"] == 90
     else:
         client.call("studio", document=document, action="show", settings={"rayTracing": True}, error=True)

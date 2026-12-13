@@ -39,6 +39,7 @@ struct StudioSettings: Equatable, Sendable {
         framesForHD = saved.framesForHD
         rayTracing = saved.rayTracing
         reflectionDepth = saved.reflectionDepth
+        reflectionShadows = saved.reflectionShadows
         shadowSoftness = saved.shadowSoftness
         shadowQuality = saved.shadowQuality
         softboxShape = saved.softboxShape
@@ -61,6 +62,7 @@ struct StudioSettings: Equatable, Sendable {
                   exposure: exposure, reflections: reflections, showsModelEdges: showsModelEdges,
                   showsGroundShadow: showsGroundShadow, showsAmbientOcclusion: showsAmbientOcclusion,
                   transparentPNG: transparentPNG, framesForHD: framesForHD, rayTracing: rayTracing, reflectionDepth: reflectionDepth,
+                  reflectionShadows: reflectionShadows,
                   shadowSoftness: shadowSoftness, shadowQuality: shadowQuality,
                   softboxShape: softboxShape, reflectionQuality: reflectionQuality,
                   occlusionRadiusMM: occlusionRadiusMM, colorBounce: colorBounce,
@@ -124,6 +126,7 @@ struct StudioSettings: Equatable, Sendable {
     var framesForHD = false
     var rayTracing = false
     var reflectionDepth = 1
+    var reflectionShadows = false
     var softboxShape: SoftboxShape = .tall
     var reflectionQuality: ReflectionQuality = .mirror
     var occlusionRadiusMM = 0.0 {
@@ -203,6 +206,7 @@ struct StudioSettings: Equatable, Sendable {
         var reflectionSamples: UInt32 = 1
         var occlusionRadius: Float = 0
         var colorBounce: Float = 0
+        var reflectedShadowSamples: UInt32 = 0
         var softboxExtents = SIMD4<Float>.zero
     }
 
@@ -251,6 +255,7 @@ struct StudioSettings: Equatable, Sendable {
                         shadowSamples: shadowSoftness == 0 ? 1 : samples, reflectionSamples: reflectionSamples,
                         occlusionRadius: tracesOcclusion ? Float(occlusionRadiusMM) : 0,
                         colorBounce: tracesOcclusion ? Float(colorBounce / 100) : 0,
+                        reflectedShadowSamples: reflectionShadows ? (shadowSoftness == 0 ? 1 : max(1, samples / reflectionSamples)) : 0,
                         softboxExtents: extents)
     }
 

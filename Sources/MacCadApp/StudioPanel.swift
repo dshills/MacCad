@@ -107,6 +107,9 @@ struct StudioPanel: View {
                     }.pickerStyle(.segmented)
                         .disabled(document.studioSettings.reflections == 0)
                         .help("Two bounces show reflections inside polished reflections and use more GPU time.")
+                    Toggle("Shadows in Reflections", isOn: $document.studioSettings.reflectionShadows)
+                        .disabled(document.studioSettings.reflections == 0)
+                        .help("Trace shadows on reflected parts, including the second bounce. Uses more GPU time.")
                     Picker("Reflection Quality", selection: $document.studioSettings.reflectionQuality) {
                         Text("Mirror").tag(StudioSettings.ReflectionQuality.mirror)
                         Text("Standard").tag(StudioSettings.ReflectionQuality.standard)

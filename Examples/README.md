@@ -1459,3 +1459,13 @@ Change `notch_depth` from **7 to 16 mm** and choose **Top**. All 21 V-notches gr
 | [![The orange elbow and two eight-bolt flanges on the Zosma coupling](screenshots/120-zosma-elbow.png)](screenshots/120-zosma-elbow.png) | [![Top view of the thicker sleeve between two dark blue flange assemblies](screenshots/120-zosma-jacket.png)](screenshots/120-zosma-jacket.png) |
 
 Change `jacket` from **2 to 5 mm**. In **Measure → Wall Thickness**, click the orange curve halfway between the collars. The wall reads 5 mm. Open **Section** at **Z = 0 mm** to check that the 16 mm bore still runs through both fittings.
+
+### 121 Mirach Shadow Theater
+
+[Editable optical assembly](121%20Mirach%20Shadow%20Theater.maccad) · [Shadows in reflections](../docs/inspection-and-exchange.md#reflections-and-shadows) · [MCP](../docs/mcp.md#render-a-native-studio-image)
+
+| Unshaded reflection | Projected letters |
+| --- | --- |
+| [![A perforated mask above a plain reflection of the screen](screenshots/121-mirach-plain.png)](screenshots/121-mirach-plain.png) | [![The 49 points of light spell CAD in the lower mirror](screenshots/121-mirach-lit.png)](screenshots/121-mirach-lit.png) |
+
+On a Mac with Studio ray tracing, recall **Unshaded reflection**. In **Photo Studio**, turn on **Shadows in Reflections** or recall **Projected letters**. Light passes through 49 holes in the mask onto a screen at the back. The polished steel base shows **CAD** in dots. Look at the A in the mask to see how the model accounts for the mirror.

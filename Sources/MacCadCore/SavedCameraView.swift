@@ -28,6 +28,7 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
         public let showsGroundShadow: Bool
         public let showsAmbientOcclusion: Bool
         public let rayTracing: Bool
+        public let reflectionShadows: Bool
         public let reflectionDepth: Int
         public let occlusionRadiusMM: Double
         public let colorBounce: Double
@@ -41,7 +42,7 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
         public init(lightRig: LightRig, finish: Finish, backdrop: Backdrop, lightRotation: Double, exposure: Double,
                     reflections: Double, showsModelEdges: Bool, showsGroundShadow: Bool,
                     showsAmbientOcclusion: Bool, transparentPNG: Bool, framesForHD: Bool = false,
-                    rayTracing: Bool = false, reflectionDepth: Int = 1,
+                    rayTracing: Bool = false, reflectionDepth: Int = 1, reflectionShadows: Bool = false,
                     shadowSoftness: Double = 100, shadowQuality: ShadowQuality = .standard,
                     softboxShape: SoftboxShape = .tall, reflectionQuality: ReflectionQuality = .mirror, occlusionRadiusMM: Double = 0,
                     colorBounce: Double = 0, keyIntensity: Double = 100, fillIntensity: Double = 100,
@@ -80,6 +81,7 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
             self.showsGroundShadow = showsGroundShadow
             self.showsAmbientOcclusion = showsAmbientOcclusion
             self.rayTracing = rayTracing
+            self.reflectionShadows = reflectionShadows
             self.reflectionDepth = reflectionDepth
             self.shadowSoftness = shadowSoftness
             self.shadowQuality = shadowQuality
@@ -93,7 +95,7 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
 
         public init(from decoder: Decoder) throws {
             let object = try decoder.wireContainer(requiring: ["lightRig", "finish", "backdrop", "lightRotation", "exposure",
-                "reflections", "showsModelEdges", "showsGroundShadow", "showsAmbientOcclusion", "transparentPNG", "framesForHD", "rayTracing", "reflectionDepth",
+                "reflections", "showsModelEdges", "showsGroundShadow", "showsAmbientOcclusion", "transparentPNG", "framesForHD", "rayTracing", "reflectionDepth", "reflectionShadows",
                 "shadowSoftness", "shadowQuality", "softboxShape", "reflectionQuality", "occlusionRadiusMM", "colorBounce",
                 "keyIntensity", "fillIntensity", "rimIntensity", "keyFilter", "fillFilter", "rimFilter", "gradientStart", "gradientEnd", "gradientAngle"])
             try self.init(lightRig: object.get("lightRig"), finish: object.get("finish"), backdrop: object.get("backdrop"),
@@ -103,6 +105,7 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
                           showsAmbientOcclusion: object.get("showsAmbientOcclusion"), transparentPNG: object.get("transparentPNG"),
                           framesForHD: object.getPresent("framesForHD") ?? false, rayTracing: object.getPresent("rayTracing") ?? false,
                           reflectionDepth: object.getPresent("reflectionDepth") ?? 1,
+                          reflectionShadows: object.getPresent("reflectionShadows") ?? false,
                           shadowSoftness: object.getPresent("shadowSoftness") ?? 100,
                           shadowQuality: object.getPresent("shadowQuality") ?? .standard,
                           softboxShape: object.getPresent("softboxShape") ?? .tall,
