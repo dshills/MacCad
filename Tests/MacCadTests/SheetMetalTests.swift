@@ -356,6 +356,36 @@ final class SheetMetalTests: XCTestCase {
         XCTAssertThrowsError(try draft.parameters(thickness: 2, unit: .mm))
     }
 
+    @MainActor func testVNotchesCutOnlyTheTriangleAndClearHolesBesideTheSlope() async throws {
+        typealias Punch = SheetMetalParameters.Punch
+        let near = Punch(run: 1, along: 14, across: 0, diameter: 0, kind: .vNotch,
+                         windowLength: 16, windowWidth: 8)
+        let far = Punch(run: 2, along: 20, across: 0, diameter: 0, kind: .vNotch,
+                        windowLength: 12, windowWidth: 10, acrossFrom: .far)
+        func blank(_ hole: Punch) throws -> SheetMetalParameters {
+            try SheetMetalParameters(width: 40, thickness: 2, insideRadius: 3, kFactor: 0.5,
+                                     runs: [36, 40], bendDegrees: [-90], punches: [near, far, hole])
+        }
+        // Inside the bounding rectangle, outside the 45° face by 4 / sqrt(2).
+        let hole = Punch(run: 1, along: 20, across: 6, diameter: 4)
+        XCTAssertEqual(near.edgeGap(to: hole), 2 * sqrt(2.0) - 2, accuracy: 1e-9)
+        XCTAssertThrowsError(try blank(Punch(run: 1, along: 18, across: 6, diameter: 4)))
+        let sheet = try blank(hole)
+        let draft = SheetMetalDraft(sheet, unit: .mm)
+        XCTAssertEqual(try draft.parameters(thickness: 2, unit: .mm), sheet)
+        let (formed, _) = try await addBody(.sheetMetal(sheet), inputs: [], to: makeHistory())
+        let area = 40 * sheet.flatLength - 64 - 60 - 4 * .pi
+        XCTAssertEqual(formed.scene.properties.volume, 2 * area, accuracy: 1e-5)
+        let dxf = try SketchDXF.decode(sheet.flatDXF(includeBends: false))
+        XCTAssertEqual(dxf.entities.count, 11)
+        let tips = dxf.entities.compactMap { $0.curve.point(.start) }
+        XCTAssertTrue(tips.contains(Point2(14, 8)))
+        XCTAssertTrue(tips.contains { simd_distance($0, Point2(sheet.flatPunchCenters[1].x, 30)) < 1e-6 })
+        let svg = String(decoding: sheet.flatSVG(includeBends: false), as: UTF8.self)
+        XCTAssertEqual(svg.components(separatedBy: "<polygon").count, 2)
+        XCTAssertTrue(String(decoding: sheet.punchCSV(), as: UTF8.self).contains(",vNotch,"))
+    }
+
     @MainActor func testRoundedEdgeNotchesShareSideReferencesAndExportTrueArcs() async throws {
         func sheet(_ diameter: Double) throws -> SheetMetalParameters {
             try SheetMetalParameters(width: 52, thickness: 2, insideRadius: 3, kFactor: 0.5,

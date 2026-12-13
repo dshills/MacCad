@@ -20,7 +20,7 @@ extension MacCadMCP {
                             "windowLength": modelDimension, "windowWidth": modelDimension, "grid": punchGrid, "ring": punchRing, "skip": punchSkip,
                             "alongFrom": punchAlongFrom, "acrossFrom": punchAcrossFrom],
                            requiring: ["action"], limit: SheetMetalParameters.maxPunches)
-        return tool("edit_sheet_metal", "Preview changes to a saved sheet by featureID. Set flat, runBasis (tangent or outside), stock dimensions, one-based runEdits or bendEdits, or punchEdits by ID. Use numbers or formulas. Omitted dimensions retain their bindings. Changing runBasis reinterprets the entered lengths and formulas. Set alongFrom (start, end, outsideStart, outsideEnd) and acrossFrom (near, far) to reinterpret the seed and ring center without changing grid and rotation signs. Set degrees, insideRadius and one of kFactor, allowance or deduction per bend. Setting one clears the other overrides. Set useDefaultRadius or useDefaultKFactor true to restore a sheet default. Choose slotAlong or slotAcross with centerDistance, window with overall windowLength, windowWidth and corner diameter (zero for square corners), or round for a hole. For hexagon, diameter is across flats. For notch set across to zero, windowLength along the edge, windowWidth for depth and diameter for corner arcs (zero for square, equal to length for a U-slot). Select acrossFrom near or far. Set rotationDegrees for hexagons, slots or windows. Edit a pattern by seedID. Set skip to a list of positions from 2 onward or [] to restore all. Replacing a pattern clears skip unless included. Omit grid and ring to retain it. Supply a replacement grid or ring with optional signed sweepDegrees and rotateCopies. Set grid columns and rows to 1 to keep only the seed. Review the native plan before applying.",
+        return tool("edit_sheet_metal", "Preview changes to a saved sheet by featureID. Set flat, runBasis (tangent or outside), stock dimensions, one-based runEdits or bendEdits, or punchEdits by ID. Use numbers or formulas. Omitted dimensions retain their bindings. Changing runBasis reinterprets the entered lengths and formulas. Set alongFrom (start, end, outsideStart, outsideEnd) and acrossFrom (near, far) to reinterpret the seed and ring center without changing grid and rotation signs. Set degrees, insideRadius and one of kFactor, allowance or deduction per bend. Setting one clears the other overrides. Set useDefaultRadius or useDefaultKFactor true to restore a sheet default. Choose slotAlong or slotAcross with centerDistance, window with overall windowLength, windowWidth and corner diameter (zero for square corners), or round for a hole. For hexagon, diameter is across flats. For notch set across to zero, windowLength along the edge, windowWidth for depth and diameter for corner arcs (zero for square, equal to length for a U-slot). For vNotch use the same length and depth with diameter and across both zero. Select acrossFrom near or far. Set rotationDegrees for hexagons, slots or windows. Edit a pattern by seedID. Set skip to a list of positions from 2 onward or [] to restore all. Replacing a pattern clears skip unless included. Omit grid and ring to retain it. Supply a replacement grid or ring with optional signed sweepDegrees and rotateCopies. Set grid columns and rows to 1 to keep only the seed. Review the native plan before applying.",
                     ["featureID": string, "revision": integer, "flat": boolean, "width": modelDimension,
                      "thickness": modelDimension, "insideRadius": modelDimension, "kFactor": modelDimension,
                      "runBasis": choice(["tangent", "outside"]), "runEdits": runs, "bendEdits": bends, "punchEdits": punches], requiring: ["featureID", "revision"])
@@ -206,7 +206,7 @@ extension MacCadMCP {
                 try punchGrid(raw, id: id) { try dimension($0, $1, $2) }
             }
             let kind: SheetMetalParameters.Punch.Kind = try Arguments(values: item).optional("kind") ?? .round
-            if (kind == .round || kind == .notch) && item["rotationDegrees"] != nil {
+            if (kind == .round || kind.isNotch) && item["rotationDegrees"] != nil {
                 throw MCPFailure("Round punches and edge notches have no rotation.")
             }
             return try .init(id: id, run: Arguments(values: item).required("run"),
@@ -329,7 +329,7 @@ extension MacCadMCP {
             guard let run = try row.optional("run") ?? prior?.run else { throw MCPFailure("Choose a run for the new punch.") }
             let kind: SheetMetalParameters.Punch.Kind = try row.optional("kind") ?? prior?.kind ?? .round
             let length: Double?, width: Double?
-            if kind == .window || kind == .notch {
+            if kind == .window || kind.isNotch {
                 length = try dimension(row.values["windowLength"], .punchLength(punchID), prior?.windowLength)
                 width = try dimension(row.values["windowWidth"], .punchWidth(punchID), prior?.windowWidth)
             } else {
@@ -349,7 +349,7 @@ extension MacCadMCP {
                 span = try dimension(row.values["centerDistance"], .punchSpan(punchID), prior?.centerDistance)
             }
             let rotation: Double
-            if kind == .round || kind == .notch {
+            if kind == .round || kind.isNotch {
                 guard row.values["rotationDegrees"] == nil else { throw MCPFailure("Round punches and edge notches have no rotation.") }
                 expressions.removeAll { $0.field == .punchRotation(punchID) }
                 rotation = 0

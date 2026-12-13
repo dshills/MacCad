@@ -741,6 +741,10 @@ Set **Diameter** to 0 for square corners, or enter a corner diameter for two tan
 
 Use **Repeat…** to create one row along the edge. Set a column count and signed pitch, leave the grid angle at zero and skip positions as needed. Keep the corners 0.01 mm from bend tangencies, adjacent cuts and the opposite edge. Length and depth each need at least 0.02 mm.
 
+Choose **V-notch** for a triangular cut. Set the mouth length along the edge and the depth perpendicular to it. For a 90° included angle, make the depth half the mouth length. In **Blank Layout…**, select a V-notch to read its angle. Clearance to nearby punches is measured from the sloping sides and tip.
+
+On [Regulus](../Examples/README.md#119-regulus-timing-rack), the two rows of V-notches are staggered by half a pitch. Change `notch_depth` to 16 mm. Select one of the 14 mm mouths to see the angle narrow to about 47.26°. Both flat exports trace the two sides of each V as part of the outside cut.
+
 On [Aurora](../Examples/README.md#117-aurora-cable-comb), the 12 mm mouths straddle the cable jackets. In **Blank Layout…**, select a notch and trace the straight sides and the bottom. Rounded notches retain circular arcs in both flat exports. The SVG and DXF outline follows those same sides. Punch CSV gives the center of the mouth on the edge and records the depth under Width.
 
 ### Inspect the blank layout

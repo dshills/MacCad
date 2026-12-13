@@ -1343,6 +1343,12 @@ Use `diameter: 0` for [square corners](solid-modeling.md#punch-square-corners) o
 
 Use `kind: "notch"` and `across: 0`. Set `diameter` to 0 for square corners, to the corner diameter for a rounded recess, or to `windowLength` for a U-slot. Set `acrossFrom` to `near` or `far`. The opening is centered at `along`. Set its length along the edge with `windowLength` and depth into the sheet with `windowWidth`. Omit rotation. A single unrotated row can have a signed pitch and skipped columns.
 
+For a V-notch set `kind: "vNotch"`, `across: 0` and `diameter: 0`. Use `windowLength` for the mouth and `windowWidth` for depth. The near row in [Regulus](../Examples/README.md#119-regulus-timing-rack) uses the following seed with `notch_depth` set to 7 mm.
+
+```json
+{"run":1,"along":18,"across":0,"kind":"vNotch","diameter":0,"windowLength":14,"windowWidth":"notch_depth","grid":{"columns":11,"rows":1,"alongPitch":18}}
+```
+
 For the square version of the far edge on [Aurora](../Examples/README.md#117-aurora-cable-comb), use the following punch with `notch_depth` defined as 18 mm.
 
 ```json

@@ -1439,3 +1439,13 @@ With `notch_depth` at **18 mm**, change `corner_diameter` from **0 to 6 mm**, th
 | [![Two banks of narrow copper and teal ducts on either side of the center bridge](screenshots/118-nereid-throat.png)](screenshots/118-nereid-throat.png) | [![The ten ducts flare outward while their inlet and outlet rims stay fixed](screenshots/118-nereid-plenum.png)](screenshots/118-nereid-plenum.png) |
 
 Change `waist` from **16 to 52 mm**. The ten ducts widen around the center bridge while both ends stay fixed. Open **Section** at **Z = 48 mm**. The area of metal in each duct grows from **139.31 to 283.31 mm²**. The four clipped corners and the 2 mm wall are easiest to see on the wider section.
+
+### 119 Regulus Timing Rack
+
+[Editable rack](119%20Regulus%20Timing%20Rack.maccad) · [Blank SVG](drawings/regulus-rack.svg) · [Flat DXF](drawings/regulus-rack.dxf) · [Cut edge notches](../docs/solid-modeling.md#cut-edge-notches) · [MCP](../docs/mcp.md#cut-notches-along-a-sheet-edge)
+
+| 7 mm deep, 90° | 16 mm deep, about 47° |
+| --- | --- |
+| [![A red sight rides over a graduated rule between two rows of triangular edge cuts](screenshots/119-regulus-teeth.png)](screenshots/119-regulus-teeth.png) | [![Top view of the deeper staggered V-notches exposing the orange isolator](screenshots/119-regulus-deep.png)](screenshots/119-regulus-deep.png) |
+
+Change `notch_depth` from **7 to 16 mm** and choose **Top**. All 21 V-notches grow deeper while their mouths stay 14 mm wide. In **Timing rack → Blank Layout…**, select a notch to check the included angle. The linked SVG and DXF show the original 90° cuts.

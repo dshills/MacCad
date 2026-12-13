@@ -26,7 +26,8 @@ struct SheetBlankLayout: View {
             if punch.kind == .hexagon {
                 shape = "Hexagon · \(length(punch.diameter)) across flats"
             } else if let l = punch.windowLength, let w = punch.windowWidth {
-                shape = punch.kind == .notch ? "Edge notch · \(length(l)) × \(length(w)) deep · R\(length(punch.cornerRadius))"
+                shape = punch.kind == .vNotch ? "V-notch · \(length(l)) × \(length(w)) deep · \(Dimensions.formatAngle(2 * atan2(l / 2, w)))°"
+                    : punch.kind == .notch ? "Edge notch · \(length(l)) × \(length(w)) deep · R\(length(punch.cornerRadius))"
                     : "\(length(l)) × \(length(w))" + (punch.diameter == 0 ? " · Square corners" : " R\(length(punch.diameter / 2))")
             } else {
                 shape = punch.centerDistance.map { "\(length(punch.diameter)) × \(length($0 + punch.diameter))" } ?? "Ø\(length(punch.diameter))"
@@ -101,7 +102,7 @@ struct SheetBlankLayout: View {
         for (i, center) in sheet.flatPunchCenters.enumerated() {
             let p = map.point(center)
             let offset = Point2(point.x - p.x, p.y - point.y) / map.scale
-            if sheet.cutouts[i].kind == .notch && !map.rect.insetBy(dx: -6, dy: -6).contains(point) { continue }
+            if sheet.cutouts[i].kind.isNotch && !map.rect.insetBy(dx: -6, dy: -6).contains(point) { continue }
             let distance = sheet.cutouts[i].coreDistance(fromOffset: offset) * map.scale
             let radius = sheet.cutouts[i].cornerRadius * map.scale
             if distance <= max(6, radius), distance < best {
@@ -162,7 +163,7 @@ struct SheetBlankLayout: View {
             let p = map.point(center)
             let cut = sheet.cutouts[i]
             let ring: Path
-            if cut.kind == .notch {
+            if cut.kind.isNotch {
                 ring = outline(cut.notchEdges(at: center))
             } else if cut.kind == .hexagon {
                 var polygon = Path()
@@ -177,7 +178,7 @@ struct SheetBlankLayout: View {
                     .rotated(by: -cut.rotation).translatedBy(x: -p.x, y: -p.y)
                 ring = Path(roundedRect: bounds, cornerRadius: r).applying(rotation)
             }
-            if cut.kind != .notch { context.fill(ring, with: .color(Self.paper)) }
+            if !cut.kind.isNotch { context.fill(ring, with: .color(Self.paper)) }
             let selected = selection == .punch(i)
             context.stroke(ring, with: .color(selected ? .yellow : .white.opacity(0.90)), lineWidth: selected ? 2.5 : 1)
             if selected {
