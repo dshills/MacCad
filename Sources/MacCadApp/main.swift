@@ -133,6 +133,7 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
     let sceneDocument: SceneDocument
     let templateName: String?
     var didClose: (() -> Void)?
+    var placement: DocumentWindowPlacement?
     private let save: () -> Task<Bool, Never>?
     private let saveCopy: () -> Void
     private let openPartLibrary: (SceneDocument.PartLibraryRequest) -> Void
@@ -356,6 +357,12 @@ final class DocumentWindow: NSWindowController, NSWindowDelegate {
         if let macWindow = notification.object as? NSWindow, macWindow === window {
             sceneDocument.cancelDirectBodyPlacement()
             sceneDocument.cancelComponentPlacementHandle()
+        }
+    }
+
+    func windowWillEnterFullScreen(_ notification: Notification) {
+        if let window, notification.object as? NSWindow === window {
+            placement?.save(window)
         }
     }
 
@@ -620,6 +627,10 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !quitting else { return .terminateLater }
+        // Save before a sequence of confirmation sheets changes the frontmost model.
+        let front = current ?? windows.first { $0.window?.isMainWindow == true }
+            ?? windows.first { $0.window?.isVisible == true } ?? windows.last
+        if let front, let window = front.window { front.placement?.save(window) }
         guard windows.contains(where: { $0.needsCloseCheck || $0.sceneDocument.hasPendingSaveRecovery }) else {
             return .terminateNow
         }
@@ -727,8 +738,16 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }, saveCopy: { [weak self, weak document] in
             if let document { _ = self?.save(document, asCopy: true) }
         }, startsTutorial: startsTutorial, templateName: templateName, untitledName: unusedDocumentName)
+        if presentations == nil, mcpOutput == nil, !Self.backgroundTests, NSClassFromString("XCTestCase") == nil {
+            let placement = DocumentWindowPlacement()
+            controller.placement = placement
+            if windows.isEmpty { placement.restore(controller) }
+        }
         controller.didClose = { [weak self, weak controller] in
             guard let self, let controller else { return }
+            if self.windows.count == 1, let window = controller.window {
+                controller.placement?.save(window)
+            }
             self.libraryController?.clearTarget(controller.sceneDocument)
             self.windows.removeAll { $0 === controller }
             self.opening = self.opening.filter { $0.value.window !== controller }

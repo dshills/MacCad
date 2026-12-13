@@ -550,9 +550,11 @@ struct WorkspaceView: View {
             GeometryReader { geometry in
                 let isWideEditor = document.isEditingParameters || document.productConfigurationEditorID != nil
                     || document.manufacturingChecksEditorID != nil
+                // Keep the divider adjustable, but give additional screen space to the model.
                 let ledgerWidth = isWideEditor
-                    ? max(300, min(460, geometry.size.width - 365)) : max(300, geometry.size.width * 0.32)
-                let idealWidth = isWideEditor ? ledgerWidth : max(300, geometry.size.width * 0.31)
+                    ? max(300, min(460, geometry.size.width - 366))
+                    : max(300, min(360, geometry.size.width * 0.32))
+                let idealWidth = isWideEditor ? ledgerWidth : min(320, ledgerWidth)
                 HSplitView {
                     if !document.focusMode || !document.canFocusViewport {
                         ledger.frame(minWidth: 300, idealWidth: idealWidth, maxWidth: ledgerWidth)

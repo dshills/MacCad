@@ -39,6 +39,10 @@ Open **MacCad → Settings…** (⌘,). **Workspace** controls how models open. 
 
 ### Work with multiple models
 
+Drag the divider to adjust the navigator or Photo Studio sidebar. On wider windows, extra space goes to the model. The Parameters, Product Configurations and Manufacturing Checks editors can use more room for their fields.
+
+When you quit, MacCad remembers the front model window’s size and position for the first window next time. Closing the last window saves its position too. If you disconnect a display, MacCad fits the window onto an available screen.
+
 Under **Workspace**, choose one default for models you create or open.
 
 - **Open in a new tab** keeps models together in one window.

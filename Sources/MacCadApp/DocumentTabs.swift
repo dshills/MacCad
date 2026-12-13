@@ -1,5 +1,33 @@
 import AppKit
 
+/// A single launch frame shared by document windows. AppKit's automatic frame
+/// saving would bind the name to one window, even after another becomes active.
+@MainActor
+struct DocumentWindowPlacement {
+    var name: NSWindow.FrameAutosaveName = "MacCadDocument"
+
+    func save(_ window: NSWindow) {
+        guard !window.styleMask.contains(.fullScreen) else { return }
+        window.saveFrame(usingName: name)
+    }
+
+    func restore(_ controller: NSWindowController) {
+        guard let window = controller.window, window.setFrameUsingName(name) else { return }
+        controller.shouldCascadeWindows = false
+        guard let screen = window.screen ?? NSScreen.main else { return }
+        let frame = Self.fitted(window.frame, minimum: window.minSize, visible: screen.visibleFrame)
+        if frame != window.frame { window.setFrame(frame, display: false) }
+    }
+
+    static func fitted(_ frame: NSRect, minimum: NSSize, visible: NSRect) -> NSRect {
+        let width = max(minimum.width, min(frame.width, visible.width))
+        let height = max(minimum.height, min(frame.height, visible.height))
+        let x = max(visible.minX, min(frame.minX, visible.maxX - width))
+        let top = min(visible.maxY, max(frame.maxY, visible.minY + height))
+        return NSRect(x: x, y: top - height, width: width, height: height)
+    }
+}
+
 enum DocumentOpeningMode: String, CaseIterable, Identifiable {
     case tabs, windows, system
 
