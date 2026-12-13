@@ -11404,6 +11404,38 @@ MCGStatus mcg_clearance(const MCGShape *first, const MCGShape *second, MCGCleara
     });
 }
 
+// Between two solid pins parallel to the hinge, the axial separation is
+// constant. The gap is monotone in the planar center distance. Its only
+// interior minima occur when the two radial directions coincide.
+MCGStatus mcg_pin_orbit_station(const MCGShape *moving, const MCGShape *fixed, MCGPoint origin, MCGPoint direction,
+                                double radians, double *fraction) {
+    if (!moving || !fixed || !fraction || !std::isfinite(radians) || radians == 0) {
+        return status(MCG_INVALID_INPUT, "Choose two solids and a finite turn.");
+    }
+    *fraction = -1;
+    gp_Pnt base;
+    gp_Dir axis;
+    if (!parseOriginNormal(origin, direction, base, axis)) { return status(); }
+    return guarded([&] {
+        const auto a = rightCylinderStock(moving->solid);
+        if (!a || !a->axis.IsParallel(axis, 1e-14)) { return status(); }
+        const auto b = rightCylinderStock(fixed->solid);
+        if (!b || !b->axis.IsParallel(axis, 1e-14)) { return status(); }
+        const gp_Vec u(axis);
+        const auto p = u.Crossed(gp_Vec(base, a->start));
+        const auto q = u.Crossed(gp_Vec(base, b->start));
+        if (p.Magnitude() <= Precision::Confusion() || q.Magnitude() <= Precision::Confusion()) { return status(); }
+        double turn = std::atan2(u.Dot(p.Crossed(q)), p.Dot(q));
+        // Treat numeric noise after solving the critical pose as alignment.
+        constexpr double angular = 1e-14;
+        *fraction = 0;
+        if (std::abs(turn) <= angular) { return status(); }
+        if ((turn > 0) != (radians > 0)) { turn += std::copysign(2 * kPi, radians); }
+        if (std::abs(turn) < std::abs(radians) - angular) { *fraction = turn / radians; }
+        return status();
+    });
+}
+
 // A closed solid bounded entirely by surfaces of revolution about the
 // joint axis is unchanged by rotation. An eccentric hole or radial cut
 // introduces at least one non-invariant wall, regardless of its size.

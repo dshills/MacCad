@@ -892,4 +892,14 @@ Change `dial_arc` from **−270°** to **−180°**. Each scale keeps 19 holes a
 
 Change `mid_width` from **18 mm** to **46 mm**. All four ducts widen between the same collars. Set **Section** to **Z = 57 mm** to see the openings grow from **14 × 23 mm** to **42 × 23 mm** with unchanged 5 mm inside corners.
 
+### 71 Horologium Pin Indexer
+
+[Editable assembly](71%20Horologium%20Pin%20Indexer.maccad) · [Assembly motion](../docs/solid-modeling.md#connect-bodies-and-check-motion) · [MCP travel checks](../docs/mcp.md#check-assembly-travel)
+
+| Start | Closest approach at 37.37° |
+| --- | --- |
+| [![Brass pin between the steel timing pins](screenshots/71-horologium-zero.png)](screenshots/71-horologium-zero.png) | [![Brass pin aligned with a stationary steel pin](screenshots/71-horologium-aligned.png)](screenshots/71-horologium-aligned.png) |
+
+In **Assembly Motion**, choose **Index wheel**, set **360°** and use **Adaptive** with **Gap against → Stop pin**. Try **0.24 mm** and **0.26 mm**. The second check finds a brief shortfall between regular samples. Set **37.37°** and measure the **Orbit pin** against **Stop pin** to see the 0.25 mm gap.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

@@ -4045,3 +4045,7 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 ## Paired guides on rounded lofts
 
 - On a disposable [Octans](../../Examples/README.md#70-octans-thermal-bridge), check the four ducts at Z = 57 mm. Widen `mid_width` from 18 to 46 mm. Each cut gains 112 mm² of material. Check the wall thickness, stable body IDs, interference, STEP export and reopening.
+
+## Orbiting pin clearance
+
+- On a disposable [Horologium](../../Examples/README.md#71-horologium-pin-indexer), check a full turn against **Stop pin**. Verify 0.24 mm clears every interval and 0.26 mm reports a shortfall without overlap. Measure 0.25 mm at 37.37°, apply, reopen and check the reverse sweep to zero.

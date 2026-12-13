@@ -530,9 +530,13 @@ typedef struct {
 // are returned in operand order for a gap or contact. Release a returned overlap shape.
 MCGStatus mcg_clearance(const MCGShape *first, const MCGShape *second,
                         MCGClearance *out, MCGShape **overlap);
-// Returns shared solid volume in cubic millimeters. A warning or failed proof is an error.
+// A fraction of zero means the closest approach is already covered by an endpoint.
+// A negative fraction indicates an unsupported pair.
+MCGStatus mcg_pin_orbit_station(const MCGShape *moving, const MCGShape *fixed, MCGPoint origin, MCGPoint direction,
+                                double radians, double *fraction);
 MCGStatus mcg_rotation_invariant(const MCGShape *shape, MCGPoint origin, MCGPoint direction, int32_t *invariant);
 MCGStatus mcg_slider_envelope(const MCGShape *moving, MCGPoint travel, MCGShape **out);
+// Returns shared solid volume in cubic millimeters. A warning or failed proof is an error.
 MCGStatus mcg_overlap_volume(const MCGShape *first, const MCGShape *second, double *volume);
 // Printing checks use exact native shared volume and clearance without creating display geometry.
 MCGStatus mcg_stl_shell_relation(const MCGShape *first, const MCGShape *second, MCGShouldCancel shouldCancel,

@@ -336,6 +336,10 @@ Try [Tucana](../Examples/README.md#65-tucana-linear-stage) with **Traverse** set
 
 Try the [Circinus dial](../Examples/README.md#66-circinus-rotary-dial). Choose **Gap against → Bezel**. The perforated rotor has a constant 0.2 mm radial gap to the smooth bezel even as the holes rotate. The remaining assembly still participates in collision checks.
 
+**Orbiting pins.** For two solid circular pins with flat ends and axes parallel to the hinge, the axial spacing stays constant. The pin centers come closest at an endpoint or when their radial directions line up. Adaptive checks those alignments between regular samples. Bored pins, tilted axes and other shapes still use general interval checks.
+
+In [Horologium](../Examples/README.md#71-horologium-pin-indexer), set **Index wheel** to 360° and **Gap against** to **Stop pin**. A minimum gap of 0.24 mm clears the full turn. At 0.26 mm, open **Sampled Positions** to see the first shortfall near 37.02°. At the closest approach of 37.37°, the clearance is 0.25 mm. Choosing the moving **Orbit pin** as the gap target would also include its mounting contact.
+
 For close approaches MacCad subdivides uncertain intervals within a limited work budget. Contact, complex shapes, unavailable poses or unexpected motion can leave ranges **unresolved**. Open **Sampled Positions** to find them and try a shorter range. An observed overlap proves interference, but its position can be later than the first contact.
 
 Reopen **Assembly Motion** to edit a joint. Use **Detach at Current Pose** to keep its verified placement as a Move / Rotate feature, or **Remove Joint** and **Apply** to return the moving branch to its authored placement. To repair a missing anchor, select a current planar face and preview the joint. STEP and STL use the applied assembly positions. Feature and sketch editing use the authored positions, and linked solid-edge sketch projections require independent curves before joints can be added.

@@ -323,22 +323,24 @@ public enum AssemblyInterference {
         // search. Exact distances and subdivisions have separate work limits.
         var remainingDistances = 64, remainingSplits = 16
         var coverage: [Double: Coverage] = [:]
-        func evaluate(_ a: Sample, _ b: Sample) async throws -> Coverage {
-            if !a.report.overlaps.isEmpty || !b.report.overlaps.isEmpty { return .observedOverlap }
-            if !a.report.shortfalls.isEmpty || !b.report.shortfalls.isEmpty { return .belowMinimum }
-            guard let start = poses[a.value], let end = poses[b.value] else { return .unresolved }
-            return try await start.coverage(to: end, delta: b.value - a.value,
-                                            gapRule: gapRule, remaining: &remainingDistances, using: geometry)
+        func evaluate(_ a: Sample, _ b: Sample) async throws -> (coverage: Coverage, station: Double?) {
+            if !a.report.overlaps.isEmpty || !b.report.overlaps.isEmpty { return (.observedOverlap, nil) }
+            if !a.report.shortfalls.isEmpty || !b.report.shortfalls.isEmpty { return (.belowMinimum, nil) }
+            guard let start = poses[a.value], let end = poses[b.value] else { return (.unresolved, nil) }
+            var station: Double?
+            let result = try await start.coverage(to: end, delta: b.value - a.value, gapRule: gapRule,
+                                                  station: &station, remaining: &remainingDistances, using: geometry)
+            return (result, station)
         }
         let tolerance = sampling == .linear ? 0.001 : Double.pi / 3600
         var pending = Array(zip(samples, samples.dropFirst()))
         while let (a, b) = pending.first {
             try Task.checkCancellation()
             pending.removeFirst()
-            let result = try await evaluate(a, b)
-            let middle = 0.5 * a.value + 0.5 * b.value
+            let (result, station) = try await evaluate(a, b)
+            let middle = station.map { a.value + $0 * (b.value - a.value) } ?? (0.5 * a.value + 0.5 * b.value)
             if result == .unresolved, poses[a.value] != nil, poses[b.value] != nil,
-               remainingDistances > 0, remainingSplits > 0, abs(b.value - a.value) > tolerance,
+               remainingDistances > 0, remainingSplits > 0, station != nil || abs(b.value - a.value) > tolerance,
                visited.insert(middle).inserted {
                 remainingSplits -= 1
                 let sample = try await probe(middle)
@@ -368,7 +370,7 @@ public enum AssemblyInterference {
         for index in samples.indices.dropLast() {
             let a = samples[index]
             if let known = coverage[a.value] { samples[index].toNext = known }
-            else { samples[index].toNext = try await evaluate(a, samples[index + 1]) }
+            else { samples[index].toNext = try await evaluate(a, samples[index + 1]).coverage }
         }
         try Task.checkCancellation()
         return samples
@@ -443,7 +445,7 @@ public enum AssemblyInterference {
                          maximum: simd_max(a.bounds.maximum, b.bounds.maximum) + pad, displacement: displacement)
         }
 
-        func coverage(to end: Self, delta: Double, gapRule: GapRule, remaining: inout Int,
+        func coverage(to end: Self, delta: Double, gapRule: GapRule, station: inout Double?, remaining: inout Int,
                       using geometry: GeometryService) async throws -> Coverage {
             guard bodies.count == end.bodies.count, axis.origin == end.axis.origin,
                   axis.direction == end.axis.direction else { return .unresolved }
@@ -470,6 +472,14 @@ public enum AssemblyInterference {
                     if a.body.motion == .rotate, b.body.motion == .fixed {
                         if try await invariant(index) { continue }
                         if try await invariant(other) { continue }
+                        // Both endpoint poses are already verified. If the pin pair
+                        // passes alignment, solve that pose before certifying either side.
+                        if let fraction = try await geometry.pinOrbitStation(a.body.solid, past: b.body.solid,
+                                                                            about: axis, radians: delta) {
+                            if fraction == 0 { continue }
+                            station = fraction
+                            return .unresolved
+                        }
                     }
                     // Mesh complexity only limits work. The distance comes from
                     // the native solids, never from the display tessellation.

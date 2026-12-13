@@ -980,6 +980,8 @@ For a slider, Adaptive can check a continuous extrusion along the travel axis ag
 
 For a full turn of [Circinus](../Examples/README.md#66-circinus-rotary-dial), set `target` to the maximum from `maccad_list_motions` and `clearanceBodyID` to the Bezel ID. A 0.19 mm threshold clears the turn. A 0.21 mm threshold fails at zero. Both use millimeters for the gap and radians for the returned joint positions.
 
+On [Horologium](../Examples/README.md#71-horologium-pin-indexer), pass the **Stop pin** body ID as `clearanceBodyID` and the maximum position of **Index wheel** as `target`. Run `maccad_check_travel` with `minimumClearanceMM` of 0.24 and then 0.26. The second check returns `belowMinimum` with no overlap. Inspect the sample at 0.65222954 radians (37.37°) for the 0.25 mm gap. The first sampled violation occurs earlier.
+
 Adaptive returns one entry per consecutive pair of samples in `intervals`, with `from`, `to` and `status`. A status of `observedOverlap` means at least one endpoint had an overlap. Other intervals can still be unresolved. Quick sets `sampledOnly` to true and returns an empty interval list. See [assembly motion](solid-modeling.md#connect-bodies-and-check-motion) for the assumptions behind interval verification.
 
 ### Preview and save an assembly position

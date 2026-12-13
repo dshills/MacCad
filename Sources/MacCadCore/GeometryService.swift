@@ -1958,6 +1958,17 @@ public final class GeometryService: Sendable {
         }
     }
 
+    /// nil for general solids, zero for a minimum at an endpoint, otherwise
+    /// the first interior alignment as a fraction of the signed turn.
+    func pinOrbitStation(_ moving: Solid, past fixed: Solid, about axis: AssemblyAxis, radians: Double) async throws -> Double? {
+        try await run {
+            var fraction = -1.0
+            try Self.check(mcg_pin_orbit_station(moving.pointer, fixed.pointer, MCGPoint(axis.origin),
+                                                 MCGPoint(axis.direction), radians, &fraction))
+            return fraction >= 0 ? fraction : nil
+        }
+    }
+
     func isRotationInvariant(_ body: Solid, about axis: AssemblyAxis) async throws -> Bool {
         try await run {
             var invariant: Int32 = 0
