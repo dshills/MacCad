@@ -1208,6 +1208,76 @@ public struct SketchDraft: Equatable, Sendable {
         return ShaftDimensions(anchor: anchor.id, radius: size.id, flatOffset: offset.id)
     }
 
+    public struct KeywayDimensions: Equatable, Sendable {
+        public let anchor: CADID, radius: CADID, width: CADID, offset: CADID
+    }
+
+    func keywayCurves(center: Point2, radius: Double, width: Double, offset: Double, normal: Point2,
+                      clockwise: Bool = false) throws -> (profile: [Curve], guide: Curve) {
+        let minimum = SketchConstraint.linearDimensionRange.lowerBound
+        guard Curve.supportedRadiusRange.contains(radius),
+              SketchConstraint.linearDimensionRange.contains(width), width <= 2 * radius - minimum else {
+            throw SketchError.invalid("Use a radius from 0.001 to 100,000 mm and a key width at least 0.001 mm below the diameter.")
+        }
+        let half = width / 2
+        let mouth = sqrt((radius - half) * (radius + half))
+        guard SketchConstraint.linearDimensionRange.contains(offset),
+              offset <= mouth - minimum || offset >= radius + minimum else {
+            throw SketchError.invalid("Place the key flat at least 0.001 mm from the center and either 0.001 mm inside the opening or 0.001 mm beyond the radius.")
+        }
+        let sign = clockwise ? -1.0 : 1.0
+        let across = Point2(-normal.y, normal.x)
+        let along = (sign * half) * across
+        let opening = center + mouth * normal, flat = center + offset * normal
+        let angle = atan2(half, mouth)
+        let start = Curve.positiveAngle(atan2(normal.y, normal.x) + sign * angle)
+        let profile: [Curve] = [
+            .line(opening - along, flat - along), .line(flat - along, flat + along),
+            .line(flat + along, opening + along),
+            .arc(center: center, radius: radius, startAngle: start, sweep: sign * (2 * .pi - 2 * angle))
+        ]
+        let guide = Curve.line(center, flat)
+        guard guide.isValid(in: coordinateSpace), profile.allSatisfy({ $0.isValid(in: coordinateSpace) }),
+              coordinateSpace.contains(center - radius * normal),
+              coordinateSpace.contains(center - radius * across), coordinateSpace.contains(center + radius * across) else {
+            throw SketchError.invalid("Place the entire keyway profile within the sketch coordinate range.")
+        }
+        return (profile, guide)
+    }
+
+    /// The flat's offset from the center controls a recessed shaft keyseat
+    /// or a projecting key for a bore cut. Both use the same curve identities.
+    @discardableResult
+    public mutating func positionedKeyway(center: Point2, radius: Double, width: Double, offset: Double,
+                                          side: ShaftFlat = .top) throws -> KeywayDimensions {
+        let curves = try keywayCurves(center: center, radius: radius, width: width, offset: offset, normal: side.normal)
+        let profile = curves.profile.map { SketchEntity($0) }
+        guard !entities.contains(where: { existing in
+            existing.contributesToProfile && profile.contains { $0.curve.coincidesWithWholeCurve(existing.curve) }
+        }) else {
+            throw SketchError.invalid("A keyway edge would coincide with an existing profile curve.")
+        }
+        let guide = SketchEntity(curves.guide, construction: true)
+        let origin = SketchRef(profile[3].id, .center)
+        let anchor = SketchConstraint(.fixPoint, [origin], .point(center))
+        let radial = SketchConstraint(.radius, [profile[3].wholeReference], .scalar(radius))
+        let span = SketchConstraint(.length, [profile[1].wholeReference], .scalar(width))
+        let reach = SketchConstraint(.length, [guide.wholeReference], .scalar(offset))
+        let axis: SketchConstraint.Kind = side.normal.x == 0 ? .vertical : .horizontal
+        entities += profile + [guide]
+        constraints += Self.closedLoopCoincidences(profile.map(\.id))
+        constraints += [
+            anchor, radial, span, reach,
+            SketchConstraint(.coincident, [origin, SketchRef(guide.id, .start)]),
+            SketchConstraint(.midpoint, [SketchRef(guide.id, .end), profile[1].wholeReference]),
+            SketchConstraint(axis, [guide.wholeReference]),
+            SketchConstraint(axis, [profile[0].wholeReference]),
+            SketchConstraint(axis, [profile[2].wholeReference]),
+            SketchConstraint(axis == .vertical ? .horizontal : .vertical, [profile[1].wholeReference])
+        ]
+        return KeywayDimensions(anchor: anchor.id, radius: radial.id, width: span.id, offset: reach.id)
+    }
+
     public struct ArcDimensions: Equatable, Sendable {
         public let arc: CADID
         public let anchor: CADID, radius: CADID, startAngle: CADID, sweep: CADID

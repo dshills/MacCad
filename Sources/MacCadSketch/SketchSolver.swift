@@ -598,17 +598,24 @@ extension SketchDraft {
               Set(entities.map(\.id)).count == entities.count else { return [] }
         return ArcProfileRelations(self).guidedArcs(in: self).map(\.dimensions)
     }
+
+    public func dimensionedKeyways() -> [KeywayDimensions] {
+        guard entities.count >= 5, constraints.contains(where: { $0.kind == .midpoint }),
+              Set(entities.map(\.id)).count == entities.count else { return [] }
+        return ArcProfileRelations(self).keyways(in: self).map(\.dimensions)
+    }
 }
 
 private extension SketchDraft {
     func seedingArcProfiles() throws -> Self {
         guard entities.count >= 3, entities.contains(where: { $0.curve.kind == .arc }),
               constraints.contains(where: { $0.kind == .radius }) else { return self }
-        let hasGuides = entities.count >= 4 && constraints.contains(where: { $0.kind == .angle })
-            && constraints.contains(where: { $0.kind == .midpoint })
-        let hasFlats = constraints.contains { $0.kind == .horizontalAlignment || $0.kind == .verticalAlignment }
-            && constraints.contains(where: { $0.kind == .length })
-        guard hasGuides || hasFlats else { return self }
+        let hasMidpoint = constraints.contains(where: { $0.kind == .midpoint })
+        let hasLength = constraints.contains(where: { $0.kind == .length })
+        let hasGuides = entities.count >= 4 && hasMidpoint && constraints.contains(where: { $0.kind == .angle })
+        let hasFlats = hasLength && constraints.contains { $0.kind == .horizontalAlignment || $0.kind == .verticalAlignment }
+        let hasKeyways = entities.count >= 5 && hasMidpoint && hasLength
+        guard hasGuides || hasFlats || hasKeyways else { return self }
         let index = ArcProfileRelations(self)
         var result = self
         if hasGuides {
@@ -624,6 +631,15 @@ private extension SketchDraft {
             }
         }
         if hasFlats { try index.seedShaftFlats(in: &result) }
+        if hasKeyways {
+            // The side edges can reverse when an edit changes a seat into a
+            // bore cutter. Keep the major arc, the original side and its winding.
+            for key in index.keyways(in: self) {
+                let curves = try keywayCurves(center: key.center, radius: key.radius, width: key.width,
+                                              offset: key.offset, normal: key.normal, clockwise: key.clockwise)
+                for (i, curve) in zip(key.indices, curves.profile + [curves.guide]) { result.entities[i].curve = curve }
+            }
+        }
         return result
     }
 }
@@ -688,6 +704,48 @@ private struct ArcProfileRelations {
                                   bearing: startAngle, sweep: sweep, baseline: baseline, clockwise: priorTurn < 0))
         }
         return arcs
+    }
+
+    struct Keyway {
+        let dimensions: SketchDraft.KeywayDimensions
+        let indices: [Int]
+        let center, normal: Point2
+        let radius, width, offset: Double
+        let clockwise: Bool
+    }
+
+    func keyways(in draft: SketchDraft) -> [Keyway] {
+        func next(_ id: CADID) -> CADID? { mate(.coincident, SketchRef(id, .end), .start) }
+        var keys: [Keyway] = []
+        for size in draft.constraints where size.kind == .radius && size.refs.count == 1 {
+            guard let arc = size.refs[0].entityId, case .scalar(let radius) = size.value,
+                  let first = next(arc), let flat = next(first), let last = next(flat), next(last) == arc else { continue }
+            let origin = SketchRef(arc, .center)
+            guard let guide = mate(.coincident, origin, .start),
+                  relation(.midpoint, [SketchRef(guide, .end), SketchRef(flat, .entity)]) != nil,
+                  let anchor = relation(.fixPoint, [origin]), case .point(let center) = anchor.value,
+                  let span = relation(.length, [SketchRef(flat, .entity)]), case .scalar(let width) = span.value,
+                  let reach = relation(.length, [SketchRef(guide, .entity)]), case .scalar(let offset) = reach.value else { continue }
+            let indices = [first, flat, last, arc, guide].compactMap { positions[$0] }
+            guard Set(indices).count == 5, indices.prefix(4).allSatisfy({ draft.entities[$0].contributesToProfile }),
+                  indices.prefix(3).allSatisfy({ draft.entities[$0].curve.kind == .line }),
+                  indices.allSatisfy({ relation(.lockCurve, [draft.entities[$0].wholeReference]) == nil }),
+                  case .arc(_, _, let start, let turn) = draft.entities[indices[3]].curve, abs(turn) > .pi,
+                  draft.entities[indices[4]].construction, case .line(let a, let b) = draft.entities[indices[4]].curve else { continue }
+            let vertical = relation(.vertical, reach.refs) != nil
+            let axis: SketchConstraint.Kind = vertical ? .vertical : .horizontal
+            guard relation(axis, reach.refs) != nil, relation(vertical ? .horizontal : .vertical, span.refs) != nil,
+                  relation(axis, [SketchRef(first, .entity)]) != nil, relation(axis, [SketchRef(last, .entity)]) != nil else { continue }
+            let normal = vertical ? Point2(0, b.y > a.y ? 1 : -1) : Point2(b.x > a.x ? 1 : -1, 0)
+            // A notch extending beyond the center has the same constraints
+            // but its opening lies opposite the guide. Leave that branch alone.
+            let middle = start + turn / 2
+            guard simd_dot(Point2(cos(middle), sin(middle)), normal) < 0 else { continue }
+            let ids = SketchDraft.KeywayDimensions(anchor: anchor.id, radius: size.id, width: span.id, offset: reach.id)
+            keys.append(Keyway(dimensions: ids, indices: indices, center: center, normal: normal,
+                               radius: radius, width: width, offset: offset, clockwise: turn < 0))
+        }
+        return keys
     }
 
     /// A shallow flat has two nearly coincident arc endpoints. Preserve the

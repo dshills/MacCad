@@ -219,6 +219,7 @@ Use the `profiles` array in `maccad_create_sketch_geometry` for standard profile
 | `slot` | Locate the first cap center and specify overall `width` and `centerDistance`. Use `axis` of `horizontal` (default) or `vertical`, or specify `angleDegrees` counterclockwise from +X, strictly between 0 and 360. |
 | `arcSlot` | Locate the center of the circular path. Supply `pathRadius`, either `width` or cap `radius`, and both `startAngleDegrees` and `sweepDegrees`. |
 | `shaft` | Locate the circle center. Enter `radius` or `diameter` and the center-to-flat distance `flatOffset`. Choose `flat` from `top` (default), `right`, `bottom` or `left`. Set `doubleFlat` to `true` for two opposing flats. |
+| [`keyway`](#sketch-a-keyed-shaft-and-matching-hub) | Locate the circle center. Enter `radius` or `diameter`, the key `width`, and the center-to-floor `offset`. Choose `side` from `top` (default), `right`, `bottom` or `left`. |
 | `regularPolygon` | Locate the center. Supply `sides` from 3 to 16 and either `diameter` through the vertices or `inscribedDiameter` for the tangent circle. Use `flatBottom` (default) or `vertexRight` for `orientation`. |
 
 For a small plate using the same tools as [Corvus](../Examples/README.md#46-corvus-radial-fixture), add the current document and revision to these arguments.
@@ -308,6 +309,28 @@ Use these arguments in `maccad_create_sketch_geometry` with the document and rev
 The hub's flat lies 9 mm above its center. The bore's two vertical flats are 8 mm apart. Keep `flatOffset` at least 0.001 mm from both the center and the circular rim. For a single flat, the distance across the section perpendicular to the flat equals the radius plus the offset. For two opposing flats it equals twice the offset.
 
 To control the bore with named lengths, use `"diameter":"shaft_diameter","flatOffset":"across_flats / 2"`. Changing `across_flats` from 8 to 9 mm moves each flat 0.5 mm away from the center. The center coordinates also accept formulas. Look up the `anchor`, `radius` and `flatOffset` drivers under `profiles.bore.constraintIDs`.
+
+#### Sketch a keyed shaft and matching hub
+
+Use these arguments in `maccad_create_sketch_geometry` to draw two parts side by side. Extrude the sketch 8 mm. The first profile makes a 20 mm shaft with a recessed seat. The profile inside the hub cuts a 20 mm bore with a slot projecting into the hub. When the axes and slots line up, the two floors leave space for a 6 × 6 mm key.
+
+```json
+{
+  "plane":"XY",
+  "entities":[],
+  "profiles":[
+    {"id":"seat","shape":"keyway","x":0,"y":0,"diameter":20,"width":6,"offset":7},
+    {"id":"hub","shape":"circle","x":32,"y":0,"radius":16},
+    {"id":"bore","shape":"keyway","x":32,"y":0,"radius":10,"width":6,"offset":13}
+  ]
+}
+```
+
+Measure `offset` from the circle center toward the chosen side. With radius `r` and width `w`, the slot walls meet the circle at a distance of `sqrt(r² − (w/2)²)` along that direction. For a shaft, place the floor at least 0.001 mm closer to the center than this distance. For a bore, extend it at least 0.001 mm beyond the radius. Keep the width and offset positive and leave at least 0.001 mm between the width and the diameter.
+
+To drive both parts with named lengths, set `shaft_diameter` to 20 mm, `key_width` to 6 mm and `seat_depth` to 3 mm. Give both profiles `"diameter":"shaft_diameter"` and `"width":"key_width"`, removing the bore's `radius`. Use `"offset":"shaft_diameter / 2 - seat_depth"` for the shaft and `"offset":"shaft_diameter / 2 + seat_depth"` for the bore. Changing `seat_depth` to 3.5 mm increases the space between the floors to 7 mm. These dimensions are nominal and include no allowance for fit.
+
+For an existing hub, add the bore to its sketch with an `addProfile` edit. The receipt lists `anchor`, `radius`, `width` and `offset` under `profiles.bore.constraintIDs`. Use these IDs with `setDimension` to edit the profile.
 
 ### Edit a saved sketch
 

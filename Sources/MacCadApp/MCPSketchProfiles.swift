@@ -6,12 +6,13 @@ extension MacCadMCP {
     static var precisionProfileDefinition: Object {
         let dimension: Object = ["type": ["number", "string"]]
         return modelingObject([
-            "id": string, "shape": choice(["rectangle", "circle", "arc", "slot", "arcSlot", "shaft", "roundedRectangle", "regularPolygon"]),
+            "id": string, "shape": choice(["rectangle", "circle", "arc", "slot", "arcSlot", "shaft", "keyway", "roundedRectangle", "regularPolygon"]),
             "x": dimension, "y": dimension, "width": dimension, "height": dimension, "radius": dimension,
             "anchor": choice(["lowerLeft", "center"]), "centerDistance": dimension,
             "axis": choice(["horizontal", "vertical"]), "angleDegrees": dimension,
             "pathRadius": dimension, "startAngleDegrees": dimension, "sweepDegrees": dimension,
             "flat": choice(SketchDraft.ShaftFlat.allCases.map(\.rawValue)), "flatOffset": dimension, "doubleFlat": boolean,
+            "side": choice(SketchDraft.ShaftFlat.allCases.map(\.rawValue)), "offset": dimension,
             "sides": integer, "orientation": choice(["flatBottom", "vertexRight"]),
             "inscribedDiameter": dimension, "diameter": dimension
         ], requiring: ["id", "shape", "x", "y"])
@@ -110,6 +111,16 @@ extension MacCadMCP {
             anchor = dimensions.anchor
             bind("radius", dimensions.radius, radius)
             bind("flatOffset", dimensions.flatOffset, offset)
+        case "keyway":
+            try checkFields(["radius", "diameter", "width", "offset", "side"])
+            let radius = try circularRadius(), width = try dimension("width"), offset = try dimension("offset")
+            let side = try args.choice("side", as: SketchDraft.ShaftFlat.self) ?? .top
+            let dimensions = try draft.positionedKeyway(center: origin, radius: radius.value, width: width.value,
+                                                         offset: offset.value, side: side)
+            anchor = dimensions.anchor
+            bind("radius", dimensions.radius, radius)
+            bind("width", dimensions.width, width)
+            bind("offset", dimensions.offset, offset)
         case "circle":
             try checkFields(["radius", "diameter"])
             let radius = try circularRadius()
@@ -159,7 +170,7 @@ extension MacCadMCP {
                                                                 orientation: orientation == "vertexRight" ? .vertexRight : .flatBottom)
             anchor = dimensions.anchor
             bind("radius", dimensions.radius, radius)
-        default: throw MCPFailure("Choose rectangle, circle, arc, slot, arcSlot, shaft, roundedRectangle or regularPolygon.")
+        default: throw MCPFailure("Choose rectangle, circle, arc, slot, arcSlot, shaft, keyway, roundedRectangle or regularPolygon.")
         }
         drivers["anchor"] = anchor
         for (index, input) in [x, y].enumerated() {

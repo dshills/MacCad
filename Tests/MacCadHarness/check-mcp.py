@@ -225,6 +225,7 @@ def check(client, scratch):
     check_arc_slot(client, scratch)
     check_dimensioned_arc(client, scratch)
     check_shaft_profile(client, scratch)
+    check_keyway(client, scratch)
     check_resize_rectangle(client, scratch)
     check_sketch_copy(client, scratch)
     check_group_clearances(client, scratch)
@@ -2098,6 +2099,67 @@ def check_shaft_profile(client, scratch):
     assert values[drivers["anchor"]] == [3, -4]
     assert math.isclose(values[drivers["radius"]], 7) and math.isclose(values[drivers["flatOffset"]], 4.5)
     client.call("close_document", document=saved["id"])
+
+
+def check_keyway(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def dimensions(diameter, width, depth):
+        sizes = [("shaft_diameter", diameter), ("key_width", width), ("seat_depth", depth)]
+        return [dict(name=k, kind="length", formula=dict(text=f"{v} mm", lengthUnit="mm")) for k, v in sizes]
+
+    seat = dict(id="seat", shape="keyway", x=0, y=0, diameter=20, width=6, offset=7)
+    for bad in [dict(radius=10), dict(width=20), dict(offset=0), dict(offset=9.8), dict(offset=10), dict(flat="left")]:
+        trial = call("create_sketch_geometry", revision=0, plane="XY", entities=[], profiles=[dict(seat, **bad)])
+        assert wait_for_plan(client, doc, trial, "failed")["completedSteps"] == 0
+
+    seat.update(diameter="shaft_diameter", width="key_width", offset="shaft_diameter / 2 - seat_depth")
+    hub = dict(id="hub", shape="circle", x=32, y=0, radius=16)
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": dict(parameters=dimensions(20, 6, 3))},
+        {"command": "maccad_create_sketch_geometry", "as": "parts", "arguments": dict(
+            plane="XY", entities=[], profiles=[seat, hub])},
+        {"command": "maccad_extrude", "arguments": dict(sketch="$parts", distance=8)}]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    sketch = plan["results"][1]["featureID"]
+    blank = call("apply_plan", planId=plan["planId"])
+    bore = dict(id="bore", shape="keyway", x=32, y=0, radius="shaft_diameter / 2",
+                width="key_width", offset="shaft_diameter / 2 + seat_depth", side="right")
+    edit = call("edit_sketch_geometry", revision=blank["revision"], sketch=sketch, edits=[dict(type="addProfile", profile=bore)])
+    ready = wait_for_plan(client, doc, edit, "ready")
+    profile = ready["results"][0]["profiles"]["bore"]
+    drivers = profile["constraintIDs"]
+    assert len(profile["edgeIDs"]) == 4 and set(drivers) == {"anchor", "radius", "width", "offset"}
+    applied = call("apply_plan", planId=ready["planId"])
+
+    def check_pair(model, radius, width, depth):
+        shaft, hub = sorted(model["bodies"], key=lambda body: body["minimumMM"][0])
+        shoulder = math.sqrt(radius**2 - (width / 2)**2)
+        assert_body_bounds(shaft, [-radius, -radius, 0], [radius, shoulder, 8], tolerance=1e-5)
+        # When assembled, the rectangular key fills exactly the difference between the two profiles.
+        key_volume = 8 * width * 2 * depth
+        assert math.isclose(shaft["volumeMM3"] + hub["volumeMM3"] + key_volume, 8 * math.pi * 16**2, abs_tol=1e-5)
+        assert {b["id"] for b in model["bodies"]} == {b["id"] for b in blank["bodies"]}
+
+    check_pair(applied, 10, 6, 3)
+    dest = str(scratch / "Keyed shaft and bore.maccad")
+    call("save_document", path=dest)
+    call("close_document")
+    saved = client.call("open_document", path=dest)
+    doc = saved["id"]
+    updated = call("set_parameters", revision=saved["revision"], parameters=dimensions(22, 8, 3.5))
+    check_pair(updated, 11, 8, 3.5)
+    solved = call("get_sketch", sketch=sketch, expectedDegreesOfFreedom=0)
+    floor = [e["localMM"] for e in solved["items"] if e["id"] in profile["edgeIDs"] and e["type"] == "line"
+             and math.isclose(e["lengthMM"], 8)]
+    (flat,) = floor
+    for endpoint in [flat["start"], flat["end"]]:
+        assert math.isclose(endpoint[0], 46.5) and math.isclose(abs(endpoint[1]), 4)
+    call("save_document")
+    call("close_document")
 
 
 def check_resize_rectangle(client, scratch):

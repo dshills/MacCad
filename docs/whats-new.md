@@ -1,10 +1,14 @@
 # What’s new in MacCad
 
-[README](../README.md) · [All 157 examples](../Examples/README.md) · [MCP guide](mcp.md)
+[README](../README.md) · [All 158 examples](../Examples/README.md) · [MCP guide](mcp.md)
 
 These exercises use the models and app from the same [source checkout](development.md#build-and-test). The packaged release may be older. Duplicate the entire `.maccad` package in Finder and open the copy with **File → Open**. To change a named dimension, choose **Model → Parameters…**, edit the value, then **Preview → Apply**.
 
 [Sheet metal](#roll-a-hinge-and-check-its-blank) · [Loft and Shell](#change-a-passage-while-keeping-its-connections-fixed) · [Motion](#catch-a-tight-spot-between-sampled-positions) · [Variants](#compare-two-versions-of-a-part) · [Studio](#save-the-shot-and-reproduce-it) · [MCP](#automate-the-same-checks)
+
+## Fit a key between a shaft and a hub
+
+[Dimensioned Keyway](sketching.md#sketch-a-keyed-shaft-or-bore) creates an editable shaft keyseat or a profile for cutting the matching bore. In [Regor Keyed Hub](../Examples/README.md#158-regor-keyed-hub), widen the key without losing the gaps on either side.
 
 ## Recheck gear clearances
 

@@ -13,6 +13,7 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | Fold and punch stock | [Drive the Phoenix bends](#47-phoenix-folded-heat-sink) | [Clip and notch Merope](#123-merope-roller-cradle) |
 | Form a return | [Fold Maia’s open hems](#126-maia-cassette-rack) | [Curl the Calypso hinge](#130-calypso-hinge) |
 | Hollow curved stock | [Shell the Polaris dome](#124-polaris-sensor-dome) | [Open both ends of Adhara](#127-adhara-spherical-coupling) |
+| Fit a key to a shaft and hub | [Widen the key and both slots together](#158-regor-keyed-hub) | [Dimensioned Keyway](../docs/sketching.md#sketch-a-keyed-shaft-or-bore) |
 | Build an internal ring gear | [Turn the sun of a planetary drive](#157-ankaa-planetary-drive) | [Internal gears](../docs/solid-modeling.md#build-an-internal-ring-gear) |
 | Drive a curved guide with dimensions | [Extend a gauge beyond a half turn](#156-suhail-travel-gauge) | [Dimensioned Arc](../docs/sketching.md#sketch-a-dimensioned-arc) |
 | Sweep a long circular bend | [Trim three curved pipes in one edit](#155-elnath-cooling-plate) | [Sweep](../docs/solid-modeling.md#sweep-around-a-half-turn-or-longer-bend) |
@@ -1949,3 +1950,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. Open a copy and choose **Top**. The blue ring has 54 teeth. The sun and each of the three planets have 18 teeth.
 2. In **Model → Parameters…**, change `sun_angle` from **0° to 30°**. Watch the pockets. Each planet rotates 30° clockwise on its own pin and the ring rotates 10° clockwise. Parameter formulas set the angles with the carrier held still.
 3. Change `rim_stock` from **9 mm to 13 mm**. The outside diameter grows from **131 mm to 139 mm**. The 108 mm pitch diameter and all three pin locations stay fixed.
+
+### 158 Regor Keyed Hub
+
+[Editable keyed hub](158%20Regor%20Keyed%20Hub.maccad) · [Dimensioned Keyway](../docs/sketching.md#sketch-a-keyed-shaft-or-bore) · [MCP](../docs/mcp.md#sketch-a-keyed-shaft-and-matching-hub)
+
+| 6 mm key | 14 mm key |
+| --- | --- |
+| [![A copper key between a silver shaft and its bronze bushing](screenshots/158-regor.png)](screenshots/158-regor.png) | [![A wider key seated in matching slots in the shaft and bushing](screenshots/158-regor-wide.png)](screenshots/158-regor-wide.png) |
+
+1. Open a copy and choose **Top**. Find the copper key between the silver shaft and the bronze bushing.
+2. In **Model → Parameters…**, change `key_width` from **6 mm to 14 mm**. The slot in the shaft widens to **14.2 mm** and the slot in the bushing widens to **14.3 mm**.
+3. In **Measure → Interference**, compare **Parallel key** with **Slotted shaft**, then with **Keyed bushing**. The minimum gaps remain **0.10 mm** and **0.15 mm**, respectively.

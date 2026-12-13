@@ -198,6 +198,16 @@ In [Algol Timing Plate](../Examples/README.md#147-algol-timing-plate) two sketch
 
 In [Aldebaran Twin Coupler](../Examples/README.md#148-aldebaran-twin-coupler) the shaft and both sockets share a named dimension. See [D shafts through MCP](mcp.md#sketch-a-d-shaft-or-double-d-bore) for the profile fields.
 
+## Sketch a keyed shaft or bore
+
+1. Open **Dimensioned Keyway** under **Precision tools** in Sketch, or find it with Command-K. Enter the center, shaft diameter, key width, and side.
+2. Set **Center to floor**, the distance from the center to the flat bottom of the slot. For a **shaft**, place the flat inside the circle where both side walls can reach the rim. With a 20 mm diameter and a 6 mm width, try a **7 mm** offset. Choose **Add Dimensioned Keyway**, then finish the sketch and **Extrude** it.
+3. For a **bore**, use a flat beyond the circle. With the same diameter and width, use a **12 mm** offset. **Cut** this sketch through the hub to make a round opening with a rectangular recess.
+
+The opening must be narrower than the diameter. Leave at least 0.001 mm between the center and the flat. For a shaft, leave at least 0.001 mm of straight wall at either side of the slot. For a bore, extend the flat at least 0.001 mm beyond the radius.
+
+In [Regor Keyed Hub](../Examples/README.md#158-regor-keyed-hub) the key, shaft and bore share a width parameter. Each slot includes a different allowance. See [Keyways through MCP](mcp.md#sketch-a-keyed-shaft-and-matching-hub).
+
 ## Offset a sketch plane
 
 1. Start a sketch on a datum, planar face, or construction plane, or edit an existing sketch. In **Plane offset**, enter a signed length or a named parameter expression. Positive offsets follow the displayed normal.

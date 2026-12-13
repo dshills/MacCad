@@ -4,6 +4,129 @@ import simd
 import XCTest
 
 final class ShaftProfileTests: XCTestCase {
+    func testKeywayConstrainedRecessAndProjectingBoreKeepCurveIDsAcrossEdits() throws {
+        let directions: [(SketchDraft.ShaftFlat, Point2)] = [
+            (.top, Point2(0, 1)), (.right, Point2(1, 0)), (.bottom, Point2(0, -1)), (.left, Point2(-1, 0))
+        ]
+        for (side, normal) in directions {
+            var draft = SketchDraft()
+            let ids = try draft.positionedKeyway(center: .zero, radius: 10, width: 6, offset: 8, side: side)
+            let entities = draft.entities.map(\.id)
+            let encoder = JSONEncoder(), decoder = JSONDecoder()
+            draft = SketchDraft(
+                entities: try decoder.decode([SketchEntity].self, from: encoder.encode(draft.entities)),
+                constraints: try decoder.decode([SketchConstraint].self, from: encoder.encode(draft.constraints))
+            )
+            draft.constraints.reverse()
+            let edits: [(Point2, Double, Double, Double)] = [
+                (.zero, 10, 6, 8), (Point2(-12, 18), 4, 2, 7), (Point2(9, -5), 25, 48, 1)
+            ]
+            for (center, radius, width, offset) in edits {
+                let changes: [CADID: SketchConstraint.Value] = [
+                    ids.anchor: .point(center), ids.radius: .scalar(radius), ids.width: .scalar(width), ids.offset: .scalar(offset)
+                ]
+                for i in draft.constraints.indices {
+                    if let change = changes[draft.constraints[i].id] { draft.constraints[i].value = change }
+                }
+                let solved = try SketchSolver().solve(draft)
+                XCTAssertEqual(solved.status, .fullyConstrained)
+                XCTAssertEqual(solved.degreesOfFreedom, 0)
+                draft = solved.sketch
+                XCTAssertEqual(draft.entities.map(\.id), entities)
+                XCTAssertEqual(draft.dimensionedKeyways(), [ids])
+                let edges = draft.entities.filter(\.contributesToProfile).map(\.curve)
+                guard edges.count == 4, case .line(let p, let q) = edges[1],
+                      case .arc(let origin, let r, _, let sweep) = edges[3] else { return XCTFail("Expected a keyed shaft.") }
+                XCTAssertLessThan(simd_distance(origin, center), 1e-8)
+                XCTAssertEqual(r, radius, accuracy: 1e-8)
+                XCTAssertLessThan(simd_distance((p + q) / 2, center + offset * normal), 1e-8)
+                XCTAssertLessThan(simd_distance(q - p, width * Point2(-normal.y, normal.x)), 1e-8)
+                let angle = asin(width / (2 * radius))
+                XCTAssertEqual(sweep, 2 * .pi - 2 * angle, accuracy: 1e-8)
+                let mouth = sqrt(radius * radius - width * width / 4)
+                let segment = radius * radius * angle - width * mouth / 2
+                let expected = Double.pi * radius * radius - segment + width * (offset - mouth)
+                let regions = try SketchRegions.find(in: draft)
+                XCTAssertEqual(regions.count, 1)
+                XCTAssertEqual(try XCTUnwrap(regions.first).area, expected, accuracy: 1e-5)
+            }
+        }
+    }
+
+    func testKeywayMirrorSwapsAxesAndEditsOnlyTheReflectedFlat() throws {
+        var draft = SketchDraft()
+        let ids = try draft.positionedKeyway(center: Point2(0, 20), radius: 5, width: 6, offset: 3)
+        let axis = SketchEntity(.line(.zero, Point2(10, 10)), construction: true)
+        draft.entities.append(axis)
+        let copy = try draft.mirror(Set(draft.entities.map(\.id)), across: axis.id)
+        var edited = copy.draft
+        let offset = try XCTUnwrap(copy.constraintIDs[ids.offset])
+        let index = try XCTUnwrap(edited.constraints.firstIndex { $0.id == offset })
+        edited.constraints[index].value = .scalar(7)
+        let result = try SketchSolver().solve(edited)
+        XCTAssertTrue(result.status.accepted)
+        XCTAssertEqual(result.sketch.dimensionedKeyways().count, 2)
+        let original = draft.entities[1].id
+        let mirrored = try XCTUnwrap(copy.entityIDs[original])
+        let arc = try XCTUnwrap(copy.entityIDs[draft.entities[3].id])
+        let curves = Dictionary(uniqueKeysWithValues: result.sketch.entities.map { ($0.id, $0.curve) })
+        guard case .line(let start, let end) = curves[original],
+              case .line(let a, let b) = curves[mirrored], case .arc(_, _, _, let turn) = curves[arc] else {
+            return XCTFail("Expected a mirrored flat and major arc.")
+        }
+        XCTAssertLessThan(simd_distance(start, Point2(3, 23)), 1e-8)
+        XCTAssertLessThan(simd_distance(end, Point2(-3, 23)), 1e-8)
+        XCTAssertLessThan(simd_distance(a, Point2(27, 3)), 1e-8)
+        XCTAssertLessThan(simd_distance(b, Point2(27, -3)), 1e-8)
+        XCTAssertLessThan(turn, -.pi)
+        XCTAssertEqual(try SketchRegions.find(in: result.sketch).count, 2)
+    }
+
+    func testKeywaySeedingPreservesAHandDrawnNotchPastTheCenter() throws {
+        var draft = SketchDraft()
+        try draft.positionedKeyway(center: .zero, radius: 5, width: 6, offset: 3)
+        draft.entities[0].curve = .line(Point2(3, 4), Point2(3, -3))
+        draft.entities[1].curve = .line(Point2(3, -3), Point2(-3, -3))
+        draft.entities[2].curve = .line(Point2(-3, -3), Point2(-3, 4))
+        draft.entities[4].curve = .line(.zero, Point2(0, -3))
+        XCTAssertTrue(draft.dimensionedKeyways().isEmpty)
+        let solved = try SketchSolver().solve(draft)
+        XCTAssertEqual(solved.status, .fullyConstrained)
+        guard case .line(let a, let b) = solved.sketch.entities[0].curve else { return XCTFail("Missing wall.") }
+        XCTAssertEqual(a.y, 4, accuracy: 1e-8)
+        XCTAssertEqual(b.y, -3, accuracy: 1e-8)
+    }
+
+    func testKeywayRejectsCollapsedWallsAmbiguousOffsetsAndInvalidEdits() throws {
+        var draft = SketchDraft()
+        let ids = try draft.positionedKeyway(center: .zero, radius: 5, width: 6, offset: 3)
+        let before = draft
+        XCTAssertThrowsError(try draft.positionedKeyway(center: .zero, radius: 5, width: 6, offset: 3))
+        XCTAssertEqual(draft, before)
+        let invalid: [(Point2, Double, Double, Double)] = [
+            (.zero, 5, 0.0009, 3), (.zero, 5, 9.9991, 6), (.zero, 5, 10, 6),
+            (.zero, 5, 6, 0), (.zero, 5, 6, 3.9991), (.zero, 5, 6, 4), (.zero, 5, 6, 4.5),
+            (.zero, 5, 6, 5), (.zero, 5, 6, 5.0009), (.zero, .nan, 6, 3), (.zero, 5, .infinity, 6),
+            (.zero, 5, 6, .nan), (Point2(99_996, 0), 5, 6, 3), (Point2(0, 99_995), 5, 6, 6)
+        ]
+        for (center, radius, width, offset) in invalid {
+            var empty = SketchDraft()
+            XCTAssertThrowsError(try empty.positionedKeyway(center: center, radius: radius, width: width, offset: offset))
+            XCTAssertEqual(empty, SketchDraft())
+        }
+        for (id, value) in [(ids.width, 8.0), (ids.offset, 4.5), (ids.radius, 3.0)] {
+            var edited = before
+            let index = try XCTUnwrap(edited.constraints.firstIndex { $0.id == id })
+            edited.constraints[index].value = .scalar(value)
+            XCTAssertThrowsError(try SketchSolver().solve(edited))
+        }
+        for offset in [3.999, 5.001] {
+            var boundary = SketchDraft()
+            try boundary.positionedKeyway(center: .zero, radius: 5, width: 6, offset: offset)
+            XCTAssertEqual(try SketchSolver().solve(boundary).status, .fullyConstrained)
+        }
+    }
+
     func testShaftFlatAndOpposingFlatsKeepTheirSidesAfterLargeDimensionEdits() throws {
         let solver = SketchSolver()
         for flat in SketchDraft.ShaftFlat.allCases {

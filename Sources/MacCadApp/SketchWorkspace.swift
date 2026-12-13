@@ -691,7 +691,7 @@ final class SketchTools: ObservableObject {
         }
     }
 
-    enum PrecisionInput: Hashable { case dimensionedRectangle, dimensionedSlot, dimensionedArc, dimensionedArcSlot, dimensionedShaft, regularPolygon, roundedRectangle }
+    enum PrecisionInput: Hashable { case dimensionedRectangle, dimensionedSlot, dimensionedArc, dimensionedArcSlot, dimensionedShaft, dimensionedKeyway, regularPolygon, roundedRectangle }
 
     struct PrecisionInputRequest: Equatable {
         let input: PrecisionInput
@@ -3224,6 +3224,21 @@ struct Paper {
 }
 
 extension SceneDocument {
+    func addDimensionedKeyway(centerX: SketchDimensionInput, centerY: SketchDimensionInput,
+                              diameter: SketchDimensionInput, width: SketchDimensionInput,
+                              offset: SketchDimensionInput, side: SketchDraft.ShaftFlat = .top) {
+        editSketchWithFormulas(selectAddedProfile: true) { draft, formulas in
+            let radius = try diameter.asRadius()
+            let dims = try draft.positionedKeyway(center: Point2(centerX.value, centerY.value), radius: radius.value,
+                                                  width: width.value, offset: offset.value, side: side)
+            formulas[.coordinate(dims.anchor, 0)] = centerX.formula
+            formulas[.coordinate(dims.anchor, 1)] = centerY.formula
+            formulas[.scalar(dims.radius)] = radius.formula
+            formulas[.scalar(dims.width)] = width.formula
+            formulas[.scalar(dims.offset)] = offset.formula
+        }
+    }
+
     func addDimensionedShaft(centerX: SketchDimensionInput, centerY: SketchDimensionInput,
                              diameter: SketchDimensionInput, flatOffset: SketchDimensionInput,
                              flat: SketchDraft.ShaftFlat, doubleFlat: Bool = false) {
@@ -3276,6 +3291,7 @@ struct SketchInspector: View {
         case arcX, arcY, arcRadius, arcStart, arcSweep
         case arcSlotX, arcSlotY, arcSlotRadius, arcSlotWidth, arcSlotStart, arcSlotSweep
         case shaftX, shaftY, shaftDiameter, shaftOffset
+        case keywayX, keywayY, keywayDiameter, keywayWidth, keywayOffset
         case polygonX, polygonY, polygonDiameter
         case roundedX, roundedY, roundedWidth, roundedHeight, roundedRadius
     }
@@ -3309,6 +3325,8 @@ struct SketchInspector: View {
         var arcSlotRadius: String, arcSlotWidth: String
         var shaftX = "0", shaftY = "0", shaftDiameter: String, shaftOffset: String
         var shaftFlat = SketchDraft.ShaftFlat.top, shaftDouble = false
+        var keywayX = "0", keywayY = "0", keywayDiameter: String, keywayWidth: String, keywayOffset: String
+        var keywaySide = SketchDraft.ShaftFlat.top
         var shaftDirection: SketchDraft.ShaftFlat {
             guard shaftDouble else { return shaftFlat }
             return shaftFlat == .top || shaftFlat == .bottom ? .top : .right
@@ -3325,6 +3343,8 @@ struct SketchInspector: View {
             arcRadius = Dimensions.format(24, unit: unit)
             arcSlotRadius = Dimensions.format(24, unit: unit); arcSlotWidth = Dimensions.format(8, unit: unit)
             shaftDiameter = Dimensions.format(20, unit: unit); shaftOffset = Dimensions.format(7, unit: unit)
+            keywayDiameter = Dimensions.format(20, unit: unit); keywayWidth = Dimensions.format(6, unit: unit)
+            keywayOffset = Dimensions.format(7, unit: unit)
             polygonDiameter = Dimensions.format(24, unit: unit)
             roundedWidth = Dimensions.format(60, unit: unit); roundedHeight = Dimensions.format(40, unit: unit)
             roundedRadius = Dimensions.format(6, unit: unit)
@@ -3340,6 +3360,7 @@ struct SketchInspector: View {
     @State private var arcInputsExpanded = false
     @State private var arcSlotInputsExpanded = false
     @State private var shaftInputsExpanded = false
+    @State private var keywayInputsExpanded = false
     @State private var polygonInputsExpanded = false
     @State private var roundedInputsExpanded = false
     @State private var inputIssue: InputIssue?
@@ -3405,6 +3426,7 @@ struct SketchInspector: View {
                     case .dimensionedArc: arcInputsExpanded = true; field = .arcX
                     case .dimensionedArcSlot: arcSlotInputsExpanded = true; field = .arcSlotX
                     case .dimensionedShaft: shaftInputsExpanded = true; field = .shaftX
+                    case .dimensionedKeyway: keywayInputsExpanded = true; field = .keywayX
                     case .regularPolygon: polygonInputsExpanded = true; field = .polygonX
                     case .roundedRectangle: roundedInputsExpanded = true; field = .roundedX
                     }
@@ -3646,6 +3668,7 @@ struct SketchInspector: View {
             arcInputs
             arcSlotInputs
             shaftInputs
+            keywayInputs
             DisclosureGroup("Regular Polygon", isExpanded: $polygonInputsExpanded) {
                 let diameterLabel = inputs.polygonSize == .inscribed && inputs.polygonSides.isMultiple(of: 2) ? "Across flats" : "Diameter"
                 VStack(alignment: .leading, spacing: 7) {
@@ -3732,14 +3755,18 @@ struct SketchInspector: View {
         }
     }
 
-    private func shaftDiagram(offsetRatio: Double, flat: SketchDraft.ShaftFlat, doubleFlat: Bool) -> some View {
-        let ink = style.linear, highlight = style.count, guide = style.secondary
-        let rotation: Double = switch flat {
+    private func profileRotation(_ side: SketchDraft.ShaftFlat) -> Double {
+        switch side {
         case .right: 0
         case .bottom: .pi / 2
         case .left: .pi
         case .top: -.pi / 2
         }
+    }
+
+    private func shaftDiagram(offsetRatio: Double, flat: SketchDraft.ShaftFlat, doubleFlat: Bool) -> some View {
+        let ink = style.linear, highlight = style.count, guide = style.secondary
+        let rotation = profileRotation(flat)
         return Canvas { context, size in
             context.translateBy(x: size.width / 2, y: size.height / 2)
             context.rotate(by: .radians(rotation))
@@ -3768,6 +3795,88 @@ struct SketchInspector: View {
             offset.move(to: .zero)
             offset.addLine(to: CGPoint(x: x, y: 0))
             context.stroke(offset, with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+            context.fill(Path(ellipseIn: CGRect(x: -2, y: -2, width: 4, height: 4)), with: .color(guide))
+        }
+    }
+
+    private var keywayInputs: some View {
+        DisclosureGroup("Dimensioned Keyway", isExpanded: $keywayInputsExpanded) {
+            VStack(alignment: .leading, spacing: 7) {
+                Picker("Keyway on", selection: $inputs.keywaySide) {
+                    ForEach(SketchDraft.ShaftFlat.allCases, id: \.self) { side in
+                        Text(side.rawValue.capitalized).tag(side)
+                    }
+                }
+                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                    precisionRow("Center X", label: "Keyway center X", value: $inputs.keywayX, input: .keywayX)
+                    precisionRow("Center Y", label: "Keyway center Y", value: $inputs.keywayY, input: .keywayY)
+                    precisionRow("Diameter", label: "Shaft or bore diameter", value: $inputs.keywayDiameter, input: .keywayDiameter)
+                    precisionRow("Key width", label: "Keyway width", value: $inputs.keywayWidth, input: .keywayWidth)
+                    precisionRow("Center to floor", label: "Keyway center to floor", value: $inputs.keywayOffset, input: .keywayOffset)
+                }
+                if keywayInputsExpanded { keywayPreview }
+                Button("Add Dimensioned Keyway", action: positionedKeyway).disabled(document.isSolvingSketchDraft)
+            }
+        }.id(SketchTools.PrecisionInput.dimensionedKeyway).onSubmit(positionedKeyway)
+    }
+
+    @ViewBuilder private var keywayPreview: some View {
+        let unit = document.unit
+        switch Result(catching: { try keywayGeometry() }) {
+        case .success(let key):
+            let radius = key.diameter.value / 2, offset = key.offset.value
+            let bore = offset > radius
+            HStack(spacing: 10) {
+                keywayDiagram(radius: radius, width: key.width.value, offset: offset)
+                    .frame(width: 84, height: 84).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(bore ? "Bore Keyway" : "Shaft Keyseat").fontWeight(.semibold)
+                    LabeledContent("Depth", value: unit.formatEditableLength(abs(radius - offset)))
+                    LabeledContent(bore ? "Overall span" : "Thickness", value: unit.formatEditableLength(radius + offset))
+                        .help("From the floor through the center to the opposite edge.")
+                }.font(.caption).monospacedDigit()
+            }
+            Text(bore
+                 ? "Cut this profile through a hub. For a shaft, move the floor inside the circle until both sides are recessed."
+                 : "Extrude this profile for a keyed shaft. For a bore cut, set Center to floor above \(unit.formatEditableLength(radius)).")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        case .failure(let error):
+            if inputIssue?.field != (error as? InputIssue)?.field {
+                Text(error.localizedDescription).font(.caption).foregroundStyle(style.invalid)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func keywayDiagram(radius: Double, width: Double, offset: Double) -> some View {
+        let ink = style.linear, highlight = style.count, guide = style.secondary
+        let rotation = profileRotation(inputs.keywaySide)
+        return Canvas { context, size in
+            guard min(size.width, size.height) > 8 else { return }
+            context.translateBy(x: size.width / 2, y: size.height / 2)
+            context.rotate(by: .radians(rotation))
+            context.scaleBy(x: 1, y: -1)
+            let scale = (Double(min(size.width, size.height)) - 8) / (radius + max(radius, offset))
+            let r = radius * scale, half = width * scale / 2, floor = offset * scale
+            context.translateBy(x: min(0, (r - floor) / 2), y: 0)
+            let angle = asin(half / r), lip = r * cos(angle)
+            let circle = Path(ellipseIn: CGRect(x: -r, y: -r, width: 2 * r, height: 2 * r))
+            context.stroke(circle, with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            var slot = Path()
+            slot.move(to: CGPoint(x: lip, y: -half))
+            slot.addLine(to: CGPoint(x: floor, y: -half))
+            slot.addLine(to: CGPoint(x: floor, y: half))
+            slot.addLine(to: CGPoint(x: lip, y: half))
+            var profile = slot
+            profile.addRelativeArc(center: .zero, radius: r, startAngle: .radians(angle), delta: .radians(2 * .pi - 2 * angle))
+            profile.closeSubpath()
+            context.fill(profile, with: .color(ink.opacity(0.2)))
+            context.stroke(profile, with: .color(ink), lineWidth: 1.25)
+            context.stroke(slot, with: .color(highlight), lineWidth: 2)
+            var axis = Path()
+            axis.move(to: .zero)
+            axis.addLine(to: CGPoint(x: floor, y: 0))
+            context.stroke(axis, with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
             context.fill(Path(ellipseIn: CGRect(x: -2, y: -2, width: 4, height: 4)), with: .color(guide))
         }
     }
@@ -3902,20 +4011,27 @@ struct SketchInspector: View {
     @ViewBuilder private var drivingDimensions: some View {
         let dimensions = session.visibleConstraints.filter { $0.kind.hasScalar || $0.kind == .fixPoint }
         if !dimensions.isEmpty {
-            let arcLabels = dimensionedArcLabels
+            let labels = precisionDimensionLabels
             VStack(alignment: .leading, spacing: 7) {
                 Text("Driving dimensions").font(.subheadline.weight(.semibold))
-                ForEach(dimensions) { constraintLine($0, title: arcLabels[$0.id]).id($0.id) }
+                ForEach(dimensions) { constraintLine($0, title: labels[$0.id]).id($0.id) }
                 Divider()
             }
         }
     }
 
-    private var dimensionedArcLabels: [CADID: String] {
-        let arcs = session.draft.dimensionedArcs()
-        guard !arcs.isEmpty else { return [:] }
-        let numbers = Dictionary(uniqueKeysWithValues: session.draft.entities.enumerated().map { ($1.id, $0 + 1) })
+    private var precisionDimensionLabels: [CADID: String] {
         var labels: [CADID: String] = [:]
+        for (index, key) in session.draft.dimensionedKeyways().enumerated() {
+            let name = "Keyway \(index + 1)"
+            labels[key.anchor] = "\(name) center"
+            labels[key.radius] = "\(name) radius"
+            labels[key.width] = "\(name) width"
+            labels[key.offset] = "\(name) center to floor"
+        }
+        let arcs = session.draft.dimensionedArcs()
+        guard !arcs.isEmpty else { return labels }
+        let numbers = Dictionary(uniqueKeysWithValues: session.draft.entities.enumerated().map { ($1.id, $0 + 1) })
         for arc in arcs {
             guard let number = numbers[arc.arc] else { continue }
             let name = "Arc \(number)"
@@ -4430,6 +4546,42 @@ struct SketchInspector: View {
             let shaft = try shaftGeometry()
             document.addDimensionedShaft(centerX: x, centerY: y, diameter: shaft.diameter, flatOffset: shaft.offset,
                                          flat: inputs.shaftDirection, doubleFlat: inputs.shaftDouble)
+        }
+    }
+
+    private func keywayGeometry() throws -> (diameter: SketchDimensionInput, width: SketchDimensionInput, offset: SketchDimensionInput) {
+        let r = Curve.supportedRadiusRange, minimum = SketchConstraint.linearDimensionRange.lowerBound
+        let diameter = try length(inputs.keywayDiameter, field: .keywayDiameter, label: "diameter",
+                                  range: (2 * r.lowerBound)...(2 * r.upperBound))
+        let width = try length(inputs.keywayWidth, field: .keywayWidth, label: "key width",
+                               range: minimum...(diameter.value - minimum))
+        let offset = try length(inputs.keywayOffset, field: .keywayOffset, label: "center-to-floor distance",
+                                range: SketchConstraint.linearDimensionRange)
+        let radius = diameter.value / 2, half = width.value / 2
+        let mouth = sqrt((radius - half) * (radius + half))
+        guard offset.value <= mouth - minimum || offset.value >= radius + minimum else {
+            // Round the suggested bounds into the permitted range at the editor's precision.
+            let step = document.unit.multiplier / 1_000_000
+            let bore = document.unit.formatEditableLength(ceil((radius + minimum) / step) * step)
+            let maxOffset = floor((mouth - minimum) / step) * step
+            let shaft = document.unit.formatEditableLength(maxOffset)
+            let hint = maxOffset >= minimum
+                ? "Use a center-to-floor distance up to \(shaft) for a shaft or at least \(bore) for a bore."
+                : "Use at least \(bore) for a bore. Increase the diameter or reduce the width for a shaft."
+            throw InputIssue(field: .keywayOffset, message: hint)
+        }
+        return (diameter, width, offset)
+    }
+
+    private func positionedKeyway() {
+        guard !document.isSolvingSketchDraft else { return }
+        attempt {
+            let limit = session.draft.coordinateSpace.coordinateLimit
+            let x = try length(inputs.keywayX, field: .keywayX, label: "center X", range: -limit...limit)
+            let y = try length(inputs.keywayY, field: .keywayY, label: "center Y", range: -limit...limit)
+            let key = try keywayGeometry()
+            document.addDimensionedKeyway(centerX: x, centerY: y, diameter: key.diameter, width: key.width,
+                                          offset: key.offset, side: inputs.keywaySide)
         }
     }
 

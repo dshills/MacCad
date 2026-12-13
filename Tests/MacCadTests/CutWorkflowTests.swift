@@ -9566,6 +9566,45 @@ extension CutWorkflowTests {
 }
 
 extension CutWorkflowTests {
+    @MainActor func testKeywayCommandKeepsBoreWidthAndFloorDrivenThroughCutAndReopen() async throws {
+        let (history, stock, _) = try await makeStockHistory(size: Point2(40, 40), thickness: 8)
+        func dimensions(_ diameter: Int, _ width: Int, _ offset: Int) throws -> [DocumentParameter] {
+            try [.init(name: "bore_size", kind: .length, formula: .init("\(diameter) mm", unit: .mm)),
+                 .init(name: "key_width", kind: .length, formula: .init("\(width) mm", unit: .mm)),
+                 .init(name: "floor_offset", kind: .length, formula: .init("\(offset) mm", unit: .mm))]
+        }
+        try await setParameters(dimensions(20, 6, 12), in: history)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        doc.showSketch()
+        XCTAssertEqual(CommandSearch.Command.matching("Dimensioned Keyway", in: doc).first, .dimensionedKeyway)
+        doc.addDimensionedKeyway(centerX: .init(value: 20), centerY: .init(value: 20),
+                                 diameter: try .init(value: 20, formula: .init("bore_size", unit: .mm)),
+                                 width: try .init(value: 6, formula: .init("key_width", unit: .mm)),
+                                 offset: try .init(value: 12, formula: .init("floor_offset", unit: .mm)), side: .right)
+        try await waitUntil { !doc.isSolvingSketchDraft }
+        XCTAssertEqual(doc.sketch?.status, .fullyConstrained)
+        XCTAssertEqual(doc.sketch?.dimensionFormulas.count, 3)
+        await doc.finishSketchAndWait()
+        let profile = try XCTUnwrap(doc.part.package.manifest.features.last)
+        history.open(try await history.prepareOpen(doc.part.package))
+        let cut = try await add(.extrude(.init(distance: 8, mode: .cut, extent: .throughAll)),
+                                inputs: [.profile(profile.id), .target(stock.version)], to: history)
+        try await setParameters(dimensions(24, 8, 15), in: history, checkDownstream: true)
+        let saved = try await roundTrip(history, named: "Keyed hub.maccad")
+        let body = try firstBody(in: saved)
+        XCTAssertEqual(body.id, stock.id)
+        XCTAssertEqual(body.version.featureId, cut.id)
+        // Replace the circular segment beyond the 8 mm chord with the keyway rectangle.
+        let chordX = sqrt(144.0 - 16)
+        let removed = 144 * Double.pi + 8 * 15 - 4 * chordX - 144 * asin(4.0 / 12)
+        XCTAssertEqual(body.scene.properties.volume, (1600 - removed) * 8, accuracy: 1e-4)
+        let solved = try XCTUnwrap(saved.sketches[profile.id]?.solution)
+        XCTAssertEqual(solved.status, .fullyConstrained)
+        let rightmost = solved.sketch.entities.filter(\.contributesToProfile).compactMap { $0.curve.point(.start)?.x }.max()
+        XCTAssertEqual(try XCTUnwrap(rightmost), 35, accuracy: 1e-6)
+    }
+
     @MainActor func testShaftProfileCommandCutsADoubleFlatAndKeepsItsDriversAcrossEdits() async throws {
         let (history, stock, _) = try await makeStockHistory(thickness: 8)
         func sizes(_ diameter: Int, _ flat: Int) throws -> [DocumentParameter] {
