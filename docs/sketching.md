@@ -172,6 +172,15 @@ In Command Search you can also type `make this rectangle 60 x 40 mm`, `make sele
 2. Enter the first cap center, center-to-center distance, and overall width. The angle and lengths accept named parameters. Choose **Add Dimensioned Slot** to add two straight sides and two tangent semicircular caps as a fully constrained profile.
 3. Edit an angled slot using the **Angle** driving dimension in the sketch ledger or the named parameter. The first center stays fixed while the second center rotates about it. Use **Cut** for a slot in stock or **Extrude** to make a slot-shaped solid.
 
+## Sketch a dimensioned arc
+
+1. In Sketch, open **Precision tools → Dimensioned Arc** or press Command-K and search for **Dimensioned Arc**.
+2. Enter the center coordinates, **Radius**, **Start angle** and **Sweep**. The start angle runs counterclockwise from sketch +X. Sweep is the additional counterclockwise turn. Both angles must be greater than 0° and less than 360°. For a start 30° below +X, enter 330°.
+3. Check the preview and choose **Add Dimensioned Arc**. The sketch contains one circular arc and three construction lines that hold its angular dimensions. Finish the sketch.
+4. Use the arc as a [Sweep](solid-modeling.md#sweep-around-a-half-turn-or-longer-bend) or [Path Pattern](solid-modeling.md#pattern-a-body-along-a-sketch-curve) guide. To change its shape, edit the driving dimensions or the named parameters you entered.
+
+In [Suhail Travel Gauge](../Examples/README.md#156-suhail-travel-gauge), a single angle drives both a curved rail and the positions of 13 index shoes. See [Dimensioned Arc through MCP](mcp.md#drive-a-guide-arc-with-dimensions).
+
 ## Sketch a dimensioned arc slot
 
 1. In an open sketch, press **Command-K** and choose **Dimensioned Arc Slot**. Enter the X and Y coordinates of the center of the circular path.

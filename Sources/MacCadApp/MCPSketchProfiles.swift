@@ -6,7 +6,7 @@ extension MacCadMCP {
     static var precisionProfileDefinition: Object {
         let dimension: Object = ["type": ["number", "string"]]
         return modelingObject([
-            "id": string, "shape": choice(["rectangle", "circle", "slot", "arcSlot", "shaft", "roundedRectangle", "regularPolygon"]),
+            "id": string, "shape": choice(["rectangle", "circle", "arc", "slot", "arcSlot", "shaft", "roundedRectangle", "regularPolygon"]),
             "x": dimension, "y": dimension, "width": dimension, "height": dimension, "radius": dimension,
             "anchor": choice(["lowerLeft", "center"]), "centerDistance": dimension,
             "axis": choice(["horizontal", "vertical"]), "angleDegrees": dimension,
@@ -54,6 +54,7 @@ extension MacCadMCP {
             }
         }
         let anchor: CADID
+        var arcID: CADID?
         switch shape {
         case "slot":
             try checkFields(["width", "centerDistance", "axis", "angleDegrees"])
@@ -74,6 +75,16 @@ extension MacCadMCP {
             anchor = dimensions.anchor
             bind("centerDistance", dimensions.centerDistance, span)
             bind("radius", dimensions.radius, radius)
+        case "arc":
+            try checkFields(["radius", "diameter", "startAngleDegrees", "sweepDegrees"])
+            let radius = try circularRadius()
+            let start = try dimension("startAngleDegrees", .angle), sweep = try dimension("sweepDegrees", .angle)
+            let dimensions = try draft.positionedArc(center: origin, radius: radius.value, startAngle: start.value, sweep: sweep.value)
+            arcID = dimensions.arc
+            anchor = dimensions.anchor
+            bind("radius", dimensions.radius, radius)
+            bind("startAngle", dimensions.startAngle, start)
+            bind("sweep", dimensions.sweep, sweep)
         case "arcSlot":
             try checkFields(["pathRadius", "radius", "width", "startAngleDegrees", "sweepDegrees"])
             let width = args.values["width"] != nil
@@ -148,7 +159,7 @@ extension MacCadMCP {
                                                                 orientation: orientation == "vertexRight" ? .vertexRight : .flatBottom)
             anchor = dimensions.anchor
             bind("radius", dimensions.radius, radius)
-        default: throw MCPFailure("Choose rectangle, circle, slot, arcSlot, shaft, roundedRectangle or regularPolygon.")
+        default: throw MCPFailure("Choose rectangle, circle, arc, slot, arcSlot, shaft, roundedRectangle or regularPolygon.")
         }
         drivers["anchor"] = anchor
         for (index, input) in [x, y].enumerated() {
@@ -160,6 +171,7 @@ extension MacCadMCP {
         profiles[alias] = ["shape": shape, "constraintIDs": drivers.mapValues(\.description),
                            "edgeIDs": added.filter(\.contributesToProfile).map { $0.id.description },
                            "constructionIDs": added.filter(\.construction).map { $0.id.description }]
+        if let arcID { profiles[alias]?["arc"] = arcID.description }
         return expressions
     }
 }

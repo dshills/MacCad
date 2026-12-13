@@ -691,7 +691,7 @@ final class SketchTools: ObservableObject {
         }
     }
 
-    enum PrecisionInput: Hashable { case dimensionedRectangle, dimensionedSlot, dimensionedArcSlot, dimensionedShaft, regularPolygon, roundedRectangle }
+    enum PrecisionInput: Hashable { case dimensionedRectangle, dimensionedSlot, dimensionedArc, dimensionedArcSlot, dimensionedShaft, regularPolygon, roundedRectangle }
 
     struct PrecisionInputRequest: Equatable {
         let input: PrecisionInput
@@ -3238,6 +3238,19 @@ extension SceneDocument {
         }
     }
 
+    func addDimensionedArc(centerX: SketchDimensionInput, centerY: SketchDimensionInput,
+                           radius: SketchDimensionInput, startAngle: SketchDimensionInput, sweep: SketchDimensionInput) {
+        editSketchWithFormulas(selectAddedProfile: true) { draft, formulas in
+            let dims = try draft.positionedArc(center: Point2(centerX.value, centerY.value), radius: radius.value,
+                                               startAngle: startAngle.value, sweep: sweep.value)
+            formulas[.coordinate(dims.anchor, 0)] = centerX.formula
+            formulas[.coordinate(dims.anchor, 1)] = centerY.formula
+            formulas[.scalar(dims.radius)] = radius.formula
+            formulas[.scalar(dims.startAngle)] = startAngle.formula
+            formulas[.scalar(dims.sweep)] = sweep.formula
+        }
+    }
+
     func addDimensionedArcSlot(centerX: SketchDimensionInput, centerY: SketchDimensionInput,
                                pathRadius: SketchDimensionInput, width: SketchDimensionInput,
                                startAngle: SketchDimensionInput, sweep: SketchDimensionInput) {
@@ -3260,6 +3273,7 @@ struct SketchInspector: View {
         case rectangleX, rectangleY, width, height
         case centeredDiameter, centerX, centerY, positionedDiameter
         case slotX, slotY, slotDistance, slotWidth, slotAngle
+        case arcX, arcY, arcRadius, arcStart, arcSweep
         case arcSlotX, arcSlotY, arcSlotRadius, arcSlotWidth, arcSlotStart, arcSlotSweep
         case shaftX, shaftY, shaftDiameter, shaftOffset
         case polygonX, polygonY, polygonDiameter
@@ -3290,6 +3304,7 @@ struct SketchInspector: View {
         var slotDirection = SlotDirection.horizontal
         var slotAngle = "45"
         var slotX: String, slotY: String, slotDistance: String, slotWidth: String
+        var arcX = "0", arcY = "0", arcRadius: String, arcStart = "30", arcSweep = "270"
         var arcSlotX = "0", arcSlotY = "0", arcSlotStart = "30", arcSlotSweep = "90"
         var arcSlotRadius: String, arcSlotWidth: String
         var shaftX = "0", shaftY = "0", shaftDiameter: String, shaftOffset: String
@@ -3307,6 +3322,7 @@ struct SketchInspector: View {
             rectanglePlacement = defaultPlacement; roundedPlacement = defaultPlacement
             slotX = Dimensions.format(10, unit: unit); slotY = Dimensions.format(20, unit: unit)
             slotDistance = Dimensions.format(25, unit: unit); slotWidth = Dimensions.format(8, unit: unit)
+            arcRadius = Dimensions.format(24, unit: unit)
             arcSlotRadius = Dimensions.format(24, unit: unit); arcSlotWidth = Dimensions.format(8, unit: unit)
             shaftDiameter = Dimensions.format(20, unit: unit); shaftOffset = Dimensions.format(7, unit: unit)
             polygonDiameter = Dimensions.format(24, unit: unit)
@@ -3321,6 +3337,7 @@ struct SketchInspector: View {
     let planeOffsetFocus: UUID?
     @State private var inputs: PrecisionInputs
     @State private var slotInputsExpanded = false
+    @State private var arcInputsExpanded = false
     @State private var arcSlotInputsExpanded = false
     @State private var shaftInputsExpanded = false
     @State private var polygonInputsExpanded = false
@@ -3385,6 +3402,7 @@ struct SketchInspector: View {
                     switch request.input {
                     case .dimensionedRectangle: field = .rectangleX
                     case .dimensionedSlot: slotInputsExpanded = true; field = .slotX
+                    case .dimensionedArc: arcInputsExpanded = true; field = .arcX
                     case .dimensionedArcSlot: arcSlotInputsExpanded = true; field = .arcSlotX
                     case .dimensionedShaft: shaftInputsExpanded = true; field = .shaftX
                     case .regularPolygon: polygonInputsExpanded = true; field = .polygonX
@@ -3625,6 +3643,7 @@ struct SketchInspector: View {
                 }
                 Button("Add Dimensioned Slot", action: positionedSlot)
             }.id(SketchTools.PrecisionInput.dimensionedSlot).onSubmit(positionedSlot)
+            arcInputs
             arcSlotInputs
             shaftInputs
             DisclosureGroup("Regular Polygon", isExpanded: $polygonInputsExpanded) {
@@ -3753,6 +3772,77 @@ struct SketchInspector: View {
         }
     }
 
+    private var arcInputs: some View {
+        DisclosureGroup("Dimensioned Arc", isExpanded: $arcInputsExpanded) {
+            VStack(alignment: .leading, spacing: 7) {
+                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+                    precisionRow("Center X", label: "Arc center X", value: $inputs.arcX, input: .arcX)
+                    precisionRow("Center Y", label: "Arc center Y", value: $inputs.arcY, input: .arcY)
+                    precisionRow("Radius", label: "Arc radius", value: $inputs.arcRadius, input: .arcRadius)
+                    precisionRow("Start angle (°)", label: "Arc start angle", value: $inputs.arcStart, input: .arcStart)
+                    precisionRow("Sweep (°)", label: "Arc sweep", value: $inputs.arcSweep, input: .arcSweep)
+                }
+                if arcInputsExpanded { arcPreview.frame(height: 84) }
+                Text("Measure from +X and sweep counterclockwise. Enter angles greater than 0° and less than 360°. Use 330° for −30°.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Button("Add Dimensioned Arc", action: positionedArc).disabled(document.isSolvingSketchDraft)
+                    .help("Add an editable center, radius and two angles. The arc can guide a Sweep or Path Pattern.")
+            }
+        }.id(SketchTools.PrecisionInput.dimensionedArc).onSubmit(positionedArc)
+    }
+
+    @ViewBuilder private var arcPreview: some View {
+        if let arc = try? arcGeometry() {
+            let radius = arc.radius.value, start = arc.start.value, sweep = arc.sweep.value
+            HStack(spacing: 10) {
+                arcDiagram(radius: radius, start: start, sweep: sweep)
+                VStack(alignment: .leading, spacing: 4) {
+                    LabeledContent("End angle", value: "\(Dimensions.formatAngle(Curve.positiveAngle(start + sweep)))°")
+                    LabeledContent("Chord", value: document.unit.formatEditableLength(2 * radius * sin(sweep / 2)))
+                    LabeledContent("Arc length", value: document.unit.formatEditableLength(radius * sweep))
+                }.font(.caption).monospacedDigit()
+            }
+        } else {
+            Text("Enter valid dimensions to preview the arc.").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func arcDiagram(radius: Double, start: Double, sweep: Double, width: Double? = nil) -> some View {
+        let ink = style.linear, guide = style.secondary, marker = style.count
+        return Canvas { context, size in
+            let center = CGPoint(x: size.width / 2, y: size.height / 2)
+            let scale = (Double(min(size.width, size.height)) - 10) / (2 * radius + (width ?? 0))
+            let r = radius * scale
+            func point(_ angle: Double) -> CGPoint {
+                CGPoint(x: center.x + r * cos(angle), y: center.y - r * sin(angle))
+            }
+            var guides = Path()
+            for angle in [0, start, start + sweep] {
+                guides.move(to: center)
+                guides.addLine(to: point(angle))
+            }
+            context.stroke(guides, with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            var path = Path()
+            path.addRelativeArc(center: center, radius: r, startAngle: .radians(-start), delta: .radians(-sweep))
+            if let width {
+                let outline = path.strokedPath(StrokeStyle(lineWidth: max(1, width * scale), lineCap: .round))
+                context.fill(outline, with: .color(ink.opacity(0.2)))
+                context.stroke(outline, with: .color(ink), lineWidth: 1.25)
+                context.stroke(path, with: .color(ink), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+            } else {
+                context.stroke(path, with: .color(ink), lineWidth: 2.5)
+                let first = point(start), angle = start + sweep, end = point(angle)
+                context.fill(Path(ellipseIn: CGRect(x: first.x - 3, y: first.y - 3, width: 6, height: 6)), with: .color(marker))
+                var arrow = Path()
+                for delta in [-0.5, 0.5] {
+                    arrow.move(to: end)
+                    arrow.addLine(to: CGPoint(x: end.x + 7 * sin(angle + delta), y: end.y + 7 * cos(angle + delta)))
+                }
+                context.stroke(arrow, with: .color(ink), lineWidth: 2)
+            }
+        }.frame(width: 84).accessibilityHidden(true)
+    }
+
     private var arcSlotInputs: some View {
         DisclosureGroup("Dimensioned Arc Slot", isExpanded: $arcSlotInputsExpanded) {
             VStack(alignment: .leading, spacing: 7) {
@@ -3778,25 +3868,8 @@ struct SketchInspector: View {
         if let slot = try? arcSlotGeometry() {
             let radius = slot.path.value, width = slot.width.value
             let start = slot.start.value, sweep = slot.sweep.value
-            let ink = style.linear, guide = style.secondary
             HStack(spacing: 10) {
-                Canvas { context, size in
-                    let center = CGPoint(x: size.width / 2, y: size.height / 2)
-                    let scale = (Double(min(size.width, size.height)) - 8) / (2 * radius + width)
-                    let r = radius * scale
-                    var guides = Path()
-                    for angle in [0, start, start + sweep] {
-                        guides.move(to: center)
-                        guides.addLine(to: CGPoint(x: center.x + r * cos(angle), y: center.y - r * sin(angle)))
-                    }
-                    context.stroke(guides, with: .color(guide), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                    var path = Path()
-                    path.addRelativeArc(center: center, radius: r, startAngle: .radians(-start), delta: .radians(-sweep))
-                    let outline = path.strokedPath(StrokeStyle(lineWidth: max(1, width * scale), lineCap: .round))
-                    context.fill(outline, with: .color(ink.opacity(0.2)))
-                    context.stroke(outline, with: .color(ink), lineWidth: 1.25)
-                    context.stroke(path, with: .color(ink), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
-                }.frame(width: 84).accessibilityHidden(true)
+                arcDiagram(radius: radius, start: start, sweep: sweep, width: width)
                 VStack(alignment: .leading, spacing: 4) {
                     LabeledContent("Inner R", value: document.unit.formatEditableLength(radius - width / 2))
                     LabeledContent("Outer R", value: document.unit.formatEditableLength(radius + width / 2))
@@ -3829,12 +3902,29 @@ struct SketchInspector: View {
     @ViewBuilder private var drivingDimensions: some View {
         let dimensions = session.visibleConstraints.filter { $0.kind.hasScalar || $0.kind == .fixPoint }
         if !dimensions.isEmpty {
+            let arcLabels = dimensionedArcLabels
             VStack(alignment: .leading, spacing: 7) {
                 Text("Driving dimensions").font(.subheadline.weight(.semibold))
-                ForEach(dimensions) { constraintLine($0).id($0.id) }
+                ForEach(dimensions) { constraintLine($0, title: arcLabels[$0.id]).id($0.id) }
                 Divider()
             }
         }
+    }
+
+    private var dimensionedArcLabels: [CADID: String] {
+        let arcs = session.draft.dimensionedArcs()
+        guard !arcs.isEmpty else { return [:] }
+        let numbers = Dictionary(uniqueKeysWithValues: session.draft.entities.enumerated().map { ($1.id, $0 + 1) })
+        var labels: [CADID: String] = [:]
+        for arc in arcs {
+            guard let number = numbers[arc.arc] else { continue }
+            let name = "Arc \(number)"
+            labels[arc.anchor] = "\(name) center"
+            labels[arc.radius] = "\(name) radius"
+            labels[arc.startAngle] = "\(name) start angle"
+            labels[arc.sweep] = "\(name) sweep"
+        }
+        return labels
     }
 
     @ViewBuilder private var projectedEdges: some View {
@@ -4148,14 +4238,14 @@ struct SketchInspector: View {
         }
     }
 
-    private func constraintLine(_ constraint: SketchConstraint) -> some View {
+    private func constraintLine(_ constraint: SketchConstraint, title: String? = nil) -> some View {
         let id = constraint.id
         let draft = Binding(get: { dimensionDrafts[id] ?? SketchDimensionDraft() }, set: { update in
             if let failure = dimensionFailure, failure.constraint == id,
                dimensionDrafts[id]?[failure.field] != update[failure.field] { dimensionFailure = nil }
             dimensionDrafts[id] = update.isEmpty ? nil : update
         })
-        return ConstraintLine(constraint: constraint, label: label(constraint), unit: document.unit,
+        return ConstraintLine(constraint: constraint, label: title ?? label(constraint), unit: document.unit,
                               draft: draft, failure: dimensionFailure?.constraint == id ? dimensionFailure : nil,
                               formulas: session.dimensionFormulas,
                               coordinateLimit: session.draft.coordinateSpace.coordinateLimit,
@@ -4312,7 +4402,7 @@ struct SketchInspector: View {
         }
     }
 
-    private func slotAngle(_ text: String, field: Input) throws -> SketchDimensionInput {
+    private func precisionAngle(_ text: String, field: Input) throws -> SketchDimensionInput {
         let input: SketchDimensionInput
         do { input = try SketchDimensionInput(text, kind: .angle, unit: document.unit, parameters: document.parameterValues) }
         catch { throw InputIssue(field: field, message: error.localizedDescription) }
@@ -4343,13 +4433,34 @@ struct SketchInspector: View {
         }
     }
 
+    private func arcGeometry() throws -> (radius: SketchDimensionInput, start: SketchDimensionInput, sweep: SketchDimensionInput) {
+        let radius = try length(inputs.arcRadius, field: .arcRadius, label: "radius", range: Curve.supportedRadiusRange)
+        let start = try precisionAngle(inputs.arcStart, field: .arcStart)
+        let sweep = try precisionAngle(inputs.arcSweep, field: .arcSweep)
+        guard 2 * radius.value * sin(sweep.value / 2) > SketchSolver.linearTolerance else {
+            throw InputIssue(field: .arcSweep, message: "Increase the radius or separate the arc endpoints.")
+        }
+        return (radius, start, sweep)
+    }
+
+    private func positionedArc() {
+        guard !document.isSolvingSketchDraft else { return }
+        attempt {
+            let limit = session.draft.coordinateSpace.coordinateLimit
+            let x = try length(inputs.arcX, field: .arcX, label: "center X", range: -limit...limit)
+            let y = try length(inputs.arcY, field: .arcY, label: "center Y", range: -limit...limit)
+            let arc = try arcGeometry()
+            document.addDimensionedArc(centerX: x, centerY: y, radius: arc.radius, startAngle: arc.start, sweep: arc.sweep)
+        }
+    }
+
     private func arcSlotGeometry() throws -> (path: SketchDimensionInput, width: SketchDimensionInput,
                                               start: SketchDimensionInput, sweep: SketchDimensionInput) {
         let r = Curve.supportedRadiusRange
         let path = try length(inputs.arcSlotRadius, field: .arcSlotRadius, label: "path radius", range: r)
         let width = try length(inputs.arcSlotWidth, field: .arcSlotWidth, label: "slot width", range: (2 * r.lowerBound)...(2 * r.upperBound))
-        let start = try slotAngle(inputs.arcSlotStart, field: .arcSlotStart)
-        let sweep = try slotAngle(inputs.arcSlotSweep, field: .arcSlotSweep)
+        let start = try precisionAngle(inputs.arcSlotStart, field: .arcSlotStart)
+        let sweep = try precisionAngle(inputs.arcSlotSweep, field: .arcSlotSweep)
         guard path.value - width.value / 2 >= r.lowerBound else {
             throw InputIssue(field: .arcSlotWidth, message: "Reduce the width or increase the path radius to leave room for the inner arc.")
         }
@@ -4391,7 +4502,7 @@ struct SketchInspector: View {
             let angle: SketchDimensionInput?
             let dims: SketchDraft.SlotDimensions
             if inputs.slotDirection == .atAngle {
-                let input = try slotAngle(inputs.slotAngle, field: .slotAngle)
+                let input = try precisionAngle(inputs.slotAngle, field: .slotAngle)
                 angle = input
                 dims = try addition.positionedSlot(firstCenter: center, centerDistance: distance.value, radius: radius.value,
                                                    angle: input.value)

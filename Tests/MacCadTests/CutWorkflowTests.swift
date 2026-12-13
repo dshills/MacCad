@@ -9490,6 +9490,49 @@ extension CutWorkflowTests {
 }
 
 extension CutWorkflowTests {
+    @MainActor func testDimensionedArcKeepsTheSweptTubeThroughRadiusAndTravelEdits() async throws {
+        let history = makeHistory()
+        func drivers(_ r: Int, _ turn: Int) throws -> [DocumentParameter] {
+            try [.init(name: "turn_radius", kind: .length, formula: .init("\(r) mm", unit: .mm)),
+                 .init(name: "turn_angle", kind: .angle, formula: .init("\(turn) deg", unit: .mm))]
+        }
+        try await setParameters(drivers(22, 90), in: history)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        doc.showSketch()
+        XCTAssertEqual(CommandSearch.Command.matching("Dimensioned Arc", in: doc).first, .dimensionedArc)
+        doc.addDimensionedArc(centerX: .init(value: 7), centerY: .init(value: -4),
+                              radius: try .init(value: 22, formula: .init("turn_radius", unit: .mm)),
+                              startAngle: .init(value: 3 * .pi / 2),
+                              sweep: try .init(value: .pi / 2, formula: .init("turn_angle", unit: .mm)))
+        try await waitUntil { !doc.isSolvingSketchDraft }
+        let sketch = try XCTUnwrap(doc.sketch)
+        XCTAssertEqual(sketch.status, .fullyConstrained)
+        XCTAssertEqual(sketch.dimensionFormulas.count, 2)
+        let path = sketch.draft.entities.filter(\.contributesToProfile)
+        XCTAssertEqual(path.count, 1)
+        let arc = try XCTUnwrap(path.first)
+        await doc.finishSketchAndWait()
+        let route = try XCTUnwrap(doc.part.package.manifest.features.last)
+        history.open(try await history.prepareOpen(doc.part.package))
+        let frame = try SketchFrame.perpendicularToPath(arc.curve, at: .start, in: .init(.xy))
+        let section = Feature(.sketch(.init(frame: frame, draft: .circleDraft(.zero, radius: 3))),
+                              inputs: [.pathNormal(route.id, arc.id, .start)])
+        try await append(section, to: history)
+        let sweep = try await add(.sweep(.init(pathEntityIds: [arc.id], wallThickness: 1)),
+                                  inputs: [.profile(section.id), .profile(route.id)], to: history)
+        let original = try firstBody(in: history)
+        try await setParameters(drivers(32, 270), in: history, checkDownstream: true)
+        let saved = try await roundTrip(history, named: "Angle driven guide.maccad")
+        let body = try firstBody(in: saved)
+        XCTAssertEqual(body.id, original.id)
+        XCTAssertEqual(body.version.featureId, sweep.id)
+        XCTAssertEqual(body.scene.properties.volume, 5 * Double.pi * 32 * 1.5 * Double.pi, accuracy: 1e-4)
+        let moved = try XCTUnwrap(saved.sketches[section.id])
+        XCTAssertEqual(simd_distance(moved.frame.origin, SIMD3(7, -36, 0)), 0, accuracy: 1e-6)
+        XCTAssertEqual(saved.sketches[route.id]?.solution.status, .fullyConstrained)
+    }
+
     @MainActor func testArcSlotPrecisionCommandBindsWidthAndLeavesTheSketchIntactAfterOverlap() async throws {
         let history = makeHistory()
         try await setParameters([.init(name: "clear_width", kind: .length, formula: try .init("6 mm", unit: .mm))], in: history)

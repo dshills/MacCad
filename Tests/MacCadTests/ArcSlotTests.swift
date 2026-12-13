@@ -4,6 +4,92 @@ import simd
 import XCTest
 
 final class ArcSlotTests: XCTestCase {
+    func testDimensionedArcKeepsItsIdentityAcrossCenterRadiusAndReflexAngleEdits() throws {
+        var draft = SketchDraft()
+        let ids = try draft.positionedArc(center: Point2(3, 4), radius: 18, startAngle: .pi / 6, sweep: .pi / 2)
+        let solver = SketchSolver()
+        let initial = try solver.solve(draft)
+        XCTAssertEqual(initial.status, .fullyConstrained)
+        XCTAssertEqual(initial.sketch.entities.filter(\.contributesToProfile).map(\.id), [ids.arc])
+        XCTAssertEqual(initial.sketch.entities.filter(\.construction).count, 3)
+        draft = initial.sketch
+        draft.constraints.reverse()
+        draft.entities.reverse()
+        let cases: [(Point2, Double, Double, Double)] = [
+            (Point2(-13, 28), 34, 315, 270),
+            (Point2(56, 0), 6, 180, 180),
+            (Point2(1, -9), 24, 250, 12),
+            (Point2(-12, 7), 40, 30, 359)
+        ]
+        for (center, radius, degrees, magnitude) in cases {
+            let bearing = degrees * .pi / 180, sweep = magnitude * .pi / 180
+            let values: [CADID: SketchConstraint.Value] = [
+                ids.anchor: .point(center), ids.radius: .scalar(radius),
+                ids.startAngle: .scalar(bearing), ids.sweep: .scalar(sweep)
+            ]
+            for index in draft.constraints.indices {
+                if let value = values[draft.constraints[index].id] { draft.constraints[index].value = value }
+            }
+            let solved = try solver.solve(draft)
+            XCTAssertEqual(solved.status, .fullyConstrained)
+            XCTAssertEqual(solved.degreesOfFreedom, 0)
+            draft = solved.sketch
+            XCTAssertEqual(draft.dimensionedArcs(), [ids])
+            let edge = try XCTUnwrap(draft.entities.first { $0.id == ids.arc })
+            guard case .arc(let c, let r, let start, let turn) = edge.curve else { return XCTFail("Expected an arc.") }
+            XCTAssertLessThan(simd_distance(c, center), 1e-9)
+            XCTAssertEqual(r, radius, accuracy: 1e-9)
+            XCTAssertEqual(start, bearing, accuracy: 1e-9)
+            XCTAssertEqual(turn, sweep, accuracy: 1e-9)
+            let end = try XCTUnwrap(edge.curve.point(.end))
+            let expected = center + radius * Point2(cos(bearing + sweep), sin(bearing + sweep))
+            XCTAssertLessThan(simd_distance(end, expected), 1e-8)
+        }
+        draft.constraints.removeAll { $0.kind == .midpoint }
+        XCTAssertTrue(draft.dimensionedArcs().isEmpty)
+        XCTAssertEqual(try solver.solve(draft).status, .underconstrained)
+    }
+
+    func testDimensionedArcMirrorKeepsItsClockwiseSweepAfterEditing() throws {
+        var draft = SketchDraft()
+        let ids = try draft.positionedArc(center: Point2(4, 20), radius: 5, startAngle: .pi / 6, sweep: .pi / 2)
+        let selected = Set(draft.entities.map(\.id))
+        let axis = SketchEntity(.line(.zero, Point2(10, 0)), construction: true)
+        draft.entities.append(axis)
+        let mirrored = try draft.mirror(selected, across: axis.id)
+        let arc = try XCTUnwrap(mirrored.entityIDs[ids.arc])
+        let sweep = try XCTUnwrap(mirrored.constraintIDs[ids.sweep])
+        var edited = mirrored.draft
+        let index = try XCTUnwrap(edited.constraints.firstIndex { $0.id == sweep })
+        edited.constraints[index].value = .scalar(.pi / 3)
+        let solution = try SketchSolver().solve(edited)
+        XCTAssertTrue(solution.status.accepted)
+        let edge = try XCTUnwrap(solution.sketch.entities.first { $0.id == arc })
+        guard case .arc(let c, _, let start, let turn) = edge.curve else { return XCTFail("Expected a reflected arc.") }
+        XCTAssertLessThan(simd_distance(c, Point2(4, -20)), 1e-8)
+        XCTAssertEqual(start, 11 * .pi / 6, accuracy: 1e-9)
+        XCTAssertEqual(turn, -5 * .pi / 3, accuracy: 1e-9)
+    }
+
+    func testDimensionedArcRejectsInvalidGuidesWithoutChangingTheDraft() throws {
+        var draft = SketchDraft()
+        let ids = try draft.positionedArc(center: .zero, radius: 8, startAngle: .pi / 2, sweep: .pi)
+        let original = draft
+        let invalid: [(Point2, Double, Double, Double)] = [
+            (.zero, 8, .pi / 2, .pi), (.zero, 0.0009, 1, 1), (.zero, .infinity, 1, 1),
+            (.zero, 8, 0, 1), (.zero, 8, .nan, 1), (.zero, 8, 2 * .pi, 1),
+            (.zero, 8, 1, 0), (.zero, 8, 1, -.pi), (.zero, 8, 1, 2 * .pi), (.zero, 8, 1, 1e-8),
+            (Point2(0, 99_995), 8, .pi / 6, .pi)
+        ]
+        for (center, radius, start, sweep) in invalid {
+            XCTAssertThrowsError(try draft.positionedArc(center: center, radius: radius, startAngle: start, sweep: sweep))
+            XCTAssertEqual(draft, original)
+        }
+        let index = try XCTUnwrap(draft.constraints.firstIndex { $0.id == ids.sweep })
+        draft.constraints[index].value = .scalar(2 * .pi - 1e-8)
+        XCTAssertThrowsError(try SketchSolver().solve(draft))
+    }
+
     func testArcSlotKeepsFourAnalyticJoinsAcrossReflexAndBearingEdits() throws {
         var draft = SketchDraft()
         let ids = try draft.positionedArcSlot(center: Point2(2, 6), pathRadius: 18, radius: 4,

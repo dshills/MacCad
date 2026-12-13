@@ -52,7 +52,7 @@ struct CommandSearch: View {
         case makeInstanceIndependent, insertReusablePart, partLibrary, saveBodyToLibrary, saveComponentToLibrary, partsList
         case savedViews, studio, blueprint, section, focusMode, saveOrExport, imageExport(SceneDocument.ImageExportSubject)
         case productConfigurations, manufacturingChecks, modelingWorkflows, dependencyInspector
-        case sketchPattern, sketchCircularPattern, dimensionedRectangle, resizeRectangle, dimensionedSlot, dimensionedArcSlot, dimensionedShaft, regularPolygon, roundedRectangle
+        case sketchPattern, sketchCircularPattern, dimensionedRectangle, resizeRectangle, dimensionedSlot, dimensionedArc, dimensionedArcSlot, dimensionedShaft, regularPolygon, roundedRectangle
         case sketchLocalRequest(SketchLocalRequest)
 
         private struct Spec {
@@ -189,6 +189,7 @@ struct CommandSearch: View {
                     $0.sketchRelationChoices.contains(kind) ? nil : "Select editable lines that can accept this relation"
                 }) { $0.beginSketchRelation(kind) }
             case .dimensionedSlot: Spec("Dimensioned Slot", "slotted hole obround capsule angle anchor center distance sketch", needTool) { $0.sketchTools.openPrecisionInput(.dimensionedSlot) }
+            case .dimensionedArc: Spec("Dimensioned Arc", "parametric arc radius start angle sweep semicircle major arc bend guide rail path pattern precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.dimensionedArc) }
             case .dimensionedArcSlot: Spec("Dimensioned Arc Slot", "curved slot circular radial slotted hole round ends center path radius width start angle sweep precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.dimensionedArcSlot) }
             case .dimensionedShaft: Spec("Dimensioned D Shaft", "D-shaft D-shaped double-D double D shaft round bar opposing flats diameter bore hub motor precision sketch", needTool) { $0.sketchTools.openPrecisionInput(.dimensionedShaft) }
             case .regularPolygon: Spec("Regular Polygon", "hexagon triangle pentagon octagon precision sketch across flats diameter", needTool) { $0.sketchTools.openPrecisionInput(.regularPolygon) }
@@ -289,7 +290,7 @@ struct CommandSearch: View {
             case .modeling(.gearRack): "arrow.left.and.right"
             case .modeling(.helicalCoil): "tornado"
             case .modeling(.bodyPattern), .modeling(.repeatFeature), .sketchPattern: "square.grid.3x3"
-            case .modeling(.pathPattern): "point.topleft.down.to.point.bottomright.curvepath"
+            case .modeling(.pathPattern), .dimensionedArc: "point.topleft.down.to.point.bottomright.curvepath"
             case .modeling(.bodyMirror), .sketchMirror: "arrow.left.and.right.righttriangle.left.righttriangle.right"
             case .modeling, .addComponent, .insertReusablePart: "cube.transparent"
             case .studio: "camera.aperture"
@@ -323,7 +324,7 @@ struct CommandSearch: View {
             case .sketchChamfer: "Chamfer"
             case .sketch: "Sketch"
             case .modeling, .sketchTool(.point), .sketchTool(.line), .sketchTool(.rectangle), .sketchTool(.circle),
-                 .sketchTool(.arc), .sketchTool(.spline), .dimensionedRectangle, .dimensionedSlot, .dimensionedArcSlot,
+                 .sketchTool(.arc), .sketchTool(.spline), .dimensionedRectangle, .dimensionedSlot, .dimensionedArc, .dimensionedArcSlot,
                  .dimensionedShaft, .regularPolygon, .roundedRectangle, .sketchPattern, .sketchCircularPattern,
                  .sketchOutline, .thinExtrude, .thinRevolve, .symmetricRevolve, .twoSidedRevolve: title
             default: nil
@@ -357,7 +358,7 @@ struct CommandSearch: View {
                 entries = SketchTools.Tool.allCases.map(Self.sketchTool) + [
                     .sketchMove, .sketchRotate, .sketchScale, .sketchPattern, .sketchCircularPattern, .sketchFillet, .sketchChamfer,
                     .sketchMirror, .sketchOutline, .projectEdge, .projectFaceBoundary,
-                    .dimensionedRectangle, .resizeRectangle, .dimensionedSlot, .dimensionedArcSlot, .dimensionedShaft, .regularPolygon, .roundedRectangle,
+                    .dimensionedRectangle, .resizeRectangle, .dimensionedSlot, .dimensionedArc, .dimensionedArcSlot, .dimensionedShaft, .regularPolygon, .roundedRectangle,
                     .imageExport(.sketch), .dependencyInspector
                 ]
             } else if document.canStartFeature {

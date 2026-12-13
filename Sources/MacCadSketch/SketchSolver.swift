@@ -591,18 +591,38 @@ private struct ConstraintTopology {
     }
 }
 
+extension SketchDraft {
+    /// Recognize intact arc guides by constraint references, independent of entity or ledger order.
+    public func dimensionedArcs() -> [ArcDimensions] {
+        guard entities.count >= 4, constraints.contains(where: { $0.kind == .angle }),
+              Set(entities.map(\.id)).count == entities.count else { return [] }
+        return ArcProfileRelations(self).guidedArcs(in: self).map(\.dimensions)
+    }
+}
+
 private extension SketchDraft {
     func seedingArcProfiles() throws -> Self {
         guard entities.count >= 3, entities.contains(where: { $0.curve.kind == .arc }),
               constraints.contains(where: { $0.kind == .radius }) else { return self }
-        let hasSlots = entities.count >= 7 && constraints.contains(where: { $0.kind == .concentric })
-            && constraints.contains(where: { $0.kind == .angle })
+        let hasGuides = entities.count >= 4 && constraints.contains(where: { $0.kind == .angle })
+            && constraints.contains(where: { $0.kind == .midpoint })
         let hasFlats = constraints.contains { $0.kind == .horizontalAlignment || $0.kind == .verticalAlignment }
             && constraints.contains(where: { $0.kind == .length })
-        guard hasSlots || hasFlats else { return self }
+        guard hasGuides || hasFlats else { return self }
         let index = ArcProfileRelations(self)
         var result = self
-        if hasSlots { try index.seedArcSlots(in: &result) }
+        if hasGuides {
+            // A directed angle is periodic. Keep the authored winding when an edit
+            // changes a short arc to a major arc or crosses the zero-angle seam.
+            for arc in index.guidedArcs(in: self) {
+                let curves = try guidedArcCurves(center: arc.center, pathRadius: arc.radius, startAngle: arc.bearing,
+                                                  sweep: arc.sweep, baseline: arc.baseline, clockwise: arc.clockwise)
+                for (index, curve) in zip(arc.indices, curves) { result.entities[index].curve = curve }
+            }
+            if entities.count >= 7 && constraints.contains(where: { $0.kind == .concentric }) {
+                try index.seedArcSlots(in: &result)
+            }
+        }
         if hasFlats { try index.seedShaftFlats(in: &result) }
         return result
     }
@@ -623,6 +643,51 @@ private struct ArcProfileRelations {
 
     func mate(_ kind: SketchConstraint.Kind, _ ref: SketchRef, _ role: SketchRef.Role) -> CADID? {
         byFirst[ref]?.first { $0.kind == kind && $0.refs.count == 2 && $0.refs[1].role == role }?.refs[1].entityId
+    }
+
+    func baseline(_ base: SketchRef, in entities: [SketchEntity]) -> Double? {
+        guard let id = base.entityId, let index = positions[id], case .line(let p, let q) = entities[index].curve else { return nil }
+        if relation(.horizontal, [base]) != nil { return q.x > p.x ? 0 : .pi }
+        if relation(.vertical, [base]) != nil { return q.y > p.y ? .pi / 2 : -.pi / 2 }
+        return nil
+    }
+
+    struct GuidedArc {
+        let dimensions: SketchDraft.ArcDimensions
+        let indices: [Int]
+        let center: Point2
+        let radius, bearing, sweep, baseline: Double
+        let clockwise: Bool
+    }
+
+    func guidedArcs(in draft: SketchDraft) -> [GuidedArc] {
+        var arcs: [GuidedArc] = []
+        for bearing in draft.constraints where bearing.kind == .angle && bearing.refs.count == 2 {
+            let base = bearing.refs[0], first = bearing.refs[1]
+            guard let a = base.entityId, let b = first.entityId,
+                  let arc = mate(.coincident, SketchRef(b, .end), .start),
+                  let c = mate(.angle, first, .entity),
+                  let baseline = baseline(base, in: draft.entities) else { continue }
+            let origin = SketchRef(arc, .center)
+            let indices = [arc, a, b, c].compactMap { positions[$0] }
+            guard Set(indices).count == 4, case .arc(_, _, _, let priorTurn) = draft.entities[indices[0]].curve,
+                  indices.dropFirst().allSatisfy({ draft.entities[$0].construction && draft.entities[$0].curve.kind == .line }),
+                  indices.allSatisfy({ relation(.lockCurve, [draft.entities[$0].wholeReference]) == nil }),
+                  relation(.equalLength, [base, first]) != nil,
+                  relation(.midpoint, [origin, base]) != nil,
+                  relation(.coincident, [origin, SketchRef(b, .start)]) != nil,
+                  relation(.coincident, [origin, SketchRef(c, .start)]) != nil,
+                  relation(.coincident, [SketchRef(c, .end), SketchRef(arc, .end)]) != nil,
+                  let anchor = relation(.fixPoint, [origin]), case .point(let center) = anchor.value,
+                  let size = relation(.radius, [SketchRef(arc, .entity)]), case .scalar(let radius) = size.value,
+                  let turn = relation(.angle, [first, SketchRef(c, .entity)]), case .scalar(let sweep) = turn.value,
+                  case .scalar(let startAngle) = bearing.value else { continue }
+            let dimensions = SketchDraft.ArcDimensions(arc: arc, anchor: anchor.id, radius: size.id,
+                                                       startAngle: bearing.id, sweep: turn.id)
+            arcs.append(GuidedArc(dimensions: dimensions, indices: indices, center: center, radius: radius,
+                                  bearing: startAngle, sweep: sweep, baseline: baseline, clockwise: priorTurn < 0))
+        }
+        return arcs
     }
 
     /// A shallow flat has two nearly coincident arc endpoints. Preserve the
@@ -686,13 +751,9 @@ private struct ArcProfileRelations {
         let entities = result.entities
         for bearing in result.constraints where bearing.kind == .angle && bearing.refs.count == 2 {
             let base = bearing.refs[0], first = bearing.refs[1]
-            guard let a = base.entityId, let b = first.entityId, let axis = positions[a],
-                  case .line(let p, let q) = entities[axis].curve, relation(.equalLength, [base, first]) != nil,
+            guard let a = base.entityId, let b = first.entityId, let baseline = baseline(base, in: entities),
+                  relation(.equalLength, [base, first]) != nil,
                   let c = mate(.angle, first, .entity) else { continue }
-            let baseline: Double
-            if relation(.horizontal, [base]) != nil { baseline = q.x > p.x ? 0 : .pi }
-            else if relation(.vertical, [base]) != nil { baseline = q.y > p.y ? .pi / 2 : -.pi / 2 }
-            else { continue }
             let origin = SketchRef(b, .start)
             guard relation(.midpoint, [origin, base]) != nil,
                   relation(.coincident, [origin, SketchRef(c, .start)]) != nil,
@@ -717,8 +778,8 @@ private struct ArcProfileRelations {
                       let join = [SketchRef(loop[i], .end), SketchRef(loop[(i + 1) % loop.count], .start)]
                       return relation(.coincident, join) != nil && relation(.tangentAtJoin, join) != nil
                   }) else { continue }
-            let curves = try result.arcSlotCurves(center: center, pathRadius: pathRadius, radius: radius,
-                                                 startAngle: startAngle, sweep: sweep, baseline: baseline, clockwise: priorTurn < 0)
+            let curves = try result.guidedArcCurves(center: center, pathRadius: pathRadius, slotRadius: radius,
+                                                   startAngle: startAngle, sweep: sweep, baseline: baseline, clockwise: priorTurn < 0)
             for (index, curve) in zip(indices, curves) { result.entities[index].curve = curve }
         }
     }

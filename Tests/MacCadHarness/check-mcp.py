@@ -223,6 +223,7 @@ def check(client, scratch):
     check_solved_sketch(client, scratch)
     check_precision_profiles(client, scratch)
     check_arc_slot(client, scratch)
+    check_dimensioned_arc(client, scratch)
     check_shaft_profile(client, scratch)
     check_resize_rectangle(client, scratch)
     check_sketch_copy(client, scratch)
@@ -1962,6 +1963,80 @@ def check_arc_slot(client, scratch):
     for field, expected in dict(pathRadius=20, radius=3, startAngle=330, sweep=120).items():
         assert math.isclose(values[drivers[field]], expected), values
     client.call("close_document", document=saved["id"])
+
+
+def check_dimensioned_arc(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def parameters(delta):
+        lengths = [("hub_x", 4 + delta), ("hub_y", -3 - delta), ("guide_diameter", 40 + 2 * delta)]
+        angles = [("bearing", 270 + 5 * delta), ("turn", 180 + 10 * delta)]
+        return [dict(name=name, kind=kind, formula=dict(text=f"{value} {unit}", lengthUnit="mm"))
+                for kind, unit, values in [("length", "mm", lengths), ("angle", "deg", angles)] for name, value in values]
+
+    arc = dict(id="bend", shape="arc", x=0, y=0, radius=20, startAngleDegrees=30, sweepDegrees=120)
+    for bad in (dict(diameter=40), dict(startAngleDegrees=0), dict(sweepDegrees=-90), dict(sweepDegrees=360)):
+        preview = call("create_sketch_geometry", revision=0, plane="XY", entities=[], profiles=[dict(arc, **bad)])
+        wait_for_plan(client, doc, preview, "failed")
+
+    driven = dict(id="bend", shape="arc", x="hub_x", y="hub_y", diameter="guide_diameter",
+                  startAngleDegrees="bearing", sweepDegrees="turn")
+    guide = "$route.profiles.bend.arc"
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": dict(parameters=parameters(0))},
+        {"command": "maccad_create_sketch_geometry", "as": "route",
+         "arguments": dict(plane="XY", entities=[], profiles=[driven])},
+        {"command": "maccad_get_sketch", "arguments": dict(sketch="$route", entity=guide, expectedDegreesOfFreedom=0)},
+        {"command": "maccad_create_sketch_geometry", "as": "tube", "arguments": dict(
+            pathNormal=dict(path="$route", segment=guide, position="start"),
+            entities=[dict(id="rim", type="circle", center=[0, 0], radius=2)])},
+        {"command": "maccad_sweep", "arguments": dict(section="$tube", path="$route", startSegment=guide, wallThickness=0.5)},
+        {"command": "maccad_create_sketch", "as": "tab", "arguments": dict(
+            plane="XY", shape="rectangle", origin=[-1, -1], width=2, height=2)},
+        {"command": "maccad_extrude", "as": "seed", "arguments": dict(sketch="$tab", distance=1)},
+        {"command": "maccad_path_pattern", "arguments": dict(target="$seed.bodyID", sketch="$route",
+            entity="$route.profiles.bend.edgeIDs.0", count=3, keepOrientation=True)}]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    _, route, inspection, _, tube, _, _, pattern = plan["results"]
+    profile = route["profiles"]["bend"]
+    assert profile["edgeIDs"] == [profile["arc"]] == tube["segments"] == pattern["segments"]
+    assert set(profile["constraintIDs"]) == {"anchor", "radius", "startAngle", "sweep"}
+    assert inspection["items"][0]["type"] == "arc" and not inspection["items"][0]["construction"]
+
+    def check(result, x, y, radius, bearing, turn):
+        stock = {b["id"]: b for b in result["bodies"]}
+        volume = math.pi * (2**2 - 1.5**2) * radius * math.radians(turn)
+        assert math.isclose(stock[tube["bodyID"]]["volumeMM3"], volume, rel_tol=1e-6)
+        start, end = math.radians(bearing), math.radians(bearing + turn)
+        finish = [x + radius * math.cos(end), y + radius * math.sin(end), 0]
+        call("get_topology", body=tube["bodyID"], kind="face", expectedCount=1,
+             filter=dict(surface="plane", nearPointMM=finish, withinMM=1e-5))
+        dx, dy = radius * (math.cos(end) - math.cos(start)), radius * (math.sin(end) - math.sin(start))
+        assert_body_bounds(stock[pattern["copyBodyIDs"][-1]], [dx-1, dy-1, 0], [dx+1, dy+1, 1], tolerance=1e-5)
+
+    applied = call("apply_plan", planId=plan["planId"])
+    check(applied, 4, -3, 20, 270, 180)
+    updated = call("set_parameters", revision=applied["revision"], parameters=parameters(1))
+    check(updated, 5, -4, 21, 275, 190)
+    steps = [
+        {"command": "maccad_edit_sketch_geometry", "as": "added", "arguments": dict(sketch=route["id"],
+            edits=[dict(type="addProfile", profile=dict(arc, x=100, radius="guide_diameter / 4"))])},
+        {"command": "maccad_get_sketch", "arguments": dict(sketch=route["id"], entity="$added.profiles.bend.arc",
+                                                         expectedDegreesOfFreedom=0)}]
+    add = wait_for_plan(client, doc, call("preview_plan", revision=updated["revision"], steps=steps), "ready")
+    (extra,) = add["results"][-1]["items"]
+    assert extra["id"] != profile["arc"] and math.isclose(extra["radiusMM"], 10.5)
+    call("apply_plan", planId=add["planId"])
+    path = str(scratch / "Dimensioned arc.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    saved = client.call("open_document", path=path)
+    doc = saved["id"]
+    check(saved, 5, -4, 21, 275, 190)
+    call("close_document")
 
 
 def check_shaft_profile(client, scratch):

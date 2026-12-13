@@ -214,6 +214,7 @@ Use the `profiles` array in `maccad_create_sketch_geometry` for standard profile
 | --- | --- |
 | `rectangle` | Use `width` and `height`. The default `anchor` is `lowerLeft`. Use `center` for a fixed center with a construction diagonal. |
 | `circle` | Place the center at `x`, `y`. Supply exactly one of `radius` and `diameter`. Both create a radius constraint. |
+| [`arc`](#drive-a-guide-arc-with-dimensions) | Locate the center at `x`, `y`. Supply `radius` or `diameter`, plus `startAngleDegrees` and `sweepDegrees`. |
 | `roundedRectangle` | `anchor` is `lowerLeft` by default or `center`. Supply overall `width`, `height` and corner `radius`. |
 | `slot` | Locate the first cap center and specify overall `width` and `centerDistance`. Use `axis` of `horizontal` (default) or `vertical`, or specify `angleDegrees` counterclockwise from +X, strictly between 0 and 360. |
 | `arcSlot` | Locate the center of the circular path. Supply `pathRadius`, either `width` or cap `radius`, and both `startAngleDegrees` and `sweepDegrees`. |
@@ -247,6 +248,35 @@ To make the center window and two bores from [Norma](../Examples/README.md#77-no
 ```
 
 Set `gauge_size` to 36 mm with `maccad_set_parameters`. Inspect the constraints returned by `maccad_get_sketch` using the IDs from the original receipt. The window width becomes 42 mm, and each bore radius becomes 18 mm. In the complete example, the bushings and frame follow the same parameter.
+
+#### Drive a guide arc with dimensions
+
+Use `shape: "arc"` in `profiles` to create one fully constrained open curve. The center coordinates, radius or diameter, starting angle from local +X and counterclockwise sweep all accept formulas. Both angles must be strictly between 0° and 360°. Use 330° for a start direction of −30°. For an unconstrained arc with a signed sweep or a 0° start, use `type: "arc"` in `entities`.
+
+Pass these steps to `maccad_preview_plan` to sweep a tube along a semicircle. The guide starts at [4, −23, 0] mm and ends at [4, 17, 0] mm.
+
+```json
+[
+  {"command":"maccad_set_parameters","arguments":{"parameters":[
+    {"name":"guide_diameter","kind":"length","formula":{"text":"40 mm","lengthUnit":"mm"}},
+    {"name":"turn","kind":"angle","formula":{"text":"180 deg","lengthUnit":"mm"}}
+  ]}},
+  {"command":"maccad_create_sketch_geometry","as":"route","arguments":{
+    "plane":"XY","entities":[],"profiles":[
+      {"id":"bend","shape":"arc","x":4,"y":-3,"diameter":"guide_diameter",
+       "startAngleDegrees":270,"sweepDegrees":"turn"}
+    ]}},
+  {"command":"maccad_create_sketch_geometry","as":"tube","arguments":{
+    "pathNormal":{"path":"$route","segment":"$route.profiles.bend.arc","position":"start"},
+    "entities":[{"id":"rim","type":"circle","center":[0,0],"radius":2}]}},
+  {"command":"maccad_sweep","arguments":{
+    "section":"$tube","path":"$route","startSegment":"$route.profiles.bend.arc","wallThickness":0.5}}
+]
+```
+
+Change `turn` to 190° and `guide_diameter` to 42 mm with `maccad_set_parameters`. The same tube now follows a 21 mm radius past the half turn. Its centerline grows from about 62.83 to 69.64 mm.
+
+`$route.profiles.bend.arc` and `$route.profiles.bend.edgeIDs.0` identify the same curve. Use that ID as `entity` in [Path Pattern](#copy-a-body-along-a-sketch-curve) or as the segment in [Sweep](#sweep-a-section-along-a-route). The construction lines are listed separately in `constructionIDs`. Use the `anchor`, `radius`, `startAngle` and `sweep` IDs under `profiles.bend.constraintIDs` to inspect or edit individual dimensions. An `addProfile` sketch edit returns the same fields.
 
 #### Sketch an arc slot
 
@@ -971,7 +1001,7 @@ See [Orion](../Examples/README.md#39-orion-heat-exchanger) for a full 16-segment
 
 #### Sweep a return bend or a major arc
 
-Use a single `arc` with signed `sweepDegrees` for a 180° return or a turn past 180°. Positive angles turn counterclockwise in the sketch plane and negative angles turn clockwise. The arc must be at least 0.001 mm long and turn less than 360° in either direction. Leave clearance between the ends and make the bend radius larger than the section's inward reach. Use a `circle` for a full loop.
+Use a single `arc` entity with signed `sweepDegrees` for a 180° return or a turn past 180°. Positive angles turn counterclockwise in the sketch plane and negative angles turn clockwise. The arc must be at least 0.001 mm long and turn less than 360° in either direction. Leave clearance between the ends and make the bend radius larger than the section's inward reach. Use a `circle` for a full loop. To control the turn with a named angle, [create a dimensioned guide arc](#drive-a-guide-arc-with-dimensions).
 
 To make a U-shaped return, replace the elbow example's route entities with this array. Both lines meet the semicircle tangentially. Keep `startSegment` on `run` to trace all three curves.
 

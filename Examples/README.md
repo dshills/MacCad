@@ -13,6 +13,7 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | Fold and punch stock | [Drive the Phoenix bends](#47-phoenix-folded-heat-sink) | [Clip and notch Merope](#123-merope-roller-cradle) |
 | Form a return | [Fold Maia’s open hems](#126-maia-cassette-rack) | [Curl the Calypso hinge](#130-calypso-hinge) |
 | Hollow curved stock | [Shell the Polaris dome](#124-polaris-sensor-dome) | [Open both ends of Adhara](#127-adhara-spherical-coupling) |
+| Drive a curved guide with dimensions | [Extend a gauge beyond a half turn](#156-suhail-travel-gauge) | [Dimensioned Arc](../docs/sketching.md#sketch-a-dimensioned-arc) |
 | Sweep a long circular bend | [Trim three curved pipes in one edit](#155-elnath-cooling-plate) | [Sweep](../docs/solid-modeling.md#sweep-around-a-half-turn-or-longer-bend) |
 | Set a fixed distance between copies | [Adjust the contact spacing on a rotor](#154-electra-contact-rotor) | [Fixed Pitch](../docs/solid-modeling.md#set-a-fixed-pitch) |
 | Follow a connected route | [Fit more shoes around an oval track](#153-bellatrix-indexing-loop) | [Connected Curves](../docs/solid-modeling.md#follow-connected-curves) |
@@ -1923,3 +1924,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. Open a copy and choose **Top**. Each pipe follows a single **300°** arc. The three outlets line up, while the inlets start 6 mm along the arcs.
 2. In **Model → Parameters…**, change `inlet_trim` from **6 mm to 54 mm**. Each pipe shortens by **48 mm**. The silver bands and the far ends stay fixed.
 3. Compare the openings. The inner inlet moves about **65.5°** around its 42 mm radius, while the outer one moves only **35.3°** around its 78 mm radius.
+
+### 156 Suhail Travel Gauge
+
+[Editable travel gauge](156%20Suhail%20Travel%20Gauge.maccad) · [Dimensioned Arc](../docs/sketching.md#sketch-a-dimensioned-arc) · [MCP](../docs/mcp.md#drive-a-guide-arc-with-dimensions)
+
+| 135° travel | 255° travel |
+| --- | --- |
+| [![Thirteen index shoes over a short silver track](screenshots/156-suhail.png)](screenshots/156-suhail.png) | [![The same shoes spaced farther apart on a longer track](screenshots/156-suhail-wide.png)](screenshots/156-suhail-wide.png) |
+
+1. Open a copy and choose **Top**. The first copper shoe sits at twelve o’clock. The silver marks on the blue bezel are 10° apart.
+2. In **Model → Parameters…**, change `travel` from **135° to 255°**. The track extends counterclockwise and all 13 shoes follow it.
+3. The step between shoes increases from **11.25° to 21.25°**. The track radius stays at **70 mm**. Edit **Adjustable sector** to see the two radial guides that control the turn.
