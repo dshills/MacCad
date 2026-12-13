@@ -1060,4 +1060,14 @@ Edit **Parameters → waist** from **8 mm** to **16 mm**. All eight copper pipes
 
 Set **Parameters → neck** to **36 mm**. All five ducts widen at both intermediate rectangles while the end openings stay fixed. Measure a section at **Z = 54 mm**. Each inner opening grows from 8 to 32 mm wide and remains 20 mm deep.
 
+### 88 Reticulum Ribbon Cooler
+
+[Editable assembly](88%20Reticulum%20Ribbon%20Cooler.maccad) · [Round ports and rounded ducts](../docs/solid-modeling.md#flatten-a-duct-between-round-ports) · [MCP](../docs/mcp.md#loft-along-a-guide-and-shell-a-solid)
+
+| 16 mm ribbons | 34 mm ribbons |
+| --- | --- |
+| [![Five narrow copper passages arch over the cooling fins](screenshots/88-reticulum-narrow.png)](screenshots/88-reticulum-narrow.png) | [![Broader copper passages connect the same round ports](screenshots/88-reticulum-wide.png)](screenshots/88-reticulum-wide.png) |
+
+Set **Parameters → ribbon_width** to **34 mm**. The copper arches broaden, leaving 6 mm between neighbors at the midpoint. The round connections at either end stay fixed. Inspect the **X = 60 mm** section to see the 2 mm walls and rounded corners.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

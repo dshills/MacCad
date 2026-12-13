@@ -3043,15 +3043,9 @@ MCGStatus loftRoundedBody(const std::vector<LoftSection> &stations, bool hasCirc
             openings.push_back(inner);
         }
     }
-    LoftRail rail{};
+    std::vector<MCGCurve> spans;
     if (guide) {
-        const auto axis = basis->normal * (profiles.front().position < profiles.back().position ? 1 : -1);
-        const auto &a = profiles.front().outer, &b = profiles.back().outer;
-        const auto checked = opposite
-            ? readPairedLoftRails(*guide, *opposite, guideFrame, axis, {a.plane, a.width, a.depth, a.radius, a.circular},
-                                  {b.plane, b.width, b.depth, b.radius, b.circular}, thickness, rail)
-            : roundedLoftRail(*guide, guideFrame, a, b, axis, rail);
-        if (checked.code != MCG_OK) { return checked; }
+        if (const auto split = loftGuideSpans(*guide, guideFrame, stations, spans); split.code != MCG_OK) { return split; }
     }
     std::vector<AnalyticBoundaryFace> faces;
     if (const auto caps = addLoftCaps(faces,
@@ -3064,6 +3058,17 @@ MCGStatus loftRoundedBody(const std::vector<LoftSection> &stations, bool hasCirc
         const auto &previous = profiles[index - 1], &next = profiles[index];
         const bool ascending = previous.position < next.position;
         const double height = std::abs(next.position - previous.position);
+        LoftRail rail{};
+        if (guide) {
+            const auto axis = basis->normal * (ascending ? 1 : -1);
+            const auto &a = previous.outer, &b = next.outer;
+            const auto &span = spans[index - 1];
+            const auto checked = opposite
+                ? readPairedLoftRails(span, *opposite, guideFrame, axis, {a.plane, a.width, a.depth, a.radius, a.circular},
+                                      {b.plane, b.width, b.depth, b.radius, b.circular}, thickness, rail)
+                : roundedLoftRail(span, guideFrame, a, b, axis, rail);
+            if (checked.code != MCG_OK) { return checked; }
+        }
         const auto wall = [&](const RoundedLoftLoop &first, const RoundedLoftLoop &last, size_t slot) -> TopoDS_Face {
             const auto side = slot / 2;
             if (guide) {
@@ -3306,8 +3311,8 @@ MCGStatus loftSections(const MCGCurve *curves, size_t curveCount, const MCGLoftS
         }
         if (consumed != curveCount) { return status(MCG_INVALID_INPUT, "Each loft profile must belong to a section.", MCG_INPUT_PROFILE); }
         const double thickness = requestedThickness.value_or(0);
-        if (guide && sectionCount != 2 && (opposite || hasPolygons || hasRounded || (hasRectangles && hasCircles))) {
-            return status(MCG_UNSUPPORTED_TOPOLOGY, "For three or more guided sections, use circles or aligned sharp rectangles with one continuous cubic guide.", MCG_INPUT_PATH);
+        if (guide && sectionCount != 2 && (opposite || hasPolygons || (hasRectangles && hasCircles))) {
+            return status(MCG_UNSUPPORTED_TOPOLOGY, "For three or more guided sections, use one cubic guide with sharp rectangles alone, or with circles and rounded rectangles.", MCG_INPUT_PATH);
         }
         if (hasPolygons) { return loftPolygonalBody(stations, thickness, seed, out, guide, guideFrame, opposite); }
         if (hasRounded) { return loftRoundedBody(stations, hasCircles, thickness, seed, out, guide, guideFrame, opposite); }

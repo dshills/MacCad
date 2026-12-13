@@ -4109,3 +4109,7 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 ## Four-section rectangular guide
 
 - On [Volans](../../Examples/README.md#87-volans-diverter), change neck from 12 to 36 mm. At Z = 54 mm confirm all five section centroids shift from X = 11 to −1 mm and each area increases from 128 to 224 mm². Reopen, compare duct IDs, check interference and export STEP.
+
+## Rounded ducts between circular ports
+
+- Set ribbon_width on [Reticulum](../../Examples/README.md#88-reticulum-ribbon-cooler) from 16 to 34 mm. At X = 60 mm verify all five ducts retain a midpoint height of 18 mm and centroids at Z = 23.25 mm. Confirm IDs, volumes and interference checks after reopening, and export STEP.

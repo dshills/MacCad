@@ -770,7 +770,7 @@ In [Octans](../Examples/README.md#70-octans-thermal-bridge) each copper duct con
 
 ### Guide a rounded loft
 
-Draw two aligned rounded rectangles on parallel planes. Their dimensions and radii can differ. Connect equal fractions along corresponding straight sides or the same angle on matching corner arcs. Choose the spline sketch under **Guide Rail**. Each corner remains a quarter circle in a section parallel to the ends. For a hollow duct, keep the wall thinner than either corner radius.
+Draw two to eight aligned rounded rectangles on parallel planes. Their dimensions and radii can differ. Connect equal fractions along corresponding straight sides or the same angle on matching corner arcs. Choose the spline sketch under **Guide Rail**. Each corner remains a quarter circle in a section parallel to the ends. For a hollow duct, keep the wall thinner than every corner radius.
 
 To make the outer strap of [Mira](../Examples/README.md#51-mira-busbar-bridge), center two 12 × 6 mm rounded rectangles with 2.4 mm corners on YZ planes at X = 0 and X = 120 mm, both at Y = −36 and Z = 0 mm. In an XZ sketch at Y = −36 mm, join the top midpoints (0, 3) and (120, 3) with a spline. Put its controls at (40, 51) and (80, 51). The center rises 36 mm halfway across the span.
 
@@ -803,6 +803,19 @@ In [Hadar](../Examples/README.md#76-hadar-air-scoop), a 108 × 42 mm rectangular
 Use **Model → Loft** with two parallel sections in either order. For a simple guide, join the midpoint of a straight side of the rounded rectangle to the circle point facing the same direction. For a corner guide, use a point on a rounded corner and the point at the same angle on the circle. The four straight sides taper to points. Every intermediate section parallel to the ends retains four circular corner arcs.
 
 To try one [Draco](../Examples/README.md#59-draco-bellmouth-array) duct, draw a Ø18 mm circle centered at (52, 0) on XY. At Z = 84 mm center a 30 × 22 mm rounded rectangle with 6 mm corner radii at (74, 0). On XZ, draw a cubic spline from (61, 0) to (89, 84) with controls near (94.333, 28) and (103.667, 56). Select that sketch as **Guide Rail**. Set **Hollow Loft** to 2 mm. The XY section at Z = 42 mm has a 24 × 20 mm outside profile with 7.5 mm corner radii.
+
+### Flatten a duct between round ports
+
+One guide can carry a hollow passage through two to eight rounded rectangles and circles. Use aligned profiles. Connect the straight side midpoints to the corresponding circle points or follow matching angles on the corner arcs.
+
+In [Reticulum](../Examples/README.md#88-reticulum-ribbon-cooler), each end is a 24 mm diameter circle centered at the origin of its YZ sketch. Put the ends at X = 0 and 120 mm. Add the following two rounded rectangles, centered at Y = 0. All dimensions are in millimeters.
+
+| X | Center Z | Width | Height | Corner radius |
+| ---: | ---: | ---: | ---: | ---: |
+| 40 | 20 | ribbon_width | 20 | 5 |
+| 80 | 22 | ribbon_width | 16 | 4 |
+
+Draw the upper guide on XZ through (0, 12) and (120, 12), with controls at (40, 39) and (80, 39). The guide touches both rounded tops at Z = 30 mm. Use a 2 mm hollow wall. At X = 60 mm the outside height is 18 mm and the top reaches Z = 32.25 mm at either width.
 
 ### Control a rounded transition with paired guides
 

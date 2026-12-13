@@ -11202,6 +11202,47 @@ final class PhaseThreeTests: XCTestCase {
         }
     }
 
+    @MainActor func testContinuousGuidePreservesBothRoundedStationsBetweenCircularPorts() async throws {
+        let history = makeHistory()
+        let stations: [RoundedLoftStation] = [
+            .circle(center: .zero, radius: 12, z: 0),
+            .init(origin: Point2(0, -10), width: 30, depth: 20, radius: 5, z: 40),
+            .init(origin: Point2(-2, -8), width: 32, depth: 16, radius: 4, z: 80),
+            .circle(center: .zero, radius: 12, z: 120)
+        ]
+        let sections = try stations.map { station -> Feature in
+            if station.isCircle { return Feature.sketch(.circleDraft(radius: station.radius), offset: station.z) }
+            var draft = SketchDraft()
+            try draft.positionedRoundedRectangle(lowerLeft: station.origin, width: station.width,
+                                                  height: station.depth, radius: station.radius)
+            return Feature.sketch(draft, offset: station.z)
+        }
+        let rail = Feature.sketch(SketchDraft(entities: [
+            SketchEntity(.spline(start: Point2(12, 0), control1: Point2(39, 40), control2: Point2(39, 80), end: Point2(12, 120)))
+        ]), on: .xz)
+        var command = ModelCommand(kind: .loft, amount: "")
+        command.loftProfiles = sections.map(\.id)
+        command.loftGuide = rail.id
+        let loft = try command.feature(unit: .mm)
+        try await append(sections + [rail, loft], to: history)
+        let solid = try firstBody(in: history)
+        assertSolid(solid.scene.properties, volume: roundedLoftVolume(stations), volumeAccuracy: 1e-4)
+        let outer = Set(solid.scene.mesh.faceReferences.values)
+        try await editFeature(loft.id, in: history) {
+            $0.inputs.swapAt(0, 3)
+            $0.inputs.swapAt(1, 2)
+            $0.parameters = .hollowLoft(wallThickness: 2)
+        }
+        let reopened = try await roundTrip(history, named: "Shaped airway.maccad")
+        let duct = try firstBody(in: reopened)
+        XCTAssertTrue(outer.isSubset(of: Set(duct.scene.mesh.faceReferences.values)))
+        assertSolid(duct.scene.properties, volume: roundedLoftVolume(stations, wall: 2), volumeAccuracy: 1e-4)
+        let section = try await geometry.section(of: duct.scene.solid, origin: SIMD3(0, 0, 60), normal: SIMD3(0, 0, 1))
+        let cut = try XCTUnwrap(section)
+        XCTAssertEqual(cut.area, stations[1].midpoint(to: stations[2]).area(wall: 2), accuracy: 1e-4)
+        XCTAssertEqual(cut.centroid.x, 32.25 - 15.5, accuracy: 1e-4)
+    }
+
     @MainActor func testRoundedToRoundGuideRailKeepsTangentRimAndHollowPassage() async throws {
         let history = makeHistory()
         let a = RoundedLoftStation(origin: Point2(-12, -8), width: 24, depth: 16, radius: 4, z: 0)
