@@ -3503,6 +3503,79 @@ constexpr double sweepSewingTolerance = 3 * tolerance;
 constexpr double splineSweepTolerance = 3e-8;
 constexpr size_t maximumSweepSegments = 16;
 
+struct ConvexOutline {
+    struct Vertex { gp_Pnt2d point; gp_Vec2d inset; };
+    std::vector<Vertex> vertices;
+    double areaAt(double inset) const { return area - inset * (perimeter - cornerSum * inset); }
+    gp_Pnt2d vertex(size_t i, double inset) const {
+        return vertices[i].point.Translated(vertices[i].inset * inset);
+    }
+    double area = 0, perimeter = 0, cornerSum = 0;
+    double maxInset = std::numeric_limits<double>::infinity();
+};
+
+// Order the authored segments without assuming a start edge or winding. A
+// strictly convex loop has every other vertex on the same side of each edge.
+std::optional<ConvexOutline> convexOutline(const MCGCurve *curves, size_t count) {
+    if (count < 3 || count > 16) { return std::nullopt; }
+    std::vector<std::pair<gp_Pnt2d, gp_Pnt2d>> edges;
+    for (size_t i = 0; i < count; ++i) {
+        const auto &line = curves[i];
+        if (line.kind != MCG_LINE || !localProfilePoint(line.start) || !localProfilePoint(line.end)) { return std::nullopt; }
+        edges.emplace_back(gp_Pnt2d(line.start.x, line.start.y), gp_Pnt2d(line.end.x, line.end.y));
+    }
+    std::vector<gp_Pnt2d> vertices{edges.back().first};
+    auto current = edges.back().second;
+    edges.pop_back();
+    while (!edges.empty()) {
+        auto match = std::find_if(edges.begin(), edges.end(), [&](const auto &e) {
+            return current.Distance(e.first) <= tolerance || current.Distance(e.second) <= tolerance;
+        });
+        if (match == edges.end()) { return std::nullopt; }
+        vertices.push_back(current);
+        current = current.Distance(match->first) <= tolerance ? match->second : match->first;
+        edges.erase(match);
+    }
+    if (current.Distance(vertices.front()) > tolerance) { return std::nullopt; }
+
+    ConvexOutline profile;
+    std::vector<gp_Vec2d> directions;
+    std::vector<double> lengths, corners;
+    double winding = 0;
+    for (size_t i = 0; i < count; ++i) {
+        const auto next = (i + 1) % count;
+        const gp_Vec2d edge(vertices[i], vertices[next]);
+        const double length = edge.Magnitude();
+        if (!loftOpeningFits(length)) { return std::nullopt; }
+        lengths.push_back(length);
+        directions.push_back(edge / length);
+        profile.perimeter += length;
+        profile.area += gp_Vec2d(vertices.front(), vertices[i]).Crossed(edge) / 2;
+        for (size_t j = 0; j < count; ++j) {
+            if (j == i || j == next) { continue; }
+            const double distance = directions.back().Crossed(gp_Vec2d(vertices[i], vertices[j]));
+            if (winding == 0) { winding = std::copysign(1.0, distance); }
+            if (winding * distance <= tolerance) { return std::nullopt; }
+        }
+    }
+    profile.area = std::abs(profile.area);
+    // Each vertex trims both neighboring sides by inset * tan(turn / 2).
+    // Stop as soon as any one end edge would fall below the modeling limit.
+    for (size_t i = 0; i < count; ++i) {
+        const auto &a = directions[(i + count - 1) % count], &b = directions[i];
+        const double factor = std::tan(std::atan2(std::abs(a.Crossed(b)), a.Dot(b)) / 2);
+        corners.push_back(factor);
+        profile.cornerSum += factor;
+        const auto normal = gp_Vec2d(-b.Y(), b.X()) * winding;
+        profile.vertices.push_back({vertices[i], normal + b * factor});
+    }
+    for (size_t i = 0; i < count; ++i) {
+        const auto inset = (lengths[i] - loftMinimumOpening) / (corners[i] + corners[(i + 1) % count]);
+        profile.maxInset = std::min(profile.maxInset, inset);
+    }
+    return profile;
+}
+
 enum class SweepSectionKind { circle, rectangle, roundedRectangle, polygon };
 
 constexpr size_t kindIndex(SweepSectionKind kind) { return static_cast<size_t>(kind); }
@@ -3843,7 +3916,8 @@ bool separatedSweepSpans(const SweepSpan &left, const SweepSpan &right, const st
 }
 
 MCGStatus splineSweepClearance(const std::vector<SweepPathSegment> &segments,
-                               const gp_Vec &normal, double radius, SweepSectionKind kind, bool closed) {
+                               const gp_Vec &normal, double radius, SweepSectionKind kind, bool closed,
+                               double &signedTurn) {
     // Leave room for the pipe surface approximation and the sewn rim.
     const double limit = radius + sweepSewingTolerance;
     std::vector<SweepSpan> spans;
@@ -3860,6 +3934,13 @@ MCGStatus splineSweepClearance(const std::vector<SweepPathSegment> &segments,
         case SweepSpanCheck::good:
             break;
         }
+    }
+    // Each certified spline span turns by less than π, so summing its
+    // signed endpoint angles also handles inflections and loops.
+    for (const auto &span : spans) {
+        if (!span.spline) { continue; }
+        const auto v = span.spline->derivativePoles();
+        signedTurn += std::atan2(normal.Dot(v.front().Crossed(v.back())), v.front().Dot(v.back()));
     }
     // If every tangent has positive projection onto one axis, all offsets
     // are monotone along it because radius times curvature is below one.
@@ -3906,7 +3987,7 @@ MCGStatus splineSweepClearance(const std::vector<SweepPathSegment> &segments,
 
 struct SweepRouteGeometry {
     std::vector<SweepPathSegment> segments;
-    double length = 0, rimDrift = 0;
+    double length = 0, rimDrift = 0, signedTurn = 0;
     bool usesSpline = false;
     bool closed = false;
 };
@@ -3948,6 +4029,7 @@ MCGStatus readSweepRoute(const MCGCurve *path, size_t pathCount, const SketchPla
                               MCG_INPUT_PROFILE);
         }
         route.length += segment.length;
+        if (segment.arc) { route.signedTurn += segment.turn * pathPlane.normal.Dot(gp_Vec(segment.arc->Direction())); }
         if (i) { route.rimDrift += gap + misalignment * rimExtent; }
         route.usesSpline |= segment.spline.has_value();
     }
@@ -3962,7 +4044,7 @@ MCGStatus readSweepRoute(const MCGCurve *path, size_t pathCount, const SketchPla
         }
         route.rimDrift += closingGap + misalignment * rimExtent;
     }
-    return route.usesSpline ? splineSweepClearance(segments, pathPlane.normal, halfWidth, kind, route.closed)
+    return route.usesSpline ? splineSweepClearance(segments, pathPlane.normal, halfWidth, kind, route.closed, route.signedTurn)
                             : sweepClearance(segments, pathPlane.normal, halfWidth, kind, route.closed);
 }
 
@@ -4128,7 +4210,7 @@ template <typename Keys, typename CapAt, typename BuildWalls>
 MCGStatus finishPolygonalSweep(const SweepRouteGeometry &route, const char *seed, const Strings &sectionIDs,
                                const Keys &sourceKeys, bool hollow, bool forward,
                                double area, bool preserveRims, CapAt &&capAt, BuildWalls &&buildWalls,
-                               const char *capFailure, const char *wallFailure, MCGShape **out) {
+                               const char *capFailure, const char *wallFailure, MCGShape **out, double lateralMoment = 0) {
     std::vector<AnalyticBoundaryFace> faces;
     faces.reserve(2 + (hollow ? 2 : 1) * sourceKeys.size() * route.segments.size());
     const auto &first = route.segments.front(), &last = route.segments.back();
@@ -4147,7 +4229,10 @@ MCGStatus finishPolygonalSweep(const SweepRouteGeometry &route, const char *seed
                                 (*outside)[slot], inside ? &(*inside)[slot] : nullptr);
         }
     }
-    return finishAnalyticBody(faces, area * route.length, "sweep", seed, out, sweepSewingTolerance,
+    // During a turn an off-axis strip travels an additional distance
+    // equal to its lateral offset times the signed angle of the bend.
+    const double volume = area * route.length + lateralMoment * route.signedTurn * (forward ? 1 : -1);
+    return finishAnalyticBody(faces, volume, "sweep", seed, out, sweepSewingTolerance,
                               std::max(1e-6, 2 * area * route.rimDrift), preserveRims, cavityFace);
 }
 }
@@ -4207,7 +4292,7 @@ MCGStatus mcg_sweep_polygon(const MCGCurve *section, size_t sides, MCGFrame sect
                             const MCGCurve *path, size_t pathCount, double wallThickness, const char *seed, MCGShape **out) {
     if (const auto header = validateSweepHeader(out, seed, path, pathCount); header.code != MCG_OK) { return header; }
     return guarded([&] {
-        const auto invalid = status(MCG_INVALID_INPUT, "Draw one regular polygon with 3 to 16 sides.", MCG_INPUT_PROFILE);
+        const auto invalid = status(MCG_INVALID_INPUT, "Draw one convex polygon with 3 to 16 straight sides.", MCG_INPUT_PROFILE);
         SketchPlaneGeometry plane, pathPlane;
         if (!section || sides < 3 || sides > 16 || !readSketchPlane(plane, sectionFrame)) { return invalid; }
         if (!readSketchPlane(pathPlane, pathFrame)) { return status(MCG_INVALID_INPUT, "Choose a valid path sketch plane.", MCG_INPUT_PATH); }
@@ -4222,27 +4307,32 @@ MCGStatus mcg_sweep_polygon(const MCGCurve *section, size_t sides, MCGFrame sect
         }
         const gp_Pnt2d origin(sum / (2.0 * sides));
         const auto center = plane.pointAt({origin.X(), origin.Y()});
-        const gp_Vec2d first(origin, gp_Pnt2d(section[0].start.x, section[0].start.y));
-        const double radius = first.Magnitude(), halfAngle = kPi / sides, apothem = radius * std::cos(halfAngle);
-        if (!loftOpeningFits(2 * radius * std::sin(halfAngle))) { return invalid; }
+        const auto profile = convexOutline(section, sides);
+        if (!profile) { return invalid; }
         const bool hollow = wallThickness != 0;
-        const double inner = apothem - wallThickness;
-        if (hollow && (!dimension(wallThickness) || !loftOpeningFits(inner) || !loftOpeningFits(2 * inner * std::tan(halfAngle)))) {
-            return status(MCG_INVALID_INPUT, "Reduce the wall to leave a regular polygon opening.", MCG_INPUT_AMOUNT);
+        if (hollow && (!dimension(wallThickness) || wallThickness > profile->maxInset + 1e-9)) {
+            return status(MCG_INVALID_INPUT, "Reduce the wall to keep every inside edge at least 0.001 mm long.", MCG_INPUT_AMOUNT);
         }
 
         gp_Vec transverse, up;
         if (const auto axes = sweepSectionAxes(plane.normal, pathPlane.normal, transverse, up); axes.code != MCG_OK) { return axes; }
-        std::vector<gp_Pnt2d> vertices, offsets;
-        const double angle = std::atan2(first.Y(), first.X());
-        double halfWidth = 0;
+        std::vector<gp_Pnt2d> vertices, offsets, inset;
+        double halfWidth = 0, radius = 0;
+        const auto coordinates = [&](const gp_Pnt2d &p) {
+            const auto v = plane.x * (p.X() - origin.X()) + plane.y * (p.Y() - origin.Y());
+            return gp_Pnt2d(v.Dot(up), v.Dot(transverse));
+        };
         for (size_t i = 0; i < sides; ++i) {
-            const double theta = angle + 2 * halfAngle * i;
-            const double x = radius * std::cos(theta), y = radius * std::sin(theta);
-            vertices.emplace_back(origin.X() + x, origin.Y() + y);
-            const auto v = plane.x * x + plane.y * y;
-            offsets.emplace_back(v.Dot(up), v.Dot(transverse));
-            halfWidth = std::max(halfWidth, std::abs(v.Dot(transverse)));
+            vertices.push_back(profile->vertices[i].point);
+            offsets.push_back(coordinates(vertices.back()));
+            if (hollow) { inset.push_back(coordinates(profile->vertex(i, wallThickness))); }
+            halfWidth = std::max(halfWidth, std::abs(offsets.back().Y()));
+            radius = std::max(radius, origin.Distance(vertices.back()));
+        }
+        if (gp_Vec2d(vertices[0], vertices[1]).Crossed(gp_Vec2d(vertices[1], vertices[2])) < 0) {
+            std::reverse(vertices.begin(), vertices.end());
+            std::reverse(offsets.begin(), offsets.end());
+            std::reverse(inset.begin(), inset.end());
         }
         // Associate each generated wall with its authored edge, including
         // when the sketch edges were reordered or drawn clockwise.
@@ -4264,15 +4354,24 @@ MCGStatus mcg_sweep_polygon(const MCGCurve *section, size_t sides, MCGFrame sect
                                               SweepSectionKind::polygon, route); clear.code != MCG_OK) { return clear; }
         const bool forward = plane.normal.Dot(route.segments.front().startTangent) > 0;
         const auto rim = [&](const gp_Pnt &point, const gp_Vec &tangent, bool inside) {
-            const double scale = inside ? inner / apothem : 1.0;
             const auto lateral = tangent.Crossed(pathPlane.normal) * (forward ? 1 : -1);
             PolygonLoftRing result;
-            for (const auto &p : offsets) {
-                result.corners.push_back(point.Translated((pathPlane.normal * p.X() + lateral * p.Y()) * scale));
+            for (const auto &p : inside ? inset : offsets) {
+                result.corners.push_back(point.Translated(pathPlane.normal * p.X() + lateral * p.Y()));
             }
             return result;
         };
-        const double area = sides * std::tan(halfAngle) * (hollow ? wallThickness * (apothem + inner) : apothem * apothem);
+        // The path follows the mean of the authored corners. For an
+        // asymmetric section the material centroid need not lie there.
+        const auto moment = [](const std::vector<gp_Pnt2d> &rim) {
+            double sum = 0;
+            for (size_t i = 0; i < rim.size(); ++i) {
+                const auto &a = rim[i], &b = rim[(i + 1) % rim.size()];
+                sum += (a.Y() + b.Y()) * (a.X() * b.Y() - b.X() * a.Y());
+            }
+            return sum / 6;
+        };
+        const double area = profile->area - (hollow ? profile->areaAt(wallThickness) : 0);
         return finishPolygonalSweep(route, seed, ids, keys, hollow, forward, area, false,
             [&](const gp_Pnt &point, const gp_Vec &tangent) {
                 const auto opening = hollow ? rim(point, tangent, true) : PolygonLoftRing{};
@@ -4284,7 +4383,7 @@ MCGStatus mcg_sweep_polygon(const MCGCurve *section, size_t sides, MCGFrame sect
                 return sweepStraightWalls(seg, pathPlane.normal, loop.corners);
             },
             "OCCT could not build the polygon end faces.",
-            "OCCT could not build the polygon walls along this path segment.", out);
+            "OCCT could not build the polygon walls along this path segment.", out, moment(offsets) - moment(inset));
     });
 }
 
@@ -4299,7 +4398,9 @@ MCGStatus mcg_sweep_rectangle(const MCGCurve *section, size_t sectionCount, MCGF
         if (!readSketchPlane(pathPlane, pathFrame)) { return status(MCG_INVALID_INPUT, "Choose a valid path sketch plane.", MCG_INPUT_PATH); }
         const auto basis = loftLineBasis(rectanglePlane, true);
         const auto rectangle = basis ? loftRectangle(rectanglePlane, *basis) : std::nullopt;
-        if (!rectangle) { return invalidSection; }
+        if (!rectangle) {
+            return mcg_sweep_polygon(section, sectionCount, sectionFrame, pathFrame, path, pathCount, wallThickness, seed, out);
+        }
         const Strings edgeIDs(rectangle->edges.begin(), rectangle->edges.end());
         if (edgeIDs.size() != 4 || edgeIDs.count("")) { return invalidSection; }
         const bool hollow = wallThickness != 0;
@@ -7677,79 +7778,6 @@ MCGStatus mcg_intersect_many(const MCGShape *target, const MCGShape *const *tool
 namespace {
 std::optional<MCGStatus> annularShell(const MCGShape &stock, const TopoDS_Face &opening,
                                       double distance, const char *seed, MCGShape **out);
-
-struct ConvexOutline {
-    struct Vertex { gp_Pnt2d point; gp_Vec2d inset; };
-    std::vector<Vertex> vertices;
-    double areaAt(double inset) const { return area - inset * (perimeter - cornerSum * inset); }
-    gp_Pnt2d vertex(size_t i, double inset) const {
-        return vertices[i].point.Translated(vertices[i].inset * inset);
-    }
-    double area = 0, perimeter = 0, cornerSum = 0;
-    double maxInset = std::numeric_limits<double>::infinity();
-};
-
-// Order the authored segments without assuming a start edge or winding. A
-// strictly convex loop has every other vertex on the same side of each edge.
-std::optional<ConvexOutline> convexOutline(const MCGCurve *curves, size_t count) {
-    if (count < 3 || count > 16) { return std::nullopt; }
-    std::vector<std::pair<gp_Pnt2d, gp_Pnt2d>> edges;
-    for (size_t i = 0; i < count; ++i) {
-        const auto &line = curves[i];
-        if (line.kind != MCG_LINE || !localProfilePoint(line.start) || !localProfilePoint(line.end)) { return std::nullopt; }
-        edges.emplace_back(gp_Pnt2d(line.start.x, line.start.y), gp_Pnt2d(line.end.x, line.end.y));
-    }
-    std::vector<gp_Pnt2d> vertices{edges.back().first};
-    auto current = edges.back().second;
-    edges.pop_back();
-    while (!edges.empty()) {
-        auto match = std::find_if(edges.begin(), edges.end(), [&](const auto &e) {
-            return current.Distance(e.first) <= tolerance || current.Distance(e.second) <= tolerance;
-        });
-        if (match == edges.end()) { return std::nullopt; }
-        vertices.push_back(current);
-        current = current.Distance(match->first) <= tolerance ? match->second : match->first;
-        edges.erase(match);
-    }
-    if (current.Distance(vertices.front()) > tolerance) { return std::nullopt; }
-
-    ConvexOutline profile;
-    std::vector<gp_Vec2d> directions;
-    std::vector<double> lengths, corners;
-    double winding = 0;
-    for (size_t i = 0; i < count; ++i) {
-        const auto next = (i + 1) % count;
-        const gp_Vec2d edge(vertices[i], vertices[next]);
-        const double length = edge.Magnitude();
-        if (!loftOpeningFits(length)) { return std::nullopt; }
-        lengths.push_back(length);
-        directions.push_back(edge / length);
-        profile.perimeter += length;
-        profile.area += gp_Vec2d(vertices.front(), vertices[i]).Crossed(edge) / 2;
-        for (size_t j = 0; j < count; ++j) {
-            if (j == i || j == next) { continue; }
-            const double distance = directions.back().Crossed(gp_Vec2d(vertices[i], vertices[j]));
-            if (winding == 0) { winding = std::copysign(1.0, distance); }
-            if (winding * distance <= tolerance) { return std::nullopt; }
-        }
-    }
-    profile.area = std::abs(profile.area);
-    // Each vertex trims both neighboring sides by inset * tan(turn / 2).
-    // Stop as soon as any one end edge would fall below the modeling limit.
-    for (size_t i = 0; i < count; ++i) {
-        const auto &a = directions[(i + count - 1) % count], &b = directions[i];
-        const double factor = std::tan(std::atan2(std::abs(a.Crossed(b)), a.Dot(b)) / 2);
-        corners.push_back(factor);
-        profile.cornerSum += factor;
-        const auto normal = gp_Vec2d(-b.Y(), b.X()) * winding;
-        profile.vertices.push_back({vertices[i], normal + b * factor});
-    }
-    for (size_t i = 0; i < count; ++i) {
-        const auto inset = (lengths[i] - loftMinimumOpening) / (corners[i] + corners[(i + 1) % count]);
-        profile.maxInset = std::min(profile.maxInset, inset);
-    }
-    return profile;
-}
 
 struct ShellSide { gp_Pnt2d first, last; std::string source; };
 struct ShellRound { gp_Pnt2d first, last, middle, center; double radius, span; bool closed; std::string source; };

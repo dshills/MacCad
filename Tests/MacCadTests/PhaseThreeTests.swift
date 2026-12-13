@@ -12275,6 +12275,51 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(Set(mesh.faceReferences.values).count, 38)
     }
 
+    func testUnequalPolygonSweepAccountsForTheMaterialCentroidOnBothSidesOfABend() async throws {
+        let route = SketchEntity(.circle(center: .zero, radius: 20))
+        let frame = SketchFrame(.xz), path = SketchFrame(.xy)
+        let wall = try SweepParameters(pathEntityIds: [route.id], wallThickness: 1)
+        let solid = try SweepParameters(pathEntityIds: [route.id])
+        for sign in [-1.0, 1.0] {
+            let a = 20 - 3 * sign, b = 20 + 3 * sign
+            let draft = SketchDraft.polygon([Point2(a, -7), Point2(b, -3), Point2(b, 3), Point2(a, 7)])
+            let shuffled = [0, 2, 1, 3].map { draft.entities[$0] }
+            let shape = try XCTUnwrap(SweepParameters.sectionProfile(in: .init(entities: shuffled)))
+            XCTAssertEqual(shape.center, Point2(20, 0))
+            // Across the six mm width the height is 10 − sign × 4x/3.
+            // Its first moment about the route is −sign × 24 mm³.
+            let outer = try await geometry.sweep(shuffled, frame: frame, path: [route], pathFrame: path,
+                                                 parameters: solid, id: CADID())
+            let filled = try await geometry.properties(of: outer)
+            XCTAssertEqual(filled.volume, 2 * .pi * (20 * 60 - sign * 24), accuracy: 1e-5)
+            let duct = try await geometry.sweep(shuffled, frame: frame, path: [route], pathFrame: path,
+                                                parameters: wall, id: CADID())
+            let shell = try await geometry.properties(of: duct)
+            let boreArea = 4 * (10 - 2 * sqrt(13.0) / 3)
+            let removed = 2 * Double.pi * (20 * boreArea - sign * 64 / 9)
+            XCTAssertEqual(shell.volume, filled.volume - removed, accuracy: 1e-5)
+        }
+        let crossed = SketchDraft.polygon([Point2(17, -7), Point2(23, 3), Point2(17, 7), Point2(23, -3)])
+        XCTAssertNil(SweepParameters.sectionProfile(in: crossed))
+        let notch = SketchDraft.polygon([Point2(0, 0), Point2(4, 0), Point2(1, 1), Point2(0, 4)])
+        XCTAssertNil(SweepParameters.sectionProfile(in: notch))
+    }
+
+    func testAsymmetricDuctFollowsASplineWithVariableCurvature() async throws {
+        let profile = SketchDraft.polygon([Point2(-3, -7), Point2(3, -3), Point2(3, 3), Point2(-3, 7)])
+        // The degree-elevated parabola has an analytic length and total turn.
+        let curve = SketchEntity(.spline(start: .zero, control1: Point2(12, 0),
+                                         control2: Point2(24, 4), end: Point2(36, 12)))
+        let wall = try SweepParameters(pathEntityIds: [curve.id], wallThickness: 1)
+        let duct = try await geometry.sweep(profile.entities, frame: SketchFrame(.yz), path: [curve],
+                                            pathFrame: SketchFrame(.xy), parameters: wall, id: CADID())
+        let slope = 2.0 / 3.0, length = 18 * (sqrt(1 + slope * slope) + asinh(slope) / slope)
+        let area = 60 - 4 * (10 - 2 * sqrt(13.0) / 3)
+        let expected = area * length + (24 - 64.0 / 9) * atan(slope)
+        let properties = try await geometry.properties(of: duct)
+        XCTAssertEqual(properties.volume, expected, accuracy: 1e-4)
+    }
+
     func testPolygonSweepValidatesWallsAndTightLoopsAcrossSideCounts() async throws {
         let route = SketchEntity(.circle(center: .zero, radius: 20))
         let frame = SketchFrame(.xz), pathFrame = SketchFrame(.xy), id = CADID()

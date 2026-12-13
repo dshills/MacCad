@@ -5,7 +5,7 @@ import simd
 
 extension MacCadMCP {
     static var sweepTool: Tool {
-        tool("sweep", "Preview a solid or hollow Sweep with a circle, rectangle, rounded rectangle or regular polygon (3 to 16 sides). Polygon walls offset perpendicular to each side. Supply a section sketch, path sketch and either ordered segments or startSegment to trace a connected route. For Join or Cut pass one target. Optional wallThickness in mm. Use replace for the complete definition of a saved sweep on its original stock.",
+        tool("sweep", "Preview a solid or hollow Sweep with a circle, rectangle, rounded rectangle or convex polygon (3 to 16 sides, vertex average at the path start). Polygon walls offset perpendicular to each side. Supply a section sketch, path sketch and either ordered segments or startSegment to trace a connected route. For Join or Cut pass one target. Optional wallThickness in mm. Use replace for the complete definition of a saved sweep on its original stock.",
              ["revision": integer, "section": string, "path": string, "segments": strings, "startSegment": string,
               "mode": choice(ExtrudeParameters.Mode.allCases.map(\.rawValue)), "target": string, "featureID": string,
               "wallThickness": number, "wallFormula": string, "replace": string, "name": string],
@@ -29,7 +29,7 @@ extension MacCadMCP {
         }
         guard section != path, let profile = source.sketches[section], let route = source.sketches[path],
               let shape = SweepParameters.sectionProfile(in: profile.solution.sketch) else {
-            throw MCPFailure("Choose a circle, rectangle, rounded rectangle or regular polygon section and a separate path sketch.")
+            throw MCPFailure("Choose a circle, rectangle, rounded rectangle or convex polygon section and a separate path sketch.")
         }
         let mode: ExtrudeParameters.Mode = try args.optional("mode") ?? .newBody
         let target = try extrusionTargets(args, mode: mode, in: source).first

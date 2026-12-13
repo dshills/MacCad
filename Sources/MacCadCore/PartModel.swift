@@ -1257,23 +1257,37 @@ public struct SweepParameters: Codable, Equatable, Sendable {
             }
             return (start, end)
         }
-        if edges.count == profile.count && edges.count != 4 {
-            let count = edges.count
-            let center = edges.reduce(Point2.zero) { $0 + ($1.start + $1.end) } / Double(2 * count)
-            let v = edges[0].start - center
-            let radius = simd_length(v), phase = atan2(v.y, v.x)
-            guard 2 * radius * sin(.pi / Double(count)) >= 0.001 - 1e-9 else { return nil }
+        func polygon() -> SectionProfile? {
+            guard edges.count == profile.count else { return nil }
             var remaining = edges
-            var a = edges[0].start
-            for index in 1...count {
-                let angle = phase + 2 * .pi * Double(index) / Double(count)
-                let b = center + radius * Point2(cos(angle), sin(angle))
-                guard let match = remaining.firstIndex(where: { matches(a, b, $0) }) else { return nil }
-                remaining.remove(at: match)
-                a = b
+            let first = remaining.removeLast()
+            var corners = [first.start], current = first.end
+            while !remaining.isEmpty {
+                guard let index = remaining.firstIndex(where: { near(current, $0.start) || near(current, $0.end) }) else { return nil }
+                corners.append(current)
+                let next = remaining.remove(at: index)
+                current = near(current, next.start) ? next.end : next.start
             }
-            return .polygon(center: center, sides: count, radius: radius)
+            guard near(current, first.start) else { return nil }
+            // Every other corner must lie strictly on the same side of
+            // each edge. This rejects crossed stars as well as notches.
+            var winding: Bool?
+            for i in corners.indices {
+                let next = (i + 1) % corners.count
+                let v = corners[next] - corners[i]
+                guard simd_length(v) >= 0.001 - 1e-9 else { return nil }
+                let normal = simd_normalize(Point2(-v.y, v.x))
+                for j in corners.indices where j != i && j != next {
+                    let distance = simd_dot(normal, corners[j] - corners[i])
+                    if winding == nil { winding = distance > 0 }
+                    guard abs(distance) > SketchSolver.linearTolerance, winding == (distance > 0) else { return nil }
+                }
+            }
+            let center = edges.reduce(Point2.zero) { $0 + ($1.start + $1.end) } / Double(2 * edges.count)
+            let radius = corners.map { simd_distance(center, $0) }.max() ?? 0
+            return .polygon(center: center, sides: edges.count, radius: radius)
         }
+        if edges.count == profile.count && edges.count != 4 { return polygon() }
         guard profile.count == 4 || profile.count == 8,
               edges.count == 4, let longest = edges.max(by: {
             simd_length_squared($0.end - $0.start) < simd_length_squared($1.end - $1.start)
@@ -1336,7 +1350,7 @@ public struct SweepParameters: Codable, Equatable, Sendable {
             guard let side = corners.indices.first(where: { index in
                 let a = corners[index], b = corners[(index + 1) % corners.count]
                 return matches(a, b, edge)
-            }), sides.insert(side).inserted else { return nil }
+            }), sides.insert(side).inserted else { return polygon() }
         }
         return .rectangle(center: midpoint, width: size.x, height: size.y)
     }

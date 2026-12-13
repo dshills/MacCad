@@ -650,7 +650,7 @@ These `maccad_preview_plan` steps build a hollow elbow. The section starts 4 mm 
 ```
 
 - For an open line, arc or spline use `start`, `end`, `distanceFromStart` or `distanceFromEnd`. For a circle use `start`, `quarterTurn`, `halfTurn`, `threeQuarterTurn` or `customAngle` with `angleDegrees`. Add `formula` to drive a distance or custom angle.
-- Center a circle, rectangle, rounded rectangle or regular polygon (3–16 sides) at the section origin. Use `startSegment` to trace up to 16 connected segments, including a closed loop from an interior station. Alternatively pass an ordered `segments` array to limit the sweep. For a single segment, pass just its ID in the array.
+- Center a circle, rectangle, rounded rectangle or convex polygon (3–16 sides) at the section origin. Use `startSegment` to trace up to 16 connected segments, including a closed loop from an interior station. Alternatively pass an ordered `segments` array to limit the sweep. For a single segment, pass just its ID in the array.
 - Omit `wallThickness` for solid stock. To drive a hollow section, supply both `wallThickness` and `wallFormula`. The default `newBody` creates an independent solid. Use `mode` of `join` or `cut` with one `target` and an optional input `featureID`. To redefine a sweep, send its ID as `replace` and a complete definition with the original mode, target and component.
 
 For a hexagonal opening like [Corona](../Examples/README.md#108-corona-tube-bank), use this `profiles` array in the path-normal section sketch and set `entities` to `[]`. Set `wallThickness` to 1.25 for 11.5 mm across the inside flats.
@@ -658,6 +658,18 @@ For a hexagonal opening like [Corona](../Examples/README.md#108-corona-tube-bank
 ```json
 [{"id":"rim","shape":"regularPolygon","x":0,"y":0,"inscribedDiameter":14,"sides":6,"orientation":"flatBottom"}]
 ```
+
+For unequal sides, use a closed chain of `line` entities. The average of the corners must be on the route. These steps reproduce a single [Izar](../Examples/README.md#115-izar-radial-diffuser) duct. Its XZ corners average to (36, 0), matching the start of the XY bend.
+
+```json
+[
+  {"command":"maccad_create_sketch_geometry","as":"route","arguments":{"plane":"XY","entities":[{"id":"bend","type":"arc","center":[80,0],"radius":44,"startAngleDegrees":180,"sweepDegrees":-75}]}},
+  {"command":"maccad_create_sketch_geometry","as":"section","arguments":{"plane":"XZ","entities":[{"id":"floor","type":"line","start":[31,-8],"end":[41,-8]},{"id":"short","type":"line","start":[41,-8],"end":[41,3]},{"id":"roof","type":"line","start":[41,3],"end":[31,13]},{"id":"tall","type":"line","start":[31,13],"end":[31,-8]}]}},
+  {"command":"maccad_sweep","arguments":{"section":"$section","path":"$route","startSegment":"$route.entityIDs.bend","wallThickness":1.25}}
+]
+```
+
+Expect a volume of **3,670.48 mm³**. Set `wallThickness` to 2.75 for **6,888.31 mm³** with the same exterior.
 
 See [Orion](../Examples/README.md#39-orion-heat-exchanger) for a full 16-segment route and two measured tube sizes.
 

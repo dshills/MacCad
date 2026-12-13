@@ -1373,3 +1373,13 @@ Change `vent_flats` from 16 to 10 mm. The metal between neighboring vents widens
 | [![Orange hexagonal shoe and brass dial at the home stop](screenshots/114-aludra-home.png)](screenshots/114-aludra-home.png) | [![Shoe and dial at the far end of the steel guides](screenshots/114-aludra-far.png)](screenshots/114-aludra-far.png) |
 
 In **Assembly Motion**, change **Traverse** from 25 to 125 mm. In **Check Travel**, select **Adaptive**, set **Gap against** to **Datum rail** and enter **0.125 mm** for **Minimum gap**. All four intervals clear. Increase the minimum to **0.13 mm** to see a shortfall at the first position. Apply the move, save a copy and try the return trip.
+
+### 115 Izar Radial Diffuser
+
+[Editable diffuser](115%20Izar%20Radial%20Diffuser.maccad) · [Sweep a polygonal tube](../docs/solid-modeling.md#sweep-a-polygonal-tube) · [MCP](../docs/mcp.md#sweep-a-section-along-a-route)
+
+| 1.25 mm walls | 2.75 mm walls |
+| --- | --- |
+| [![Ten swept orange ducts around a brass-lined hub](screenshots/115-izar-volute.png)](screenshots/115-izar-volute.png) | [![Thicker walls at each trapezoidal outlet](screenshots/115-izar-passages.png)](screenshots/115-izar-passages.png) |
+
+Change `duct_wall` from **1.25 to 2.75 mm**. Look at the two outlets facing you. The opening between each pair of upright walls shrinks from **7.5 to 4.5 mm**. All ten passages retain the same sloping roof and 75° bend. Select **Curved duct** to check its new volume of **6,888.31 mm³**.

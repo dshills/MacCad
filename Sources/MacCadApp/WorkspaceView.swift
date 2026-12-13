@@ -32,7 +32,7 @@ private extension SweepParameters.SectionProfile {
         case .rectangle(_, let width, let height):
             "Rectangle \(Dimensions.format(width, unit: unit)) × \(unit.formatEditableLength(height))"
         case .polygon(_, let sides, let radius):
-            "\(sides)-sided polygon · R\(unit.formatEditableLength(radius))"
+            "\(sides)-sided polygon · max R\(unit.formatEditableLength(radius))"
         case .roundedRectangle(_, let width, let height, let radius):
             "Rounded rectangle \(Dimensions.format(width, unit: unit)) × \(unit.formatEditableLength(height)) · R\(unit.formatEditableLength(radius))"
         }
@@ -3992,7 +3992,7 @@ private struct ModelingInspectorView: View {
         if (3...32).contains(curves.count), curves.allSatisfy({ if case .line = $0.curve { true } else { false } }) {
             return "\(curves.count)-sided profile"
         }
-        return "Choose a circle, rectangle, rounded rectangle or regular polygon"
+        return "Choose a circle, rectangle, rounded rectangle or convex polygon"
     }
 
     private var loftFields: some View {
@@ -4102,7 +4102,7 @@ private struct ModelingInspectorView: View {
             Picker("Result", selection: field(\.mode)) { ForEach(ExtrudeParameters.Mode.allCases, id: \.self) { Text($0.title).tag($0) } }
                 .help("Create a solid, add material along the route, or cut a channel")
             if command.accepts(.target) { bodyRoleField(.target) }
-            Text("Center a circle, rectangle, rounded rectangle or regular polygon (3–16 sides) at the path start. Its sketch plane must be perpendicular to the first segment.")
+            Text("Center a circle, rectangle, rounded rectangle or convex polygon (3–16 sides) at the path start. For polygons, use the average of the corner positions. Its sketch plane must be perpendicular to the first segment.")
                 .font(.caption).foregroundStyle(.secondary)
             Picker("Section", selection: Binding(get: { command.profile }, set: { document.setSweepSection($0) })) {
                 Text("Select a section sketch").tag(nil as CADID?); profileOptions(sweepRole: .section)

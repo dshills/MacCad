@@ -1378,7 +1378,7 @@ public struct PartEvaluator: Sendable {
                                                 startingAt: parameters.pathEntityIds.first) ?? pathSketch.solution.sketch }
             let section = sectionSketch.solution.sketch
             guard let profile = SweepParameters.sectionProfile(in: section) else {
-                throw GeometryFailure(.unsupportedTopology, "Draw one circle, rectangle, rounded rectangle or regular polygon with 3 to 16 sides in the sweep section sketch.",
+                throw GeometryFailure(.unsupportedTopology, "Draw one circle, rectangle, rounded rectangle or convex polygon with 3 to 16 sides in the sweep section sketch.",
                                       fields: .profile)
             }
             let eligible = route.entities.filter(SweepParameters.isPathSegment)
