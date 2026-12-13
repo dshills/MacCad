@@ -628,4 +628,6 @@ Start with a fresh [Argo link blank](#45-argo-transfer-link) before adding the t
 2. Edit **Vent bridge** and choose **Punches (39)…**. The first four rows place the fasteners on runs 1 and 5. Rows on runs 2 and 4 use `wall_rise / 2` to stay halfway up each wall.
 3. Click **Done**, choose **Flat** and preview the **145.844 × 112 mm** blank. Export the outline with bend lines. The DXF has 39 circles and four bend lines. Return to **Folded** or cancel the preview.
 
+On a fresh copy, try the [single-vent MCP edit](../docs/mcp.md#edit-a-saved-sheet). Make the top center vent 4 mm larger than the others. When the shared diameter increases to 9 mm, only that vent reaches 13 mm.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

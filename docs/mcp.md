@@ -950,7 +950,7 @@ Each dimension accepts a number or a formula string. Runs and angles may mix bot
 
 Changing `span` from 30 to 40 mm and `turn` from 60° to 90° produces an **81.938 × 80 mm** blank. Export again after editing to get the new bend locations. The [Phoenix example](../Examples/README.md#47-phoenix-folded-heat-sink) uses formulas for all 16 bends.
 
-Use `preview: true` to check the shape, `flatLength`, `width`, `allowances` and `bendCenters` before applying. Set `flat` to true for a developed blank. To change the saved form, replace the native feature through `maccad_edit_feature`.
+Use `preview: true` to check the shape, `flatLength`, `width`, `allowances` and `bendCenters` before applying. Set `flat` to true for a developed blank. To change a saved form, [preview a sheet edit](#edit-a-saved-sheet) with `flat` set to the desired state.
 
 For a full-scale blank, pass the returned `feature.id` as `featureID` to `maccad_export_flat_dxf` with the document, current revision and absolute `.dxf` path. Set `includeBends` to true to add centerlines on separate BEND_UP and BEND_DOWN layers. The default is a CUT outline only. Export uses the sheet feature before any later machining. See [Sheet Metal](solid-modeling.md#fold-and-unfold-sheet-metal).
 
@@ -963,6 +963,28 @@ Add a `punches` array to `maccad_sheet_metal` or its plan step. Each entry uses 
 ```
 
 Inspect `punches` with `maccad_get_sheet_metal`. Each entry includes its persistent ID, evaluated dimensions and `flatCenter` as [X, Y] in millimeters. The exported CUT circles use those centers whether the solid is folded or flat. See the [Cygnus example](../Examples/README.md#48-cygnus-vent-bridge).
+
+### Edit a saved sheet
+
+Call `maccad_edit_sheet_metal` with the current `document`, `revision`, `featureID` and only the fields that should change. A new formula replaces the existing link on that field. A number fixes the dimension. Omitted fields retain their values or formulas.
+
+| Field | Change |
+| --- | --- |
+| `flat` | `true` unfolds the strip. `false` folds it. |
+| `width`, `thickness`, `insideRadius`, `kFactor` | Change one or more stock dimensions. |
+| `runEdits` | Set existing lengths with entries like `{"run":2,"length":"span / 2"}`. |
+| `bendEdits` | Set signed angles with entries like `{"bend":1,"degrees":-60}`. |
+| `punchEdits` | Use `action` of `add` with a complete punch, `update` with its ID and changed values, or `remove` with just its ID. |
+
+Use one-based run and bend numbers and edit each row or punch at most once per call. Query `maccad_plan_status` until the plan is ready. Review the resulting blank, bend positions and punch coordinates before calling `maccad_apply_plan` or `maccad_cancel_plan`. In a longer plan, use a subsequent `maccad_get_sheet_metal` step to inspect the staged result. An independent read always sees the committed model.
+
+Try [Cygnus](../Examples/README.md#48-cygnus-vent-bridge) on a fresh copy. Inspect **Vent bridge** with `maccad_get_sheet_metal`. Find the punch on run 3 with `along` 24 and `across` 56. Use its ID in this edit.
+
+```json
+{"punchEdits":[{"action":"update","id":"<punch UUID>","diameter":"vent_diameter + 4 mm"}]}
+```
+
+Apply the plan. The center vent grows from 8 to 12 mm and the folded cover volume falls to **28,942.177 mm³**. Preview `{"flat":true}` and cancel. Set `vent_diameter` to **9 mm**. The center now measures **13 mm**, the other 34 vents measure **9 mm**, and all four mounting holes remain **7 mm**.
 
 ### Inspect and export bend stations
 

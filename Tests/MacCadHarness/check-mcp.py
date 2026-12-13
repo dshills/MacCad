@@ -102,7 +102,7 @@ def check(client, scratch):
             "maccad_move_bodies",
             "maccad_measure_section",
             "maccad_get_sketch",
-            "maccad_get_sheet_metal", "maccad_export_bend_csv", "maccad_export_flat_dxf",
+            "maccad_get_sheet_metal", "maccad_edit_sheet_metal", "maccad_export_bend_csv", "maccad_export_flat_dxf",
             "maccad_capture_targets", "maccad_boolean", "maccad_split_body", "maccad_body_mirror", "maccad_body_pattern", "maccad_list_motions", "maccad_set_motion",
             "maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole",
             "maccad_create_sketch_geometry", "maccad_edit_sketch_geometry", "maccad_fillet", "maccad_chamfer"} <= {
@@ -5090,8 +5090,48 @@ def check_sheet_metal(client, scratch):
     flat = client.call("edit_feature", **ref, revision=changed["revision"], action="replace", feature=feature)
     assert flat["bodies"][0]["id"] == made["bodies"][0]["id"]
     assert math.isclose(flat["bodies"][0]["volumeMM3"], 160 * result["flatLength"] - 20.5 * math.pi)
+    ref = dict(document=document, featureID=made["feature"]["id"])
+    rev = flat["revision"]
+    original = client.call("get_sheet_metal", **ref)
+    first, second = [p["id"] for p in original["punches"]]
+    for bad in [dict(runEdits=[dict(run=1, length=8), dict(run=1, length=10)]),
+                dict(bendEdits=[dict(bend=3, degrees=40)]), dict(thickness="turn"),
+                dict(punchEdits=[dict(action="remove", id=first, run=2)]),
+                dict(punchEdits=[dict(action="update", id=second, diameter=100)])]:
+        plan = client.call("edit_sheet_metal", **ref, revision=rev, **bad)
+        wait_for_plan(client, document, plan, "failed")
+    assert client.call("get_sheet_metal", **ref) == original
+    changes = dict(flat=False, runEdits=[dict(run=3, length="span / 2 + 2 mm")],
+                   bendEdits=[dict(bend=2, degrees="-turn / 2")], kFactor=0.5,
+                   punchEdits=[dict(action="remove", id=first), dict(action="update", id=second, across=25),
+                               dict(action="add", run=3, along=8, across=30, diameter="stock + 1 mm")])
+    plan = client.call("edit_sheet_metal", **ref, revision=rev, **changes)
+    preview = wait_for_plan(client, document, plan, "ready")["results"][0]
+    assert preview["runs"] == [10, 40, 22] and not preview["flat"] and preview["bends"][1]["degrees"] == -45
+    assert preview["punches"][0]["id"] == second and preview["punches"][0]["across"] == 25
+    assert client.call("get_sheet_metal", **ref) == original
+    applied = client.call("apply_plan", document=document, planId=plan["planId"])
+    assert applied["bodies"][0]["id"] == made["bodies"][0]["id"]
+    revised = client.call("get_sheet_metal", **ref)
+    assert revised["punches"] == preview["punches"]
+    undone = client.call("history", document=document, action="undo", revision=applied["revision"])
+    assert client.call("get_sheet_metal", **ref)["punches"] == original["punches"]
+    client.call("history", document=document, action="redo", revision=undone["revision"])
+    rev = client.call("get_sheet_metal", **ref)["revision"]
+    plan = client.call("preview_plan", document=document, revision=rev, steps=[
+        dict(command="maccad_set_parameters", arguments=dict(parameters=drivers(36, 70))),
+        dict(command="maccad_edit_sheet_metal", arguments=dict(featureID=ref["featureID"], flat=True)),
+        dict(command="maccad_get_sheet_metal", arguments=dict(featureID=ref["featureID"]))])
+    staged = wait_for_plan(client, document, plan, "ready")["results"][-1]
+    assert staged["flat"] and staged["runs"] == [10, 36, 20] and staged["width"] == 72
+    assert math.isclose(staged["bends"][1]["degrees"], -35) and staged["punches"][0]["along"] == 18
+    client.call("apply_plan", document=document, planId=plan["planId"])
     client.call("save_document", document=document, path=str(scratch / "pierced.maccad"))
     client.call("close_document", document=document)
+    reopened = client.call("open_document", path=str(scratch / "pierced.maccad"))
+    again = client.call("get_sheet_metal", document=reopened["id"], featureID=ref["featureID"])
+    assert again["punches"] == staged["punches"] and again["runs"] == staged["runs"] and again["flat"]
+    client.call("close_document", document=reopened["id"])
 
 
 def check_assembly_travel(client, scratch):

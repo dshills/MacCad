@@ -1,0 +1,172 @@
+import Foundation
+import MacCadCore
+import MacCadSketch
+
+extension MacCadMCP {
+    static var editSheetMetalTool: Tool {
+        let index: Object = ["type": "integer", "minimum": 1]
+        func rows(_ fields: Object, requiring required: [String], limit: Int) -> Object {
+            ["type": "array", "items": modelingObject(fields, requiring: required), "minItems": 1, "maxItems": limit]
+        }
+        let runs = rows(["run": index, "length": sheetDimension], requiring: ["run", "length"],
+                        limit: SheetMetalParameters.maxBends + 1)
+        let bends = rows(["bend": index, "degrees": sheetDimension], requiring: ["bend", "degrees"],
+                         limit: SheetMetalParameters.maxBends)
+        let punches = rows(["action": choice(["add", "update", "remove"]), "id": string, "run": index,
+                            "along": sheetDimension, "across": sheetDimension, "diameter": sheetDimension],
+                           requiring: ["action"], limit: SheetMetalParameters.maxPunches)
+        return tool("edit_sheet_metal", "Preview changes to a saved sheet by featureID. Set flat, stock dimensions, one-based runEdits or bendEdits, or punchEdits by ID. Use numbers or formulas. Omitted dimensions retain their bindings. Review the native plan before applying.",
+                    ["featureID": string, "revision": integer, "flat": boolean, "width": sheetDimension,
+                     "thickness": sheetDimension, "insideRadius": sheetDimension, "kFactor": sheetDimension,
+                     "runEdits": runs, "bendEdits": bends, "punchEdits": punches], requiring: ["featureID", "revision"])
+    }
+
+    private func sheetDimensionValue(_ raw: Any?, _ field: ModelInputError.Field, _ kind: ParameterKind,
+                                     values: [String: ParameterValue], names: [CADID: String],
+                                     expressions: inout [FeatureExpression]) throws -> Double {
+        guard let raw else { throw MCPFailure("Missing sheet dimension.") }
+        guard let source = raw as? String else { return try Arguments.decode(raw) }
+        let formula = try sketchFormula(source)
+        let value = try formula.evaluate(as: kind, parameters: values, namesByID: names)
+        expressions.append(.init(field: field, formula: formula))
+        return kind == .angle ? value * (180 / .pi) : value
+    }
+
+    func savedSheet(_ args: Arguments, in part: PartEvaluation) throws -> SheetMetalParameters {
+        let id: CADID = try args.required("featureID")
+        guard part.states[id] == .valid,
+              let row = part.package.manifest.features.first(where: { $0.id == id }),
+              case .sheetMetal(let sheet) = row.parameters else { throw MCPFailure("Choose a valid Sheet Metal feature.") }
+        return sheet
+    }
+
+    func sheetTable(_ sheet: SheetMetalParameters, revision: UInt64) -> Object {
+        let rows: [Object] = sheet.bendStations.map { bend in
+            ["number": bend.number, "direction": bend.direction, "degrees": bend.degrees,
+             "start": bend.start, "center": bend.center, "end": bend.end, "allowance": bend.allowance]
+        }
+        let holes: [Object] = zip(sheet.roundPunches, sheet.flatPunchCenters).map { punch, center in
+            ["id": punch.id.description, "run": punch.run, "along": punch.along, "across": punch.across,
+             "diameter": punch.diameter, "flatCenter": [center.x, center.y]]
+        }
+        return ["revision": revision, "width": sheet.width, "thickness": sheet.thickness, "insideRadius": sheet.insideRadius, "punches": holes,
+                "kFactor": sheet.kFactor, "runs": sheet.runs, "flat": sheet.flat, "flatLength": sheet.flatLength, "bends": rows]
+    }
+
+    func sheetMetal(_ args: Arguments, in part: PartEvaluation) throws -> (feature: Feature, sheet: SheetMetalParameters) {
+        let manifest = part.package.manifest
+        let values = try manifest.parameterResolution().values
+        var expressions: [FeatureExpression] = []
+        let names = manifest.parameterNamesByID
+        func dimension(_ raw: Any?, _ field: ModelInputError.Field, _ kind: ParameterKind = .length) throws -> Double {
+            try sheetDimensionValue(raw, field, kind, values: values, names: names, expressions: &expressions)
+        }
+        let runs = try args.array("runs"), angles = try args.array("bendDegrees")
+        guard angles.count <= SheetMetalParameters.maxBends, runs.count == angles.count + 1 else {
+            throw MCPFailure("Use one more straight run than bends, with up to 16 bends.")
+        }
+        let rawPunches = try args.values["punches"] == nil ? [] : args.array("punches")
+        guard rawPunches.count <= SheetMetalParameters.maxPunches else { throw MCPFailure("Use up to 64 punches.") }
+        let punches = try rawPunches.map { raw -> SheetMetalParameters.Punch in
+            guard let item = raw as? Object, Set(item.keys) == ["run", "along", "across", "diameter"] else {
+                throw MCPFailure("Each punch needs run, along, across and diameter.")
+            }
+            let id = CADID()
+            return try .init(id: id, run: Arguments(values: item).required("run"),
+                             along: dimension(item["along"], .punchAlong(id)), across: dimension(item["across"], .punchAcross(id)),
+                             diameter: dimension(item["diameter"], .punchDiameter(id)))
+        }
+        let sheet = try SheetMetalParameters(
+            width: dimension(args.values["width"], .sheetWidth), thickness: dimension(args.values["thickness"], .amount),
+            insideRadius: dimension(args.values["insideRadius"], .sheetRadius), kFactor: dimension(args.values["kFactor"], .sheetKFactor, .number),
+            runs: runs.enumerated().map { try dimension($1, .sheetRun($0)) },
+            bendDegrees: angles.enumerated().map { try dimension($1, .sheetBend($0), .angle) },
+            flat: args.optional("flat") ?? false, punches: punches)
+        return (try Feature(.sheetMetal(sheet), inputs: [], name: args.optional("name"), expressions: expressions), sheet)
+    }
+
+    func editSheetMetal(_ args: Arguments, package: inout PartPackage, in part: PartEvaluation) throws -> CADID {
+        let id: CADID = try args.required("featureID")
+        let original = try savedSheet(args, in: part)
+        guard let index = package.manifest.features.firstIndex(where: { $0.id == id }) else {
+            throw MCPFailure("Unknown sheet feature.")
+        }
+        var feature = package.manifest.features[index]
+        var expressions = feature.expressions
+        let values = try package.manifest.parameterResolution().values
+        let names = package.manifest.parameterNamesByID
+        func dimension(_ raw: Any?, _ field: ModelInputError.Field, _ prior: Double?, _ kind: ParameterKind = .length) throws -> Double {
+            if raw == nil, let prior { return prior }
+            expressions.removeAll { $0.field == field }
+            return try sheetDimensionValue(raw, field, kind, values: values, names: names, expressions: &expressions)
+        }
+        func changes(_ name: String) throws -> [Arguments] {
+            guard args.values[name] != nil else { return [] }
+            let rows = try args.array(name)
+            guard !rows.isEmpty else { throw MCPFailure("Supply at least one edit in \(name).") }
+            return try rows.map { item in
+                guard let row = item as? Object else { throw MCPFailure("Expected a sheet edit.") }
+                return Arguments(values: row)
+            }
+        }
+
+        var runs = original.runs, angles = original.bendDegrees, punches = original.roundPunches
+        var seenRuns = Set<Int>(), seenBends = Set<Int>(), seenPunches = Set<CADID>()
+        for row in try changes("runEdits") {
+            let n: Int = try row.required("run")
+            guard (1...runs.count).contains(n), seenRuns.insert(n).inserted else {
+                throw MCPFailure("Choose each existing straight run at most once, numbered from 1.")
+            }
+            runs[n - 1] = try dimension(row.values["length"], .sheetRun(n - 1), nil)
+        }
+        for row in try changes("bendEdits") {
+            let n: Int = try row.required("bend")
+            guard n > 0, n <= angles.count, seenBends.insert(n).inserted else {
+                throw MCPFailure("Choose each existing bend at most once, numbered from 1.")
+            }
+            angles[n - 1] = try dimension(row.values["degrees"], .sheetBend(n - 1), nil, .angle)
+        }
+        for row in try changes("punchEdits") {
+            let action: String = try row.required("action")
+            let punchID: CADID
+            let prior: SheetMetalParameters.Punch?
+            if action == "add" {
+                guard row.values["id"] == nil else { throw MCPFailure("New punch IDs are assigned by MacCad.") }
+                punchID = CADID()
+                prior = nil
+            } else {
+                punchID = try row.required("id")
+                guard let i = punches.firstIndex(where: { $0.id == punchID }), seenPunches.insert(punchID).inserted else {
+                    throw MCPFailure("Use an existing punch ID once per sheet edit.")
+                }
+                if action == "remove" {
+                    guard row.values.count == 2 else { throw MCPFailure("Remove a punch with just action and id.") }
+                    punches.remove(at: i)
+                    let fields: Set<ModelInputError.Field> = [.punchAlong(punchID), .punchAcross(punchID), .punchDiameter(punchID)]
+                    expressions.removeAll { fields.contains($0.field) }
+                    continue
+                }
+                guard action == "update", row.values.count > 2 else { throw MCPFailure("Supply a punch dimension or run to update.") }
+                prior = punches[i]
+            }
+            guard let run = try row.optional("run") ?? prior?.run else { throw MCPFailure("Choose a run for the new punch.") }
+            let punch = try SheetMetalParameters.Punch(id: punchID, run: run,
+                along: dimension(row.values["along"], .punchAlong(punchID), prior?.along),
+                across: dimension(row.values["across"], .punchAcross(punchID), prior?.across),
+                diameter: dimension(row.values["diameter"], .punchDiameter(punchID), prior?.diameter))
+            if let i = punches.firstIndex(where: { $0.id == punchID }) { punches[i] = punch }
+            else { punches.append(punch) }
+        }
+        let edited = try SheetMetalParameters(
+            width: dimension(args.values["width"], .sheetWidth, original.width),
+            thickness: dimension(args.values["thickness"], .amount, original.thickness),
+            insideRadius: dimension(args.values["insideRadius"], .sheetRadius, original.insideRadius),
+            kFactor: dimension(args.values["kFactor"], .sheetKFactor, original.kFactor, .number),
+            runs: runs, bendDegrees: angles, flat: args.optional("flat") ?? original.flat, punches: punches)
+        guard edited != original || expressions != feature.expressions else { throw MCPFailure("Choose a change to the sheet.") }
+        feature.parameters = .sheetMetal(edited)
+        feature.expressions = expressions
+        package.manifest.features[index] = feature
+        return id
+    }
+}
