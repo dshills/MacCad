@@ -60,6 +60,74 @@ final class StudioGroundShadowTests: XCTestCase {
         XCTAssertEqual(renderer.studioGroundShadowMaskPassCount, 2)
     }
 
+    @MainActor func testGroundShadowTracksRotationAndFilteredLightBalance() async throws {
+        let scene = try await stockScene()
+        let renderer = try ViewportRenderer()
+        try renderer.setMeshes([scene.mesh])
+        var camera = Camera()
+        camera.angles = Camera.Orientation.top.angles
+        camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
+        var studio = StudioSettings(transparentPNG: true, showsGroundShadow: true)
+        studio.fillIntensity = 0
+        studio.rimIntensity = 0
+
+        // Measure the visible shadow alone, excluding the opaque box.
+        func horizontalOffset(_ pixels: Pixels) -> Double {
+            var moment = 0, mass = 0
+            for y in 0..<pixels.height {
+                for x in 0..<pixels.width {
+                    let opacity = Int(pixels.alpha(x: x, y: y))
+                    guard opacity < 255 else { continue }
+                    moment += opacity * (2 * x + 1 - pixels.width)
+                    mass += opacity
+                }
+            }
+            return Double(moment) / Double(2 * max(1, mass))
+        }
+
+        let original = try await render(renderer, camera: camera, studio: studio)
+        XCTAssertGreaterThan(horizontalOffset(original), 5)
+        studio.lightRotation = 180
+        let reversed = try await render(renderer, camera: camera, studio: studio)
+        XCTAssertLessThan(horizontalOffset(reversed), -5)
+        XCTAssertEqual(renderer.studioGroundShadowMaskPassCount, 2)
+
+        studio.keyFilter = OpaqueSRGB(0, 0, 0)
+        let ambient = try await render(renderer, camera: camera, studio: studio)
+        XCTAssertEqual(horizontalOffset(ambient), 0, accuracy: 1)
+        studio.fillIntensity = 100
+        let fill = try await render(renderer, camera: camera, studio: studio)
+        XCTAssertGreaterThan(horizontalOffset(fill), 5)
+        XCTAssertEqual(renderer.studioGroundShadowMaskPassCount, 4)
+    }
+
+    @MainActor func testRaisedBodyLosesContactShadowButRetainsSoftFalloff() async throws {
+        let scene = try await stockScene()
+        let renderer = try ViewportRenderer()
+        try renderer.setMeshes([scene.mesh, scene.mesh])
+        let lift = SIMD3<Double>(48, 0, 18)
+        renderer.setBodyOffsets([.zero, lift])
+        var camera = Camera()
+        camera.angles = Camera.Orientation.top.angles
+        camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum + lift)
+        var studio = StudioSettings(transparentPNG: true, showsGroundShadow: true)
+        // Center both shadows to isolate height from lateral displacement.
+        studio.keyIntensity = 0
+        studio.fillIntensity = 0
+        studio.rimIntensity = 0
+        let pixels = try await render(renderer, camera: camera, studio: studio)
+        let row = pixels.height / 2
+        func edgeAlpha(_ columns: Range<Int>) throws -> Int {
+            let last = try XCTUnwrap(columns.last { pixels.alpha(x: $0, y: row) == 255 })
+            let next = try XCTUnwrap(columns.first { $0 > last })
+            return Int(pixels.alpha(x: next, y: row))
+        }
+        let contact = try edgeAlpha(0..<(pixels.width / 2))
+        let elevated = try edgeAlpha((pixels.width / 2)..<pixels.width)
+        XCTAssertGreaterThan(elevated, 5)
+        XCTAssertGreaterThan(contact, 2 * elevated)
+    }
+
     @MainActor func testStudioGroundShadowClipsCasterTrianglesAndDoesNotLeaveHiddenGhosts() async throws {
         let service = geometry
         let solid = try await service.box(width: 18, depth: 12, height: 14)

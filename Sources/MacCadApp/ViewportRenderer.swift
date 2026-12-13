@@ -961,6 +961,7 @@ final class ViewportRenderer {
     }
 
     private func prepareStudioGroundShadow(section: ViewportSection?, camera: Camera, projection: simd_float4x4,
+                                           lighting: StudioSettings.Lighting,
                                            on command: MTLCommandBuffer) -> StudioGroundShadow.Receiver? {
         guard !activeBodies.isEmpty, bodyRotations.isEmpty, !usesVertexColor, let studioGroundShadow else { return nil }
         var casters = activeBodies.enumerated().compactMap { index, body -> StudioGroundShadow.Caster? in
@@ -973,7 +974,8 @@ final class ViewportRenderer {
             casters.append(.init(id: sectionGeometryID, vertices: sectionFill.buffer, indices: nil, count: sectionFill.count,
                                  origins: origins[OriginBatch.section.rawValue], offset: .zero, bounds: nil))
         }
-        let receiver = studioGroundShadow.prepare(casters, section: section, camera: camera, projection: projection, on: command)
+        let receiver = studioGroundShadow.prepare(casters, section: section, camera: camera, projection: projection,
+                                                  lighting: lighting, on: command)
         studioGroundShadowMaskPassCount = studioGroundShadow.maskPassCount
         return receiver
     }
@@ -1171,6 +1173,7 @@ final class ViewportRenderer {
         let shadedProjection = projectionMatrix()
         prepareDrawIndices(camera: camera, projection: shadedProjection,
                            pixels: min(colorTexture?.width ?? 0, colorTexture?.height ?? 0), split: divider != nil)
+        let studioLighting = studio?.lighting ?? .init()
         func setProjection(on encoder: MTLRenderCommandEncoder, projection: Camera.Projection? = nil,
                            usesStudioLighting: Bool = false) {
             var transform = projection == nil ? shadedProjection : projectionMatrix(projection)
@@ -1180,7 +1183,7 @@ final class ViewportRenderer {
             let perspectiveRow = SIMD3(transform.columns.0.w, transform.columns.1.w, transform.columns.2.w)
             var eye = SIMD4(eyeDirection, -simd_dot(perspectiveRow, eyeDirection))
             encoder.setFragmentBytes(&eye, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
-            var lighting = usesStudioLighting ? studio?.lighting ?? .init() : .init()
+            var lighting = usesStudioLighting ? studioLighting : .init()
             if !allowsStudioAmbientOcclusion { lighting.occlusionRadius = 0 }
             encoder.setFragmentBytes(&lighting, length: MemoryLayout<StudioSettings.Lighting>.stride, index: 3)
         }
@@ -1198,7 +1201,8 @@ final class ViewportRenderer {
             traceGeometry = nil
         }
         let shadow = if divider == nil, studio?.showsGroundShadow == true {
-            prepareStudioGroundShadow(section: section, camera: camera, projection: shadedProjection, on: command)
+            prepareStudioGroundShadow(section: section, camera: camera, projection: shadedProjection,
+                                      lighting: studioLighting, on: command)
         } else { nil as StudioGroundShadow.Receiver? }
 
         let solidDepth = pass.depthAttachment.texture

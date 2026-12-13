@@ -2037,6 +2037,14 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 2. Change `crown` from **32 mm to 80 mm**. Both tubes become cylindrical. Change it to **108 mm** and the windings flare outward.
 3. Inspect **Copper winding**. Each tube still has **four turns**, a **26 mm** pitch, a **104 mm** rise and a **6.2 mm** bore. The tube length grows from **712.30 mm** to **1,185.93 mm**.
 
+#### Move the shadow on Almach
+
+| Light from left · −30° | Light from right · 150° |
+| --- | --- |
+| [![Copper and silver coils lit from the left, casting a shadow to the right](screenshots/163-almach-light-left.png)](screenshots/163-almach-light-left.png) | [![Highlights on the right of the coils and a soft shadow to the left of the blue foot](screenshots/163-almach-light-right.png)](screenshots/163-almach-light-right.png) |
+
+Open the [twin helix](163%20Almach%20Twin%20Helix.maccad) and recall **Light from left** in **Saved Views**. In [Photo Studio](../docs/inspection-and-exchange.md#reflections-and-shadows), drag **Light Rotation** from **−30°** to **150°** or recall **Light from right**. Watch the highlight travel across the copper tube. The broad shadow moves to the opposite side while a thin dark edge stays under the foot.
+
 ### 164 Diphda Spring Strut
 
 [Editable spring strut](164%20Diphda%20Spring%20Strut.maccad) · [Variable pitch](../docs/solid-modeling.md#vary-the-pitch-of-a-coil) · [MCP](../docs/mcp.md#vary-coil-pitch)

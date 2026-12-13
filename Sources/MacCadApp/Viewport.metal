@@ -537,6 +537,7 @@ fragment float4 blueprintCompositeFragment(float4 position [[position]],
 struct StudioShadowCaster {
     float4 position [[position]];
     float3 original;
+    float height;
 };
 
 vertex StudioShadowCaster studioShadowCasterVertex(const device Vertex *vertices [[buffer(0)]],
@@ -547,23 +548,35 @@ vertex StudioShadowCaster studioShadowCasterVertex(const device Vertex *vertices
     const Vertex v = vertices[index];
     const float3 original = as_type<float3>(v.positionAndOrigin.xyz) + origins[originStart + v.positionAndOrigin.w].xyz;
     const float2 projected = original.xy + footprint.zw * original.z;
-    return {float4(projected * footprint.xy, 0, 1), original};
+    return {float4(projected * footprint.xy, 0, 1), original, original.z * footprint.x * 0.5};
 }
 
 fragment float4 studioShadowCasterFragment(StudioShadowCaster v [[stage_in]], constant float4 &section [[buffer(0)]]) {
     if (dot(section, float4(v.original, 1)) < 0.0) { discard_fragment(); }
-    return float4(1, 0, 0, 1);
+    // Store nested footprints for contact, nearby surfaces and the full
+    // silhouette. Raised parts shed their tight shadow first.
+    const float2 proximity = exp2(-max(v.height, 0.0) * float2(105.0, 14.0));
+    return float4(proximity, 1, 1);
 }
 
 fragment float4 studioShadowBlurFragment(float4 position [[position]], texture2d<float> source [[texture(0)]],
                                          constant float2 &direction [[buffer(0)]]) {
     constexpr sampler linearClamp(min_filter::linear, mag_filter::linear, address::clamp_to_edge);
-    const float2 pixel = position.xy / float2(source.get_width(), source.get_height());
-    float mask = 0.0;
-    for (int i = -2; i <= 2; ++i) {
-        mask += source.sample(linearClamp, pixel + float(i) * direction).r * float(3 - abs(i));
+    const float2 texel = 1.0 / float2(source.get_width(), source.get_height());
+    const float2 pixel = position.xy * texel;
+    const float3 sigma = float3(1.6, 4.5, 11.0);
+    float3 mask = source.sample(linearClamp, pixel).rgb;
+    float3 total = 1.0;
+    // Each bilinear tap covers two neighboring texels. All three widths
+    // share the same samples in both passes, only when the mask changes.
+    for (int i = 1; i < 30; i += 2) {
+        const float distance = float(i) + 0.5;
+        const float2 delta = direction * texel * distance;
+        const float3 weight = 2.0 * exp(-0.5 * distance * distance / (sigma * sigma));
+        mask += weight * (source.sample(linearClamp, pixel + delta).rgb + source.sample(linearClamp, pixel - delta).rgb);
+        total += 2.0 * weight;
     }
-    return float4(mask / 9.0, 0, 0, 1);
+    return float4(mask / total, 1);
 }
 
 struct StudioShadowReceiver {
@@ -582,7 +595,8 @@ vertex StudioShadowReceiver studioShadowReceiverVertex(constant float4 &center [
 
 fragment float4 studioShadowReceiverFragment(StudioShadowReceiver v [[stage_in]], texture2d<float> shadow [[texture(0)]]) {
     constexpr sampler linearClamp(min_filter::linear, mag_filter::linear, address::clamp_to_edge);
-    return float4(0, 0, 0, shadow.sample(linearClamp, v.uv).r * 0.22);
+    const float3 layers = shadow.sample(linearClamp, v.uv).rgb;
+    return float4(0, 0, 0, dot(layers, float3(0.44, 0.24, 0.19)));
 }
 
 fragment float4 studioAONormalsFragment(Varying v [[stage_in]], constant float4 &section [[buffer(0)]],

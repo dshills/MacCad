@@ -217,7 +217,9 @@ Studio rasterizes the camera view and traces direct shadows and reflections agai
 
 Use **Hero**, **Top**, **Front**, or **Right** to compose the visible model, then orbit, pan, zoom, or Fit. A current Section stays visible in Studio. **Model** restores Blueprint and the modeling controls. Studio remembers its settings during the session. Save a camera view in Studio to reuse them after reopening.
 
-Turn on **Ground Shadow** to cast a soft shadow beneath the visible solids. It follows their current positions, including an exploded layout. The shadow is visible from above the ground plane.
+Turn on **Ground Shadow** and look down at the base of the model. Surfaces touching the floor cast a tight, dark shadow. Raised parts cast softer shadows, including in an exploded view. Studio combines the three lights into one floor shadow. **Light Rotation**, light levels and color filters change its direction. Orbiting the camera leaves it fixed to the model.
+
+Try [moving the shadow on Almach](../Examples/README.md#move-the-shadow-on-almach). The floor shadow works with or without **Ray Tracing**.
 
 Turn on **Ambient Occlusion** to give recesses and nearby surfaces more definition. The shading returns when you stop moving the camera and is included in Studio PNGs, including transparent exports.
 
