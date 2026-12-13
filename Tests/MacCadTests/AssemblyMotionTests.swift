@@ -562,8 +562,10 @@ final class AssemblyMotionTests: XCTestCase {
         XCTAssertNil(skew)
 
         let offset = 2 * sqrt(2.0) + 0.1
-        let (_, railFeature) = try await makeStock(in: history, size: Point2(120, 6),
-                                                  origin: Point2(-8, offset), thickness: 3)
+        // The short diagonal rail creates intermediate bounding-box windows.
+        // Its exact swept separation should avoid solving those extra poses.
+        let (_, railFeature) = try await makeStock(in: history, size: Point2(40, 6),
+                                                  origin: Point2(33, offset), thickness: 3)
         let rail = try bodyFor(railFeature.id, in: history)
         let turn = AssemblyRigidPose(rotation: simd_quatd(angle: .pi / 4, axis: SIMD3(0, 0, 1)), translation: .zero)
         let guide = try await turn.placed(rail, using: service)

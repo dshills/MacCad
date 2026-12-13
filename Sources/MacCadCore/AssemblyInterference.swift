@@ -363,19 +363,37 @@ public enum AssemblyInterference {
             }
         }
 
-        var visited = Set(samples.map(\.value))
-        for fraction in fractions {
-            let value = position(fraction)
-            guard visited.insert(value).inserted else { continue }
+        var proposed = Set(samples.map(\.value))
+        var candidates = fractions.map(position).filter { proposed.insert($0).inserted }
+        var coverage: [Double: Coverage] = [:]
+        // A short rail or an oblique stop can generate many bounding-box
+        // windows in an already safe interval. Try the whole interval once
+        // before solving more poses. Preserve the refinement budget if a
+        // coarse sweep meets an obstacle or needs an interior witness.
+        if sampling == .linear, !candidates.isEmpty, poses.count == travelSampleCount {
+            var allowance = 32
+            for (a, b) in zip(samples, samples.dropFirst()) {
+                let span = min(a.value, b.value)...max(a.value, b.value)
+                guard allowance > 0, candidates.contains(where: span.contains),
+                      let first = poses[a.value], let last = poses[b.value] else { continue }
+                var station: Double?
+                let result = try await first.coverage(to: last, delta: b.value - a.value, gapRule: gapRule,
+                                                      station: &station, remaining: &allowance, using: geometry)
+                if result == .clear {
+                    coverage[a.value] = .clear
+                    candidates.removeAll(where: span.contains)
+                }
+            }
+        }
+        for value in candidates.prefix(windowBudget) {
             samples.append(try await probe(value))
-            if samples.count == travelSampleCount + windowBudget { break }
         }
         func precedes(_ lhs: Sample, _ rhs: Sample) -> Bool { start < end ? lhs.value < rhs.value : lhs.value > rhs.value }
         samples.sort(by: precedes)
+        var visited = Set(samples.map(\.value))
         // Breadth first so one permanently touching pair cannot monopolize the
         // search. Exact distances and subdivisions have separate work limits.
         var remainingDistances = 64, remainingSplits = 16
-        var coverage: [Double: Coverage] = [:]
         func evaluate(_ a: Sample, _ b: Sample) async throws -> (coverage: Coverage, station: Double?) {
             if !a.report.overlaps.isEmpty || !b.report.overlaps.isEmpty { return (.observedOverlap, nil) }
             if !a.report.shortfalls.isEmpty || !b.report.shortfalls.isEmpty { return (.belowMinimum, nil) }
@@ -386,7 +404,7 @@ public enum AssemblyInterference {
             return (result, station)
         }
         let tolerance = sampling == .linear ? 0.001 : Double.pi / 3600
-        var pending = Array(zip(samples, samples.dropFirst()))
+        var pending = zip(samples, samples.dropFirst()).filter { coverage[$0.0.value] == nil }
         while let (a, b) = pending.first {
             try Task.checkCancellation()
             pending.removeFirst()
