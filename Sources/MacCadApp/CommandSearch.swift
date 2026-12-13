@@ -71,7 +71,7 @@ struct CommandSearch: View {
             case .hole: ("drill blind through countersink counterbore bolt circle layout sketch centers stacked stock", "Select one planar face")
             case .thread: ("tap tapped metric unc unf unified screw bolt shaft bore helix pitch internal external left hand relief", "Create or import a cylindrical bore or shaft")
             case .leadScrew: ("leadscrew acme trapezoidal threaded shaft power screw motion left hand starts", "Finish the current edit")
-            case .spurGear: ("involute cog pinion teeth module pressure angle pitch diameter bore hardware phase tooth thinning backlash clearance", "Finish the current edit")
+            case .spurGear: ("external internal ring gear annulus rim thickness involute cog pinion teeth module pressure angle pitch diameter bore hardware phase tooth thinning backlash clearance", "Finish the current edit")
             case .gearRack: ("rack and pinion linear motion drive teeth module pitch pressure angle base thickness travel tooth thinning backlash clearance", "Finish the current edit")
             case .helicalCoil: ("spring helix spiral winding solid round wire hollow tube pipe tubing wall thickness bore pitch turns fractional phase rise mean diameter right left hand", "Finish the current edit")
             case .matchingNut: ("nut acme trapezoidal lead screw threaded radial clearance", "Create a Lead Screw")

@@ -242,6 +242,16 @@ The 20° involute flanks use fitted curves with sharp roots. The default profile
 
 In [Procyon Satellite Gears](../Examples/README.md#143-procyon-satellite-gears), the 36-tooth sun uses `sun_angle`. Each 18-tooth satellite uses `10 deg - 2 * sun_angle`. A circular Hole pattern on each gear uses the same expression for its seed angle so the pockets follow the teeth. These parameter edits rebuild a pose. They do not check collisions between poses.
 
+### Build an internal ring gear
+
+Choose **Spur Gear** and select **Internal**. Enter **34–60 teeth**, a **Module** of 0.5–5 mm, and the axial **Face Width**. **Rim Thickness** measures the radial stock outside the tooth roots. Enter 0.1–1,000 mm or a length parameter. The opening is defined by the inward-facing teeth.
+
+For a 54-tooth ring with a 2 mm module, the pitch diameter is 108 mm. The tips lie on a 104 mm diameter and the roots on a 113 mm diameter. A 9 mm rim gives a 131 mm outside diameter. Increasing the rim leaves all the tooth surfaces in place.
+
+For a pinion of the same module inside the ring, start with half the **difference** of their pitch diameters as the axis separation. Use **Phase** to face a gap toward a tooth. Check clearances at multiple positions, especially with small tooth counts. The fitted involute flanks and sharp roots describe nominal geometry.
+
+In [Ankaa Planetary Drive](../Examples/README.md#157-ankaa-planetary-drive), three pinions run on fixed centers between a sun and the ring. See [Internal ring gears through MCP](mcp.md#create-an-internal-ring-gear).
+
 ## Build a gear rack
 
 1. Press **Command-K** and choose **Gear Rack**. The rack lies along X with the pitch line at Y = 0. The teeth face +Y. **Face Width** extends along +Z.

@@ -625,11 +625,39 @@ Call `maccad_spur_gear` with the document and current revision, or include this 
 
 Review `maccad_plan_status` before applying. This gear has a 48 mm pitch diameter, a 43 mm root diameter and a 52 mm outside diameter. Later steps can use `$pinion.bodyID`, `$pinion.featureID` and the resolved `$pinion.pitchDiameterMM`, `$pinion.rootDiameterMM` and `$pinion.outsideDiameterMM` values.
 
-Choose 18–60 whole teeth, a module of 0.5–5 mm and a face width of 0.1–1,000 mm. Omit `boreDiameter` or use zero for a solid center. A through bore must be at least 0.002 mm in diameter and leave 0.1 mm of material radially below the tooth roots. The preview reports `maximumBoreDiameterMM`, which is 42.8 mm here.
+For external teeth, omit `rimThickness` and choose 18–60 whole teeth, a module of 0.5–5 mm and a face width of 0.1–1,000 mm. Omit `boreDiameter` or use zero for a solid center. A through bore must be at least 0.002 mm in diameter and leave 0.1 mm of material radially below the tooth roots. The preview reports `style: "external"` and `maximumBoreDiameterMM`, which is 42.8 mm here.
 
 The `formulas` object accepts `teeth` as a unitless whole number, `module`, `faceWidth`, `boreDiameter` and `toothThinning` as lengths, and `phaseDegrees` as an angle. Keep numeric inputs alongside formulas. For example, define a length named `shaft_diameter` and add `"formulas":{"boreDiameter":"shaft_diameter"}` to the arguments. Changing that length from 10 to 12 mm enlarges the bore while preserving the tooth profile.
 
 To edit the gear in place, pass the saved feature ID as `replace`, supply the full definition and omit `componentID`. Resend the formulas you want to keep or pass `"formulas":{}` to clear them. Apply keeps the feature and body IDs.
+
+#### Create an internal ring gear
+
+Supply `rimThickness` to cut inward-facing teeth. Measure this thickness radially from the tooth roots to the outside of the ring. Choose 34–60 teeth and a rim of 0.1–1,000 mm. The module, face width, tooth thinning and phase use the same conventions as an external gear. Omit `boreDiameter` or supply zero. A bore formula is unavailable on a ring.
+
+Pass these steps to `maccad_preview_plan`. The first tooth center is 5° clockwise from +X. Include a numeric `rimThickness` to enable the ring when using `formulas.rimThickness`.
+
+```json
+[
+  {"command":"maccad_set_parameters","arguments":{"parameters":[
+    {"name":"ring_wall","kind":"length","formula":{"text":"3 mm","lengthUnit":"mm"}}
+  ]}},
+  {"command":"maccad_spur_gear","as":"ring","arguments":{
+    "teeth":36,"module":2,"faceWidth":8,"rimThickness":3,
+    "toothThinning":0.1,"phaseDegrees":-5,"formulas":{"rimThickness":"ring_wall"}}}
+]
+```
+
+The preview reports `style: "internal"` and `rimThicknessMM: 3`. Read the diameters from the inside out.
+
+| Preview field | Diameter | Location |
+| --- | --- | --- |
+| `tipDiameterMM` | 68 mm | Opening between opposite tooth tips |
+| `pitchDiameterMM` | 72 mm | Pitch circle |
+| `rootDiameterMM` | 77 mm | Bottom of the tooth spaces |
+| `outsideDiameterMM` | 83 mm | Outside of the rim |
+
+Change `ring_wall` to 5 mm with `maccad_set_parameters`. The outside diameter grows to 87 mm while the tooth dimensions stay fixed. To switch the same feature to external teeth, send its `featureID` as `replace`, omit `rimThickness` and drop the rim formula. For example, use `"formulas":{}` and `"boreDiameter":10` for a 10 mm bore.
 
 #### Fit two spur gears
 

@@ -9879,6 +9879,10 @@ final class SceneDocument: ObservableObject {
         }
     }
 
+    func setInternalGear(_ enabled: Bool) {
+        changeCommand(livePreview: true) { $0.setInternalGear(enabled, unit: unit) }
+    }
+
     func pathPatternCurves(in sketch: CADID?) -> [SketchEntity] {
         sketch.flatMap { authoringPart.sketches[$0]?.solution.sketch.entities.filter(BodyPathPatternParameters.supports) } ?? []
     }

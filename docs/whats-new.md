@@ -1,10 +1,14 @@
 # What’s new in MacCad
 
-[README](../README.md) · [All 156 examples](../Examples/README.md) · [MCP guide](mcp.md)
+[README](../README.md) · [All 157 examples](../Examples/README.md) · [MCP guide](mcp.md)
 
 These exercises use the models and app from the same [source checkout](development.md#build-and-test). The packaged release may be older. Duplicate the entire `.maccad` package in Finder and open the copy with **File → Open**. To change a named dimension, choose **Model → Parameters…**, edit the value, then **Preview → Apply**.
 
 [Sheet metal](#roll-a-hinge-and-check-its-blank) · [Loft and Shell](#change-a-passage-while-keeping-its-connections-fixed) · [Motion](#catch-a-tight-spot-between-sampled-positions) · [Variants](#compare-two-versions-of-a-part) · [Studio](#save-the-shot-and-reproduce-it) · [MCP](#automate-the-same-checks)
+
+## Add internal gears to a planetary drive
+
+[Internal spur gears](solid-modeling.md#build-an-internal-ring-gear) have inward-facing teeth and a separate rim thickness. In [Ankaa Planetary Drive](../Examples/README.md#157-ankaa-planetary-drive), rotate the sun to move three planets and the ring, or thicken the rim without changing the tooth geometry.
 
 ## Drive a curved guide with dimensions
 

@@ -6,6 +6,113 @@ import XCTest
 @testable import MacCadCore
 
 final class SpurGearTests: XCTestCase {
+    func testInternalSpurGearDimensionsAndArchiveRejectInvalidRimsAndBores() throws {
+        let ring = try SpurGearParameters(teeth: 40, module: 2, faceWidth: 8, toothThinning: 0.2,
+                                          phase: -.pi / 4, rimThickness: 3)
+        XCTAssertTrue(ring.isInternal)
+        XCTAssertEqual(ring.pitchDiameter, 80)
+        XCTAssertEqual(ring.tipDiameter, 76)
+        XCTAssertEqual(ring.rootDiameter, 85)
+        XCTAssertEqual(ring.outsideDiameter, 91)
+        XCTAssertEqual(ring.maximumBoreDiameter, 0)
+        let data = try JSONEncoder().encode(ring)
+        let decoder = JSONDecoder()
+        XCTAssertEqual(try decoder.decode(SpurGearParameters.self, from: data), ring)
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        for (key, value): (String, Any) in [("teeth", 33), ("teeth", 61), ("rimThickness", NSNull()),
+                                             ("rimThickness", 0), ("rimThickness", 1001), ("boreDiameter", 1)] {
+            var invalid = fields
+            invalid[key] = value
+            let malformed = try JSONSerialization.data(withJSONObject: invalid)
+            XCTAssertThrowsError(try decoder.decode(SpurGearParameters.self, from: malformed), key)
+        }
+        let limits = SpurGearParameters.rimThicknessRange
+        for rim in [limits.lowerBound.nextDown, limits.upperBound.nextUp, Double.nan, .infinity] {
+            XCTAssertThrowsError(try SpurGearParameters(teeth: 34, module: 1, faceWidth: 4, rimThickness: rim)) { error in
+                XCTAssertEqual((error as? ModelInputError)?.fields, [.gearRim])
+            }
+        }
+        XCTAssertThrowsError(try SpurGearParameters(teeth: 34, module: 1, faceWidth: 4, boreDiameter: 5, rimThickness: 2)) { error in
+            XCTAssertEqual((error as? ModelInputError)?.fields, [.gearBore])
+        }
+    }
+
+    func testInternalSpurGearThinningLeavesAToothCenteredOnPhaseAcrossTheSupportedRange() throws {
+        let id = CADID(), phase = -0.37
+        for count in SpurGearParameters.internalTeethRange {
+            let ring = try SpurGearParameters(teeth: count, module: 0.5, faceWidth: 1, toothThinning: 0.125,
+                                              phase: phase, rimThickness: 0.1)
+            let profile = try ring.profile(id: id).entities
+            XCTAssertEqual(profile.last?.curve, .circle(center: .zero, radius: ring.outsideDiameter / 2))
+            let opening = profile.dropLast()
+            guard opening.count == count * 10 else { return XCTFail("Expected eight involute spans and two arcs per tooth.") }
+            let pitch = ring.pitchDiameter / 2, base = pitch * cos(.pi / 9)
+            XCTAssertGreaterThan(ring.tipDiameter / 2, base)
+            let thickness = Double.pi / 4 - 0.125
+            XCTAssertEqual(ring.pitchToothThickness, thickness, accuracy: 1e-12)
+            // Tooth zero straddles the ends of the opening loop. Its two pitch
+            // points lie on the first and last spaces, respectively.
+            let positive = try XCTUnwrap(opening[1].curve.point(.end))
+            let negative = try XCTUnwrap(opening[opening.count - 3].curve.point(.start))
+            for (point, sign) in [(positive, 1.0), (negative, -1.0)] {
+                let angle = phase + sign * thickness / (2 * pitch)
+                assertDistance(point, pitch * Point2(cos(angle), sin(angle)), accuracy: 1e-10)
+            }
+            guard case .arc(_, let tip, let start, let turn) = opening.last?.curve,
+                  case .arc(_, let root, let gapStart, let gapTurn) = opening[4].curve else {
+                return XCTFail("Expected a tooth tip and a root arc.")
+            }
+            XCTAssertEqual(tip, ring.tipDiameter / 2)
+            XCTAssertEqual(root, ring.rootDiameter / 2)
+            XCTAssertEqual(start + turn / 2, phase + 2 * .pi, accuracy: 1e-12)
+            XCTAssertEqual(gapStart + gapTurn / 2, phase + .pi / Double(count), accuracy: 1e-12)
+            XCTAssertGreaterThan(tip * turn, 0.001)
+            XCTAssertGreaterThan(root * gapTurn, 0.001)
+            for index in opening.indices {
+                let end = try XCTUnwrap(opening[index].curve.point(.end))
+                let next = try XCTUnwrap(opening[(index + 1) % opening.count].curve.point(.start))
+                assertDistance(end, next, accuracy: 1e-10)
+            }
+        }
+    }
+
+    func testInternalSpurGearKeepsToothReferencesWhenResizedAndDoesNotReuseExternalIDs() throws {
+        let id = CADID()
+        let original = try SpurGearParameters(teeth: 34, module: 1, faceWidth: 4, rimThickness: 1)
+        let resized = try SpurGearParameters(teeth: 34, module: 2, faceWidth: 8, toothThinning: 0.1,
+                                             phase: .pi / 2, rimThickness: 5)
+        let extended = try SpurGearParameters(teeth: 35, module: 1, faceWidth: 4, rimThickness: 1)
+        let external = try SpurGearParameters(teeth: 34, module: 1, faceWidth: 4, boreDiameter: 5)
+        let keys = try original.profile(id: id).entities.map(\.id)
+        XCTAssertEqual(Set(keys).count, keys.count)
+        XCTAssertEqual(keys, try resized.profile(id: id).entities.map(\.id))
+        let expanded = try extended.profile(id: id).entities.map(\.id)
+        XCTAssertEqual(keys.suffix(6), expanded.suffix(6), "The tooth at the seam should retain its lower flank, tip and rim.")
+        XCTAssertTrue(try Set(keys).isDisjoint(with: external.profile(id: id).entities.map(\.id)))
+    }
+
+    func testInternalSpurGearExtrudesAsOneAnnularSolidAtBothRangeEnds() async throws {
+        let cases = [
+            try SpurGearParameters(teeth: 34, module: 0.5, faceWidth: 0.1, toothThinning: 0.125,
+                                   phase: -.pi / 3, rimThickness: 0.1),
+            try SpurGearParameters(teeth: 60, module: 5, faceWidth: 8, rimThickness: 1000)
+        ]
+        let service = geometry
+        for ring in cases {
+            let profile = try ring.profile(id: CADID())
+            let solids = try await service.extrude(profile, frame: SketchFrame(.xy), distance: ring.faceWidth)
+            XCTAssertEqual(solids.count, 1)
+            let body = try XCTUnwrap(solids.first?.solid)
+            let properties = try await service.properties(of: body)
+            let (area, flankLength) = nominalSection(ring)
+            let tolerance = 2 * Double(ring.teeth) * flankLength * 0.001 * ring.faceWidth
+            let radius = ring.outsideDiameter / 2
+            assertSolid(properties, volume: area * ring.faceWidth,
+                        min: SIMD3(-radius, -radius, 0), max: SIMD3(radius, radius, ring.faceWidth),
+                        volumeAccuracy: tolerance)
+        }
+    }
+
     func testSpurGearThinningAndPhaseKeepLegacyRecordsAndRejectInvalidValues() throws {
         let legacy = Data(#"{"teeth":24,"module":2,"faceWidth":8,"boreDiameter":10}"#.utf8)
         let decoder = JSONDecoder(), encoder = JSONEncoder()
@@ -199,17 +306,20 @@ final class SpurGearTests: XCTestCase {
         }
     }
 
-    /// Integrate the angular tooth width against r dr outside the root disk.
+    /// Integrate tooth width against r dr. Ring teeth widen towards their roots
+    /// and join a solid annulus, while external teeth grow out of a root disk.
     private func nominalSection(_ gear: SpurGearParameters) -> (area: Double, flankLength: Double) {
         let alpha = Double.pi / 9, count = Double(gear.teeth)
         let base = gear.pitchDiameter / 2 * cos(alpha)
-        let root = gear.rootDiameter / 2, tip = gear.outsideDiameter / 2
-        let half = Double.pi / (2 * count) + tan(alpha) - alpha
-        let lo = sqrt(max(0, pow(root / base, 2) - 1)), hi = sqrt(pow(tip / base, 2) - 1)
+        let root = gear.rootDiameter / 2, tip = gear.tipDiameter / 2
+        let sign = gear.isInternal ? -1.0 : 1.0
+        let half = Double.pi / (2 * count) - gear.toothThinning / gear.pitchDiameter + sign * (tan(alpha) - alpha)
+        let lo = sqrt(max(0, pow(min(root, tip) / base, 2) - 1))
+        let hi = sqrt(pow(max(root, tip) / base, 2) - 1)
         func integral(_ t: Double) -> Double { 2 * t * t * t / 3 - (1 + t * t) * atan(t) + t }
-        let tooth = half * (tip * tip - root * root) - base * base * (integral(hi) - integral(lo))
-        let disk = Double.pi * (root * root - pow(gear.boreDiameter / 2, 2))
-        return (disk + count * tooth, base * (hi * hi - lo * lo) / 2)
+        let tooth = half * abs(tip * tip - root * root) - sign * base * base * (integral(hi) - integral(lo))
+        let stock = gear.isInternal ? pow(gear.outsideDiameter / 2, 2) - root * root : root * root - pow(gear.boreDiameter / 2, 2)
+        return (.pi * stock + count * tooth, base * (hi * hi - lo * lo) / 2)
     }
 }
 
@@ -297,5 +407,50 @@ extension SpurGearTests {
             XCTAssertEqual((error as? ModelInputError)?.fields, [.gearThinning])
         }
         XCTAssertThrowsError(try raw.resolving([clock], parameters: ["input": .init(kind: .length, value: 1)]))
+    }
+}
+
+extension SpurGearTests {
+    @MainActor func testRingGearCommandUsesOnlyTheRimFormulaAndResizesTheOutsideAfterReopen() async throws {
+        let history = makeHistory()
+        func parameters(_ rim: Int) throws -> [DocumentParameter] {
+            [.init(name: "ring_stock", kind: .length, formula: try .init("\(rim) mm", unit: .mm))]
+        }
+        try await setParameters(parameters(4), in: history)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        doc.beginCommand(.spurGear)
+        doc.changeCommand { $0.gearBore = "ring_stock * 2" }
+        doc.setInternalGear(true)
+        await doc.previewCommand {
+            $0.gearTeeth = "36"
+            $0.gearModule = "2"
+            $0.amount = "5"
+            $0.gearRim = "ring_stock"
+        }
+        let original = try doc.firstPreviewBody()
+        XCTAssertEqual(original.scene.properties.maximum.x, 42.5, accuracy: 1e-5)
+        await doc.changeAndWait { $0.gearRim = "0" }
+        XCTAssertFalse(doc.canApplyPreview)
+        XCTAssertEqual(doc.inputIssue?.fields, [.gearRim])
+        XCTAssertTrue(doc.previewBodies.first?.scene.solid === original.scene.solid)
+        await doc.changeAndApply { $0.gearRim = "ring_stock" }
+        let ring = try XCTUnwrap(doc.selectedRecord)
+        let body = try doc.firstBody()
+        XCTAssertEqual(ring.expressions.map(\.field), [.gearRim])
+        let fields = InlineSolidDimension.fields(of: ring.parameters).map { $0.0 }
+        XCTAssertTrue(fields.contains(.gearRim))
+        XCTAssertFalse(fields.contains(.gearBore))
+        doc.editFeature(ring.id)
+        XCTAssertEqual(doc.command?.internalGear, true)
+        XCTAssertEqual(doc.command?.gearRim, "ring_stock")
+        doc.cancelCommand()
+        history.open(try await history.prepareOpen(doc.part.package))
+        try await setParameters(parameters(7), in: history, checkDownstream: true)
+        let reopened = try await roundTrip(history, named: "Larger ring.maccad")
+        let larger = try XCTUnwrap(reopened.versions[body.version])
+        XCTAssertEqual(larger.scene.properties.maximum.x, 45.5, accuracy: 1e-5)
+        let extraStock = Double.pi * (45.5 * 45.5 - 42.5 * 42.5) * 5
+        XCTAssertEqual(larger.scene.properties.volume - body.scene.properties.volume, extraStock, accuracy: 1e-4)
     }
 }

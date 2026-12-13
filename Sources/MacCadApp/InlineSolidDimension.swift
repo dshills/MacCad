@@ -56,8 +56,13 @@ struct InlineSolidDimension: Identifiable, Equatable {
             return [(.instances, "Instances", Double(circle.count)), (.sweep, "Angle per Step", circle.sweep),
                     (.axialStep, "Axial Step", step)]
         case .spurGear(let p):
+            let radial: (ModelInputError.Field, String, Double) = if let rim = p.rimThickness {
+                (.gearRim, "Rim Thickness", rim)
+            } else {
+                (.gearBore, "Bore Diameter", p.boreDiameter)
+            }
             return [(.gearTeeth, "Teeth", Double(p.teeth)), (.gearModule, "Module", p.module),
-                    (.amount, "Face Width", p.faceWidth), (.gearBore, "Bore Diameter", p.boreDiameter),
+                    (.amount, "Face Width", p.faceWidth), radial,
                     (.gearThinning, "Tooth Thinning", p.toothThinning), (.gearPhase, "Phase", p.phase)]
         case .gearRack(let p):
             return [(.gearTeeth, "Teeth", Double(p.teeth)), (.gearModule, "Module", p.module),

@@ -2102,17 +2102,28 @@ struct WorkspaceView: View {
         case .leadScrew(let p):
             return leadScrewValues(p, editable: true) + [.init("Shaft Length", .length(p.length), input: .threadLength)]
         case .spurGear(let p):
-            return [.init("Teeth", .count(p.teeth), input: .gearTeeth),
-                    .init("Module", .length(p.module), input: .gearModule),
-                    .init("Face Width", .length(p.faceWidth), input: .amount),
-                    .init("Bore Diameter", .length(p.boreDiameter), input: .gearBore),
-                    .init("Tooth Thinning", .length(p.toothThinning), input: .gearThinning),
-                    .init("Phase", .angle(p.phase), input: .gearPhase),
-                    .init("Pressure Angle", .angle(SpurGearParameters.pressureAngle)),
-                    .init("Pitch Diameter", .length(p.pitchDiameter)),
-                    .init("Pitch Tooth Thickness", .length(p.pitchToothThickness)),
-                    .init("Outside Diameter", .length(p.outsideDiameter)),
-                    .init("Root Diameter", .length(p.rootDiameter))]
+            var values: [FeatureValue] = [
+                .init("Gear Type", .text(p.isInternal ? "Internal" : "External")),
+                .init("Teeth", .count(p.teeth), input: .gearTeeth),
+                .init("Module", .length(p.module), input: .gearModule),
+                .init("Face Width", .length(p.faceWidth), input: .amount)
+            ]
+            if let rim = p.rimThickness {
+                values.append(.init("Rim Thickness", .length(rim), input: .gearRim))
+            } else {
+                values.append(.init("Bore Diameter", .length(p.boreDiameter), input: .gearBore))
+            }
+            values += [
+                .init("Tooth Thinning", .length(p.toothThinning), input: .gearThinning),
+                .init("Phase", .angle(p.phase), input: .gearPhase),
+                .init("Pressure Angle", .angle(SpurGearParameters.pressureAngle)),
+                .init("Pitch Diameter", .length(p.pitchDiameter)),
+                .init("Pitch Tooth Thickness", .length(p.pitchToothThickness)),
+                .init("Outside Diameter", .length(p.outsideDiameter)),
+                .init("Root Diameter", .length(p.rootDiameter))
+            ]
+            if p.isInternal { values.append(.init("Tip Diameter", .length(p.tipDiameter))) }
+            return values
         case .gearRack(let p):
             return [.init("Teeth", .count(p.teeth), input: .gearTeeth),
                     .init("Module", .length(p.module), input: .gearModule),
@@ -5943,7 +5954,7 @@ private struct ModelingInspectorView: View {
     @ViewBuilder private var gearSizeFields: some View {
         let unit = document.unit
         let rack = command.kind == .gearRack
-        let teeth = rack ? GearRackParameters.teethRange : SpurGearParameters.teethRange
+        let teeth = command.gearTeethRange
         let module = rack ? GearRackParameters.moduleRange : SpurGearParameters.moduleRange
         labeledDimension("Teeth", label: "Tooth count", input: .gearTeeth, maxWidth: 130)
             .help("Choose \(teeth.lowerBound)–\(teeth.upperBound) teeth.")
@@ -6043,12 +6054,23 @@ private struct ModelingInspectorView: View {
 
     private var spurGearFields: some View {
         let unit = document.unit
-        let blank = try? command.resolvedSpurGear(unit: unit, includeBore: false)
+        let gear = Result { try command.resolvedSpurGear(unit: unit, includeBore: false) }
         return VStack(alignment: .leading, spacing: 8) {
+            Picker("Gear Type", selection: Binding(get: { command.internalGear }, set: document.setInternalGear)) {
+                Text("External").tag(false)
+                Text("Internal").tag(true)
+            }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("spur-gear-type")
             gearSizeFields
-            labeledDimension("Bore Diameter (\(unit.rawValue))", label: "Bore diameter", input: .gearBore, maxWidth: 130)
-                .help("Leave at least 0.1 mm of material between the bore and the tooth roots.")
-            Text("Enter 0 for a solid center.").font(.caption).foregroundStyle(.secondary)
+            if command.internalGear {
+                labeledDimension("Rim Thickness (\(unit.rawValue))", label: "Rim thickness", input: .gearRim, maxWidth: 130)
+                    .help("Radial distance from the tooth roots to the outside of the ring.")
+                Text("The teeth point inward. A thicker rim increases the outside diameter.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else {
+                labeledDimension("Bore Diameter (\(unit.rawValue))", label: "Bore diameter", input: .gearBore, maxWidth: 130)
+                    .help("Leave at least 0.1 mm of material between the bore and the tooth roots.")
+                Text("Enter 0 for a solid center.").font(.caption).foregroundStyle(.secondary)
+            }
             toothThinningField
             labeledDimension("Phase (°)", label: "Gear phase", input: .gearPhase, maxWidth: 130)
                 .help("Rotate the first tooth by up to one turn in either direction. Positive angles turn from +X toward +Y.")
@@ -6057,14 +6079,22 @@ private struct ModelingInspectorView: View {
             Divider()
             Group {
                 LabeledContent("Pressure Angle", value: "\(ModelCommand.angleText(SpurGearParameters.pressureAngle))°")
-                if let blank {
+                if case .success(let blank) = gear {
                     LabeledContent("Pitch Diameter", value: unit.formatEditableLength(blank.pitchDiameter))
                     LabeledContent("Pitch Tooth Thickness", value: unit.formatEditableLength(blank.pitchToothThickness))
                     LabeledContent("Outside Diameter", value: unit.formatEditableLength(blank.outsideDiameter))
                     LabeledContent("Root Diameter", value: unit.formatEditableLength(blank.rootDiameter))
-                    LabeledContent("Maximum Bore", value: unit.formatEditableLength(blank.maximumBoreDiameter))
+                    if blank.isInternal {
+                        LabeledContent("Tip Diameter", value: unit.formatEditableLength(blank.tipDiameter))
+                            .help("Diameter of the opening at the inward tooth tips.")
+                    } else {
+                        LabeledContent("Maximum Bore", value: unit.formatEditableLength(blank.maximumBoreDiameter))
+                    }
                 }
             }.font(.caption).monospacedDigit()
+            if case .failure(let error) = gear, document.inputIssue == nil {
+                ErrorBanner(message: error.localizedDescription, tint: style.invalid)
+            }
             Text("Fitted involute teeth with sharp roots. The gear extends from the XY origin along +Z.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }

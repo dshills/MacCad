@@ -13,6 +13,7 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | Fold and punch stock | [Drive the Phoenix bends](#47-phoenix-folded-heat-sink) | [Clip and notch Merope](#123-merope-roller-cradle) |
 | Form a return | [Fold Maia’s open hems](#126-maia-cassette-rack) | [Curl the Calypso hinge](#130-calypso-hinge) |
 | Hollow curved stock | [Shell the Polaris dome](#124-polaris-sensor-dome) | [Open both ends of Adhara](#127-adhara-spherical-coupling) |
+| Build an internal ring gear | [Turn the sun of a planetary drive](#157-ankaa-planetary-drive) | [Internal gears](../docs/solid-modeling.md#build-an-internal-ring-gear) |
 | Drive a curved guide with dimensions | [Extend a gauge beyond a half turn](#156-suhail-travel-gauge) | [Dimensioned Arc](../docs/sketching.md#sketch-a-dimensioned-arc) |
 | Sweep a long circular bend | [Trim three curved pipes in one edit](#155-elnath-cooling-plate) | [Sweep](../docs/solid-modeling.md#sweep-around-a-half-turn-or-longer-bend) |
 | Set a fixed distance between copies | [Adjust the contact spacing on a rotor](#154-electra-contact-rotor) | [Fixed Pitch](../docs/solid-modeling.md#set-a-fixed-pitch) |
@@ -1936,3 +1937,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. Open a copy and choose **Top**. The first copper shoe sits at twelve o’clock. The silver marks on the blue bezel are 10° apart.
 2. In **Model → Parameters…**, change `travel` from **135° to 255°**. The track extends counterclockwise and all 13 shoes follow it.
 3. The step between shoes increases from **11.25° to 21.25°**. The track radius stays at **70 mm**. Edit **Adjustable sector** to see the two radial guides that control the turn.
+
+### 157 Ankaa Planetary Drive
+
+[Editable planetary drive](157%20Ankaa%20Planetary%20Drive.maccad) · [Internal ring gear](../docs/solid-modeling.md#build-an-internal-ring-gear) · [MCP](../docs/mcp.md#create-an-internal-ring-gear)
+
+| 9 mm rim, sun at 0° | 13 mm rim, sun at 30° |
+| --- | --- |
+| [![Three silver planets between a copper sun and a blue internally toothed ring](screenshots/157-ankaa.png)](screenshots/157-ankaa.png) | [![The gears turned on fixed axes with extra material outside the ring](screenshots/157-ankaa-wide.png)](screenshots/157-ankaa-wide.png) |
+
+1. Open a copy and choose **Top**. The blue ring has 54 teeth. The sun and each of the three planets have 18 teeth.
+2. In **Model → Parameters…**, change `sun_angle` from **0° to 30°**. Watch the pockets. Each planet rotates 30° clockwise on its own pin and the ring rotates 10° clockwise. Parameter formulas set the angles with the carrier held still.
+3. Change `rim_stock` from **9 mm to 13 mm**. The outside diameter grows from **131 mm to 139 mm**. The 108 mm pitch diameter and all three pin locations stay fixed.

@@ -1,10 +1,13 @@
 import Foundation
 import MacCadSketch
 
-/// External, unshifted spur gear with a 20° pressure angle and full-depth teeth.
-/// Below the base circle the flanks continue radially to a sharp root.
+/// Unshifted spur gear with a 20° pressure angle and full-depth teeth.
+/// External flanks below the base circle continue radially to a sharp root.
 public struct SpurGearParameters: Codable, Equatable, Sendable {
     public static let teethRange = 18...60
+    /// The internal tooth tips must lie above the involute base circle.
+    public static let internalTeethRange = 34...60
+    public static let rimThicknessRange = 0.1...1000.0
     public static let moduleRange = 0.5...5.0
     public static let faceWidthRange = 0.1...1000.0
     public static let pressureAngle: Double = 20 * .pi / 180
@@ -23,17 +26,22 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
     public let toothThinning: Double
     /// Signed rotation of the first tooth from sketch +X, in radians.
     public let phase: Double
+    /// Stock outside an internal gear's root circle. Omitted for external teeth.
+    public let rimThickness: Double?
 
+    public var isInternal: Bool { rimThickness != nil }
     public var pitchDiameter: Double { module * Double(teeth) }
     public var pitchToothThickness: Double { Double.pi * module / 2 - toothThinning }
-    public var rootDiameter: Double { module * (Double(teeth) - 2.5) }
-    public var outsideDiameter: Double { module * (Double(teeth) + 2) }
-    public var maximumBoreDiameter: Double { rootDiameter - 0.2 }
+    public var rootDiameter: Double { module * (Double(teeth) + (isInternal ? 2.5 : -2.5)) }
+    public var tipDiameter: Double { module * (Double(teeth) + (isInternal ? -2 : 2)) }
+    public var outsideDiameter: Double { rimThickness.map { rootDiameter + 2 * $0 } ?? tipDiameter }
+    public var maximumBoreDiameter: Double { isInternal ? 0 : rootDiameter - 0.2 }
 
     public init(teeth: Int, module: Double, faceWidth: Double, boreDiameter: Double = 0,
-                toothThinning: Double = 0, phase: Double = 0) throws {
-        guard Self.teethRange.contains(teeth) else {
-            throw ModelInputError("Choose 18 to 60 teeth.", fields: .gearTeeth)
+                toothThinning: Double = 0, phase: Double = 0, rimThickness: Double? = nil) throws {
+        let range = rimThickness == nil ? Self.teethRange : Self.internalTeethRange
+        guard range.contains(teeth) else {
+            throw ModelInputError("Choose \(range.lowerBound) to \(range.upperBound) teeth.", fields: .gearTeeth)
         }
         self.teeth = teeth
         self.module = try requireInRange(module, Self.moduleRange, "Enter a module from 0.5 to 5 mm.", fields: .gearModule)
@@ -42,6 +50,15 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
         self.toothThinning = try requireInRange(toothThinning, Self.toothThinningRange(module: module),
                                                "Enter tooth thinning from zero to one quarter of the module.", fields: .gearThinning)
         self.phase = try requireInRange(phase, Self.phaseRange, "Enter a phase from −360° to 360°.", fields: .gearPhase)
+        self.rimThickness = try rimThickness.map {
+            try requireInRange($0, Self.rimThicknessRange, "Enter a rim thickness from 0.1 to 1,000 mm.", fields: .gearRim)
+        }
+        if isInternal {
+            guard boreDiameter == 0 else {
+                throw ModelInputError("Set the bore to zero for an internally toothed ring.", fields: .gearBore)
+            }
+            return
+        }
         guard boreDiameter == 0 || Curve.supportedRadiusRange.contains(boreDiameter / 2) else {
             throw ModelInputError("Enter a bore diameter of at least 0.002 mm, or zero for a solid gear.", fields: .gearBore)
         }
@@ -51,10 +68,11 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
     }
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["teeth", "module", "faceWidth", "boreDiameter", "toothThinning", "phase"])
+        let object = try decoder.wireContainer(requiring: ["teeth", "module", "faceWidth", "boreDiameter", "toothThinning", "phase", "rimThickness"])
         try self.init(teeth: object.get("teeth"), module: object.get("module"),
                       faceWidth: object.get("faceWidth"), boreDiameter: object.get("boreDiameter"),
-                      toothThinning: object.getPresent("toothThinning") ?? 0, phase: object.getPresent("phase") ?? 0)
+                      toothThinning: object.getPresent("toothThinning") ?? 0, phase: object.getPresent("phase") ?? 0,
+                      rimThickness: object.getPresent("rimThickness"))
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -65,47 +83,60 @@ public struct SpurGearParameters: Codable, Equatable, Sendable {
         try object.encode(boreDiameter, forKey: "boreDiameter")
         if toothThinning != 0 { try object.encode(toothThinning, forKey: "toothThinning") }
         if phase != 0 { try object.encode(phase, forKey: "phase") }
+        try object.encodeIfPresent(rimThickness, forKey: "rimThickness")
     }
 
-    /// Walk the tooth tips counterclockwise, starting with the tooth centered at the phase angle.
+    /// Walk a counterclockwise involute outline. For a ring this loop cuts the
+    /// opening, so the first space is half a pitch past the first tooth.
     func profile(id: CADID) throws -> SketchDraft {
         let pitch = 2 * Double.pi / Double(teeth)
-        let rotation = phase.remainder(dividingBy: 2 * .pi)
-        let root = rootDiameter / 2, tip = outsideDiameter / 2
+        let rotation = phase.remainder(dividingBy: 2 * .pi) + (isInternal ? pitch / 2 : 0)
+        let low = (isInternal ? tipDiameter : rootDiameter) / 2
+        let high = (isInternal ? rootDiameter : tipDiameter) / 2
         let base = pitchDiameter / 2 * cos(Self.pressureAngle)
         func roll(at radius: Double) -> Double {
             sqrt(max(0, (radius - base) * (radius + base))) / base
         }
-        let first = roll(at: root), middle = tan(Self.pressureAngle), last = roll(at: tip)
-        // Rotate each flank by half the pitch-circle thinning divided by the
-        // pitch radius. The pitch points are exact interpolation knots.
-        let halfBase = pitch / 4 - toothThinning / pitchDiameter + middle - Self.pressureAngle
-        let halfRoot = halfBase - (first - atan(first))
-        let halfTip = halfBase - (last - atan(last))
+        let first = roll(at: low), middle = tan(Self.pressureAngle), last = roll(at: high)
+        // Thinning widens an internal space and narrows an external tooth.
+        // Both pitch points remain exact interpolation knots.
+        let adjustment = (isInternal ? toothThinning : -toothThinning) / pitchDiameter
+        let halfBase = pitch / 4 + adjustment + middle - Self.pressureAngle
+        let halfLow = halfBase - (first - atan(first))
+        let halfHigh = halfBase - (last - atan(last))
         let knots = [first, (first + middle) / 2, middle, (middle + last) / 2, last]
         let flank = zip(knots, knots.dropFirst()).map { InvoluteSpan(base: base, from: $0, to: $1) }
 
         var entities: [SketchEntity] = []
-        entities.reserveCapacity(teeth * (root < base ? 12 : 10) + 1)
+        entities.reserveCapacity(teeth * (low < base ? 12 : 10) + 1)
+        let prefix = "org.maccad.spur-gear/\(id)/" + (isInternal ? "ring/" : "")
         func add(_ curve: Curve, _ role: String) {
-            entities.append(SketchEntity(curve, id: .derived(from: "org.maccad.spur-gear/\(id)/\(role)")))
+            entities.append(SketchEntity(curve, id: .derived(from: prefix + role)))
         }
         for tooth in 0..<teeth {
             try Task.checkCancellation()
             let center = Double(tooth) * pitch + rotation
             let lower = Point2(cos(center - halfBase), sin(center - halfBase))
             let upper = Point2(cos(center + halfBase), sin(center + halfBase))
-            if root < base { add(.line(root * lower, base * lower), "\(tooth)/lower/root") }
+            // Name the ring's flanks by the tooth they bound, including the
+            // last space's far flank on tooth zero when the tooth count changes.
+            let next = (tooth + 1) % teeth
+            let lowerKey = isInternal ? "\(tooth)/upper" : "\(tooth)/lower"
+            let upperKey = isInternal ? "\(next)/lower" : "\(tooth)/upper"
+            if low < base { add(.line(low * lower, base * lower), "\(lowerKey)/root") }
             for i in flank.indices {
-                add(flank[i].curve(direction: lower, mirrored: false), "\(tooth)/lower/\(i)")
+                add(flank[i].curve(direction: lower, mirrored: false), "\(lowerKey)/\(i)")
             }
-            add(.arc(center: .zero, radius: tip, startAngle: center - halfTip, sweep: 2 * halfTip), "\(tooth)/tip")
+            add(.arc(center: .zero, radius: high, startAngle: center - halfHigh, sweep: 2 * halfHigh),
+                isInternal ? "\(tooth)/root" : "\(tooth)/tip")
             for i in flank.indices.reversed() {
-                add(flank[i].curve(direction: upper, mirrored: true), "\(tooth)/upper/\(i)")
+                add(flank[i].curve(direction: upper, mirrored: true), "\(upperKey)/\(i)")
             }
-            if root < base { add(.line(base * upper, root * upper), "\(tooth)/upper/root") }
-            add(.arc(center: .zero, radius: root, startAngle: center + halfRoot, sweep: pitch - 2 * halfRoot), "\(tooth)/root")
+            if low < base { add(.line(base * upper, low * upper), "\(upperKey)/root") }
+            add(.arc(center: .zero, radius: low, startAngle: center + halfLow, sweep: pitch - 2 * halfLow),
+                isInternal ? "\(next)/tip" : "\(tooth)/root")
         }
+        if isInternal { add(.circle(center: .zero, radius: outsideDiameter / 2), "outside") }
         if boreDiameter > 0 { add(.circle(center: .zero, radius: boreDiameter / 2), "bore") }
         return SketchDraft(entities: entities)
     }

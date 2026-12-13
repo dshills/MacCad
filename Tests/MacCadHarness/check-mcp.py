@@ -240,6 +240,7 @@ def check(client, scratch):
     check_body_placement(client, scratch)
     check_hardware(client, scratch)
     check_spur_gear(client, scratch)
+    check_internal_spur_gear(client, scratch)
     check_gear_rack(client, scratch)
     check_helical_coil(client, scratch)
     check_hollow_coil(client, scratch)
@@ -3237,6 +3238,68 @@ def check_spur_gear(client, scratch):
     feature = client.call("get_model", document=saved["id"])["manifest"]["features"][-1]
     assert feature["id"] == gear["featureID"] and len(feature["expressions"]) == 4
     client.call("close_document", document=saved["id"])
+
+
+def check_internal_spur_gear(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def gear(expected="ready", **args):
+        revision = call("get_model")["document"]["revision"]
+        return wait_for_plan(client, doc, call("spur_gear", revision=revision, **args), expected)
+
+    def rim(mm):
+        return dict(name="ring_wall", kind="length", formula=dict(text=f"{mm} mm", lengthUnit="mm"))
+
+    blank = dict(teeth=36, module=2, faceWidth=8)
+    ring = dict(blank, rimThickness=2)
+    for bad in [dict(teeth=33), dict(boreDiameter=1), dict(formulas={"boreDiameter": "0 mm"}),
+                dict(formulas={"rimThickness": "0.05 mm"})]:
+        gear("failed", **dict(ring, **bad))
+    gear("failed", **blank, formulas={"rimThickness": "3 mm"})
+
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": {"parameters": [rim(3)]}},
+        {"command": "maccad_spur_gear", "as": "ring", "arguments": dict(
+            ring, formulas={"rimThickness": "ring_wall", "toothThinning": "0.1 mm", "phaseDegrees": "-5 deg"})}]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    record = plan["results"][-1]
+    assert record["style"] == "internal" and record["rimThicknessMM"] == 3
+    assert "boreDiameterMM" not in record and "maximumBoreDiameterMM" not in record
+    assert record["pitchDiameterMM"] == 72 and record["tipDiameterMM"] == 68
+    assert record["rootDiameterMM"] == 77 and record["outsideDiameterMM"] == 83
+    assert math.isclose(record["phaseDegrees"], -5) and math.isclose(record["pitchToothThicknessMM"], math.pi - 0.1)
+    applied = call("apply_plan", planId=plan["planId"])
+    (body,) = applied["bodies"]
+    assert body["solidCount"] == 1 and body["id"] == record["bodyID"]
+    assert_body_bounds(body, [-41.5, -41.5, 0], [41.5, 41.5, 8], tolerance=1e-6)
+    # Check the modeled tooth tips, roots and rim independently of the preview dimensions.
+    edges = call("get_topology", body=body["id"], kind="edge", filter=dict(curve="circle"), limit=500)
+    assert {round(e["radiusMM"], 6) for e in edges["items"]} == {34, 38.5, 41.5}
+    path = str(scratch / "Internal spur gear.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    saved = client.call("open_document", path=path)
+    assert saved["bodies"] == [body]
+    doc = saved["id"]
+    (thicker,) = call("set_parameters", revision=saved["revision"], parameters=[rim(5)])["bodies"]
+    assert thicker["id"] == body["id"]
+    added = 8 * math.pi * (43.5**2 - 41.5**2)
+    assert math.isclose(thicker["volumeMM3"] - body["volumeMM3"], added, abs_tol=1e-4)
+
+    # Switch to external teeth without carrying the old rim binding into the bore.
+    edit = gear(replace=record["featureID"], **blank, boreDiameter=10, formulas={})
+    external = edit["results"][0]
+    assert external["style"] == "external" and "rimThicknessMM" not in external and external["boreDiameterMM"] == 10
+    assert external["tipDiameterMM"] == external["outsideDiameterMM"] == 76
+    (wheel,) = call("apply_plan", planId=edit["planId"])["bodies"]
+    assert wheel["id"] == body["id"] and wheel["featureID"] == record["featureID"]
+    feature = call("get_model")["manifest"]["features"][-1]
+    assert "rimThickness" not in feature["parameters"] and not feature.get("expressions")
+    call("save_document")
+    call("close_document")
 
 
 def check_gear_rack(client, scratch):

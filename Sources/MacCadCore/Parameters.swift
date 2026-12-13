@@ -673,9 +673,9 @@ extension Feature.Parameters {
         case .gearRack:
             return [(.gearTeeth, .number), (.gearModule, .length), (.amount, .length),
                     (.rackBase, .length), (.gearThinning, .length), (.rackTravel, .length)]
-        case .spurGear:
+        case .spurGear(let p):
             return [(.gearTeeth, .number), (.gearModule, .length), (.amount, .length),
-                    (.gearBore, .length), (.gearThinning, .length), (.gearPhase, .angle)]
+                    (p.isInternal ? .gearRim : .gearBore, .length), (.gearThinning, .length), (.gearPhase, .angle)]
         case .socketHeadFastener: return [(.amount, .length)]
         case .leadScrew: return [(.threadDiameter, .length), (.threadPitch, .length), (.threadLength, .length), (.leadStarts, .number)]
         case .matchingNut: return [(.threadLength, .length), (.nutClearance, .length)]
@@ -951,7 +951,8 @@ extension Feature.Parameters {
             return .spurGear(try SpurGearParameters(teeth: teeth, module: value(.gearModule, p.module),
                                                      faceWidth: value(.amount, p.faceWidth), boreDiameter: value(.gearBore, p.boreDiameter),
                                                      toothThinning: value(.gearThinning, p.toothThinning),
-                                                     phase: value(.gearPhase, p.phase)))
+                                                     phase: value(.gearPhase, p.phase),
+                                                     rimThickness: p.rimThickness.map { value(.gearRim, $0) }))
         case .socketHeadFastener(let p):
             return .socketHeadFastener(try SocketHeadFastenerParameters(size: p.size, length: value(.amount, p.length)))
         case .leadScrew(let p):

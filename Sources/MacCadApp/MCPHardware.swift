@@ -18,7 +18,7 @@ extension MacCadMCP {
 
     private static let gearFields: [String: ModelInputError.Field] = [
         "teeth": .gearTeeth, "module": .gearModule, "faceWidth": .amount, "boreDiameter": .gearBore,
-        "toothThinning": .gearThinning, "phaseDegrees": .gearPhase
+        "rimThickness": .gearRim, "toothThinning": .gearThinning, "phaseDegrees": .gearPhase
     ]
 
     private static let rackFields: [String: ModelInputError.Field] = [
@@ -63,11 +63,12 @@ extension MacCadMCP {
     static var spurGearTool: Tool {
         var arguments = gearArguments(teeth: SpurGearParameters.teethRange, module: SpurGearParameters.moduleRange,
                                       width: SpurGearParameters.faceWidthRange, fields: gearFields)
-        let phase = SpurGearParameters.phaseRange
+        let phase = SpurGearParameters.phaseRange, rim = SpurGearParameters.rimThicknessRange
         arguments["boreDiameter"] = ["type": "number", "minimum": 0] as Object
+        arguments["rimThickness"] = ["type": "number", "minimum": rim.lowerBound, "maximum": rim.upperBound] as Object
         arguments["phaseDegrees"] = ["type": "number", "minimum": phase.lowerBound * 180 / .pi,
                                      "maximum": phase.upperBound * 180 / .pi] as Object
-        return tool("spur_gear", "Preview a 20° spur gear at the local XY origin, width along +Z. Use mm for module, faceWidth and boreDiameter. A zero or omitted bore gives a solid center. A bore must be at least 0.002 mm and leave 0.1 mm radially below the roots. Optional toothThinning reduces total tooth thickness at pitch in mm by up to one quarter of the module. Optional phaseDegrees turns the first tooth counterclockwise from +X about +Z. Both default to zero. Supply replace with an enabled gear feature ID and the full definition to edit. Resend formulas to keep them, or send an empty formulas object to clear them.",
+        return tool("spur_gear", "Preview a 20° spur gear at the local XY origin, width along +Z. Lengths are in mm. For an internal ring gear supply 34–60 teeth and rimThickness measured radially outward from the roots. Omit boreDiameter or use zero. A rim formula requires numeric rimThickness. Omit rimThickness for external teeth. External gears can have a solid center or a bore of at least 0.002 mm leaving 0.1 mm radially below the roots. Optional toothThinning reduces tooth thickness at pitch by up to one quarter of the module. Optional phaseDegrees turns the first tooth center counterclockwise from +X about +Z. Both default to zero. To edit, supply replace with the enabled gear feature ID and full definition. Resend formulas to keep them or pass an empty formulas object to clear them.",
                     arguments, requiring: ["revision", "teeth", "module", "faceWidth"])
     }
 
@@ -85,7 +86,8 @@ extension MacCadMCP {
         let phase: Double = try args.optional("phaseDegrees") ?? 0
         let gear = try SpurGearParameters(teeth: args.required("teeth"), module: args.required("module"),
                                           faceWidth: args.required("faceWidth"), boreDiameter: args.optional("boreDiameter") ?? 0,
-                                          toothThinning: args.optional("toothThinning") ?? 0, phase: phase * .pi / 180)
+                                          toothThinning: args.optional("toothThinning") ?? 0, phase: phase * .pi / 180,
+                                          rimThickness: args.optional("rimThickness"))
         return try hardwareFeature(.spurGear(gear), fields: Self.gearFields, args: args, in: part, componentID: componentID)
     }
 

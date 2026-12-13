@@ -46,7 +46,7 @@ private extension ModelInputError.Field {
              .chamferAngle, .floorThickness, .outwardThickness, .rotation, .translation, .pivot, .alignmentGap, .alignmentTwist,
              .columnSpacing, .rowSpacing, .patternCenterX, .patternCenterY, .sweep, .axialStep, .pathDistance,
              .threadDiameter, .threadPitch, .threadLength, .threadStartOffset, .fitClearance, .nutClearance,
-             .gearModule, .gearBore, .gearThinning, .gearPhase, .rackBase, .rackTravel,
+             .gearModule, .gearBore, .gearRim, .gearThinning, .gearPhase, .rackBase, .rackTravel,
              .coilDiameter, .coilWire, .coilWall, .coilPitch, .coilPhase: true
         default: false
         }
@@ -1428,6 +1428,8 @@ struct ModelCommand: Equatable {
     var usesThreadEntryRelief: Bool { threadReliefRequired || hasThreadStartOffset }
     var sheet = SheetMetalDraft()
     var leadScrewFamily = LeadScrewFamily.trapezoidal, leadScrewHand = LeadScrewHand.right
+    var internalGear = false
+    private var previousExternalTeeth: String?
     var coilHand = LeadScrewHand.right, coilHollow = false
     var fastenerSize = HolePreset.Size.m3
     var draftNeutral: String?, draftWalls: [String] = [], draftWallChoices: [String] = []
@@ -1511,27 +1513,55 @@ struct ModelCommand: Equatable {
     var gearTeeth: String { get { fields[.gearTeeth] } set { fields[.gearTeeth] = newValue } }
     var gearModule: String { get { fields[.gearModule] } set { fields[.gearModule] = newValue } }
     var gearBore: String { get { fields[.gearBore] } set { fields[.gearBore] = newValue } }
+    var gearRim: String { get { fields[.gearRim] } set { fields[.gearRim] = newValue } }
     var gearThinning: String { get { fields[.gearThinning] } set { fields[.gearThinning] = newValue } }
     var gearPhase: String { get { fields[.gearPhase] } set { fields[.gearPhase] = newValue } }
     var rackBase: String { get { fields[.rackBase] } set { fields[.rackBase] = newValue } }
     var rackTravel: String { get { fields[.rackTravel] } set { fields[.rackTravel] = newValue } }
 
+    var gearTeethRange: ClosedRange<Int> {
+        if kind == .gearRack { return GearRackParameters.teethRange }
+        return internalGear ? SpurGearParameters.internalTeethRange : SpurGearParameters.teethRange
+    }
+
     mutating func loadSpurGear(_ parameters: SpurGearParameters?, unit: LengthUnit) {
+        internalGear = parameters?.isInternal ?? false
+        previousExternalTeeth = nil
         gearTeeth = String(parameters?.teeth ?? 24)
         fields.setLoaded(parameters?.module ?? 2, for: .gearModule, unit: unit)
         fields.setLoaded(parameters?.faceWidth ?? 8, for: .amount, unit: unit)
         fields.setLoaded(parameters?.boreDiameter ?? 10, for: .gearBore, unit: unit)
+        fields.setLoaded(parameters?.rimThickness ?? 5, for: .gearRim, unit: unit)
         fields.setLoaded(parameters?.toothThinning ?? 0, for: .gearThinning, unit: unit)
         fields.setLoaded(parameters?.phase ?? 0, for: .gearPhase, ofAngle: true, unit: unit)
+    }
+
+    mutating func setInternalGear(_ enabled: Bool, unit: LengthUnit) {
+        guard kind == .spurGear, enabled != internalGear else { return }
+        internalGear = enabled
+        // Seed a valid ring without replacing a formula or losing the original count on a round trip.
+        let seed = "40"
+        if enabled {
+            guard fields.formula(for: gearTeeth, field: .gearTeeth) == nil,
+                  Dimensions.isDimensionLiteral(gearTeeth, kind: .number, unit: unit),
+                  let count = Dimensions.integer(gearTeeth), SpurGearParameters.teethRange.contains(count),
+                  !gearTeethRange.contains(count) else { return }
+            previousExternalTeeth = gearTeeth
+            gearTeeth = seed
+        } else {
+            if let previousExternalTeeth, gearTeeth == seed { gearTeeth = previousExternalTeeth }
+            previousExternalTeeth = nil
+        }
     }
 
     func resolvedSpurGear(unit: LengthUnit, includeBore: Bool = true) throws -> SpurGearParameters {
         try SpurGearParameters(teeth: fields.count(gearTeeth, field: .gearTeeth, unit: unit),
                                module: dimensionValue(.gearModule, unit: unit),
                                faceWidth: dimensionValue(.amount, unit: unit),
-                               boreDiameter: includeBore ? dimensionValue(.gearBore, unit: unit) : 0,
+                               boreDiameter: includeBore && !internalGear ? dimensionValue(.gearBore, unit: unit) : 0,
                                toothThinning: dimensionValue(.gearThinning, unit: unit),
-                               phase: dimensionValue(.gearPhase, unit: unit))
+                               phase: dimensionValue(.gearPhase, unit: unit),
+                               rimThickness: internalGear ? dimensionValue(.gearRim, unit: unit) : nil)
     }
 
     mutating func loadGearRack(_ parameters: GearRackParameters?, unit: LengthUnit) {
@@ -3170,15 +3200,18 @@ struct ModelNumericInput {
             self.init(field, .count, Double(starts.lowerBound)...Double(starts.upperBound))
         case .gearTeeth:
             guard command.kind.usesGearDimensions else { return nil }
-            let teeth = command.kind == .gearRack ? GearRackParameters.teethRange : SpurGearParameters.teethRange
+            let teeth = command.gearTeethRange
             self.init(field, .count, Double(teeth.lowerBound)...Double(teeth.upperBound))
         case .gearModule:
             guard command.kind.usesGearDimensions else { return nil }
             self.init(field, .length, command.kind == .gearRack ? GearRackParameters.moduleRange : SpurGearParameters.moduleRange)
         case .gearBore:
-            guard command.kind == .spurGear else { return nil }
+            guard command.kind == .spurGear, !command.internalGear else { return nil }
             let blank = try? command.resolvedSpurGear(unit: unit, includeBore: false)
             self.init(field, .length, 0...(blank?.maximumBoreDiameter ?? diameter.upperBound))
+        case .gearRim:
+            guard command.kind == .spurGear, command.internalGear else { return nil }
+            self.init(field, .length, SpurGearParameters.rimThicknessRange)
         case .gearThinning:
             guard command.kind.usesGearDimensions else { return nil }
             let module = try? command.dimensionValue(.gearModule, unit: unit)
@@ -3258,7 +3291,7 @@ struct ModelNumericInput {
         case .filletMiddlePercent, .filletStationPercent: return 1
         case .coilTurns: return 0.25
         case .coilWall: return 0.01
-        case .coilPitch, .coilWire, .pathDistance: return 0.1
+        case .coilPitch, .coilWire, .pathDistance, .gearRim: return 0.1
         default: break
         }
         if field == .nutClearance || field == .gearThinning { return 0.01 }

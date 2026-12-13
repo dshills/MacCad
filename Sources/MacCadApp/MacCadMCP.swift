@@ -1881,15 +1881,21 @@ struct MacCadMCP {
             receipt["lengthMM"] = blank.length
         }
         if command == .spurGear, let editedFeature, case .spurGear(let gear) = editedFeature.parameters {
+            receipt["style"] = gear.isInternal ? "internal" : "external"
             receipt["teeth"] = gear.teeth
             receipt["moduleMM"] = gear.module
             receipt["faceWidthMM"] = gear.faceWidth
-            receipt["boreDiameterMM"] = gear.boreDiameter
-            receipt["maximumBoreDiameterMM"] = gear.maximumBoreDiameter
+            if let rim = gear.rimThickness {
+                receipt["rimThicknessMM"] = rim
+            } else {
+                receipt["boreDiameterMM"] = gear.boreDiameter
+                receipt["maximumBoreDiameterMM"] = gear.maximumBoreDiameter
+            }
             receipt["pitchDiameterMM"] = gear.pitchDiameter
             receipt["pitchToothThicknessMM"] = gear.pitchToothThickness
             receipt["toothThinningMM"] = gear.toothThinning
             receipt["phaseDegrees"] = gear.phase * 180 / .pi
+            receipt["tipDiameterMM"] = gear.tipDiameter
             receipt["rootDiameterMM"] = gear.rootDiameter
             receipt["outsideDiameterMM"] = gear.outsideDiameter
             receipt["pressureAngleDegrees"] = SpurGearParameters.pressureAngle * 180 / .pi
