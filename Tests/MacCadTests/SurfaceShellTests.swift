@@ -329,3 +329,125 @@ final class SurfaceShellTests: XCTestCase {
         XCTAssertGreaterThan(rounded.scene.properties.volume, 5760.0)
     }
 }
+
+extension SurfaceShellTests {
+    @MainActor private func sphericalStock(_ service: GeometryService, _ entities: [SketchEntity],
+                                          origin: SIMD3<Double> = .zero) async throws -> (Solid, String) {
+        let frame = SketchFrame(origin: origin, xDirection: SIMD3(1, 0, 0), yDirection: SIMD3(0, 1, 0))
+        let turned = try await service.revolve(SketchDraft(entities: entities), frame: frame,
+                                               axis: (.zero, Point2(0, 12)), angle: 2 * .pi,
+                                               mode: .newBody, outputs: [])
+        let stock = try XCTUnwrap(turned.first?.solid)
+        let mesh = try await service.scene(for: stock).mesh
+        let key = try XCTUnwrap(mesh.sphericalFaceKeys.compactMap { mesh.faceReferences[$0] }.first)
+        return (stock, key)
+    }
+
+    @MainActor func testSphericalCapThickeningPreservesTrimAngleAndPole() async throws {
+        let service = geometry
+        let (stock, key) = try await sphericalStock(service, [
+            SketchEntity(.arc(center: .zero, radius: 10, startAngle: asin(0.6), sweep: acos(0.6))),
+            SketchEntity(.line(Point2(0, 10), Point2(0, 6))), SketchEntity(.line(Point2(0, 6), Point2(8, 6)))
+        ])
+        // The cut follows the original radial rays, so the inner lip moves to y = 0.6 × 6.
+        let cap = try await service.shell(stock, opening: key, frame: nil, thickness: 4,
+                                          method: .thickenInward, id: CADID())
+        let scene = try await service.scene(for: cap)
+        assertSolid(scene.properties, volume: 0.8 * .pi * (1000 - 216) / 3)
+        XCTAssertEqual(scene.properties.minimum.y, 3.6, accuracy: 1e-5)
+        XCTAssertEqual(scene.mesh.sphericalFaceKeys.count, 2)
+        let pole = try await service.wallThickness(of: cap, faceKey: key, at: SIMD3(0, 10, 0))
+        XCTAssertEqual(pole.distance, 4, accuracy: 1e-5)
+        XCTAssertEqual(pole.secondPoint.y, 6, accuracy: 1e-5)
+    }
+
+    @MainActor func testSphericalBeltThickensBothRimsAndKeepsReferencesAcrossEdits() async throws {
+        let service = geometry
+        let (stock, key) = try await sphericalStock(service, [
+            SketchEntity(.arc(center: .zero, radius: 10, startAngle: -asin(0.6), sweep: 2 * asin(0.6))),
+            SketchEntity(.line(Point2(8, 6), Point2(0, 6))), SketchEntity(.line(Point2(0, 6), Point2(0, -6))),
+            SketchEntity(.line(Point2(0, -6), Point2(8, -6)))
+        ])
+        let seed = CADID()
+        var references: Set<String>?
+        for total in [2.0, 6.0] {
+            let belt = try await service.shell(stock, opening: key, frame: nil, thickness: total,
+                                               method: .thickenSymmetric, id: seed)
+            let scene = try await service.scene(for: belt)
+            let outer = 10 + total / 2, inner = 10 - total / 2
+            let sector = outer * outer * outer - inner * inner * inner
+            assertSolid(scene.properties, volume: 0.8 * .pi * sector)
+            XCTAssertEqual(scene.properties.minimum.y, -0.6 * outer, accuracy: 1e-5)
+            XCTAssertEqual(scene.properties.maximum.y, 0.6 * outer, accuracy: 1e-5)
+            let mesh = scene.mesh
+            let faces = Set(mesh.sphericalFaceKeys.compactMap { mesh.faceReferences[$0] })
+            XCTAssertEqual(faces.count, 2)
+            if let references { XCTAssertEqual(faces, references) }
+            references = faces
+        }
+        do {
+            _ = try await service.shell(stock, opening: key, frame: nil, thickness: 20,
+                                        method: .thickenSymmetric, id: seed)
+            XCTFail("The inner radius reached zero")
+        } catch let failure as GeometryFailure {
+            XCTAssertEqual(failure.kind, .invalidShape)
+            XCTAssertEqual(failure.fields, [.amount])
+        }
+    }
+
+    @MainActor func testWholeSphereKeepsClosedCavityAndReversesDirectionOnConcaveSkin() async throws {
+        let service = geometry
+        let center = SIMD3<Double>(48, -37, 25)
+        let (stock, key) = try await sphericalStock(service, [
+            SketchEntity(.arc(center: .zero, radius: 10, startAngle: -.pi / 2, sweep: .pi)),
+            SketchEntity(.line(Point2(0, 10), Point2(0, -10)))
+        ], origin: center)
+        let shell = try await service.shell(stock, opening: key, frame: nil, thickness: 2,
+                                            method: .thickenOutward, id: CADID())
+        let scene = try await service.scene(for: shell)
+        let span = SIMD3<Double>(repeating: 12)
+        assertSolid(scene.properties, volume: 4 * .pi * (1728 - 1000) / 3, min: center - span, max: center + span)
+        let section = try await service.section(of: shell, origin: center, normal: SIMD3(0, 0, 1))
+        XCTAssertEqual(try XCTUnwrap(section).area, 44 * .pi, accuracy: 1e-4)
+        // The retained R10 skin faces the void. Inward grows toward R13, outward toward R9.
+        let layer = try await service.shell(shell, opening: key, frame: nil, thickness: 3,
+                                            method: .thickenTwoSided, outwardThickness: 1, id: CADID())
+        let result = try await service.properties(of: layer)
+        assertSolid(result, volume: 4 * .pi * (2197 - 729) / 3)
+        do {
+            _ = try await service.shell(shell, opening: key, frame: nil, thickness: 3,
+                                        method: .thickenTwoSided, outwardThickness: 10, id: CADID())
+            XCTFail("The concave wall passed through the sphere center")
+        } catch let failure as GeometryFailure {
+            XCTAssertEqual(failure.kind, .invalidShape)
+            XCTAssertEqual(failure.fields, [.outwardThickness])
+        }
+    }
+}
+
+extension SurfaceShellTests {
+    @MainActor func testSpherePreselectionChoosesThickenWhileUnselectedStockDefaultsToSealed() async throws {
+        let history = makeHistory()
+        let profile = Feature.sketch(SketchDraft(entities: [
+            SketchEntity(.arc(center: .zero, radius: 10, startAngle: -.pi / 2, sweep: .pi)),
+            SketchEntity(.line(Point2(0, 10), Point2(0, -10)))
+        ]), on: .xz)
+        try await append([profile], to: history)
+        try await addBody(.revolve(.init(angle: 2 * .pi, axis: .sketchY)), inputs: [.profile(profile.id)], to: history)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        let stock = try doc.firstBody()
+        let mesh = stock.scene.mesh
+        let key = try XCTUnwrap(mesh.sphericalFaceKeys.compactMap { mesh.faceReferences[$0] }.first)
+        doc.beginCommand(.shell)
+        XCTAssertTrue(doc.command?.sealedShell == true)
+        doc.cancelCommand()
+        doc.selectCurrent(.init(kind: .face, version: stock.version, key: key))
+        doc.beginCommand(.shell)
+        XCTAssertTrue(doc.command?.thickenFace == true)
+        XCTAssertEqual(doc.command?.shellOpening, key)
+        XCTAssertTrue(doc.shellOpeningLabel(key, on: stock.version).hasPrefix("Sphere"))
+        await doc.applyCommand { $0.amount = "2" }
+        assertSolid(try doc.firstBody().scene.properties, volume: 4 * .pi * (1000 - 512) / 3)
+    }
+}

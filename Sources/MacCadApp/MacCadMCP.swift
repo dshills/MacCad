@@ -155,12 +155,12 @@ struct MacCadMCP {
              ["revision": integer, "featureID": string, "sections": ["type": "array", "items": string, "minItems": 2, "maxItems": 8, "uniqueItems": true],
               "guideRail": string, "removeGuide": boolean, "wallThickness": modelDimension, "solid": boolean],
              requiring: ["revision", "featureID"]),
-        tool("edit_shell", "Preview changes to an enabled Shell by featureID. Set thickness, enclosure floorThickness or two-sided outwardThickness in mm or by length formula. linkFloor restores a shared thickness. Supply openings as a complete replacement using get_topology beforeFeatureID. thickenSymmetric uses a total thickness. For thickenTwoSided, thickness measures inward and outwardThickness measures outward. Supply outwardThickness when switching to this method. Omitted active dimensions retain their formulas. Sealed methods clear openings and General Offset clears an independent floor.",
+        tool("edit_shell", "Preview changes to an enabled Shell by featureID. Set thickness, enclosure floorThickness or two-sided outwardThickness in mm or by length formula. linkFloor restores a shared thickness. Supply openings as a complete replacement using get_topology beforeFeatureID. To thicken a spherical face, supply its sphere selector alone in openings. thickenSymmetric uses a total thickness. For thickenTwoSided, thickness measures inward and outwardThickness measures outward. Supply outwardThickness when switching to this method. Omitted active dimensions retain their formulas. Sealed methods clear openings and General Offset clears an independent floor.",
              ["revision": integer, "featureID": string, "thickness": modelDimension, "floorThickness": modelDimension,
               "outwardThickness": modelDimension, "linkFloor": boolean, "method": shellMethods,
               "openings": ["type": "array", "items": faceSelector, "minItems": 1, "maxItems": ShellParameters.maxOpenings] as Object],
              requiring: ["revision", "featureID"]),
-        tool("shell", "Hollow a solid or thicken one face into a replacement solid. For thickenInward, thickenOutward, thickenSymmetric or thickenTwoSided, supply one plane, cylinder, cone, torus or freeform face as opening. thickenSymmetric places half the total thickness on each side. Only thickenTwoSided uses two positive distances, thickness inward and outwardThickness outward. Find B-spline and Bézier faces with the freeform surface filter in get_topology. roundedOutward blends convex corners with the wall radius. Supply body alone for sealedInward (keep outside size) or sealedOutward (keep inside fit). Use a planar, cylindrical or conical opening for offset and outward. A hollow circular elbow under 180 degrees also accepts one torus opening without additionalOpenings. Choose enclosure for a planar opening in analytic stock, including straight or uniformly drafted convex polygons with 3 to 16 sides, with optional floorThickness or use offset (inward) or outward (preserve the cavity) for uniform thickness with up to 15 additionalOpenings on the same body. Lengths in mm. Bind enabled dimensions through formulas.",
+        tool("shell", "Hollow a solid or thicken one face into a replacement solid. For thickenInward, thickenOutward, thickenSymmetric or thickenTwoSided, supply one plane, cylinder, cone, torus, sphere or freeform face as opening. thickenSymmetric places half the total thickness on each side. Only thickenTwoSided uses two positive distances, thickness inward and outwardThickness outward. Find B-spline and Bézier faces with the freeform surface filter in get_topology. roundedOutward blends convex corners with the wall radius. Supply body alone for sealedInward (keep outside size) or sealedOutward (keep inside fit). Use a planar, cylindrical or conical opening for offset and outward. A hollow circular elbow under 180 degrees also accepts one torus opening without additionalOpenings. Choose enclosure for a planar opening in analytic stock, including straight or uniformly drafted convex polygons with 3 to 16 sides, with optional floorThickness or use offset (inward) or outward (preserve the cavity) for uniform thickness with up to 15 additionalOpenings on the same body. Lengths in mm. Bind enabled dimensions through formulas.",
              ["revision": integer, "body": string, "opening": faceSelector, "thickness": number, "floorThickness": number,
               "outwardThickness": number,
               "formulas": modelingObject(["thickness": string, "floorThickness": string, "outwardThickness": string], requiring: []),
@@ -708,12 +708,12 @@ struct MacCadMCP {
         if let shellMethod, let key {
             let canonical = mesh.preferredFaceReference(key)
             if let ordinal = mesh.faceOrdinal(for: canonical),
-               mesh.isRoundWall(ordinal) || (shellMethod.isThickening && mesh.freeformFaceKeys.contains(ordinal)) {
+               mesh.isRoundWall(ordinal) || (shellMethod.isThickening && mesh.requiresThickenFace(ordinal)) {
                 return ResolvedFace(body: body, key: canonical)
             }
         }
         guard let key, let canonical = persistentPlanarReference(key, on: mesh) else {
-            if shellMethod?.isThickening == true { throw MCPFailure("Choose a current plane, cylinder, cone, torus or freeform face to thicken.") }
+            if shellMethod?.isThickening == true { throw MCPFailure("Choose a current plane, cylinder, cone, torus, sphere or freeform face to thicken.") }
             if shellMethod != nil { throw MCPFailure("Choose a current planar, cylindrical, conical or toroidal face.") }
             throw MCPFailure("The face is unavailable on the current body or is not planar.")
         }

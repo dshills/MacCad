@@ -5184,7 +5184,7 @@ private struct ModelingInspectorView: View {
                     let explanation = switch command.shellDirection {
                     case .twoSided: "Set each thickness from the selected surface. The two values add up to the full wall thickness."
                     case .symmetric: "Grow half the total thickness on each side of the selected surface."
-                    case .inward, .outward: "Thicken a plane, cylinder, cone, torus or freeform face along its normal."
+                    case .inward, .outward: "Thicken a plane, cylinder, cone, torus, sphere or freeform face along its normal."
                     }
                     Text("\(explanation) This replaces the solid. Duplicate it first to keep the original.")
                         .font(.caption).foregroundStyle(.secondary)

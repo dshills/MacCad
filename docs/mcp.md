@@ -863,6 +863,16 @@ On tapered stock, call `maccad_get_topology` with `kind: "face"` and `filter: {"
 
 On [Indus](../Examples/README.md#96-indus-tension-rollers), measure a Z section at 30 mm. Each roller contributes 138.230 mm² at `web` = 2 mm and 593.761 mm² at 7 mm. Check the individual roller entries because the section also passes through three pins.
 
+### Thicken a spherical face
+
+For a dome, a spherical band or a full sphere, call `maccad_get_topology` with `space: "authored"`, `kind: "face"` and `filter: {"surface":"sphere"}`. Pass the spherical face's `selector` as the single `opening` to [Thicken Face](#thicken-one-surface-or-round-an-outer-shell). All four directions are available. On the outside of a solid hemisphere with a 20 mm radius, this preview gives an 18 mm inside radius and a 23 mm outside radius.
+
+```json
+{"opening":{"body":"<body ID>","reference":"<sphere face key>"},"method":"thickenTwoSided","thickness":2,"outwardThickness":3,"preview":true}
+```
+
+To edit an existing Shell, find its original spherical face using `beforeFeatureID` and pass the selector in `openings` to `maccad_edit_shell`. For General Offset, select the planar ends as described below.
+
 ### Shell a spherical sleeve
 
 For a solid spherical segment with two parallel ends, pass one planar selector as `opening` and the other in `additionalOpenings` to `maccad_shell`. Use `method: "offset"` to hold the outside and `"outward"` to hold the cavity. On [Adhara](../Examples/README.md#127-adhara-spherical-coupling), set `skin` to 5 mm and measure the outer spherical face with `mode: "wallThickness"` at `pointMM: [40,0,0]`. The wall is 5 mm thick and the inner face has diameter 70 mm.

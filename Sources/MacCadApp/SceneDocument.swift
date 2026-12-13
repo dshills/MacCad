@@ -12,10 +12,14 @@ extension DisplayMesh {
     var persistentPlanarFaceOrdinals: [UInt32] { planarFaceKeys.filter { faceReferences[$0] != nil } }
     func hasPersistentPlanarFace(for key: String) -> Bool { planarFaceKeys.contains { faceReferences[$0] == key } }
     func faceOrdinal(for key: String, hint: UInt32? = nil) -> UInt32? { ordinal(for: key, hint: hint, in: faceReferences) }
+    func requiresThickenFace(_ ordinal: UInt32) -> Bool {
+        sphericalFaceKeys.contains(ordinal) || freeformFaceKeys.contains(ordinal)
+    }
     fileprivate func shellSurfaceLabel(_ ordinal: UInt32) -> String {
         if cylindricalFaceKeys.contains(ordinal) { return "Cylinder \(ordinal)" }
         if conicalFaceKeys.contains(ordinal) { return "Cone \(ordinal)" }
         if toroidalFaceKeys.contains(ordinal) { return "Torus \(ordinal)" }
+        if sphericalFaceKeys.contains(ordinal) { return "Sphere \(ordinal)" }
         if freeformFaceKeys.contains(ordinal) { return "Freeform \(ordinal)" }
         return "Face \(ordinal)"
     }
@@ -8486,10 +8490,10 @@ final class SceneDocument: ObservableObject {
             if let target, let mesh = authoringPart.versions[target]?.scene.mesh,
                let picked = picks.first(where: { $0.version == target && $0.kind == .face }),
                let ordinal = mesh.faceOrdinal(for: picked.key),
-               mesh.isRoundWall(ordinal) || mesh.freeformFaceKeys.contains(ordinal),
+               mesh.isRoundWall(ordinal) || mesh.requiresThickenFace(ordinal),
                let reference = mesh.faceReferences[ordinal] {
                 draft.offsetShell = true
-                draft.thickenFace = mesh.freeformFaceKeys.contains(ordinal)
+                draft.thickenFace = mesh.requiresThickenFace(ordinal)
                 draft.shellOpening = reference
             } else if requiresSealedShell(target) {
                 draft.offsetShell = true
@@ -8586,7 +8590,7 @@ final class SceneDocument: ObservableObject {
             if let cached = offsetShellChoices, cached.mesh == mesh.id, cached.thicken == command.thickenFace { return cached.choices }
             var ordinals = mesh.persistentPlanarFaceOrdinals.sorted() + mesh.cylindricalFaceKeys.sorted()
             ordinals += mesh.conicalFaceKeys.sorted() + mesh.toroidalFaceKeys.sorted()
-            if command.thickenFace { ordinals += mesh.freeformFaceKeys.sorted() }
+            if command.thickenFace { ordinals += mesh.sphericalFaceKeys.sorted() + mesh.freeformFaceKeys.sorted() }
             var normals: [UInt32: SIMD3<Double>] = [:]
             let eligible = Set(ordinals)
             for (triangle, ordinal) in mesh.faceKeys.enumerated() where eligible.contains(ordinal) && normals[ordinal] == nil {
@@ -10938,7 +10942,7 @@ final class SceneDocument: ObservableObject {
             else { value.setIndependentShellFloor(false, unit: unit) }
             if mode == .general, let target = value.target, let key = value.shellOpening,
                let mesh = authoringPart.versions[target]?.scene.mesh,
-               let ordinal = mesh.faceOrdinal(for: mesh.preferredFaceReference(key)), mesh.freeformFaceKeys.contains(ordinal) {
+               let ordinal = mesh.faceOrdinal(for: mesh.preferredFaceReference(key)), mesh.requiresThickenFace(ordinal) {
                 value.shellOpening = nil
             }
         }

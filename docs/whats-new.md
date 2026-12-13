@@ -1,10 +1,14 @@
 # What’s new in MacCad
 
-[README](../README.md) · [All 136 examples](../Examples/README.md) · [MCP guide](mcp.md)
+[README](../README.md) · [All 137 examples](../Examples/README.md) · [MCP guide](mcp.md)
 
 These exercises use the models and app from the same [source checkout](development.md#build-and-test). The packaged release may be older. Duplicate the entire `.maccad` package in Finder and open the copy with **File → Open**. To change a named dimension, choose **Model → Parameters…**, edit the value, then **Preview → Apply**.
 
 [Sheet metal](#roll-a-hinge-and-check-its-blank) · [Loft and Shell](#change-a-passage-while-keeping-its-connections-fixed) · [Motion](#catch-a-tight-spot-between-sampled-positions) · [Variants](#compare-two-versions-of-a-part) · [Studio](#save-the-shot-and-reproduce-it) · [MCP](#automate-the-same-checks)
+
+## Shape a spherical retainer
+
+[Thicken Face](solid-modeling.md#thicken-a-spherical-face) now follows the radius of a dome, a band or a complete sphere. In [Aquila Spherical Rotor](../Examples/README.md#137-aquila-spherical-rotor), widen the copper retainer around a hollow rotor. The rim angle stays fixed as both diameters change.
 
 ## Fit a seal between two parts
 

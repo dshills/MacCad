@@ -9010,16 +9010,19 @@ MCGStatus mcg_thicken_face(const MCGShape *target, const char *faceKey, double t
         const auto invalid = status(MCG_INVALID_SHAPE, "The surface offset failed. Reduce thickness or choose another face.", MCG_INPUT_AMOUNT);
         const auto type = surface.GetType();
         const bool freeform = type == GeomAbs_BezierSurface || type == GeomAbs_BSplineSurface;
-        if (!freeform && type != GeomAbs_Plane && type != GeomAbs_Cylinder && type != GeomAbs_Cone && type != GeomAbs_Torus) {
-            return status(MCG_INVALID_INPUT, "Select a plane, cylinder, cone, torus, Bézier or B-spline face.", MCG_INPUT_SUPPORT);
+        const bool spherical = type == GeomAbs_Sphere;
+        if (!spherical && !freeform && type != GeomAbs_Plane && type != GeomAbs_Cylinder && type != GeomAbs_Cone && type != GeomAbs_Torus) {
+            return status(MCG_INVALID_INPUT, "Select a plane, cylinder, cone, sphere, torus, Bézier or B-spline face.", MCG_INPUT_SUPPORT);
         }
-        const bool direct = type == GeomAbs_Cylinder ? surface.Cylinder().Direct()
+        const bool direct = spherical ? surface.Sphere().Direct()
+                          : type == GeomAbs_Cylinder ? surface.Cylinder().Direct()
                           : type == GeomAbs_Cone ? surface.Cone().Direct()
                           : type == GeomAbs_Torus ? surface.Torus().Direct() : true;
         const auto checkOffset = [&](double step) {
             const double oriented = face.Orientation() == TopAbs_REVERSED ? -step : step;
             if (freeform) { return checkFreeformOffset(face, surface, oriented); }
             const double radial = direct ? oriented : -oriented;
+            if (spherical && surface.Sphere().Radius() + radial <= tolerance) { return invalid; }
             if (type == GeomAbs_Cylinder && surface.Cylinder().Radius() + radial <= tolerance) { return invalid; }
             if (type == GeomAbs_Torus && (surface.Torus().MinorRadius() + radial <= tolerance ||
                 surface.Torus().MinorRadius() + radial >= surface.Torus().MajorRadius() - tolerance)) { return invalid; }
@@ -9038,6 +9041,45 @@ MCGStatus mcg_thicken_face(const MCGShape *target, const char *faceKey, double t
             if (auto check = checkOffset(outward); check.code != MCG_OK) {
                 if (independent && check.input == MCG_INPUT_AMOUNT) { check.input = MCG_INPUT_OUTWARD_THICKNESS; }
                 return check;
+            }
+        }
+        // A sphere without trim boundaries needs two disjoint shells. A seam
+        // and the degenerate edges at the poles cannot form connecting walls.
+        double sectorVolume = 0;
+        if (spherical) {
+            const auto sphere = surface.Sphere();
+            const bool convex = direct == (face.Orientation() == TopAbs_FORWARD);
+            const double radius = sphere.Radius();
+            const double inner = radius - (convex ? inward : outward);
+            const double outer = radius + (convex ? outward : inward);
+            const double angle = surfaceArea(face, 1e-10) / (radius * radius);
+            sectorVolume = angle * (outer - inner) * (outer * outer + outer * inner + inner * inner) / 3;
+            bool closed = std::abs(angle - 4 * kPi) < 1e-8;
+            for (TopExp_Explorer it(face, TopAbs_EDGE); closed && it.More(); it.Next()) {
+                const auto edge = TopoDS::Edge(it.Current());
+                closed = BRep_Tool::Degenerated(edge) || BRep_Tool::IsClosed(edge, face);
+            }
+            if (closed) {
+                const auto frame = sphere.Position().Ax2();
+                const auto outside = BRepPrimAPI_MakeSphere(frame, outer).Shell();
+                const auto inside = BRepPrimAPI_MakeSphere(frame, inner).Shell();
+                auto solid = BRepBuilderAPI_MakeSolid(outside, TopoDS::Shell(inside.Reversed())).Solid();
+                if (oneValidSolid(solid, after).code != MCG_OK || mapShapes(solid, TopAbs_SHELL).Extent() != 2 ||
+                    std::abs(after.volume - sectorVolume) > std::max(1e-6, sectorVolume * 1e-8)) { return invalid; }
+                auto result = makeResultShape(solid, target->bodyKey);
+                const auto skins = mapShapes(solid, TopAbs_FACE);
+                if (skins.Extent() != 2) { return invalid; }
+                const bool retainOuter = convex == (outward == 0);
+                for (int i = 1; i <= skins.Extent(); ++i) {
+                    const auto skin = BRepAdaptor_Surface(TopoDS::Face(skins(i))).Sphere();
+                    const bool isOuter = skin.Radius() > (inner + outer) / 2;
+                    const auto key = (isOuter == retainOuter) ? std::string(faceKey) : subshapeKey("history", "thicken", {seed, faceKey});
+                    result->tags.push_back({skins(i), key, static_cast<uint32_t>(i)});
+                }
+                relocateBooleanGeometry(*result, toLocal.Inverted());
+                if (const auto valid = oneValidSolid(result->solid, after); valid.code != MCG_OK) { return valid; }
+                *out = result.release();
+                return status();
             }
         }
         // OCCT's analytic cone offset uses the sign of the radius change even
@@ -9076,12 +9118,13 @@ MCGStatus mcg_thicken_face(const MCGShape *target, const char *faceKey, double t
         auto solid = TopoDS::Solid(soleSolid(operation.Shape()));
         if (!BRepLib::OrientClosedSolid(solid) || oneValidSolid(solid, after).code != MCG_OK
             || mapShapes(solid, TopAbs_SHELL).Extent() != 1) { return invalid; }
+        if (spherical && std::abs(after.volume - sectorVolume) > std::max(1e-6, sectorVolume * 1e-7)) { return invalid; }
         if (freeform && !BRepAlgoAPI_Check(solid, false, true).IsValid()) { return invalid; }
         auto result = makeResultShape(solid, target->bodyKey);
         mapHistory(*result, operation, {&source});
         const auto faces = mapShapes(solid, TopAbs_FACE);
         if (faces.Contains(start)) { publishSemanticFaceKey(*result, start, faceKey); }
-        const auto &offset = bothSides ? operation.Generated(start) : operation.Modified(start);
+        const auto &offset = (bothSides || spherical) ? operation.Generated(start) : operation.Modified(start);
         if (offset.Extent() == 1 && faces.Contains(offset.First()) && !offset.First().IsSame(start)) {
             publishSemanticFaceKey(*result, offset.First(), subshapeKey("history", "thicken", {seed, faceKey}));
         }

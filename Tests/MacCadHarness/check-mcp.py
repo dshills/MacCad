@@ -226,6 +226,7 @@ def check(client, scratch):
     check_custom_finish(client, scratch)
     check_multi_shell(client, scratch)
     check_edit_shell(client, scratch)
+    check_spherical_thicken(client, scratch)
     check_body_mirror(client, scratch)
     check_body_placement(client, scratch)
     check_hardware(client, scratch)
@@ -2467,6 +2468,45 @@ def check_multi_shell(client, scratch):
         assert math.isclose(section["sumAreaMM2"], expected * math.pi, abs_tol=1e-6)
         edit("history", action="undo")
     call("save_document", path=str(scratch / "Ring.maccad"))
+    call("close_document")
+
+
+def check_spherical_thicken(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def edit(tool, **args):
+        return call(tool, revision=call("get_model")["document"]["revision"], **args)
+
+    meridian = [dict(id="base", type="line", start=[0, 0], end=[20, 0]),
+                dict(id="rim", type="arc", center=[0, 0], radius=20, startAngleDegrees=0, sweepDegrees=90),
+                dict(id="axis", type="line", start=[0, 20], end=[0, 0])]
+    plan = edit("preview_plan", steps=[
+        {"command": "maccad_create_sketch_geometry", "as": "profile", "arguments": dict(plane="XZ", entities=meridian)},
+        {"command": "maccad_revolve", "arguments": dict(sketch="$profile", axis=dict(type="sketchY"), angleDegrees=360)}])
+    ready = wait_for_plan(client, doc, plan, "ready")
+    stock, = call("apply_plan", planId=ready["planId"])["bodies"]
+
+    def surface(**args):
+        return call("get_topology", body=stock["id"], kind="face", space="authored", filter=dict(surface="sphere"),
+                    expectedCount=1, **args)["items"][0]["selector"]
+
+    face = surface()
+    edit("shell", method="offset", opening=face, thickness=2, error=True)
+    for method, inner, outer in [("thickenInward", 18, 20), ("thickenOutward", 20, 22), ("thickenSymmetric", 19, 21)]:
+        layer, = edit("shell", method=method, opening=face, thickness=2, preview=True)["bodies"]
+        assert layer["id"] == stock["id"]
+        assert math.isclose(layer["volumeMM3"], 2 * math.pi * (outer**3 - inner**3) / 3, abs_tol=1e-4), layer
+    feature = edit("shell", method="thickenInward", opening=face, thickness=2)["feature"]["id"]
+    original = surface(beforeFeatureID=feature)
+    plan = edit("edit_shell", featureID=feature, method="thickenTwoSided", openings=[original], outwardThickness=3)
+    ready = wait_for_plan(client, doc, plan, "ready")
+    assert ready["results"][0]["openings"] == [face]
+    layer, = call("apply_plan", planId=ready["planId"])["bodies"]
+    assert math.isclose(layer["volumeMM3"], 2 * math.pi * (23**3 - 18**3) / 3, abs_tol=1e-4), layer
+    call("save_document", path=str(scratch / "Two-sided dome.maccad"))
     call("close_document")
 
 

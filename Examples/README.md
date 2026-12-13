@@ -15,6 +15,7 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | Hollow curved stock | [Shell the Polaris dome](#124-polaris-sensor-dome) | [Open both ends of Adhara](#127-adhara-spherical-coupling) |
 | Shape an edge or surface | [Move a fillet’s middle radius](#131-vega-contour-rail) | [Thicken a sleeve and round a shell](#133-vela-sleeve-carrier) |
 | Build a curved vane | [Bend a rectangular loft](#49-antares-air-manifold) | [Thicken one face and repeat it](#134-tethys-vane-wheel) |
+| Shape a spherical retainer | [Fit a hollow rotor](#137-aquila-spherical-rotor) | [Spherical faces](../docs/solid-modeling.md#thicken-a-spherical-face) |
 | Fit a seal between two parts | [Adjust the bore and rim independently](#136-callisto-seal-cartridge) | [Two Sides](../docs/solid-modeling.md#set-independent-wall-distances) |
 | Keep a wall centered | [Change six spring leaves](#135-oberon-spring-fixture) | [Compare section centroids](../docs/inspection-and-exchange.md#blueprint-and-section) |
 | Combine rotation and lift | [Drive a helical joint](#132-carina-helical-dial) | [Move a matching nut](#try-the-meridian-screw-lift) |
@@ -1676,3 +1677,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. Open a copy. Edit **Independent seal faces** to inspect the two expressions under **Thicken Face → Two Sides**.
 2. In **Model → Parameters…**, change `bore_stock` from **2 to 7.25 mm** and apply. The gap between **Floating seal** and **Rotor land** drops to **0.75 mm**. The outer gap stays at **6 mm**.
 3. Change `rim_stock` from **4 to 9.5 mm**. The gap to **Seal seat** closes to **0.50 mm**. The bore stays the same size. Compare both gaps in Section through the center.
+
+### 137 Aquila Spherical Rotor
+
+[Editable rotor](137%20Aquila%20Spherical%20Rotor.maccad) · [Thicken a spherical face](../docs/solid-modeling.md#thicken-a-spherical-face) · [MCP](../docs/mcp.md#thicken-one-surface-or-round-an-outer-shell)
+
+| 4 mm retainer wall | 16 mm retainer wall |
+| --- | --- |
+| [![A thin copper band surrounds a teal rotor in a blue mounting frame](screenshots/137-aquila.png)](screenshots/137-aquila.png) | [![A wider copper band leaves a smaller gap around the same rotor](screenshots/137-aquila-wide.png)](screenshots/137-aquila-wide.png) |
+
+1. Open a copy and set **Section** to **Y = 0 mm**. The teal **Orb** is a complete sphere with a 2 mm wall. The copper **Retainer** is a spherical band with angled rims.
+2. In **Model → Parameters…**, change `band_wall` from **4 to 16 mm** and apply. Both rims widen. The clearance to the rotor falls from **8 to 2 mm**.
+3. Edit **Radial lips** to see the **Symmetric** setting. The original 40 mm radius stays midway between the two skins. This example checks the fit in a fixed position.

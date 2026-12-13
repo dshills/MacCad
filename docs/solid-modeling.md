@@ -554,7 +554,15 @@ Choose **Model → Shell → Method → Thicken Face** to turn one trimmed surfa
 2. Choose **Inward** to grow toward the original material, **Outward** to grow away from it, **Symmetric** to grow equally on both sides, or **Two Sides** to set each distance separately. Thickness follows the surface normal.
 3. Enter the thickness for your direction. For a symmetric wall, enter the total across both sides. Choose **Preview**. Inspect the rim and bore in Section before applying. Reduce the thickness if the offset would collapse a curved surface.
 
-Choose a single plane, cylinder, cone, torus, Bézier face or B-spline face with a persistent reference. A successful result must form one valid solid. The editable history retains the source face and thickness.
+Choose a single plane, cylinder, cone, sphere, torus, Bézier face or B-spline face with a persistent reference. A successful result must form one valid solid. The editable history retains the source face and thickness.
+
+### Thicken a spherical face
+
+Select the curved face of a dome, band or sphere and choose **Model → Shell**. MacCad selects **Thicken Face**. Choose a direction and preview. Both skins share the original center. Keep the smaller radius above zero. On a concave face, **Outward** points toward the center.
+
+On a complete sphere, a section through the center shows a closed cavity. On a trimmed face, each rim follows the rays from the center to the original edge. The opening angle stays fixed while the rim moves. To keep the opening planes fixed instead, use **General Offset** and select the [flat ends of the band](#open-both-ends-of-a-spherical-sleeve).
+
+Try [Aquila Spherical Rotor](../Examples/README.md#137-aquila-spherical-rotor). Its retainer is centered on a 40 mm radius. Increasing the symmetric thickness from 4 to 16 mm changes the radii from 38 and 42 mm to 32 and 48 mm.
 
 ### Set independent wall distances
 
