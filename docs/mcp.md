@@ -796,6 +796,10 @@ On tapered stock, call `maccad_get_topology` with `kind: "face"` and `filter: {"
 
 On [Indus](../Examples/README.md#96-indus-tension-rollers), measure a Z section at 30 mm. Each roller contributes 138.230 mm² at `web` = 2 mm and 593.761 mm² at 7 mm. Check the individual roller entries because the section also passes through three pins.
 
+### Shell a spherical sleeve
+
+For a solid spherical segment with two parallel ends, pass one planar selector as `opening` and the other in `additionalOpenings` to `maccad_shell`. Use `method: "offset"` to hold the outside and `"outward"` to hold the cavity. On [Adhara](../Examples/README.md#127-adhara-spherical-coupling), set `skin` to 5 mm and measure the outer spherical face with `mode: "wallThickness"` at `pointMM: [40,0,0]`. The wall is 5 mm thick and the inner face has diameter 70 mm.
+
 ### Measure a spherical cap
 
 Use the flat base of a solid dome as `opening` in `maccad_shell`. Choose `method: "offset"` to keep the outside or `"outward"` to keep the cavity. Use `maccad_get_topology` with `kind: "face"` and `filter: {"surface":"sphere"}` on the result. For each face, pass one selection to `maccad_measure_geometry` in `diameter` mode.

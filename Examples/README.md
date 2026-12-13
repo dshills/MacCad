@@ -1547,3 +1547,13 @@ Recall **Low three-quarter** in [Photo Studio](../docs/inspection-and-exchange.m
 | [![Three colored trays inside a folded sheet with hexagonal vents](screenshots/126-maia-closed.png)](screenshots/126-maia-closed.png) | [![Front view of the three trays centered between alternating return bends](screenshots/126-maia-open.png)](screenshots/126-maia-open.png) |
 
 Change `return_radius` from **3.5 to 6 mm**. In **Front** view the three 6.5 mm trays stay centered as the clearance on each side grows from **0.25 to 2.75 mm**. In **Blank Layout…**, check that the developed length grows from **402.412 to 425.973 mm**.
+
+### 127 Adhara Spherical Coupling
+
+[Editable coupling](127%20Adhara%20Spherical%20Coupling.maccad) · [Open both ends of a spherical sleeve](../docs/solid-modeling.md#open-both-ends-of-a-spherical-sleeve) · [MCP](../docs/mcp.md#shell-a-spherical-sleeve)
+
+| 2 mm wall | 5 mm wall in section |
+| --- | --- |
+| [![Turquoise spherical sleeve between blue flanges](screenshots/127-adhara-sleeve.png)](screenshots/127-adhara-sleeve.png) | [![Cutaway showing both open ends and the thicker sleeve](screenshots/127-adhara-section.png)](screenshots/127-adhara-section.png) |
+
+Set `skin` from **2 to 5 mm** and cut a **Section** at **Y = 0**. The inner sphere shrinks from **Ø76 to Ø70 mm**. The Ø80 mm outside stays put and the copper seats remain **48 mm** apart. Check the radial wall with **Measure → Wall Thickness** at the equator.

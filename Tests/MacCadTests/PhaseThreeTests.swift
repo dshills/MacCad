@@ -6968,6 +6968,44 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertThrowsError(try ShellParameters(thickness: 1, floorThickness: 2, method: .outward))
     }
 
+    @MainActor func testSphericalBandKeepsBothRimsAndSurvivesReversedOpeningOrder() async throws {
+        let service = geometry
+        let arc = SketchEntity(.arc(center: .zero, radius: 10, startAngle: -asin(0.6), sweep: 2 * asin(0.6)))
+        let profile = SketchDraft(entities: [arc, SketchEntity(.line(Point2(8, 6), Point2(0, 6))),
+                                            SketchEntity(.line(Point2(0, 6), Point2(0, -6))),
+                                            SketchEntity(.line(Point2(0, -6), Point2(8, -6)))])
+        let turned = try await service.revolve(profile, frame: SketchFrame(.xy), axis: (.zero, Point2(0, 12)),
+                                               angle: 2 * .pi, mode: .newBody, outputs: [])
+        let stock = try XCTUnwrap(turned.first?.solid)
+        let mesh = try await service.scene(for: stock).mesh
+        let rims = mesh.planarFaceKeys.compactMap { mesh.faceReferences[$0] }
+        let skin = try XCTUnwrap(mesh.sphericalFaceKeys.compactMap { mesh.faceReferences[$0] }.first)
+        let seed = CADID()
+        guard rims.count == 2 else { return XCTFail("Missing end planes") }
+        var references: Set<String>?
+        for i in 0...1 {
+            let shell = try await service.shell(stock, opening: rims[i], frame: nil, additionalOpenings: [rims[1 - i]],
+                                                thickness: 2, method: i == 0 ? .offset : .outward, id: seed)
+            let scene = try await service.scene(for: shell)
+            XCTAssertEqual(scene.properties.volume, 12 * .pi * (i == 0 ? 36 : 44), accuracy: 1e-5)
+            XCTAssertEqual(scene.properties.minimum.y, -6, accuracy: 1e-6)
+            XCTAssertEqual(scene.properties.maximum.y, 6, accuracy: 1e-6)
+            XCTAssertEqual(Set(scene.mesh.planarFaceKeys.compactMap { scene.mesh.faceReferences[$0] }), Set(rims))
+            let surfaces = Set(scene.mesh.sphericalFaceKeys.compactMap { scene.mesh.faceReferences[$0] })
+            XCTAssertEqual(surfaces.count, 2)
+            XCTAssertTrue(surfaces.contains(skin))
+            if let references { XCTAssertEqual(surfaces, references) }
+            references = surfaces
+            let wall = try await service.wallThickness(of: shell, faceKey: skin, at: SIMD3(10, 0, 0))
+            XCTAssertEqual(wall.distance, 2, accuracy: 1e-6)
+        }
+        do {
+            _ = try await service.shell(stock, opening: rims[0], frame: nil, additionalOpenings: [rims[1]],
+                                        thickness: 4, method: .offset, id: seed)
+            XCTFail("A cavity tangent to either end no longer has an open bore.")
+        } catch is GeometryFailure {}
+    }
+
     @MainActor func testSphericalCapKeepsTheOpeningPlaneAndRadialWallOnBothSides() async throws {
         let service = geometry
         let arc = SketchEntity(.arc(center: .zero, radius: 10, startAngle: asin(0.6), sweep: acos(0.6)))

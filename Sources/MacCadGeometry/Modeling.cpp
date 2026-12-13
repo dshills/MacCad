@@ -7933,7 +7933,7 @@ MCGStatus mcg_intersect_many(const MCGShape *target, const MCGShape *const *tool
 }
 
 namespace {
-std::optional<MCGStatus> analyticOpenShell(const MCGShape &stock, const TopoDS_Face &opening,
+std::optional<MCGStatus> analyticOpenShell(const MCGShape &stock, const NCollection_List<TopoDS_Shape> &openings,
                                       double distance, const char *seed, MCGShape **out);
 
 struct ShellSide { gp_Pnt2d first, last; std::string source; };
@@ -8954,9 +8954,9 @@ MCGStatus mcg_shell_offset_faces(const MCGShape *target, const char *const *open
         // With no openings, offset the complete boundary and subtract the
         // smaller volume. A valid sealed part has exactly two disjoint skins.
         const auto distance = outward ? thickness : -thickness;
-        if (count == 1) {
+        if (count == 1 || count == 2) {
             MCGShape *analytic = nullptr;
-            if (const auto built = analyticOpenShell(stock, TopoDS::Face(remove.First()), distance, seed, &analytic)) {
+            if (const auto built = analyticOpenShell(stock, remove, distance, seed, &analytic)) {
                 if (built->code != MCG_OK) { return *built; }
                 std::unique_ptr<MCGShape> result(analytic);
                 relocateBooleanGeometry(*result, toLocal.Inverted());
@@ -12260,38 +12260,55 @@ MCGStatus elbowShell(const MCGShape &stock, const TopoDS_Face &opening, double d
     return status();
 }
 
-// A spherical cap ends at a degenerate pole where offset joins can fail.
-// Keep its opening plane fixed and cut the concentric cavity all the way
-// through that plane, with both seams on the same meridian.
-std::optional<MCGStatus> domeShell(const MCGShape &stock, const TopoDS_Face &opening,
-                                   double distance, const char *seed, MCGShape **out) {
+// Keep the original opening planes on a dome or a spherical band.
+// A concentric cutter crosses each rim and shares the meridian seam.
+// Choose the axis in topology order so reversing the picks keeps the seam.
+std::optional<MCGStatus> sphericalShell(const MCGShape &stock, const NCollection_List<TopoDS_Shape> &openings,
+                                         double distance, const char *seed, MCGShape **out) {
     const auto original = mapShapes(stock.solid, TopAbs_FACE);
-    const auto index = original.FindIndex(opening);
-    if (original.Extent() != 2 || !index) { return std::nullopt; }
-    gp_Pln base;
-    if (!supportPlane(TopoDS::Face(original(index)), base)) { return std::nullopt; }
-    const BRepAdaptor_Surface surface(TopoDS::Face(original(3 - index)));
+    const bool band = openings.Extent() == 2;
+    if (original.Extent() != (band ? 3 : 2)) { return std::nullopt; }
+    auto first = original.FindIndex(openings.First()), last = original.FindIndex(openings.Last());
+    if (!first || !last) { return std::nullopt; }
+    if (first > last) { std::swap(first, last); }
+    const auto side = band ? 6 - first - last : 3 - first;
+    const BRepAdaptor_Surface surface(TopoDS::Face(original(side)));
     if (surface.GetType() != GeomAbs_Sphere) { return std::nullopt; }
+    gp_Pln base, end;
+    if (!supportPlane(TopoDS::Face(original(first)), base)) { return std::nullopt; }
     const auto sphere = surface.Sphere();
     const auto center = sphere.Location();
     const auto axis = base.Axis().Direction().Reversed();
     const double level = gp_Vec(center, base.Location()).Dot(gp_Vec(axis));
+    double upper = 0;
+    if (band) {
+        if (!supportPlane(TopoDS::Face(original(last)), end) || !axis.IsEqual(end.Axis().Direction(), 1e-10)) {
+            return std::nullopt;
+        }
+        upper = gp_Vec(center, end.Location()).Dot(gp_Vec(axis));
+        if (upper <= level + tolerance) { return std::nullopt; }
+    }
     const double radius = sphere.Radius(), other = radius + distance;
     const double inner = std::min(radius, other), outer = std::max(radius, other);
-    const auto invalid = status(MCG_INVALID_SHAPE, "Reduce the thickness so both spherical walls meet the opening plane.", MCG_INPUT_AMOUNT);
-    if (inner <= std::abs(level) + tolerance) { return invalid; }
-    const auto volume = [&](double r) { return kPi / 3 * (r - level) * (r - level) * (2 * r + level); };
+    const auto invalid = status(MCG_INVALID_SHAPE, "Reduce the thickness so both spherical walls cross every opening plane.", MCG_INPUT_AMOUNT);
+    if (inner <= std::max(std::abs(level), std::abs(upper)) + tolerance) { return invalid; }
+    const auto volume = [&](double r) {
+        if (band) { return kPi * (upper - level) * (r * r - (upper * upper + upper * level + level * level) / 3); }
+        return kPi / 3 * (r - level) * (r - level) * (2 * r + level);
+    };
     MCGProperties before{}, after{};
     if (oneValidSolid(stock.solid, before).code != MCG_OK
         || std::abs(before.volume - volume(radius)) > std::max(1e-6, before.volume * 1e-7)) { return invalid; }
-    std::string skin, rim;
+    std::string skin, rim, secondRim;
     for (const auto &tag : preferredTags(stock)) {
-        if (tag.shape.IsSame(original(index))) { rim = tag.key; }
-        if (tag.shape.IsSame(original(3 - index))) { skin = tag.key; }
+        if (tag.shape.IsSame(original(first))) { rim = tag.key; }
+        if (band && tag.shape.IsSame(original(last))) { secondRim = tag.key; }
+        if (tag.shape.IsSame(original(side))) { skin = tag.key; }
     }
-    if (skin.empty() || rim.empty()) { return std::nullopt; }
+    if (skin.empty() || rim.empty() || (band && secondRim.empty())) { return std::nullopt; }
     const gp_Ax2 frame(center, axis);
-    const auto cap = BRepPrimAPI_MakeSphere(frame, outer, std::asin(level / outer), kPi / 2).Shape();
+    const auto cap = BRepPrimAPI_MakeSphere(frame, outer, std::asin(level / outer),
+                                           band ? std::asin(upper / outer) : kPi / 2).Shape();
     BRepAlgoAPI_Cut hollow;
     if (!runBoolean(hollow, cap, BRepPrimAPI_MakeSphere(frame, inner).Shape()) || hollow.HasWarnings()
         || oneValidSolid(hollow.Shape(), after).code != MCG_OK) { return invalid; }
@@ -12300,13 +12317,17 @@ std::optional<MCGStatus> domeShell(const MCGShape &stock, const TopoDS_Face &ope
     auto result = makeResultShape(soleSolid(hollow.Shape()), stock.bodyKey);
     const auto topology = maps(result->solid);
     const auto &faces = topology[MCG_FACE];
-    if (faces.Extent() != 3 || shapeCount(result->solid, TopAbs_SHELL) != 1) { return invalid; }
+    if (faces.Extent() != (band ? 4 : 3) || shapeCount(result->solid, TopAbs_SHELL) != 1) { return invalid; }
     Strings used;
     for (int i = 1; i <= faces.Extent(); ++i) {
         const auto face = TopoDS::Face(faces(i));
         const BRepAdaptor_Surface wall(face);
         std::string key;
-        if (wall.GetType() == GeomAbs_Plane && shapeCount(face, TopAbs_WIRE) == 2) { key = rim; }
+        if (wall.GetType() == GeomAbs_Plane && shapeCount(face, TopAbs_WIRE) == 2) {
+            const auto origin = wall.Plane().Location();
+            if (base.Distance(origin) <= tolerance) { key = rim; }
+            else if (band && end.Distance(origin) <= tolerance) { key = secondRim; }
+        }
         if (wall.GetType() == GeomAbs_Sphere) {
             const auto r = wall.Sphere().Radius();
             if (std::abs(r - radius) < tolerance) { key = skin; }
@@ -12315,17 +12336,19 @@ std::optional<MCGStatus> domeShell(const MCGShape &stock, const TopoDS_Face &ope
         if (key.empty() || !used.insert(key).second) { return invalid; }
         result->tags.push_back({face, key, static_cast<uint32_t>(i)});
     }
-    tagAnalyticIncidences(*result, topology[MCG_EDGE], TopAbs_EDGE, "shell-edge", 0, 3, 2);
-    tagAnalyticIncidences(*result, topology[MCG_VERTEX], TopAbs_VERTEX, "shell-vertex", 3, result->tags.size(), 2);
+    tagAnalyticIncidences(*result, topology[MCG_EDGE], TopAbs_EDGE, "shell-edge", 0, faces.Extent(), 2);
+    tagAnalyticIncidences(*result, topology[MCG_VERTEX], TopAbs_VERTEX, "shell-vertex", faces.Extent(), result->tags.size(), 2);
     *out = result.release();
     return status();
 }
 
-std::optional<MCGStatus> analyticOpenShell(const MCGShape &stock, const TopoDS_Face &opening,
+std::optional<MCGStatus> analyticOpenShell(const MCGShape &stock, const NCollection_List<TopoDS_Shape> &openings,
                                       double distance, const char *seed, MCGShape **out) {
+    const auto opening = TopoDS::Face(openings.First());
     if (BRepAdaptor_Surface(opening).GetType() == GeomAbs_Plane) {
-        return domeShell(stock, opening, distance, seed, out);
+        return sphericalShell(stock, openings, distance, seed, out);
     }
+    if (openings.Extent() != 1) { return std::nullopt; }
     if (BRepAdaptor_Surface(opening).GetType() == GeomAbs_Torus) {
         return elbowShell(stock, opening, distance, seed, out);
     }

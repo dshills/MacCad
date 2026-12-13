@@ -539,6 +539,12 @@ Select the conical face of a tapered ring and choose **Model → Shell**. MacCad
 
 Try [Indus](../Examples/README.md#96-indus-tension-rollers). Each roller starts at Ø64 mm and tapers to Ø40 mm over 48 mm. The Ø20 mm bore stays straight. With **Outward**, each flange extends along the existing taper. Leave room for the smaller end to clear the hub and the pin.
 
+### Open both ends of a spherical sleeve
+
+Revolve a circular arc about a diameter, closing the sketch to the axis at both ends. For **General Offset**, pick the two parallel end planes of the solid. Either selection order works. **Inward** keeps the outside diameter, **Outward** keeps the inside diameter and both rims stay at their original heights. Both spheres must cross each end plane. For an outside radius of 40 mm and planes 24 mm either side of center, the inward wall must be thinner than 16 mm.
+
+Try [Adhara](../Examples/README.md#127-adhara-spherical-coupling). Measure at the equator to check the radial wall. The rings on the cut ends are wider because the surface meets each plane at an angle.
+
 ### Hollow a spherical cap
 
 Start with a solid dome bounded by one spherical face and a flat base. Select the base and choose **Model → Shell → General Offset**. **Inward** keeps the outer sphere and **Outward** keeps the inner one. The rim stays in the original plane. Both spheres must cross that plane. For example, a spherical cap with radius 10 mm and height 4 mm needs an inward thickness below 4 mm.
