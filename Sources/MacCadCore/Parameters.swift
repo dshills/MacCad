@@ -661,7 +661,8 @@ extension Feature.Parameters {
                 if punch.grid?.acrossPitch != nil { fields.append((.punchAcrossPitch(punch.id), .length)) }
                 fields += [(.punchAlong(punch.id), .length), (.punchAcross(punch.id), .length), (.punchDiameter(punch.id), .length)]
                 if punch.centerDistance != nil { fields.append((.punchSpan(punch.id), .length)) }
-                if punch.kind == .window || punch.kind.isNotch { fields += [(.punchLength(punch.id), .length), (.punchWidth(punch.id), .length)] }
+                if punch.windowLength != nil { fields.append((.punchLength(punch.id), .length)) }
+                if punch.windowWidth != nil { fields.append((.punchWidth(punch.id), .length)) }
             }
             return fields
         case .helicalCoil(let p):

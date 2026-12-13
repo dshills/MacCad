@@ -236,6 +236,7 @@ def check(client, scratch):
     check_sketch_copy(client, scratch)
     check_group_clearances(client, scratch)
     check_punch_grids(client, scratch)
+    check_sheet_keyholes(client, scratch)
     check_sheet_windows(client, scratch)
     check_sheet_curls(client, scratch)
     check_bend_radii(client, scratch)
@@ -2303,6 +2304,14 @@ def check_keyway(client, scratch):
     call("close_document")
 
 
+def keyhole_area(radius, width, span):
+    # Head disk minus the intercepted segment, plus straight neck and half-round cap.
+    h = width / 2
+    shoulder = math.sqrt(radius**2 - h**2)
+    segment = radius**2 * math.asin(h / radius) - h * shoulder
+    return math.pi * radius**2 - segment + width * (span - shoulder) + math.pi * h**2 / 2
+
+
 def check_keyhole(client, scratch):
     doc = client.call("new_document")["id"]
 
@@ -2334,16 +2343,9 @@ def check_keyhole(client, scratch):
         assert set(profile["constraintIDs"]) == {"anchor", "radius", "width", "centerDistance"}
         assert len(profile["edgeIDs"]) == 4 and len(profile["constructionIDs"]) == 2
 
-    def area(radius, width, span):
-        # Head disk minus the intercepted segment, plus straight neck and half-round cap.
-        h = width / 2
-        shoulder = math.sqrt(radius**2 - h**2)
-        segment = radius**2 * math.asin(h / radius) - h * shoulder
-        return math.pi * radius**2 - segment + width * (span - shoulder) + math.pi * h**2 / 2
-
     applied = call("apply_plan", planId=plan["planId"])
     (body,) = applied["bodies"]
-    assert math.isclose(body["volumeMM3"], 3 * (60 * 40 - 2 * area(5, 4, 12)), abs_tol=1e-5)
+    assert math.isclose(body["volumeMM3"], 3 * (60 * 40 - 2 * keyhole_area(5, 4, 12)), abs_tol=1e-5)
     edit = dict(type="setDimension", constraint=second["constraintIDs"]["centerDistance"], field="scalar", value=14)
     preview = call("edit_sketch_geometry", revision=applied["revision"], sketch=outline["featureID"], edits=[edit])
     ready = wait_for_plan(client, doc, preview, "ready")
@@ -2356,7 +2358,7 @@ def check_keyhole(client, scratch):
     doc = saved["id"]
     (changed,) = call("set_parameters", revision=saved["revision"], parameters=parameters(1))["bodies"]
     assert changed["id"] == body["id"]
-    assert math.isclose(changed["volumeMM3"], 3 * (60 * 40 - area(6, 5, 13) - area(5, 4, 14)), abs_tol=1e-5)
+    assert math.isclose(changed["volumeMM3"], 3 * (60 * 40 - keyhole_area(6, 5, 13) - keyhole_area(5, 4, 14)), abs_tol=1e-5)
     solved = call("get_sketch", sketch=outline["featureID"], expectedDegreesOfFreedom=0, limit=100)
     curves = {item["id"]: item for item in solved["items"]}
     for profile, center, end in [(first, [-13, -4], [-13, 9]), (second, [8, 0], [22, 0])]:
@@ -2763,6 +2765,75 @@ def check_punch_grids(client, scratch):
     assert "punchRotation" not in json.dumps(call("get_model")["manifest"])
     assert "rotationDegrees" not in table()[0]
     change(dict(ref, rotationDegrees=10), "failed")
+    call("save_document")
+    call("close_document")
+
+
+def check_sheet_keyholes(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def parameters(span):
+        return [dict(name="slide", kind="length", formula=dict(text=f"{span} mm", lengthUnit="mm"))]
+
+    stock = dict(width=80, thickness=2, insideRadius=2, kFactor=0.5, runs=[120, 12], bendDegrees=[90])
+    opening = dict(kind="keyhole", run=1, along=25, across=20, diameter=10, centerDistance="slide",
+                   rotationDegrees=30, grid=dict(columns=2, rows=1, alongPitch=60))
+    rev = call("set_parameters", revision=0, parameters=parameters(12))["revision"]
+    for bad in [{}, dict(windowWidth=4), dict(neckWidth=10), dict(neckWidth=4, centerDistance=5)]:
+        call("sheet_metal", revision=rev, **stock, punches=[dict(opening, **bad)], error=True)
+    made = call("sheet_metal", revision=rev, **stock, punches=[dict(opening, neckWidth="slide / 3")])
+    feature = made["feature"]["id"]
+
+    def table():
+        return call("get_sheet_metal", featureID=feature)
+
+    def check_stock(model, width, span):
+        (body,) = model["bodies"]
+        area = made["flatLength"] * 80 - 2 * keyhole_area(5, width, span)
+        assert body["solidCount"] == 1 and math.isclose(body["volumeMM3"], 2 * area, abs_tol=1e-5)
+
+    check_stock(made, 4, 12)
+    rows = table()["punches"]
+    assert [p["flatCenter"] for p in rows] == [[25, 20], [85, 20]]
+    assert all(p["kind"] == "keyhole" and p["neckWidth"] == 4 and p["centerDistance"] == 12
+               and "windowWidth" not in p and "windowLength" not in p for p in rows)
+    seed = rows[0]["seedID"]
+
+    def change(status="ready", **patch):
+        preview = call("edit_sheet_metal", revision=table()["revision"], featureID=feature,
+                       punchEdits=[dict(action="update", id=seed, **patch)])
+        plan = wait_for_plan(client, doc, preview, status)
+        if status == "ready":
+            call("apply_plan", planId=plan["planId"])
+            return plan["results"][0]["punches"]
+
+    change("failed", windowWidth=5)
+    change("failed", kind="window", windowLength=20, diameter=2)
+    changed = change(neckWidth="slide / 2", ring=dict(count=2, centerAlong=55, centerAcross=40, rotateCopies=True))
+    assert all(p["seedID"] == seed and p["neckWidth"] == 6 for p in changed)
+    assert math.dist(changed[1]["flatCenter"], [85, 60]) < 1e-7
+    assert math.isclose(changed[1]["rotationDegrees"], 210)
+    path = str(scratch / "Keyhole punches.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    saved = client.call("open_document", path=path)
+    doc = saved["id"]
+    updated = call("set_parameters", revision=saved["revision"], parameters=parameters(14))
+    check_stock(updated, 7, 14)
+    assert all(p["neckWidth"] == 7 and p["centerDistance"] == 14 for p in table()["punches"])
+    report = scratch / "Keyhole punches.csv"
+    call("export_punch_csv", revision=updated["revision"], featureID=feature, path=str(report))
+    punches = list(csv.DictReader(report.read_text().splitlines()))
+    assert len(punches) == 2 and all(row["Shape"] == "keyhole" and float(row["Width_mm"]) == 7
+                                     and float(row["Length_mm"]) == 5 + 14 + 3.5 for row in punches)
+    round_holes = change(kind="round")
+    assert all("neckWidth" not in p and "centerDistance" not in p for p in round_holes)
+    assert not call("get_model")["manifest"]["features"][-1].get("expressions")
+    change("failed", neckWidth=4)
+    change(kind="keyhole", neckWidth=4, centerDistance=12)
     call("save_document")
     call("close_document")
 

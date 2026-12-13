@@ -55,7 +55,7 @@ The tools available to a client come from the executable it starts. Use `tools/l
 | Shape walls and edges | [Surface thickening](#thicken-one-surface-or-round-an-outer-shell), [thin revolutions](#revolve-a-thin-wall), [fillet stations](#vary-the-radius-at-several-stations) | [Draft analysis](#inspect-draft-angles), [section measurements](#measure-section-areas) |
 | Revise a sketch | [Dimensioned profiles](#build-dimensioned-profiles), [curve edits](#edit-a-saved-sketch), [projected edges](#project-a-single-edge) | [Solved geometry](#inspect-a-solved-sketch), [dependencies](#trace-dependencies), [before and after](#compare-a-feature) |
 | Shape a solid | [Sweeps](#sweep-a-section-along-a-route), [lofts](#edit-an-existing-loft), [shells](#edit-an-existing-shell), [patterns](#pattern-cutters-cut-a-plate-and-split-the-result) | [Section areas and moments](#measure-section-areas), [trimmed geometry](#measure-trimmed-geometry) |
-| Develop sheet metal | [Bends and punches](#edit-a-saved-sheet), [hems](#make-an-open-hem), [curls](#roll-an-edge-around-a-shaft) | [Flat DXF](#sheet-metal-and-flat-dxf), [SVG](#export-the-developed-blank-as-svg), [bend and punch CSV](#inspect-and-export-bend-stations) |
+| Develop sheet metal | [Bends and punches](#edit-a-saved-sheet), [keyholes](#punch-a-keyhole), [hems](#make-an-open-hem), [curls](#roll-an-edge-around-a-shaft) | [Flat DXF](#sheet-metal-and-flat-dxf), [SVG](#export-the-developed-blank-as-svg), [bend and punch CSV](#inspect-and-export-bend-stations) |
 | Assemble parts | [Part Library](#reuse-a-part-library-component), [joints](#define-and-edit-assembly-joints), [screw drives](#build-and-connect-a-screw-drive) | [Group clearances](#check-clearances-between-groups), [travel](#check-assembly-travel), [parts list](#inspect-and-export-a-parts-list) |
 | Prepare variants | [Product configurations](#compare-and-switch-product-configurations), [manufacturing corrections](#review-manufacturing-corrections) | [Fabrication packages](#export-configuration-archives), [shop drawings](#export-a-shop-drawing) |
 | Present a design | [Body finishes](#compare-body-finishes), [camera angles](#set-exact-camera-angles), [highlights](#shape-studio-highlights), [light filters](#filter-studio-lights) | [Zebra stripes](#inspect-zebra-stripes), [Studio PNG](#render-a-native-studio-image), [exploded PDF](#edit-an-exploded-layout-and-export-a-pdf) |
@@ -2220,6 +2220,36 @@ For a slot, add `kind` of `slotAlong` or `slotAcross` and a positive `centerDist
 ```
 
 For a saved slot, update just `centerDistance` by ID with `maccad_edit_sheet_metal`. Changing its `kind` to `round` removes the span formula and keeps the diameter, center and ID. Omit `centerDistance` for round holes.
+
+### Punch a keyhole
+
+Use `kind: "keyhole"` on a straight run. The `along` and `across` dimensions locate the center of the large opening. Set `diameter` for the head, `neckWidth` for the narrow slot, and `centerDistance` from head center to round end center. At zero rotation the slot points along the run. At 90° it points across the sheet toward +Y.
+
+Try these steps in `maccad_preview_plan` in an empty document, or inspect the [Gacrux Mounting Rail](../Examples/README.md#173-gacrux-mounting-rail).
+
+```json
+[
+  {"command":"maccad_set_parameters","arguments":{"parameters":[
+    {"name":"slide","kind":"length","formula":{"text":"12 mm","lengthUnit":"mm"}}
+  ]}},
+  {"command":"maccad_sheet_metal","as":"rail","arguments":{
+    "width":80,"thickness":2,"insideRadius":2,"kFactor":0.5,"runs":[120,12],"bendDegrees":[90],
+    "punches":[{"kind":"keyhole","run":1,"along":25,"across":20,"diameter":10,
+      "neckWidth":"slide / 3","centerDistance":"slide","rotationDegrees":30,
+      "grid":{"columns":2,"rows":1,"alongPitch":60}}]}},
+  {"command":"maccad_get_sheet_metal","arguments":{"featureID":"$rail.featureID"}}
+]
+```
+
+In the last result, check `punches` for two 4 mm necks and `flatCenter` values of [25, 20] and [85, 20] mm. To widen both necks to 6 mm, apply the plan and send `maccad_edit_sheet_metal` the current document, revision, feature ID and the following edit using the pattern's `seedID`.
+
+```json
+{"punchEdits":[{"action":"update","id":"<seedID>","neckWidth":"slide / 2"}]}
+```
+
+Keep the neck at least 0.02 mm wide and at least 0.02 mm narrower than the head. Set the center distance at least 0.01 mm beyond the head radius. Omit `windowWidth` and `windowLength`. For a [ring](#repeat-sheet-punches), use `rotateCopies: true` to turn each neck with the pattern.
+
+In the punch CSV, `Radius_mm` gives the head radius, `Width_mm` the neck width and `Length_mm` the full distance from the back of the head to the tip of the rounded end. To make the same opening in a regular solid, [sketch a keyhole slot](#sketch-a-keyhole-slot).
 
 ### Punch rounded windows
 

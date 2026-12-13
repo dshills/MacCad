@@ -20,6 +20,7 @@ The 34 new models in this release each pose a design question. Can you make a sp
 - [Ascella Draft Gauge](../Examples/README.md#170-ascella-draft-gauge) shows five tapered bosses in [Draft Analysis](inspection-and-exchange.md#inspect-draft-angles). Change the pull direction, then edit a shallow wall and recheck it.
 - [Rasalas Rack Slide](../Examples/README.md#171-rasalas-rack-slide) has independent [mounting extensions](solid-modeling.md#extend-a-gear-rack). Lengthen a slotted pad while preserving the pitch and position of the teeth.
 - [Phecda Keyhole Panel](../Examples/README.md#172-phecda-keyhole-panel) uses [dimensioned keyhole slots](sketching.md#sketch-a-keyhole-slot). Slide the screws into the necks, then narrow the slots and check the fit.
+- [Gacrux Mounting Rail](../Examples/README.md#173-gacrux-mounting-rail) carries [keyhole punches](solid-modeling.md#punch-a-keyhole) from a folded sheet to the DXF, SVG and punch schedule. Change six slots together without moving their entries.
 
 ## Check a planetary drive
 

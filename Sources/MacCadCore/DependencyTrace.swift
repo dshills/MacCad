@@ -512,6 +512,10 @@ private extension ModelInputError.Field {
             default: "diameter"
             }
             if case .sheetMetal(let sheet) = feature.parameters, let i = sheet.punchSeeds.firstIndex(where: { $0.id == id }) {
+                if sheet.punchSeeds[i].kind == .keyhole {
+                    if case .punchWidth = self { return "Punch \(i + 1) neck width" }
+                    if case .punchDiameter = self { return "Punch \(i + 1) head diameter" }
+                }
                 return "Punch \(i + 1) \(dimension)"
             }
             return "Punch \(dimension)"

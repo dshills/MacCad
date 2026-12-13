@@ -11,7 +11,7 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
     /// Pattern pitches and angles always use the developed sheet axes.
     public struct Punch: Identifiable, Equatable, Codable, Sendable {
         public enum Kind: String, Codable, Sendable {
-            case round, slotAlong, slotAcross, window, hexagon, notch, vNotch, endNotch, endVNotch, cornerClip
+            case round, slotAlong, slotAcross, keyhole, window, hexagon, notch, vNotch, endNotch, endVNotch, cornerClip
 
             public var isEndNotch: Bool { self == .endNotch || self == .endVNotch || self == .cornerClip }
             public var isVNotch: Bool { self == .vNotch || self == .endVNotch }
@@ -92,9 +92,12 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         public let along, across, diameter: Double
         private let shape: Kind?
         public var kind: Kind { shape ?? .round }
+        /// A keyhole starts at the head center and extends this far to the
+        /// cap center along the rotated +X axis. Its diameter sizes the head.
         public let centerDistance: Double?
         /// Outside dimensions before rotation. A notch uses length along the
         /// run and width for its depth into the sheet from the selected edge.
+        /// A keyhole uses only width, for the narrower neck.
         public let windowLength, windowWidth: Double?
         /// One-based pattern positions. Grids run along each row first.
         /// Keeping the seed reserves its ID even when all copies are omitted.
@@ -172,13 +175,15 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
                     Point2(-r, 0), Point2(-r / 2, -h), Point2(r / 2, -h)].map { Self.rotate($0, by: rotation) }
         }
 
-        /// Half-extents of the core before rounding or rotation.
+        /// Half-extents of the core before rounding or rotation. A keyhole's
+        /// bounding box is offset from its head by halfSpan.x along its axis.
         public var halfSpan: Point2 {
             switch kind {
             case .round: .zero
             case .hexagon: Point2(diameter / sqrt(3.0), diameter / 2)
             case .slotAlong: Point2((centerDistance ?? 0) / 2, 0)
             case .slotAcross: Point2(0, (centerDistance ?? 0) / 2)
+            case .keyhole: Point2(((centerDistance ?? 0) + neckRadius - cornerRadius) / 2, 0)
             // At a corner only one quadrant of the diamond cuts the sheet.
             case .cornerClip: Point2(windowLength ?? 0, windowWidth ?? 0)
             // The notch tool straddles an edge. Only the inside half cuts stock.
@@ -199,13 +204,47 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
 
         public var axisSpan: Point2 {
             if kind.isEndNotch { return Point2(halfSpan.y, halfSpan.x) }
+            if kind == .keyhole {
+                let cap = capOffset
+                return Point2(max(0, abs(cap.x) + neckRadius - cornerRadius),
+                              max(0, abs(cap.y) + neckRadius - cornerRadius))
+            }
             guard kind == .hexagon else { return projectedSpan(at: rotation) }
             return hexagonOffsets.reduce(.zero) { Point2(max($0.x, abs($1.x)), max($0.y, abs($1.y))) }
+        }
+
+        private var neckRadius: Double { (windowWidth ?? 0) / 2 }
+        private var capOffset: Point2 { Self.rotate(Point2(centerDistance ?? 0, 0), by: rotation) }
+
+        /// True if the resolved tool fits its run, including the required web
+        /// at each edge or bend tangent. A keyhole is asymmetric about its head.
+        public func fits(runLength: Double, sheetWidth: Double) -> Bool {
+            let margin = cornerRadius + 0.01
+            if kind == .keyhole {
+                let cap = Point2(along, across) + capOffset
+                let tip = neckRadius + 0.01
+                return along >= margin && along <= runLength - margin &&
+                    across >= margin && across <= sheetWidth - margin &&
+                    cap.x >= tip && cap.x <= runLength - tip && cap.y >= tip && cap.y <= sheetWidth - tip
+            }
+            let span = axisSpan
+            let x = margin + span.x, y = margin + span.y
+            let reachesSide = kind == .cornerClip || (kind.isNotch && !kind.isEndNotch)
+            let inRun = kind.isEndNotch ? (along == 0 || along == runLength)
+                                        : (along >= x && along <= runLength - x)
+            let inWidth = reachesSide ? (across == 0 || across == sheetWidth)
+                                      : (across >= y && across <= sheetWidth - y)
+            return inRun && inWidth
         }
 
         /// Distance to the polygon, segment or point before rounding.
         public func coreDistance(fromOffset p: Point2) -> Double {
             let q = Self.rotate(p, by: -rotation), span = halfSpan
+            if kind == .keyhole {
+                // Keep the same hit-test threshold (cornerRadius) at both ends.
+                let x = min(max(0, q.x), centerDistance ?? 0)
+                return min(hypot(q.x, q.y), hypot(q.x - x, q.y) + cornerRadius - neckRadius)
+            }
             if kind.usesDiamond {
                 // Mirror the cutter across the stock edge. In the first
                 // quadrant its nearest side joins the mouth and the tip.
@@ -241,6 +280,16 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         }
 
         public func edgeGap(to other: Punch) -> Double {
+            // Exact union of the head disk and a narrower capsule. Testing
+            // both preserves the usable stock on either side of the neck.
+            if kind == .keyhole {
+                let mid = Point2(along, across) + capOffset / 2
+                let head = Punch(id: id, run: run, along: along, across: across, diameter: diameter)
+                let neck = Punch(id: id, run: run, along: mid.x, across: mid.y, diameter: 2 * neckRadius,
+                                 kind: .slotAlong, centerDistance: centerDistance, rotationDegrees: degrees)
+                return min(head.edgeGap(to: other), neck.edgeGap(to: other))
+            }
+            if other.kind == .keyhole { return other.edgeGap(to: self) }
             let radii = cornerRadius + other.cornerRadius
             let delta = Point2(other.along - along, other.across - across)
             if kind.polygonalCore || other.kind.polygonalCore {
@@ -311,7 +360,7 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
                     .arc(center: last, radius: r, startAngle: angle - .pi / 2, sweep: -.pi / 2), .line(b, exit)]
         }
 
-        func boundary(at center: Point2) -> [Curve] {
+        public func boundary(at center: Point2) -> [Curve] {
             let r = cornerRadius
             if kind.polygonalCore {
                 let corners = coreVertices.map { center + $0 }
@@ -319,6 +368,17 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             }
             guard kind != .round else { return [.circle(center: center, radius: r)] }
             func rotated(_ p: Point2) -> Point2 { Self.rotate(p, by: rotation) }
+            if kind == .keyhole {
+                let h = neckRadius
+                guard h > 0, h < r, (centerDistance ?? 0) > r else { return [] }
+                let x = sqrt((r - h) * (r + h)), angle = atan2(h, x)
+                let mouth = center + rotated(Point2(x, 0)), cap = center + capOffset
+                let normal = rotated(Point2(0, h))
+                return [.line(mouth - normal, cap - normal),
+                        .arc(center: cap, radius: h, startAngle: rotation - .pi / 2, sweep: .pi),
+                        .line(cap + normal, mouth + normal),
+                        .arc(center: center, radius: r, startAngle: rotation + angle, sweep: 2 * (.pi - angle))]
+            }
             let diagonal = rotated(halfSpan)
             let a = center - diagonal, b = center + diagonal
             if kind == .window || (kind.isNotch && halfSpan.x > 0) {
@@ -354,7 +414,7 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         var cuts: [Punch] = []
         for seed in seeds {
             guard abs(seed.degrees) <= 360, seed.kind != .round || seed.degrees == 0 else {
-                throw ModelInputError("Use a rotation from −360° to 360° for slots and windows only.", fields: .punchRotation(seed.id))
+                throw ModelInputError("Use a rotation from −360° to 360°. Leave round punches at zero.", fields: .punchRotation(seed.id))
             }
             let skipped = Set(seed.skippedPositions)
             func checkPositions(_ count: Int) throws {
@@ -641,25 +701,22 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
                       length >= punch.diameter + 0.02, width >= punch.diameter + 0.02 else {
                     throw ModelInputError("Window length and width must each exceed the corner diameter by at least 0.02 mm.", fields: .profile)
                 }
+            } else if punch.kind == .keyhole {
+                guard punch.windowLength == nil, let neck = punch.windowWidth,
+                      neck >= 0.02, punch.diameter >= neck + 0.02,
+                      let distance = punch.centerDistance, distance >= punch.cornerRadius + 0.01 else {
+                    throw ModelInputError("Use a neck at least 0.02 mm wide and 0.02 mm narrower than the head. Place its end center at least 0.01 mm beyond the head radius and omit window length.", fields: .profile)
+                }
             } else if punch.windowLength != nil || punch.windowWidth != nil {
-                throw ModelInputError("Only windows and edge notches take length and width.", fields: .profile)
+                throw ModelInputError("Only windows and edge notches take length and width. A keyhole uses width alone for its neck.", fields: .profile)
             }
             let slot = punch.kind == .slotAlong || punch.kind == .slotAcross
-            guard slot ? (punch.centerDistance ?? 0) >= 0.02 : punch.centerDistance == nil else {
-                throw ModelInputError("Use a center distance of at least 0.02 mm for slots only.", fields: .profile)
+            guard punch.kind == .keyhole || (slot ? (punch.centerDistance ?? 0) >= 0.02 : punch.centerDistance == nil) else {
+                throw ModelInputError("Use a center distance of at least 0.02 mm for slots. Only slots and keyholes take a center distance.", fields: .profile)
             }
-            let margin = punch.cornerRadius + 0.01
-            let span = punch.axisSpan
-            let x = margin + span.x, y = margin + span.y
             let squareCorners = (punch.kind == .window || punch.kind.isNotch) && punch.diameter == 0
-            let reachesEnd = punch.kind.isEndNotch
-            let reachesSide = punch.kind == .cornerClip || (punch.kind.isNotch && !reachesEnd)
-            let inRun = reachesEnd ? (punch.along == 0 || punch.along == tangents[punch.run - 1])
-                                   : (punch.along >= x && punch.along <= tangents[punch.run - 1] - x)
-            let inWidth = reachesSide ? (punch.across == 0 || punch.across == width)
-                                       : (punch.across >= y && punch.across <= width - y)
             guard (1...runs.count).contains(punch.run), squareCorners || punch.diameter >= 0.02,
-                  inRun, inWidth else {
+                  punch.fits(runLength: tangents[punch.run - 1], sheetWidth: width) else {
                 throw ModelInputError("Punch \(i + 1) needs 0.01 mm clearance to edges and bend tangencies. Use a diameter of at least 0.02 mm, or zero for square window corners.", fields: .profile)
             }
             for other in cutouts.prefix(i) where other.run == punch.run {
@@ -740,7 +797,11 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         var rows = ["Punch,Run,Shape,FlatX_mm,FlatY_mm,Along_mm,Across_mm,Length_mm,Width_mm,Radius_mm,Axis_deg,Turn_deg,CenterDistance_mm,Thickness_mm,PunchID"]
         for (index, item) in zip(cutouts, flatPunchCenters).enumerated() {
             let (cut, center) = item
-            let length = cut.kind == .hexagon ? 2 * cut.halfSpan.x : (cut.windowLength ?? (cut.diameter + (cut.centerDistance ?? 0)))
+            let length = switch cut.kind {
+            case .hexagon: 2 * cut.halfSpan.x
+            case .keyhole: cut.diameter + 2 * cut.halfSpan.x
+            default: cut.windowLength ?? (cut.diameter + (cut.centerDistance ?? 0))
+            }
             let dimensions = [center.x, center.y, cut.along, cut.across, length, cut.windowWidth ?? cut.diameter, cut.cornerRadius]
             var fields = [String(index + 1), String(cut.run), cut.kind.rawValue] + dimensions.map(number)
             let direction = cut.degrees + (cut.kind == .slotAcross || cut.kind.isEndNotch ? 90 : 0)
@@ -816,7 +877,7 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             try Task.checkCancellation()
             let frame = layout.frames[flat ? 0 : punch.run - 1]
             let key = "sheet/\(id)/punch/\(punch.id)"
-            let shapeKey = punch.centerDistance != nil ? "slot" : punch.kind.rawValue
+            let shapeKey = punch.kind == .slotAlong || punch.kind == .slotAcross ? "slot" : punch.kind.rawValue
             let entities = punch.boundary(at: center).enumerated().map { index, curve in
                 // Preserve the four straight wall references when the corner arcs disappear.
                 let slot: Int
@@ -885,6 +946,18 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             #"<svg xmlns="http://www.w3.org/2000/svg" width="\#(length)mm" height="\#(width)mm" viewBox="0 0 \#(length) \#(width)" fill="none" stroke-width="0.12">"#,
             ##"<g id="CUT" stroke="#172133">"##
         ]
+        func appendPath(_ corners: [Curve]) {
+            let first = corners.first?.point(.start) ?? Point2.zero
+            var path = "M \(first.x) \(width - first.y)"
+            for curve in corners {
+                guard let end = curve.point(.end) else { continue }
+                if case .arc(_, let radius, _, let sweep) = curve {
+                    path += " A \(radius) \(radius) 0 \(abs(sweep) > .pi ? 1 : 0) \(sweep < 0 ? 1 : 0)"
+                } else { path += " L" }
+                path += " \(end.x) \(width - end.y)"
+            }
+            lines.append(#"<path d="\#(path) Z"/>"#)
+        }
         let corners = blankPerimeter
         if corners.count == 4 {
             lines.append(#"<rect x="0" y="0" width="\#(length)" height="\#(width)"/>"#)
@@ -892,16 +965,7 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             let points = corners.compactMap { $0.point(.start) }.map { "\($0.x),\(width - $0.y)" }.joined(separator: " ")
             lines.append(#"<polygon points="\#(points)"/>"#)
         } else {
-            let first = corners.first?.point(.start) ?? Point2.zero
-            var path = "M \(first.x) \(width - first.y)"
-            for curve in corners {
-                guard let end = curve.point(.end) else { continue }
-                if case .arc(_, let radius, _, _) = curve {
-                    path += " A \(radius) \(radius) 0 0 1"
-                } else { path += " L" }
-                path += " \(end.x) \(width - end.y)"
-            }
-            lines.append(#"<path d="\#(path) Z"/>"#)
+            appendPath(corners)
         }
         for (punch, center) in zip(cutouts, flatPunchCenters) where !punch.kind.isNotch {
             let radius = punch.cornerRadius
@@ -910,6 +974,8 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
                 lines.append("<polygon points=\"" + points.joined(separator: " ") + "\"/>")
             } else if punch.kind == .round {
                 lines.append(#"<circle cx="\#(center.x)" cy="\#(width - center.y)" r="\#(radius)"/>"#)
+            } else if punch.kind == .keyhole {
+                appendPath(punch.boundary(at: center))
             } else {
                 let half = punch.halfSpan + Point2(repeating: radius)
                 let transform = punch.rotation == 0 ? "" : #" transform="rotate(\#(-punch.degrees) \#(center.x) \#(width - center.y))""#

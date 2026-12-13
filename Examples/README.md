@@ -12,6 +12,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Lay out a folded mounting rail | [Lengthen six keyholes on Gacrux](#173-gacrux-mounting-rail) | [Keyhole punch](../docs/solid-modeling.md#punch-a-keyhole) |
 | Hang a removable panel | [Slide the screws into the Phecda keyholes](#172-phecda-keyhole-panel) | [Dimensioned Keyhole](../docs/sketching.md#sketch-a-keyhole-slot) |
 | Make room for mounting screws | [Lengthen one end of the Rasalas rack](#171-rasalas-rack-slide) | [Mounting extensions](../docs/solid-modeling.md#extend-a-gear-rack) |
 | Fit small gears | [Shift a 12-tooth pinion](#165-menkent-twin-pinion) | [Check a planetary drive](#157-ankaa-planetary-drive) |
@@ -2149,3 +2150,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. Open a copy and recall **Slot detail**. The right pair of keyholes shows the full profile. On the left, each 11 mm screw head fits through a 13 mm opening.
 2. In **Model → Parameters…**, change `slide` from **0 mm** to **14 mm** and choose **Preview → Apply**. Both screws move to the narrow ends. Check **Vent panel** against **Stem 1**. Clearance falls from **4 mm** to **0.5 mm**.
 3. Reduce `neck` from **6 mm** to **5.5 mm**. Clearance drops to **0.25 mm** while the head openings stay the same size.
+
+### 173 Gacrux Mounting Rail
+
+[Editable sheet](173%20Gacrux%20Mounting%20Rail.maccad) · [Keyhole punch](../docs/solid-modeling.md#punch-a-keyhole) · [MCP](../docs/mcp.md#punch-a-keyhole) · [Original DXF](drawings/gacrux.dxf) · [SVG](drawings/gacrux.svg) · [Punch CSV](drawings/gacrux.csv)
+
+| Folded with 14 mm between centers | Flat with 22 mm between centers |
+| --- | --- |
+| [![A copper-colored rail with three radial vents and two mounting feet](screenshots/173-gacrux.png)](screenshots/173-gacrux.png) | [![The unfolded blank with six longer keyholes along its two edges](screenshots/173-gacrux-flat.png)](screenshots/173-gacrux-flat.png) |
+
+1. Open a copy and recall **Mounting feet**. Each foot has three 13 mm entry holes on 60 mm centers. The 6 mm necks all point the same way.
+2. In **Model → Parameters…**, change `travel` from **14 mm** to **22 mm** and choose **Preview → Apply**. Each keyhole grows from **23.5 mm** to **31.5 mm** overall. The round entries stay put.
+3. Select the sheet, choose **Edit Feature → Flat** and inspect **Blank Layout…**. The blank still measures **176.127 × 180 mm**. Compare **Punch CSV…** with the original above. All six keyholes retain their coordinates and 90° direction.
