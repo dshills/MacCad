@@ -4887,6 +4887,17 @@ def check_guided_loft_and_shell(client, scratch):
     assert math.isclose(curved["volumeMM3"], 36 * 30, abs_tol=1e-4)
     assert math.isclose(curved["maximumMM"][0], 15, abs_tol=1e-4)
     client.call("cancel_plan", document=document, planId=proof["planId"])
+    for section in steps[:2]:
+        section["command"] = "maccad_create_sketch_geometry"
+        section["arguments"] = dict(plane="XY", offset=section["arguments"].get("offset", 0), entities=[], profiles=[
+            dict(id="rim", shape="regularPolygon", x=0, y=0, diameter=12, sides=6, orientation="vertexRight")])
+    preview = client.call("preview_plan", document=document, revision=0, steps=steps)
+    proof = wait_for_plan(client, document, preview, "ready")
+    (hexagon,) = proof["bodies"]
+    area = 6 * math.tan(math.pi / 6) * (12 * math.cos(math.pi / 6) - 1)
+    assert math.isclose(hexagon["volumeMM3"], area * 30, abs_tol=1e-4)
+    assert math.isclose(hexagon["maximumMM"][0], 15, abs_tol=1e-4)
+    client.call("cancel_plan", document=document, planId=proof["planId"])
     sketch = client.call("create_sketch", document=document, revision=0, shape="rectangle", plane="XY", width=20, height=14)
     blank = client.call("extrude", document=document, revision=sketch["revision"], sketch=sketch["feature"]["id"], distance=8)
     (stock,) = blank["bodies"]

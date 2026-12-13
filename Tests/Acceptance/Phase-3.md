@@ -3915,3 +3915,8 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 
 - Run the rectangular guide rail cases in `PhaseThreeTests` and `check_guided_loft_and_shell`. Compare the nonuniform cubic solid volume, reverse the sections, hollow and reopen. Keep the outer face references. Reject rails that miss an edge or switch sides.
 - On a copy of [Antares](../../Examples/README.md#49-antares-air-manifold), set `rail_bow` from 40 to 16 mm. Verify alternating X offsets change from ±30 to ±12 mm at Z = 42 mm. The combined section stays 375 mm² and each duct stays 6,300 mm³. Reopen the edited copy. Export the original to STEP and reimport into a blank document. Check all 23 volumes and repeat the midplane area measurement.
+
+## Polygon guide rails
+
+- Check the tapered hexagonal solid volume with nonuniform guide heights. Verify outer face identity and section centroid after hollowing, reversing and reopening. Exercise a reversed spline on octagon side midpoints and reject a crossed rail. Run the guided polygon plan in `check_guided_loft_and_shell`.
+- In [Capella](../../Examples/README.md#50-capella-acoustic-crown), decrease `bell_flare` from 30 to 2 mm and reopen. Check the twelve horn centers at Z = 36 mm move from a radius of 64.5 to 43.5 mm. Each horn retains 4,740.289 mm³. Export and reimport the original STEP model and check all 39 solid volumes.

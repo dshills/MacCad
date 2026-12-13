@@ -10087,6 +10087,62 @@ final class PhaseThreeTests: XCTestCase {
         }
     }
 
+    @MainActor func testPolygonGuideRailBendsTaperedHexagonAndReplaysReversedDuct() async throws {
+        let history = makeHistory()
+        func station(_ radius: Double, _ z: Double) throws -> Feature {
+            var draft = SketchDraft()
+            try draft.positionedRegularPolygon(center: .zero, radius: radius, sides: 6, orientation: .vertexRight)
+            return Feature.sketch(draft, offset: z)
+        }
+        let a = try station(12, 0), b = try station(6, 30)
+        let spline = SketchEntity(.spline(start: Point2(12, 0), control1: Point2(22, 5),
+                                           control2: Point2(20, 25), end: Point2(6, 30)))
+        let rail = Feature.sketch(SketchDraft(entities: [spline]), on: .xz)
+        var command = ModelCommand(kind: .loft, amount: "")
+        command.loftProfiles = [a.id, b.id]
+        command.loftGuide = rail.id
+        let loft = try command.feature(unit: .mm)
+        try await append([a, b, rail, loft], to: history)
+        let original = try firstBody(in: history)
+        let factor = 6 * tan(Double.pi / 6), cosine = cos(Double.pi / 6)
+        // Integral of (12 - 6t)² against dz/dt = 15 + 90t(1 - t).
+        assertSolid(original.scene.properties, volume: 2502 * factor * cosine * cosine, volumeAccuracy: 1e-4)
+        let outer = Set(original.scene.mesh.faceReferences.values)
+        XCTAssertEqual(outer.count, 8)
+        try await editFeature(loft.id, in: history) {
+            $0.inputs.swapAt(0, 1)
+            $0.parameters = .hollowLoft(wallThickness: 1)
+        }
+        let reopened = try await roundTrip(history, named: "Guided hexagon.maccad")
+        let duct = try firstBody(in: reopened)
+        XCTAssertTrue(outer.isSubset(of: Set(duct.scene.mesh.faceReferences.values)))
+        let midArea = factor * (18 * cosine - 1)
+        assertSolid(duct.scene.properties, volume: 30 * midArea, volumeAccuracy: 1e-4)
+        let section = try await geometry.section(of: duct.scene.solid, origin: SIMD3(0, 0, 15), normal: SIMD3(0, 0, 1))
+        let cut = try XCTUnwrap(section)
+        XCTAssertEqual(cut.area, midArea, accuracy: 1e-4)
+        XCTAssertEqual(cut.centroid.x, 9, accuracy: 1e-4)
+        XCTAssertEqual(cut.centroid.y, 0, accuracy: 1e-4)
+    }
+
+    func testPolygonGuideRailMatchesOctagonEdgeMidpointsAndRejectsCrossedRail() async throws {
+        var ring = SketchDraft()
+        try ring.positionedRegularPolygon(center: .zero, radius: 8 / cos(.pi / 8), sides: 8, orientation: .flatBottom)
+        let sections = [(CADID(), ring, SketchFrame(.xy)), (CADID(), ring, SketchFrame(.xy).offsetAlongNormal(by: 24))]
+        let service = geometry
+        func guide(_ end: Double) -> SketchDraft {
+            SketchDraft(entities: [SketchEntity(.spline(start: Point2(8, 24), control1: Point2(20, 16),
+                                                        control2: Point2(20, 8), end: Point2(end, 0)))])
+        }
+        let body = try await service.loft(sections, id: CADID(), rail: (guide(8), SketchFrame(.xz)))
+        let section = try await service.section(of: body, origin: SIMD3(0, 0, 12), normal: SIMD3(0, 0, 1))
+        XCTAssertEqual(try XCTUnwrap(section).centroid.x, 9, accuracy: 1e-4)
+        let crossed = guide(-8)
+        try await expectGeometryFailure("Accepted a guide switching to the opposite edge.") {
+            _ = try await service.loft(sections, id: CADID(), rail: (crossed, SketchFrame(.xz)))
+        } verify: { failure in XCTAssertEqual(failure.fields, [.path]) }
+    }
+
     @MainActor func testPolygonLoftReplaysOffsetHexagonsAndKeepsReferencesWhenReversed() async throws {
         let history = makeHistory()
         let stations = try [12.0, 8.0, 10.0].enumerated().map { index, apothem in

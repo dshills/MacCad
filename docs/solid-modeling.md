@@ -576,6 +576,12 @@ Use a single cubic spline to route a duct between two aligned rectangles with sh
 
 To build one duct from [Antares](../Examples/README.md#49-antares-air-manifold), center a 24 × 12 mm rectangle on the XY origin and a 12 × 8 mm rectangle directly above it at Z = 84 mm. On XZ draw a spline from (12, 0) to (6, 84) with controls at (50, 28) and (48, 56). In **Model → Loft** choose the rectangles, select the spline sketch under **Guide Rail** and set a 1.5 mm hollow wall. Halfway up, the outside measures 18 × 10 mm and its center is 30 mm to the right.
 
+### Guide a polygon loft
+
+Pick two regular polygons with the same side count and orientation on parallel planes. Connect corresponding vertices or matching fractions along two corresponding sides with one cubic spline. Keep both controls between the sections in order. Pick the spline sketch in **Guide Rail**. The side lengths vary linearly with the spline parameter. A hollow wall offsets the flats inward in each section plane.
+
+For one horn from [Capella](../Examples/README.md#50-capella-acoustic-crown), use **Vertex right** hexagons of radius 6 and 13 mm. Center them at (30, 0) and (54, 0) on XY planes at Z = 0 and 72 mm. In XZ, join (36, 0) to (67, 72) with controls at (76, 24) and (87, 48). Choose a 1.25 mm wall. The example uses a circular body pattern to repeat this loft twelve times around the Z axis.
+
 ### Straight transitions and hollow sections
 
 For a **polygon loft**, use the same side count and orientation on every plane. Centers and radii can vary. The Polygon tool creates 3–16 sides. Loft also accepts regular outlines drawn with up to 32 straight sides. Squares follow the rectangle rules. An eight-sided polygon uses eight straight lines, while a rounded rectangle uses lines and arcs.

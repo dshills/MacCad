@@ -3874,7 +3874,7 @@ private struct ModelingInspectorView: View {
                     Text("None").tag(nil as CADID?)
                     profileOptions(loftGuide: true)
                 }.modelInput(.path, issue: issue, tint: style.invalid)
-                Text("For two circles or two aligned sharp rectangles, join matching rim points with a single cubic spline.")
+                Text("For two circles, aligned sharp rectangles or matching regular polygons, join matching rim points with a single cubic spline.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Toggle("Hollow Loft", isOn: Binding(get: { command.loftHollow }, set: document.setLoftHollow))

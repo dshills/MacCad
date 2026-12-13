@@ -642,4 +642,14 @@ On a fresh copy, try the [single-vent MCP edit](../docs/mcp.md#edit-a-saved-shee
 
 On a copy, open **Model → Parameters…** and change `rail_bow` from 40 to 16 mm. Preview and apply. The five ducts draw inward while the ports stay seated. Take an XY section at Z = 42 mm. The centers move from 30 to 12 mm on either side of X = 0. Each duct keeps its 1.5 mm walls and 75 mm² of material at that section.
 
+### 50 Capella Acoustic Crown
+
+[Editable crown](50%20Capella%20Acoustic%20Crown.maccad) · [Polygon guide rails](../docs/solid-modeling.md#guide-a-polygon-loft) · [Loft through MCP](../docs/mcp.md#loft-along-a-guide-and-shell-a-solid)
+
+| Full flare · 30 mm | Slim flare · 2 mm |
+| --- | --- |
+| [![Twelve curved blue and copper horns around the finned resonator](screenshots/50-capella-bloom.png)](screenshots/50-capella-bloom.png) | [![A slimmer ring of hexagonal horns with the same collars](screenshots/50-capella-slim.png)](screenshots/50-capella-slim.png) |
+
+Change `bell_flare` from 30 to 2 mm in **Model → Parameters…** on a copy. The twelve bells pull in toward the center while the collars stay put. In an XY section at Z = 36 mm, each horn center moves from 64.5 to 43.5 mm from the central axis. Edit **Guided horn** to see the two hexagons and **Bell curve** that drive the whole array.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).
