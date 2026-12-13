@@ -1113,9 +1113,13 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
         let choosingProfile = kind == nil && command?.kind.usesProfile == true
         let choosingContours = document.isPickingProfileContour
 
-        func pathSegments(in profileIDs: some Sequence<CADID>, pattern: Bool = false) -> [ViewportSketchPath] {
+        func pathSegments(in profileIDs: some Sequence<CADID>, pattern: ModelCommand.Kind? = nil) -> [ViewportSketchPath] {
             let refs = Set(profileIDs.flatMap { id in
-                let entities = pattern ? document.pathPatternCurves(in: id) : document.sweepPathSegments(in: id)
+                let entities = switch pattern {
+                case .pointPattern: document.pointPatternChoices(in: id)
+                case .pathPattern: document.pathPatternCurves(in: id)
+                default: document.sweepPathSegments(in: id)
+                }
                 return entities.map { ViewportSketchPath.Reference(profile: id, entity: $0.id, isAxis: false) }
             })
             return sketchPaths.filter { refs.contains($0.reference) }
@@ -1130,8 +1134,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
             selectableSketches = pathSegments(in: document.pathPlaneOptions(before: pathPlane.sketchToReplace).map(\.id))
         } else if choosingProfile, let command {
             let profiles = Set(sketchPaths.map(\.reference.profile)).filter { document.profileAvailableInViewport($0, for: command) }
-            selectableSketches = command.kind == .pathPattern || (command.kind == .sweep && command.sweep.picking == .path)
-                ? pathSegments(in: profiles, pattern: command.kind == .pathPattern)
+            selectableSketches = command.kind.patternsBodies || (command.kind == .sweep && command.sweep.picking == .path)
+                ? pathSegments(in: profiles, pattern: command.kind)
                 : sketchPaths.filter { !$0.isPoint && profiles.contains($0.reference.profile) && $0.reference.entity != command.id }
         } else if document.editing || document.measurementMode != nil {
             selectableSketches = []

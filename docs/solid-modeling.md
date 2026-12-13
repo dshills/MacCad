@@ -13,6 +13,7 @@ Press **⌘K** in the Solid workspace to find a command. For an existing part, s
 | Mesh two gears or drive a rack | [Spur Gear](#build-a-spur-gear), [Internal](#build-an-internal-ring-gear) or [Gear Rack](#build-a-gear-rack) | Match [module and pressure angle](#match-pressure-angles). Position the axes, adjust [phase and tooth thinning](#set-tooth-clearance-and-phase), then [measure interference](inspection-and-exchange.md#choose-a-clearance-check). |
 | Wind wire, tubing or strip | [Helical Coil](#wind-a-helical-coil) | [Taper](#taper-a-coil) changes diameter. [Variable pitch](#vary-the-pitch-of-a-coil) changes spacing. [Hollow Tube](#wind-a-hollow-tube) sets the bore. [Rectangular Strip](#wind-a-rectangular-strip) gives independent width and thickness. |
 | Repeat separate parts | [Body Pattern → Helical](#pattern-bodies-along-a-helix) or [Path Pattern](#pattern-a-body-along-a-sketch-curve) | Use angular and axial steps around an axis, or distribute a count along a [connected path](#follow-connected-curves). Use [Fixed Pitch](#set-a-fixed-pitch) to keep earlier copies in place. |
+| Populate an irregular hole layout | [Sketch Point Pattern](#pattern-a-body-at-sketch-points) | Select the first screw and reuse the hole centers to place the rest. |
 | Form a wall from a finished face | [Shell → Thicken Face](#thicken-a-face) | Duplicate the original first to keep it. Choose [Symmetric](#center-a-wall-on-a-surface) for a centered wall or [Two Sides](#set-independent-wall-distances) for separate offsets. |
 | Form a wall from a sketch | [Thin Extrude](#extrude-a-thin-wall-from-a-sketch-path), [Thin Revolve](#revolve-a-thin-wall) or [Sweep](#sweep-a-solid-tube-or-duct) | Choose which [side of the path](#choose-which-side-of-the-path-gets-material) or [side of the swept section](#choose-which-side-of-the-sweep-section-grows) grows. |
 | Leave a gap in a circular part | [Revolve](#choose-an-axis-for-revolve) | [Center the turn](#center-a-revolve-on-the-sketch) on the sketch or set [two independent angles](#set-independent-angles-on-a-revolve) to hold one edge in place. |
@@ -586,6 +587,17 @@ Choose **Circular → Keep Orientation** to move the center of the source’s wo
 Use a datum or a planar support. The option works for a signed partial sweep and a complete circle. Leave it off when the parts should turn with the orbit. Editing the checkbox preserves the existing positions’ body IDs for **New Bodies**.
 
 On [Libra](../Examples/README.md#107-libra-socket-carousel), compare the slots in Top view. They all point the same way with **Keep Orientation** selected. Clear it to see a quarter-turn at the third socket.
+
+## Pattern a body at sketch points
+
+The [Wezen Valve Cover](../Examples/README.md#192-wezen-valve-cover) uses the same sketch to drill 16 holes and place 16 socket-head screws. Increase `spread` from **26 mm** to **32 mm** to move the four innermost screws and their holes together.
+
+1. Finish a layout sketch with points, circles or arcs. For fasteners, use the layout for [Hole from Sketch Plane](#drill-from-a-sketch-plane) and [seat one fastener](#seat-a-fastener) in the first hole.
+2. Select the solid you want to repeat. Search for **Sketch Point Pattern** with **⌘K** and choose **Layout Sketch**.
+3. Choose **Seed Reference** at the source position. Check the other positions under **Copy Centers**. The first center represents the original. Each additional center creates one copy. Choose 2 to 100 distinct centers in total.
+4. Choose **New Bodies** to keep the copies separate or **Join Source** when they form a single connected solid with the original. Check **Preview** and **Apply**.
+
+The source stays in place. Each copy moves by the distance and direction from the first center to its own center, keeping the original orientation and any offset from the sketch. To make the whole set follow a moving first hole, attach the source to that hole. Check **File → Parts List…** to see the original and its unmodified copies on one [quantity row](shop-drawings.md#parts-list). Changing one copy’s geometry gives it a separate row. See [sketch point patterns through MCP](mcp.md#pattern-a-body-at-sketch-points).
 
 ## Pattern a body along a sketch curve
 

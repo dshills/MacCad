@@ -6,6 +6,141 @@ import XCTest
 @testable import MacCadCore
 
 final class BodyPathPatternTests: XCTestCase {
+    func testPointPatternRejectsUnavailableOrCoincidentCenters() throws {
+        let first = SketchEntity(.point(.zero)), copy = SketchEntity(.circle(center: .zero, radius: 2))
+        let maximum = (0..<100).map { _ in CADID() }
+        for centers in [[], [first.id], [first.id, first.id], maximum + [CADID()]] {
+            XCTAssertThrowsError(try BodyPointPatternParameters(centers: centers))
+        }
+        let limit = try BodyPointPatternParameters(centers: maximum)
+        XCTAssertEqual(try JSONDecoder().decode(BodyPointPatternParameters.self, from: JSONEncoder().encode(limit)), limit)
+        let pattern = try BodyPointPatternParameters(centers: [first.id, copy.id])
+        let line = SketchEntity(.line(.zero, Point2(2, 0)), id: copy.id)
+        XCTAssertFalse(BodyPointPatternParameters.supports(line))
+        for draft in [SketchDraft(entities: [first]), SketchDraft(entities: [first, line]), SketchDraft(entities: [first, copy])] {
+            XCTAssertThrowsError(try pattern.stationPoints(in: draft)) { error in
+                let issue = error as? GeometryFailure
+                XCTAssertEqual(issue?.kind, draft.entities.last == copy ? .invalidInput : .reference)
+                XCTAssertEqual(issue?.inputIndex, 1)
+                XCTAssertEqual(issue?.affectedSketchEntities, [copy.id.description])
+            }
+        }
+    }
+
+    @MainActor func testPointPatternTracksSketchEditsAndReservesCopiesAcrossReorder() async throws {
+        let (history, source, _) = try await makeStockHistory(size: Point2(4, 2), origin: Point2(10, 0), thickness: 3)
+        let seed = SketchEntity(.point(Point2(3, 7)))
+        let circle = SketchEntity(.circle(center: Point2(13, 9), radius: 1), construction: true)
+        let arc = SketchEntity(.arc(center: Point2(-4, 18), radius: 2, startAngle: 0, sweep: .pi))
+        let layout = try await add(Feature.sketch(SketchDraft(entities: [arc, seed, circle]), on: .xz, offset: 25), to: history)
+        func pattern(_ destinations: [CADID]) throws -> Feature.Parameters {
+            .pointPattern(try .init(centers: [seed.id] + destinations))
+        }
+        let feature = try await add(pattern([circle.id, arc.id]), inputs: [.target(source.version), .profile(layout.id)], to: history)
+        let row = try XCTUnwrap(history.current.package.manifest.features.last)
+        func copy(_ id: CADID) throws -> BodyVersion {
+            let key = BodyPointPatternParameters.outputKey(source: source.id, center: id)
+            return BodyVersion(try XCTUnwrap(row.outputs.first { $0.provenanceKey == key }).bodyId, feature.id)
+        }
+        let a = try copy(circle.id), b = try copy(arc.id)
+        let first = try XCTUnwrap(history.current.versions[a])
+        assertSolid(first.scene.properties, volume: 24, min: SIMD3(20, 0, 2), max: SIMD3(24, 2, 5))
+        try await editFeature(feature.id, in: history) { $0.parameters = try pattern([arc.id]) }
+        XCTAssertNil(history.current.active[a.bodyId])
+        XCTAssertEqual(history.current.active[b.bodyId], b)
+        try await editFeature(layout.id, in: history) {
+            guard case .sketch(var sketch) = $0.parameters else { return XCTFail("Expected the layout.") }
+            sketch.entities = [seed, SketchEntity(.point(Point2(16, 4)), id: circle.id), arc]
+            $0.parameters = .sketch(sketch)
+        }
+        try await editFeature(feature.id, in: history) { $0.parameters = try pattern([arc.id, circle.id]) }
+        let part = try await roundTrip(history, named: "Bracket point pattern.maccad")
+        XCTAssertEqual(part.active[source.id], source.version)
+        XCTAssertEqual(part.active[a.bodyId], a)
+        XCTAssertEqual(part.active[b.bodyId], b)
+        let moved = try XCTUnwrap(part.versions[a]), unchanged = try XCTUnwrap(part.versions[b])
+        assertSolid(moved.scene.properties, volume: 24, min: SIMD3(23, 0, -3), max: SIMD3(27, 2, 0))
+        assertSolid(unchanged.scene.properties, volume: 24, min: SIMD3(3, 0, 11), max: SIMD3(7, 2, 14))
+        let copyInfo = try XCTUnwrap(part.independentBodyCopy(a, producedBy: feature))
+        XCTAssertEqual(copyInfo.source, source.version)
+        guard case .move(let rotation, let delta) = copyInfo.placement else { return XCTFail("Expected a rigid copy.") }
+        assertDistance(delta, SIMD3(13, 0, -3))
+        assertDistance(rotation.act(SIMD3(0, 0, 1)), SIMD3(0, 0, 1))
+        XCTAssertEqual(PartsList.build(from: part).rows.map(\.quantity), [3])
+    }
+
+    @MainActor func testPointPatternPartsListSeparatesGeometryEditsAndSumsMixedDensities() async throws {
+        let (history, source, _) = try await makeStockHistory(size: Point2(4, 2), thickness: 3)
+        let points = [0.0, 10, 20].map { SketchEntity(.point(Point2($0, 0))) }
+        let layout = try await add(Feature.sketch(SketchDraft(entities: points)), to: history)
+        let pattern = try await add(.pointPattern(.init(centers: points.map(\.id))),
+                                    inputs: [.target(source.version), .profile(layout.id)], to: history)
+        let copies = history.current.bodies.filter { $0.version.featureId == pattern.id }
+        let altered = try XCTUnwrap(copies.last)
+        _ = try history.setBodyDensity(1_000, for: Set(history.current.active.keys))
+        _ = try history.setBodyDensity(2_000, for: [altered.id])
+        let mixed = PartsList.build(from: history.current)
+        XCTAssertEqual(mixed.rows.map(\.quantity), [3])
+        let row = try XCTUnwrap(mixed.rows.first)
+        XCTAssertTrue(row.hasMixedDensities)
+        XCTAssertNil(row.unitMassKg)
+        XCTAssertEqual(try XCTUnwrap(mixed.totalMassKg), 24 * 4_000e-9, accuracy: 1e-12)
+
+        let scale = try await add(.bodyScale(.init(factor: 2)), inputs: [.target(altered.version)], to: history)
+        let list = PartsList.build(from: history.current)
+        XCTAssertEqual(list.rows.map(\.quantity), [2, 1])
+        XCTAssertEqual(list.rows.map(\.design), [source.version, BodyVersion(altered.id, scale.id)])
+        XCTAssertEqual(try XCTUnwrap(list.totalMassKg), 24 * (2_000e-9 + 8 * 2_000e-9), accuracy: 1e-12)
+    }
+
+    @MainActor func testPointPatternRemapsDormantCentersOnNativeInsertion() async throws {
+        let (history, source, _) = try await makeStockHistory(size: Point2(4, 2), thickness: 3)
+        let points = [Point2.zero, Point2(12, 2), Point2(24, 7)].map { SketchEntity(.point($0)) }
+        let layout = try await add(Feature.sketch(SketchDraft(entities: points)), to: history)
+        let ids = points.map(\.id)
+        let pattern = try await add(.pointPattern(.init(centers: ids)), inputs: [.target(source.version), .profile(layout.id)], to: history)
+        try await editFeature(pattern.id, in: history) { $0.parameters = .pointPattern(try .init(centers: Array(ids.prefix(2)))) }
+        let destination = makeHistory()
+        try destination.commit(await destination.prepareNativeInsertion(history.current, selection: .all))
+        let copied = try XCTUnwrap(destination.current.package.manifest.features.last)
+        guard case .pointPattern(let parameters) = copied.parameters,
+              case .target(let base) = copied.inputs[0], case .profile(let sketch) = copied.inputs[1] else {
+            return XCTFail("Missing inserted point pattern.")
+        }
+        let fresh = try XCTUnwrap(destination.current.sketches[sketch]).solution.sketch.entities.map(\.id)
+        XCTAssertTrue(Set(ids).isDisjoint(with: fresh))
+        XCTAssertEqual(parameters.centers, Array(fresh.prefix(2)))
+        XCTAssertEqual(copied.outputs.count, 2)
+        let key = BodyPointPatternParameters.outputKey(source: base.bodyId, center: try XCTUnwrap(fresh.last))
+        let dormant = try XCTUnwrap(copied.outputs.first { $0.provenanceKey == key })
+        XCTAssertNil(destination.current.active[dormant.bodyId])
+        try await editFeature(copied.id, in: destination) { $0.parameters = .pointPattern(try .init(centers: fresh)) }
+        let revived = try XCTUnwrap(destination.current.versions[BodyVersion(dormant.bodyId, copied.id)])
+        assertSolid(revived.scene.properties, volume: 24, min: SIMD3(24, 7, 0), max: SIMD3(28, 9, 3))
+    }
+
+    @MainActor func testPointPatternJoinAndBrokenLayout() async throws {
+        let (history, source, _) = try await makeStockHistory(size: Point2(4, 2), thickness: 3)
+        let points = [0.0, 3, 5].map { SketchEntity(.point(Point2($0, 0))) }
+        let layout = try await add(Feature.sketch(SketchDraft(entities: points)), to: history)
+        let pattern = try BodyPointPatternParameters(centers: points.map(\.id), result: .joinSource)
+        let join = try await add(.pointPattern(pattern), inputs: [.target(source.version), .profile(layout.id)], to: history)
+        let body = try bodyFor(join.id, in: history)
+        XCTAssertEqual(body.id, source.id)
+        assertSolid(body.scene.properties, volume: 54, min: .zero, max: SIMD3(9, 2, 3))
+        XCTAssertEqual(PartsList.build(from: history.current).rows.map(\.design), [body.version])
+        XCTAssertEqual(history.current.joinedBodyCopies[join.id]?.count, 2)
+        try await editFeature(layout.id, in: history) {
+            guard case .sketch(var sketch) = $0.parameters else { return XCTFail("Expected the layout.") }
+            sketch.entities[1] = SketchEntity(points[1].curve)
+            $0.parameters = .sketch(sketch)
+        }
+        XCTAssertEqual(history.current.active[source.id], source.version)
+        XCTAssertNil(history.current.joinedBodyCopies[join.id])
+        let issue = try XCTUnwrap(history.current.blockingReference(for: join.id))
+        XCTAssertEqual(issue, BlockingReference(featureID: layout.id, field: .profile, reason: .missingReference))
+    }
+
     func testPathPatternRejectsInvalidPositionsAndUnusableCurves() throws {
         let edge = SketchEntity(.line(.zero, Point2(2, 0)))
         let parameters = try BodyPathPatternParameters(entity: edge.id, count: 3, omittedInstances: [2, 100])

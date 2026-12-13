@@ -543,8 +543,9 @@ public struct NativePartInsertion: Sendable {
         for input in original.inputs {
             inputs.append(try await copy(input, for: original, into: current, sketches: sketches, using: evaluator))
         }
+        let pointCenters = sketches.pointPatternCenters(for: original)
         let outputs = original.outputs.map { output in
-            FeatureOutput(bodyIDs[output.bodyId]!, output.disposition, remappedOutputKey(output.provenanceKey),
+            FeatureOutput(bodyIDs[output.bodyId]!, output.disposition, remappedOutputKey(output.provenanceKey, pointCenters: pointCenters),
                           sweepCaps: output.sweepCaps)
         }
         let owner = source.package.manifest.normalizedComponentOwner(original.componentID)
@@ -639,7 +640,7 @@ public struct NativePartInsertion: Sendable {
         BodyVersion(bodyIDs[version.bodyId]!, featureIDs[version.featureId]!)
     }
 
-    private func remappedOutputKey(_ key: String) -> String {
+    private func remappedOutputKey(_ key: String, pointCenters: [String: CADID]) -> String {
         let segments = key.split(separator: "/", omittingEmptySubsequences: false)
         guard segments.count > 1 else { return key }
         let identity = String(segments[1])
@@ -651,6 +652,10 @@ public struct NativePartInsertion: Sendable {
         default: return key
         }
         guard let replacement else { return key }
+        if segments.count == 4, segments[0] == "pattern", segments[2] == "point",
+           let center = pointCenters[String(segments[3])] {
+            return BodyPointPatternParameters.outputKey(source: replacement, center: center)
+        }
         return ([String(segments[0]), replacement.description] + segments.dropFirst(2).map(String.init)).joined(separator: "/")
     }
 

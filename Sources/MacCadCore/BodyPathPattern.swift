@@ -2,6 +2,77 @@ import Foundation
 import MacCadSketch
 import simd
 
+/// Translate a source solid from the first layout center to each subsequent
+/// center, retaining the source's offset and orientation.
+public struct BodyPointPatternParameters: Codable, Equatable, Sendable {
+    public static let countRange = 2...CutPattern.maximumInstances
+    public let centers: [CADID]
+    public let result: BodyCopyResult
+
+    public init(centers: [CADID], result: BodyCopyResult = .newBody) throws {
+        guard Self.countRange.contains(centers.count) else {
+            throw ModelInputError("Choose 2 to \(Self.countRange.upperBound) centers including the seed.", fields: .instances)
+        }
+        guard Set(centers).count == centers.count else {
+            throw ModelInputError("Choose each layout center only once.", fields: .profile)
+        }
+        self.centers = centers
+        self.result = result
+    }
+
+    public init(from decoder: Decoder) throws {
+        let object = try decoder.wireContainer(requiring: ["centers", "result"])
+        try self.init(centers: object.get("centers"), result: object.getPresent("result") ?? .newBody)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var object = encoder.container(keyedBy: WireKey.self)
+        try object.encode(centers, forKey: "centers")
+        if result != .newBody { try object.encode(result, forKey: "result") }
+    }
+
+    public static func supports(_ entity: SketchEntity) -> Bool {
+        HoleParameters.sketchCenter(in: entity.curve) != nil
+    }
+
+    public static func outputKey(source: CADID, center: CADID) -> String {
+        "pattern/\(source)/point/\(center)"
+    }
+
+    public func stationPoints(in draft: SketchDraft) throws -> [Point2] {
+        let selected = Set(centers)
+        let entities = Dictionary(grouping: draft.entities.filter { selected.contains($0.id) }, by: \.id)
+        var points = [Point2]()
+        for (index, id) in centers.enumerated() {
+            guard let matches = entities[id], matches.count == 1,
+                  let center = HoleParameters.sketchCenter(in: matches[0].curve) else {
+                throw GeometryFailure(.reference, "Replace layout center \(index + 1) with a point, circle or arc.",
+                                      fields: .profile, sketchEntity: id, inputIndex: index)
+            }
+            guard draft.coordinateSpace.contains(center) else {
+                throw GeometryFailure(.invalidInput, "Keep each pattern center within the sketch coordinate range.",
+                                      fields: .profile, sketchEntity: id, inputIndex: index)
+            }
+            if let prior = points.firstIndex(where: { simd_distance($0, center) <= SketchSolver.linearTolerance }) {
+                throw GeometryFailure(.invalidInput, "Layout centers \(prior + 1) and \(index + 1) coincide. Choose distinct positions.",
+                                      fields: .profile, sketchEntity: id, inputIndex: index)
+            }
+            points.append(center)
+        }
+        return points
+    }
+
+    func copies(of source: EvaluatedBody, in layout: EvaluatedSketch) throws -> [BodyPatternParameters.Placement] {
+        let points = try stationPoints(in: layout.solution.sketch)
+        return centers.indices.dropFirst().map { index in
+            let offset = points[index] - points[0]
+            let translation = offset.x * layout.frame.xDirection + offset.y * layout.frame.yDirection
+            return .init(provenanceKey: Self.outputKey(source: source.id, center: centers[index]),
+                         label: "Center \(index + 1)", motion: .rigid(.init(translation: translation)))
+        }
+    }
+}
+
 public struct BodyPathPatternParameters: Codable, Equatable, Sendable {
     public let entity: CADID
     public let count: Int

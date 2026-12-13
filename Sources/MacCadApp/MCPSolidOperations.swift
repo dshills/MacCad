@@ -210,6 +210,18 @@ extension MacCadMCP {
                     fields, requiring: ["revision", "target", "pattern"])
     }
 
+    static var pointPatternTool: Tool {
+        let count = BodyPointPatternParameters.countRange
+        var fields = solidTarget
+        fields["sketch"] = string
+        fields["centers"] = ["type": "array", "items": string, "uniqueItems": true,
+                             "minItems": count.lowerBound, "maxItems": count.upperBound] as Object
+        fields["result"] = choice(BodyCopyResult.allCases.map(\.rawValue))
+        fields["replace"] = string
+        return tool("point_pattern", "Preview a linked body pattern at ordered sketch centers. Supply target, sketch and centers with 2–100 distinct point, circle or arc entity IDs. The first is the datum for the stationary source. Later centers translate copies by their displacement from the first, preserving orientation and offset. Default newBody returns copyBodyIDs in center order after the first. Use joinSource for connected copies. To edit, supply replace with the pattern feature ID. Keep the source and supply centers when changing sketches. Omitted fields retain their values.",
+                    fields, requiring: ["revision"])
+    }
+
     static var pathPatternTool: Tool {
         let position: Object = ["type": "integer", "minimum": 2, "maximum": CutPattern.maximumInstances]
         var fields = solidTarget
@@ -360,19 +372,21 @@ extension MacCadMCP {
         return result
     }
 
-    func pathPattern(_ args: Arguments, in part: PartEvaluation) throws -> Feature {
+    private func sketchPatternSource<Layout>(_ args: Arguments, in part: PartEvaluation, label: String,
+                                             parameters: (Feature.Parameters) -> Layout?) throws
+        -> (BodyVersion, CADID, SketchDraft, (feature: Feature, parameters: Layout, sketch: CADID)?) {
         let source: PartEvaluation, target: BodyVersion
-        let saved: (feature: Feature, parameters: BodyPathPatternParameters, sketch: CADID)?
+        let saved: (feature: Feature, parameters: Layout, sketch: CADID)?
         if let id: CADID = try args.optional("replace") {
             guard let feature = part.package.manifest.features.first(where: { $0.id == id }), feature.enabled,
-                  case .pathPattern(let prior) = feature.parameters,
+                  let prior = parameters(feature.parameters),
                   case .target(let original)? = feature.inputs.first, case .profile(let sketch)? = feature.inputs.last,
                   let prefix = part.historyPrefix(before: id), prefix.active[original.bodyId] == original else {
-                throw MCPFailure("Choose an enabled Path Pattern with an available source body.")
+                throw MCPFailure("Choose an enabled \(label) with an available source body.")
             }
             let requested: CADID? = try args.optional("target"), version: CADID? = try args.optional("featureID")
             guard requested == nil || requested == original.bodyId, version == nil || version == original.featureId else {
-                throw MCPFailure("Keep the original Path Pattern source and feature version.")
+                throw MCPFailure("Keep the original \(label) source and feature version.")
             }
             source = prefix
             target = original
@@ -384,10 +398,39 @@ extension MacCadMCP {
         }
 
         guard let sketch: CADID = try args.optional("sketch") ?? saved?.sketch,
-              let route = source.sketches[sketch] else {
-            throw MCPFailure("Choose an earlier solved path sketch.")
+              let layout = source.sketches[sketch] else {
+            throw MCPFailure("Choose an earlier solved sketch for \(label).")
         }
-        let draft = route.solution.sketch
+        return (target, sketch, layout.solution.sketch, saved)
+    }
+
+    func pointPattern(_ args: Arguments, in part: PartEvaluation) throws -> Feature {
+        let (target, sketch, draft, saved) = try sketchPatternSource(args, in: part, label: "Sketch Point Pattern") {
+            parameters -> BodyPointPatternParameters? in
+            guard case .pointPattern(let p) = parameters else { return nil }
+            return p
+        }
+        guard let centers: [CADID] = try args.optional("centers") ?? (saved?.sketch == sketch ? saved?.parameters.centers : nil) else {
+            throw MCPFailure("Supply ordered point, circle or arc entity IDs from the selected sketch.")
+        }
+        let layout = try BodyPointPatternParameters(centers: centers, result: args.optional("result") ?? saved?.parameters.result ?? .newBody)
+        _ = try layout.stationPoints(in: draft)
+        let inputs: [FeatureInput] = [.target(target), .profile(sketch)]
+        var feature = saved?.feature ?? Feature(.pointPattern(layout), inputs: inputs,
+            componentID: part.package.manifest.componentOwner(ofFeature: target.featureId))
+        feature.parameters = .pointPattern(layout)
+        feature.inputs = inputs
+        if layout.result == .newBody { feature.outputs.removeAll { $0.disposition == .update } }
+        if let name: String = try args.optional("name") { feature.name = name }
+        return feature
+    }
+
+    func pathPattern(_ args: Arguments, in part: PartEvaluation) throws -> Feature {
+        let (target, sketch, draft, saved) = try sketchPatternSource(args, in: part, label: "Path Pattern") {
+            parameters -> BodyPathPatternParameters? in
+            guard case .pathPattern(let p) = parameters else { return nil }
+            return p
+        }
         let curves = draft.entities.filter(BodyPathPatternParameters.supports)
         let selected: CADID? = try args.optional("entity") ?? (saved?.sketch == sketch ? saved?.parameters.entity : nil)
         let entity: CADID
@@ -438,7 +481,7 @@ extension MacCadMCP {
         let parameters = Feature.Parameters.pathPattern(layout)
         let inputs: [FeatureInput] = [.target(target), .profile(sketch)]
         var feature = saved?.feature ?? Feature(parameters, inputs: inputs,
-            componentID: source.package.manifest.componentOwner(ofFeature: target.featureId))
+            componentID: part.package.manifest.componentOwner(ofFeature: target.featureId))
         feature.parameters = parameters
         feature.inputs = inputs
         if layout.result == .newBody { feature.outputs.removeAll { $0.disposition == .update } }

@@ -129,7 +129,7 @@ Width remains available while the full rectangular floor and chosen visible edge
 
 ## Parts list
 
-Choose **File → Parts List…**, search for **Parts List** with Command-K, or choose **Parts List…** from the drawing's **Export** menu. The list follows the committed model and includes hidden solids. Verified linked instances of the same design version share a quantity row. Independently edited copies or copies using different versions of a source design appear separately. Move and assembly placement preserve the linked quantity.
+Choose **File → Parts List…**, search for **Parts List** with Command-K, or choose **Parts List…** from the drawing's **Export** menu. The list follows the committed model and includes hidden solids. Verified linked instances and [Sketch Point Pattern](solid-modeling.md#pattern-a-body-at-sketch-points) copies of the same design version share a quantity row. Independently edited copies or copies using different versions of a source design appear separately. Move and assembly placement preserve the linked quantity.
 
 Choose **Export CSV…** for a spreadsheet-ready list with quantities, hidden counts, exact native volume per unit in cubic millimeters, and source body and feature IDs. If the list reports a failed rebuild or unverified body, repair the model before exporting. The configuration fabrication archive continues to provide one row for each exported body so every entry identifies its STEP occurrence and STL file.
 

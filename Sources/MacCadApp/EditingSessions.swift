@@ -1220,6 +1220,7 @@ struct ModelCommand: Equatable {
         case extrude = "Extrude", cut = "Cut", hole = "Hole", thread = "Thread", revolve = "Revolve", boolean = "Boolean"
         case fillet = "Fillet", chamfer = "Chamfer", transform = "Move / Rotate"
         case bodyScale = "Scale Body", bodyPattern = "Body Pattern", pathPattern = "Path Pattern"
+        case pointPattern = "Sketch Point Pattern"
         case bodyMirror = "Mirror Body", bodySplit = "Split Body"
         case repeatFeature = "Repeat Feature"
         case bodyInstance = "Linked Instance", fittedPart = "Build Fitted Part"
@@ -1230,8 +1231,8 @@ struct ModelCommand: Equatable {
         case sheetMetal = "Sheet Metal"
         case fastenerBlank = "Socket Head Fastener Blank"
 
-        var usesProfile: Bool { self == .extrude || self == .cut || self == .revolve || self == .loft || self == .sweep || self == .pathPattern }
-        var patternsBodies: Bool { self == .bodyPattern || self == .pathPattern }
+        var usesProfile: Bool { self == .extrude || self == .cut || self == .revolve || self == .loft || self == .sweep || self == .pathPattern || self == .pointPattern }
+        var patternsBodies: Bool { self == .bodyPattern || self == .pathPattern || self == .pointPattern }
         var usesEdges: Bool { self == .fillet || self == .chamfer }
         var usesGearDimensions: Bool { self == .spurGear || self == .gearRack }
         var createsCopies: Bool {
@@ -1334,6 +1335,7 @@ struct ModelCommand: Equatable {
     var mode = ExtrudeParameters.Mode.newBody, extent = ExtrudeParameters.Extent.distance, endFace: FeatureInput?
     var requiresEndFaceCoverage = false
     var keepPatternOrientation = false
+    var pointPatternCenters: [CADID] = []
     var pathPatternEntity: CADID?
     var connectedPathPattern = false
     var pathPatternContinuation: [CADID] = []
@@ -2081,7 +2083,7 @@ struct ModelCommand: Equatable {
     var usesPitchCircle: Bool { supportsPattern && patternKind == .circular && hole?.seedPlacement == .pitchCircle }
     var needsTarget: Bool {
         kind != .leadScrew && kind != .fastenerBlank && kind != .sheetMetal && !kind.usesGearDimensions && kind != .helicalCoil
-            && (!kind.usesProfile || kind == .cut || kind == .pathPattern || mode != .newBody)
+            && (!kind.usesProfile || kind == .cut || kind.patternsBodies || mode != .newBody)
     }
 
     func accepts(_ role: BodyRole) -> Bool {
@@ -2295,6 +2297,7 @@ struct ModelCommand: Equatable {
         } else if kind.usesProfile {
             guard let profile else {
                 if kind == .pathPattern { throw ModelInputError("Select a path sketch.", fields: .profile) }
+                if kind == .pointPattern { throw ModelInputError("Select a layout sketch.", fields: .profile) }
                 throw ModelInputError(usesThinWall ? "Select a sketch path or circle." : "Select a closed sketch profile.", fields: .profile)
             }
             inputs.append(.profile(profile))
@@ -2329,7 +2332,7 @@ struct ModelCommand: Equatable {
             targetInput = .target(target)
         } else { targetInput = nil }
         if let targetInput {
-            if kind == .loft || kind == .pathPattern { inputs.insert(targetInput, at: 0) }
+            if kind == .loft || kind.patternsBodies { inputs.insert(targetInput, at: 0) }
             else if kind != .sweep { inputs.append(targetInput) }
         }
         var expressions = [FeatureExpression]()
@@ -2520,6 +2523,8 @@ struct ModelCommand: Equatable {
             return .repeatFeature(try featureRepeatParameters(unit: unit))
         case .pathPattern:
             return .pathPattern(try pathPatternParameters(unit: unit))
+        case .pointPattern:
+            return .pointPattern(try BodyPointPatternParameters(centers: pointPatternCenters, result: patternResult))
         case .bodyPattern:
             guard let pattern = try repetitionPattern(unit: unit) else { throw ModelInputError("Choose a rectangular, circular or helical pattern.") }
             let parallel = patternKind == .circular && keepPatternOrientation

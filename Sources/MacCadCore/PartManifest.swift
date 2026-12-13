@@ -1573,6 +1573,18 @@ public struct PartManifest: Codable, Equatable, Sendable {
             case .bodyScale:
                 guard feature.inputs.count == 1, case .target(let target) = feature.inputs[0],
                       validUpdate(feature.outputs, target) else { throw invalidRoles() }
+            case .pointPattern(let parameters):
+                guard feature.inputs.count == 2, case .target(let target) = feature.inputs[0],
+                      case .profile(let layout) = feature.inputs[1],
+                      validCopyUpdates(feature.outputs, result: parameters.result, target: target) else { throw invalidRoles() }
+                try requireSketch(layout, "Select a layout sketch for the point pattern.", field: .profile)
+                for output in feature.outputs where output.disposition == .create {
+                    // Slots from a previous source or deselected center can remain dormant.
+                    let key = output.provenanceKey.split(separator: "/", omittingEmptySubsequences: false)
+                    guard output.sweepCaps == nil, output.bodyId != target.bodyId, key.count == 4,
+                          key[0] == "pattern", key[1].isLowercaseUUID, key[2] == "point", key[3].isLowercaseUUID
+                    else { throw invalidRoles() }
+                }
             case .pathPattern(let parameters):
                 guard feature.inputs.count == 2, case .target(let target) = feature.inputs[0], case .profile = feature.inputs[1],
                       feature.outputs.filter({ $0.disposition == .create }).allSatisfy({ $0.sweepCaps == nil }),

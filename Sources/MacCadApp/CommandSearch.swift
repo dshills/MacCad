@@ -87,6 +87,7 @@ struct CommandSearch: View {
             case .bodyScale: ("resize shrink enlarge solid imported STEP uniform factor pivot", solid)
             case .bodyPattern: ("rectangular circular polar helical helix spiral axial step angle per step rise array duplicate repeat solid join connected tile", solid)
             case .pathPattern: ("curve driven body pattern along path connected curves chain route loop line arc circle cubic spline tangent equal spacing set pitch fixed pitch vary pitch variable pitch start pitch end pitch seam gap array copies repeat join reverse", "Create a body and a sketch with a line, arc, circle or spline")
+            case .pointPattern: ("sketch driven pattern layout points circle arc centers duplicate solid array repeat copies join seed reference", "Create a body and a sketch with at least two points or centers")
             case .repeatFeature: ("pattern machining operation array linear circular repeat hole pocket boss extrude copies", "Create a supported Hole, Extrude Cut, or Extrude Join")
             case .bodyMirror: ("reflect opposite handed duplicate solid plane symmetric join half merge", solid)
             case .bodyInstance: ("linked component instance source copy associative repeat placement", solid)
@@ -310,6 +311,7 @@ struct CommandSearch: View {
             case .modeling(.helicalCoil): "tornado"
             case .modeling(.bodyPattern), .modeling(.repeatFeature), .sketchPattern: "square.grid.3x3"
             case .modeling(.pathPattern), .dimensionedArc: "point.topleft.down.to.point.bottomright.curvepath"
+            case .modeling(.pointPattern): "circle.grid.3x3"
             case .modeling(.bodyMirror), .sketchMirror: "arrow.left.and.right.righttriangle.left.righttriangle.right"
             case .modeling, .addComponent, .insertReusablePart: "cube.transparent"
             case .studio: "camera.aperture"

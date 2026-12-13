@@ -2740,6 +2740,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case twoDistanceChamfer(TwoDistanceChamferParameters), distanceAngleChamfer(DistanceAngleChamferParameters)
         case transform(RigidTransform), bodyScale(BodyScaleParameters)
         case pathPattern(BodyPathPatternParameters)
+        case pointPattern(BodyPointPatternParameters)
         case bodyPattern(BodyPatternParameters), bodyMirror(BodyMirrorParameters), bodySplit(BodySplitParameters), bodyInstance(RigidTransform)
         case repeatFeature(FeatureRepeatParameters)
         case fittedPart(FittedPartParameters)
@@ -2760,6 +2761,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: "Chamfer"
             case .shell: "Shell"; case .draft: "Draft Faces"; case .transform: "Move / Rotate"
             case .pathPattern: "Path Pattern"
+            case .pointPattern: "Sketch Point Pattern"
             case .bodyPattern: "Body Pattern"; case .bodyMirror: "Mirror Body"; case .bodySplit: "Split Body"; case .bodyScale: "Scale Body"
             case .repeatFeature: "Repeat Feature"
             case .bodyInstance: "Linked Instance"
@@ -3277,6 +3279,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case "transform": parameters = .transform(try object.get("parameters"))
         case "bodyScale": parameters = .bodyScale(try object.get("parameters"))
         case "pathPattern": parameters = .pathPattern(try object.get("parameters"))
+        case "pointPattern": parameters = .pointPattern(try object.get("parameters"))
         case "bodyPattern": parameters = .bodyPattern(try object.get("parameters"))
         case "bodyMirror": parameters = .bodyMirror(try object.get("parameters"))
         case "bodySplit": parameters = .bodySplit(try object.get("parameters"))
@@ -3374,6 +3377,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case .transform(let p): try encodePayload("transform", p)
         case .bodyScale(let p): try encodePayload("bodyScale", p)
         case .pathPattern(let p): try encodePayload("pathPattern", p)
+        case .pointPattern(let p): try encodePayload("pointPattern", p)
         case .bodyPattern(let p): try encodePayload("bodyPattern", p)
         case .bodyMirror(let p): try encodePayload("bodyMirror", p)
         case .bodySplit(let p): try encodePayload("bodySplit", p)

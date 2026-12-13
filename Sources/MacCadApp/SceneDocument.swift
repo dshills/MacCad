@@ -2296,6 +2296,9 @@ final class SceneDocument: ObservableObject {
         if command.kind == .pathPattern, let profile = command.profile {
             return Set(command.pathPatternRoute.map { .init(profile: profile, entity: $0, isAxis: false) })
         }
+        if command.kind == .pointPattern, let profile = command.profile {
+            return Set(command.pointPatternCenters.map { .init(profile: profile, entity: $0, isAxis: false) })
+        }
         guard command.kind == .sweep, let path = command.sweep.pathSketch else { return [] }
         return Set(command.sweep.pathEntities.map { .init(profile: path, entity: $0, isAxis: false) })
     }
@@ -3030,6 +3033,7 @@ final class SceneDocument: ObservableObject {
         switch feature.parameters {
         case .bodyPattern(let p): return p.result == .joinSource
         case .pathPattern(let p): return p.result == .joinSource
+        case .pointPattern(let p): return p.result == .joinSource
         case .bodyMirror(let p): return p.result == .joinSource
         default: return false
         }
@@ -3077,12 +3081,16 @@ final class SceneDocument: ObservableObject {
         if sketchProjectionVisit != nil || isShowingSketchSolidPreview { return [] }
         let draft = inspectingSolidDuringSketch && confirmation == nil ? sketch : nil
         let boundaries = handoffRegionBoundaries
+        let pointLayout = showsModelInputs && command?.kind == .pointPattern
         let manifest = displayPart.package.manifest, hasPlacement = manifest.components.contains { $0.placement != nil }
         var geometry: [ViewportSketch] = visibleSketches.filter { $0.id != draft?.id }.flatMap { id, owner, sketch, showingCopy in
             let entities = boundaries.isEmpty ? sketch.solution.sketch.entities : boundaries
             let frame = hasPlacement ? viewportFrame(sketch.frame, owner: owner, manifest: manifest) : sketch.frame
             return entities.compactMap { entity -> ViewportSketch? in
                 if entity.construction {
+                    if pointLayout, BodyPointPatternParameters.supports(entity) {
+                        return ViewportSketch(reference: .init(profile: id, entity: entity.id, isAxis: false), curve: entity.curve, frame: frame)
+                    }
                     let revolveAxis = showsModelInputs && command?.kind == .revolve && command?.profile == id && entity.curve.kind == .line
                     guard showingCopy || revolveAxis else { return nil }
                 }
@@ -3313,6 +3321,24 @@ final class SceneDocument: ObservableObject {
         return BodyPatternGuide(frame: frame, center: center,
                                 showsOrigin: isPickingPatternCenter || command.patternFace != nil,
                                 showsAxes: command.patternFace != nil, rise: command.helicalPatternSpan(unit: unit)?.rise)
+    }
+
+    var viewportPointPatternGuide: (seed: SIMD3<Double>, copies: [SIMD3<Double>])? {
+        guard confirmation == nil, let command, command.kind == .pointPattern,
+              let id = command.profile, let sketch = authoringPart.sketches[id],
+              let first = command.pointPatternCenters.first else { return nil }
+        let manifest = authoringPart.package.manifest
+        let owner = manifest.features.first { $0.id == id }?.componentID
+        let frame = viewportFrame(sketch.frame, owner: owner, manifest: manifest)
+        let layout = sketch.solution.sketch
+        if command.pointPatternCenters.count == 1,
+           let entity = layout.entities.first(where: { $0.id == first }),
+           let point = HoleParameters.sketchCenter(in: entity.curve) {
+            return (frame.world(point), [])
+        }
+        guard let parameters = try? BodyPointPatternParameters(centers: command.pointPatternCenters),
+              let points = try? parameters.stationPoints(in: layout), let seed = points.first else { return nil }
+        return (frame.world(seed), points.dropFirst().map { frame.world($0) })
     }
 
     var viewportPathPatternGuide: PathPatternGuide? {
@@ -7983,6 +8009,8 @@ final class SceneDocument: ObservableObject {
         case .loft:
             return authoringPart.sketches.keys.filter(hasComponentProfile).count >= Feature.loftSectionCount.lowerBound
         case .sweep: return authoringPart.sketches.keys.filter(hasComponentProfile).count >= 2
+        case .pointPattern:
+            return !componentBodies().isEmpty && authoringPart.sketches.keys.contains(where: hasPointPatternLayout)
         case .pathPattern:
             return !componentBodies().isEmpty && authoringPart.sketches.keys.contains {
                 hasComponentProfile($0) && !pathPatternCurves(in: $0).isEmpty
@@ -8558,7 +8586,9 @@ final class SceneDocument: ObservableObject {
             }
             command = draft; error = nil; viewportGeneration = UUID(); return
         }
-        let profiles = authoringPart.package.manifest.features.filter { hasComponentProfile($0.id) }
+        let profiles = authoringPart.package.manifest.features.filter {
+            kind == .pointPattern ? hasPointPatternLayout($0.id) : hasComponentProfile($0.id)
+        }
         if kind == .sweep {
             let focused = componentFocusedBodies
             let target = focused.count > 1 ? nil : focused.first?.version ?? componentVisibleBodies.first?.version
@@ -8607,6 +8637,7 @@ final class SceneDocument: ObservableObject {
                                  axis: axes(in: profile?.id).first?.id, booleanTools: tools).usingParameters(parameterValues)
         draft.loadPattern(nil, unit: unit)
         if kind == .pathPattern { draft.pathPatternEntity = pathPatternCurves(in: profile?.id).first?.id }
+        if kind == .pointPattern { draft.pointPatternCenters = initialPointPatternCenters(in: profile?.id) }
         if kind == .fittedPart { draft.loadFittedPart(nil, unit: unit) }
         if kind == .bodyScale { draft.transformPivot = .centroid }
         if kind == .thread {
@@ -9699,6 +9730,11 @@ final class SceneDocument: ObservableObject {
             var draft = editor(.bodyScale, amount: ModelCommand.numberText(parameters.factor))
             draft.loadTransformPivot(parameters.pivot, unit: unit)
             return ready(draft)
+        case .pointPattern(let p):
+            var draft = editor(.pointPattern)
+            draft.pointPatternCenters = p.centers
+            draft.patternResult = p.result
+            return ready(draft)
         case .pathPattern(let p):
             var draft = editor(.pathPattern)
             draft.pathPatternEntity = p.entity
@@ -9944,6 +9980,7 @@ final class SceneDocument: ObservableObject {
                               previous.isScopedHole != value.isScopedHole || previous.additionalHoleTargets != value.additionalHoleTargets ||
                               previous.sketchHoleTargets != value.sketchHoleTargets || previous.hole?.layoutSketch != value.hole?.layoutSketch ||
                               previous.repeatSource != value.repeatSource || previous.repeatTargets != value.repeatTargets ||
+                              previous.pointPatternCenters != value.pointPatternCenters ||
                               previous.edgeSlots != value.edgeSlots || previous.profile != value.profile || previous.axis != value.axis
                               || previous.revolveAxisSource != value.revolveAxisSource || previous.revolveAxisEdge != value.revolveAxisEdge
                               || previous.profileCurveIDs != value.profileCurveIDs || previous.usesThinWall != value.usesThinWall
@@ -9968,6 +10005,71 @@ final class SceneDocument: ObservableObject {
 
     func setInternalGear(_ enabled: Bool) {
         changeCommand(livePreview: true) { $0.setInternalGear(enabled, unit: unit) }
+    }
+
+    func pointPatternChoices(in sketch: CADID?) -> [SketchEntity] {
+        sketch.flatMap { authoringPart.sketches[$0]?.solution.sketch.entities.filter(BodyPointPatternParameters.supports) } ?? []
+    }
+
+    func hasPointPatternLayout(_ id: CADID) -> Bool {
+        guard belongsToActiveComponent(feature: id), let sketch = authoringPart.sketches[id] else { return false }
+        var first: Point2?
+        for entity in sketch.solution.sketch.entities {
+            guard let point = HoleParameters.sketchCenter(in: entity.curve) else { continue }
+            if let first {
+                if simd_distance(first, point) > SketchSolver.linearTolerance { return true }
+            } else { first = point }
+        }
+        return false
+    }
+
+    // Concentric geometry represents one station. Preserve an explicitly chosen seed
+    // even when a different curve at its position appears earlier in the sketch.
+    func initialPointPatternCenters(in sketch: CADID?, seed: CADID? = nil) -> [CADID] {
+        var choices = pointPatternChoices(in: sketch)
+        if let seed, let index = choices.firstIndex(where: { $0.id == seed }) {
+            let first = choices.remove(at: index)
+            choices.insert(first, at: 0)
+        }
+        var points: [Point2] = [], centers: [CADID] = []
+        for entity in choices {
+            guard let point = HoleParameters.sketchCenter(in: entity.curve),
+                  !points.contains(where: { simd_distance($0, point) <= SketchSolver.linearTolerance }) else { continue }
+            if centers.count == BodyPointPatternParameters.countRange.upperBound { return Array(centers.prefix(1)) }
+            points.append(point)
+            centers.append(entity.id)
+        }
+        return centers
+    }
+
+    func setPointPatternSeed(_ id: CADID) {
+        guard let command, command.kind == .pointPattern, command.pointPatternCenters.first != id else { return }
+        let choices = pointPatternChoices(in: command.profile)
+        guard let entity = choices.first(where: { $0.id == id }),
+              let point = HoleParameters.sketchCenter(in: entity.curve) else { return }
+        let coincident = Set(choices.compactMap { item -> CADID? in
+            guard let other = HoleParameters.sketchCenter(in: item.curve),
+                  simd_distance(point, other) <= SketchSolver.linearTolerance else { return nil }
+            return item.id
+        })
+        var centers = command.pointPatternCenters.filter { !coincident.contains($0) }
+        if let first = centers.first, first == command.pointPatternCenters.first,
+           centers.count == BodyPointPatternParameters.countRange.upperBound || !choices.contains(where: { $0.id == first }) {
+            centers.removeFirst()
+        }
+        setPointPatternCenters([id] + centers)
+    }
+
+    func setPointPatternCenters(_ ids: [CADID]) {
+        guard command?.kind == .pointPattern, !ids.isEmpty, ids.count <= BodyPointPatternParameters.countRange.upperBound else { return }
+        changeCommand { $0.pointPatternCenters = ids }
+    }
+
+    func lookAtPointPatternLayout() {
+        guard let command, command.kind == .pointPattern, let id = command.profile, let sketch = authoringPart.sketches[id] else { return }
+        let manifest = authoringPart.package.manifest
+        let owner = manifest.features.first { $0.id == id }?.componentID
+        lookAt(normal: viewportFrame(sketch.frame, owner: owner, manifest: manifest).normal, animated: true)
     }
 
     func pathPatternCurves(in sketch: CADID?) -> [SketchEntity] {
@@ -10054,7 +10156,18 @@ final class SceneDocument: ObservableObject {
     }
 
     func setCommandProfile(_ profile: CADID?) {
-        guard let command, command.sketchHandoff == nil, command.kind.usesProfile, profile.map(hasComponentProfile) ?? true else { return }
+        guard let command, command.sketchHandoff == nil, command.kind.usesProfile else { return }
+        if command.kind == .pointPattern {
+            guard command.profile != profile else { return }
+            if let profile {
+                guard hasPointPatternLayout(profile),
+                      authoringPart.package.manifest.features.prefix(while: { $0.id != command.id }).contains(where: { $0.id == profile }) else { return }
+            }
+            let centers = initialPointPatternCenters(in: profile)
+            changeCommand { $0.profile = profile; $0.pointPatternCenters = centers }
+            return
+        }
+        guard profile.map(hasComponentProfile) ?? true else { return }
         if command.kind == .loft { setLoftProfile(profile, at: command.loftSectionIndex); return }
         if command.kind == .sweep { setSweepSection(profile); return }
         guard command.profile != profile else { return }
@@ -13251,6 +13364,10 @@ final class SceneDocument: ObservableObject {
             } else if profileAvailableInViewport(id, for: command) {
                 if command.kind == .sweep, command.sweep.picking == .path { setSweepPath(id, startingAt: reference.entity) }
                 else if command.kind == .pathPattern { setPathPatternCurve(reference.entity, in: id) }
+                else if command.kind == .pointPattern {
+                    setCommandProfile(id)
+                    setPointPatternSeed(reference.entity)
+                }
                 else { setCommandProfile(id) }
             }
         } else {
@@ -13268,7 +13385,8 @@ final class SceneDocument: ObservableObject {
             return (authoringPart.sketchVisible(id) || command.editingProfile == id)
                 && sweepSketchAvailable(id, as: command.sweep.picking, in: command)
         }
-        guard hasComponentProfile(id), authoringPart.sketchVisible(id) || command.profile == id else { return false }
+        guard command.kind == .pointPattern ? hasPointPatternLayout(id) : hasComponentProfile(id),
+              authoringPart.sketchVisible(id) || command.profile == id else { return false }
         if command.kind == .pathPattern, pathPatternCurves(in: id).isEmpty { return false }
         return authoringPart.package.manifest.features.prefix { $0.id != command.id }.contains { $0.id == id }
     }
@@ -14016,6 +14134,7 @@ final class SceneDocument: ObservableObject {
             case .bodyMirror(let mirror): mirror.result == .joinSource
             case .bodyPattern(let pattern): pattern.result == .joinSource
             case .pathPattern(let pattern): pattern.result == .joinSource
+            case .pointPattern(let pattern): pattern.result == .joinSource
             default: true
             }
             if feature.isScopedProfileOperation || feature.isScopedHole || feature.isSketchPlaneHole || feature.repeatSourceID != nil {

@@ -105,7 +105,7 @@ def check(client, scratch):
             "maccad_edit_loft", "maccad_edit_shell", "maccad_get_sheet_metal", "maccad_edit_sheet_metal", "maccad_export_bend_csv", "maccad_export_punch_csv", "maccad_export_flat_dxf", "maccad_export_flat_svg",
             "maccad_check_clearances",
             "maccad_capture_targets", "maccad_boolean", "maccad_split_body", "maccad_body_mirror", "maccad_body_pattern",
-            "maccad_edit_body_pattern", "maccad_path_pattern", "maccad_list_motions", "maccad_set_motion",
+            "maccad_edit_body_pattern", "maccad_path_pattern", "maccad_point_pattern", "maccad_list_motions", "maccad_set_motion",
             "maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole",
             "maccad_create_sketch_geometry", "maccad_edit_sketch_geometry", "maccad_fillet", "maccad_chamfer"} <= {
         tool["name"] for tool in tools
@@ -294,6 +294,7 @@ def check(client, scratch):
     check_solid_operations(client, scratch)
     check_helical_body_pattern(client, scratch)
     check_path_pattern(client, scratch)
+    check_point_pattern(client, scratch)
     check_connected_path_pattern(client, scratch)
     check_fixed_pitch_path_pattern(client, scratch)
     check_variable_pitch_path_pattern(client, scratch)
@@ -9369,6 +9370,77 @@ def check_path_pattern(client, scratch):
     assert spaced["count"] == 3 and spaced["copyBodyIDs"] == clockwise["copyBodyIDs"][:2]
     assert_body_bounds(body(spaced, second), [14, -1, 0], [18, 1, 2])
     assert_body_bounds(body(spaced, spaced["copyBodyIDs"][1]), [20, -1, 0], [24, 1, 2])
+    call("save_document")
+    call("close_document")
+
+
+def check_point_pattern(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def spread(value):
+        return dict(name="spread", kind="length", formula=dict(text=f"{value} mm", lengthUnit="mm"))
+
+    def body(model, key):
+        return next(b for b in model["bodies"] if b["id"] == key)
+
+    layout = dict(plane="XY", offset=8, entities=[
+        dict(id="datum", type="point", position=[5, 5]),
+        dict(id="ring", type="circle", center=[26, 15], radius=2),
+        dict(id="bend", type="arc", center=[2, 19], radius=1, startAngleDegrees=0, sweepDegrees=90),
+        dict(id="near", type="point", position=[7, 5]),
+        dict(id="rail", type="line", start=[0, 0], end=[10, 0])],
+        constraints=[dict(id="spacing", type="fixPoint", references=[dict(entity="ring", role="center")],
+                          value=[26, 15], xFormula="spread")])
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": dict(parameters=[spread(26)])},
+        {"command": "maccad_create_sketch", "as": "tab", "arguments": dict(
+            plane="XY", shape="rectangle", origin=[10, 7], width=4, height=2)},
+        {"command": "maccad_extrude", "as": "seed", "arguments": dict(sketch="$tab", distance=3)},
+        {"command": "maccad_create_sketch_geometry", "as": "layout", "arguments": layout},
+        {"command": "maccad_point_pattern", "arguments": dict(target="$seed.bodyID", sketch="$layout",
+            centers=["$layout.entityIDs.datum", "$layout.entityIDs.ring", "$layout.entityIDs.bend"])},
+        {"command": "maccad_create_sketch_geometry", "arguments": dict(plane="XY", entities=layout["entities"][:2])}]
+    plan = wait_for_plan(client, doc, call("preview_plan", revision=0, steps=steps), "ready")
+    seed, sketch, pattern, late = plan["results"][-4:]
+    ids = sketch["entityIDs"]
+    assert pattern["sketch"] == sketch["id"] and pattern["centers"] == [ids["datum"], ids["ring"], ids["bend"]]
+    assert pattern["count"] == 3 and pattern["result"] == "newBody"
+    assert pattern["inputVersions"] == [dict(bodyID=seed["bodyID"], featureID=seed["featureID"])]
+    ring, bend = pattern["copyBodyIDs"]
+    model = call("apply_plan", planId=plan["planId"])
+    assert_body_bounds(body(model, seed["bodyID"]), [10, 7, 0], [14, 9, 3])
+    assert_body_bounds(body(model, ring), [31, 17, 0], [35, 19, 3])
+    assert_body_bounds(body(model, bend), [7, 21, 0], [11, 23, 3])
+
+    def edit(expected="ready", **args):
+        revision = call("get_model")["document"]["revision"]
+        preview = call("point_pattern", revision=revision, replace=pattern["featureID"], **args)
+        proposal = wait_for_plan(client, doc, preview, expected)
+        if expected == "ready":
+            call("apply_plan", planId=proposal["planId"])
+            return proposal["results"][0]
+
+    edit("failed", target=ring)
+    edit("failed", featureID=late["featureID"])
+    edit("failed", centers=[ids["datum"], ids["rail"]])
+    edit("failed", sketch=late["id"], centers=[late["entityIDs"]["datum"], late["entityIDs"]["ring"]])
+    order = [ids["datum"], ids["bend"], ids["ring"]]
+    assert edit(centers=order)["copyBodyIDs"] == [bend, ring]
+    path = str(scratch / "Point pattern.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    opened = client.call("open_document", path=path)
+    doc = opened["id"]
+    moved = call("set_parameters", revision=opened["revision"], parameters=[spread(32)])
+    assert_body_bounds(body(moved, ring), [37, 17, 0], [41, 19, 3])
+    assert_body_bounds(body(moved, bend), [7, 21, 0], [11, 23, 3])
+    joined = edit(result="joinSource", centers=[ids["datum"], ids["near"]])
+    assert joined["bodyID"] == seed["bodyID"] and not joined["copyBodyIDs"]
+    assert math.isclose(body(joined, seed["bodyID"])["volumeMM3"], 36)
+    assert edit(result="newBody", centers=order)["copyBodyIDs"] == [bend, ring]
     call("save_document")
     call("close_document")
 

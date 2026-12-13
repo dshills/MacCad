@@ -71,6 +71,7 @@ struct MacCadModelingPlan {
         case bodyPattern = "maccad_body_pattern"
         case editBodyPattern = "maccad_edit_body_pattern"
         case pathPattern = "maccad_path_pattern"
+        case pointPattern = "maccad_point_pattern"
         case revolve = "maccad_revolve"
         case hole = "maccad_hole"
         case fillet = "maccad_fillet"
@@ -160,6 +161,7 @@ struct MacCadModelingPlan {
             case .bodyPattern: "Body Pattern"
             case .editBodyPattern: "Edit Body Pattern"
             case .pathPattern: "Path Pattern"
+            case .pointPattern: "Sketch Point Pattern"
             case .revolve: "Revolve"
             case .hole: "Hole"
             case .fillet: "Fillet"
@@ -236,7 +238,7 @@ struct MacCadModelingPlan {
                 switch command {
                 case .createSketch, .createFaceSketch, .createSketchGeometry, .importSketchDXF, .extrude,
                      .revolve, .hole, .pocket, .fillet, .chamfer, .loft, .shell, .splitBody, .boolean,
-                     .alignBody, .bodyMirror, .bodyPattern, .pathPattern, .repeatFeature, .linkedInstance, .moveBody, .scaleBody,
+                     .alignBody, .bodyMirror, .bodyPattern, .pathPattern, .pointPattern, .repeatFeature, .linkedInstance, .moveBody, .scaleBody,
                      .fittedPart, .thread, .fastener, .spurGear, .gearRack, .helicalCoil, .draftFaces, .sweep, .sheetMetal,
                      .leadScrew, .matchingNut:
                     guard arguments["replace"] == nil else { throw MCPFailure("Insert a new feature, not a replacement.") }

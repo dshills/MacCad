@@ -1548,6 +1548,31 @@ Try `maccad_edit_body_pattern` with the saved feature ID and `"formulas":{"axial
 
 The helical formula keys are `instances`, `patternCenterX`, `patternCenterY`, `angleStepDegrees` and `axialStep`. To return to a circular pattern, supply a complete circular layout with a total `sweepDegrees` and use `sweep` for its angle formula. Helical steps apply only to Body Pattern.
 
+### Pattern a body at sketch points
+
+In [Wezen Valve Cover](../Examples/README.md#192-wezen-valve-cover), change `spread` from 26 mm to 32 mm with [`maccad_edit_parameter`](#edit-a-single-parameter). The holes and M4 screws follow the same irregular layout. To build a similar assembly, use the same sketch entity IDs for the Hole centers and for `maccad_point_pattern`. Put the center of the [seated fastener](#seat-a-fastener) first.
+
+Try these steps in a new document with `maccad_preview_plan`. The first point marks the source screw at [0, 0]. The two copies use the centers of a circle and an arc.
+
+```json
+[
+  {"command":"maccad_socket_head_fastener","as":"seed","arguments":{"size":"m4","length":16}},
+  {"command":"maccad_create_sketch_geometry","as":"layout","arguments":{"plane":"XY","entities":[
+    {"id":"datum","type":"point","position":[0,0]},
+    {"id":"ring","type":"circle","center":[26,15],"radius":2},
+    {"id":"bend","type":"arc","center":[2,19],"radius":1,"startAngleDegrees":0,"sweepDegrees":90}]}},
+  {"command":"maccad_point_pattern","as":"screws","arguments":{
+    "target":"$seed.bodyID","sketch":"$layout",
+    "centers":["$layout.entityIDs.datum","$layout.entityIDs.ring","$layout.entityIDs.bend"]}}
+]
+```
+
+Choose 2–100 distinct center positions on one solved sketch. The first center is a reference. The source stays put and each copy moves by the vector from that first center to its own center. Any source offset and orientation carry through. See [Sketch Point Pattern](solid-modeling.md#pattern-a-body-at-sketch-points) for the interactive workflow.
+
+By default, `result: "newBody"` gives separate linked copies. The result's `count` includes the source. `copyBodyIDs` starts at the second center, so `$screws.copyBodyIDs.0` identifies the screw on the circle. Use `result: "joinSource"` for overlapping solids that form one connected body with the source ID.
+
+To edit, send `replace` with the pattern's `featureID` and the fields you want to change. Reorder the last two entries in `centers` and the returned copy IDs swap order while each screw keeps its identity. Keep the original source. To switch sketches, supply both `sketch` and `centers` from a sketch available before the pattern in history.
+
 ### Copy a body along a sketch curve
 
 Use `maccad_path_pattern` to place copies along a line, arc, cubic spline, circle or [connected route](#follow-connected-sketch-curves). Pass the source body ID as `target`, a solved sketch ID as `sketch` and a `count` from 2 to 100 including the source. If the sketch has multiple eligible curves, pass the desired `entity` ID from `maccad_get_sketch` or a sketch creation receipt. Construction curves and isolated points are ineligible.
@@ -3068,7 +3093,7 @@ Try [Pulsar's locating pin](../Examples/README.md#turn-one-sleeve-into-a-locatin
 
 ## Inspect and export a parts list
 
-Call `maccad_parts_list` with the document handle. Each row groups [linked instances](solid-modeling.md#place-a-linked-instance) of one design version. Use `memberIDs` to find the occurrences in the model. The row identifies its source with `sourceBodyID` and `sourceFeatureID`. Hidden bodies contribute to quantity, volume and mass.
+Call `maccad_parts_list` with the document handle. Each row groups [linked instances](solid-modeling.md#place-a-linked-instance) and [sketch point pattern copies](#pattern-a-body-at-sketch-points) of one design version. Use `memberIDs` to find the occurrences in the model. The row identifies its source with `sourceBodyID` and `sourceFeatureID`. Hidden bodies contribute to quantity, volume and mass.
 
 On [Pulsar Socket Bank](../Examples/README.md#29-pulsar-socket-bank), expect 26 parts across six rows. Hide **Socket barrel 6** with `maccad_set_body` and `visible: false`, then read the list again. **Socket barrel** shows `quantity: 6` and `hiddenQuantity: 1`.
 

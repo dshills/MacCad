@@ -7,6 +7,40 @@ import XCTest
 @testable import MacCad
 
 final class SketchPlaneHoleViewportTests: XCTestCase {
+    @MainActor func testSketchPointPatternUsesPointOnlyLayoutAndRetainsSelectedOrder() async throws {
+        let service = geometry
+        let (history, seed, _) = try await makeStockHistory(size: Point2(4, 2), thickness: 3, geometry: service)
+        let points = [Point2(11, 7), Point2(20, 12), Point2(14, 7)].map { SketchEntity(.point($0), construction: true) }
+        let layout = try await add(Feature.sketch(SketchDraft(entities: points), offset: 8), to: history)
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        defer { document.cancelOperations() }
+        document.selectFeature(layout.id)
+        let action = try XCTUnwrap(CommandSearch.Command.search("Sketch Point Pattern", in: document).defaultCommand)
+        XCTAssertEqual(action, .modeling(.pointPattern))
+        action.run(in: document)
+        XCTAssertEqual(document.command?.pointPatternCenters, points.map(\.id))
+        let reference = try XCTUnwrap(document.viewportSketches.first { $0.reference.entity == points[2].id }?.reference)
+        document.selectSketchPath(reference, additive: false, generation: document.viewportGeneration)
+        XCTAssertEqual(document.command?.pointPatternCenters, [points[2].id, points[0].id, points[1].id])
+        let selected = [points[2].id, points[0].id]
+        document.setPointPatternCenters(selected)
+        let guide = try XCTUnwrap(document.viewportPointPatternGuide)
+        assertDistance(guide.seed, SIMD3(14, 7, 8))
+        XCTAssertEqual(guide.copies, [SIMD3(11, 7, 8)])
+        await document.applyAndWait()
+        let feature = try XCTUnwrap(document.selectedRecord)
+        XCTAssertEqual(feature.inputs, [.target(seed.version), .profile(layout.id)])
+        let copy = try bodyFor(feature.id, in: document.part)
+        assertSolid(copy.scene.properties, volume: 24, min: SIMD3(-3, 0, 0), max: SIMD3(1, 2, 3))
+        document.editFeature(feature.id)
+        XCTAssertEqual(document.command?.profile, layout.id)
+        XCTAssertEqual(document.command?.pointPatternCenters, selected)
+        await document.applyCommand { $0.patternResult = .joinSource }
+        let joined = try bodyFor(feature.id, in: document.part)
+        XCTAssertEqual(joined.id, seed.id)
+        assertSolid(joined.scene.properties, volume: 42, min: SIMD3(-3, 0, 0), max: SIMD3(4, 2, 3))
+    }
+
     @MainActor func testFastenerBlankSeatsOnPreselectedRimAndCanReplaceFlipOrDetach() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         try await setParameters([.init(name: "seat_lift", kind: .length, formula: .init("1 mm", unit: .mm)),

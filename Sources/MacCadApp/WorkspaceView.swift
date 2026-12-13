@@ -317,8 +317,9 @@ struct FeatureReferences {
             let role = Role(input, for: feature.parameters)
             if role == .edge && index != edgeInputs.first { return nil }
             let label: String = switch (role, feature.parameters) {
-            case (.target, .bodyPattern), (.target, .pathPattern), (.target, .bodyMirror), (.target, .bodyInstance): "Source body"
+            case (.target, .bodyPattern), (.target, .pathPattern), (.target, .pointPattern), (.target, .bodyMirror), (.target, .bodyInstance): "Source body"
             case (.profile, .pathPattern): "Path sketch"
+            case (.profile, .pointPattern): "Layout sketch"
             case (.source, .matchingNut): "Source screw"
             case (.face, .bodyPattern): "Pattern face"
             case (.datum, .bodyMirror): "Mirror plane"
@@ -2042,6 +2043,16 @@ struct WorkspaceView: View {
                 values += ["X", "Y", "Z"].enumerated().map { .init("Pivot \($1)", .length(point[$0]), input: .pivot($0)) }
             }
             return values
+        case .pointPattern(let p):
+            let sketch = feature.inputs.dropFirst().first?.producer
+            let centers = document.pointPatternChoices(in: sketch)
+            let seed = centers.firstIndex { $0.id == p.centers.first }.map { "\(centers[$0].curve.kind.rawValue.capitalized) \($0 + 1)" }
+            return [
+                .init("Result", .text(p.result == .newBody ? "New Bodies" : p.result.title)),
+                .init("Seed Reference", .text(seed ?? "Missing center")),
+                .init("Copies", .count(p.centers.count - 1)),
+                .init("Orientation", .text("Keep Orientation"))
+            ]
         case .pathPattern(let p):
             let sketch = feature.inputs.dropFirst().first?.producer
             let curves = document.pathPatternCurves(in: sketch)
@@ -3744,7 +3755,7 @@ private struct ModelingInspectorView: View {
                             .modelInput(.support, issue: document.inputIssue, tint: style.invalid)
                         if command.kind == .loft { loftFields }
                         else if command.kind == .sweep { sweepFields }
-                        else if command.kind.usesProfile && command.kind != .pathPattern {
+                        else if command.kind.usesProfile && !command.kind.patternsBodies {
                             profileFields.disabled(document.isPickingProfileCutTargets || document.isPickingProfileJoinTargets)
                         }
                         if command.sketchHandoffFaceTarget == nil {
@@ -3776,6 +3787,7 @@ private struct ModelingInspectorView: View {
                         else if command.kind == .bodyScale { bodyScaleFields }
                         else if command.kind == .bodyPattern { bodyPatternPlaneFields }
                         else if command.kind == .pathPattern { pathPatternFields }
+                        else if command.kind == .pointPattern { pointPatternFields }
                         else if command.kind == .repeatFeature { featureRepeatFields }
                         else if command.kind.usesSolidPlane { solidPlaneFields }
                         else if command.kind == .shell { shellFields }
@@ -3889,7 +3901,7 @@ private struct ModelingInspectorView: View {
         if command.isScopedProfileCut { return "Fit Cut Targets" }
         if command.isScopedProfileJoin { return "Fit Join Bodies" }
         return switch command.kind {
-        case .bodyPattern, .pathPattern, .repeatFeature: "Fit Pattern"
+        case .bodyPattern, .pathPattern, .pointPattern, .repeatFeature: "Fit Pattern"
         case .bodyMirror: "Fit Mirror"
         case .bodyInstance: "Fit Source and Instance"
         case .fittedPart: "Fit Source and Part"
@@ -4831,6 +4843,7 @@ private struct ModelingInspectorView: View {
     private func profileOptions(section: Int? = nil, loftGuide: Bool = false, sweepRole: SweepCommandDraft.Picking? = nil) -> some View {
         let part = document.authoringPart, earlier = part.package.manifest.features.prefix { $0.id != command.id }
         let profiles = earlier.enumerated().filter { item in
+            if command.kind == .pointPattern { return document.hasPointPatternLayout(item.element.id) }
             if command.kind == .pathPattern {
                 return document.hasComponentProfile(item.element.id) && !document.pathPatternCurves(in: item.element.id).isEmpty
             }
@@ -5266,18 +5279,22 @@ private struct ModelingInspectorView: View {
         }
     }
 
+    private func layoutCenterLabels(_ curves: [SketchEntity]) -> [(id: CADID, label: String)] {
+        curves.enumerated().compactMap { index, entity -> (id: CADID, label: String)? in
+            guard let center = HoleParameters.sketchCenter(in: entity.curve) else { return nil }
+            let type = entity.curve.kind.rawValue.capitalized
+            let coords = "X \(Dimensions.format(center.x, unit: document.unit)) · Y \(document.unit.formatEditableLength(center.y))"
+            return (entity.id, "\(type) \(index + 1) · \(coords)")
+        }
+    }
+
     private func holeLayoutFields(_ hole: HoleCommandDraft) -> some View {
         let layouts = document.holeLayoutOptions(for: command), names = Dictionary(grouping: layouts, by: \.name)
         let sketch = hole.layoutSketch.flatMap { document.authoringPart.sketches[$0] }
         let curves = sketch?.solution.sketch.entities.filter { HoleParameters.sketchCenter(in: $0.curve) != nil } ?? []
         let ids = Set(curves.map(\.id)), selected = Set(hole.sketchCenters)
         let missing = hole.sketchCenters.enumerated().filter { !ids.contains($0.element) }
-        let choices = curves.enumerated().compactMap { index, entity -> (id: CADID, label: String)? in
-            guard let center = HoleParameters.sketchCenter(in: entity.curve) else { return nil }
-            let type = entity.curve.kind.rawValue.capitalized
-            let coords = "X \(Dimensions.format(center.x, unit: document.unit)) · Y \(document.unit.formatEditableLength(center.y))"
-            return (entity.id, "\(type) \(index + 1) · \(coords)")
-        }
+        let choices = layoutCenterLabels(curves)
         let replacements = choices.filter { !selected.contains($0.id) }
         let limit = HoleParameters.sketchCenterCount.upperBound, issue = document.inputIssue
         return VStack(alignment: .leading, spacing: 8) {
@@ -5357,6 +5374,80 @@ private struct ModelingInspectorView: View {
 
     private func holeField<Value>(_ draft: HoleCommandDraft, _ path: WritableKeyPath<HoleCommandDraft, Value>) -> Binding<Value> {
         Binding(get: { draft[keyPath: path] }, set: { value in document.changeCommand { $0.hole?[keyPath: path] = value } })
+    }
+
+    private var pointPatternFields: some View {
+        let choices = layoutCenterLabels(document.pointPatternChoices(in: command.profile))
+        let centers = command.pointPatternCenters
+        let available = Set(choices.map(\.id))
+        let missing = centers.dropFirst().filter { !available.contains($0) }
+        let all = document.initialPointPatternCenters(in: command.profile, seed: centers.first)
+        return VStack(alignment: .leading, spacing: 8) {
+            copyResultPicker(field(\.patternResult), newBodyLabel: "New Bodies")
+            if command.joinsPatternSource {
+                Text("The source and copies must form one connected solid.").font(.caption).foregroundStyle(.secondary)
+            }
+            Picker("Layout Sketch", selection: Binding(get: { command.profile }, set: { document.setCommandProfile($0) })) {
+                Text("Select a sketch").tag(nil as CADID?)
+                profileOptions()
+            }.modelInput(.profile, issue: document.inputIssue, tint: style.invalid)
+            if let seed = centers.first {
+                Picker("Seed Reference", selection: Binding(get: { seed }, set: { document.setPointPatternSeed($0) })) {
+                    if !available.contains(seed) { Text("Missing center").tag(seed).disabled(true) }
+                    ForEach(choices, id: \.id) { choice in Text(choice.label).tag(choice.id) }
+                }.disabled(choices.isEmpty)
+                Text(document.preview == nil
+                     ? "Click a point, circle or arc to set reference 1. The seed stays put. Copies keep its offset and orientation."
+                     : "Choose Show Inputs to pick a new reference in the viewport.")
+                    .font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Text("Copy Centers (\(centers.count - 1))").font(.caption).monospacedDigit()
+                    Spacer()
+                    Button("Select All") { document.setPointPatternCenters(all) }
+                        .disabled(all.count < 2 || Set(all) == Set(centers))
+                        .help("Use one center per distinct location, in sketch order.")
+                    Button("Clear") { document.setPointPatternCenters([seed]) }.disabled(centers.count == 1)
+                        .help("Clear all copies and keep the seed reference.")
+                }.modelInput(.instances, issue: document.inputIssue, tint: style.invalid)
+                if all.count < 2 && choices.count > BodyPointPatternParameters.countRange.upperBound {
+                    Text("Choose up to \(BodyPointPatternParameters.countRange.upperBound - 1) copy centers.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 5) {
+                        ForEach(missing, id: \.self) { id in pointPatternCenterRow(id, label: "Missing center", missing: true) }
+                        ForEach(choices, id: \.id) { choice in pointPatternCenterRow(choice.id, label: choice.label) }
+                    }
+                }.frame(height: min(156, CGFloat(choices.count + missing.count) * 26))
+                HStack {
+                    Button("Look at Layout", systemImage: "scope", action: document.lookAtPointPatternLayout).disabled(choices.isEmpty)
+                    Button("Edit Layout", systemImage: "square.and.pencil", action: document.editCommandProfile)
+                        .disabled(!document.canEditCommandProfile || document.isWorking)
+                }
+            }
+        }
+    }
+
+    private func pointPatternCenterRow(_ id: CADID, label: String, missing: Bool = false) -> some View {
+        let centers = command.pointPatternCenters
+        let index = centers.firstIndex(of: id)
+        let issue = document.inputIssue?.subshapeKey == id.description ? document.inputIssue?.message : nil
+        return HStack(spacing: 5) {
+            Text(index.map { String($0 + 1) } ?? "").font(.caption.bold()).monospacedDigit()
+                .foregroundStyle(index == 0 ? style.count : style.linear).frame(width: 22)
+            if index == 0 {
+                Label(label, systemImage: "scope").foregroundStyle(style.count).help("Seed reference")
+            } else {
+                Toggle(isOn: Binding(get: { index != nil }, set: { enabled in
+                    document.setPointPatternCenters(enabled ? centers + [id] : centers.filter { $0 != id })
+                })) {
+                    if missing || issue != nil { Label(label, systemImage: "exclamationmark.circle").foregroundStyle(style.invalid) }
+                    else { Text(label) }
+                }.toggleStyle(.checkbox)
+                    .disabled(index == nil && centers.count >= BodyPointPatternParameters.countRange.upperBound)
+                    .help(issue ?? (missing ? "Remove this missing center." : "Include this copy in the pattern."))
+            }
+        }.font(.callout)
     }
 
     private var pathPatternFields: some View {

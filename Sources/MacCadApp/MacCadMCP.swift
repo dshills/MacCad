@@ -252,7 +252,7 @@ struct MacCadMCP {
                               "required": ["type"], "additionalProperties": false]], requiring: ["revision", "sketch"]),
         revolveTool,
         holeTool,
-        booleanTool, splitBodyTool, bodyMirrorTool, bodyPatternTool, editBodyPatternTool, pathPatternTool, repeatFeatureTool, fittedPartTool,
+        booleanTool, splitBodyTool, bodyMirrorTool, bodyPatternTool, editBodyPatternTool, pathPatternTool, pointPatternTool, repeatFeatureTool, fittedPartTool,
         moveBodiesTool, alignBodyTool, bodyPlacementTool(.linked), bodyPlacementTool(.move), bodyPlacementTool(.scale),
         tool("make_independent", "Preview converting a Linked Instance feature to a separate editable history. Keeps the placed body ID. Inspect copied feature IDs and parameter names, then apply or cancel.",
              ["revision": integer, "featureID": string], requiring: ["revision", "featureID"]),
@@ -546,6 +546,7 @@ struct MacCadMCP {
         case "maccad_body_pattern": return try previewSingleStep(.bodyPattern, args, in: doc)
         case "maccad_edit_body_pattern": return try previewSingleStep(.editBodyPattern, args, in: doc)
         case "maccad_path_pattern": return try previewSingleStep(.pathPattern, args, in: doc)
+        case "maccad_point_pattern": return try previewSingleStep(.pointPattern, args, in: doc)
         case "maccad_fillet": return try previewSingleStep(.fillet, args, in: doc)
         case "maccad_chamfer": return try previewSingleStep(.chamfer, args, in: doc)
         case "maccad_pocket":
@@ -1714,7 +1715,7 @@ struct MacCadMCP {
                     result["copiedParameters"] = (after.parameters ?? []).map(\.name).filter { !oldNames.contains($0) }
                     edit = NativeEdit(featureID: id, selection: id) { _ in candidate }
                 case .repeatFeature, .linkedInstance, .moveBody, .scaleBody, .fittedPart, .thread, .fastener, .spurGear, .gearRack, .helicalCoil,
-                     .bodyMirror, .pathPattern, .draftFaces, .sweep, .alignBody:
+                     .bodyMirror, .pathPattern, .pointPattern, .draftFaces, .sweep, .alignBody:
                     let feature: Feature
                     switch step.command {
                     case .sweep: feature = try sweepFeature(args, in: part)
@@ -1722,6 +1723,7 @@ struct MacCadMCP {
                     case .alignBody: feature = try alignBody(args, in: part)
                     case .bodyMirror: feature = try bodyMirror(args, in: part)
                     case .pathPattern: feature = try pathPattern(args, in: part)
+                    case .pointPattern: feature = try pointPattern(args, in: part)
                     case .linkedInstance: feature = try bodyPlacement(.linked, args, in: part)
                     case .moveBody: feature = try bodyPlacement(.move, args, in: part)
                     case .scaleBody: feature = try bodyPlacement(.scale, args, in: part)
@@ -1841,14 +1843,15 @@ struct MacCadMCP {
             receipt["appearance"] = try? json(record.appearance)
             receipt["densityKgM3"] = record.densityKgM3.map { $0 as Any } ?? NSNull()
         }
-        if [.splitBody, .bodyMirror, .bodyPattern, .editBodyPattern, .pathPattern, .boolean].contains(command), let editedFeature {
+        if [.splitBody, .bodyMirror, .bodyPattern, .editBodyPattern, .pathPattern, .pointPattern, .boolean].contains(command), let editedFeature {
             let published = Set(outputs.map(\.id))
             let live = declaredOutputs.filter { published.contains($0.bodyId) }
             if command == .splitBody {
                 for output in live {
                     receipt[output.disposition == .update ? "negativeBodyID" : "positiveBodyID"] = output.bodyId.description
                 }
-            } else if [.bodyMirror, .bodyPattern, .editBodyPattern, .pathPattern].contains(command) {
+            } else if [.bodyMirror, .bodyPattern, .editBodyPattern, .pathPattern, .pointPattern].contains(command) {
+                var copies = live.filter { $0.disposition == .create }
                 if case .bodyPattern(let p) = editedFeature.parameters {
                     receipt["keepOrientation"] = p.keepOrientation
                     receipt["omittedPositions"] = try? json(p.orderedOmissions)
@@ -1858,6 +1861,18 @@ struct MacCadMCP {
                         receipt["axialStep"] = step
                         receipt["count"] = circle.count
                         receipt["center"] = [circle.center.x, circle.center.y]
+                    }
+                } else if case .pointPattern(let p) = editedFeature.parameters,
+                          case .target(let seed)? = editedFeature.inputs.first,
+                          case .profile(let sketch)? = editedFeature.inputs.last {
+                    receipt["sketch"] = sketch.description
+                    receipt["centers"] = p.centers.map(\.description)
+                    receipt["count"] = p.centers.count
+                    receipt["result"] = p.result.rawValue
+                    // Saved output order can differ after the user reorders the sketch centers.
+                    let keyed = Dictionary(uniqueKeysWithValues: copies.map { ($0.provenanceKey, $0) })
+                    copies = p.centers.dropFirst().compactMap {
+                        keyed[BodyPointPatternParameters.outputKey(source: seed.bodyId, center: $0)]
                     }
                 } else if case .pathPattern(let p) = editedFeature.parameters,
                           case .profile(let sketch)? = editedFeature.inputs.last {
@@ -1879,9 +1894,6 @@ struct MacCadMCP {
                     receipt["keepOrientation"] = p.keepOrientation
                     receipt["omittedInstances"] = p.omittedInstances.sorted()
                     receipt["result"] = p.result.rawValue
-                }
-                var copies = live.filter { $0.disposition == .create }
-                if command == .pathPattern {
                     // Restoring a previously omitted station may append its ID after later positions.
                     copies.sort { $0.provenanceKey.compare($1.provenanceKey, options: .numeric) == .orderedAscending }
                 }

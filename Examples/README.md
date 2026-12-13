@@ -12,6 +12,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Repeat a solid at irregular positions | [Move four screws on Wezen](#192-wezen-valve-cover) | [Sketch Point Pattern](../docs/solid-modeling.md#pattern-a-body-at-sketch-points) |
 | Keep screws aligned as a jaw moves | [Open Alphecca’s jaws](#191-alphecca-sliding-clamp) | [Seat a fastener](../docs/solid-modeling.md#seat-a-fastener) |
 | Fit a screw flush in a split clamp | [Raise Marfik’s front screw](#190-marfik-clamp) | [Socket Head Clearance](../docs/solid-modeling.md#fit-a-socket-head) |
 | Drill two plates from a shared layout | [Widen Sulafat’s seats](#189-sulafat-lens-mount) | [Sketch-plane entrances](../docs/solid-modeling.md#drill-from-a-sketch-plane) |
@@ -2408,3 +2409,13 @@ Open a copy and recall **Clamp**. Under **Model → Parameters…**, change `lif
 | [![Alphecca with the red slide at 22 mm](screenshots/191-alphecca.png)](screenshots/191-alphecca.png) | [![Red slide at 38 mm with both screws still seated](screenshots/191-alphecca-38.png)](screenshots/191-alphecca-38.png) |
 
 Open a copy and recall **Jaws**. In **Model → Parameters…**, change `station` from **22 mm** to **38 mm**, then **Preview** and **Apply**. The two screws on the red slide follow their counterbore floors. Both screws on the black jaw stay put. Measure **Fixed shoe** against **Slide shoe** to see the opening increase from **27 mm** to **43 mm**.
+
+### 192 Wezen Valve Cover
+
+[Editable valve cover](192%20Wezen%20Valve%20Cover.maccad) · [Sketch Point Pattern](../docs/solid-modeling.md#pattern-a-body-at-sketch-points) · [MCP](../docs/mcp.md#pattern-a-body-at-sketch-points)
+
+| Center rows 52 mm apart | Center rows 64 mm apart |
+| --- | --- |
+| [![Wezen with the four central screws close to the raised cover](screenshots/192-wezen.png)](screenshots/192-wezen.png) | [![The four central screws shifted toward the perimeter](screenshots/192-wezen-32.png)](screenshots/192-wezen-32.png) |
+
+Open a copy and recall **Cover**. In **Model → Parameters…**, change `spread` from **26 mm** to **32 mm**, then **Preview** and **Apply**. The four screws beside the middle two wells move outward by **6 mm** each, along with their counterbores. The other twelve stay put. Inspect **Gasket centers** to see how one sketch drives both **Cover bolt holes** and **Gasket screw set**.

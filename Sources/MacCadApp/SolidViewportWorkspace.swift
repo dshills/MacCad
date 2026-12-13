@@ -210,6 +210,9 @@ struct SolidViewportWorkspace: View {
                 }
                 if !exploded, !studio, let guide = document.viewportBodyPatternGuide { bodyPatternGuide(guide, section: activeSection) }
                 if !exploded, !studio, let guide = document.viewportPathPatternGuide { pathPatternGuide(guide, section: activeSection) }
+                if !exploded, !studio, let guide = document.viewportPointPatternGuide {
+                    pointPatternGuide(seed: guide.seed, copies: guide.copies, section: activeSection)
+                }
                 let alignmentAxes = exploded || studio ? [] : document.circularAlignmentGuides
                 if !alignmentAxes.isEmpty { circularAlignmentGuide(alignmentAxes, section: activeSection) }
                 if !exploded, !studio, document.showsVariableFilletGuide, let ends = document.orientedVariableFilletEndpoints {
@@ -865,6 +868,35 @@ struct SolidViewportWorkspace: View {
         }
     }
 
+    private func pointPatternGuide(seed: SIMD3<Double>, copies: [SIMD3<Double>], section: ViewportSection?) -> some View {
+        guideCanvas(section: section) { context, _, _, pane, _, project in
+            let points = ([seed] + copies).map(project)
+            // Reserve the markers first. A dense layout can shed labels at this
+            // zoom without obscuring a different center or renumbering the rest.
+            var reserved = points.compactMap { point in
+                point.map { CGRect(x: $0.x - 9, y: $0.y - 9, width: 18, height: 18) }
+            }
+            for (index, point) in points.enumerated() {
+                guard let point else { continue }
+                let width: CGFloat = index < 9 ? 18 : index < 99 ? 24 : 32
+                let label = CGRect(x: point.x - width / 2, y: point.y - 29, width: width, height: 16)
+                for box in [label, label.offsetBy(dx: 0, dy: 42)] {
+                    guard pane.contains(box), !reserved.contains(where: { $0.intersects(box) }) else { continue }
+                    drawPill(String(index + 1), font: .caption2.bold(), tint: index == 0 ? style.count : style.linear,
+                             in: box, pane: pane, context: &context)
+                    reserved.append(box.insetBy(dx: -2, dy: -2))
+                    break
+                }
+            }
+            for point in points.dropFirst().compactMap({ $0 }) {
+                strokeCrosshair(at: point, radius: 4, arm: 6, filled: false, haloWidth: 3, tint: style.linear, in: &context)
+            }
+            if let point = points[0] {
+                strokeCrosshair(at: point, radius: 7, arm: 10, filled: true, haloWidth: 4, tint: style.count, in: &context)
+            }
+        }
+    }
+
     private func pathPatternGuide(_ guide: PathPatternGuide, section: ViewportSection?) -> some View {
         let points = patternStations?.guide == guide ? patternStations?.points ?? [] : []
         return guideCanvas(section: section) { context, _, _, pane, _, project in
@@ -1297,6 +1329,7 @@ struct BodyFeatureHistory: Sendable {
         let isIndependentCopy: Bool = switch feature.parameters {
         case .bodyPattern(let parameters): parameters.result == .newBody && output.disposition == .create
         case .pathPattern(let parameters): parameters.result == .newBody && output.disposition == .create
+        case .pointPattern(let parameters): parameters.result == .newBody && output.disposition == .create
         case .bodyMirror(let parameters): parameters.result == .newBody && output.disposition == .create
         case .bodyInstance: output.disposition == .create
         default: false
@@ -1900,7 +1933,7 @@ struct BlueprintFacePath: Sendable {
         self.body = body
         self.source = history.steps[index].body
         downstream = steps.map { step in
-            let isPattern = switch step.feature.parameters { case .bodyPattern, .pathPattern: true; default: false }
+            let isPattern = switch step.feature.parameters { case .bodyPattern, .pathPattern, .pointPattern: true; default: false }
             return .init(solid: step.body.scene.solid, copies: part.joinedBodyCopies[step.feature.id] ?? [],
                          featureID: step.feature.id, isPattern: isPattern)
         }
@@ -2787,6 +2820,7 @@ extension Feature.Parameters {
         case .bodyScale: "arrow.up.left.and.arrow.down.right"
         case .bodyPattern: "square.grid.2x2"
         case .pathPattern: "point.topleft.down.to.point.bottomright.curvepath"
+        case .pointPattern: "circle.grid.3x3"
         case .repeatFeature: "square.dashed.inset.filled"
         case .bodyMirror: "rectangle.split.2x1"
         case .bodyInstance: "link"

@@ -6,6 +6,34 @@ import XCTest
 @testable import MacCadCore
 
 final class HardwareCatalogTests: XCTestCase {
+    @MainActor func testPointPatternDrawingKeepsTheSourceHoleAtTheTranslatedRim() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(thickness: 12, geometry: service)
+        let top = try await stock.topFace(at: 12, geometry: service)
+        let origin = SIMD3<Double>(20, 14, 12)
+        let preset = HolePreset(size: .m6, kind: .socketHeadClearance)
+        let drill = try HoleParameters(frame: top.frame, center: local(origin, on: top.frame),
+                                       diameter: preset.diameter, depth: .throughAll,
+                                       entrance: XCTUnwrap(preset.socketHeadEntrance), preset: preset)
+        let cut = try await add(.hole(drill), inputs: [.target(stock.version), .face(stock.version, top.key)], to: history)
+        let source = try bodyFor(cut.id, in: history)
+        // Neither the seed nor the sketch plane coincides with the original hole.
+        let points = [SketchEntity(.point(Point2(-8, 3))), SketchEntity(.point(Point2(80, -11)))]
+        let layout = try await add(Feature.sketch(SketchDraft(entities: points), offset: 40), to: history)
+        let pattern = try await add(.pointPattern(.init(centers: points.map(\.id))),
+                                    inputs: [.target(source.version), .profile(layout.id)], to: history)
+        let replay = try await roundTrip(history, named: "Point pattern sheet.maccad")
+        let copy = try XCTUnwrap(replay.bodies.first { $0.version.featureId == pattern.id })
+        let sheet = try await ShopDrawingSheet.prepare(for: copy, named: "Plate", sectionFraction: 0.5,
+                                                        in: replay, geometry: service)
+        let hole = try XCTUnwrap(sheet.holes.first { $0.id == cut.id })
+        XCTAssertNil(hole.issue)
+        XCTAssertTrue(hole.lines.contains { $0.contains("Counterbore Ø10.6 mm") }, "\(hole.lines)")
+        let opening = try XCTUnwrap(hole.centers.first)
+        assertDistance(opening.world, origin + SIMD3(88, -14, 0), accuracy: 1e-6)
+        XCTAssertNotNil(sheet.visibleEntries[.top]?[opening.id])
+    }
+
     private func seatEdge(_ body: EvaluatedBody, z: Double, radius: Double) throws -> FeatureInput {
         let mesh = body.scene.mesh
         let rim = try XCTUnwrap(mesh.circularEdges.first {

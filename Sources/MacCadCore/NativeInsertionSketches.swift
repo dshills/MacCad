@@ -25,6 +25,14 @@ struct NativeInsertionSketches {
         return replacement
     }
 
+    /// Inactive copies also reserve their destination by sketch entity, so
+    /// remap every available layout identity, including deselected centers.
+    func pointPatternCenters(for feature: Feature) -> [String: CADID] {
+        guard case .pointPattern = feature.parameters, case .profile(let layout)? = feature.inputs.last,
+              let copy = copies[layout] else { return [:] }
+        return Dictionary(uniqueKeysWithValues: copy.entities.map { ($0.key.description, $0.value) })
+    }
+
     func parameters(for sourceFeature: Feature) throws -> Feature.Parameters {
         switch sourceFeature.parameters {
         case .sketch:
@@ -59,6 +67,10 @@ struct NativeInsertionSketches {
                 revolve.axis = .constructionLine(try entity(id, in: profile(of: sourceFeature)))
             }
             return .revolve(revolve)
+        case .pointPattern(let p):
+            guard case .profile(let layout)? = sourceFeature.inputs.last else { throw missingSketch(for: sourceFeature) }
+            let centers = try p.centers.map { try entity($0, in: layout) }
+            return .pointPattern(try .init(centers: centers, result: p.result))
         case .pathPattern(let p):
             guard case .profile(let path)? = sourceFeature.inputs.dropFirst().first else { throw missingSketch(for: sourceFeature) }
             return .pathPattern(try BodyPathPatternParameters(entity: entity(p.entity, in: path), count: p.count,

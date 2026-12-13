@@ -890,6 +890,7 @@ public final class PartHistory {
         case .sweep(let p) where p.mode != .newBody: break
         case .loftOnBody: break
         case .pathPattern(let p) where p.result == .joinSource: break
+        case .pointPattern(let p) where p.result == .joinSource: break
         case .bodyPattern(let p) where p.result == .joinSource: break
         case .bodyMirror(let p) where p.result == .joinSource: break
         case .bodySplit(let p) where p.result != .keepPositive: break

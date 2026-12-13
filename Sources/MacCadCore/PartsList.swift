@@ -218,7 +218,9 @@ public struct PartsList: Equatable, Sendable {
                           case .target(let prior)? = feature.inputs.first, prior.bodyId == current.bodyId else { break }
                     current = prior
                     continue
-                case .bodyInstance:
+                case .pointPattern(let pattern) where pattern.result == .joinSource:
+                    resolution = .resolved(current)
+                case .bodyInstance, .pointPattern:
                     guard let copy = part.independentBodyCopy(current, producedBy: feature),
                           case .move = copy.placement else { break }
                     current = copy.source
