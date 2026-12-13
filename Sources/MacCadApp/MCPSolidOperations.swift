@@ -176,6 +176,13 @@ extension MacCadMCP {
                     fields, requiring: ["revision", "target"])
     }
 
+    static var editBodyPatternTool: Tool {
+        tool("edit_body_pattern", "Preview a change to a saved Body Pattern by featureID, keeping its original source and support. Change keepOrientation on circles or result for either layout. A complete replacement pattern resets dimension formulas. Without pattern, formulas update only the named dimensions. A rectangular replacement turns off keepOrientation. Review the plan before applying.",
+             ["revision": integer, "featureID": string, "pattern": cutPatternSelector, "keepOrientation": boolean,
+              "result": choice(BodyCopyResult.allCases.map(\.rawValue)),
+              "formulas": modelingObject(patternFields.mapValues { _ in string }, requiring: [])], requiring: ["revision", "featureID"])
+    }
+
     static var bodyPatternTool: Tool {
         var fields = supportFields
         fields["pattern"] = cutPatternSelector
@@ -297,15 +304,51 @@ extension MacCadMCP {
             parameters = .bodyPattern(try .init(faceFrame: frame, pattern: pattern, result: result, keepOrientation: fixed))
             inputs.append(face.input)
         }
+        return try Feature(parameters, inputs: inputs, name: args.optional("name"),
+                           expressions: bodyPatternExpressions(args, parameters: parameters),
+                           componentID: part.package.manifest.componentOwner(ofFeature: target.featureId))
+    }
+
+    private func bodyPatternExpressions(_ args: Arguments, parameters: Feature.Parameters) throws -> [FeatureExpression] {
         let formulas: [String: String] = try args.optional("formulas") ?? [:]
         let active = Set(parameters.expressionFields.map(\.0))
-        let expressions: [FeatureExpression] = try formulas.sorted { $0.key < $1.key }.map { name, value in
+        return try formulas.sorted { $0.key < $1.key }.map { name, value in
             guard let field = Self.patternFields[name], active.contains(field) else {
                 throw MCPFailure("Pattern formula \(name) requires an enabled dimension.")
             }
             return .init(field: field, formula: try ParameterFormula(value, unit: .mm, locale: Locale(identifier: "en_US_POSIX")))
         }
-        return try Feature(parameters, inputs: inputs, name: args.optional("name"), expressions: expressions,
-                           componentID: part.package.manifest.componentOwner(ofFeature: target.featureId))
+    }
+
+    func replacingBodyPattern(_ args: Arguments, in part: PartEvaluation) throws -> (PartPackage, CADID) {
+        var package = part.package
+        let id: CADID = try args.required("featureID")
+        guard let index = package.manifest.features.firstIndex(where: { $0.id == id && $0.enabled }),
+              case .bodyPattern(let prior) = package.manifest.features[index].parameters else {
+            throw MCPFailure("Choose an enabled Body Pattern feature.")
+        }
+        var feature = package.manifest.features[index]
+        let replacement = try cutPattern(args)
+        let pattern = replacement ?? prior.pattern
+        let result: BodyCopyResult = try args.optional("result") ?? prior.result
+        let parallel: Bool = if let fixed: Bool = try args.optional("keepOrientation") { fixed }
+            else if case .circular = pattern { prior.keepOrientation }
+            else { false }
+        if let plane = prior.plane {
+            feature.parameters = .bodyPattern(try .init(plane: plane, pattern: pattern, result: result, keepOrientation: parallel))
+        } else if let frame = prior.faceFrame {
+            feature.parameters = .bodyPattern(try .init(faceFrame: frame, pattern: pattern, result: result, keepOrientation: parallel))
+        } else { throw MCPFailure("Repair the pattern plane before editing the layout.") }
+
+        let updates = try bodyPatternExpressions(args, parameters: feature.parameters)
+        let changed = Set(updates.map(\.field))
+        feature.expressions.removeAll { replacement != nil || changed.contains($0.field) }
+        feature.expressions += updates
+        // Keep historical copies for later layout changes. A source update
+        // is only valid while the feature is in Join Source mode.
+        if result == .newBody { feature.outputs.removeAll { $0.disposition == .update } }
+        guard feature != package.manifest.features[index] else { throw MCPFailure("Choose a change to this pattern.") }
+        package.manifest.features[index] = feature
+        return (package, id)
     }
 }

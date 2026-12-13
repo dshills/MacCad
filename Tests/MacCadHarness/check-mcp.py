@@ -104,7 +104,7 @@ def check(client, scratch):
             "maccad_get_sketch",
             "maccad_edit_loft", "maccad_edit_shell", "maccad_get_sheet_metal", "maccad_edit_sheet_metal", "maccad_export_bend_csv", "maccad_export_punch_csv", "maccad_export_flat_dxf", "maccad_export_flat_svg",
             "maccad_check_clearances",
-            "maccad_capture_targets", "maccad_boolean", "maccad_split_body", "maccad_body_mirror", "maccad_body_pattern", "maccad_list_motions", "maccad_set_motion",
+            "maccad_capture_targets", "maccad_boolean", "maccad_split_body", "maccad_body_mirror", "maccad_body_pattern", "maccad_edit_body_pattern", "maccad_list_motions", "maccad_set_motion",
             "maccad_import_sketch_dxf", "maccad_export_sketch_dxf", "maccad_revolve", "maccad_hole",
             "maccad_create_sketch_geometry", "maccad_edit_sketch_geometry", "maccad_fillet", "maccad_chamfer"} <= {
         tool["name"] for tool in tools
@@ -6056,7 +6056,36 @@ def check_solid_operations(client, scratch):
     client.call("close_document", document=document)
     reopened = client.call("open_document", path=path)
     assert reopened["bodies"] == applied["bodies"]
-    client.call("close_document", document=reopened["id"])
+    document = reopened["id"]
+    feature = result["featureID"]
+
+    def revise(expected="ready", **changes):
+        rev = client.call("get_model", document=document)["document"]["revision"]
+        plan = client.call("edit_body_pattern", document=document, revision=rev, featureID=feature, **changes)
+        return wait_for_plan(client, document, plan, expected)
+
+    def apply(pattern):
+        client.call("apply_plan", document=document, planId=pattern["planId"])
+        return pattern["results"][0]
+
+    revise("failed", keepOrientation=True)
+    revise("failed", formulas={"instances": "3"})
+    changed = apply(revise(formulas={"columnSpacing": "14 mm"}))
+    assert math.isclose(changed["bodies"][0]["volumeMM3"], 34 * 10 * 8)
+    separate = apply(revise(result="newBody"))
+    copy, = separate["copyBodyIDs"]
+    shifted = next(b for b in separate["bodies"] if b["id"] == copy)
+    assert math.isclose(shifted["minimumMM"][0], 14)
+    orbit = apply(revise(pattern=circle, keepOrientation=True))
+    assert orbit["keepOrientation"] and len(orbit["copyBodyIDs"]) == 3
+    turning = apply(revise(keepOrientation=False))
+    assert not turning["keepOrientation"] and turning["copyBodyIDs"] == orbit["copyBodyIDs"]
+    restored = apply(revise(pattern=dict(type="rectangular", columns=2, rows=1, columnSpacing=11)))
+    assert restored["copyBodyIDs"] == [copy]
+    joined = apply(revise(result="joinSource"))
+    assert joined["bodyID"] == plate and math.isclose(joined["bodies"][0]["volumeMM3"], 31 * 10 * 8)
+    client.call("save_document", document=document)
+    client.call("close_document", document=document)
 
 
 def check_sheet_metal(client, scratch):

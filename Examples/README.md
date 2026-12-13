@@ -1288,4 +1288,4 @@ Recall **Lagoon** in Saved Views. Under [Custom Gradient](../docs/inspection-and
 | --- | --- |
 | [![Eight blue connectors aligned with parallel key slots](screenshots/107-libra-parallel.png)](screenshots/107-libra-parallel.png) | [![The key slots turn 45 degrees at each position](screenshots/107-libra-rotated.png)](screenshots/107-libra-rotated.png) |
 
-Choose **Top** and edit **Connector orbit**. Clear **Keep Orientation** and preview. The third connector turns 90° while its center stays on the 74 mm radius. Turn the option back on to align all eight key slots.
+Choose **Top** and edit **Connector orbit**. Clear **Keep Orientation** and preview. The third connector turns 90° while its center stays on the 74 mm radius. Turn the option back on to align all eight key slots. To compare both settings through MCP, use `maccad_edit_body_pattern` on **Connector orbit**.

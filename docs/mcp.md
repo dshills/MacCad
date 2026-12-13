@@ -601,6 +601,12 @@ Set `keepOrientation: true` on `maccad_body_pattern` alongside the circular `pat
 {"plane":"XY","keepOrientation":true,"pattern":{"type":"circular","center":[0,0],"count":8,"sweepDegrees":360}}
 ```
 
+To edit the existing [Libra](../Examples/README.md#107-libra-socket-carousel) fixture, open a copy and read the **Connector orbit** feature ID from `maccad_get_model`. Call `maccad_edit_body_pattern` with the document, revision, `featureID` and `keepOrientation: false`. Inspect the preview with `maccad_plan_status`. The result includes `copyBodyIDs`, `keepOrientation`, `result` and `inputVersions`. Apply and repeat with `keepOrientation: true` to line up the slots again.
+
+- Leave out `pattern` to keep the current layout and formula bindings. Use `formulas` to change specific bindings, such as `{"columnSpacing":"14 mm"}` on a grid.
+- A complete replacement `pattern` resets the dimension bindings. Supply new ones in the same call if needed. Switching to a rectangular layout clears Keep Orientation.
+- Set `result` to `newBody` or `joinSource` to change how the copies are combined. The original source and support stay in place. Review downstream changes before applying.
+
 In a new document, pass these `steps` to `maccad_preview_plan`. The plate is 24 × 12 × 8 mm. A row of three 4 mm cutters drills the stock. Splitting at X = 8 mm leaves one hole on the negative side and two on the positive side.
 
 ```json

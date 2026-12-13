@@ -198,7 +198,7 @@ struct MacCadMCP {
                               "required": ["type"], "additionalProperties": false]], requiring: ["revision", "sketch"]),
         revolveTool,
         holeTool,
-        booleanTool, splitBodyTool, bodyMirrorTool, bodyPatternTool, repeatFeatureTool, fittedPartTool,
+        booleanTool, splitBodyTool, bodyMirrorTool, bodyPatternTool, editBodyPatternTool, repeatFeatureTool, fittedPartTool,
         moveBodiesTool, alignBodyTool, bodyPlacementTool(.linked), bodyPlacementTool(.move), bodyPlacementTool(.scale),
         tool("make_independent", "Preview converting a Linked Instance feature to a separate editable history. Keeps the placed body ID. Inspect copied feature IDs and parameter names, then apply or cancel.",
              ["revision": integer, "featureID": string], requiring: ["revision", "featureID"]),
@@ -481,6 +481,7 @@ struct MacCadMCP {
         case "maccad_align_body": return try previewSingleStep(.alignBody, args, in: doc)
         case "maccad_body_mirror": return try previewSingleStep(.bodyMirror, args, in: doc)
         case "maccad_body_pattern": return try previewSingleStep(.bodyPattern, args, in: doc)
+        case "maccad_edit_body_pattern": return try previewSingleStep(.editBodyPattern, args, in: doc)
         case "maccad_fillet": return try previewSingleStep(.fillet, args, in: doc)
         case "maccad_chamfer": return try previewSingleStep(.chamfer, args, in: doc)
         case "maccad_pocket":
@@ -1603,6 +1604,9 @@ struct MacCadMCP {
                         edit = nativeAppend(feature, in: part)
                     }
                 case .bodyPattern: edit = try await nativeAppend(bodyPattern(args, in: part, geometry: geometry), in: part)
+                case .editBodyPattern:
+                    let (package, id) = try replacingBodyPattern(args, in: part)
+                    edit = NativeEdit(featureID: id, selection: id) { try await $0.prepare(package, editing: id) }
                 case .fillet: edit = try await nativeAppend(fillet(args, in: part, geometry: geometry), in: part)
                 case .chamfer: edit = nativeAppend(try chamfer(args, in: part), in: part)
                 case .pocket: edit = try await pocket(args, in: part, geometry: geometry)
@@ -1693,14 +1697,18 @@ struct MacCadMCP {
         if let id = edit.bodyID { ids.insert(id) }
         let outputs = part.assembledBodies.filter { ids.contains($0.id) }
         var receipt: Object = ["bodies": outputs.map(Self.bodySummary)]
-        if command == .splitBody || command == .bodyMirror || command == .bodyPattern || command == .boolean, let editedFeature {
+        if [.splitBody, .bodyMirror, .bodyPattern, .editBodyPattern, .boolean].contains(command), let editedFeature {
             let published = Set(outputs.map(\.id))
             let live = declaredOutputs.filter { published.contains($0.bodyId) }
             if command == .splitBody {
                 for output in live {
                     receipt[output.disposition == .update ? "negativeBodyID" : "positiveBodyID"] = output.bodyId.description
                 }
-            } else if command == .bodyMirror || command == .bodyPattern {
+            } else if command == .bodyMirror || command == .bodyPattern || command == .editBodyPattern {
+                if case .bodyPattern(let p) = editedFeature.parameters {
+                    receipt["keepOrientation"] = p.keepOrientation
+                    receipt["result"] = p.result.rawValue
+                }
                 receipt["copyBodyIDs"] = live.filter { $0.disposition == .create }.map { $0.bodyId.description }
             }
             receipt["inputVersions"] = editedFeature.inputs.compactMap { input -> Object? in
