@@ -7,7 +7,7 @@ struct SheetMetalDraft: Equatable {
     struct Bend: Equatable, Identifiable {
         let id = UUID()
         var angle, run: String
-        var radius = ""
+        var radius = "", kFactor = ""
         let degrees, length: Double
         var savedIndex: Int?
 
@@ -78,6 +78,7 @@ struct SheetMetalDraft: Equatable {
         bends = zip(source?.bendDegrees ?? [90, 90], runs.dropFirst()).enumerated().map { index, pair in
             var bend = Bend(degrees: pair.0, length: pair.1, unit: unit)
             if let radius = source?.bendRadii[index] { bend.radius = text(radius) }
+            if let factor = source?.bendKFactors[index] { bend.kFactor = Dimensions.format(factor, unit: .mm) }
             bend.savedIndex = index
             return bend
         }
@@ -129,6 +130,7 @@ struct SheetMetalDraft: Equatable {
             case .sheetKFactor: kFactor = text
             case .sheetRun(0): firstRun = text
             case .sheetRun(let i) where i > 0 && i <= bends.count: bends[i - 1].run = text
+            case .sheetBendKFactor(let i) where bends.indices.contains(i): bends[i].kFactor = text
             case .sheetBendRadius(let i) where bends.indices.contains(i): bends[i].radius = text
             case .sheetBend(let i) where bends.indices.contains(i): bends[i].angle = text
             default: break
@@ -149,7 +151,7 @@ struct SheetMetalDraft: Equatable {
             var store = fields
             switch field {
             case .sheetRun(0): break
-            case .sheetBend, .sheetBendRadius, .sheetRun:
+            case .sheetBend, .sheetBendRadius, .sheetBendKFactor, .sheetRun:
                 if originalField != field { store.formulas[field] = originalField.flatMap { fields.formulas[$0] } }
             default: break
             }
@@ -168,7 +170,7 @@ struct SheetMetalDraft: Equatable {
         let r = try read(radius, .sheetRadius, .length, original?.insideRadius ?? 2)
         let k = try read(kFactor, .sheetKFactor, .number, original?.kFactor ?? 0.42)
         var runs = [try read(firstRun, .sheetRun(0), .length, original?.runs.first ?? 20)]
-        var angles = [Double](), radii = [Double?]()
+        var angles = [Double](), radii = [Double?](), factors = [Double?]()
         for (i, bend) in bends.enumerated() {
             if bend.radius.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 radii.append(nil)
@@ -176,6 +178,13 @@ struct SheetMetalDraft: Equatable {
                 let saved = bend.savedIndex.flatMap { original?.bendRadii[$0] } ?? r
                 radii.append(try read(bend.radius, .sheetBendRadius(i), .length, saved,
                                       originalField: bend.savedIndex.map { .sheetBendRadius($0) }))
+            }
+            if bend.kFactor.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                factors.append(nil)
+            } else {
+                let saved = bend.savedIndex.flatMap { original?.bendKFactors[$0] } ?? k
+                factors.append(try read(bend.kFactor, .sheetBendKFactor(i), .number, saved,
+                                        originalField: bend.savedIndex.map { .sheetBendKFactor($0) }))
             }
             angles.append(try read(bend.angle, .sheetBend(i), .angle, bend.degrees,
                                    originalField: bend.savedIndex.map { .sheetBend($0) }))
@@ -206,7 +215,7 @@ struct SheetMetalDraft: Equatable {
                     ? read(p.windowWidth, .punchWidth(p.id), .length, p.source.windowWidth ?? p.source.diameter * 2) : nil, grid: grid, ring: ring)
         }
         return (try SheetMetalParameters(width: w, thickness: thickness, insideRadius: r, kFactor: k,
-                                         runs: runs, bendDegrees: angles, flat: flat, punches: cuts, bendRadii: radii), expressions)
+                                         runs: runs, bendDegrees: angles, flat: flat, punches: cuts, bendRadii: radii, bendKFactors: factors), expressions)
     }
 }
 
@@ -249,13 +258,14 @@ struct SheetMetalEditor: View {
         LabeledContent("Width") { entry("Width", $draft.width) }
         LabeledContent("Inside radius") { entry("Inside radius", $draft.radius) }
         LabeledContent("K-factor") { entry("K-factor", $draft.kFactor) }
-        Text("Enter values or parameter names. Measure runs between tangencies. Negative angles reverse the bend. Leave a radius blank to follow Inside radius.")
+        Text("Enter values or parameter names. Measure runs between tangencies. Negative angles reverse the bend. Leave Radius or K blank to follow the sheet defaults.")
             .font(.caption).foregroundStyle(.secondary)
         LabeledContent("First run") { entry("First run", $draft.firstRun) }
         if !draft.bends.isEmpty {
             HStack {
                 Text("Bend (°)").frame(maxWidth: .infinity)
                 Text("Radius").frame(maxWidth: .infinity)
+                Text("K").frame(maxWidth: .infinity)
                 Text("Next run").frame(maxWidth: .infinity)
                 Spacer().frame(width: 24)
             }.font(.caption)
@@ -266,6 +276,9 @@ struct SheetMetalEditor: View {
                 TextField("Bend radius", text: $bend.radius, prompt: Text("Default"))
                     .labelsHidden().multilineTextAlignment(.trailing).frame(maxWidth: 130)
                     .help("Set this bend’s inside radius or clear the field to follow the sheet.")
+                TextField("Bend K-factor", text: $bend.kFactor, prompt: Text("Default"))
+                    .labelsHidden().multilineTextAlignment(.trailing).frame(maxWidth: 130)
+                    .help("Enter a K-factor from 0 to 1 for this bend or clear it to use the sheet K-factor.")
                 entry("Next straight run", $bend.run)
                 Button("Remove bend", systemImage: "minus.circle") {
                     draft.removeBend(bend.id)
@@ -464,6 +477,7 @@ struct SheetMetalEditor: View {
                         Text("Turn").gridColumnAlignment(.leading)
                         Text("Angle")
                         Text("Radius")
+                        Text("K")
                         Text("Start")
                         Text("Center")
                         Text("End")
@@ -476,6 +490,7 @@ struct SheetMetalEditor: View {
                             Label(bend.direction, systemImage: bend.degrees > 0 ? "arrow.up" : "arrow.down")
                             Text(Dimensions.formatAngle(bend.degrees * .pi / 180) + "°")
                             Text(Dimensions.format(bend.insideRadius, unit: unit))
+                            Text(Dimensions.format(bend.kFactor, unit: .mm))
                             Text(Dimensions.format(bend.start, unit: unit))
                             Text(Dimensions.format(bend.center, unit: unit)).fontWeight(.semibold)
                                 .background(Color.accentColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 3).inset(by: -2))
@@ -494,7 +509,7 @@ struct SheetMetalEditor: View {
                 Spacer()
                 Button("Done") { showsTable = false }
             }
-        }.padding(16).frame(width: 660)
+        }.padding(16).frame(width: 710)
     }
 
     private func entry(_ title: String, _ text: Binding<String>) -> some View {

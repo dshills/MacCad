@@ -4053,3 +4053,7 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 ## Ray-traced shadow controls
 
 - On a supported Mac, open a disposable [Solstice](../../Examples/README.md#72-solstice-shadow-clock). Recall **Hard shadows** and **Soft shadows**. Verify 0% and 175% softness with identical framing. Compare both native HD exports. At zero, the quality control is disabled. Confirm that a preset restores Standard and 100%.
+
+## Independent bend K-factors
+
+- In a disposable [Electra](../../Examples/README.md#73-electra-relay-bracket), change `neutral` from 0.30 to 0.50. Check that only bends 2 and 3 use the parameter in the bend table and CSV. Check the blank and the final flange holes move by 0.4π mm while the folded dimensions stay fixed. Clear a K override and verify it follows the default after reopening.

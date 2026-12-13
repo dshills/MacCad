@@ -73,6 +73,35 @@ final class SheetMetalTests: XCTestCase {
         XCTAssertEqual(try document.firstBody().scene.properties.maximum.x, 62 + 6.6 * 80 * .pi / 180, accuracy: 1e-6)
     }
 
+    @MainActor func testBendKFactorOnlyMovesBlankStationsAndFollowingPunches() async throws {
+        let cuts = [1, 2, 3].map { SheetMetalParameters.Punch(run: $0, along: 5, across: 10, diameter: 2) }
+        func stock(_ factors: [Double?]?) throws -> SheetMetalParameters {
+            try SheetMetalParameters(width: 25, thickness: 2, insideRadius: 3, kFactor: 0.4,
+                runs: [12, 20, 10], bendDegrees: [90, -90], punches: cuts, bendKFactors: factors)
+        }
+        XCTAssertThrowsError(try stock([1]))
+        XCTAssertThrowsError(try stock([nil, -0.1]))
+        XCTAssertThrowsError(try stock([1.1, nil]))
+        XCTAssertThrowsError(try stock([nil, .nan]))
+        let baseline = try stock(nil)
+        XCTAssertEqual(try stock([nil, nil]), baseline)
+        let sheet = try stock([nil, 0.7])
+        XCTAssertEqual(sheet.bendStations.map(\.kFactor), [0.4, 0.7])
+        XCTAssertEqual(sheet.flatLength - baseline.flatLength, 0.3 * .pi, accuracy: 1e-9)
+        XCTAssertEqual(sheet.bendCenters[1] - baseline.bendCenters[1], 0.15 * .pi, accuracy: 1e-9)
+        XCTAssertEqual(sheet.flatPunchCenters.prefix(2), baseline.flatPunchCenters.prefix(2))
+        XCTAssertEqual(sheet.flatPunchCenters[2].x - baseline.flatPunchCenters[2].x, 0.3 * .pi, accuracy: 1e-9)
+        let history = makeHistory()
+        let (first, feature) = try await addBody(.sheetMetal(baseline), inputs: [], to: history)
+        try await edit(history, editing: feature.id) { $0.manifest.features[0].parameters = .sheetMetal(sheet) }
+        let reopened = try await roundTrip(history, named: "Adjusted blank.maccad")
+        XCTAssertEqual(reopened.package.manifest.features.first?.parameters, .sheetMetal(sheet))
+        XCTAssertEqual(try firstBody(in: reopened).scene.properties.volume, first.scene.properties.volume, accuracy: 1e-6)
+        var draft = SheetMetalDraft(sheet, unit: .inch)
+        draft.bends[1].kFactor = ""
+        XCTAssertEqual(try draft.parameters(thickness: 2, unit: .inch), baseline)
+    }
+
     @MainActor func testIndependentBendRadiiMoveFoldedRunsAndBlankStations() async throws {
         func stock(_ radii: [Double?]?) throws -> SheetMetalParameters {
             try SheetMetalParameters(width: 25, thickness: 2, insideRadius: 3, kFactor: 0.4,

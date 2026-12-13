@@ -12,7 +12,7 @@ public struct ModelInputError: LocalizedError, Equatable, Sendable {
         case punchAlong(CADID), punchAcross(CADID), punchDiameter(CADID), punchSpan(CADID), punchLength(CADID), punchWidth(CADID)
         case punchAlongPitch(CADID), punchAcrossPitch(CADID), punchRowOffset(CADID)
         case punchCenterAlong(CADID), punchCenterAcross(CADID), punchSweep(CADID)
-        case sheetWidth, sheetRadius, sheetKFactor, sheetRun(Int), sheetBend(Int), sheetBendRadius(Int)
+        case sheetWidth, sheetRadius, sheetKFactor, sheetRun(Int), sheetBend(Int), sheetBendRadius(Int), sheetBendKFactor(Int)
         case rotation(Int), translation(Int), pivot(Int), sketchDimension(SketchDimensionField)
     }
 

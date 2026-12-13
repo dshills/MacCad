@@ -912,4 +912,12 @@ In **Assembly Motion**, choose **Index wheel**, set **360°** and use **Adaptive
 
 On a Mac with Studio ray tracing, recall **Hard shadows** and then **Soft shadows** in **Saved Views**. Watch the spoke shadows spread across the silver dial. Change **Shadow Softness** to **75%** for a sharper outline and try **Fast** and **Fine** at the same zoom.
 
+### 73 Electra Relay Bracket
+
+[Editable assembly](73%20Electra%20Relay%20Bracket.maccad) · [Bend K-factors](../docs/solid-modeling.md#set-a-k-factor-per-bend) · [MCP](../docs/mcp.md#override-bend-k-factors)
+
+[![Blue relay bracket and its matching pierced flat blank](screenshots/73-electra-bracket.png)](screenshots/73-electra-bracket.png)
+
+Change `neutral` from **0.30** to **0.50**. The flat blank length grows from **239.248 mm** to **240.504 mm**. The folded bracket stays **172 mm** long. Open **Relay bracket → Bend Table…** and compare K on bends 2 and 3 with the 0.40 sheet default on bends 1 and 4.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

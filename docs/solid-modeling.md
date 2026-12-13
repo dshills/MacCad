@@ -473,7 +473,7 @@ You can drive every dimension with a formula. Width, thickness, inside radius an
 
 Try the [Phoenix heat sink](../Examples/README.md#47-phoenix-folded-heat-sink). All eight vertical runs share `fin_wall`. To find the bends that use a parameter, inspect its dependencies. Removing a bend also removes the run immediately after it. The remaining rows keep their formulas.
 
-The strip supports up to 16 parallel bends with a common thickness and K-factor. The DXF describes this feature alone. Holes, cuts and other operations added later in the history are excluded.
+The strip supports up to 16 parallel bends with a common thickness. The DXF describes this feature alone. Holes, cuts and other operations added later in the history are excluded.
 
 ### Set individual bend radii
 
@@ -482,6 +482,14 @@ The strip supports up to 16 parallel bends with a common thickness and K-factor.
 The **Bend Table…** and exported CSV show the effective inside radius of each bend. In **Blank Layout…**, select a bend to see its radius and allowance. Changing a radius moves its tangencies and the runs that follow. If mounting locations must stay fixed, adjust the straight lengths too.
 
 In the [Deneb saddle](../Examples/README.md#55-deneb-twin-pipe-saddle), the legs each measure `29 mm - shoulder` and the top measures `106 mm - 2 * shoulder`. Tightening the two shoulder bends lengthens those three runs. The folded envelope remains 160 × 72 × 36 mm.
+
+### Set a K-factor per bend
+
+**K-factor** sets the default neutral axis position as a fraction of the thickness from the inside surface. Enter a unitless number from 0 to 1 or a parameter in the **K** column to override it for one bend. Clearing the field restores the default. A specified value stays independent even if it currently equals the default.
+
+The bend allowance equals the absolute angle in radians times (inside radius + K × thickness). A change moves the bend center by half the allowance change and later stations by the full change. The folded shape stays fixed. Inspect the effective K values in **Bend Table…**, **Blank Layout…** or the CSV.
+
+Try [Electra](../Examples/README.md#73-electra-relay-bracket). Its two shoulder bends share `neutral`, while both mounting bends use the sheet default. Change `neutral` from 0.30 to 0.50 and measure the developed length before and after.
 
 ### Punch holes in a folded sheet
 

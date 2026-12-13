@@ -1938,14 +1938,17 @@ def check_bend_radii(client, scratch):
     def preview(tool, status="ready", **args):
         return wait_for_plan(client, doc, edit(tool, **args), status)
 
-    def drivers(length):
-        return [dict(name="shoulder", kind="length", formula=dict(text=f"{length} mm", lengthUnit="mm"))]
+    def drivers(length, factor=0.5):
+        return [dict(name="shoulder", kind="length", formula=dict(text=f"{length} mm", lengthUnit="mm")),
+                dict(name="neutral", kind="number", formula=dict(text=str(factor), lengthUnit="mm"))]
 
     edit("set_parameters", parameters=drivers(8))
     stock = dict(width=40, thickness=2, insideRadius=2, kFactor=0.5, runs=[12, 25, 12], bendDegrees=[90, -90])
     row = dict(bend=2, insideRadius="shoulder")
     edit("sheet_metal", **stock, bendRadii=[row, row], error=True)
-    made = edit("sheet_metal", **stock, bendRadii=[row])
+    override = dict(bend=2, kFactor="neutral")
+    edit("sheet_metal", **stock, bendKFactors=[override, override], error=True)
+    made = edit("sheet_metal", **stock, bendRadii=[row], bendKFactors=[override])
     feature = made["feature"]["id"]
 
     def table():
@@ -1954,10 +1957,18 @@ def check_bend_radii(client, scratch):
     original = table()
     assert [(b["insideRadius"], b["usesDefaultRadius"]) for b in original["bends"]] == [(2, True), (8, False)]
     assert math.isclose(original["flatLength"], 49 + 6 * math.pi)
+    assert [b["usesDefaultKFactor"] for b in original["bends"]] == [True, False]
+    for bad in [dict(override, useDefaultKFactor=True), dict(bend=2, kFactor=1.1), dict(bend=2, kFactor="shoulder")]:
+        preview("edit_sheet_metal", "failed", featureID=feature, bendEdits=[bad])
+    edit("set_parameters", parameters=drivers(8, 0.3))
+    assert math.isclose(table()["flatLength"], 49 + 5.8 * math.pi)
+    edit("set_parameters", parameters=drivers(8))
+    restored = table()
+    assert restored == dict(original, revision=restored["revision"])
     for bad in [dict(bend=2), dict(bend=2, insideRadius=0), dict(row, useDefaultRadius=True), dict(bend=3, insideRadius=2)]:
         preview("edit_sheet_metal", "failed", featureID=feature, bendEdits=[bad])
     plan = preview("edit_sheet_metal", featureID=feature, insideRadius=4, bendEdits=[dict(bend=2, degrees=-60)])
-    assert table() == original
+    assert table() == restored
     call("apply_plan", planId=plan["planId"])
     edit("set_parameters", parameters=drivers(11))
     revised = table()
@@ -1967,9 +1978,12 @@ def check_bend_radii(client, scratch):
     edit("export_bend_csv", featureID=feature, path=str(dest))
     rows = list(csv.DictReader(dest.read_text().splitlines()))
     assert [float(b["InsideRadius_mm"]) for b in rows] == [4, 11]
-    plan = preview("edit_sheet_metal", featureID=feature, bendEdits=[dict(bend=2, useDefaultRadius=True)])
+    assert [float(b["KFactor"]) for b in rows] == [0.5, 0.5]
+    plan = preview("edit_sheet_metal", featureID=feature, bendEdits=[dict(bend=2, useDefaultRadius=True, useDefaultKFactor=True)])
     call("apply_plan", planId=plan["planId"])
     assert all(b["insideRadius"] == 4 and b["usesDefaultRadius"] for b in table()["bends"])
+    assert all(b["usesDefaultKFactor"] for b in table()["bends"])
+    assert "sheetBendKFactor" not in json.dumps(call("get_model")["manifest"])
     assert "sheetBendRadius" not in json.dumps(call("get_model")["manifest"])
     edit("history", action="undo")
     path = scratch / "Mixed bends.maccad"

@@ -1034,6 +1034,16 @@ Use `insideRadius` for the default and optional `bendRadii` for individual overr
 
 Read `bends[].insideRadius` and `bends[].usesDefaultRadius` with `maccad_get_sheet_metal`. In `maccad_edit_sheet_metal`, use `bendEdits` to update an angle, a radius or both. To clear a radius binding, send `{"bend":2,"useDefaultRadius":true}` in the array. Review the new stations and blank length before applying.
 
+### Override bend K-factors
+
+Use `kFactor` for the default and `bendKFactors` for exceptions. In [Electra](../Examples/README.md#73-electra-relay-bracket), the two shoulder bends share a unitless parameter.
+
+```json
+{"kFactor":0.4,"bendKFactors":[{"bend":2,"kFactor":"neutral"},{"bend":3,"kFactor":"neutral"}]}
+```
+
+Set `bendEdits` to `[{"bend":2,"kFactor":0.35},{"bend":3,"useDefaultKFactor":true}]` with `maccad_edit_sheet_metal`. Inspect `bends[].kFactor`, `bends[].usesDefaultKFactor` and `flatLength` with `maccad_get_sheet_metal` after applying. A radius override can coexist with a K-factor override on the same bend.
+
 ### Export the developed blank as SVG
 
 Call `maccad_export_flat_svg` with the sheet’s `document`, `revision`, `featureID` and an absolute `.svg` path. The exported SVG uses physical millimeter dimensions. The CUT group contains the perimeter, punched circles and rounded rectangles for slots and windows. Set `includeBends: true` to add dashed centerlines in BEND_UP and BEND_DOWN groups. Set `overwrite: true` only to replace a file.
