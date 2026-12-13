@@ -947,6 +947,16 @@ Call `maccad_export_image` with the same `document`, `subject: "studio"`, `resol
 
 Use `maccad_studio` with only `document` and `action: "status"` to read the session settings or `action: "model"` to return to modeling. These calls preserve the model revision.
 
+### Balance Studio lights
+
+Pass `keyIntensity`, `fillIntensity` and `rimIntensity` in `settings` to `maccad_studio`. Each accepts 0 to 300 percent. Omit the preset to keep current settings for any sources you leave out. A preset restores all three to 100% before applying overrides. Saved views created before these controls use 100% on each source.
+
+Recall **Balanced** on [Sirius](../Examples/README.md#104-sirius-impeller) and supply these arguments along with `document` to match **Edge light**.
+
+```json
+{"action":"show","settings":{"keyIntensity":15,"fillIntensity":55,"rimIntensity":300}}
+```
+
 ### Export a sketch or part by ID
 
 Use `sourceID` and the current `revision` with `maccad_export_image` to export a solved sketch or one active body while leaving the selection and camera alone. With no ID, MacCad uses the current selection. A supplied revision also protects viewport and Studio exports against a stale model.

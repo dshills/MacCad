@@ -294,6 +294,18 @@ final class StudioRenderTests: XCTestCase {
         XCTAssertGreaterThan(Int(facing.y) - Int(rotated.y), 12)
         let rim = try await surface(.init(lightRig: .rim))
         let warm = try await surface(.init(lightRig: .warm))
+        var dimmed = StudioSettings()
+        let baseline = dimmed.lighting
+        dimmed.keyIntensity = 0
+        let noKey = try await surface(dimmed)
+        XCTAssertGreaterThan(Int(facing.y) - Int(noKey.y), 12)
+        XCTAssertEqual(dimmed.lighting.keyTint, .zero)
+        XCTAssertEqual(dimmed.lighting.fillTint, baseline.fillTint)
+        XCTAssertEqual(dimmed.lighting.rimTint, baseline.rimTint)
+        dimmed.fillIntensity = 50
+        dimmed.rimIntensity = 200
+        XCTAssertEqual(dimmed.lighting.fillTint, baseline.fillTint / 2)
+        XCTAssertEqual(dimmed.lighting.rimTint, baseline.rimTint * 2)
         XCTAssertNotEqual(rim, facing)
         XCTAssertNotEqual(warm, rim)
         XCTAssertGreaterThan(Int(warm.x) - Int(warm.z), Int(facing.x) - Int(facing.z))

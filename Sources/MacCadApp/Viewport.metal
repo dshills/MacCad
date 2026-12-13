@@ -237,12 +237,13 @@ fragment float4 studioTraceFragment(Varying v [[stage_in]], constant SurfaceStyl
     float4 visibility = 1;
     // Rotate a low-discrepancy disk per pixel to soften penumbrae without
     // temporal accumulation. Its angular radius follows each Studio source.
+    const float3 tints[] = {lighting.keyTint.rgb, lighting.fillTint.rgb, lighting.rimTint.rgb};
     const float4 lights[] = {lighting.keyDirection, lighting.fillDirection, lighting.rimDirection};
     const float phase = 6.2831853 * fract(52.9829189 * fract(dot(v.position.xy, float2(0.06711056, 0.00583715))));
     const uint samples = lighting.shadowSamples;
     for (uint i = 0; i < 3; ++i) {
         const float3 light = lights[i].xyz;
-        if (dot(light, n) <= 0) { continue; }
+        if (!any(tints[i] > 0) || dot(light, n) <= 0) { continue; }
         const float3 horizontal = normalize(float3(-light.y, light.x, 0));
         const float3 vertical = cross(light, horizontal);
         float blocked = 0, total = 0;
@@ -290,10 +291,9 @@ fragment float4 studioTraceFragment(Varying v [[stage_in]], constant SurfaceStyl
                 // Only diffuse light returns from the first hit. Test each
                 // light center so unlit recesses do not glow through walls.
                 float3 incoming = lighting.ambient;
-                const float3 tints[] = {lighting.keyTint.rgb, lighting.fillTint.rgb, lighting.rimTint.rgb};
                 for (uint k = 0; k < 3; ++k) {
                     const float cosine = dot(lights[k].xyz, normal);
-                    if (cosine <= 0) { continue; }
+                    if (!any(tints[k] > 0) || cosine <= 0) { continue; }
                     const auto shadow = tracer.intersect(studioRay(origin2, lights[k].xyz, plane2, bias), scene);
                     if (shadow.type == raytracing::intersection_type::none) { incoming += cosine * tints[k]; }
                 }

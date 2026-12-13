@@ -32,6 +32,20 @@ struct StudioPanel: View {
                     enumPicker("Finish", selection: $document.studioSettings.finish)
                     enumPicker("Backdrop", selection: $document.studioSettings.backdrop)
                 }
+                DisclosureGroup("Light Levels") {
+                    slider("Key", value: $document.studioSettings.keyIntensity,
+                           in: StudioSettings.intensityRange, step: 5, suffix: "%", fractionalDigits: 0)
+                    slider("Fill", value: $document.studioSettings.fillIntensity,
+                           in: StudioSettings.intensityRange, step: 5, suffix: "%", fractionalDigits: 0)
+                    slider("Rim", value: $document.studioSettings.rimIntensity,
+                           in: StudioSettings.intensityRange, step: 5, suffix: "%", fractionalDigits: 0)
+                    Button("Reset Light Levels") {
+                        document.studioSettings.keyIntensity = 100
+                        document.studioSettings.fillIntensity = 100
+                        document.studioSettings.rimIntensity = 100
+                    }.controlSize(.small)
+                }
+                .help("100% uses the selected lighting rig. Set a source to 0% to switch it off.")
                 slider("Light Rotation", value: $document.studioSettings.lightRotation,
                        in: StudioSettings.lightRotationRange, step: 5, suffix: "°", fractionalDigits: 0)
                 slider("Softbox Reflections", value: $document.studioSettings.reflections,

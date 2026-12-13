@@ -14,6 +14,7 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
         public let finish: Finish
         public let backdrop: Backdrop
         public let lightRotation: Double
+        public let keyIntensity, fillIntensity, rimIntensity: Double
         public let exposure: Double
         public let reflections: Double
         public let showsModelEdges: Bool
@@ -35,19 +36,24 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
                     rayTracing: Bool = false, reflectionDepth: Int = 1,
                     shadowSoftness: Double = 100, shadowQuality: ShadowQuality = .standard,
                     reflectionQuality: ReflectionQuality = .mirror, occlusionRadiusMM: Double = 0,
-                    colorBounce: Double = 0) throws {
+                    colorBounce: Double = 0, keyIntensity: Double = 100, fillIntensity: Double = 100,
+                    rimIntensity: Double = 100) throws {
             guard (1...2).contains(reflectionDepth) else {
                 throw SketchError.invalid("Choose one or two reflection bounces.")
             }
             guard (-180...180).contains(lightRotation), (-2...2).contains(exposure), (0...100).contains(reflections),
                   (0...200).contains(shadowSoftness), (0...100).contains(occlusionRadiusMM),
-                  (0...100).contains(colorBounce) else {
+                  (0...100).contains(colorBounce), (0...300).contains(keyIntensity),
+                  (0...300).contains(fillIntensity), (0...300).contains(rimIntensity) else {
                 throw SketchError.invalid("The saved view has unsupported Studio lighting values.")
             }
             self.lightRig = lightRig
             self.finish = finish
             self.backdrop = backdrop
             self.lightRotation = lightRotation
+            self.keyIntensity = keyIntensity
+            self.fillIntensity = fillIntensity
+            self.rimIntensity = rimIntensity
             self.exposure = exposure
             self.reflections = reflections
             self.showsModelEdges = showsModelEdges
@@ -67,7 +73,8 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
         public init(from decoder: Decoder) throws {
             let object = try decoder.wireContainer(requiring: ["lightRig", "finish", "backdrop", "lightRotation", "exposure",
                 "reflections", "showsModelEdges", "showsGroundShadow", "showsAmbientOcclusion", "transparentPNG", "framesForHD", "rayTracing", "reflectionDepth",
-                "shadowSoftness", "shadowQuality", "reflectionQuality", "occlusionRadiusMM", "colorBounce"])
+                "shadowSoftness", "shadowQuality", "reflectionQuality", "occlusionRadiusMM", "colorBounce",
+                "keyIntensity", "fillIntensity", "rimIntensity"])
             try self.init(lightRig: object.get("lightRig"), finish: object.get("finish"), backdrop: object.get("backdrop"),
                           lightRotation: object.get("lightRotation"), exposure: object.get("exposure"),
                           reflections: object.get("reflections"), showsModelEdges: object.get("showsModelEdges"),
@@ -79,7 +86,10 @@ public struct SavedCameraView: Codable, Equatable, Sendable, Identifiable {
                           shadowQuality: object.getPresent("shadowQuality") ?? .standard,
                           reflectionQuality: object.getPresent("reflectionQuality") ?? .mirror,
                           occlusionRadiusMM: object.getPresent("occlusionRadiusMM") ?? 0,
-                          colorBounce: object.getPresent("colorBounce") ?? 0)
+                          colorBounce: object.getPresent("colorBounce") ?? 0,
+                          keyIntensity: object.getPresent("keyIntensity") ?? 100,
+                          fillIntensity: object.getPresent("fillIntensity") ?? 100,
+                          rimIntensity: object.getPresent("rimIntensity") ?? 100)
         }
     }
 

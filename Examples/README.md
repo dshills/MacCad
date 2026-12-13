@@ -1240,4 +1240,14 @@ Change **Parameters → deduct** from **3.5 mm** to **4.5 mm**. The four deducti
 
 Change **Parameters → tool_radius** from **4 mm** to **20 mm**. The rear corners round over while the **Wrap** stays **112 × 84 × 70 mm**. The clearance between **Stud** and **Wrap** stays **0.5 mm**. Open the bend table to see the developed length fall from **229.205 to 215.471 mm**.
 
+### 104 Sirius Impeller
+
+[Editable impeller](104%20Sirius%20Impeller.maccad) · [Balance three lights](../docs/inspection-and-exchange.md#balance-three-lights) · [MCP](../docs/mcp.md#balance-studio-lights)
+
+| Balanced | Edge light |
+| --- | --- |
+| [![Silver vanes and orange trim on a blue impeller under three lights](screenshots/104-sirius-balanced.png)](screenshots/104-sirius-balanced.png) | [![Darker vane faces and highlights along the impeller edges](screenshots/104-sirius-edge.png)](screenshots/104-sirius-edge.png) |
+
+Recall **Balanced** from Saved Views. In **Photo Studio → Light Levels** set **Key** to **15%**, **Fill** to **55%** and **Rim** to **300%**. Compare with **Edge light**. The faces of the 20 swept vanes darken while the edges catch the light. **Reset Light Levels** restores the balanced look without moving the camera.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

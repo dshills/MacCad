@@ -114,6 +114,14 @@ Choose **Views → Photo Studio** in the Solid toolbar. Use **Softbox**, **Rim H
 
 Choose **Slate Gradient** for a cool, darker top and a lighter base. It appears in Studio and opaque Studio PNGs. Turn on **Transparent PNG** to export the model and its optional soft ground shadow without the backdrop.
 
+### Balance three lights
+
+Expand **Light Levels** in Photo Studio. **Key** controls the main light, **Fill** opens up shadows and **Rim** picks out edges. Each slider runs from 0% (off) to 300% of that source's level in the selected lighting rig. Turning down a source leaves the other two levels alone. Even with all three off, ambient light remains.
+
+Use **Reset Light Levels** to restore all three to 100% while keeping your exposure, framing, rotation and finish. Selecting a preset resets all Studio settings. Save a view to keep a particular balance with its camera. Try [Sirius](../Examples/README.md#104-sirius-impeller) to compare two lighting setups at the same exposure.
+
+### Reflections and shadows
+
 Adjust **Softbox Reflections** to control the broad highlights on metal finishes. **Light Rotation** moves the highlights around the part, which helps show curved shoulders and bores. Set reflections to 0% to turn them off. The control affects both the preview and Studio PNG export.
 
 Turn on **Ray Tracing** to see how parts shadow and reflect one another. Try **Polished Steel** beside a colored part, raise **Softbox Reflections** and orbit until the color appears in the steel. Set the slider to zero for shadows alone. Shadows follow all three lights and can come from outside the camera frame. Hidden solids and geometry removed by Section have no effect.

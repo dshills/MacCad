@@ -4165,3 +4165,7 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 ### Outside leg dimensions
 
 - On [Lupus](../../Examples/README.md#103-lupus-dual-choke), raise tool_radius from 4 to 20 mm. Check the folded cover remains 112 × 84 × 70 mm with 0.5 mm of radial stud clearance. Verify the straight lengths change from 78, 58, 78 to 62, 26, 62 mm. Reopen and compare the 215.471 mm blank against the bend table.
+
+### Studio light levels
+
+- On [Sirius](../../Examples/README.md#104-sirius-impeller), recall Balanced and Edge light. Compare at the same exposure and verify 15%, 55% and 300% on the latter. Reset the levels and compare with Balanced. Recall again after reopening.

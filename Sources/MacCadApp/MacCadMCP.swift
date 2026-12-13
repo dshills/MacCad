@@ -70,6 +70,8 @@ struct MacCadMCP {
             "finish": choice(StudioSettings.Finish.allCases.map(\.rawValue)),
             "backdrop": choice(StudioSettings.Backdrop.allCases.map(\.rawValue)),
             "lightRotation": range(StudioSettings.lightRotationRange),
+            "keyIntensity": range(StudioSettings.intensityRange), "fillIntensity": range(StudioSettings.intensityRange),
+            "rimIntensity": range(StudioSettings.intensityRange),
             "exposure": range(StudioSettings.exposureRange),
             "reflections": range(StudioSettings.reflectionsRange),
             "transparentPNG": boolean, "framesForHD": boolean, "showsModelEdges": boolean,
@@ -81,7 +83,7 @@ struct MacCadMCP {
             "shadowQuality": choice(StudioSettings.ShadowQuality.allCases.map(\.rawValue)),
             "reflectionDepth": ["type": "integer", "minimum": 1.0, "maximum": 2.0] as Object
         ]
-        return tool("studio", "Read Photo Studio status, show it, or return to the model. Show accepts a preset, partial settings overrides, projection and an orientation to fit. Set frameFill (0.50 to 0.96) to center visible solids in the HD frame and enable framesForHD. Rotation is in degrees, exposure in EV and reflections in percent. For ray tracing set reflectionDepth to 1 or 2, reflectionQuality to mirror, standard or fine, shadowSoftness to 0–200 percent and shadowQuality to fast, standard or fine. With showsAmbientOcclusion and rayTracing enabled, occlusionRadiusMM selects screen space at 0 or traced ambient shading up to 100 mm. With a positive radius, colorBounce (0–100 percent) adds one diffuse light bounce.",
+        return tool("studio", "Read Photo Studio status, show it, or return to the model. Show accepts a preset, partial settings overrides, projection and an orientation to fit. Set frameFill (0.50 to 0.96) to center visible solids in the HD frame and enable framesForHD. Rotation is in degrees, exposure in EV and reflections in percent. Scale keyIntensity, fillIntensity and rimIntensity independently from 0 to 300 percent of the rig. For ray tracing set reflectionDepth to 1 or 2, reflectionQuality to mirror, standard or fine, shadowSoftness to 0–200 percent and shadowQuality to fast, standard or fine. With showsAmbientOcclusion and rayTracing enabled, occlusionRadiusMM selects screen space at 0 or traced ambient shading up to 100 mm. With a positive radius, colorBounce (0–100 percent) adds one diffuse light bounce.",
                     ["action": choice(["status", "show", "model"]), "preset": choice(StudioSettings.Preset.allCases.map(\.rawValue)),
                      "settings": modelingObject(settings, requiring: []), "frameFill": range(0.50...0.96),
                      "orientation": choice(Camera.Orientation.allCases.map(\.rawValue)),

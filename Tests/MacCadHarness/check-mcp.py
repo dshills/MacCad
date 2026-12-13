@@ -5604,7 +5604,12 @@ def check_studio(client, scratch, document, revision):
     assert state["settings"]["reflectionQuality"] == "mirror"
     assert state["settings"]["occlusionRadiusMM"] == 0
     assert state["settings"]["colorBounce"] == 0
-    for bad in [{"colorBounce": -1}, {"colorBounce": 101}, {"occlusionRadiusMM": -1}, {"occlusionRadiusMM": 101}, {"reflectionQuality": "max"}, {"reflectionDepth": 3}, {"shadowSoftness": -1}, {"shadowSoftness": 201}, {"shadowQuality": "max"}]:
+    lights = ("keyIntensity", "fillIntensity", "rimIntensity")
+    assert all(state["settings"][key] == 100 for key in lights)
+    state = client.call("studio", document=document, action="show", settings={"fillIntensity": 0, "rimIntensity": 240})
+    state = client.call("studio", document=document, action="show", settings={"keyIntensity": 75})
+    assert [state["settings"][key] for key in lights] == [75, 0, 240]
+    for bad in [{"fillIntensity": -1}, {"rimIntensity": 301}, {"keyIntensity": 450}, {"colorBounce": -1}, {"colorBounce": 101}, {"occlusionRadiusMM": -1}, {"occlusionRadiusMM": 101}, {"reflectionQuality": "max"}, {"reflectionDepth": 3}, {"shadowSoftness": -1}, {"shadowSoftness": 201}, {"shadowQuality": "max"}]:
         invalid = client.request("tools/call", name="maccad_studio", arguments={
             "document": document, "action": "show", "settings": bad,
         })
@@ -5626,6 +5631,7 @@ def check_studio(client, scratch, document, revision):
     assert path.read_bytes() == data
     precision = client.call("studio", document=document, action="show", preset="precision")
     assert precision["preset"] == "precision" and precision["settings"]["showsModelEdges"]
+    assert all(precision["settings"][key] == 100 for key in lights)
     assert precision["settings"]["shadowSoftness"] == 100 and precision["settings"]["shadowQuality"] == "standard"
     assert precision["settings"]["reflectionQuality"] == "mirror"
     assert precision["settings"]["occlusionRadiusMM"] == 0 and precision["settings"]["colorBounce"] == 0

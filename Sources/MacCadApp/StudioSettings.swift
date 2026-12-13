@@ -43,6 +43,9 @@ struct StudioSettings: Equatable, Sendable {
         reflectionQuality = saved.reflectionQuality
         occlusionRadiusMM = saved.occlusionRadiusMM
         colorBounce = saved.colorBounce
+        keyIntensity = saved.keyIntensity
+        fillIntensity = saved.fillIntensity
+        rimIntensity = saved.rimIntensity
     }
 
     func snapshot() throws -> SavedCameraView.Studio {
@@ -51,9 +54,11 @@ struct StudioSettings: Equatable, Sendable {
                   showsGroundShadow: showsGroundShadow, showsAmbientOcclusion: showsAmbientOcclusion,
                   transparentPNG: transparentPNG, framesForHD: framesForHD, rayTracing: rayTracing, reflectionDepth: reflectionDepth,
                   shadowSoftness: shadowSoftness, shadowQuality: shadowQuality, reflectionQuality: reflectionQuality,
-                  occlusionRadiusMM: occlusionRadiusMM, colorBounce: colorBounce)
+                  occlusionRadiusMM: occlusionRadiusMM, colorBounce: colorBounce,
+                  keyIntensity: keyIntensity, fillIntensity: fillIntensity, rimIntensity: rimIntensity)
     }
 
+    static let intensityRange = 0.0...300.0
     static let lightRotationRange = -180.0...180.0
     static let exposureRange = -2.0...2.0
     static let shadowSoftnessRange = 0.0...200.0
@@ -63,6 +68,15 @@ struct StudioSettings: Equatable, Sendable {
     static let slateGradient = (top: rgb(0x496178), bottom: rgb(0x94A8B4))
 
     var lightRig: LightRig
+    var keyIntensity = 100.0 {
+        didSet { keyIntensity = Self.bounded(keyIntensity, to: Self.intensityRange) }
+    }
+    var fillIntensity = 100.0 {
+        didSet { fillIntensity = Self.bounded(fillIntensity, to: Self.intensityRange) }
+    }
+    var rimIntensity = 100.0 {
+        didSet { rimIntensity = Self.bounded(rimIntensity, to: Self.intensityRange) }
+    }
     var lightRotation: Double {
         didSet { lightRotation = Self.bounded(lightRotation, to: Self.lightRotationRange) }
     }
@@ -163,7 +177,11 @@ struct StudioSettings: Equatable, Sendable {
         func direction(_ light: Source) -> SIMD4<Float> {
             SIMD4(rotation.act(simd_normalize(light.direction)), light.spread)
         }
-        func tint(_ light: Source) -> SIMD4<Float> { SIMD4(light.tint * (scale * light.energy), 0) }
+        // Scale after normalizing the base rig so muting one light
+        // leaves the exposure and the other two sources unchanged.
+        func tint(_ light: Source, _ intensity: Double) -> SIMD4<Float> {
+            SIMD4(light.tint * (scale * light.energy * Float(intensity / 100)), 0)
+        }
         let reflectionSamples: UInt32 = switch reflectionQuality {
         case .mirror: 1
         case .standard: 8
@@ -175,7 +193,8 @@ struct StudioSettings: Equatable, Sendable {
         case .fine: 48
         }
         return Lighting(keyDirection: direction(key), fillDirection: direction(fill), rimDirection: direction(rim),
-                        keyTint: tint(key), fillTint: tint(fill), rimTint: tint(rim),
+                        keyTint: tint(key, keyIntensity), fillTint: tint(fill, fillIntensity),
+                        rimTint: tint(rim, rimIntensity),
                         exposure: Float(exp2(exposure)), ambient: 0.20, enabled: 1, reflections: Float(reflections / 100),
                         reflectionDepth: reflectionDepth == 2 ? 2 : 1, shadowSpread: Float(shadowSoftness / 100),
                         shadowSamples: shadowSoftness == 0 ? 1 : samples, reflectionSamples: reflectionSamples,
