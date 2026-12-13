@@ -13,6 +13,7 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | Fold and punch stock | [Drive the Phoenix bends](#47-phoenix-folded-heat-sink) | [Clip and notch Merope](#123-merope-roller-cradle) |
 | Form a return | [Fold Maia’s open hems](#126-maia-cassette-rack) | [Curl the Calypso hinge](#130-calypso-hinge) |
 | Hollow curved stock | [Shell the Polaris dome](#124-polaris-sensor-dome) | [Open both ends of Adhara](#127-adhara-spherical-coupling) |
+| Control several radii on an edge | [Reshape both sides of a grip](#138-lyra-contour-grip) | [Add fillet stations](../docs/solid-modeling.md#vary-the-radius-at-several-stations) |
 | Shape an edge or surface | [Move a fillet’s middle radius](#131-vega-contour-rail) | [Thicken a sleeve and round a shell](#133-vela-sleeve-carrier) |
 | Build a curved vane | [Bend a rectangular loft](#49-antares-air-manifold) | [Thicken one face and repeat it](#134-tethys-vane-wheel) |
 | Shape a spherical retainer | [Fit a hollow rotor](#137-aquila-spherical-rotor) | [Spherical faces](../docs/solid-modeling.md#thicken-a-spherical-face) |
@@ -1689,3 +1690,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. Open a copy and set **Section** to **Y = 0 mm**. The teal **Orb** is a complete sphere with a 2 mm wall. The copper **Retainer** is a spherical band with angled rims.
 2. In **Model → Parameters…**, change `band_wall` from **4 to 16 mm** and apply. Both rims widen. The clearance to the rotor falls from **8 to 2 mm**.
 3. Edit **Radial lips** to see the **Symmetric** setting. The original 40 mm radius stays midway between the two skins. This example checks the fit in a fixed position.
+
+### 138 Lyra Contour Grip
+
+[Editable grip](138%20Lyra%20Contour%20Grip.maccad) · [Vary the radius at several stations](../docs/solid-modeling.md#vary-the-radius-at-several-stations) · [MCP](../docs/mcp.md#vary-the-radius-at-several-stations)
+
+| 14 mm radii | 5 mm radii |
+| --- | --- |
+| [![Three deep curves on both edges of the blue grip](screenshots/138-lyra.png)](screenshots/138-lyra.png) | [![Shallower curves leave more material along both upper edges](screenshots/138-lyra-low.png)](screenshots/138-lyra-low.png) |
+
+1. On a copy, edit **Finger contours**. The five station positions are **18%, 34%, 50%, 66% and 82%** along the 192 mm edge. **Palm contours** shapes the opposite edge.
+2. In **Model → Parameters…**, change `grip_radius` from **14 to 5 mm**. Preview and apply. All three broad curves on each edge become shallower. Both ends and the two smaller radii stay at **3 mm**.
+3. To compare the material left in the handle, inspect **Grip**. Its volume increases from about **207,875 to 213,681 mm³**.

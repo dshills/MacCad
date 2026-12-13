@@ -445,7 +445,25 @@ To reproduce the [Vega fillet](solid-modeling.md#add-a-middle-radius), select th
 {"radius": 2, "middleRadius": 14, "middlePercent": 50, "endRadius": 4}
 ```
 
-The optional `middleRadius` requires `endRadius`. The position `middlePercent` defaults to 50 and accepts a number from 1 to 99 measured along the full contour from `startVertex`. Supply both vertex references to control the direction. Use `formulas.middleRadius` for a named length and `formulas.middlePercent` for a named number. Omit both middle fields and their formulas for a linear taper.
+The optional `middleRadius` requires `endRadius`. The position `middlePercent` defaults to 50 and accepts a number from 1 to 99 measured along the full contour from `startVertex`. Supply both vertex references to control the direction. Use `formulas.middleRadius` for a named length and `formulas.middlePercent` for a named number. Supply only the two end radii for a linear taper.
+
+#### Vary the radius at several stations
+
+For a fillet that swells, narrows and swells again, give `maccad_fillet` one to eight interior `stations` and an `endRadius`. Omit `middleRadius`, `middlePercent` and their formulas. Each station needs a radius in millimeters and a percentage of the full path from the start. Percentages must increase strictly from one row to the next and stay within 1–99.
+
+```json
+{
+  "radius": 2,
+  "endRadius": 4,
+  "stations": [
+    {"radius": 8, "percent": 25},
+    {"radius": 5, "percent": 55, "formulas": {"radius": "neck", "percent": "neck_position"}},
+    {"radius": 10, "percent": 80}
+  ]
+}
+```
+
+Define `neck` as a length and `neck_position` as a unitless number before running this example, or omit the row's `formulas` to use the numeric values. Changing `neck_position` from 55 to 65 moves the narrow section toward the end while the peaks stay at 25% and 80%.
 
 ### Sketch on a face and cut a pocket
 

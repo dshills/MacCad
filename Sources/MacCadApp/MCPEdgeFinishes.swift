@@ -11,10 +11,16 @@ extension MacCadMCP {
     static var filletTool: Tool {
         let radius = VariableFilletParameters.radiusRange
         let length: Object = ["type": "number", "minimum": radius.lowerBound, "maximum": radius.upperBound]
-        return tool("fillet", "Stage a native Fillet on persistent solid edges. Set endRadius for a variable fillet along one open tangent path. Optionally set middleRadius at middlePercent (1–99, default 50) along the full path from the start. Omit both endpoints to use the native contour direction, or supply both persistent endpoint references. Apply or cancel the returned modeling plan.",
+        let range = VariableFilletParameters.percentRange
+        let percent: Object = ["type": "number", "minimum": range.lowerBound, "maximum": range.upperBound]
+        let station = modelingObject(["radius": length, "percent": percent,
+                                      "formulas": modelingObject(["radius": string, "percent": string], requiring: [])],
+                                     requiring: ["radius", "percent"])
+        return tool("fillet", "Stage a native Fillet on persistent solid edges. Set endRadius for a variable fillet along one open tangent path. Optionally supply middleRadius at middlePercent (default 50), or 1–8 stations with radius and strictly increasing percent (1–99) along the full path from the start. Put station formulas in each row. Omit both endpoints to use the native contour direction, or supply both persistent endpoint references. Apply or cancel the returned modeling plan.",
                     finishTarget.merging([
                         "radius": length, "endRadius": length, "startVertex": string, "endVertex": string,
-                        "middleRadius": length, "middlePercent": ["type": "number", "minimum": 1, "maximum": 99],
+                        "middleRadius": length, "middlePercent": percent,
+                        "stations": ["type": "array", "items": station, "minItems": 1, "maxItems": VariableFilletParameters.maxStations] as Object,
                         "formulas": modelingObject(["radius": string, "endRadius": string,
                                                     "middleRadius": string, "middlePercent": string], requiring: [])
                     ], uniquingKeysWith: { current, _ in current }),
@@ -45,6 +51,32 @@ extension MacCadMCP {
         guard middleRadius == nil || endRadius != nil, middlePercent == nil || middleRadius != nil else {
             throw MCPFailure("A middle radius requires endRadius. Supply middleRadius before setting middlePercent.")
         }
+        var stations: [VariableFilletParameters.Middle] = []
+        var stationExpressions: [FeatureExpression] = []
+        var fields: [String: ModelInputError.Field] = ["radius": .amount, "endRadius": .filletEndRadius]
+        if args.values["stations"] != nil {
+            guard endRadius != nil, middleRadius == nil, middlePercent == nil else {
+                throw MCPFailure("Supply endRadius with stations and omit middleRadius and middlePercent.")
+            }
+            let rows = try args.array("stations")
+            guard (1...VariableFilletParameters.maxStations).contains(rows.count) else {
+                throw MCPFailure("Supply one to eight fillet stations.")
+            }
+            for (index, value) in rows.enumerated() {
+                guard let row = value as? Object, row.keys.allSatisfy({ ["radius", "percent", "formulas"].contains($0) }) else {
+                    throw MCPFailure("Use radius, percent and optional formulas for fillet station \(index + 1).")
+                }
+                let station = Arguments(values: row)
+                stations.append(try .init(radius: station.required("radius"), percent: station.required("percent")))
+                stationExpressions += try finishExpressions(station, fields: [
+                    "radius": .filletRadius(at: index), "percent": .filletPercent(at: index)
+                ])
+            }
+        } else if let middleRadius {
+            stations.append(.init(radius: middleRadius, percent: middlePercent ?? 50))
+            fields["middleRadius"] = .filletMiddleRadius
+            fields["middlePercent"] = .filletMiddlePercent
+        }
         let startVertex: String? = try args.optional("startVertex")
         let endVertex: String? = try args.optional("endVertex")
         let parameters: Feature.Parameters
@@ -61,8 +93,7 @@ extension MacCadMCP {
                 throw MCPFailure("The start and end vertices must match the two persistent endpoints of the current fillet path.")
             }
             parameters = .variableFillet(try .init(startRadius: radius, endRadius: endRadius,
-                                                    startVertexKey: start, endVertexKey: end, middleRadius: middleRadius,
-                                                    middlePercent: middleRadius == nil ? nil : (middlePercent ?? 50)))
+                                                    startVertexKey: start, endVertexKey: end, stations: stations))
         } else {
             guard startVertex == nil, endVertex == nil else {
                 throw MCPFailure("A variable fillet requires an endRadius with its endpoints.")
@@ -70,8 +101,7 @@ extension MacCadMCP {
             parameters = .fillet(radius)
         }
         return try edgeFinish(parameters, target: target.version, edges: edges,
-                              formulaFields: ["radius": .amount, "endRadius": .filletEndRadius, "middleRadius": .filletMiddleRadius,
-                                              "middlePercent": .filletMiddlePercent], args: args, in: part)
+                              formulaFields: fields, stationExpressions: stationExpressions, args: args, in: part)
     }
 
     func chamfer(_ args: Arguments, in part: PartEvaluation) throws -> Feature {
@@ -129,16 +159,21 @@ extension MacCadMCP {
         return (body, keys)
     }
 
-    private func edgeFinish(_ parameters: Feature.Parameters, target: BodyVersion, edges: [String], face: FeatureInput? = nil,
-                            formulaFields: [String: ModelInputError.Field], args: Arguments, in part: PartEvaluation) throws -> Feature {
+    private func finishExpressions(_ args: Arguments, fields: [String: ModelInputError.Field]) throws -> [FeatureExpression] {
         let formulas: [String: String] = try args.optional("formulas") ?? [:]
-        let active = Set(parameters.expressionFields.map(\.0))
-        let expressions: [FeatureExpression] = try formulas.sorted { $0.key < $1.key }.map { name, value in
-            guard let field = formulaFields[name], active.contains(field) else {
+        return try formulas.sorted { $0.key < $1.key }.map { name, value in
+            guard let field = fields[name] else {
                 throw MCPFailure("The formula for \(name) requires an enabled finish dimension.")
             }
-            return .init(field: field, formula: try ParameterFormula(value, unit: .mm, locale: Locale(identifier: "en_US_POSIX")))
+            return .init(field: field, formula: try sketchFormula(value))
         }
+    }
+
+    private func edgeFinish(_ parameters: Feature.Parameters, target: BodyVersion, edges: [String], face: FeatureInput? = nil,
+                            formulaFields: [String: ModelInputError.Field], stationExpressions: [FeatureExpression] = [],
+                            args: Arguments, in part: PartEvaluation) throws -> Feature {
+        let active = Set(parameters.expressionFields.map(\.0))
+        let expressions = try finishExpressions(args, fields: formulaFields.filter { active.contains($0.value) }) + stationExpressions
         var inputs: [FeatureInput] = [.target(target)]
         if let face { inputs.append(face) }
         inputs += edges.map { .edge(target, $0) }

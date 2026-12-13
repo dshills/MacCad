@@ -4888,7 +4888,17 @@ def check_typed_edge_finishes(client, scratch):
         failed = proof("fillet", "failed", radius=1, **settings)
         assert failed["completedSteps"] == 0, failed
         client.call("apply_plan", document=document, planId=failed["planId"], error=True)
-    for settings in ({"middleRadius": 2}, {"middlePercent": 40, "endRadius": 1}):
+    station = {"radius": 2, "percent": 25}
+    for rows in ([], [{"radius": 2, "percent": i * 10} for i in range(1, 10)]):
+        arguments = dict(document=document, revision=revision, target=body, edges=[front_top],
+                         radius=1, endRadius=1, stations=rows)
+        rejected = client.request("tools/call", name="maccad_fillet", arguments=arguments)
+        assert rejected["error"]["code"] == -32602, rejected
+    for settings in ({"middleRadius": 2}, {"middlePercent": 40, "endRadius": 1},
+                     {"stations": [station]},
+                     {"stations": [station], "middleRadius": 2, "endRadius": 1},
+                     {"stations": [station], "formulas": {"middlePercent": "40"}, "endRadius": 1},
+                     {"stations": [station, station], "endRadius": 1}):
         failed = proof("fillet", "failed", radius=1, **settings)
         assert failed["completedSteps"] == 0, failed
     failed = proof("chamfer", "failed", distance=3, otherDistance=1, face={**top, "cap": "start"})
@@ -4910,6 +4920,16 @@ def check_typed_edge_finishes(client, scratch):
     # Integral of (1 + 3u² − 2u³)² from zero to one is 83/35 on each interval.
     assert math.isclose(rounded["volumeMM3"], 1920 - 20 * (83 / 35) * roundover_factor, abs_tol=0.02), crown
     client.call("cancel_plan", document=document, planId=crown["planId"])
+
+    # The second station's formulas move it to 65% and change its radius to 3 mm.
+    profile = proof("fillet", radius=1, endRadius=1, startVertex=start, endVertex=end,
+                    stations=[station, {"radius": 2, "percent": 50,
+                                        "formulas": {"radius": "3 mm", "percent": "65"}}])
+    (rounded,) = profile["bodies"]
+    # Over an interval from radius a to b the mean squared radius is a*b + 13/35*(b-a)^2.
+    integrated = sum(length * (a*b + (13/35)*(b-a)**2) for length, a, b in [(5, 1, 2), (8, 2, 3), (7, 3, 1)])
+    assert math.isclose(rounded["volumeMM3"], 1920 - integrated * roundover_factor, abs_tol=0.03), profile
+    client.call("cancel_plan", document=document, planId=profile["planId"])
     for tool, settings, removed in (
         ("fillet", {"radius": 1}, 20 * roundover_factor),
         ("fillet", {"radius": 1, "endRadius": 2, "startVertex": start, "endVertex": end}, (20 / 3) * 7 * roundover_factor),

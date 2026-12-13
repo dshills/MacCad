@@ -962,13 +962,23 @@ Open **Blueprint** to see the radius callout on the blend during Preview or when
 
 ### Add a middle radius
 
-Use **Middle Radius** in a **Variable Radius** fillet to round one portion of an edge more deeply or to narrow the blend between two larger ends.
+Use a station in a **Variable Radius** fillet to round one portion of an edge more deeply or to narrow the blend between two larger ends.
 
-1. Select one edge on an open path of tangent lines and arcs. Enter the two endpoint radii and turn on **Middle Radius**.
+1. Select one edge on an open path of tangent lines and arcs. Enter the two endpoint radii and choose **Add Station**.
 2. Enter a radius and a **Position (%)** from 1 to 99. The position measures distance along the entire path from **Start**, including any arcs. A named length can drive the radius, and a named number can drive the percentage.
-3. **Preview** the smooth transition through all three radii. Use **Swap Ends** to measure from the other end. Turn off **Middle Radius** to restore the linear taper. Choose **Apply** to keep the result.
+3. **Preview** the smooth transition through all three radii. Use **Swap Ends** to measure from the other end. Remove the station to restore the linear taper. Choose **Apply** to keep the result.
 
 Try [Vega Contour Rail](../Examples/131%20Vega%20Contour%20Rail.maccad). Edit **Crowned rail** and change **Position (%)** from 50 to 35. The largest radius, 14 mm, moves from 60 to 42 mm along the 120 mm rail. The endpoint radii stay at 2 and 4 mm.
+
+### Vary the radius at several stations
+
+Each station sets the fillet radius at a position along the path. Use up to eight stations between **Start Radius** and **End Radius**.
+
+1. Choose **Add Station** to place a new radius halfway between the last station and the end. Use **Insert Before** on any row to split the preceding interval.
+2. Set **Position (%)** in increasing order from 1 to 99. The distance includes every tangent line and arc in the path. Each position can use a number parameter and each radius can use a length parameter.
+3. Preview the blend in **Blueprint**. Each interval transitions smoothly between its two radii. **Swap Ends** measures all positions from the opposite end. **Remove Station** deletes that radius and position together. The remaining stations keep their formulas.
+
+Try [Lyra Contour Grip](../Examples/README.md#138-lyra-contour-grip). Each long edge has five stations. Stations 1, 3 and 5 use `grip_radius`. The ends and the two intervening stations stay at 3 mm.
 
 ## Chamfer with two distances or an angle
 

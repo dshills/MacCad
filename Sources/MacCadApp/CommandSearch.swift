@@ -75,7 +75,7 @@ struct CommandSearch: View {
             case .sheetMetal: ("bend table flange bracket channel unfold flat pattern blank K-factor DXF CSV SVG layout round punch perforation", "Finish the current edit")
             case .fastenerBlank: ("insert bolt screw smooth socket head hex allen metric unc unf hardware", "Finish the current edit")
             case .cut: ("pocket rectangular circular pattern array through face taper tapered draft angle multiple bodies multi body target scope capture intersecting", "Finish a closed sketch and create a body")
-            case .fillet: ("round roundover radius edge variable radius taper blend", solid)
+            case .fillet: ("round roundover radius edge variable radius stations multiple radii taper blend", solid)
             case .chamfer: ("bevel edge two distances unequal asymmetric setback distance and angle slope", solid)
             case .boolean: ("join union cut subtract intersect intersection overlap common keep tool bodies", "Create or import two bodies")
             case .transform: ("translate move rotate body rotation pivot centroid center centre world point", solid)

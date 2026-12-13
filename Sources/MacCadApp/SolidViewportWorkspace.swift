@@ -1910,22 +1910,29 @@ struct BlueprintFaceCallout: Sendable {
             }
         }
 
-        func text(unit: LengthUnit, scale: Double) -> String? {
+        func lines(unit: LengthUnit, scale: Double) -> [String]? {
             switch self {
             case .fillet(let radius, let profile):
                 let value = Dimensions.format(radius * scale, unit: unit)
-                guard let profile else { return String(localized: "R \(value) \(unit.rawValue)") }
+                guard let profile else { return [String(localized: "R \(value) \(unit.rawValue)")] }
                 let end = Dimensions.format(profile.endRadius * scale, unit: unit)
-                if let middle = profile.middle {
-                    let station = Dimensions.formatMeasurement(middle.percent, fractionDigits: 3)
-                    let mid = Dimensions.format(middle.radius * scale, unit: unit)
-                    return String(localized: "R \(value) → \(mid) at \(station)% → \(end) \(unit.rawValue)")
+                let stations = profile.stations.map { station in
+                    let percent = Dimensions.formatMeasurement(station.percent, fractionDigits: 3)
+                    let radius = Dimensions.format(station.radius * scale, unit: unit)
+                    return String(localized: "\(radius) at \(percent)%")
                 }
-                return String(localized: "R \(value) → \(end) \(unit.rawValue)")
+                if stations.count == 1 {
+                    return [String(localized: "R \(value) → \(stations[0]) → \(end) \(unit.rawValue)")]
+                }
+                var rows = [String(localized: "R \(value) → \(end) \(unit.rawValue)")]
+                for index in stride(from: 0, to: stations.count, by: 2) {
+                    rows.append(stations[index...].prefix(2).map { "R \($0)" }.joined(separator: " · "))
+                }
+                return rows
             case .chamfer(let parameters):
-                return BlueprintChamferAnnotation(parameters, lengthScale: scale)?.label(unit: unit)
+                return BlueprintChamferAnnotation(parameters, lengthScale: scale).map { [$0.label(unit: unit)] }
             case .draft(let angle, _):
-                return String(localized: "Draft \(Dimensions.formatAngle(angle))°")
+                return [String(localized: "Draft \(Dimensions.formatAngle(angle))°")]
             }
         }
     }
@@ -1943,8 +1950,8 @@ struct BlueprintFaceCallout: Sendable {
     func label(in projection: BlueprintProjection, bodies: [EvaluatedBody], unit: LengthUnit) -> (point: CGPoint, lines: [String])? {
         for face in faces {
             guard let point = face.anchors.visiblePoint(in: projection, on: face.version, bodies: bodies),
-                  let text = definition.text(unit: unit, scale: face.lengthScale) else { continue }
-            return (point, [text])
+                  let lines = definition.lines(unit: unit, scale: face.lengthScale) else { continue }
+            return (point, lines)
         }
         return nil
     }

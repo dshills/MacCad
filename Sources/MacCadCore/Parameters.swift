@@ -659,8 +659,12 @@ extension Feature.Parameters {
         case .loftOnBody(let p): return p.wallThickness == nil ? [] : [(.amount, .length)]
         case .fillet, .chamfer, .bodyMirror, .bodySplit, .hollowLoft: return [(.amount, .length)]
         case .variableFillet(let p):
-            return [(.amount, .length), (.filletEndRadius, .length)]
-                + (p.middle == nil ? [] : [(.filletMiddleRadius, .length), (.filletMiddlePercent, .number)])
+            var fields: [(ModelInputError.Field, ParameterKind)] = [(.amount, .length), (.filletEndRadius, .length)]
+            for index in p.stations.indices {
+                fields.append((.filletRadius(at: index), .length))
+                fields.append((.filletPercent(at: index), .number))
+            }
+            return fields
         case .twoDistanceChamfer: return [(.amount, .length), (.otherChamferDistance, .length)]
         case .distanceAngleChamfer: return [(.amount, .length), (.chamferAngle, .angle)]
         case .shell(let p):
@@ -928,8 +932,10 @@ extension Feature.Parameters {
         case .variableFillet(let p):
             return .variableFillet(try .init(startRadius: value(.amount, p.startRadius), endRadius: value(.filletEndRadius, p.endRadius),
                                              startVertexKey: p.startVertexKey, endVertexKey: p.endVertexKey,
-                                             middleRadius: p.middle.map { value(.filletMiddleRadius, $0.radius) },
-                                             middlePercent: p.middle.map { value(.filletMiddlePercent, $0.percent) }))
+                                             stations: p.stations.enumerated().map { i, point in
+                                                 .init(radius: value(.filletRadius(at: i), point.radius),
+                                                       percent: value(.filletPercent(at: i), point.percent))
+                                             }))
         case .chamfer(let p): return .chamfer(try length(p))
         case .twoDistanceChamfer(let p):
             return .twoDistanceChamfer(try .init(distance: value(.amount, p.distance), otherDistance: value(.otherChamferDistance, p.otherDistance)))

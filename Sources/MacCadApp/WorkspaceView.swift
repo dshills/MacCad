@@ -1953,14 +1953,13 @@ struct WorkspaceView: View {
             }
             return values + patternValues(h.pattern)
         case .fillet(let r): return [.init("Radius", .length(r), input: .amount)]
-        case .variableFillet(let p):
-            var values = [FeatureValue("Start Radius", .length(p.startRadius), input: .amount)]
-            if let middle = p.middle {
-                values.append(.init("Middle Radius", .length(middle.radius), input: .filletMiddleRadius))
-                values.append(.init("Position (%)", .number(middle.percent), input: .filletMiddlePercent))
+        case .variableFillet:
+            return InlineSolidDimension.fields(of: feature.parameters).map { field, title, value in
+                switch field {
+                case .filletMiddlePercent, .filletStationPercent: return FeatureValue(title, .number(value), input: field)
+                default: return FeatureValue(title, .length(value), input: field)
+                }
             }
-            values.append(.init("End Radius", .length(p.endRadius), input: .filletEndRadius))
-            return values
         case .chamfer(let d): return [.init("Distance", .length(d), input: .amount)]
         case .twoDistanceChamfer(let c):
             return referenceChamferValues(feature, method: .twoDistances, distance: c.distance)
@@ -3672,16 +3671,22 @@ private struct ModelingInspectorView: View {
     }
 
     private var variableFilletFields: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let count = command.filletStationCount
+        let limit = VariableFilletParameters.maxStations
+        return VStack(alignment: .leading, spacing: 8) {
             labeledDimension("Start Radius (\(document.unit.rawValue))", label: "Start Radius", input: .amount, maxWidth: 130)
-            labeledDimension("End Radius (\(document.unit.rawValue))", label: "End Radius", input: .filletEndRadius, maxWidth: 130)
-            Toggle("Middle Radius", isOn: Binding(get: { command.hasMiddleRadius }, set: { document.setFilletMiddleRadius($0) }))
-            if command.hasMiddleRadius {
-                labeledDimension("Middle Radius (\(document.unit.rawValue))", label: "Middle Radius", input: .filletMiddleRadius, maxWidth: 130)
-                labeledDimension("Position (%)", label: "Middle radius position", input: .filletMiddlePercent, maxWidth: 130)
-                Text("1–99% along the full path from Start. Swap Ends reverses the profile.")
-                    .font(.caption).foregroundStyle(.secondary)
+            ForEach(0..<count, id: \.self) { index in filletStationFields(at: index) }
+            HStack {
+                Button("Add Station", systemImage: "plus", action: document.appendFilletStation)
+                    .disabled(command.suggestedFilletStation(at: count, unit: document.unit) == nil)
+                    .help("Add a radius between the last position and the end of the path.")
+                Spacer()
+                Text("\(count) of \(limit)").font(.caption).foregroundStyle(.secondary)
             }
+            Text(count == 0 ? "Add stations to control the radius along the path."
+                            : "Enter increasing positions from 1% to 99% of the full path. Swap Ends reverses the profile.")
+                .font(.caption).foregroundStyle(.secondary)
+            labeledDimension("End Radius (\(document.unit.rawValue))", label: "End Radius", input: .filletEndRadius, maxWidth: 130)
             if document.isCheckingVariableFilletEndpoints { ProgressView("Checking the fillet path…").controlSize(.small) }
             else if let issue = document.variableFilletEndpointIssue { Label(issue, systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(style.invalid) }
             else if let contour = document.variableFilletContour {
@@ -3690,13 +3695,32 @@ private struct ModelingInspectorView: View {
                 }
                 if document.orientedVariableFilletEndpoints != nil {
                     Button("Swap Ends", systemImage: "arrow.left.arrow.right", action: document.swapVariableFilletEnds)
-                        .help("Move each radius to the other endpoint")
+                        .help("Measure the entire radius profile from the opposite end of the path.")
                 } else {
                     Button("Use Current Ends", action: document.useCurrentVariableFilletEnds)
                         .help("Replace the saved endpoints with the current ends of the fillet path")
                 }
             }
         }.modelInput(.support, issue: document.inputIssue, tint: style.invalid)
+    }
+
+    private func filletStationFields(at index: Int) -> some View {
+        let number = index + 1
+        return VStack(alignment: .leading, spacing: 6) {
+            Divider()
+            HStack {
+                Text("Station \(number)").font(.subheadline.weight(.semibold))
+                Spacer()
+                Button("Insert Before", systemImage: "plus.circle") { document.insertFilletStation(at: index) }
+                    .disabled(command.suggestedFilletStation(at: index, unit: document.unit) == nil)
+                    .accessibilityLabel("Insert before station \(number)")
+                    .help("Insert a station before station \(number).")
+                Button("Remove Station", systemImage: "minus.circle") { document.removeFilletStation(at: index) }
+                    .labelStyle(.iconOnly).accessibilityLabel("Remove station \(number)").help("Remove station \(number).")
+            }.buttonStyle(.borderless).controlSize(.small)
+            labeledDimension("Position (%)", label: "Station \(number) position", input: .filletPercent(at: index), maxWidth: 130)
+            labeledDimension("Radius (\(document.unit.rawValue))", label: "Station \(number) radius", input: .filletRadius(at: index), maxWidth: 130)
+        }
     }
 
     private var chamferFields: some View {

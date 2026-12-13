@@ -11860,6 +11860,14 @@ MCGStatus mcg_variable_fillet(const MCGShape *target, const char *edge, const ch
 MCGStatus mcg_variable_fillet_with_station(const MCGShape *target, const char *edge,
                                          const char *startVertex, const char *endVertex,
                                          double startRadius, double endRadius, const MCGFilletStation *middle, MCGShape **out) {
+    return mcg_variable_fillet_with_stations(target, edge, startVertex, endVertex, startRadius, endRadius,
+                                             middle, middle ? 1 : 0, out);
+}
+
+MCGStatus mcg_variable_fillet_with_stations(const MCGShape *target, const char *edge,
+                                          const char *startVertex, const char *endVertex,
+                                          double startRadius, double endRadius,
+                                          const MCGFilletStation *stations, size_t count, MCGShape **out) {
     if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
     *out = nullptr;
     if (!target) { return status(MCG_MISSING_INPUT, "Select a target body.", MCG_INPUT_TARGET); }
@@ -11869,11 +11877,19 @@ MCGStatus mcg_variable_fillet_with_station(const MCGShape *target, const char *e
     if (!dimension(endRadius)) {
         return status(MCG_INVALID_INPUT, "Enter an end radius between 0.001 and 100,000 mm.", MCG_INPUT_FILLET_END_RADIUS);
     }
-    if (middle && !dimension(middle->radius)) {
-        return status(MCG_INVALID_INPUT, "Enter a middle radius between 0.001 and 100,000 mm.", MCG_INPUT_FILLET_MIDDLE_RADIUS);
+    if (count > 8 || (count && !stations)) {
+        return status(MCG_INVALID_INPUT, "Supply up to eight interior fillet radii.", MCG_INPUT_FILLET_MIDDLE_RADIUS);
     }
-    if (middle && !(middle->percent >= 1.0 && middle->percent <= 99.0)) {
-        return status(MCG_INVALID_INPUT, "Place the middle radius from 1% to 99% along the path.", MCG_INPUT_FILLET_MIDDLE_PERCENT);
+    for (size_t i = 0; i < count; ++i) {
+        if (!dimension(stations[i].radius)) {
+            return status(MCG_INVALID_INPUT, "Enter a station radius between 0.001 and 100,000 mm.",
+                          MCG_INPUT_FILLET_MIDDLE_RADIUS, i + 1);
+        }
+        const double percent = stations[i].percent;
+        if (!(percent >= 1.0 && percent <= 99.0) || (i && percent <= stations[i - 1].percent)) {
+            return status(MCG_INVALID_INPUT, "Place the stations in increasing order from 1% to 99% along the path.",
+                          MCG_INPUT_FILLET_MIDDLE_PERCENT, i + 1);
+        }
     }
     return guarded([&] {
         BRepFilletAPI_MakeFillet fillet(target->solid);
@@ -11886,42 +11902,69 @@ MCGStatus mcg_variable_fillet_with_station(const MCGShape *target, const char *e
             return status(MCG_REFERENCE_ERROR, "The saved endpoints no longer bound this tangent chain. Choose its current ends.", MCG_INPUT_SUPPORT);
         }
         const auto first = forward ? startRadius : endRadius, last = forward ? endRadius : startRadius;
-        const double station = middle ? (forward ? middle->percent : 100.0 - middle->percent) / 100.0 : 0.0;
-        // Smooth cubic easing has a shared zero derivative at the station, even
-        // when the radius grows and then shrinks. Each interval stays bounded.
+        // Work in OCCT contour order, keeping each radius paired with its position.
+        struct Knot { double position, radius; };
+        std::vector<Knot> profile{{0.0, first}};
+        bool constant = first == last;
+        for (size_t i = 0; i < count; ++i) {
+            const auto &station = stations[forward ? i : count - 1 - i];
+            const double position = (forward ? station.percent : 100.0 - station.percent) / 100.0;
+            if (position <= profile.back().position) {
+                return status(MCG_UNSUPPORTED_TOPOLOGY, "Move the fillet stations farther apart.", MCG_INPUT_FILLET_MIDDLE_PERCENT);
+            }
+            profile.push_back({position, station.radius});
+            constant = constant && station.radius == first;
+        }
+        profile.push_back({1.0, last});
+        // Each cubic stays between its two radii and has zero slope at both
+        // stations. With no interior stations retain the original linear law.
         const auto radiusAt = [&](double t) {
-            if (!middle) { return (1.0 - t) * first + t * last; }
-            const bool before = t < station;
-            const double u = before ? t / station : (t - station) / (1.0 - station);
+            if (!count) { return (1.0 - t) * first + t * last; }
+            size_t i = 1;
+            while (i <= count && profile[i].position <= t) { ++i; }
+            const auto &a = profile[i - 1], &b = profile[i];
+            const double u = (t - a.position) / (b.position - a.position);
             const double blend = u * u * (3.0 - 2.0 * u);
-            return before ? first + (middle->radius - first) * blend : middle->radius + (last - middle->radius) * blend;
+            return a.radius + (b.radius - a.radius) * blend;
         };
-        double spanStart = 0.0;
         for (size_t span = 0; span < contour.spanEnds.size(); ++span) {
             const int index = static_cast<int>(span) + 1;
-            if (first == last && (!middle || first == middle->radius)) {
+            if (constant) {
                 fillet.SetRadius(first, contour.index, index);
                 continue;
             }
-            // The station is global to the contour. Explicitly sample it in the
-            // containing edge, avoiding nearly coincident samples at a join.
+            // Split at every station inside this edge. A station at a tangent
+            // join is already sampled at the endpoints of its adjacent edges.
+            const double spanStart = span ? contour.spanEnds[span - 1] : 0.0;
             const double spanEnd = contour.spanEnds[span];
             const double width = spanEnd - spanStart;
-            const double split = (station - spanStart) / width;
-            const bool divides = middle && split > 1e-6 && split < 1.0 - 1e-6;
-            const auto steps = [](double dx) { return std::max(2, static_cast<int>(std::ceil(64 * dx))); };
-            const int left = divides ? std::max(8, steps(station - spanStart)) : steps(width);
-            const int right = divides ? std::max(8, steps(spanEnd - station)) : 0;
-            const int intervals = left + right;
-            NCollection_Array1<gp_Pnt2d> radii(1, intervals + 1);
-            for (int sample = 0; sample <= intervals; ++sample) {
-                const double local = !divides ? static_cast<double>(sample) / intervals
-                    : sample <= left ? split * sample / left : split + (1.0 - split) * (sample - left) / right;
-                const double t = (1.0 - local) * spanStart + local * spanEnd;
-                radii.SetValue(sample + 1, gp_Pnt2d(local, radiusAt(t)));
+            std::vector<double> cuts{spanStart};
+            for (size_t i = 1; i <= count; ++i) {
+                const double local = (profile[i].position - spanStart) / width;
+                if (local > 1e-6 && local < 1.0 - 1e-6) { cuts.push_back(profile[i].position); }
+            }
+            cuts.push_back(spanEnd);
+            const auto steps = [&](size_t i) {
+                return std::max(cuts.size() > 2 ? 8 : 2, static_cast<int>(std::ceil(64 * (cuts[i] - cuts[i - 1]))));
+            };
+            int samples = 1;
+            for (size_t i = 1; i < cuts.size(); ++i) { samples += steps(i); }
+            NCollection_Array1<gp_Pnt2d> radii(1, samples);
+            int sample = 1;
+            radii.SetValue(sample, gp_Pnt2d(0.0, radiusAt(spanStart)));
+            for (size_t i = 1; i < cuts.size(); ++i) {
+                const double from = (cuts[i - 1] - spanStart) / width, to = (cuts[i] - spanStart) / width;
+                const int intervals = steps(i);
+                for (int j = 1; j <= intervals; ++j) {
+                    const double local = j == intervals ? to : from + (to - from) * j / intervals;
+                    if (local <= radii.Value(sample).X()) {
+                        return status(MCG_UNSUPPORTED_TOPOLOGY, "Move the fillet stations farther apart.", MCG_INPUT_FILLET_MIDDLE_PERCENT);
+                    }
+                    const double t = j == intervals ? cuts[i] : (1.0 - local) * spanStart + local * spanEnd;
+                    radii.SetValue(++sample, gp_Pnt2d(local, radiusAt(t)));
+                }
             }
             fillet.SetRadius(radii, contour.index, index);
-            spanStart = spanEnd;
         }
         return buildEdgeFinish(target, fillet, "The tangent chain cannot use these fillet radii.", out);
     });

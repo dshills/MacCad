@@ -42,7 +42,7 @@ private extension ModelInputError.Field {
 
     var isCommandDimension: Bool {
         switch self {
-        case .amount, .filletEndRadius, .filletMiddleRadius, .thinWallThickness, .startOffset, .endOffset, .reverseDistance, .extrudeDraftAngle, .otherChamferDistance,
+        case .amount, .filletEndRadius, .filletMiddleRadius, .filletStationRadius, .thinWallThickness, .startOffset, .endOffset, .reverseDistance, .extrudeDraftAngle, .otherChamferDistance,
              .chamferAngle, .floorThickness, .outwardThickness, .rotation, .translation, .pivot, .alignmentGap, .alignmentTwist,
              .columnSpacing, .rowSpacing, .patternCenterX, .patternCenterY, .sweep,
              .threadDiameter, .threadPitch, .threadLength, .threadStartOffset, .fitClearance, .nutClearance: true
@@ -1189,7 +1189,8 @@ struct ModelCommand: Equatable {
     var usesThinWall = false, usesStartOffset = false
     var edgeSlots: [EdgeSlot] = [], replacingEdgeIndex: Int?
     var variableFillet = false, filletStartVertex: String?, filletEndVertex: String?
-    var hasMiddleRadius = false
+    private(set) var filletStationCount = 0
+    var hasMiddleRadius: Bool { filletStationCount > 0 }
     var chamferMethod = ChamferMethod.symmetric, chamferReferenceFace: String?
     var mode = ExtrudeParameters.Mode.newBody, extent = ExtrudeParameters.Extent.distance, endFace: FeatureInput?
     var requiresEndFaceCoverage = false
@@ -1392,10 +1393,76 @@ struct ModelCommand: Equatable {
     var filletEndRadius: String { get { fields[.filletEndRadius] } set { fields[.filletEndRadius] = newValue } }
     var filletMiddleRadius: String { get { fields[.filletMiddleRadius] } set { fields[.filletMiddleRadius] = newValue } }
     var filletMiddlePercent: String { get { fields[.filletMiddlePercent] } set { fields[.filletMiddlePercent] = newValue } }
-    mutating func loadMiddleRadius(_ radius: Double, percent: Double, unit: LengthUnit) {
-        hasMiddleRadius = true
-        fields.setLoaded(radius, for: .filletMiddleRadius, unit: unit)
-        filletMiddlePercent = Self.numberText(percent)
+    mutating func loadFilletStations(_ stations: [VariableFilletParameters.Middle], unit: LengthUnit) {
+        for index in 0..<filletStationCount { clearFilletStation(at: index) }
+        filletStationCount = stations.count
+        for (index, station) in stations.enumerated() {
+            setFilletStation(station, at: index, unit: unit)
+        }
+    }
+
+    private func filletStation(at index: Int, unit: LengthUnit) throws -> VariableFilletParameters.Middle {
+        let field = ModelInputError.Field.filletPercent(at: index)
+        return try .init(radius: dimensionValue(.filletRadius(at: index), unit: unit),
+                         percent: fields.evaluate(fields[field], field: field, kind: .number, unit: unit).value)
+    }
+
+    func suggestedFilletStation(at index: Int, unit: LengthUnit) -> VariableFilletParameters.Middle? {
+        guard kind == .fillet, variableFillet, (0...filletStationCount).contains(index),
+              filletStationCount < VariableFilletParameters.maxStations else { return nil }
+        let left: VariableFilletParameters.Middle
+        let right: VariableFilletParameters.Middle
+        do {
+            left = index == 0 ? .init(radius: try dimensionValue(.amount, unit: unit), percent: 0)
+                : try filletStation(at: index - 1, unit: unit)
+            right = index == filletStationCount ? .init(radius: try dimensionValue(.filletEndRadius, unit: unit), percent: 100)
+                : try filletStation(at: index, unit: unit)
+        } catch { return nil }
+        let range = VariableFilletParameters.percentRange
+        var percent = (left.percent + right.percent) / 2
+        if percent > range.upperBound { percent = (left.percent + range.upperBound) / 2 }
+        if percent < range.lowerBound { percent = (range.lowerBound + right.percent) / 2 }
+        guard range.contains(percent), left.percent < percent, percent < right.percent else { return nil }
+        let fraction = (percent - left.percent) / (right.percent - left.percent)
+        return .init(radius: left.radius + (right.radius - left.radius) * fraction, percent: percent)
+    }
+
+    mutating func insertFilletStation(at index: Int, unit: LengthUnit) {
+        guard let station = suggestedFilletStation(at: index, unit: unit) else { return }
+        for source in (index..<filletStationCount).reversed() {
+            copyFilletStation(from: source, to: source + 1)
+        }
+        clearFilletStation(at: index)
+        setFilletStation(station, at: index, unit: unit)
+        filletStationCount += 1
+    }
+
+    mutating func removeFilletStation(at index: Int) {
+        guard (0..<filletStationCount).contains(index) else { return }
+        for source in (index + 1)..<filletStationCount {
+            copyFilletStation(from: source, to: source - 1)
+        }
+        filletStationCount -= 1
+        clearFilletStation(at: filletStationCount)
+    }
+
+    private mutating func setFilletStation(_ station: VariableFilletParameters.Middle, at index: Int, unit: LengthUnit) {
+        fields.setLoaded(station.radius, for: .filletRadius(at: index), unit: unit)
+        fields[.filletPercent(at: index)] = Self.numberText(station.percent)
+    }
+
+    private mutating func copyFilletStation(from source: Int, to destination: Int) {
+        // Move the authored units, parameter bindings and unrounded values with both fields.
+        fields.copy(.filletRadius(at: source), to: .filletRadius(at: destination))
+        fields.copy(.filletPercent(at: source), to: .filletPercent(at: destination))
+    }
+
+    private mutating func clearFilletStation(at index: Int) {
+        for field in [ModelInputError.Field.filletRadius(at: index), .filletPercent(at: index)] {
+            fields.reset([field])
+            fields.formulas[field] = nil
+            fields.texts[field] = nil
+        }
     }
     var otherChamferDistance: String { get { fields[.otherChamferDistance] } set { fields[.otherChamferDistance] = newValue } }
     var chamferAngle: String { get { fields[.chamferAngle] } set { fields[.chamferAngle] = newValue } }
@@ -1908,11 +1975,9 @@ struct ModelCommand: Equatable {
                     throw ModelInputError("Choose an open fillet path with two available endpoints.", fields: .support)
                 }
                 let endRadius = try dimensionValue(.filletEndRadius, unit: unit)
-                let middle = hasMiddleRadius ? try dimensionValue(.filletMiddleRadius, unit: unit) : nil
-                let percent = hasMiddleRadius ? try fields.evaluate(filletMiddlePercent, field: .filletMiddlePercent, kind: .number, unit: unit).value : nil
+                let stations = try (0..<filletStationCount).map { try filletStation(at: $0, unit: unit) }
                 params = .variableFillet(try .init(startRadius: distance, endRadius: endRadius,
-                                                   startVertexKey: start, endVertexKey: end,
-                                                   middleRadius: middle, middlePercent: percent))
+                                                   startVertexKey: start, endVertexKey: end, stations: stations))
             } else if usesChamferReferenceFace {
                 guard let chamferReferenceFace, chamferReferenceFace.isProvenanceKey else {
                     throw ModelInputError("Choose a planar reference face shared by the selected edges.", fields: .support)
@@ -2573,10 +2638,14 @@ struct ModelNumericInput {
         case .filletEndRadius:
             guard command.kind == .fillet, command.variableFillet else { return nil }
             self.init(field, .length, VariableFilletParameters.radiusRange)
-        case .filletMiddleRadius, .filletMiddlePercent:
-            guard command.kind == .fillet, command.variableFillet, command.hasMiddleRadius else { return nil }
-            if field == .filletMiddlePercent { self.init(field, .number, VariableFilletParameters.percentRange) }
-            else { self.init(field, .length, VariableFilletParameters.radiusRange) }
+        case .filletMiddleRadius, .filletMiddlePercent, .filletStationRadius, .filletStationPercent:
+            guard command.kind == .fillet, command.variableFillet else { return nil }
+            let indices = 0..<command.filletStationCount
+            if indices.contains(where: { field == .filletPercent(at: $0) }) {
+                self.init(field, .number, VariableFilletParameters.percentRange)
+            } else if indices.contains(where: { field == .filletRadius(at: $0) }) {
+                self.init(field, .length, VariableFilletParameters.radiusRange)
+            } else { return nil }
         case .thinWallThickness:
             guard command.acceptsSweepExtent, command.usesThinWall else { return nil }
             self.init(field, .length, SketchDraft.thinWallThicknessRange)
@@ -2668,7 +2737,10 @@ struct ModelNumericInput {
     }
 
     var step: Double {
-        if field == .filletMiddlePercent { return 1 }
+        switch field {
+        case .filletMiddlePercent, .filletStationPercent: return 1
+        default: break
+        }
         if field == .nutClearance { return 0.01 }
         if field == .threadPitch || field == .fitClearance { return 0.1 }
         switch kind { case .angle: return .pi / 180; case .number: return 0.05; case .length, .count: return 1 }

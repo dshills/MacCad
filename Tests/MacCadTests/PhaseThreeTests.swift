@@ -8718,16 +8718,127 @@ final class PhaseThreeTests: XCTestCase {
         assertDistance(survivingBevel.normal, normal, accuracy: 1e-8)
     }
 
-    @MainActor func testFilletMiddleRadiusFollowsStationAndReversedEndpoints() async throws {
-        let service = geometry
-        let (history, stock, _) = try await makeStockHistory(thickness: 16, geometry: service)
+    private func frontFilletEdge(on stock: EvaluatedBody) throws -> String {
         let mesh = stock.scene.mesh
         let edge = try XCTUnwrap(mesh.edges.first { edge in
             edge.isStraight && !edge.points.isEmpty && mesh.edgePoints[edge.points].map(mesh.worldPoint).allSatisfy {
-                abs($0.y) < 1e-8 && abs($0.z - 16) < 1e-8
+                abs($0.y) < 1e-8 && abs($0.z - stock.scene.properties.maximum.z) < 1e-5
             }
         })
-        let key = try XCTUnwrap(mesh.edgeReferences[edge.key])
+        return try XCTUnwrap(mesh.edgeReferences[edge.key])
+    }
+
+    func testVariableFilletRejectsUnorderedAndExcessStations() throws {
+        func profile(_ positions: [Double]) throws -> VariableFilletParameters {
+            try .init(startRadius: 1, endRadius: 2, startVertexKey: "left", endVertexKey: "right",
+                      stations: positions.map { .init(radius: 3, percent: $0) })
+        }
+        let full = try profile([1, 15, 30, 45, 60, 75, 90, 99])
+        XCTAssertEqual(full.stations.count, VariableFilletParameters.maxStations)
+        XCTAssertEqual(full.middle, full.stations.first)
+        XCTAssertThrowsError(try profile([1, 15, 30, 45, 60, 75, 90, 95, 99]))
+        for invalid in [40.0, 39, 100] {
+            XCTAssertThrowsError(try profile([40, invalid])) { error in
+                XCTAssertEqual((error as? ModelInputError)?.fields, [.filletPercent(at: 1)])
+            }
+        }
+    }
+
+    @MainActor func testVariableFilletStationVolumesFollowParameterEditsAndReopen() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(thickness: 16, geometry: service)
+        let edge = try frontFilletEdge(on: stock)
+        let ends = try await service.variableFilletEndpoints(on: stock.scene.solid, edge: edge)
+        let ordered = [ends.start, ends.end].sorted { $0.point.x < $1.point.x }
+        func parameters(radius: Int, percent: Int) throws -> [DocumentParameter] {
+            [.init(name: "waist_radius", kind: .length, formula: try .init("\(radius) mm", unit: .mm)),
+             .init(name: "waist_position", kind: .number, formula: try .init("\(percent)", unit: .mm))]
+        }
+        func profile(radius: Double, percent: Double) throws -> VariableFilletParameters {
+            try .init(startRadius: 2, endRadius: 3, startVertexKey: ordered[0].key, endVertexKey: ordered[1].key,
+                      stations: [.init(radius: 4, percent: 20), .init(radius: radius, percent: percent),
+                                 .init(radius: 5, percent: 75)])
+        }
+        func check(_ body: EvaluatedBody, radius: Double, percent: Double) async throws {
+            // Integrate the squared cubic radius on each interval between stations.
+            let radii = [2.0, 4, radius, 5, 3], positions = [0.0, 20, percent, 75, 100]
+            var integral = 0.0
+            for i in 1..<radii.count {
+                let a = radii[i - 1], b = radii[i]
+                let length = 60 * (positions[i] - positions[i - 1]) / 100
+                integral += length * (13 * a * a + 9 * a * b + 13 * b * b) / 35
+            }
+            let factor = 1 - Double.pi / 4
+            assertSolid(body.scene.properties, volume: 60 * 40 * 16 - factor * integral, volumeAccuracy: 0.05)
+            let section = try await service.section(of: body.scene.solid, origin: SIMD3(0.6 * percent, 0, 0), normal: SIMD3(1, 0, 0))
+            XCTAssertEqual(try XCTUnwrap(section).area, 640 - factor * radius * radius, accuracy: 0.01)
+        }
+        try await setParameters(parameters(radius: 2, percent: 45), in: history)
+        let expressions = [
+            FeatureExpression(field: .filletRadius(at: 1), formula: try .init("waist_radius", unit: .mm)),
+            FeatureExpression(field: .filletPercent(at: 1), formula: try .init("waist_position", unit: .mm))
+        ]
+        let (initial, fillet) = try await addBody(.variableFillet(profile(radius: 2, percent: 45)),
+                                                inputs: [.target(stock.version), .edge(stock.version, edge)],
+                                                expressions: expressions, to: history)
+        try await check(initial, radius: 2, percent: 45)
+        try await setParameters(parameters(radius: 1, percent: 55), in: history, checkDownstream: true)
+        let reopened = try await roundTrip(history, named: "Fillet Stations.maccad")
+        let saved = try XCTUnwrap(reopened.package.manifest.features.first { $0.id == fillet.id })
+        XCTAssertEqual(saved.parameters, .variableFillet(try profile(radius: 1, percent: 55)))
+        XCTAssertEqual(saved.expressions, try capturedTestExpressions(expressions, in: reopened.package.manifest))
+        try await check(bodyFor(fillet.id, in: reopened), radius: 1, percent: 55)
+    }
+
+    @MainActor func testVariableFilletStationInsertionAndRemovalMoveBothFormulasWithTheirRadius() async throws {
+        let (history, stock, _) = try await makeStockHistory(thickness: 16)
+        let key = try frontFilletEdge(on: stock)
+        try await setParameters([
+            .init(name: "crown", kind: .length, formula: .init("4 mm", unit: .mm)),
+            .init(name: "location", kind: .number, formula: .init("50", unit: .mm))
+        ], in: history)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        doc.selectBody(stock.id)
+        doc.beginCommand(.fillet)
+        doc.selectCommandEdge(key, toggling: false)
+        doc.setVariableFillet(true)
+        for _ in 0..<200 where doc.orientedVariableFilletEndpoints == nil { try await Task.sleep(for: .milliseconds(10)) }
+        doc.appendFilletStation()
+        await doc.applyCommand { draft in
+            draft.amount = "2"
+            draft.filletEndRadius = "2"
+            draft.filletMiddleRadius = "crown"
+            draft.filletMiddlePercent = "location"
+        }
+        let id = try XCTUnwrap(doc.selectedRecord?.id)
+        doc.editFeature(id)
+        for _ in 0..<200 where doc.isCheckingVariableFilletEndpoints { try await Task.sleep(for: .milliseconds(10)) }
+        doc.insertFilletStation(at: 0)
+        doc.appendFilletStation()
+        XCTAssertEqual(doc.command?.filletStationCount, 3)
+        await doc.applyCommand { _ in }
+        let saved = try XCTUnwrap(doc.selectedRecord)
+        guard case .variableFillet(let profile) = saved.parameters else { return XCTFail("Missing variable blend") }
+        XCTAssertEqual(profile.stations.map(\.percent), [25, 50, 75])
+        XCTAssertEqual(profile.stations.map(\.radius), [3, 4, 3])
+        XCTAssertEqual(Set(saved.expressions.map(\.field)), [.filletRadius(at: 1), .filletPercent(at: 1)])
+        doc.editFeature(id)
+        for _ in 0..<200 where doc.isCheckingVariableFilletEndpoints { try await Task.sleep(for: .milliseconds(10)) }
+        doc.removeFilletStation(at: 0)
+        doc.removeFilletStation(at: 1)
+        XCTAssertEqual(doc.command?.filletMiddleRadius, "crown")
+        XCTAssertEqual(doc.command?.filletMiddlePercent, "location")
+        await doc.applyCommand { _ in }
+        let compact = try XCTUnwrap(doc.selectedRecord)
+        XCTAssertEqual(Set(compact.expressions.map(\.field)), [.filletMiddleRadius, .filletMiddlePercent])
+        XCTAssertEqual(InlineSolidDimension.fields(of: compact.parameters).count, 4)
+    }
+
+    @MainActor func testFilletMiddleRadiusFollowsStationAndReversedEndpoints() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(thickness: 16, geometry: service)
+        let key = try frontFilletEdge(on: stock)
         let document = try await openDocument(copyOf: history.current.package, geometry: service)
         defer { document.cancelOperations() }
         document.selectBody(stock.id)
@@ -8778,13 +8889,8 @@ final class PhaseThreeTests: XCTestCase {
             $0.manifest.features = [outline, extrusion]
             $0.manifest.setParameters([try radius("fillet_start", 2), try radius("fillet_end", 6)])
         }
-        let stock = try firstBody(in: history), mesh = stock.scene.mesh
-        let edge = try XCTUnwrap(mesh.edges.first { edge in
-            edge.isStraight && !edge.points.isEmpty && mesh.edgePoints[edge.points].map(mesh.worldPoint).allSatisfy {
-                abs($0.y) < 1e-8 && abs($0.z - 16) < 1e-8
-            }
-        })
-        let edgeKey = try XCTUnwrap(mesh.edgeReferences[edge.key])
+        let stock = try firstBody(in: history)
+        let edgeKey = try frontFilletEdge(on: stock)
         let endpoints = try await service.variableFilletEndpoints(on: stock.scene.solid, edge: edgeKey)
         let ordered = [endpoints.start, endpoints.end].sorted { $0.point.x < $1.point.x }
         let left = ordered[0], right = ordered[1]
@@ -8889,15 +8995,54 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertEqual(blocked.result.blockingReference(for: feature.id)?.featureID, extrusion.id)
     }
 
-    @MainActor func testVariableFilletTapersAcrossAnOpenTangentChain() async throws {
-        let service = geometry, history = makeHistory(geometry: service)
-        let outline = SketchDraft(entities: [SketchEntity(.line(.zero, Point2(50, 0))),
+    private func filletLipOutline() -> SketchDraft {
+        SketchDraft(entities: [SketchEntity(.line(.zero, Point2(50, 0))),
             SketchEntity(.arc(center: Point2(50, 10), radius: 10, startAngle: -.pi / 2, sweep: .pi / 2)),
             SketchEntity(.line(Point2(60, 10), Point2(60, 40))),
             SketchEntity(.line(Point2(60, 40), Point2(0, 40))),
             SketchEntity(.line(Point2(0, 40), .zero))
         ])
-        let profile = Feature.sketch(outline)
+    }
+
+    func testVariableFilletStationsAtOpenTangentJoinsSurviveReversal() async throws {
+        let service = geometry
+        let solid = try await service.extrude(filletLipOutline(), frame: SketchFrame(.xy), distance: 16)[0].solid
+        let mesh = try await service.scene(for: solid).mesh
+        let arc = try XCTUnwrap(mesh.edges.first { edge in
+            edge.isCircular && !edge.points.isEmpty && mesh.edgePoints[edge.points].map(mesh.worldPoint).allSatisfy {
+                abs($0.z - 16) < 1e-8
+            }
+        })
+        let key = try XCTUnwrap(mesh.edgeReferences[arc.key])
+        let chain = try await service.variableFilletContour(on: solid, edge: key)
+        XCTAssertEqual(chain.edgeCount, 3)
+        let ends = [chain.start, chain.end].sorted { $0.point.x < $1.point.x }
+        let length = 50 + 5 * Double.pi + 30
+        let firstJoin = 100 * 50 / length, secondJoin = 100 - 100 * 30 / length
+        // Describe the same blend from opposite ends of the line–arc–line chain.
+        let forward = try VariableFilletParameters(startRadius: 2, endRadius: 1, startVertexKey: ends[0].key, endVertexKey: ends[1].key,
+                                                   stations: [.init(radius: 4, percent: firstJoin), .init(radius: 3, percent: secondJoin)])
+        let reverse = try VariableFilletParameters(startRadius: 1, endRadius: 2, startVertexKey: ends[1].key, endVertexKey: ends[0].key,
+                                                   stations: [.init(radius: 3, percent: 100 - secondJoin), .init(radius: 4, percent: 100 - firstJoin)])
+        // The cubic reaches the mean of the bounding radii halfway along each span.
+        let sections: [(origin: SIMD3<Double>, normal: SIMD3<Double>, width: Double, radius: Double)] = [
+            (SIMD3(25, 0, 0), SIMD3(1, 0, 0), 40, 3),
+            (SIMD3(50, 10, 0), simd_normalize(SIMD3<Double>(1, 1, 0)), 30 * sqrt(2.0) + 10, 3.5),
+            (SIMD3(0, 25, 0), SIMD3(0, 1, 0), 60, 2)
+        ]
+        for parameters in [forward, reverse] {
+            let blend = try await service.variableFillet(solid, edge: key, parameters: parameters)
+            for section in sections {
+                let cut = try await service.section(of: blend, origin: section.origin, normal: section.normal)
+                let removed = (1 - Double.pi / 4) * section.radius * section.radius
+                XCTAssertEqual(try XCTUnwrap(cut).area, section.width * 16 - removed, accuracy: 0.01)
+            }
+        }
+    }
+
+    @MainActor func testVariableFilletTapersAcrossAnOpenTangentChain() async throws {
+        let service = geometry, history = makeHistory(geometry: service)
+        let profile = Feature.sketch(filletLipOutline())
         let thickness = FeatureExpression(field: .amount, formula: try .init("stock_thickness", unit: .mm))
         let extrusion = Feature.extrude(profile.id, distance: 16, expressions: [thickness])
         func parameters(height: Int, start: Int, end: Int) throws -> [DocumentParameter] {

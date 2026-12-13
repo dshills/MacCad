@@ -9501,7 +9501,7 @@ final class SceneDocument: ObservableObject {
             var draft = edgeFinish(.fillet, distance: p.startRadius)
             draft.variableFillet = true; draft.filletEndRadius = Dimensions.format(p.endRadius, unit: unit)
             draft.storedFilletEndRadius = p.endRadius; draft.filletStartVertex = p.startVertexKey; draft.filletEndVertex = p.endVertexKey
-            if let middle = p.middle { draft.loadMiddleRadius(middle.radius, percent: middle.percent, unit: unit) }
+            draft.loadFilletStations(p.stations, unit: unit)
             return ready(draft)
         case .twoDistanceChamfer(let c):
             var draft = edgeFinish(.chamfer, distance: c.distance)
@@ -10343,14 +10343,22 @@ final class SceneDocument: ObservableObject {
 
     func setFilletMiddleRadius(_ enabled: Bool) {
         guard let command, command.kind == .fillet, command.variableFillet, command.hasMiddleRadius != enabled else { return }
-        changeCommand {
-            $0.hasMiddleRadius = enabled
-            if enabled && $0.filletMiddleRadius.isEmpty && $0.filletMiddlePercent.isEmpty {
-                let start = (try? $0.dimensionValue(.amount, unit: unit)) ?? 1
-                let end = (try? $0.dimensionValue(.filletEndRadius, unit: unit)) ?? start
-                $0.loadMiddleRadius((start + end) / 2, percent: 50, unit: unit)
-            }
-        }
+        if enabled { appendFilletStation() }
+        else { changeCommand { $0.loadFilletStations([], unit: unit) } }
+    }
+
+    func appendFilletStation() {
+        guard let command else { return }
+        insertFilletStation(at: command.filletStationCount)
+    }
+
+    func insertFilletStation(at index: Int) {
+        changeCommand { $0.insertFilletStation(at: index, unit: unit) }
+    }
+
+    func removeFilletStation(at index: Int) {
+        guard command?.kind == .fillet, command?.variableFillet == true else { return }
+        changeCommand { $0.removeFilletStation(at: index) }
     }
 
     var orientedVariableFilletEndpoints: (start: VariableFilletEndpoint, end: VariableFilletEndpoint)? {

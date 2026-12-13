@@ -2197,26 +2197,55 @@ public enum BooleanOperation: String, CaseIterable, Codable, Sendable {
 public struct VariableFilletParameters: Equatable, Sendable {
     public static let radiusRange = ModelLimits.positiveLength
     public static let percentRange = 1.0...99.0
-    public struct Middle: Equatable, Sendable {
+    public static let maxStations = 8
+    public struct Middle: Equatable, Sendable, Codable {
         public let radius: Double
         /// Percentage of the entire tangent contour, measured from the saved start vertex.
         public let percent: Double
+
+        public init(radius: Double, percent: Double) {
+            self.radius = radius
+            self.percent = percent
+        }
+
+        public init(from decoder: Decoder) throws {
+            let row = try decoder.container(keyedBy: WireKey.self)
+            try row.requireKeys(["radius", "percent"])
+            self.init(radius: try row.get("radius"), percent: try row.get("percent"))
+        }
     }
     public let startRadius: Double, endRadius: Double
     public let startVertexKey: String, endVertexKey: String
-    public let middle: Middle?
+    public let stations: [Middle]
+    public var middle: Middle? { stations.first }
 
     public init(startRadius: Double, endRadius: Double, startVertexKey: String, endVertexKey: String,
                 middleRadius: Double? = nil, middlePercent: Double? = nil) throws {
-        self.startRadius = try requireInRange(startRadius, Self.radiusRange, "Enter a start radius from 0.001 to 100,000 mm.", fields: .amount)
-        self.endRadius = try requireInRange(endRadius, Self.radiusRange, "Enter an end radius from 0.001 to 100,000 mm.", fields: .filletEndRadius)
+        let stations: [Middle]
         switch (middleRadius, middlePercent) {
-        case (nil, nil): middle = nil
-        case (let radius?, let percent?):
-            middle = try Middle(radius: requireInRange(radius, Self.radiusRange, "Enter a middle radius from 0.001 to 100,000 mm.", fields: .filletMiddleRadius),
-                                percent: requireInRange(percent, Self.percentRange, "Place the middle radius from 1% to 99% along the path.", fields: .filletMiddlePercent))
+        case (nil, nil): stations = []
+        case (let radius?, let percent?): stations = [Middle(radius: radius, percent: percent)]
         default: throw ModelInputError("Enter both the middle radius and its position.", fields: .filletMiddleRadius, .filletMiddlePercent)
         }
+        try self.init(startRadius: startRadius, endRadius: endRadius, startVertexKey: startVertexKey,
+                      endVertexKey: endVertexKey, stations: stations)
+    }
+
+    public init(startRadius: Double, endRadius: Double, startVertexKey: String, endVertexKey: String,
+                stations: [Middle]) throws {
+        self.startRadius = try requireInRange(startRadius, Self.radiusRange, "Enter a start radius from 0.001 to 100,000 mm.", fields: .amount)
+        self.endRadius = try requireInRange(endRadius, Self.radiusRange, "Enter an end radius from 0.001 to 100,000 mm.", fields: .filletEndRadius)
+        guard stations.count <= Self.maxStations else {
+            throw ModelInputError("Use up to eight intermediate fillet radii.", fields: .filletMiddleRadius)
+        }
+        for (index, station) in stations.enumerated() {
+            try requireInRange(station.radius, Self.radiusRange, "Enter a radius from 0.001 to 100,000 mm.", fields: .filletRadius(at: index))
+            try requireInRange(station.percent, Self.percentRange, "Place each radius from 1% to 99% along the path.", fields: .filletPercent(at: index))
+            if index > 0 && station.percent <= stations[index - 1].percent {
+                throw ModelInputError("Enter positions in increasing order from the start of the path.", fields: .filletPercent(at: index))
+            }
+        }
+        self.stations = stations
         guard startVertexKey.isProvenanceKey, endVertexKey.isProvenanceKey, startVertexKey != endVertexKey else {
             throw ModelInputError("Choose two distinct endpoints of the fillet path.", fields: .support)
         }
@@ -3053,7 +3082,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             parameters = .boolean(try body.get("operation"), keepTool: try body.getPresent("keepTool") ?? false)
         case "chamfer", "fillet":
             let amountKey: WireKey = type == "fillet" ? "radius" : "distance"
-            let variableFilletKeys: [WireKey] = ["endRadius", "startVertexKey", "endVertexKey", "middleRadius", "middlePercent"]
+            let variableFilletKeys: [WireKey] = ["endRadius", "startVertexKey", "endVertexKey", "middleRadius", "middlePercent", "stations"]
             var keys: Set<String> = [amountKey.stringValue, "explicitTangentEdges"]
             keys.formUnion(type == "chamfer" ? ["otherDistance", "angle"] : variableFilletKeys.map(\.stringValue))
             try body.requireKeys(keys)
@@ -3066,9 +3095,19 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
                 throw SketchError.invalid("The explicit tangent edge marker must be true.")
             }
             if type == "fillet", variableFilletKeys.contains(where: body.contains) {
-                parameters = .variableFillet(try .init(startRadius: amount, endRadius: body.get("endRadius"),
-                                                       startVertexKey: body.get("startVertexKey"), endVertexKey: body.get("endVertexKey"),
-                                                       middleRadius: body.getPresent("middleRadius"), middlePercent: body.getPresent("middlePercent")))
+                let end: Double = try body.get("endRadius")
+                let startKey: String = try body.get("startVertexKey"), endKey: String = try body.get("endVertexKey")
+                if let stations: [VariableFilletParameters.Middle] = try body.getPresent("stations") {
+                    guard !stations.isEmpty, !body.contains("middleRadius"), !body.contains("middlePercent") else {
+                        throw SketchError.invalid("Use a nonempty station list or a single middle radius.")
+                    }
+                    parameters = .variableFillet(try .init(startRadius: amount, endRadius: end, startVertexKey: startKey,
+                                                           endVertexKey: endKey, stations: stations))
+                } else {
+                    parameters = .variableFillet(try .init(startRadius: amount, endRadius: end, startVertexKey: startKey,
+                                                           endVertexKey: endKey, middleRadius: body.getPresent("middleRadius"),
+                                                           middlePercent: body.getPresent("middlePercent")))
+                }
                 break
             }
             switch (body.contains("otherDistance"), body.contains("angle")) {
@@ -3155,7 +3194,9 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case .variableFillet(let fillet):
             try encodeNested("fillet") {
                 try $0.encode(fillet.startRadius, forKey: "radius"); try $0.encode(fillet.endRadius, forKey: "endRadius")
-                if let middle = fillet.middle {
+                if fillet.stations.count > 1 {
+                    try $0.encode(fillet.stations, forKey: "stations")
+                } else if let middle = fillet.middle {
                     try $0.encode(middle.radius, forKey: "middleRadius")
                     try $0.encode(middle.percent, forKey: "middlePercent")
                 }

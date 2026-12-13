@@ -35,8 +35,8 @@ public struct GeometryFailure: LocalizedError, Sendable {
         case MCG_INPUT_FACES: [.faces]; case MCG_INPUT_SUPPORT: [.support]; case MCG_INPUT_AMOUNT: [.amount]
         case MCG_INPUT_FLOOR_THICKNESS: [.floorThickness]; case MCG_INPUT_CHAMFER_ANGLE: [.chamferAngle]
         case MCG_INPUT_FILLET_END_RADIUS: [.filletEndRadius]; case MCG_INPUT_DRILL_POINT_ANGLE: [.drillPointAngle]
-        case MCG_INPUT_FILLET_MIDDLE_RADIUS: [.filletMiddleRadius]
-        case MCG_INPUT_FILLET_MIDDLE_PERCENT: [.filletMiddlePercent]
+        case MCG_INPUT_FILLET_MIDDLE_RADIUS: [.filletRadius(at: max(0, status.inputNumber - 1))]
+        case MCG_INPUT_FILLET_MIDDLE_PERCENT: [.filletPercent(at: max(0, status.inputNumber - 1))]
         case MCG_INPUT_OUTWARD_THICKNESS: [.outwardThickness]
         case MCG_INPUT_THREAD_DIAMETER: [.threadDiameter]; case MCG_INPUT_THREAD_PITCH: [.threadPitch]
         case MCG_INPUT_THREAD_LENGTH: [.threadLength]; case MCG_INPUT_THREAD_START_OFFSET: [.threadStartOffset]
@@ -1486,13 +1486,10 @@ public final class GeometryService: Sendable {
             try parameters.startVertexKey.withCString { start in
                 try parameters.endVertexKey.withCString { end in
                     try self.makeSolid { out in
-                        if let middle = parameters.middle {
-                            var station = MCGFilletStation(radius: middle.radius, percent: middle.percent)
-                            return mcg_variable_fillet_with_station(target.pointer, edgeKey, start, end,
-                                                                   parameters.startRadius, parameters.endRadius, &station, out)
-                        }
-                        return mcg_variable_fillet(target.pointer, edgeKey, start, end,
-                                                   parameters.startRadius, parameters.endRadius, out)
+                        let stations = parameters.stations.map { MCGFilletStation(radius: $0.radius, percent: $0.percent) }
+                        return mcg_variable_fillet_with_stations(target.pointer, edgeKey, start, end,
+                                                                 parameters.startRadius, parameters.endRadius,
+                                                                 stations, stations.count, out)
                     }
                 }
             }

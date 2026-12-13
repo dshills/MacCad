@@ -42,9 +42,10 @@ struct InlineSolidDimension: Identifiable, Equatable {
         case .fillet(let radius): return [(.amount, "Radius", radius)]
         case .variableFillet(let p):
             var fields: [(ModelInputError.Field, String, Double)] = [(.amount, "Start Radius", p.startRadius)]
-            if let middle = p.middle {
-                fields.append((.filletMiddleRadius, "Middle Radius", middle.radius))
-                fields.append((.filletMiddlePercent, "Position (%)", middle.percent))
+            for (index, station) in p.stations.enumerated() {
+                let single = p.stations.count == 1
+                fields.append((.filletRadius(at: index), single ? "Middle Radius" : "Radius \(index + 1)", station.radius))
+                fields.append((.filletPercent(at: index), single ? "Position (%)" : "Position \(index + 1) (%)", station.percent))
             }
             fields.append((.filletEndRadius, "End Radius", p.endRadius))
             return fields
@@ -174,20 +175,28 @@ struct InlineSolidDimensionReadout: View {
         if let feature = dimensions.first {
             VStack(alignment: .leading, spacing: 5) {
                 Text(feature.featureName).font(.caption.weight(.semibold)).lineLimit(1)
-                ForEach(dimensions) { dimension in
-                    Button { document.beginInlineSolidDimension(dimension) } label: {
-                        HStack(spacing: 6) {
-                            Text(dimension.title).foregroundStyle(.secondary)
-                            Text(dimension.label(in: document.unit)).monospacedDigit()
-                            Image(systemName: dimension.formula == nil ? "pencil" : "function").foregroundStyle(style.linear)
-                        }.font(.caption)
-                    }
-                    .help("Edit the driving \(dimension.title.lowercased()) of \(feature.featureName)")
-                    .accessibilityLabel("Edit \(dimension.title.lowercased()), \(dimension.label(in: document.unit))")
-                }
+                if dimensions.count > 6 {
+                    ScrollView { dimensionButtons }.frame(maxHeight: 170).fixedSize(horizontal: true, vertical: false)
+                } else { dimensionButtons }
             }
             .controlSize(.small)
             .padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+        }
+    }
+
+    private var dimensionButtons: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            ForEach(dimensions) { dimension in
+                Button { document.beginInlineSolidDimension(dimension) } label: {
+                    HStack(spacing: 6) {
+                        Text(dimension.title).foregroundStyle(.secondary)
+                        Text(dimension.label(in: document.unit)).monospacedDigit()
+                        Image(systemName: dimension.formula == nil ? "pencil" : "function").foregroundStyle(style.linear)
+                    }.font(.caption)
+                }
+                .help("Edit the driving \(dimension.title.lowercased()) of \(dimension.featureName)")
+                .accessibilityLabel("Edit \(dimension.title.lowercased()), \(dimension.label(in: document.unit))")
+            }
         }
     }
 }

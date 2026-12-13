@@ -506,6 +506,12 @@ typedef struct { double radius; double percent; } MCGFilletStation;
 MCGStatus mcg_variable_fillet_with_station(const MCGShape *target, const char *edge,
                                          const char *startVertex, const char *endVertex,
                                          double startRadius, double endRadius, const MCGFilletStation *middle, MCGShape **out);
+// Zero to eight interior radii at strictly increasing percentages (1...99)
+// of the full tangent chain from startVertex. Zero stations gives a linear taper.
+MCGStatus mcg_variable_fillet_with_stations(const MCGShape *target, const char *edge,
+                                          const char *startVertex, const char *endVertex,
+                                          double startRadius, double endRadius,
+                                          const MCGFilletStation *stations, size_t count, MCGShape **out);
 MCGStatus mcg_join(const MCGShape *target, const MCGShape *const *tools, size_t count, MCGShape **out);
 typedef struct { const MCGShape *shape; const char *key; } MCGBodyCopy;
 // Join 1 to 99 keyed copies and their source as one solid, including face contact.

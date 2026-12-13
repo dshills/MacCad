@@ -1,10 +1,14 @@
 # What’s new in MacCad
 
-[README](../README.md) · [All 137 examples](../Examples/README.md) · [MCP guide](mcp.md)
+[README](../README.md) · [All 138 examples](../Examples/README.md) · [MCP guide](mcp.md)
 
 These exercises use the models and app from the same [source checkout](development.md#build-and-test). The packaged release may be older. Duplicate the entire `.maccad` package in Finder and open the copy with **File → Open**. To change a named dimension, choose **Model → Parameters…**, edit the value, then **Preview → Apply**.
 
 [Sheet metal](#roll-a-hinge-and-check-its-blank) · [Loft and Shell](#change-a-passage-while-keeping-its-connections-fixed) · [Motion](#catch-a-tight-spot-between-sampled-positions) · [Variants](#compare-two-versions-of-a-part) · [Studio](#save-the-shot-and-reproduce-it) · [MCP](#automate-the-same-checks)
+
+## Shape a grip with several radii
+
+[Variable Radius](solid-modeling.md#vary-the-radius-at-several-stations) now supports up to eight stations along an open tangent path. In [Lyra Contour Grip](../Examples/README.md#138-lyra-contour-grip), one parameter drives three broad curves on each edge. Change it to flatten the grip while keeping the ends fixed.
 
 ## Shape a spherical retainer
 
