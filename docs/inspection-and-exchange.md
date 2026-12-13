@@ -184,7 +184,7 @@ Choose **Slate Gradient** for a cool, darker top and a lighter base. It appears 
 
 ### Inspect zebra stripes
 
-Open [Merak Fairing](../Examples/README.md#169-merak-fairing) in a build after 0.5.0. Look along the top of the red intake from the wide opening toward the narrower collar. Reflected stripes make it easier to see where the slope changes.
+Open [Merak Fairing](../Examples/README.md#169-merak-fairing) in MacCad 0.6.0. Look along the top of the red intake from the wide opening toward the narrower collar. Reflected stripes make it easier to see where the slope changes.
 
 1. Press **⌘K** and choose **Zebra Stripes**, or open **Views → Photo Studio** and choose **Zebra Stripes**. The bands follow the reflections on the surfaces. Body appearances, lights and shadows are set aside for the inspection.
 2. Orbit slowly. Look for a stripe that jumps, changes direction abruptly or changes width as it crosses a join. Try **Stripe Angle** at **0°** and **90°** to inspect both directions. Flat faces can show a single color.

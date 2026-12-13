@@ -2,11 +2,9 @@
 
 [MacCad README](../README.md) · [Visual tour of new features](../docs/whats-new.md) · [Build the matching app](../docs/development.md#build-and-test)
 
-[Download the 0.5.0 models with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.5.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
+[Download the 0.6.0 models with the repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.6.0.zip) or use the **Examples** folder in your checkout. Unzip the archive, duplicate a complete `.maccad` package in Finder and choose **File → Open** in MacCad. For named parameters, use **Model → Parameters…**, then **Preview** and **Apply**. [Step-by-step instructions](../docs/getting-started.md#open-an-example)
 
-**New in 0.5.0** · [Try the 34 new models by task](../docs/whats-new.md) or jump to [the first new example](#131-vega-contour-rail). Start with [a planetary drive](#157-ankaa-planetary-drive), [a pair of tapered coils](#163-almach-twin-helix) or [a rotating dial that lifts as it turns](#132-carina-helical-dial).
-
-**After 0.5.0** · For [example 165](#165-menkent-twin-pinion) onward, [build MacCad from the same checkout](../docs/development.md#build-and-test) as the models.
+**New in 0.6.0** · [Explore 34 new models](../docs/whats-new.md) starting with [Menkent Twin Pinion](#165-menkent-twin-pinion). Try a [herringbone planetary drive](#195-dabih-planetary-drive), a [guided loft](#193-sabik-venturi) or a [watch dial in two finishes](#168-kitalpha-regulator).
 
 ## Find an example by task
 

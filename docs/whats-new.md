@@ -1,16 +1,20 @@
-# What’s new in MacCad 0.5.0
+# What’s new in MacCad 0.6.0
 
 [MacCad README](../README.md) · [Install the app and get the examples](getting-started.md#install-maccad) · [All examples](../Examples/README.md) · [MCP guide](mcp.md)
 
-The 34 new models in this release each pose a design question. Can you make a spring tighter at the top without moving its ends? Can you add twelve shoes to a conveyor without placing them one at a time? Pick a project below and compare your result with the native MacCad views.
+Open any of the 34 new models in [the 0.6.0 example set](https://github.com/dshills/MacCad/archive/refs/tags/v0.6.0.zip). Try reversing the teeth inside a planetary gearbox, steering a loft with two guides or moving a whole row of cooling fins with one angle.
 
-[Gear trains](#check-a-planetary-drive) · [Shaft fits](#fit-a-shaft-to-a-hub) · [Coils](#wind-a-spring-or-tube) · [Patterns](#space-parts-along-a-route) · [Sketch profiles](#steer-a-cut-with-an-angle) · [Walls and fillets](#shape-a-wall-or-a-grip) · [Workspace and motion](#try-the-050-workspace)
+| [Dabih · Herringbone gears](../Examples/README.md#195-dabih-planetary-drive) | [Sabik · Paired guides](../Examples/README.md#193-sabik-venturi) | [Furud · Angled patterns](../Examples/README.md#197-furud-index-plate) |
+| --- | --- | --- |
+| ![Three planets inside a blue herringbone ring](../Examples/screenshots/195-dabih.png) | ![A narrow brass throat meeting a round flange](../Examples/screenshots/193-sabik.png) | ![A sloping grid of twelve level indicators](../Examples/screenshots/197-furud.png) |
 
 **Before you edit**, duplicate the entire `.maccad` package in Finder. Open the copy with **File → Open**. For a named value, choose **Model → Parameters…**, change the value, then **Preview → Apply**. For a feature name, select it in the navigator and choose **Edit Feature**. Use **⌘Z** to compare the result with the original. Each project link leads to the model, its screenshots and a longer exercise.
 
-## In development after 0.5.0
+The [Twin Helix](../Examples/README.md#163-almach-twin-helix) also shows a fix for gaps in the mesh on tightly wound coils. Try [Fine STL](inspection-and-exchange.md#choose-stl-mesh-quality) to export smoother curves.
 
-[Build the matching checkout](development.md#build-and-test) for these examples.
+## Explore the new models
+
+### Drives, finishes and inspection
 
 - [Menkent Twin Pinion](../Examples/README.md#165-menkent-twin-pinion) uses opposite [profile shifts](solid-modeling.md#shift-an-external-gear-profile) to fit two 12-tooth pinions alongside a 36-tooth wheel. Turn the drive and measure the gaps without moving the shafts.
 - [Tarazed Spacing Track](../Examples/README.md#166-tarazed-spacing-track) uses [variable path pattern pitch](solid-modeling.md#vary-path-pattern-pitch). Reverse the spacing of 17 carriers around a U-turn while both ends stay in place.
@@ -19,6 +23,9 @@ The 34 new models in this release each pose a design question. Can you make a sp
 - [Merak Fairing](../Examples/README.md#169-merak-fairing) pairs a Studio portrait with [Zebra Stripes](inspection-and-exchange.md#inspect-zebra-stripes). Rotate the bands to inspect changes in surface direction along the fairing.
 - [Ascella Draft Gauge](../Examples/README.md#170-ascella-draft-gauge) shows five tapered bosses in [Draft Analysis](inspection-and-exchange.md#inspect-draft-angles). Change the pull direction, then edit a shallow wall and recheck it.
 - [Rasalas Rack Slide](../Examples/README.md#171-rasalas-rack-slide) has independent [mounting extensions](solid-modeling.md#extend-a-gear-rack). Lengthen a slotted pad while preserving the pitch and position of the teeth.
+
+### Sketches, sheet metal and mass properties
+
 - [Phecda Keyhole Panel](../Examples/README.md#172-phecda-keyhole-panel) uses [dimensioned keyhole slots](sketching.md#sketch-a-keyhole-slot). Slide the screws into the necks, then narrow the slots and check the fit.
 - [Gacrux Mounting Rail](../Examples/README.md#173-gacrux-mounting-rail) carries [keyhole punches](solid-modeling.md#punch-a-keyhole) from a folded sheet to the DXF, SVG and punch schedule. Change six slots together without moving their entries.
 - [Algedi Belt Drive](../Examples/README.md#174-algedi-belt-drive) uses a [tangent belt path](sketching.md#sketch-a-belt-path). Slide the carriage and swap pulley sizes to see the wrap and contact length change.
@@ -26,6 +33,9 @@ The 34 new models in this release each pose a design question. Can you make a sp
 - [Wasat Balance Beam](../Examples/README.md#176-wasat-balance-beam) demonstrates [assembly mass properties](inspection-and-exchange.md#measure-assembly-mass). Move a weight and track the combined centroid and inertia.
 - [Syrma Trim Rotor](../Examples/README.md#177-syrma-trim-rotor) uses [saved densities](inspection-and-exchange.md#measure-with-saved-densities) to calculate a mixed-material assembly’s center of mass. Change a single insert and keep its finish.
 - [Zaniah Gauge Set](../Examples/README.md#178-zaniah-gauge-set) shows how one heavier sleeve changes the [parts list and CSV](shop-drawings.md#weigh-a-parts-list) while the eight linked sleeves stay on one row.
+
+### Tooth profiles, lofts and printing
+
 - [Lesath Index Socket](../Examples/README.md#179-lesath-index-socket) links the [vertex angles](sketching.md#set-the-first-vertex-angle) of a hex driver, socket and gold inlay to one parameter. Turn the assembly and check the gap between flats.
 - [Thalassa Twist Column](../Examples/README.md#180-thalassa-twist-column) winds a hollow hexagonal loft through 90°. [Change the turn between sections](solid-modeling.md#twist-a-polygon-loft) to straighten three columns together.
 - [Mirzam Helical Drive](../Examples/README.md#181-mirzam-helical-drive) pairs brass and steel gears on parallel shafts. [Set the helix angle](solid-modeling.md#mesh-two-helical-gears) to zero to compare their fit with straight teeth.
@@ -35,19 +45,29 @@ The 34 new models in this release each pose a design question. Can you make a sp
 - Use a [spline to bend a hexagon into a circular port](solid-modeling.md#guide-a-polygon-to-a-circle). Adjust the sweep of all eight brass ducts in [Zaurak](../Examples/README.md#185-zaurak-flow-bridge) without moving the ports.
 - [Fine STL](inspection-and-exchange.md#choose-stl-mesh-quality) adds detail to round ports and curved walls. Compare the two mesh settings on one duct in [Zaurak](../Examples/README.md#185-zaurak-flow-bridge).
 - [Verified printing through MCP](mcp.md#export-verified-stl-files) supports per-body ZIPs, separate shells and native union. Inspect a body pair and check the triangle count and volume after export.
+
+### Machining and hardware
+
 - Set the [first tooth angle](sketching.md#turn-a-splined-shaft) on a splined shaft. In [Alzirr](../Examples/README.md#186-alzirr-indexed-coupling), the shaft and two sockets follow the same angle parameter.
 - Rotate a [keyway](sketching.md#turn-a-keyway) to a precise angle. In [Celaeno](../Examples/README.md#187-celaeno-keyed-rotor), the shaft slot, hub recess and key share a single parameter.
 - Size a [Dogbone Pocket](sketching.md#cut-a-dogbone-pocket) for a square tab and preview how far the cutter extends beyond the straight walls. The [Talitha fixture](../Examples/README.md#188-talitha-tab-fixture) fits three brass tabs in six patterned pockets.
-- Drill [counterbores and countersinks from a sketch plane](solid-modeling.md#drill-from-a-sketch-plane) across multiple bodies. Each drawing reports the opening at that plate, including where the seat ends flush with the surface.
+- Drill [counterbores and countersinks from a sketch plane](solid-modeling.md#drill-from-a-sketch-plane) across multiple bodies in [Sulafat Lens Mount](../Examples/README.md#189-sulafat-lens-mount). Each drawing reports the opening at that plate, including where the seat ends flush with the surface.
 - Size a [flush socket-head seat](solid-modeling.md#fit-a-socket-head) from the hardware catalog. Try lifting the front screw in [Marfik](../Examples/README.md#190-marfik-clamp). Rear plate drawings can now identify entries on both sides of a split surface.
 - [Seat a socket-head fastener](solid-modeling.md#seat-a-fastener) on a circular edge. The screw follows the rim as the model changes. Try moving the jaw in [Alphecca](../Examples/README.md#191-alphecca-sliding-clamp).
 - Place screws or other solids with [Sketch Point Pattern](solid-modeling.md#pattern-a-body-at-sketch-points). In [Wezen](../Examples/README.md#192-wezen-valve-cover), one sketch drives both the counterbores and the screws.
 - [Control a polygon-to-circle loft with two guides](solid-modeling.md#control-a-polygon-to-circle-loft-with-two-guides). Adjust the width of [Sabik’s throat](../Examples/README.md#193-sabik-venturi) without moving either flange.
 - Choose [T-bone reliefs](sketching.md#cut-a-t-bone-pocket) along X or Y to protect the webs between adjacent slots. Compare the two layouts on [Saiph](../Examples/README.md#194-saiph-mortise-plate).
+
+### Ring gears and angled patterns
+
 - Cut [helical or herringbone teeth inside a ring](solid-modeling.md#build-a-helical-ring-gear). In [Dabih](../Examples/README.md#195-dabih-planetary-drive), one parameter reverses all five gears’ chevrons.
 - [Rotate a rectangular sketch pattern](sketching.md#rotate-a-rectangular-sketch-pattern) while keeping the copies parallel. One angle tilts [Rukbat’s two vent banks](../Examples/README.md#196-rukbat-vent-panel) in opposite directions.
 - [Rotate rectangular solid patterns](solid-modeling.md#rotate-a-rectangular-solid-pattern) for holes, extrusions, revolutions and bodies. [Furud](../Examples/README.md#197-furud-index-plate) keeps twelve controls aligned with their bores as the rows change slope.
 - [Angle a linear feature repeat](solid-modeling.md#angle-a-linear-feature-repeat) to turn a row of existing holes, pockets, or bosses. [Acamar](../Examples/README.md#198-acamar-cooling-bridge) pairs each raised fin with a matching recessed inlay.
+
+## Keep exploring the 0.5.0 models
+
+[Gear trains](#check-a-planetary-drive) · [Shaft fits](#fit-a-shaft-to-a-hub) · [Coils](#wind-a-spring-or-tube) · [Patterns](#space-parts-along-a-route) · [Sketch profiles](#steer-a-cut-with-an-angle) · [Walls and fillets](#shape-a-wall-or-a-grip) · [Workspace and motion](#try-the-050-workspace)
 
 ## Check a planetary drive
 

@@ -6,7 +6,7 @@
 
 ## Choose a modeling tool
 
-Press **⌘K** in the Solid workspace to find a command. For an existing part, select the operation in the feature history and use **Edit Feature**. The [0.5.0 tour](whats-new.md) shows the changes on finished models.
+Press **⌘K** in the Solid workspace to find a command. For an existing part, select the operation in the feature history and use **Edit Feature**. The [0.6.0 tour](whats-new.md) shows the changes on finished models.
 
 | Design task | Start here | Decide what moves or stays fixed |
 | --- | --- | --- |
@@ -193,7 +193,7 @@ The swatches show the color and a preview of the highlights. Choose **Default** 
 
 ![MacCad close-up of parallel brush marks on a titanium washer and fine stippling on a nylon washer](screenshots/titanium-nylon.png)
 
-**Brushed Titanium** and **Textured Nylon** show fine detail as you zoom in. At a distance the grain fades to keep edges clear. The new finishes, including **Satin Bronze**, **Polished Gold**, **Anodized Black**, **Anodized Red**, **Ceramic Ivory** and **Racing Enamel**, require a build after 0.5.0. [Compare finishes through MCP](mcp.md#compare-body-finishes).
+**Brushed Titanium** and **Textured Nylon** show fine detail as you zoom in. At a distance the grain fades to keep edges clear. The new finishes, including **Satin Bronze**, **Polished Gold**, **Anodized Black**, **Anodized Red**, **Ceramic Ivory** and **Racing Enamel**, require MacCad 0.6.0 or later. [Compare finishes through MCP](mcp.md#compare-body-finishes).
 
 Choose **Custom Finish…** to fine-tune a preset or edit an existing custom finish. A custom finish copies the color, metallic value and roughness. Choose the named preset to retain its machining marks or clear layer. Choose an opaque color or type a six-digit sRGB value like **#FFA811**. **Metallic** shifts from painted plastic at 0% toward reflective metal at 100%. Low **Roughness** gives sharp highlights. Raise it for a satin or matte finish. The viewport previews each change. Choose **Apply** to keep it in one undo step or **Cancel** to leave the part alone.
 
@@ -435,7 +435,7 @@ The ends are cut perpendicular to the wire. The tool models the winding with pla
 
 ### Wind a rectangular strip
 
-A strip spring can have a wide radial face and closely spaced turns. Try [Hamal Strip Spring](../Examples/README.md#167-hamal-strip-spring) in a build after 0.5.0.
+A strip spring can have a wide radial face and closely spaced turns. Try [Hamal Strip Spring](../Examples/README.md#167-hamal-strip-spring) in MacCad 0.6.0.
 
 1. Choose **Helical Coil → Section → Rectangular Strip**. This section uses a cylindrical winding with constant pitch.
 2. Set **Mean Diameter** to **36 mm**, **Strip Width** to **8 mm** and **Strip Thickness** to **2 mm**. Width runs radially. Thickness runs across the other side of the rectangle, perpendicular to the winding’s centerline. The center opening measures **28 mm** across.
@@ -659,7 +659,7 @@ Turn off **Set Pitch** to distribute the same count evenly across the whole path
 
 ### Vary path pattern pitch
 
-Use **Vary Pitch** to spread carriers out as they travel along a guide. This option is in builds after 0.5.0.
+Use **Vary Pitch** to spread carriers out as they travel along a guide. This option requires MacCad 0.6.0 or later.
 
 1. In **Path Pattern**, choose at least three **Instances**. Turn on **Set Pitch**, then **Vary Pitch**.
 2. Enter **Start Pitch** for the distance from position 1 to 2, and **End Pitch** for the last interval. MacCad increases or decreases each successive interval by the same amount. With five positions and pitches of 8 and 14 mm, the gaps are 8, 10, 12 and 14 mm. Position 5 is **44 mm** along the route.

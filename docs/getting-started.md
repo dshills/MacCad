@@ -16,14 +16,14 @@ Start with **Almach Twin Helix**. One dimension changes the silhouette of both w
 | --- | --- |
 | ![Copper and silver tubes taper inward around a central spindle](../Examples/screenshots/163-almach.png) | ![The same tubes flare outward above the blue base](../Examples/screenshots/163-almach-flared.png) |
 
-The models are a separate download. For MacCad 0.5.0, [download the matching repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.5.0.zip), unzip it and open the **Examples** folder. If you already have this checkout, use its **Examples** folder directly.
+The models are a separate download. For MacCad 0.6.0, [download the matching repository ZIP](https://github.com/dshills/MacCad/archive/refs/tags/v0.6.0.zip), unzip it and open the **Examples** folder. If you already have this checkout, use its **Examples** folder directly.
 
 1. In Finder, select **163 Almach Twin Helix.maccad** and press **⌘D**. Keep the whole package together. In MacCad, choose **File → Open** and select the duplicate.
 2. Choose **Model → Parameters…**. Set `crown` to **80 mm** and choose **Preview**. The tubes now wind around a cylinder. Choose **Apply**.
 3. Repeat with **108 mm**. Compare the shape with the image on the right. [See how the tube length changes](whats-new.md#wind-a-spring-or-tube).
 4. Press **⌘Z** to return to the cylinder, or **⌘S** to keep the current shape in your copy. The original model remains available for another run.
 
-If Finder shows a folder containing `manifest.json`, open the enclosing `.maccad` package from MacCad. If an older app rejects a newer feature, use the [matching release](https://github.com/dshills/MacCad/releases/tag/v0.5.0) or [build the same revision](development.md#build-and-test). Keep a copy before saving changes for use with older versions.
+If Finder shows a folder containing `manifest.json`, open the enclosing `.maccad` package from MacCad. If an older app rejects a newer feature, use the [matching release](https://github.com/dshills/MacCad/releases/tag/v0.6.0) or [build the same revision](development.md#build-and-test). Keep a copy before saving changes for use with older versions.
 
 ### Light the twin helix
 
@@ -85,6 +85,8 @@ Open **Model → Parameters…**, enter the dimensions, then choose **Preview** 
 Choose **Help → Start MacCad Tutorial**. MacCad opens a new practice document with an illustrated guide above the live workspace. Follow the steps using the regular tools or use the guide’s action buttons to create the sketch, extrude the plate, and inspect the opening in Blueprint and Section. **Exit Tutorial** hides the guide and leaves the document open. Use **File → Save** to keep the practice part.
 
 ## Build an editable bracket
+
+![Illustration of a bracket passing from a pencil sketch to an editable CAD model](illustrations/bracket-handoff.png)
 
 1. Choose the XY datum and click **New Sketch** beside the datum picker. In **Precision tools**, add a 60 × 40 mm dimensioned rectangle and a 10 mm **Centered Circle**. This creates a construction diagonal and constrains the hole center to its midpoint. Finish the sketch.
 2. Choose **Extrude**, preview 8 mm, and apply. The inspector should show one solid and approximately 18,571.681 mm³.
