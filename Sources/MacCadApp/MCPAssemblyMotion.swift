@@ -14,6 +14,10 @@ extension MacCadMCP {
                 "parentBodyID": joint.parent.bodyID.description, "childBodyID": joint.child.bodyID.description
             ]
             item["diagnostic"] = part.assembly.diagnostics[joint.id]
+            if let lead = joint.leadMMPerTurn {
+                item["leadMMPerTurn"] = lead
+                item["axialOffsetMM"] = joint.axialOffset(at: joint.position)
+            }
             motions.append(item)
         }
         for drive in manifest.screwDrives {
@@ -54,10 +58,14 @@ extension MacCadMCP {
             let joint = configuration.joints[index]
             configuration.joints[index] = try joint.withPosition(target)
             receipt["previousPosition"] = joint.position
+            if let lead = joint.leadMMPerTurn {
+                receipt["leadMMPerTurn"] = lead
+                receipt["axialOffsetMM"] = joint.axialOffset(at: target)
+            }
             moving = AssemblyJoint.movingBodies(from: joint.child.bodyID, with: configuration, in: part)
             unit = joint.kind == .slider ? "mm" : "rad"
         } else {
-            throw MCPFailure("Choose the ID of a saved hinge, slider or screw drive from maccad_list_motions.")
+            throw MCPFailure("Choose the ID of a saved hinge, slider, helical joint or screw drive from maccad_list_motions.")
         }
         receipt["unit"] = unit
         return MotionChange(id: id, unit: unit, configuration: configuration, movingBodyIDs: moving, receipt: receipt)
@@ -86,16 +94,17 @@ extension MacCadMCP {
 
     private static var jointArguments: Object {
         return ["revision": integer, "name": string, "kind": choice(AssemblyJoint.Kind.allCases.map(\.rawValue)),
-                "parent": jointFace, "child": jointFace, "parentEdge": string, "childEdge": string, "position": number, "minimum": number, "maximum": number]
+                "parent": jointFace, "child": jointFace, "parentEdge": string, "childEdge": string, "position": number,
+                "minimum": number, "maximum": number, "leadMMPerTurn": number]
     }
 
     static var createJointTool: Tool {
-        tool("create_joint", "Preview a fixed joint, hinge or slider. Choose parent and child planar face selectors from maccad_get_topology in authored space. Optionally choose parentEdge and childEdge from maccad_get_joint_edges. Position and limits use radians for hinges and mm for sliders. Apply or cancel the plan.",
+        tool("create_joint", "Preview a fixed, hinge, slider or helical joint. Choose parent and child planar face selectors from maccad_get_topology in authored space. Optionally choose parentEdge and childEdge from maccad_get_joint_edges. Position and limits use radians for hinge and helical, mm for slider. Helical requires signed leadMMPerTurn along the parent normal. Defaults to 0 through 2π radians. Apply or cancel the plan.",
              jointArguments, requiring: ["revision", "name", "kind", "parent", "child"])
     }
 
     static var editJointTool: Tool {
-        tool("edit_joint", "Preview changes to a saved joint by ID. Supply only changed fields. Anchor selectors use authored space. Set parentEdge or childEdge to an outer edge reference or auto to recalculate. A new kind resets position and limits to its defaults unless explicitly supplied. Apply or cancel the plan.",
+        tool("edit_joint", "Preview changes to a saved joint by ID. Supply only changed fields. Anchor selectors use authored space. Set parentEdge or childEdge to an outer edge reference or auto to recalculate. A new kind resets position and limits to its defaults unless explicitly supplied. Switching to helical requires signed leadMMPerTurn. Apply or cancel the plan.",
              jointArguments.merging(["jointID": string]) { _, value in value }, requiring: ["revision", "jointID"])
     }
 
@@ -110,10 +119,14 @@ extension MacCadMCP {
         item["parentEdge"] = joint.parent.clockingEdgeKey
         item["childEdge"] = joint.child.clockingEdgeKey
         if joint.kind != .fixed {
-            item["unit"] = joint.kind == .hinge ? "rad" : "mm"
+            item["unit"] = joint.kind.isAngular ? "rad" : "mm"
             item["position"] = joint.position
             item["minimum"] = joint.minimum
             item["maximum"] = joint.maximum
+            if let lead = joint.leadMMPerTurn {
+                item["leadMMPerTurn"] = lead
+                item["axialOffsetMM"] = joint.axialOffset(at: joint.position)
+            }
         }
         item["diagnostic"] = part.assembly.diagnostics[joint.id]
         return item
@@ -151,7 +164,8 @@ extension MacCadMCP {
         return try AssemblyJoint(id: prior?.id ?? CADID(), name: name, kind: kind, parent: parent, child: child,
                                  position: args.optional("position") ?? existing?.position ?? 0,
                                  minimum: args.optional("minimum") ?? existing?.minimum ?? defaults.lowerBound,
-                                 maximum: args.optional("maximum") ?? existing?.maximum ?? defaults.upperBound)
+                                 maximum: args.optional("maximum") ?? existing?.maximum ?? defaults.upperBound,
+                                 leadMMPerTurn: args.optional("leadMMPerTurn") ?? existing?.leadMMPerTurn)
     }
 
     func jointStep(_ command: MacCadModelingPlan.Command, args: Arguments, history: PartHistory,

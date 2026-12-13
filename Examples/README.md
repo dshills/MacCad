@@ -13,6 +13,8 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | Fold and punch stock | [Drive the Phoenix bends](#47-phoenix-folded-heat-sink) | [Clip and notch Merope](#123-merope-roller-cradle) |
 | Form a return | [Fold Maia’s open hems](#126-maia-cassette-rack) | [Curl the Calypso hinge](#130-calypso-hinge) |
 | Hollow curved stock | [Shell the Polaris dome](#124-polaris-sensor-dome) | [Open both ends of Adhara](#127-adhara-spherical-coupling) |
+| Shape an edge or surface | [Move a fillet’s middle radius](#131-vega-contour-rail) | [Thicken a sleeve and round a shell](#133-vela-sleeve-carrier) |
+| Combine rotation and lift | [Drive a helical joint](#132-carina-helical-dial) | [Move a matching nut](#try-the-meridian-screw-lift) |
 | Route a duct | [Sweep Izar’s trapezoid](#115-izar-radial-diffuser) | [Control Canopus with two rails](#129-canopus-offset-manifold) |
 | Check moving parts | [Set the minimum gap on Ara](#61-ara-clearance-tower) | [Find the closest approach on Acrux](#128-acrux-incline-gauge) |
 | Set up a Studio shot | [Aim the Alcyone camera](#aim-the-camera-on-alcyone) | [Project light in Mirach’s mirror](#121-mirach-shadow-theater) |
@@ -1606,3 +1608,34 @@ Change `flare` from **12 to −12 mm**. Both flanges stay put. In **Section** at
 | [![Section through the open knuckle and spindle](screenshots/130-calypso-section.png)](screenshots/130-calypso-section.png) | [![The straight tail turns down toward the leaf](screenshots/130-calypso-wrapped.png)](screenshots/130-calypso-wrapped.png) |
 
 Cut a **Section** at **Y = 54 mm** and change `wrap_angle` from **240° to 300°**. Select the bend in **Blank Layout…**. The open arc shrinks from **120° to 60°** and the blank grows from **147.832 to 163.540 mm**. Measure **Hinge leaf** to **Hollow spindle** to check that the clearance stays **1.5 mm**.
+
+### 131 Vega Contour Rail
+
+[Editable rail](131%20Vega%20Contour%20Rail.maccad) · [Add a middle radius](../docs/solid-modeling.md#add-a-middle-radius)
+
+| 50% along the edge | 35% along the edge |
+| --- | --- |
+| [![A variable fillet centered on the long front edge](screenshots/131-vega.png)](screenshots/131-vega.png) | [![The broadest portion of the blend shifts to the left](screenshots/131-shifted.png)](screenshots/131-shifted.png) |
+
+Choose **Crowned rail → Edit Feature**, change **Position (%)** from **50 to 35** and preview the result. The 14 mm radius moves from 60 to 42 mm along the rail. The end radii stay at 2 and 4 mm.
+
+### 132 Carina Helical Dial
+
+[Editable dial](132%20Carina%20Helical%20Dial.maccad) · [Helical joints and travel checks](../docs/assembly-motion.md#turn-and-lift-the-carina-dial)
+
+| 90° · 3 mm rise | 180° · 6 mm rise |
+| --- | --- |
+| [![A brass pointer and blue rotor at a quarter turn](screenshots/132-carina.png)](screenshots/132-carina.png) | [![A low viewing angle reveals the raised rotor](screenshots/132-lift.png)](screenshots/132-lift.png) |
+
+Open **Model → Assembly Motion…** and select **Dial lift**. Change the angle from **90° to 180°** and preview. The rotor turns another 90° and rises 3 mm. Select **Adaptive → Check Travel** to see axial offsets along the path.
+
+### 133 Vela Sleeve Carrier
+
+[Editable carrier](133%20Vela%20Sleeve%20Carrier.maccad) · [Thicken a face](../docs/solid-modeling.md#thicken-a-face) · [Round an outer shell](../docs/solid-modeling.md#round-the-corners-of-an-outward-shell) · [MCP](../docs/mcp.md#thicken-one-surface-or-round-an-outer-shell)
+
+| 3 mm sleeve · 4 mm tray | 6 mm sleeve · 7 mm tray |
+| --- | --- |
+| [![Two rows of copper and blue sleeves in a rounded carrier](screenshots/133-vela.png)](screenshots/133-vela.png) | [![Narrower bore in the front left sleeve and a wider blue tray rim](screenshots/133-vela-thick.png)](screenshots/133-vela-thick.png) |
+
+1. Edit **Sleeve 1 skin** and increase **Wall Thickness** from **3 to 6 mm**. The bore narrows from Ø26 to Ø20 mm. The outside diameter stays at 32 mm and the band still fits.
+2. Edit **Roll outside corners** and increase **Wall Thickness** from **4 to 7 mm**. The tray grows from 128 to 134 mm wide. Its corner radius grows with the wall while the 120 mm cavity stays fixed.

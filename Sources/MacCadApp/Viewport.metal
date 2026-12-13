@@ -398,31 +398,10 @@ fragment float4 studioBackdropFragment(float4 position [[position]],
     return float4(mix(start.rgb, end.rgb, amount) + (noise - 0.5) / 255.0, 1);
 }
 
-fragment float4 blueprintContourFragment(float4 position [[position]],
-                                         depth2d<float, access::read> depth [[texture(0)]],
-                                         constant float4 &ink [[buffer(0)]],
-                                         constant int2 &dividerAndWidth [[buffer(1)]]) {
-    const int2 pixel = int2(position.xy);
-    if (depth.read(uint2(pixel)) == 1) { discard_fragment(); }
-    // Follow the inside of the visible silhouette without treating a viewport border or divider as background.
-    const int radius = dividerAndWidth.y;
-    const int2 neighbors[] = {int2(-radius, 0), int2(radius, 0), int2(0, -radius), int2(0, radius)};
-    const int2 limit = int2(depth.get_width(), depth.get_height());
-    for (const int2 delta : neighbors) {
-        const int2 sample = pixel + delta;
-        if (sample.x >= dividerAndWidth.x && sample.y >= 0 && all(sample < limit)
-            && depth.read(uint2(sample)) == 1) {
-            return ink;
-        }
-    }
-    discard_fragment();
-    return float4(0);
-}
-
 struct BlueprintStroke {
     float4 position [[position]];
     float2 strokePosition [[sample_no_perspective]];
-    float2 lengthAndRadius [[flat]];
+    float3 lengthRadiusFringe [[flat]];
     float2 depths [[flat]];
     float3 start [[flat]];
     float3 end [[flat]];
@@ -448,7 +427,8 @@ vertex BlueprintStroke blueprintStrokeVertex(const device Vertex *vertices [[buf
     const float2 pixelsPerClip = viewportAndRadius.xy * 0.5;
     const float2 delta = (lastClip.xy - firstClip.xy) * pixelsPerClip;
     const float length = metal::length(delta);
-    const float radius = viewportAndRadius.z;
+    const float fringe = viewportAndRadius.w;
+    const float radius = viewportAndRadius.z + fringe;
     if (length <= 1e-4) { return {float4(2, 2, 2, 1), {}, {}, {}, {}, {}}; }
 
     const float2 direction = delta / length;
@@ -463,7 +443,7 @@ vertex BlueprintStroke blueprintStrokeVertex(const device Vertex *vertices [[buf
     // segment. A cap must not extrapolate past the endpoint's depth.
     const float nearDepth = clamp(min(depths.x, depths.y), 0.0, 1.0);
     return {float4(clipXY, nearDepth, 1), float2(along + (farEnd ? length : 0), across),
-            float2(length, radius), depths, start, end};
+            float3(length, radius, fringe), depths, start, end};
 }
 
 struct BlueprintStrokePixel {
@@ -474,25 +454,39 @@ struct BlueprintStrokePixel {
 fragment BlueprintStrokePixel blueprintStrokeFragment(BlueprintStroke stroke [[stage_in]],
                                                        constant float4 &tint [[buffer(0)]],
                                                        constant float4 &section [[buffer(1)]]) {
-    const float along = clamp(stroke.strokePosition.x, 0.0, stroke.lengthAndRadius.x);
+    const float along = clamp(stroke.strokePosition.x, 0.0, stroke.lengthRadiusFringe.x);
     const float2 fromCenter = stroke.strokePosition - float2(along, 0);
-    if (dot(fromCenter, fromCenter) > stroke.lengthAndRadius.y * stroke.lengthAndRadius.y) { discard_fragment(); }
+    if (dot(fromCenter, fromCenter) > stroke.lengthRadiusFringe.y * stroke.lengthRadiusFringe.y) { discard_fragment(); }
 
-    const float fraction = along / stroke.lengthAndRadius.x;
+    const float fraction = along / stroke.lengthRadiusFringe.x;
     const float3 world = mix(stroke.start, stroke.end, fraction);
     if (dot(section, float4(world, 1)) < 0) { discard_fragment(); }
     const float depth = mix(stroke.depths.x, stroke.depths.y, fraction);
     if (depth < 0 || depth > 1) { discard_fragment(); }
-    return {tint, depth};
+    // MSAA resolves each sample independently. Without multisampling, integrate
+    // a one-pixel filter around the same centerline, including the round caps.
+    float coverage = 1;
+    if (stroke.lengthRadiusFringe.z > 0) {
+        const float outer = stroke.lengthRadiusFringe.y;
+        const float distance = length(fromCenter);
+        coverage = saturate(outer - distance) - saturate(1 - outer - distance);
+    }
+    return {float4(tint.rgb, tint.a * coverage), depth};
 }
 
-fragment float4 blueprintAntialiasedContourFragment(float4 position [[position]],
-                                                   uint sampleIndex [[sample_id]],
-                                                   depth2d_ms<float, access::read> depth [[texture(0)]],
-                                                   constant float4 &ink [[buffer(0)]],
-                                                   constant float4 &dividerScaleAndWeight [[buffer(1)]]) {
+static float blueprintDepth(depth2d<float, access::read> depth, uint2 pixel, uint) {
+    return depth.read(pixel);
+}
+
+static float blueprintDepth(depth2d_ms<float, access::read> depth, uint2 pixel, uint sampleIndex) {
+    return depth.read(pixel, sampleIndex);
+}
+
+// Use one contour kernel for both the live view and large single-sample PNGs.
+template<typename Depth>
+static float4 blueprintContour(float4 position, uint sampleIndex, Depth depth, float4 ink, float4 dividerScaleAndWeight) {
     const int2 pixel = int2(position.xy);
-    if (depth.read(uint2(pixel), sampleIndex) == 1) { discard_fragment(); }
+    if (blueprintDepth(depth, uint2(pixel), sampleIndex) == 1) { discard_fragment(); }
 
     // Measure inward from uncovered samples of the same sample index. Weigh
     // radial distance rather than favoring the horizontal and vertical axes.
@@ -509,7 +503,7 @@ fragment float4 blueprintAntialiasedContourFragment(float4 position [[position]]
             if (squared == 0 || squared >= nearestSquared) { continue; }
             const int2 neighbor = pixel + offset;
             if (any(neighbor < first) || any(neighbor >= end)) { continue; }
-            if (depth.read(uint2(neighbor), sampleIndex) == 1) {
+            if (blueprintDepth(depth, uint2(neighbor), sampleIndex) == 1) {
                 if (squared <= width * width) { return ink; }
                 nearestSquared = squared;
             }
@@ -518,6 +512,21 @@ fragment float4 blueprintAntialiasedContourFragment(float4 position [[position]]
     const float coverage = saturate(reach - sqrt(nearestSquared));
     if (coverage <= 0) { discard_fragment(); }
     return float4(ink.rgb, ink.a * coverage);
+}
+
+fragment float4 blueprintContourFragment(float4 position [[position]],
+                                         depth2d<float, access::read> depth [[texture(0)]],
+                                         constant float4 &ink [[buffer(0)]],
+                                         constant float4 &dividerScaleAndWeight [[buffer(1)]]) {
+    return blueprintContour(position, 0, depth, ink, dividerScaleAndWeight);
+}
+
+fragment float4 blueprintAntialiasedContourFragment(float4 position [[position]],
+                                                   uint sampleIndex [[sample_id]],
+                                                   depth2d_ms<float, access::read> depth [[texture(0)]],
+                                                   constant float4 &ink [[buffer(0)]],
+                                                   constant float4 &dividerScaleAndWeight [[buffer(1)]]) {
+    return blueprintContour(position, sampleIndex, depth, ink, dividerScaleAndWeight);
 }
 
 fragment float4 blueprintCompositeFragment(float4 position [[position]],

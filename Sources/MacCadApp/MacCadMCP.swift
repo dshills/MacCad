@@ -156,14 +156,14 @@ struct MacCadMCP {
              requiring: ["revision", "featureID"]),
         tool("edit_shell", "Preview changes to an enabled Shell by featureID. Set thickness or enclosure floorThickness in mm or by length formula. linkFloor restores a shared thickness. Supply openings as a complete replacement using get_topology beforeFeatureID. Sealed methods clear openings and General Offset clears an independent floor.",
              ["revision": integer, "featureID": string, "thickness": modelDimension, "floorThickness": modelDimension,
-              "linkFloor": boolean, "method": choice(["enclosure", "offset", "outward", "sealedInward", "sealedOutward"]),
+              "linkFloor": boolean, "method": choice(["enclosure", "offset", "outward", "sealedInward", "sealedOutward", "thickenInward", "thickenOutward", "roundedOutward"]),
               "openings": ["type": "array", "items": faceSelector, "minItems": 1, "maxItems": ShellParameters.maxOpenings] as Object],
              requiring: ["revision", "featureID"]),
-        tool("shell", "Hollow a solid. Supply body alone for sealedInward (keep outside size) or sealedOutward (keep inside fit). Use a planar, cylindrical or conical opening for offset and outward. A hollow circular elbow under 180 degrees also accepts one torus opening without additionalOpenings. Choose enclosure for a planar opening in analytic stock, including straight or uniformly drafted convex polygons with 3 to 16 sides, with optional floorThickness or use offset (inward) or outward (preserve the cavity) for uniform thickness with up to 15 additionalOpenings on the same body. Lengths in mm. Bind thickness and an enabled floorThickness through formulas.",
+        tool("shell", "Hollow a solid. For thickenInward or thickenOutward, supply exactly one opening to retain as a surface and thicken into a replacement solid. roundedOutward blends convex corners with the wall radius. Supply body alone for sealedInward (keep outside size) or sealedOutward (keep inside fit). Use a planar, cylindrical or conical opening for offset and outward. A hollow circular elbow under 180 degrees also accepts one torus opening without additionalOpenings. Choose enclosure for a planar opening in analytic stock, including straight or uniformly drafted convex polygons with 3 to 16 sides, with optional floorThickness or use offset (inward) or outward (preserve the cavity) for uniform thickness with up to 15 additionalOpenings on the same body. Lengths in mm. Bind thickness and an enabled floorThickness through formulas.",
              ["revision": integer, "body": string, "opening": faceSelector, "thickness": number, "floorThickness": number,
               "formulas": modelingObject(["thickness": string, "floorThickness": string], requiring: []),
               "additionalOpenings": ["type": "array", "items": faceSelector, "maxItems": ShellParameters.maxOpenings - 1] as Object,
-              "method": choice(["enclosure", "offset", "outward", "sealedInward", "sealedOutward"]), "name": string, "preview": boolean],
+              "method": choice(["enclosure", "offset", "outward", "sealedInward", "sealedOutward", "thickenInward", "thickenOutward", "roundedOutward"]), "name": string, "preview": boolean],
              requiring: ["revision", "thickness"]),
         tool("sheet_metal", "Create a constant-width strip with circular bends. Pass numbers or parameter expressions in mm, degrees and unitless K. One signed bend between runs, positive toward +Z. Use runBasis tangent (default) or outside for leg lengths to virtual outside corners. Use bendRadii and bendKFactors rows to override insideRadius and kFactor by one-based bend number. Use one of K, bendAllowances with bend and allowance (developed length), or bendDeductions with bend and deduction (twice the outside setback minus allowance) per bend. Punches use one-based run, along, across and diameter. Use alongFrom start (default), end, outsideStart or outsideEnd and acrossFrom near (Y=0, default) or far (Y=width). Ring centers use the same references. Pitch and angle signs stay in sheet coordinates. For slotAlong or slotAcross set kind and centerDistance between the semicircular ends. For window pass overall windowLength along the run, windowWidth across it and diameter for the corner arcs. Set diameter to zero for square corners. For notch set across to zero, windowLength along the edge, windowWidth for depth and diameter for corner arcs (zero for square, equal to length for a U-slot). For vNotch use the same length and depth with diameter and across both zero. Select acrossFrom near or far. Use ±180 degrees for an open hem with openHemGap twice the inside radius. Turn farther up to ±359 degrees for a curl. Keep the legs apart. Outside lengths for hems and curls reach the nose. Read curlOpeningDegrees for the remaining arc. For cornerClip use zero along, across and diameter, no pattern, and the first start or last end with near or far. windowLength sets the across setback and windowWidth the along setback. For endNotch or endVNotch set along to zero and alongFrom to start on the first run or end on the last. Place across the edge with across. Window length spans the mouth and width sets depth. Use one column with no row offset. Repeat near and far notches in one unrotated row only. For hexagon use diameter across flats. A corner points along the run. Use rotationDegrees for the signed rotation of a hexagon, slot or window about its center before patterning. Repeat with grid columns along the run and rows across it, including the first punch. Use nonzero alongPitch and acrossPitch only on repeated axes. Negative values step toward the run start or Y=0. Use rowOffset for staggered rows and grid.angleDegrees to turn the grid about its seed without rotating the punches. Alternatively set ring with count, centerAlong and centerAcross and optional signed sweepDegrees. Full turns default to 360, partial arcs include both ends. Set rotateCopies true in ring to turn slots or windows with the pattern. Default is parallel. On a punch, skip lists omitted one-based positions from 2 onward, counting along rows first or around the sweep. Limit 64 positions per pattern and 64 active openings. Returns flat length, width and bend stations in mm.",
              ["revision": integer, "name": string, "preview": boolean, "width": modelDimension, "thickness": modelDimension,
@@ -304,14 +304,14 @@ struct MacCadMCP {
         createScrewDriveTool, editScrewDriveTool,
         tool("remove_screw_drive", "Preview removing a drive. Use keepPose true to detach both members with editable moves or false to restore their authored placements. Apply or cancel the plan.",
              ["revision": integer, "driveID": string, "keepPose": boolean], requiring: ["revision", "driveID", "keepPose"]),
-        tool("list_joints", "List saved fixed joints, hinges and sliders with their anchors, limits and diagnostics.", readOnly: true),
+        tool("list_joints", "List saved fixed joints, hinges, sliders and helical joints with their anchors, limits and diagnostics.", readOnly: true),
         jointEdgesTool, createJointTool, editJointTool,
         tool("remove_joint", "Preview removing a joint. Set keepPose to true to detach with an editable Move, or false to restore the authored pose. Apply or cancel the plan.",
              ["revision": integer, "jointID": string, "keepPose": boolean], requiring: ["revision", "jointID", "keepPose"]),
-        tool("list_motions", "List saved hinges, sliders and screw drives with current positions, units, travel limits and any diagnostics.", readOnly: true),
-        tool("set_motion", "Preview an absolute position on a saved motion from maccad_list_motions. Use mm for sliders and radians for hinges or screw drives. Check travel separately for collisions. Apply or cancel the returned plan.",
+        tool("list_motions", "List saved hinges, sliders, helical joints and screw drives with current positions, units, travel limits and any diagnostics.", readOnly: true),
+        tool("set_motion", "Preview an absolute position on a saved motion from maccad_list_motions. Use mm for sliders and radians for hinges, helical joints or screw drives. Check travel separately for collisions. Apply or cancel the returned plan.",
              ["motionID": string, "target": number, "revision": integer], requiring: ["motionID", "target", "revision"]),
-        tool("check_travel", "Check a saved joint or screw drive without changing the model. Use millimeters for a slider and radians for a hinge or screw drive. Adaptive checks return travelStatus and intervals. Optional minimumClearanceMM checks a running gap for pairs involving moving bodies. With a positive gap, clearanceBodyID limits the gap to pairs involving that active body. All moving pairs still check for overlap. Zero checks only volume overlap. Only clear verifies every interval. Unresolved or sampledOnly can miss collisions.",
+        tool("check_travel", "Check a saved joint or screw drive without changing the model. Use millimeters for a slider and radians for a hinge, helical joint or screw drive. Adaptive checks return travelStatus and intervals. Optional minimumClearanceMM checks a running gap for pairs involving moving bodies. With a positive gap, clearanceBodyID limits the gap to pairs involving that active body. All moving pairs still check for overlap. Zero checks only volume overlap. Only clear verifies every interval. Unresolved or sampledOnly can miss collisions.",
              ["motionID": string, "target": number, "adaptive": boolean, "minimumClearanceMM": number, "clearanceBodyID": string, "revision": integer],
              requiring: ["motionID", "target", "revision"], readOnly: true),
         tool("shop_drawing", "Show, save, or export a body-specific shop drawing. Set useCurrentSection to copy the assembled viewport section. Choose PDF, SVG, or DXF with the export path extension.",
@@ -1168,7 +1168,7 @@ struct MacCadMCP {
     private func shell(_ args: Arguments, in part: PartEvaluation) throws -> Feature {
         let method: String = try args.optional("method") ?? "enclosure"
         let direction = ShellParameters.Method(rawValue: method)
-        guard direction != nil || method == "enclosure" else { throw MCPFailure("Choose enclosure, offset, outward, sealedInward or sealedOutward.") }
+        guard direction != nil || method == "enclosure" else { throw MCPFailure("Choose a supported shell or face thickening method.") }
         let parameters = try ShellParameters(thickness: args.required("thickness"), floorThickness: args.optional("floorThickness"),
                                              method: direction)
         let version: BodyVersion
@@ -1186,7 +1186,7 @@ struct MacCadMCP {
             inputs = [.target(version), opening.input]
             if args.values["additionalOpenings"] != nil {
                 let extra = try args.array("additionalOpenings")
-                guard direction != nil, extra.count < ShellParameters.maxOpenings else {
+                guard direction != nil, direction?.isThickening == false, extra.count < ShellParameters.maxOpenings else {
                     throw MCPFailure("Use offset or outward for up to 15 additional openings.")
                 }
                 var seen: Set<String> = [opening.key]
@@ -2176,6 +2176,7 @@ struct MacCadMCP {
                                                           minimumClearance: minimum, clearanceBodyID: clearanceBodyID)
         try Task.checkCancellation()
         guard evaluation == doc.part.evaluationID else { throw MCPFailure("The model changed. Check travel again.") }
+        let helical = move.configuration.joints.first { $0.id == move.id && $0.kind == .helical }
         let results: [Object] = samples.map { sample in
             let overlaps: [Object] = sample.report.overlaps.map {
                 ["firstBody": $0.firstBodyID.description, "secondBody": $0.secondBodyID.description, "volumeMM3": $0.volume]
@@ -2192,7 +2193,9 @@ struct MacCadMCP {
             let shortfalls: [Object] = sample.report.shortfalls.map {
                 ["firstBody": $0.firstBodyID.description, "secondBody": $0.secondBodyID.description, "distanceMM": $0.distance]
             }
-            return ["position": sample.value, "overlaps": overlaps, "issues": issues, "shortfalls": shortfalls]
+            var result: Object = ["position": sample.value, "overlaps": overlaps, "issues": issues, "shortfalls": shortfalls]
+            if let helical { result["axialOffsetMM"] = helical.axialOffset(at: sample.value) }
+            return result
         }
         let first = samples.first { !$0.report.overlaps.isEmpty }
         let intervals: [Object] = zip(samples, samples.dropFirst()).compactMap { a, b in

@@ -212,6 +212,8 @@ public enum AssemblyInterference {
         case linear
         /// Angles in radians. A screw drive can also translate its nut.
         case angular
+        /// The whole moving branch rotates and advances along the same axis.
+        case helical
     }
 
     /// Freeze all other controls and solve a single joint or screw against a fixed model.
@@ -241,9 +243,11 @@ public enum AssemblyInterference {
             }
         } else if let index = prepared.joints.firstIndex(where: { $0.id == id }), prepared.joints[index].kind != .fixed {
             let joint = prepared.joints[index]
-            sampling = adaptive ? (joint.kind == .slider ? .linear : .angular) : .quick
-            axialPosition = { joint.kind == .slider ? $0 : 0 }
-            let saved = baseline.joints.first(where: { $0.id == id })?.position ?? 0
+            if !adaptive { sampling = .quick }
+            else if joint.kind == .helical { sampling = .helical }
+            else { sampling = joint.kind == .slider ? .linear : .angular }
+            axialPosition = { joint.axialOffset(at: $0) }
+            let saved = baseline.joints.first(where: { $0.id == id && $0.kind == joint.kind })?.position ?? 0
             start = min(joint.maximum, max(joint.minimum, saved))
             end = joint.position
             moving = AssemblyJoint.movingBodies(from: joint.child.bodyID, with: prepared, in: before)
@@ -254,7 +258,7 @@ public enum AssemblyInterference {
                 return sample
             }
         } else {
-            throw SketchError.invalid("Choose a hinge, slider, or screw drive to check travel.")
+            throw SketchError.invalid("Choose a hinge, slider, helical joint, or screw drive to check travel.")
         }
         return try await checkMotion(from: start, to: end, moving: moving, sampling: sampling,
                                      gapRule: GapRule(minimum: minimumClearance, bodyID: clearanceBodyID), using: service) { value in
@@ -456,7 +460,7 @@ public enum AssemblyInterference {
     }
 
     private struct BoundsPose {
-        enum Motion { case fixed, translate, rotate }
+        enum Motion { case fixed, translate, rotate, helical }
         struct Body {
             let version: BodyVersion, solid: Solid, bounds: SolidProperties, motion: Motion, indexCount: Int
             let placement: AssemblyRigidPose
@@ -473,8 +477,9 @@ public enum AssemblyInterference {
             axialPosition = pose.axialPosition
             bodies = solids.map { body in
                 let translates = sampling == .linear || pose.translating.contains(body.id)
+                let motion: Motion = sampling == .helical ? .helical : (translates ? .translate : .rotate)
                 return Body(version: body.version, solid: body.scene.solid, bounds: body.scene.properties,
-                            motion: moving.contains(body.id) ? (translates ? .translate : .rotate) : .fixed,
+                            motion: moving.contains(body.id) ? motion : .fixed,
                             indexCount: body.scene.mesh.indices.count, placement: pose.placements[body.id] ?? .identity)
             }
         }
@@ -491,12 +496,15 @@ public enum AssemblyInterference {
                 displacement = abs(travel)
                 expected = .init(rotation: a.placement.rotation,
                                  translation: a.placement.translation + travel * axis.direction)
-            case .rotate:
+            case .rotate, .helical:
                 let span = abs(delta)
                 let u = simd_normalize(axis.direction)
                 let spin = simd_quatd(angle: delta, axis: u)
+                // Linear axial advance adds no curvature to the chord bound.
+                // It does contribute to the displacement bound used for gap checks.
+                let advance = a.motion == .helical ? travel : 0
                 expected = .init(rotation: spin * a.placement.rotation,
-                                 translation: axis.origin + spin.act(a.placement.translation - axis.origin))
+                                 translation: axis.origin + spin.act(a.placement.translation - axis.origin) + advance * u)
                 let radius = simd_length(simd_max(simd_abs(a.bounds.minimum - axis.origin),
                                                   simd_abs(a.bounds.maximum - axis.origin)))
                 // At each coordinate the arc deviates from its endpoint chord by
@@ -504,7 +512,7 @@ public enum AssemblyInterference {
                 // factor is zero along a coordinate-aligned rotation axis.
                 let projection = SIMD3(hypot(u.y, u.z), hypot(u.x, u.z), hypot(u.x, u.y))
                 pad = projection * (radius * span * span / 8)
-                displacement = radius * min(2, span)
+                displacement = hypot(radius * min(2, span), advance)
             }
             // A descendant outside the expected rigid branch invalidates the
             // motion bound. Account for the two equivalent quaternion signs.
@@ -558,8 +566,10 @@ public enum AssemblyInterference {
                             station = fraction
                             return .unresolved
                         }
-                        // A drilled ring may lack rotational symmetry while
-                        // every point on its bore still clears the rotor.
+                    }
+                    // Helical advance preserves radius but can change the gap to
+                    // a rotationally invariant stop. Only reuse the radial test.
+                    if (a.body.motion == .rotate || a.body.motion == .helical), b.body.motion == .fixed {
                         let left = try await radii(index), right = try await radii(other)
                         if max(left.lowerBound - right.upperBound, right.lowerBound - left.upperBound) > minimumClearance {
                             continue

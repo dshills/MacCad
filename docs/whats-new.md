@@ -1,10 +1,20 @@
 # What’s new in MacCad
 
-[README](../README.md) · [All 130 examples](../Examples/README.md) · [MCP guide](mcp.md)
+[README](../README.md) · [All 133 examples](../Examples/README.md) · [MCP guide](mcp.md)
 
 These exercises use the models and app from the same [source checkout](development.md#build-and-test). The packaged release may be older. Duplicate the entire `.maccad` package in Finder and open the copy with **File → Open**. To change a named dimension, choose **Model → Parameters…**, edit the value, then **Preview → Apply**.
 
 [Sheet metal](#roll-a-hinge-and-check-its-blank) · [Loft and Shell](#change-a-passage-while-keeping-its-connections-fixed) · [Motion](#catch-a-tight-spot-between-sampled-positions) · [Variants](#compare-two-versions-of-a-part) · [Studio](#save-the-shot-and-reproduce-it) · [MCP](#automate-the-same-checks)
+
+## Try the 0.5.0 workspace
+
+Open **MacCad → Settings…** to [choose a theme and how models open](getting-started.md#choose-tabs-and-a-theme). Try **Open in a new tab**, then open the three models below. Control-Tab cycles through them. Use **Window → Move Tab to New Window** to compare two side by side.
+
+| [Vega · variable fillet](../Examples/README.md#131-vega-contour-rail) | [Carina · helical joint](../Examples/README.md#132-carina-helical-dial) | [Vela · surface thickening](../Examples/README.md#133-vela-sleeve-carrier) |
+| --- | --- | --- |
+| ![Rail with a variable radius](../Examples/screenshots/131-vega.png) | ![Blue dial and brass pointer](../Examples/screenshots/132-carina.png) | ![Six sleeves in a rounded tray](../Examples/screenshots/133-vela.png) |
+
+In **Blueprint**, zoom in on the rims of Vega’s three holes to inspect the finer linework. On a large assembly, **Isolate Selection** and **Exit Isolation** can reuse Metal buffers for hidden parts. The renderer limits these spare buffers to 32 MiB per viewport.
 
 ## Roll a hinge and check its blank
 

@@ -2356,6 +2356,17 @@ def check_multi_shell(client, scratch):
 
     doc = client.call("new_document")["id"]
     stage(dict(args, method="outward", floorThickness=2), "failed")
+    stage(dict(args, method="thickenInward"), "failed")
+    for method, lower, upper in [("thickenInward", 7, 8), ("thickenOutward", 8, 9)]:
+        skin = stage(dict(opening=primary, method=method, thickness=1), "ready")
+        layer, = skin["bodies"]
+        assert math.isclose(layer["volumeMM3"], 280, abs_tol=1e-5)
+        assert math.isclose(layer["minimumMM"][2], lower, abs_tol=1e-5)
+        assert math.isclose(layer["maximumMM"][2], upper, abs_tol=1e-5)
+        call("cancel_plan", planId=skin["planId"])
+    rounded = stage(dict(args, method="roundedOutward"), "ready")
+    assert math.isclose(rounded["bodies"][0]["volumeMM3"], (68 + math.pi) * 8, abs_tol=1e-5)
+    call("cancel_plan", planId=rounded["planId"])
     ready = stage(dict(args, method="outward"), "ready")
     body = call("apply_plan", planId=ready["planId"])["bodies"][0]
     assert math.isclose(body["volumeMM3"], (22 * 16 - 20 * 14) * 8)
@@ -4806,6 +4817,9 @@ def check_typed_edge_finishes(client, scratch):
         failed = proof("fillet", "failed", radius=1, **settings)
         assert failed["completedSteps"] == 0, failed
         client.call("apply_plan", document=document, planId=failed["planId"], error=True)
+    for settings in ({"middleRadius": 2}, {"middlePercent": 40, "endRadius": 1}):
+        failed = proof("fillet", "failed", radius=1, **settings)
+        assert failed["completedSteps"] == 0, failed
     failed = proof("chamfer", "failed", distance=3, otherDistance=1, face={**top, "cap": "start"})
     assert failed["completedSteps"] == 0, failed
     assert client.call("get_model", document=document)["manifest"] == stock_model
@@ -4817,6 +4831,14 @@ def check_typed_edge_finishes(client, scratch):
         math.isclose(a, b, abs_tol=1e-8) for a, b in zip(point[1:], [0, 8]))]
 
     roundover_factor = 1 - math.pi / 4
+    # Even with matching ends the interior radius must change the volume.
+    crown = proof("fillet", radius=1, endRadius=1, middleRadius=2, middlePercent=40,
+                  startVertex=start, endVertex=end)
+    (rounded,) = crown["bodies"]
+    assert rounded["id"] == body and rounded["solidCount"] == 1, crown
+    # Integral of (1 + 3u² − 2u³)² from zero to one is 83/35 on each interval.
+    assert math.isclose(rounded["volumeMM3"], 1920 - 20 * (83 / 35) * roundover_factor, abs_tol=0.02), crown
+    client.call("cancel_plan", document=document, planId=crown["planId"])
     for tool, settings, removed in (
         ("fillet", {"radius": 1}, 20 * roundover_factor),
         ("fillet", {"radius": 1, "endRadius": 2, "startVertex": start, "endVertex": end}, (20 / 3) * 7 * roundover_factor),

@@ -53,6 +53,14 @@ Open **Views** in the Solid toolbar. Use **Inspect** for Blueprint and Section, 
 
 ![Split viewport showing a shaded flange on the left and its hatched section with the cutting plane controls on the right](screenshots/section-view.jpg)
 
+### Inspect small features in Blueprint
+
+1. Open the [Steel Bolt-Circle Flange](../Examples/03%20Steel%20Bolt-Circle%20Flange.maccad), choose **Top**, and turn on **Views → Blueprint**. Zoom over a hole on the right. The Ø8 mm countersink and Ø4 mm bore should stay distinct. Click the outer rim and orbit slightly to follow its diameter leader.
+2. In the [Rounded Aluminum Enclosure](../Examples/04%20Rounded%20Aluminum%20Enclosure.maccad), zoom over a corner. Look for a clear strip of material between the two curved edges. Turn on **View → Show Tangent Edges** to see the lighter joins where straight walls meet the curved corner.
+3. Try **File → Export Viewport PNG…** at **3840 × 2160**. Inspect the image at actual size. Fine lines use antialiased strokes in the large export, with heavier outlines around the silhouette.
+
+At high magnification, pause briefly after zooming so MacCad can refine the visible curves. For a large assembly, isolate the part first and exit Section. MacCad limits the extra geometry it generates and reuses it as you orbit. This affects the display mesh only. Measurements and saved solids keep their original precision.
+
 ## Exploded views
 
 An exploded view shows how the bodies in an assembly fit together. Each group moves as a unit by a distance and direction you can edit. Use the assembled view for exact measurements, Blueprint, and Section.

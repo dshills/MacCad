@@ -2292,6 +2292,23 @@ final class PhaseOneTests: XCTestCase {
 
         zoom(toDensity: 180)
         XCTAssertEqual(request().level, .extraFine)
+        // A tightly framed or very high density viewport can enlarge even the
+        // extra-fine tessellation error to a visible pixel.
+        let captureDensity = 1_200.0
+        let closeRequest = ViewportDetailCache.request(for: [body], enabled: true, canRefine: true,
+                                                       pixelsPerMillimeter: captureDensity)
+        let prepared = try await fineCache.refining([body], to: XCTUnwrap(closeRequest.level), using: service)
+        let closeMesh = try XCTUnwrap(prepared?.meshes[body.scene.mesh.id])
+        let rim = try XCTUnwrap(closeMesh.circularEdges.first)
+        let edge = try XCTUnwrap(closeMesh.edges.first { $0.key == rim.key })
+        XCTAssertEqual(closeMesh.edgeReferences, refined.edgeReferences)
+        XCTAssertGreaterThan(edge.displayIndices.count, 2)
+        var worstDeviation = 0.0
+        closeMesh.forEachDisplaySegment(of: edge) { a, b in
+            let deviation = abs(rim.radius - simd_distance((a + b) / 2, rim.center))
+            worstDeviation = max(worstDeviation, deviation * captureDensity)
+        }
+        XCTAssertLessThan(worstDeviation, 0.5, "The magnified arc must track the true rim within half a pixel.")
         zoom(toDensity: 8)
         XCTAssertNil(request().level)
     }
@@ -2619,9 +2636,10 @@ final class PhaseOneTests: XCTestCase {
         }
 
         var widths: [Double] = []
-        for scale in [1, 2] {
+        // Force the same single-sample path used by UHD PNGs on a small target.
+        for (scale, multisampling) in [(1, true), (2, true), (1, false), (2, false)] {
             let pixels = points * scale
-            let target = try ViewportPixelTarget(device: renderer.device, size: pixels)
+            let target = try ViewportPixelTarget(device: renderer.device, size: pixels, multisampling: multisampling)
             for camera in [fit, close] {
                 let image = try await target.render(renderer, camera: camera, split: split, scale: scale)
                 let start = try point(slotStart + slotOffset + slotVector * 0.22, camera: camera, pixels: pixels)
@@ -2699,6 +2717,41 @@ final class PhaseOneTests: XCTestCase {
         }
         XCTAssertLessThan(try XCTUnwrap(widths.max()) - XCTUnwrap(widths.min()), 0.20,
                           "Stroke width is in screen points and does not depend on zoom or backing scale.")
+    }
+
+    @MainActor func testBlueprintFilletTangentKeepsItsWeightInSingleSampleExports() async throws {
+        let service = geometry
+        // Extruded sketch edges carry the persistent references required by Fillet.
+        let profile = try SketchDraft.rectangle(.zero, Point2(60, 40))
+        let solids = try await service.extrude(profile, frame: SketchFrame(.xy), distance: 10)
+        let stock = try XCTUnwrap(solids.first?.solid)
+        let mesh = try await service.mesh(for: stock)
+        let edge = try mesh.edgeKey { $0.allSatisfy { abs($0.y) < 1e-7 && abs($0.z - 10) < 1e-7 } }
+        let rounded = try await service.fillet(stock, edges: [edge], radius: 1)
+        let renderer = try ViewportRenderer()
+        try renderer.setMesh(try await service.mesh(for: rounded))
+        let join = SIMD3<Double>(30, 1, 10)
+        var camera = Camera()
+        camera.angles = Camera.Orientation.top.angles
+        camera.fit(minimum: join - SIMD3(repeating: 4), maximum: join + SIMD3(repeating: 4))
+        for scale in [1, 2] {
+            let pixels = 256 * scale
+            let target = try ViewportPixelTarget(device: renderer.device, size: pixels, multisampling: false)
+            func ink(_ image: [UInt8]) -> Double {
+                var sum = 0.0
+                for row in (pixels / 2 - 3 * scale)...(pixels / 2 + 3 * scale) {
+                    let green = image[(row * pixels + pixels / 2) * 4 + 1]
+                    sum += (Double(green) - 36) / (117 - 36)
+                }
+                return sum / Double(scale)
+            }
+            renderer.bodyAppearance.showsTangentEdges = false
+            let hidden = try await target.render(renderer, camera: camera, split: 0.2, scale: scale)
+            XCTAssertEqual(ink(hidden), 0)
+            renderer.bodyAppearance.showsTangentEdges = true
+            let visible = try await target.render(renderer, camera: camera, split: 0.2, scale: scale)
+            XCTAssertEqual(ink(visible), 0.70, accuracy: 0.06, "The smooth join remains a fine stroke at both backing scales.")
+        }
     }
 
     @MainActor func testBlueprintRefinedCountersinkStaysVisibleThroughOrbitAt2xBackingScale() async throws {
@@ -3210,11 +3263,13 @@ private final class STEPWritePresenter: NSObject, NSFilePresenter, @unchecked Se
 
 @MainActor private struct ViewportPixelTarget {
     let size: Int
+    private let multisampling: Bool
     private let color: MTLTexture
     private let pass = MTLRenderPassDescriptor()
 
-    init(device: MTLDevice, size: Int) throws {
+    init(device: MTLDevice, size: Int, multisampling: Bool = true) throws {
         self.size = size
+        self.multisampling = multisampling
         let colorDescriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: size,
                                                                        height: size, mipmapped: false)
         colorDescriptor.storageMode = .shared
@@ -3238,7 +3293,7 @@ private final class STEPWritePresenter: NSObject, NSFilePresenter, @unchecked Se
                 light: Bool = false, scale: Int = 1) async throws -> [UInt8] {
         let command = try XCTUnwrap(renderer.queue.makeCommandBuffer())
         XCTAssertTrue(renderer.encode(on: command, pass: pass, camera: camera, aspect: 1, blueprintSplit: split,
-                                      section: section, light: light, contourWidth: scale))
+                                      section: section, light: light, contourWidth: scale, allowsBlueprintMultisampling: multisampling))
         await withCheckedContinuation { continuation in
             command.addCompletedHandler { _ in continuation.resume() }
             command.commit()

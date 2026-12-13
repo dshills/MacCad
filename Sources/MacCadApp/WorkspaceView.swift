@@ -1952,7 +1952,13 @@ struct WorkspaceView: View {
             return values + patternValues(h.pattern)
         case .fillet(let r): return [.init("Radius", .length(r), input: .amount)]
         case .variableFillet(let p):
-            return [.init("Start Radius", .length(p.startRadius), input: .amount), .init("End Radius", .length(p.endRadius), input: .filletEndRadius)]
+            var values = [FeatureValue("Start Radius", .length(p.startRadius), input: .amount)]
+            if let middle = p.middle {
+                values.append(.init("Middle Radius", .length(middle.radius), input: .filletMiddleRadius))
+                values.append(.init("Position (%)", .number(middle.percent), input: .filletMiddlePercent))
+            }
+            values.append(.init("End Radius", .length(p.endRadius), input: .filletEndRadius))
+            return values
         case .chamfer(let d): return [.init("Distance", .length(d), input: .amount)]
         case .twoDistanceChamfer(let c):
             return referenceChamferValues(feature, method: .twoDistances, distance: c.distance)
@@ -2013,8 +2019,9 @@ struct WorkspaceView: View {
                     guard case .face(let owner, let key) = input else { return nil }
                     return document.shellOpeningLabel(key, on: owner)
                 }
-                return [.init("Method", .text("General Offset")), .init("Direction", .text(method == .outward ? "Outward" : "Inward")),
-                        .init("Openings", .text(openings.joined(separator: ", "))),
+                let name = method.isThickening ? "Thicken Face" : method == .roundedOutward ? "General Offset · Round" : "General Offset"
+                return [.init("Method", .text(name)), .init("Direction", .text(method.isOutward ? "Outward" : "Inward")),
+                        .init(method.isThickening ? "Surface" : "Openings", .text(method.isSealed ? "Sealed" : openings.joined(separator: ", "))),
                         .init("Wall Thickness", .length(p.thickness), input: .amount)]
             }
             return [.init("Opening", .text(opening)),
@@ -3658,6 +3665,13 @@ private struct ModelingInspectorView: View {
         VStack(alignment: .leading, spacing: 8) {
             labeledDimension("Start Radius (\(document.unit.rawValue))", label: "Start Radius", input: .amount, maxWidth: 130)
             labeledDimension("End Radius (\(document.unit.rawValue))", label: "End Radius", input: .filletEndRadius, maxWidth: 130)
+            Toggle("Middle Radius", isOn: Binding(get: { command.hasMiddleRadius }, set: { document.setFilletMiddleRadius($0) }))
+            if command.hasMiddleRadius {
+                labeledDimension("Middle Radius (\(document.unit.rawValue))", label: "Middle Radius", input: .filletMiddleRadius, maxWidth: 130)
+                labeledDimension("Position (%)", label: "Middle radius position", input: .filletMiddlePercent, maxWidth: 130)
+                Text("1–99% along the full path from Start. Swap Ends reverses the profile.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             if document.isCheckingVariableFilletEndpoints { ProgressView("Checking the fillet path…").controlSize(.small) }
             else if let issue = document.variableFilletEndpointIssue { Label(issue, systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(style.invalid) }
             else if let contour = document.variableFilletContour {
@@ -5145,15 +5159,18 @@ private struct ModelingInspectorView: View {
     private var shellFields: some View {
         let unit = document.unit
         return VStack(alignment: .leading, spacing: 8) {
-            Picker("Method", selection: Binding(get: { command.offsetShell }, set: { enabled in
+            Picker("Method", selection: Binding(get: { command.shellMode }, set: { mode in
                 document.changeCommand {
-                    $0.offsetShell = enabled
-                    if enabled { $0.setIndependentShellFloor(false, unit: unit) }
-                    else { $0.sealedShell = false; $0.shellOpening = nil; $0.extraShellOpenings = [] }
+                    $0.offsetShell = mode != .enclosure
+                    $0.thickenFace = mode == .surface
+                    $0.sealedShell = false
+                    $0.roundedShell = false
+                    $0.extraShellOpenings = []
+                    if mode == .enclosure { $0.shellOpening = nil }
+                    else { $0.setIndependentShellFloor(false, unit: unit) }
                 }
             })) {
-                Text("Enclosure").tag(false)
-                Text("General Offset").tag(true)
+                ForEach(ModelCommand.ShellMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
             if command.offsetShell {
                 Picker("Direction", selection: Binding(get: { command.outwardShell }, set: { outward in
@@ -5162,15 +5179,25 @@ private struct ModelingInspectorView: View {
                     Text("Inward").tag(false)
                     Text("Outward").tag(true)
                 }.pickerStyle(.segmented)
-                Text(command.outwardShell ? "Keep the inside fit. Walls grow outside the original solid."
-                                          : "Keep the outside size. Walls grow into the original solid.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Toggle("Sealed cavity", isOn: Binding(get: { command.sealedShell }, set: { enabled in
-                    document.changeCommand { $0.sealedShell = enabled }
-                }))
-                Text(command.sealedShell ? "Keep every face. Use Section to inspect the enclosed space."
-                                         : "Choose planes, cylinders or cones, or one torus on a hollow elbow. Shift-click to pick more faces.")
-                    .font(.caption).foregroundStyle(.secondary)
+                if command.thickenFace {
+                    Text("Keep just the selected surface and thicken it along its normal. This replaces the solid. Duplicate it first to keep the original.")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text(command.outwardShell ? "Keep the inside fit. Walls grow outside the original solid."
+                                              : "Keep the outside size. Walls grow into the original solid.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Toggle("Sealed cavity", isOn: Binding(get: { command.sealedShell }, set: { enabled in
+                        document.changeCommand { $0.sealedShell = enabled }
+                    }))
+                    Text(command.sealedShell ? "Keep every face. Use Section to inspect the enclosed space."
+                                             : "Choose planes, cylinders or cones, or one torus on a hollow elbow. Shift-click to pick more faces.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    if command.outwardShell && !command.sealedShell {
+                        Toggle("Round outside corners", isOn: Binding(get: { command.roundedShell }, set: { rounded in
+                            document.changeCommand { $0.roundedShell = rounded }
+                        })).help("Blend convex corners with a radius equal to the wall thickness.")
+                    }
+                }
             }
             if !command.sealedShell { shellOpeningFields }
             labeledDimension("Wall Thickness (\(unit.rawValue))", label: "Wall thickness", input: .amount, maxWidth: 130)
@@ -5191,8 +5218,8 @@ private struct ModelingInspectorView: View {
         let canChooseOpening = document.canPickModelPlaneFace && !openings.isEmpty && !document.isCheckingShellOpenings
         return Group {
             HStack(spacing: 7) {
-                Picker("Opening", selection: Binding(get: { command.shellOpening }, set: { document.setShellOpening($0) })) {
-                    if command.shellOpening == nil { Text("Select opening face").tag(nil as String?).disabled(true) }
+                Picker(command.thickenFace ? "Surface" : "Opening", selection: Binding(get: { command.shellOpening }, set: { document.setShellOpening($0) })) {
+                    if command.shellOpening == nil { Text("Select face").tag(nil as String?).disabled(true) }
                     else if !openings.contains(where: { $0.key == command.shellOpening }) {
                         Text("Unavailable opening").tag(command.shellOpening).disabled(true)
                     }
@@ -5201,11 +5228,11 @@ private struct ModelingInspectorView: View {
                         Text(choice.label + suffix).tag(Optional(choice.key))
                     }
                 }.disabled(!canChooseOpening)
-                PickToggleButton(active: document.isPickingModelPlaneFace, title: "Pick Opening Face",
+                PickToggleButton(active: document.isPickingModelPlaneFace, title: command.thickenFace ? "Pick Surface" : "Pick Opening Face",
                                  activeTitle: "Cancel Face Pick", iconOnly: true, action: document.toggleModelPlaneFacePicking)
                     .disabled(!canChooseOpening && !document.isPickingModelPlaneFace)
             }.modelInput(.support, issue: document.inputIssue, tint: style.invalid)
-            if command.offsetShell, let target = command.target {
+            if command.shellMode == .general, let target = command.target {
                 let available = openings.filter { $0.key != command.shellOpening && !command.extraShellOpenings.contains($0.key) }
                 ForEach(command.extraShellOpenings, id: \.self) { key in
                     HStack {
@@ -5226,7 +5253,7 @@ private struct ModelingInspectorView: View {
             else if let issue = document.shellOpeningIssue {
                 Label(issue, systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(style.invalid).fixedSize(horizontal: false, vertical: true)
             }
-            Button("Look at Opening", systemImage: "viewfinder") { document.lookAtShellOpening(animated: !reduceMotion) }.disabled(!document.canLookAtShellOpening)
+            Button(command.thickenFace ? "Look at Surface" : "Look at Opening", systemImage: "viewfinder") { document.lookAtShellOpening(animated: !reduceMotion) }.disabled(!document.canLookAtShellOpening)
             if let depths = document.shellDepths {
                 LabeledContent("Stock Depth", value: unit.formatEditableLength(depths.stock))
                 if let cavity = depths.cavity {

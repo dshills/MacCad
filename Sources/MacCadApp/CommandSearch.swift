@@ -146,7 +146,7 @@ struct CommandSearch: View {
             case .explodedView: Spec("Exploded View", "assembly separate bodies presentation grouping", {
                 $0.part.bodies.isEmpty ? "Create or import a solid first" : nil
             }) { $0.beginExplodedView() }
-            case .assemblyMotion: Spec("Assembly Motion", "joint mate fixed hinge slider drive travel interference", {
+            case .assemblyMotion: Spec("Assembly Motion", "joint mate fixed hinge slider helical lead drive travel interference", {
                 $0.part.active.count >= 2 || !$0.assemblyMotionJoints.isEmpty || !$0.assemblyMotionScrewDrives.isEmpty
                     ? nil : "Create or import two bodies"
             }) { $0.beginAssemblyMotion() }

@@ -1153,8 +1153,10 @@ public struct ShellParameters: Codable, Equatable, Sendable {
     /// Absent on the original analytic enclosure feature.
     public enum Method: String, Codable, Sendable {
         case offset, outward, sealedInward, sealedOutward
+        case thickenInward, thickenOutward, roundedOutward
+        public var isThickening: Bool { self == .thickenInward || self == .thickenOutward }
         public var isSealed: Bool { self == .sealedInward || self == .sealedOutward }
-        public var isOutward: Bool { self == .outward || self == .sealedOutward }
+        public var isOutward: Bool { self == .outward || self == .sealedOutward || self == .thickenOutward || self == .roundedOutward }
     }
     public let method: Method?
 
@@ -2180,12 +2182,27 @@ public enum BooleanOperation: String, CaseIterable, Codable, Sendable {
 
 public struct VariableFilletParameters: Equatable, Sendable {
     public static let radiusRange = ModelLimits.positiveLength
+    public static let percentRange = 1.0...99.0
+    public struct Middle: Equatable, Sendable {
+        public let radius: Double
+        /// Percentage of the entire tangent contour, measured from the saved start vertex.
+        public let percent: Double
+    }
     public let startRadius: Double, endRadius: Double
     public let startVertexKey: String, endVertexKey: String
+    public let middle: Middle?
 
-    public init(startRadius: Double, endRadius: Double, startVertexKey: String, endVertexKey: String) throws {
+    public init(startRadius: Double, endRadius: Double, startVertexKey: String, endVertexKey: String,
+                middleRadius: Double? = nil, middlePercent: Double? = nil) throws {
         self.startRadius = try requireInRange(startRadius, Self.radiusRange, "Enter a start radius from 0.001 to 100,000 mm.", fields: .amount)
         self.endRadius = try requireInRange(endRadius, Self.radiusRange, "Enter an end radius from 0.001 to 100,000 mm.", fields: .filletEndRadius)
+        switch (middleRadius, middlePercent) {
+        case (nil, nil): middle = nil
+        case (let radius?, let percent?):
+            middle = try Middle(radius: requireInRange(radius, Self.radiusRange, "Enter a middle radius from 0.001 to 100,000 mm.", fields: .filletMiddleRadius),
+                                percent: requireInRange(percent, Self.percentRange, "Place the middle radius from 1% to 99% along the path.", fields: .filletMiddlePercent))
+        default: throw ModelInputError("Enter both the middle radius and its position.", fields: .filletMiddleRadius, .filletMiddlePercent)
+        }
         guard startVertexKey.isProvenanceKey, endVertexKey.isProvenanceKey, startVertexKey != endVertexKey else {
             throw ModelInputError("Choose two distinct endpoints of the fillet path.", fields: .support)
         }
@@ -2904,6 +2921,9 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             }
             return (target, [])
         }
+        if shell.method?.isThickening == true, inputs.count != 2 {
+            throw GeometryFailure(.invalidInput, "Choose one face to thicken.", fields: .support)
+        }
         let limit = shell.method != nil ? ShellParameters.maxOpenings : 1
         guard (1...limit).contains(inputs.count - 1) else {
             throw GeometryFailure(.invalidInput, "Choose one opening for Enclosure or up to 16 for General Offset.", fields: .support)
@@ -3019,7 +3039,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             parameters = .boolean(try body.get("operation"), keepTool: try body.getPresent("keepTool") ?? false)
         case "chamfer", "fillet":
             let amountKey: WireKey = type == "fillet" ? "radius" : "distance"
-            let variableFilletKeys: [WireKey] = ["endRadius", "startVertexKey", "endVertexKey"]
+            let variableFilletKeys: [WireKey] = ["endRadius", "startVertexKey", "endVertexKey", "middleRadius", "middlePercent"]
             var keys: Set<String> = [amountKey.stringValue, "explicitTangentEdges"]
             keys.formUnion(type == "chamfer" ? ["otherDistance", "angle"] : variableFilletKeys.map(\.stringValue))
             try body.requireKeys(keys)
@@ -3033,7 +3053,8 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             }
             if type == "fillet", variableFilletKeys.contains(where: body.contains) {
                 parameters = .variableFillet(try .init(startRadius: amount, endRadius: body.get("endRadius"),
-                                                       startVertexKey: body.get("startVertexKey"), endVertexKey: body.get("endVertexKey")))
+                                                       startVertexKey: body.get("startVertexKey"), endVertexKey: body.get("endVertexKey"),
+                                                       middleRadius: body.getPresent("middleRadius"), middlePercent: body.getPresent("middlePercent")))
                 break
             }
             switch (body.contains("otherDistance"), body.contains("angle")) {
@@ -3120,6 +3141,10 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case .variableFillet(let fillet):
             try encodeNested("fillet") {
                 try $0.encode(fillet.startRadius, forKey: "radius"); try $0.encode(fillet.endRadius, forKey: "endRadius")
+                if let middle = fillet.middle {
+                    try $0.encode(middle.radius, forKey: "middleRadius")
+                    try $0.encode(middle.percent, forKey: "middlePercent")
+                }
                 try $0.encode(fillet.startVertexKey, forKey: "startVertexKey"); try $0.encode(fillet.endVertexKey, forKey: "endVertexKey")
                 if requiresExplicitTangentEdges { try $0.encode(true, forKey: "explicitTangentEdges") }
             }

@@ -6,7 +6,7 @@ The Apple-notarized app requires an Apple Silicon Mac running macOS 15 or later.
 
 MacCad is open-source parametric mechanical CAD for macOS. Sketch a part, build an assembly, and check how it moves. When a prototype needs a thicker wall or a wider bolt circle, change the dimension and rebuild from the editable feature history.
 
-**[Explore what’s new](docs/whats-new.md)** · [Browse 130 editable examples](Examples/README.md) · [Start the in-app tutorial](docs/getting-started.md#start-the-visual-tutorial)
+**[Explore what’s new](docs/whats-new.md)** · [Browse 133 editable examples](Examples/README.md) · [Start the in-app tutorial](docs/getting-started.md#start-the-visual-tutorial)
 
 The guides and examples follow the source tree. For features newer than the packaged release, [build MacCad from the same checkout](#build-and-test).
 
@@ -51,7 +51,7 @@ open .build/DerivedData/Build/Products/Debug/MacCad.app
 | [Sketching](docs/sketching.md) | Sketch planes, constraints, dimensions, and curve editing |
 | [Solid modeling](docs/solid-modeling.md) | [Shell methods](docs/solid-modeling.md#shell-an-enclosure), [guided lofts](docs/solid-modeling.md#loft-between-sketches), sweeps, patterns, and feature history |
 | [Sheet metal](docs/solid-modeling.md#fold-and-unfold-sheet-metal) | Bend allowances, open hems, curls, punch patterns, and flat blanks |
-| [Assemblies and motion](docs/solid-modeling.md#connect-bodies-and-check-motion) | Joint orientation, screw drives, adaptive travel checks, and [product configurations](docs/solid-modeling.md#compare-product-configurations) |
+| [Assemblies and motion](docs/assembly-motion.md) | [Joint orientation](docs/solid-modeling.md#connect-bodies-and-check-motion), helical joints, screw drives, adaptive travel checks, and [product configurations](docs/solid-modeling.md#compare-product-configurations) |
 | <a name="model-inspect-and-exchange"></a>[Inspection and file exchange](docs/inspection-and-exchange.md) | Blueprint, section properties, clearance groups, [Photo Studio](docs/inspection-and-exchange.md#photo-studio), STEP, and STL |
 | [Exploded views](docs/inspection-and-exchange.md#exploded-views) | Group and separate assembly bodies, save the layout, and export Engineering or Presentation PDFs |
 | <a name="create-a-shop-drawing"></a>[Shop drawings](docs/shop-drawings.md) | Associative PDF sheets, sections, hole callouts, and print settings |

@@ -1861,7 +1861,7 @@ struct BlueprintFaceCallout: Sendable {
         init?(feature: Feature, bodies: [EvaluatedBody], in part: PartEvaluation) {
             switch feature.parameters {
             case .fillet(let radius): definition = .fillet(radius, nil)
-            case .variableFillet(let fillet): definition = .fillet(fillet.startRadius, fillet.endRadius)
+            case .variableFillet(let fillet): definition = .fillet(fillet.startRadius, fillet)
             case .chamfer, .twoDistanceChamfer, .distanceAngleChamfer: definition = .chamfer(feature.parameters)
             case .draft(let draft):
                 let walls = feature.inputs.dropFirst(2).compactMap { if case .face(_, let key) = $0 { key } else { nil } }
@@ -1900,7 +1900,7 @@ struct BlueprintFaceCallout: Sendable {
     }
 
     private enum Definition: Sendable {
-        case fillet(Double, Double?), chamfer(Feature.Parameters), draft(Double, walls: Set<String>?)
+        case fillet(Double, VariableFilletParameters?), chamfer(Feature.Parameters), draft(Double, walls: Set<String>?)
 
         var usesAngle: Bool {
             switch self {
@@ -1912,10 +1912,16 @@ struct BlueprintFaceCallout: Sendable {
 
         func text(unit: LengthUnit, scale: Double) -> String? {
             switch self {
-            case .fillet(let radius, let end):
+            case .fillet(let radius, let profile):
                 let value = Dimensions.format(radius * scale, unit: unit)
-                return end.map { String(localized: "R \(value) → \(Dimensions.format($0 * scale, unit: unit)) \(unit.rawValue)") }
-                    ?? String(localized: "R \(value) \(unit.rawValue)")
+                guard let profile else { return String(localized: "R \(value) \(unit.rawValue)") }
+                let end = Dimensions.format(profile.endRadius * scale, unit: unit)
+                if let middle = profile.middle {
+                    let station = Dimensions.formatMeasurement(middle.percent, fractionDigits: 3)
+                    let mid = Dimensions.format(middle.radius * scale, unit: unit)
+                    return String(localized: "R \(value) → \(mid) at \(station)% → \(end) \(unit.rawValue)")
+                }
+                return String(localized: "R \(value) → \(end) \(unit.rawValue)")
             case .chamfer(let parameters):
                 return BlueprintChamferAnnotation(parameters, lengthScale: scale)?.label(unit: unit)
             case .draft(let angle, _):

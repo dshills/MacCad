@@ -9491,6 +9491,7 @@ final class SceneDocument: ObservableObject {
             var draft = edgeFinish(.fillet, distance: p.startRadius)
             draft.variableFillet = true; draft.filletEndRadius = Dimensions.format(p.endRadius, unit: unit)
             draft.storedFilletEndRadius = p.endRadius; draft.filletStartVertex = p.startVertexKey; draft.filletEndVertex = p.endVertexKey
+            if let middle = p.middle { draft.loadMiddleRadius(middle.radius, percent: middle.percent, unit: unit) }
             return ready(draft)
         case .twoDistanceChamfer(let c):
             var draft = edgeFinish(.chamfer, distance: c.distance)
@@ -9549,6 +9550,8 @@ final class SceneDocument: ObservableObject {
             draft.offsetShell = p.method != nil
             draft.outwardShell = p.method?.isOutward == true
             draft.sealedShell = p.method?.isSealed == true
+            draft.thickenFace = p.method?.isThickening == true
+            draft.roundedShell = p.method == .roundedOutward
             if let floor = p.floorThickness {
                 draft.hasIndependentShellFloor = true; draft.shellFloorThickness = draft.exactDimensionText(floor, for: .floorThickness, unit: unit)
             }
@@ -10325,6 +10328,18 @@ final class SceneDocument: ObservableObject {
         }
     }
 
+    func setFilletMiddleRadius(_ enabled: Bool) {
+        guard let command, command.kind == .fillet, command.variableFillet, command.hasMiddleRadius != enabled else { return }
+        changeCommand {
+            $0.hasMiddleRadius = enabled
+            if enabled && $0.filletMiddleRadius.isEmpty && $0.filletMiddlePercent.isEmpty {
+                let start = (try? $0.dimensionValue(.amount, unit: unit)) ?? 1
+                let end = (try? $0.dimensionValue(.filletEndRadius, unit: unit)) ?? start
+                $0.loadMiddleRadius((start + end) / 2, percent: 50, unit: unit)
+            }
+        }
+    }
+
     var orientedVariableFilletEndpoints: (start: VariableFilletEndpoint, end: VariableFilletEndpoint)? {
         guard let command, command.variableFillet, let contour = variableFilletContour else { return nil }
         if command.filletStartVertex == contour.start.key, command.filletEndVertex == contour.end.key { return (contour.start, contour.end) }
@@ -10909,7 +10924,7 @@ final class SceneDocument: ObservableObject {
     }
 
     func toggleExtraShellOpening(_ reference: String) {
-        guard let command, command.kind == .shell, command.offsetShell, let target = command.target,
+        guard let command, command.kind == .shell, command.shellMode == .general, let target = command.target,
               canPickModelPlaneFace else { return }
         if command.extraShellOpenings.contains(reference) {
             commitPlacementChange { $0.extraShellOpenings.removeAll { $0 == reference } }
@@ -11804,7 +11819,8 @@ final class SceneDocument: ObservableObject {
             let parent = try await capture(joint.parent, prior: before?.parent)
             let child = try await capture(joint.child, prior: before?.child)
             prepared.append(try AssemblyJoint(id: joint.id, name: joint.name, kind: joint.kind, parent: parent, child: child,
-                                              position: joint.position, minimum: joint.minimum, maximum: joint.maximum))
+                                              position: joint.position, minimum: joint.minimum, maximum: joint.maximum,
+                                              leadMMPerTurn: joint.leadMMPerTurn))
         }
         return prepared
     }
@@ -12901,7 +12917,7 @@ final class SceneDocument: ObservableObject {
                   let key = shellOpeningKey(pick.key, on: pick.version) else {
                 error = "Pick an eligible opening face on the target body."; return
             }
-            if additive, command?.offsetShell == true { toggleExtraShellOpening(key) }
+            if additive, command?.shellMode == .general { toggleExtraShellOpening(key) }
             else { setShellOpening(key) }
             return
         }

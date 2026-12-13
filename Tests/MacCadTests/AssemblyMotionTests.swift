@@ -6,6 +6,85 @@ import XCTest
 @testable import MacCadCore
 
 final class AssemblyMotionTests: XCTestCase {
+    @MainActor func testHelicalJointRoundTripsSignedTravelAndDrivesAFixedFollowerThroughMCP() async throws {
+        let service = geometry
+        let (history, base, _) = try await makeStockHistory(size: Point2(20, 10), thickness: 5, direction: .reverse, geometry: service)
+        let (_, rotorFeature) = try await makeStock(in: history, size: Point2(12, 6), origin: Point2(60, 0), thickness: 2)
+        let (_, capFeature) = try await makeStock(in: history, size: Point2(8, 4), origin: Point2(90, 0), thickness: 1)
+        let rotor = try bodyFor(rotorFeature.id, in: history)
+        let cap = try bodyFor(capFeature.id, in: history)
+        let parent = try await anchor(base, normal: SIMD3(0, 0, 1), service: service)
+        let child = try await anchor(rotor, normal: SIMD3(0, 0, -1), service: service)
+        for badLead in [nil, 0, Double.nan, Double.infinity, 60_000] as [Double?] {
+            XCTAssertThrowsError(try AssemblyJoint(name: "Lift", kind: .helical, parent: parent, child: child,
+                                                   maximum: 4 * .pi, leadMMPerTurn: badLead))
+        }
+        XCTAssertThrowsError(try AssemblyJoint(name: "Spin", kind: .hinge, parent: parent, child: child, leadMMPerTurn: 2))
+        let joint = try AssemblyJoint(name: "Lift", kind: .helical, parent: parent, child: child, position: -2 * .pi,
+                                      minimum: -4 * .pi, maximum: 0, leadMMPerTurn: -12)
+        let follower = try await AssemblyJoint(name: "Cap", kind: .fixed,
+            parent: anchor(rotor, normal: SIMD3(0, 0, 1), service: service),
+            child: anchor(cap, normal: SIMD3(0, 0, -1), service: service))
+        try history.commit(await history.prepareAssemblyJoints([joint, follower]))
+        let reopened = try await roundTrip(history, named: "Helical dial.maccad")
+        XCTAssertEqual(reopened.package.manifest.assemblyJoints.first, joint)
+        let raised = try XCTUnwrap(reopened.assembledBody(rotor.version))
+        XCTAssertEqual(raised.scene.properties.minimum.z, 12, accuracy: 1e-7)
+        let document = try await openDocument(copyOf: reopened.package, geometry: service)
+        defer { document.cancelOperations() }
+        let baseline = document.part.package.manifest
+        let steps: [MacCadMCP.Object] = [
+            ["command": "maccad_edit_joint", "arguments": ["jointID": joint.id.description, "leadMMPerTurn": -8]],
+            ["command": "maccad_set_motion", "arguments": ["motionID": joint.id.description, "target": -Double.pi / 2]],
+            ["command": "maccad_list_motions", "arguments": MacCadMCP.Object()]
+        ]
+        let plan = try MacCadModelingPlan(label: "Change lead and turn", objects: steps)
+        try MacCadMCP(application: Application()).beginPlan(plan, in: document, revision: baseline.revision)
+        try await waitUntil(iterations: 600) { document.modelingPlan?.phase != .preparing }
+        let ready = try XCTUnwrap(document.modelingPlan)
+        guard ready.phase == .ready else { return XCTFail(ready.issue ?? "Joint preview did not finish") }
+        let motions = try XCTUnwrap(ready.results.last?["motions"] as? [MacCadMCP.Object])
+        XCTAssertEqual(motions.first?["unit"] as? String, "rad")
+        XCTAssertEqual(motions.first?["axialOffsetMM"] as? Double, 2)
+        XCTAssertEqual(document.part.package.manifest, baseline)
+        try document.applyModelingPlan(id: ready.id)
+        let turned = try XCTUnwrap(document.part.assembledBody(cap.version))
+        assertBounds(turned.scene.properties, min: SIMD3(8, 1, 4), max: SIMD3(12, 9, 5), accuracy: 1e-7)
+        document.undo()
+        XCTAssertEqual(document.assemblyMotionJoints.first, joint)
+        _ = await document.discardRecovery()
+    }
+
+    @MainActor func testHelicalTravelFindsAThinRoundStopBetweenAngularStations() async throws {
+        let service = geometry
+        let (history, base, _) = try await makeStockHistory(size: Point2(20, 20), origin: Point2(-10, -10),
+                                                          thickness: 2, direction: .reverse, geometry: service)
+        let (_, plate) = try await makeStock(in: history, size: Point2(8, 4), origin: Point2(60, 0), thickness: 0.1)
+        let rotor = try bodyFor(plate.id, in: history)
+        // Rotation alone preserves the gap to this disk. Advancing along the axis crosses it.
+        let disk = SketchDraft(entities: [SketchEntity(.circle(center: .zero, radius: 6))])
+        let profile = try await add(.sketch(.init(frame: SketchFrame(.xy), draft: disk, planeOffset: 4.5)),
+                                    inputs: [.datum(.xy)], name: "Thin stop", to: history)
+        _ = try await add(Feature.extrude(profile.id, distance: 0.1), to: history)
+        let joint = try await AssemblyJoint(name: "Lift", kind: .helical,
+            parent: anchor(base, normal: SIMD3(0, 0, 1), service: service),
+            child: anchor(rotor, normal: SIMD3(0, 0, -1), service: service),
+            position: .pi / 8, maximum: 3 * .pi, leadMMPerTurn: 16)
+        try history.commit(await history.prepareAssemblyJoints([joint]))
+        let doc = try await openDocument(copyOf: history.current.package, geometry: service)
+        defer { doc.cancelOperations() }
+        let proposal = AssemblyConfiguration(joints: [try joint.withPosition(17 * .pi / 8)], drives: [])
+        let quick = try await doc.assemblyTravelSamples(joint.id, configuration: proposal, adaptive: false)
+        XCTAssertTrue(quick.allSatisfy { $0.report.isComplete && !$0.report.hasViolation })
+        let adaptive = try await doc.assemblyTravelSamples(joint.id, configuration: proposal, adaptive: true)
+        XCTAssertEqual(AssemblyInterference.travelCoverage(adaptive), .observedOverlap)
+        let firstHit = try XCTUnwrap(adaptive.first(where: { $0.report.hasViolation }))
+        XCTAssertEqual(joint.axialOffset(at: firstHit.value), 4.4, accuracy: 0.01)
+        let shortStroke = AssemblyConfiguration(joints: [try joint.withPosition(.pi / 4)], drives: [])
+        let clear = try await doc.assemblyTravelSamples(joint.id, configuration: shortStroke, adaptive: true)
+        XCTAssertEqual(AssemblyInterference.travelCoverage(clear), .clear)
+    }
+
     @MainActor func testJointPlanCapturesAnchorsAndMovesAFixedFollowerInOneUndo() async throws {
         let (history, base, _) = try await makeStockHistory(size: Point2(20, 10), thickness: 5, direction: .reverse)
         let (_, runnerFeature) = try await makeStock(in: history, size: Point2(20, 10), origin: Point2(60, 0), thickness: 4)

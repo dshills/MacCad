@@ -715,7 +715,8 @@ public struct NativePartInsertion: Sendable {
             let parent = try await copy(joint.parent, for: joint, into: current, using: geometry)
             let child = try await copy(joint.child, for: joint, into: current, using: geometry)
             copies.append(try AssemblyJoint(id: relationshipIDs[joint.id]!, name: joint.name, kind: joint.kind, parent: parent, child: child,
-                                            position: joint.position, minimum: joint.minimum, maximum: joint.maximum))
+                                            position: joint.position, minimum: joint.minimum, maximum: joint.maximum,
+                                            leadMMPerTurn: joint.leadMMPerTurn))
         }
         return copies
     }

@@ -437,6 +437,16 @@ Use `maccad_get_topology` with `kind: "edge"` on the target body and copy the pe
 
 The optional `formulas` object binds active fields by name, such as `{"radius":"roundover"}` or `{"distance":"bevel","angleDegrees":"bevel_angle"}`. Keep numeric fields as the initial values. A named-parameter edit rebuilds the accepted treatment.
 
+#### Place a middle radius along a fillet
+
+To reproduce the [Vega fillet](solid-modeling.md#add-a-middle-radius), select the long front edge of the unrounded rail. Include these dimensions with the document, revision, target and one edge reference in `maccad_fillet`.
+
+```json
+{"radius": 2, "middleRadius": 14, "middlePercent": 50, "endRadius": 4}
+```
+
+The optional `middleRadius` requires `endRadius`. The position `middlePercent` defaults to 50 and accepts a number from 1 to 99 measured along the full contour from `startVertex`. Supply both vertex references to control the direction. Use `formulas.middleRadius` for a named length and `formulas.middlePercent` for a named number. Omit both middle fields and their formulas for a linear taper.
+
 ### Sketch on a face and cut a pocket
 
 Use `maccad_get_topology` with `kind: "face"` to find persistent planar faces on an active body. Call `maccad_get_planar_face` with the body and `reference` to read the exact origin, outward normal, X and Y directions, and trimmed-face centroid in the body's authored coordinates. For a fixed-depth New Body extrusion, `cap: "start"` or `cap: "end"` selects its corresponding planar cap. Include `featureID` when you want to require the same active body version.
@@ -768,6 +778,20 @@ With a 3–16 sided convex prism as `$cell`, choose the start or end cap and bin
 ```
 
 To follow a [uniform polygon taper](solid-modeling.md#keep-a-normal-wall-on-a-tapered-polygon), set `draftAngle` on the preceding extrusion. The same shell step works on either cap. In [Pleiades](../Examples/README.md#111-pleiades-optical-array), change the angle parameter `pull` from `-12 deg` to `6 deg` and compare the seven Z = 40 mm sections with `maccad_measure_section`.
+
+### Thicken one surface or round an outer shell
+
+For **Thicken Face**, pass one persistent face selector from `maccad_get_topology` as `opening` to `maccad_shell`. In this method the face is retained. Its trimmed boundaries define a replacement solid. Use `thickenInward` toward the source material or `thickenOutward` away from it. Omit `additionalOpenings` and `floorThickness`.
+
+```json
+{"opening":{"body":"<body ID>","reference":"<cylinder face key>"},"method":"thickenInward","thickness":3,"preview":true}
+```
+
+For a shell with rounded convex corners, use `roundedOutward` and one or more openings. The blend radius follows the wall thickness. Supply the document handle and current revision with either example. Use `maccad_edit_shell` to revise the thickness or direction, supplying `openings` when changing the source faces.
+
+```json
+{"opening":{"body":"<body ID>","cap":"end"},"method":"roundedOutward","thickness":4,"preview":true}
+```
 
 ### Edit an existing shell
 
@@ -1109,7 +1133,7 @@ Use `action: "list"` to read `views`. Pass an entry’s `id` as `viewID` to `act
 
 ### Define and edit assembly joints
 
-Use `maccad_list_joints` to read the revision and all saved fixed, hinge and slider joints. Each record has an `id`, name, kind and two face selectors. Moving joints also report position, limits and units. Check any `diagnostic` before reusing a saved anchor. For shaft and nut pairs, see [screw drives](#build-and-connect-a-screw-drive).
+Use `maccad_list_joints` to read the revision and all saved fixed, hinge, slider and helical joints. Each record has an `id`, name, kind and two face selectors. Moving joints also report position, limits and units. Check any `diagnostic` before reusing a saved anchor. For shaft and nut pairs, see [screw drives](#build-and-connect-a-screw-drive).
 
 **Create a joint.** For each body, call `maccad_get_topology` with `kind: "face"`, `space: "authored"` and a planar face filter. Use the returned `items[i].selector` objects as `parent` and `child`. Use the authored faces even when a joint has already moved one body. Pass both selectors, a `name`, a `kind`, the document and its revision to `maccad_create_joint`. At zero, the face centers coincide and their normals oppose. The parent normal defines the positive axis. MacCad saves an outer edge on each face to preserve its orientation.
 
@@ -1118,6 +1142,7 @@ Use `maccad_list_joints` to read the revision and all saved fixed, hinge and sli
 | `fixed` | Omit position and limits | Locked at zero |
 | `hinge` | Radians | −π to π |
 | `slider` | Millimeters | −10 to 10 mm |
+| [`helical`](assembly-motion.md#drive-a-helical-joint-with-mcp) | Radians and signed `leadMMPerTurn` | 0 to 2π |
 
 **Edit a joint.** Call `maccad_edit_joint` with `jointID` and the fields to change. You can rename it, replace either face, or set `minimum`, `maximum` and `position`. Changing `kind` resets the position to zero and uses the new default range unless you supply other values. The joint keeps its ID. Use this same ID as `motionID` for [travel checks](#check-assembly-travel).
 
@@ -1206,9 +1231,9 @@ On a copy of [Atlas](../Examples/README.md#25-atlas-radial-cooler), start with T
 
 ### Check assembly travel
 
-Call `maccad_list_motions` with the document ID. Choose a saved slider, hinge or screw drive by name and keep its `motionID` and the returned `revision`. Each entry reports the current `position`, `unit` and connected body IDs. Check for a `diagnostic` before using the `minimum` and `maximum` limits. For a resolved screw drive, `leadMM` is the travel per turn and `nutPositionMM` is measured from the shaft origin. Fixed joints have no travel and are omitted.
+Call `maccad_list_motions` with the document ID. Choose a saved slider, hinge, helical joint or screw drive by name and keep its `motionID` and the returned `revision`. Each entry reports the current `position`, `unit` and connected body IDs. Check for a `diagnostic` before using the `minimum` and `maximum` limits. For a resolved screw drive, `leadMM` is the travel per turn and `nutPositionMM` is measured from the shaft origin. Fixed joints have no travel and are omitted.
 
-Call `maccad_check_travel` with `document`, `revision`, `motionID` (the saved joint or drive ID) and `target` (an absolute position in millimeters for sliders or radians for hinges and screw drives). The check starts at the saved pose and leaves the assembly unchanged. Adaptive sampling is enabled by default. Set `adaptive: false` for the five-position check.
+Call `maccad_check_travel` with `document`, `revision`, `motionID` (the saved joint or drive ID) and `target` (an absolute position in millimeters for sliders or radians for hinges, helical joints and screw drives). The check starts at the saved pose and leaves the assembly unchanged. Adaptive sampling is enabled by default. Set `adaptive: false` for the five-position check.
 
 Optionally set `minimumClearanceMM` to a nonnegative distance, including when the target is an angle. Zero (the default) permits contact. Positive values flag contact and gaps below the threshold for pairs involving a moving body. In [Ara](../Examples/README.md#61-ara-clearance-tower), use `target: 106` and `minimumClearanceMM: 1`. Expect `belowMinimum` near 40.084 mm, with `firstSampledOverlap` null.
 

@@ -1,0 +1,48 @@
+# Assembly motion
+
+[MacCad README](../README.md) · [Joint setup](solid-modeling.md#connect-bodies-and-check-motion) · [Travel checks](solid-modeling.md#interpret-a-travel-check) · [MCP](mcp.md#check-assembly-travel)
+
+Open **Model → Assembly Motion…**. Each joint moves a body and the parts attached to it. Choose the relationship by how the mechanism moves.
+
+| Relationship | Motion | Example |
+| --- | --- | --- |
+| Fixed | Keep two faces aligned as their parent moves | [Lyra Transfer Arm](../Examples/README.md#23-lyra-transfer-arm) |
+| Hinge | Rotate around the fixed face normal | [Circinus Rotary Dial](../Examples/README.md#66-circinus-rotary-dial) |
+| Slider | Translate along the fixed face normal | [Acrux Incline Gauge](../Examples/README.md#128-acrux-incline-gauge) |
+| Helical | Rotate and advance the same body together | [Carina Helical Dial](../Examples/132%20Carina%20Helical%20Dial.maccad) |
+| Screw Drive | Rotate a modeled lead screw while its matching nut translates | [Meridian Screw Lift](../Examples/README.md#try-the-meridian-screw-lift) |
+
+## Turn and lift the Carina dial
+
+1. Open a copy of [Carina Helical Dial](../Examples/132%20Carina%20Helical%20Dial.maccad). Under **Model → Assembly Motion…**, select **Dial lift**. The saved angle is **90°**. The **12 mm/turn** lead gives **3 mm** of axial offset.
+2. Set **Angle** to **180°** and choose **Preview**. The rotor, needle and crown rotate another quarter turn. The axial offset reaches **6 mm** while the bezel stays in place. Orbit to a low angle to see the lift.
+3. Choose **Adaptive → Check Travel** and expand **Sampled Positions** to compare angles and axial offsets. **Quick** checks five positions. Adaptive also bounds the curved sweep between samples and refines uncertain intervals. An unresolved interval still needs investigation. See [how to interpret the report](solid-modeling.md#interpret-a-travel-check).
+4. Choose **Apply** to save the new pose or **Cancel** to keep the original.
+
+## Create a helical joint
+
+Choose **Add Joint → Helical**. Pick the fixed and moving bodies and a planar face on each. At zero, the face centers meet and their normals oppose. The fixed face normal defines the positive axis. Use [clocking edges](solid-modeling.md#orient-a-joint-with-two-edges) to set the starting orientation. The faces define the motion, so the solids can be unthreaded.
+
+Enter **Lead** in the document's length units per turn. Positive angles follow the right-hand rule. A positive lead advances along the positive axis. A negative lead reverses the axial movement. The axial offset is the angle in degrees divided by 360, multiplied by the signed lead.
+
+The default range is 0° to 360°. Limits can extend ten turns in either direction. The magnitude of the lead must be between 0.001 and 100,000 mm per turn. The end positions must stay within 100,000 mm of zero. Check travel again when changing the lead. MacCad uses the proposed lead throughout the check.
+
+## Drive a helical joint with MCP
+
+Call `maccad_list_motions` to obtain the document revision and the `motionID` of **Dial lift**. Read `leadMMPerTurn` and `axialOffsetMM` in millimeters. Angular positions and limits use radians.
+
+For a read-only check, send these arguments to `maccad_check_travel` on a freshly opened copy of Carina. Substitute the current document ID and revision.
+
+```json
+{
+  "document": "<document ID>",
+  "revision": 1,
+  "motionID": "41850b7e-af4e-4a93-b121-4f1d4fa5d420",
+  "target": 3.141592653589793,
+  "adaptive": true
+}
+```
+
+The first and last samples report `axialOffsetMM` of 3 and 6. Review `travelStatus` and `intervals`. To preview the new pose, use the same arguments without `adaptive` in `maccad_set_motion`. Inspect the proposed bodies and [apply or cancel the plan](mcp.md#preview-and-apply-a-modeling-plan).
+
+To define the relationship, use [joint face selectors](mcp.md#define-and-edit-assembly-joints) and supply `"kind": "helical"` and a signed `leadMMPerTurn` in `maccad_create_joint`. The same two fields convert an existing joint using `maccad_edit_joint`. To change an existing helical lead, supply only `leadMMPerTurn` alongside the document, revision and joint ID.

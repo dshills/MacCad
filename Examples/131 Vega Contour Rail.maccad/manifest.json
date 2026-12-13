@@ -1,0 +1,616 @@
+{
+  "bodies": [
+    {
+      "appearance": "steel",
+      "id": "340aba1d-719d-4eac-a7dc-5482d0532dcc",
+      "name": "Vega Contour Rail",
+      "visible": true
+    }
+  ],
+  "displayLengthUnit": "mm",
+  "documentId": "fa606042-f6a4-4ed5-9e4a-0562f71b6d71",
+  "features": [
+    {
+      "enabled": true,
+      "id": "d8132977-9ff5-48b6-a0ee-bbc26e8aa303",
+      "inputs": [
+        {
+          "kind": "datum",
+          "plane": "XY",
+          "role": "support"
+        }
+      ],
+      "name": "Sketch",
+      "outputs": [],
+      "parameters": {
+        "constraints": [
+          {
+            "id": "9246ff45-287f-44ea-9da8-337696bb456a",
+            "kind": "coincident",
+            "refs": [
+              {
+                "entityId": "77931a64-743c-41df-afd0-f1fffba69188",
+                "role": "end"
+              },
+              {
+                "entityId": "b9e99f37-496e-4c24-bf2a-091103dd0f5d",
+                "role": "start"
+              }
+            ]
+          },
+          {
+            "id": "500a110c-6aaf-40d1-96ef-6804c2828131",
+            "kind": "horizontal",
+            "refs": [
+              {
+                "entityId": "77931a64-743c-41df-afd0-f1fffba69188",
+                "role": "entity"
+              }
+            ]
+          },
+          {
+            "id": "384e1c5b-b757-4608-954b-8cc77c8a3096",
+            "kind": "coincident",
+            "refs": [
+              {
+                "entityId": "b9e99f37-496e-4c24-bf2a-091103dd0f5d",
+                "role": "end"
+              },
+              {
+                "entityId": "8e04456f-e2db-4f77-8ce5-a70a9ea37555",
+                "role": "start"
+              }
+            ]
+          },
+          {
+            "id": "270d12cc-4440-4ee2-bb1a-2267ab4ae6df",
+            "kind": "vertical",
+            "refs": [
+              {
+                "entityId": "b9e99f37-496e-4c24-bf2a-091103dd0f5d",
+                "role": "entity"
+              }
+            ]
+          },
+          {
+            "id": "82bacf75-1fa1-4626-a0b8-c6804a9f9cf0",
+            "kind": "coincident",
+            "refs": [
+              {
+                "entityId": "8e04456f-e2db-4f77-8ce5-a70a9ea37555",
+                "role": "end"
+              },
+              {
+                "entityId": "2327f5d0-d350-4404-b0e6-2e4c7463580e",
+                "role": "start"
+              }
+            ]
+          },
+          {
+            "id": "2d17a164-28b0-4750-8494-a2edacfb2bf0",
+            "kind": "horizontal",
+            "refs": [
+              {
+                "entityId": "8e04456f-e2db-4f77-8ce5-a70a9ea37555",
+                "role": "entity"
+              }
+            ]
+          },
+          {
+            "id": "bfe2ae76-eb90-4d04-a394-020613456809",
+            "kind": "coincident",
+            "refs": [
+              {
+                "entityId": "2327f5d0-d350-4404-b0e6-2e4c7463580e",
+                "role": "end"
+              },
+              {
+                "entityId": "77931a64-743c-41df-afd0-f1fffba69188",
+                "role": "start"
+              }
+            ]
+          },
+          {
+            "id": "2df34a8d-5baa-443b-84a3-ab58625dc21f",
+            "kind": "vertical",
+            "refs": [
+              {
+                "entityId": "2327f5d0-d350-4404-b0e6-2e4c7463580e",
+                "role": "entity"
+              }
+            ]
+          },
+          {
+            "id": "f24c96b2-6fb7-4228-a93c-0cdbfff9f5ea",
+            "kind": "fixPoint",
+            "refs": [
+              {
+                "entityId": "77931a64-743c-41df-afd0-f1fffba69188",
+                "role": "start"
+              }
+            ],
+            "value": [
+              0,
+              0
+            ]
+          },
+          {
+            "id": "e0504dcf-f386-4a9d-a0a9-be2a9b33a207",
+            "kind": "length",
+            "refs": [
+              {
+                "entityId": "77931a64-743c-41df-afd0-f1fffba69188",
+                "role": "entity"
+              }
+            ],
+            "value": 120
+          },
+          {
+            "id": "01e6f955-70e2-4ea8-b9b5-a4373ff32fab",
+            "kind": "length",
+            "refs": [
+              {
+                "entityId": "b9e99f37-496e-4c24-bf2a-091103dd0f5d",
+                "role": "entity"
+              }
+            ],
+            "value": 44
+          }
+        ],
+        "entities": [
+          {
+            "construction": false,
+            "end": [
+              120,
+              0
+            ],
+            "id": "77931a64-743c-41df-afd0-f1fffba69188",
+            "kind": "line",
+            "start": [
+              0,
+              0
+            ]
+          },
+          {
+            "construction": false,
+            "end": [
+              120,
+              44
+            ],
+            "id": "b9e99f37-496e-4c24-bf2a-091103dd0f5d",
+            "kind": "line",
+            "start": [
+              120,
+              0
+            ]
+          },
+          {
+            "construction": false,
+            "end": [
+              0,
+              44
+            ],
+            "id": "8e04456f-e2db-4f77-8ce5-a70a9ea37555",
+            "kind": "line",
+            "start": [
+              120,
+              44
+            ]
+          },
+          {
+            "construction": false,
+            "end": [
+              0,
+              0
+            ],
+            "id": "2327f5d0-d350-4404-b0e6-2e4c7463580e",
+            "kind": "line",
+            "start": [
+              0,
+              44
+            ]
+          }
+        ],
+        "frame": {
+          "origin": [
+            0,
+            0,
+            0
+          ],
+          "xDirection": [
+            1,
+            0,
+            0
+          ],
+          "yDirection": [
+            0,
+            1,
+            0
+          ]
+        }
+      },
+      "type": "sketch"
+    },
+    {
+      "enabled": true,
+      "id": "12c0a201-e008-4e7d-8727-22296587c964",
+      "inputs": [
+        {
+          "featureId": "d8132977-9ff5-48b6-a0ee-bbc26e8aa303",
+          "kind": "feature",
+          "role": "profile"
+        }
+      ],
+      "name": "Extrude",
+      "outputs": [
+        {
+          "bodyId": "340aba1d-719d-4eac-a7dc-5482d0532dcc",
+          "disposition": "create",
+          "provenanceKey": "profile/f2b054cbe6ea7684afa3bd1de46eacbf941dc57f88be01fc662bb640c7a3065a",
+          "sweepCaps": {
+            "end": "shape/32af200e282853c47254c86b57089578346a476e95dd7a59748f2ab26cf4f7ef",
+            "start": "shape/f5781f2413223a7ebc778d4771fdf26fc9e1a74984855dc39eb4da539895f7f5"
+          }
+        }
+      ],
+      "parameters": {
+        "direction": "normal",
+        "distance": 20,
+        "mode": "newBody"
+      },
+      "type": "extrude"
+    },
+    {
+      "enabled": true,
+      "id": "8df49ea9-e962-4c4b-9a7e-9ef2657671fe",
+      "inputs": [
+        {
+          "kind": "datum",
+          "plane": "XY",
+          "role": "support"
+        }
+      ],
+      "name": "Sketch",
+      "outputs": [],
+      "parameters": {
+        "constraints": [
+          {
+            "id": "b4fc4a30-e3ca-4316-acc4-b29722b6f5c2",
+            "kind": "fixPoint",
+            "refs": [
+              {
+                "entityId": "94c34328-05cf-498e-bd06-61f9b5484ebb",
+                "role": "center"
+              }
+            ],
+            "value": [
+              16,
+              29
+            ]
+          },
+          {
+            "id": "4ee50c70-b8a0-437a-8f62-85e72f7258c9",
+            "kind": "radius",
+            "refs": [
+              {
+                "entityId": "94c34328-05cf-498e-bd06-61f9b5484ebb",
+                "role": "entity"
+              }
+            ],
+            "value": 5
+          }
+        ],
+        "entities": [
+          {
+            "center": [
+              16,
+              29
+            ],
+            "construction": false,
+            "id": "94c34328-05cf-498e-bd06-61f9b5484ebb",
+            "kind": "circle",
+            "radius": 5
+          }
+        ],
+        "frame": {
+          "origin": [
+            0,
+            0,
+            0
+          ],
+          "xDirection": [
+            1,
+            0,
+            0
+          ],
+          "yDirection": [
+            0,
+            1,
+            0
+          ]
+        }
+      },
+      "type": "sketch"
+    },
+    {
+      "enabled": true,
+      "id": "b31198ee-613f-429f-ba0d-1f0c4e9bf858",
+      "inputs": [
+        {
+          "featureId": "8df49ea9-e962-4c4b-9a7e-9ef2657671fe",
+          "kind": "feature",
+          "role": "profile"
+        },
+        {
+          "bodyId": "340aba1d-719d-4eac-a7dc-5482d0532dcc",
+          "featureId": "12c0a201-e008-4e7d-8727-22296587c964",
+          "kind": "body",
+          "role": "target"
+        }
+      ],
+      "name": "Cut",
+      "outputs": [
+        {
+          "bodyId": "340aba1d-719d-4eac-a7dc-5482d0532dcc",
+          "disposition": "update",
+          "provenanceKey": "target/340aba1d-719d-4eac-a7dc-5482d0532dcc"
+        }
+      ],
+      "parameters": {
+        "direction": "normal",
+        "distance": 20,
+        "mode": "cut"
+      },
+      "type": "extrude"
+    },
+    {
+      "enabled": true,
+      "id": "80035ec9-2877-430b-8760-9d71c98ec68c",
+      "inputs": [
+        {
+          "kind": "datum",
+          "plane": "XY",
+          "role": "support"
+        }
+      ],
+      "name": "Sketch",
+      "outputs": [],
+      "parameters": {
+        "constraints": [
+          {
+            "id": "837dc5bd-30cc-4f7c-9085-10d3806d2d2c",
+            "kind": "fixPoint",
+            "refs": [
+              {
+                "entityId": "9c66bc4d-3fdc-4f99-9687-3dc8e9f822e5",
+                "role": "center"
+              }
+            ],
+            "value": [
+              60,
+              29
+            ]
+          },
+          {
+            "id": "4ff5b060-058c-495c-a592-181bf36f65f5",
+            "kind": "radius",
+            "refs": [
+              {
+                "entityId": "9c66bc4d-3fdc-4f99-9687-3dc8e9f822e5",
+                "role": "entity"
+              }
+            ],
+            "value": 5
+          }
+        ],
+        "entities": [
+          {
+            "center": [
+              60,
+              29
+            ],
+            "construction": false,
+            "id": "9c66bc4d-3fdc-4f99-9687-3dc8e9f822e5",
+            "kind": "circle",
+            "radius": 5
+          }
+        ],
+        "frame": {
+          "origin": [
+            0,
+            0,
+            0
+          ],
+          "xDirection": [
+            1,
+            0,
+            0
+          ],
+          "yDirection": [
+            0,
+            1,
+            0
+          ]
+        }
+      },
+      "type": "sketch"
+    },
+    {
+      "enabled": true,
+      "id": "be81b02f-cb4b-434f-a36d-70e81aaa70c1",
+      "inputs": [
+        {
+          "featureId": "80035ec9-2877-430b-8760-9d71c98ec68c",
+          "kind": "feature",
+          "role": "profile"
+        },
+        {
+          "bodyId": "340aba1d-719d-4eac-a7dc-5482d0532dcc",
+          "featureId": "b31198ee-613f-429f-ba0d-1f0c4e9bf858",
+          "kind": "body",
+          "role": "target"
+        }
+      ],
+      "name": "Cut",
+      "outputs": [
+        {
+          "bodyId": "340aba1d-719d-4eac-a7dc-5482d0532dcc",
+          "disposition": "update",
+          "provenanceKey": "target/340aba1d-719d-4eac-a7dc-5482d0532dcc"
+        }
+      ],
+      "parameters": {
+        "direction": "normal",
+        "distance": 20,
+        "mode": "cut"
+      },
+      "type": "extrude"
+    },
+    {
+      "enabled": true,
+      "id": "ccade8bf-f406-48e2-86d5-dd5e7c11593e",
+      "inputs": [
+        {
+          "kind": "datum",
+          "plane": "XY",
+          "role": "support"
+        }
+      ],
+      "name": "Sketch",
+      "outputs": [],
+      "parameters": {
+        "constraints": [
+          {
+            "id": "a1889345-bc39-46fa-b919-7018217dea9a",
+            "kind": "fixPoint",
+            "refs": [
+              {
+                "entityId": "a63b1de7-0cc9-427e-9ba9-cae9393e1fb8",
+                "role": "center"
+              }
+            ],
+            "value": [
+              104,
+              29
+            ]
+          },
+          {
+            "id": "79b232d3-92c2-4118-8e2c-7f818e57ef51",
+            "kind": "radius",
+            "refs": [
+              {
+                "entityId": "a63b1de7-0cc9-427e-9ba9-cae9393e1fb8",
+                "role": "entity"
+              }
+            ],
+            "value": 5
+          }
+        ],
+        "entities": [
+          {
+            "center": [
+              104,
+              29
+            ],
+            "construction": false,
+            "id": "a63b1de7-0cc9-427e-9ba9-cae9393e1fb8",
+            "kind": "circle",
+            "radius": 5
+          }
+        ],
+        "frame": {
+          "origin": [
+            0,
+            0,
+            0
+          ],
+          "xDirection": [
+            1,
+            0,
+            0
+          ],
+          "yDirection": [
+            0,
+            1,
+            0
+          ]
+        }
+      },
+      "type": "sketch"
+    },
+    {
+      "enabled": true,
+      "id": "847f82c9-6418-4862-9597-a23d0987acbd",
+      "inputs": [
+        {
+          "featureId": "ccade8bf-f406-48e2-86d5-dd5e7c11593e",
+          "kind": "feature",
+          "role": "profile"
+        },
+        {
+          "bodyId": "340aba1d-719d-4eac-a7dc-5482d0532dcc",
+          "featureId": "be81b02f-cb4b-434f-a36d-70e81aaa70c1",
+          "kind": "body",
+          "role": "target"
+        }
+      ],
+      "name": "Cut",
+      "outputs": [
+        {
+          "bodyId": "340aba1d-719d-4eac-a7dc-5482d0532dcc",
+          "disposition": "update",
+          "provenanceKey": "target/340aba1d-719d-4eac-a7dc-5482d0532dcc"
+        }
+      ],
+      "parameters": {
+        "direction": "normal",
+        "distance": 20,
+        "mode": "cut"
+      },
+      "type": "extrude"
+    },
+    {
+      "enabled": true,
+      "id": "82607a83-8b9b-4225-ba41-1951df297a27",
+      "inputs": [
+        {
+          "bodyId": "340aba1d-719d-4eac-a7dc-5482d0532dcc",
+          "featureId": "847f82c9-6418-4862-9597-a23d0987acbd",
+          "kind": "body",
+          "role": "target"
+        },
+        {
+          "bodyId": "340aba1d-719d-4eac-a7dc-5482d0532dcc",
+          "featureId": "847f82c9-6418-4862-9597-a23d0987acbd",
+          "kind": "subshape",
+          "provenanceKey": "shape/a22927763f19843036e00eb0adf388f5650abdd4daa386a19835f48e7160b3ca",
+          "role": "edge",
+          "subshapeType": "edge"
+        }
+      ],
+      "name": "Crowned rail",
+      "outputs": [
+        {
+          "bodyId": "340aba1d-719d-4eac-a7dc-5482d0532dcc",
+          "disposition": "update",
+          "provenanceKey": "target/340aba1d-719d-4eac-a7dc-5482d0532dcc"
+        }
+      ],
+      "parameters": {
+        "endRadius": 4,
+        "endVertexKey": "shape/7d933d0ce01d16bb1a660d57a39cf223eb070fad1a6da903e062253f337c275b",
+        "explicitTangentEdges": true,
+        "middlePercent": 50,
+        "middleRadius": 14,
+        "radius": 2,
+        "startVertexKey": "shape/2a7c28a8e9345002f6d488b5c1841416c7379161e9c7bb4c3c08a0d1df4ab7b1"
+      },
+      "type": "fillet"
+    }
+  ],
+  "payloads": [],
+  "revision": 10,
+  "schemaVersion": 1,
+  "sketchVisibility": {},
+  "writtenWithOCCT": "8.0.2"
+}

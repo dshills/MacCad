@@ -73,6 +73,11 @@ final class ViewportRenderer {
         let faces: [UInt32: [Range<Int>]]
         var shadowBounds: StudioGroundShadow.Bounds? = nil
         var drawSphere: SIMD4<Double>? = nil
+
+        var allocatedBytes: Int {
+            vertices.allocatedSize + indices.allocatedSize
+                + (edges?.buffer.allocatedSize ?? 0) + (tangentEdges?.buffer.allocatedSize ?? 0)
+        }
     }
 
     private struct ActiveBody {
@@ -114,6 +119,7 @@ final class ViewportRenderer {
         let pipeline: MTLRenderPipelineState
         let pixels: SIMD2<Float>
         let style: BlueprintWireStyle
+        let fringe: Float
     }
 
     private struct SurfaceFinish {
@@ -235,6 +241,7 @@ final class ViewportRenderer {
     let queue: MTLCommandQueue
     static let background = StudioSettings.clearColor(nil, light: false, increasedContrast: false)
     private let geometryPipelines: GeometryPipelines
+    private let blueprintStrokePipeline: MTLRenderPipelineState
     private let blueprintContourPipeline: MTLRenderPipelineState
     private let studioBackdropPipeline: MTLRenderPipelineState
     private let blueprintPipelines: BlueprintPipelines?
@@ -252,6 +259,8 @@ final class ViewportRenderer {
     private let diagnosticDepth: MTLDepthStencilState
     private let axes: MTLBuffer
     private var meshCache: [UUID: CachedMesh] = [:]
+    private(set) var meshBuildCount = 0
+    static let isolationBufferBudget = 32 * 1024 * 1024
     private var activeBodies: [ActiveBody] = []
     private var drawIndices: [Int] = []
     var submittedBodyCount: Int { drawIndices.count }
@@ -287,6 +296,8 @@ final class ViewportRenderer {
               let fragment = library.makeFunction(name: "viewportFragment"),
               let contourVertex = library.makeFunction(name: "blueprintContourVertex"),
               let contourFragment = library.makeFunction(name: "blueprintContourFragment"),
+              let strokeVertex = library.makeFunction(name: "blueprintStrokeVertex"),
+              let strokeFragment = library.makeFunction(name: "blueprintStrokeFragment"),
               let backdropFragment = library.makeFunction(name: "studioBackdropFragment") else { throw Failure.shaders }
         func makePipeline(vertex: MTLFunction, fragment: MTLFunction, samples: Int = 1,
                           depth: Bool = false, blending: Bool = false) throws -> MTLRenderPipelineState {
@@ -308,11 +319,10 @@ final class ViewportRenderer {
                                   datum: makePipeline(vertex: vertex, fragment: fragment, samples: samples, depth: true, blending: true))
         }
         geometryPipelines = try geometry(samples: 1)
-        blueprintContourPipeline = try makePipeline(vertex: contourVertex, fragment: contourFragment)
+        blueprintContourPipeline = try makePipeline(vertex: contourVertex, fragment: contourFragment, blending: true)
+        blueprintStrokePipeline = try makePipeline(vertex: strokeVertex, fragment: strokeFragment, depth: true, blending: true)
         studioBackdropPipeline = try makePipeline(vertex: contourVertex, fragment: backdropFragment, depth: true)
         if device.supportsTextureSampleCount(Self.blueprintSamples),
-           let strokeVertex = library.makeFunction(name: "blueprintStrokeVertex"),
-           let strokeFragment = library.makeFunction(name: "blueprintStrokeFragment"),
            let antialiasedContour = library.makeFunction(name: "blueprintAntialiasedContourFragment"),
            let composite = library.makeFunction(name: "blueprintCompositeFragment") {
             let samples = Self.blueprintSamples
@@ -560,7 +570,8 @@ final class ViewportRenderer {
         }
     }
 
-    func setMeshes(_ meshes: [DisplayMesh], colors: [SIMD3<Float>?] = [], light: Bool = false) throws {
+    func setMeshes(_ meshes: [DisplayMesh], colors: [SIMD3<Float>?] = [], light: Bool = false,
+                   isolationBudget: Int = 0) throws {
         usesVertexColor = false; selectedFaces = [:]
         bodyRotations = [:]
         guard !meshes.isEmpty else {
@@ -572,8 +583,21 @@ final class ViewportRenderer {
             let cached = try cachedMesh(for: mesh)
             built.append(ActiveBody(id: mesh.id, mesh: cached, color: colors.indices.contains(index) ? colors[index] : nil))
         }
-        let activeIDs = Set(meshes.map(\.id))
-        meshCache = meshCache.filter { activeIDs.contains($0.key) }
+        // An isolate/restore cycle changes visibility without editing the meshes.
+        // Retain a bounded subset of the previous GPU buffers only while isolated.
+        var retained = Set(meshes.map(\.id))
+        if isolationBudget > 0 {
+            var remaining = isolationBudget, slots = 256
+            for (id, mesh) in meshCache where !retained.contains(id) {
+                if slots == 0 || remaining == 0 { break }
+                let bytes = mesh.allocatedBytes
+                guard bytes <= remaining else { continue }
+                remaining -= bytes
+                slots -= 1
+                retained.insert(id)
+            }
+        }
+        if retained.count < meshCache.count { meshCache = meshCache.filter { retained.contains($0.key) } }
         activeBodies = built
         writeBodyOrigins(using: [])
     }
@@ -624,12 +648,18 @@ final class ViewportRenderer {
 
     private func cachedMesh(for mesh: DisplayMesh) throws -> CachedMesh {
         if let cached = meshCache[mesh.id] { return cached }
-        var grid = GridOrigins(), surface: [Vertex] = [], wire: [Vertex] = [], tangentWire: [Vertex] = []
-        surface.reserveCapacity(mesh.vertices.count)
+        // Write the rebased vertices directly into unified memory. A staging array
+        // would require an extra full-size allocation and copy for each body.
+        guard !mesh.vertices.isEmpty,
+              let vertexBuffer = device.makeBuffer(length: mesh.vertices.count * MemoryLayout<Vertex>.stride,
+                                                   options: .storageModeShared),
+              let indexBuffer = Self.buffer(device, values: mesh.indices) else { throw Failure.allocation }
+        let surface = vertexBuffer.contents().bindMemory(to: Vertex.self, capacity: mesh.vertices.count)
+        var grid = GridOrigins(), wire: [Vertex] = [], tangentWire: [Vertex] = []
         wire.reserveCapacity(mesh.edgePoints.count * 2)
         var minimum = SIMD3<Double>(repeating: .infinity), maximum = SIMD3<Double>(repeating: -.infinity)
-        for vertex in mesh.vertices {
-            surface.append(grid.vertex(vertex.position, relativeTo: mesh.origin, normal: vertex.normal, color: .zero))
+        for (i, vertex) in mesh.vertices.enumerated() {
+            surface.advanced(by: i).initialize(to: grid.vertex(vertex.position, relativeTo: mesh.origin, normal: vertex.normal, color: .zero))
             minimum = simd_min(minimum, vertex.position); maximum = simd_max(maximum, vertex.position)
         }
         let shadowBounds = StudioGroundShadow.Bounds(minimum: minimum + mesh.origin, maximum: maximum + mesh.origin)
@@ -647,8 +677,6 @@ final class ViewportRenderer {
                 else { tangentWire.append(first); tangentWire.append(second) }
             }
         }
-        guard let vertexBuffer = Self.buffer(device, values: surface),
-              let indexBuffer = Self.buffer(device, values: mesh.indices) else { throw Failure.allocation }
         let cached = CachedMesh(
             vertices: vertexBuffer, indices: indexBuffer, indexCount: mesh.indices.count,
             edges: try makeOverlay(wire, primitive: .line),
@@ -658,6 +686,7 @@ final class ViewportRenderer {
             drawSphere: SIMD4(mesh.origin + (minimum + maximum) / 2, simd_length(maximum - minimum) / 2)
         )
         meshCache[mesh.id] = cached
+        meshBuildCount += 1
         return cached
     }
 
@@ -1202,6 +1231,11 @@ final class ViewportRenderer {
             let scissor = MTLScissorRect(x: divider, y: 0, width: texture.width - divider, height: texture.height)
             let paper: SIMD4<Float> = light ? SIMD4(0.88, 0.92, 0.97, 1) : SIMD4(0.08, 0.14, 0.20, 1)
             let ink: SIMD4<Float> = light ? SIMD4(0.13, 0.31, 0.53, 1) : SIMD4(0.48, 0.75, 0.90, 1)
+            let pixels = SIMD2(Float(texture.width), Float(texture.height))
+            let framed = pixels * (framing?.clipScale ?? SIMD2(repeating: 1))
+            let wire = BlueprintWireStyle(camera: camera, drawableSize: CGSize(width: CGFloat(framed.x), height: CGFloat(framed.y)),
+                                          aspect: framing?.sourceAspect ?? aspect, backingScale: CGFloat(contourWidth))
+            let featureInk = simd_mix(paper, ink, SIMD4(repeating: 0.85))
             if let targets, let blueprintPipelines {
                 encoder.endEncoding()
                 let blueprintPass = blueprintGeometryPass(targets, clear: pass.colorAttachments[0].clearColor,
@@ -1210,12 +1244,7 @@ final class ViewportRenderer {
                 blueprintEncoder.setScissorRect(scissor)
                 setOrigins(on: blueprintEncoder)
                 setProjection(on: blueprintEncoder, projection: .orthographic)
-                let pixels = SIMD2(Float(texture.width), Float(texture.height))
-                let framed = pixels * (framing?.clipScale ?? SIMD2(repeating: 1))
-                let wire = BlueprintWireStyle(camera: camera, drawableSize: CGSize(width: CGFloat(framed.x), height: CGFloat(framed.y)),
-                                              aspect: framing?.sourceAspect ?? aspect, backingScale: CGFloat(contourWidth))
-                let stroke = BlueprintStroke(pipeline: blueprintPipelines.stroke, pixels: pixels, style: wire)
-                var featureInk = simd_mix(paper, ink, SIMD4(repeating: 0.85)); featureInk.w = 1
+                let stroke = BlueprintStroke(pipeline: blueprintPipelines.stroke, pixels: pixels, style: wire, fringe: 0)
                 draw(with: blueprintEncoder, originStarts: frame.starts, pipelines: blueprintPipelines.geometry,
                      faceColor: paper, edgeColor: featureInk, section: sectionEquation, stroke: stroke)
                 blueprintEncoder.endEncoding()
@@ -1226,12 +1255,15 @@ final class ViewportRenderer {
             }
             encoder.setScissorRect(scissor)
             setProjection(on: encoder, projection: .orthographic)
+            // UHD exports and allocation fallbacks have a single depth sample.
+            // Keep the same point widths and depth tolerance as the live view.
+            let stroke = BlueprintStroke(pipeline: blueprintStrokePipeline, pixels: pixels, style: wire, fringe: 0.5)
             draw(with: encoder, originStarts: frame.starts, pipelines: geometryPipelines,
-                 faceColor: paper, edgeColor: ink, section: sectionEquation)
+                 faceColor: paper, edgeColor: featureInk, section: sectionEquation, stroke: stroke)
             encoder.endEncoding()
             if let contourDepth {
                 encodeBlueprintContour(on: command, color: texture, depth: contourDepth, divider: divider,
-                                       width: min(4, max(1, contourWidth)), ink: ink)
+                                       scale: wire.backingScale, ink: ink)
             }
         } else {
             draw(with: encoder, originStarts: frame.starts, pipelines: geometryPipelines, section: sectionEquation,
@@ -1347,7 +1379,7 @@ final class ViewportRenderer {
     }
 
     private func encodeBlueprintContour(on command: MTLCommandBuffer, color: MTLTexture, depth: MTLTexture,
-                                        divider: Int, width: Int, ink: SIMD4<Float>) {
+                                        divider: Int, scale: Float, ink: SIMD4<Float>) {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = color
         pass.colorAttachments[0].loadAction = .load; pass.colorAttachments[0].storeAction = .store
@@ -1355,9 +1387,9 @@ final class ViewportRenderer {
         encoder.setRenderPipelineState(blueprintContourPipeline)
         encoder.setScissorRect(MTLScissorRect(x: divider, y: 0, width: color.width - divider, height: color.height))
         encoder.setFragmentTexture(depth, index: 0)
-        var ink = ink, dividerAndWidth = SIMD2(Int32(divider), Int32(width))
+        var ink = ink, metrics = SIMD4(Float(divider), scale, 1.55, 0)
         encoder.setFragmentBytes(&ink, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
-        encoder.setFragmentBytes(&dividerAndWidth, length: MemoryLayout<SIMD2<Int32>>.stride, index: 1)
+        encoder.setFragmentBytes(&metrics, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         encoder.endEncoding()
     }
@@ -1408,7 +1440,7 @@ final class ViewportRenderer {
             if let stroke {
                 encoder.setRenderPipelineState(stroke.pipeline)
                 encoder.setDepthBias(0, slopeScale: 0, clamp: 0)
-                var metrics = SIMD4(stroke.pixels.x, stroke.pixels.y, halfWidth * stroke.style.backingScale, 0)
+                var metrics = SIMD4(stroke.pixels.x, stroke.pixels.y, halfWidth * stroke.style.backingScale, stroke.fringe)
                 encoder.setVertexBytes(&metrics, length: MemoryLayout<SIMD4<Float>>.stride, index: 5)
                 offset = stroke.style.depthLift(halfWidth: halfWidth)
             } else {

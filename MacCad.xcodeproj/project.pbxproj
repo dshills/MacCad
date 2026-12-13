@@ -11,6 +11,8 @@
 		32B4C2ACB347905DB895C0FB /* SketchRelationPreviewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87C61F98D2B64BEDD0364F5A /* SketchRelationPreviewTests.swift */; };
 		DE8FA0EB3C5A265F033341CB /* SketchRectangleResizeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98CA38F58DE3FFB39A5E018D /* SketchRectangleResizeTests.swift */; };
 		1679139EC83F0659F528348B /* PartTemplateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E1B6CA1FB4BE5E59FDD3408 /* PartTemplateTests.swift */; };
+		1E1D5C33BE5BD3DA5FC34424 /* SurfaceShellTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D4AA52EFE44ACE699118531 /* SurfaceShellTests.swift */; };
+		FF01389DF2714F054486A9EB /* AssemblyBufferTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C12E51A68D3B3D963F61DFED /* AssemblyBufferTests.swift */; };
 		6B016A4AEF9559C55CD8FE3C /* WorkspaceThemeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D9FAAD9DC4C46EC82CDF43F /* WorkspaceThemeTests.swift */; };
 		5C7DE255E6CCF13B16694A52 /* WorkspaceSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4DA2DEFDBA2153A5FF0B4B6 /* WorkspaceSettingsTests.swift */; };
 		AACAA86E71F2955CE72B0639 /* ViewportThemeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF776844CC15785CF38A7EFB /* ViewportThemeTests.swift */; };
@@ -322,6 +324,8 @@
 		87C61F98D2B64BEDD0364F5A /* SketchRelationPreviewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchRelationPreviewTests.swift; sourceTree = "<group>"; };
 		98CA38F58DE3FFB39A5E018D /* SketchRectangleResizeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SketchRectangleResizeTests.swift; sourceTree = "<group>"; };
 		4E1B6CA1FB4BE5E59FDD3408 /* PartTemplateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartTemplateTests.swift; sourceTree = "<group>"; };
+		4D4AA52EFE44ACE699118531 /* SurfaceShellTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurfaceShellTests.swift; sourceTree = "<group>"; };
+		C12E51A68D3B3D963F61DFED /* AssemblyBufferTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyBufferTests.swift; sourceTree = "<group>"; };
 		8D9FAAD9DC4C46EC82CDF43F /* WorkspaceThemeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceThemeTests.swift; sourceTree = "<group>"; };
 		D4DA2DEFDBA2153A5FF0B4B6 /* WorkspaceSettingsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceSettingsTests.swift; sourceTree = "<group>"; };
 		EF776844CC15785CF38A7EFB /* ViewportThemeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewportThemeTests.swift; sourceTree = "<group>"; };
@@ -651,6 +655,8 @@
 				87C61F98D2B64BEDD0364F5A /* SketchRelationPreviewTests.swift */,
 				98CA38F58DE3FFB39A5E018D /* SketchRectangleResizeTests.swift */,
 				4E1B6CA1FB4BE5E59FDD3408 /* PartTemplateTests.swift */,
+				4D4AA52EFE44ACE699118531 /* SurfaceShellTests.swift */,
+				C12E51A68D3B3D963F61DFED /* AssemblyBufferTests.swift */,
 				8D9FAAD9DC4C46EC82CDF43F /* WorkspaceThemeTests.swift */,
 				D4DA2DEFDBA2153A5FF0B4B6 /* WorkspaceSettingsTests.swift */,
 				EF776844CC15785CF38A7EFB /* ViewportThemeTests.swift */,
@@ -1392,6 +1398,8 @@
 				32B4C2ACB347905DB895C0FB /* SketchRelationPreviewTests.swift in Sources */,
 				DE8FA0EB3C5A265F033341CB /* SketchRectangleResizeTests.swift in Sources */,
 				1679139EC83F0659F528348B /* PartTemplateTests.swift in Sources */,
+				1E1D5C33BE5BD3DA5FC34424 /* SurfaceShellTests.swift in Sources */,
+				FF01389DF2714F054486A9EB /* AssemblyBufferTests.swift in Sources */,
 				6B016A4AEF9559C55CD8FE3C /* WorkspaceThemeTests.swift in Sources */,
 				5C7DE255E6CCF13B16694A52 /* WorkspaceSettingsTests.swift in Sources */,
 				AACAA86E71F2955CE72B0639 /* ViewportThemeTests.swift in Sources */,
@@ -1570,12 +1578,12 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.graphics-design";
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
-				MARKETING_VERSION = 0.4.0;
+				MARKETING_VERSION = 0.5.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ObjC",
@@ -1694,13 +1702,13 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.graphics-design";
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
-				MARKETING_VERSION = 0.4.0;
+				MARKETING_VERSION = 0.5.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ObjC",

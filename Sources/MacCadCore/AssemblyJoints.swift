@@ -4,14 +4,17 @@ import simd
 
 public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
     public enum Kind: String, CaseIterable, Codable, Sendable {
-        case fixed, hinge, slider
+        case fixed, hinge, slider, helical
 
-        /// Radians for a hinge and millimeters for a slider.
+        public var isAngular: Bool { self == .hinge || self == .helical }
+
+        /// Radians for a hinge or helical joint and millimeters for a slider.
         public var positionRange: ClosedRange<Double> {
             switch self {
             case .fixed: 0...0
             case .hinge: ModelLimits.signedFullTurn
             case .slider: ModelLimits.signedOffset
+            case .helical: ScrewDrive.angleRange
             }
         }
     }
@@ -157,9 +160,16 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
     public let position: Double
     public let minimum: Double
     public let maximum: Double
+    /// Signed axial travel per positive turn around the parent face normal.
+    public let leadMMPerTurn: Double?
+
+    public func axialOffset(at value: Double) -> Double {
+        if let leadMMPerTurn { return value / (2 * .pi) * leadMMPerTurn }
+        return kind == .slider ? value : 0
+    }
 
     public init(id: CADID = CADID(), name: String, kind: Kind, parent: Anchor, child: Anchor,
-                position: Double = 0, minimum: Double = 0, maximum: Double = 0) throws {
+                position: Double = 0, minimum: Double = 0, maximum: Double = 0, leadMMPerTurn: Double? = nil) throws {
         guard (1...128).contains(name.unicodeScalars.count), name == name.trimmingCharacters(in: .whitespacesAndNewlines) else {
             throw SketchError.invalid("Enter an assembly joint name from 1 to 128 characters.")
         }
@@ -171,11 +181,22 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
             case .fixed: "A fixed joint has zero travel."
             case .hinge: "Enter ordered hinge limits between −360° and 360°."
             case .slider: "Enter ordered slider limits between −100,000 and 100,000 mm."
+            case .helical: "Enter ordered helical limits between −3,600° and 3,600°."
             }
             throw SketchError.invalid(hint)
         }
         guard (minimum...maximum).contains(position) else {
             throw SketchError.invalid("Enter a joint position within its travel limits.")
+        }
+        if kind == .helical {
+            guard let leadMMPerTurn, ModelLimits.positiveLength.contains(abs(leadMMPerTurn)) else {
+                throw SketchError.invalid("Enter a signed lead of 0.001 to 100,000 mm per turn. Use a negative lead to reverse travel.")
+            }
+            guard [minimum, maximum].allSatisfy({ ModelLimits.signedOffset.contains($0 / (2 * .pi) * leadMMPerTurn) }) else {
+                throw SketchError.invalid("Reduce the lead or angle limits to keep helical travel within 100,000 mm of zero.")
+            }
+        } else if leadMMPerTurn != nil {
+            throw SketchError.invalid("Only a helical joint accepts a lead per turn.")
         }
         self.id = id
         self.name = name
@@ -185,18 +206,19 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
         self.position = position
         self.minimum = minimum
         self.maximum = maximum
+        self.leadMMPerTurn = leadMMPerTurn
     }
 
     public init(from decoder: Decoder) throws {
-        let object = try decoder.wireContainer(requiring: ["id", "name", "kind", "parent", "child", "position", "minimum", "maximum"])
+        let object = try decoder.wireContainer(requiring: ["id", "name", "kind", "parent", "child", "position", "minimum", "maximum", "leadMMPerTurn"])
         try self.init(id: object.get("id"), name: object.get("name"), kind: object.get("kind"),
                       parent: object.get("parent"), child: object.get("child"), position: object.get("position"),
-                      minimum: object.get("minimum"), maximum: object.get("maximum"))
+                      minimum: object.get("minimum"), maximum: object.get("maximum"), leadMMPerTurn: object.getPresent("leadMMPerTurn"))
     }
 
     public func withPosition(_ value: Double) throws -> Self {
         try Self(id: id, name: name, kind: kind, parent: parent, child: child,
-                 position: value, minimum: minimum, maximum: maximum)
+                 position: value, minimum: minimum, maximum: maximum, leadMMPerTurn: leadMMPerTurn)
     }
 
     public static func validate(_ joints: [Self]) throws { _ = try parentFirst(joints) }
@@ -376,9 +398,9 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
         let axis = simd_normalize(parentPose.rotation.act(parentFrame.normal))
         let parentRotation = parentPose.rotation * Self.orientation(of: parentFrame)
         let opposed = simd_quatd(real: 0, imag: SIMD3(1, 0, 0))
-        let hinge = simd_quatd(angle: kind == .hinge ? position : 0, axis: axis)
+        let hinge = simd_quatd(angle: kind.isAngular ? position : 0, axis: axis)
         let rotation = simd_normalize(hinge * parentRotation * opposed * Self.orientation(of: childFrame).inverse)
-        let offset = kind == .slider ? position * axis : .zero
+        let offset = axialOffset(at: position) * axis
         let placement = AssemblyRigidPose(rotation: rotation, translation: origin + offset - rotation.act(childFrame.origin))
         return (try await placement.placed(moving, using: geometry), placement, AssemblyAxis(origin: origin, direction: axis))
     }

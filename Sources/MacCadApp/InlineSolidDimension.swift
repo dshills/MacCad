@@ -35,7 +35,14 @@ struct InlineSolidDimension: Identifiable, Equatable {
             if case .blind(let depth) = p.depth { fields.append((.blindDepth, "Blind Depth", depth)) }
             return fields
         case .fillet(let radius): return [(.amount, "Radius", radius)]
-        case .variableFillet(let p): return [(.amount, "Start Radius", p.startRadius), (.filletEndRadius, "End Radius", p.endRadius)]
+        case .variableFillet(let p):
+            var fields: [(ModelInputError.Field, String, Double)] = [(.amount, "Start Radius", p.startRadius)]
+            if let middle = p.middle {
+                fields.append((.filletMiddleRadius, "Middle Radius", middle.radius))
+                fields.append((.filletMiddlePercent, "Position (%)", middle.percent))
+            }
+            fields.append((.filletEndRadius, "End Radius", p.endRadius))
+            return fields
         case .chamfer(let distance): return [(.amount, "Distance", distance)]
         case .twoDistanceChamfer(let p): return [(.amount, "Distance", p.distance), (.otherChamferDistance, "Second Distance", p.otherDistance)]
         case .distanceAngleChamfer(let p): return [(.amount, "Distance", p.distance), (.chamferAngle, "Angle", p.angle)]

@@ -8,6 +8,7 @@ extension AssemblyJoint.Kind {
         case .fixed: 0...0
         case .hinge: -.pi ... .pi
         case .slider: -10...10
+        case .helical: 0...(2 * .pi)
         }
     }
 }
@@ -21,7 +22,7 @@ struct AssemblyMotionEditor: View {
         var viewportRole: SceneDocument.AssemblyMotionFaceRole { self == .parent ? .parent : .child }
     }
 
-    private enum TextInput: Hashable { case name, minimum, maximum, position }
+    private enum TextInput: Hashable { case name, minimum, maximum, position, lead }
 
     private struct AnchorDraft: Equatable {
         var bodyID: CADID?
@@ -51,7 +52,7 @@ struct AssemblyMotionEditor: View {
         private let initialValue: Double
 
         init(_ value: Double, kind: AssemblyJoint.Kind, unit: LengthUnit) {
-            let formatted = kind == .hinge ? Dimensions.formatAngle(value) : Dimensions.format(value, unit: unit)
+            let formatted = kind.isAngular ? Dimensions.formatAngle(value) : Dimensions.format(value, unit: unit)
             text = formatted
             initialText = formatted
             initialValue = value
@@ -59,7 +60,7 @@ struct AssemblyMotionEditor: View {
 
         func value(kind: AssemblyJoint.Kind, unit: LengthUnit) throws -> Double {
             if text == initialText { return initialValue }
-            if kind == .hinge { return try Dimensions.angle(text) }
+            if kind.isAngular { return try Dimensions.angle(text) }
             return try Dimensions.length(text, unit: unit)
         }
     }
@@ -73,6 +74,7 @@ struct AssemblyMotionEditor: View {
         var position: NumberDraft
         var minimum: NumberDraft
         var maximum: NumberDraft
+        var lead: NumberDraft
 
         init(_ joint: AssemblyJoint, unit: LengthUnit) {
             id = joint.id
@@ -83,6 +85,7 @@ struct AssemblyMotionEditor: View {
             position = NumberDraft(joint.position, kind: kind, unit: unit)
             minimum = NumberDraft(joint.minimum, kind: kind, unit: unit)
             maximum = NumberDraft(joint.maximum, kind: kind, unit: unit)
+            lead = NumberDraft(joint.leadMMPerTurn ?? 1, kind: .slider, unit: unit)
         }
 
         init(name: String, kind: AssemblyJoint.Kind, fixed: CADID?, moving: CADID?, unit: LengthUnit) {
@@ -91,6 +94,7 @@ struct AssemblyMotionEditor: View {
             self.kind = kind
             parent = AnchorDraft(body: fixed)
             child = AnchorDraft(body: moving)
+            lead = NumberDraft(1, kind: .slider, unit: unit)
             let range = kind.defaultTravelRange
             position = NumberDraft(0, kind: kind, unit: unit)
             minimum = NumberDraft(range.lowerBound, kind: kind, unit: unit)
@@ -116,7 +120,8 @@ struct AssemblyMotionEditor: View {
             let child = try self.child.anchor(for: .child)
             return try AssemblyJoint(id: id, name: name.trimmingCharacters(in: .whitespacesAndNewlines), kind: kind,
                                      parent: parent, child: child, position: position.value(kind: kind, unit: unit),
-                                     minimum: minimum.value(kind: kind, unit: unit), maximum: maximum.value(kind: kind, unit: unit))
+                                     minimum: minimum.value(kind: kind, unit: unit), maximum: maximum.value(kind: kind, unit: unit),
+                                     leadMMPerTurn: kind == .helical ? lead.value(kind: .slider, unit: unit) : nil)
         }
 
         func sliderRange(unit: LengthUnit) -> ClosedRange<Double>? {
@@ -449,10 +454,19 @@ struct AssemblyMotionEditor: View {
     }
 
     private func motionFields(_ draft: JointDraft) -> some View {
-        let symbol = draft.kind == .hinge ? "°" : unit.rawValue
-        let title = draft.kind == .hinge ? "Angle" : "Distance"
+        let symbol = draft.kind.isAngular ? "°" : unit.rawValue
+        let title = draft.kind.isAngular ? "Angle" : "Distance"
         let value = try? draft.position.value(kind: draft.kind, unit: unit)
         return VStack(alignment: .leading, spacing: 7) {
+            if draft.kind == .helical {
+                LabeledContent("Lead (\(unit.rawValue)/turn)") {
+                    TextField("Lead", text: draftBinding(draft, \.lead.text))
+                        .labelsHidden().accessibilityLabel("Helical lead in \(unit.rawValue) per turn")
+                        .focused($editingText, equals: .lead).frame(maxWidth: 120)
+                }
+                Text("A positive turn advances along the fixed face normal. Use a negative lead to reverse travel.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 5) {
                 GridRow {
                     Text("Minimum (\(symbol))")
@@ -480,6 +494,10 @@ struct AssemblyMotionEditor: View {
                 .accessibilityLabel("Joint " + title.lowercased())
                 .accessibilityValue(amount(sliderValue, kind: draft.kind))
             }
+            if draft.kind == .helical, let joint = try? draft.joint(unit: unit) {
+                LabeledContent("Axial offset", value: amount(joint.axialOffset(at: joint.position), kind: .slider))
+                    .monospacedDigit()
+            }
             if let axis = axisText(for: draft.id) {
                 LabeledContent("Axis X, Y, Z", value: axis)
                     .font(.caption).monospacedDigit()
@@ -493,7 +511,7 @@ struct AssemblyMotionEditor: View {
     private func jointActions(_ draft: JointDraft, layout: AssemblyConfiguration?, hasChanges: Bool) -> some View {
         let travel = layout.flatMap { configuration -> (start: Double, end: Double)? in
             guard let current = configuration.joints.first(where: { $0.id == draft.id }) else { return nil }
-            let saved = document.assemblyMotionJoints.first { $0.id == draft.id }?.position ?? 0
+            let saved = document.assemblyMotionJoints.first { $0.id == draft.id && $0.kind == draft.kind }?.position ?? 0
             return (min(current.maximum, max(current.minimum, saved)), current.position)
         }
         let hasTravel = travel.map { $0.start != $0.end } ?? false
@@ -732,13 +750,13 @@ struct AssemblyMotionEditor: View {
                     }
                 }
                 if let first = samples.first(where: { $0.report.hasViolation }) {
-                    let position = signed ? signedAngle(first.value) : amount(first.value, kind: kind)
+                    let position = travelPosition(first.value, kind: kind, signed: signed)
                     let issue = first.report.overlaps.isEmpty ? "gap below minimum" : "overlap"
                     Label("First observed \(issue) at \(position)", systemImage: "exclamationmark.triangle")
                         .font(.caption.weight(.medium)).foregroundStyle(style.invalid)
                     overlapSummary(first.report)
                     if first.report.overlaps.isEmpty, let collision = samples.first(where: { !$0.report.overlaps.isEmpty }) {
-                        let at = signed ? signedAngle(collision.value) : amount(collision.value, kind: kind)
+                        let at = travelPosition(collision.value, kind: kind, signed: signed)
                         Label("Also observed overlap at \(at)", systemImage: "exclamationmark.triangle.fill")
                             .font(.caption).foregroundStyle(style.invalid)
                     }
@@ -776,9 +794,16 @@ struct AssemblyMotionEditor: View {
         }
     }
 
+    private func travelPosition(_ value: Double, kind: AssemblyJoint.Kind, signed: Bool) -> String {
+        let position = signed ? signedAngle(value) : amount(value, kind: kind)
+        guard kind == .helical, let request = travelRequest,
+              let joint = request.layout.joints.first(where: { $0.id == request.joint }) else { return position }
+        return position + " · " + amount(joint.axialOffset(at: value), kind: .slider)
+    }
+
     private func travelRows(_ samples: [AssemblyInterference.Sample], kind: AssemblyJoint.Kind, signed: Bool) -> some View {
         ForEach(Array(samples.enumerated()), id: \.offset) { index, sample in
-            let position = signed ? signedAngle(sample.value) : amount(sample.value, kind: kind)
+            let position = travelPosition(sample.value, kind: kind, signed: signed)
             LabeledContent(position) {
                 Label(overlapTitle(sample.report), systemImage: overlapIcon(sample.report))
                     .foregroundStyle(overlapColor(sample.report))
@@ -796,7 +821,7 @@ struct AssemblyMotionEditor: View {
             }
             if sample.toNext == .unresolved, index + 1 < samples.count {
                 let end = samples[index + 1].value
-                let next = signed ? signedAngle(end) : amount(end, kind: kind)
+                let next = travelPosition(end, kind: kind, signed: signed)
                 Text("Unresolved from \(position) to \(next)").font(.caption).foregroundStyle(style.count)
             }
         }
@@ -837,7 +862,7 @@ struct AssemblyMotionEditor: View {
     }
 
     private func amount(_ value: Double, kind: AssemblyJoint.Kind) -> String {
-        kind == .hinge ? Dimensions.formatAngle(value) + "°" : Dimensions.format(value, unit: unit) + " " + unit.rawValue
+        kind.isAngular ? Dimensions.formatAngle(value) + "°" : Dimensions.format(value, unit: unit) + " " + unit.rawValue
     }
 
     private func signedAngle(_ value: Double) -> String { (value > 0 ? "+" : "") + amount(value, kind: .hinge) }

@@ -8718,6 +8718,54 @@ final class PhaseThreeTests: XCTestCase {
         assertDistance(survivingBevel.normal, normal, accuracy: 1e-8)
     }
 
+    @MainActor func testFilletMiddleRadiusFollowsStationAndReversedEndpoints() async throws {
+        let service = geometry
+        let (history, stock, _) = try await makeStockHistory(thickness: 16, geometry: service)
+        let mesh = stock.scene.mesh
+        let edge = try XCTUnwrap(mesh.edges.first { edge in
+            edge.isStraight && !edge.points.isEmpty && mesh.edgePoints[edge.points].map(mesh.worldPoint).allSatisfy {
+                abs($0.y) < 1e-8 && abs($0.z - 16) < 1e-8
+            }
+        })
+        let key = try XCTUnwrap(mesh.edgeReferences[edge.key])
+        let document = try await openDocument(copyOf: history.current.package, geometry: service)
+        defer { document.cancelOperations() }
+        document.selectBody(stock.id)
+        document.beginCommand(.fillet)
+        document.selectCommandEdge(key, toggling: false)
+        document.setVariableFillet(true)
+        for _ in 0..<200 where document.orientedVariableFilletEndpoints == nil { try await Task.sleep(for: .milliseconds(10)) }
+        if try XCTUnwrap(document.orientedVariableFilletEndpoints).start.point.x > 30 { document.swapVariableFilletEnds() }
+        document.setFilletMiddleRadius(true)
+        await document.previewCommand {
+            $0.amount = "2"; $0.filletEndRadius = "2"; $0.filletMiddleRadius = "6"; $0.filletMiddlePercent = "25"
+        }
+        func checkStation(_ body: EvaluatedBody, x: Double) async throws {
+            let profile = try await service.section(of: body.scene.solid, origin: SIMD3(x, 0, 0), normal: SIMD3(1, 0, 0))
+            XCTAssertEqual(try XCTUnwrap(profile).area, 40 * 16 - (1 - Double.pi / 4) * 36, accuracy: 0.01)
+        }
+        try await checkStation(document.firstPreviewBody(), x: 15)
+        document.swapVariableFilletEnds()
+        await document.waitUntilIdle()
+        try await checkStation(document.firstPreviewBody(), x: 45)
+        await document.changeAndWait { $0.filletMiddlePercent = "100" }
+        XCTAssertEqual(document.inputIssue?.fields, [.filletMiddlePercent])
+        XCTAssertFalse(document.canApplyPreview)
+        await document.changeAndApply { $0.filletMiddlePercent = "25" }
+        let finish = try XCTUnwrap(document.selectedRecord)
+        history.open(try await history.prepareOpen(document.part.package))
+        let reopened = try await roundTrip(history)
+        try await checkStation(firstBody(in: reopened), x: 45)
+        XCTAssertEqual(reopened.package.manifest.features.last?.parameters, finish.parameters)
+        document.editFeature(finish.id)
+        XCTAssertEqual(document.command?.filletMiddlePercent, "25")
+        XCTAssertEqual(document.command?.filletMiddleRadius, "6")
+        for _ in 0..<200 where document.isCheckingVariableFilletEndpoints { try await Task.sleep(for: .milliseconds(10)) }
+        document.setFilletMiddleRadius(false)
+        await document.previewAndWait()
+        assertSolid(try document.firstPreviewBody().scene.properties, volume: 60 * (640 - (1 - Double.pi / 4) * 4), volumeAccuracy: 1e-3)
+    }
+
     @MainActor func testVariableFilletKeepsItsOrientedRadiiThroughPreviewAndReplay() async throws {
         let service = geometry, history = makeHistory(geometry: service)
         let outline = Feature(.sketch(.init(frame: SketchFrame(.xy), draft: try SketchDraft.rectangle(.zero, Point2(60, 40)))),

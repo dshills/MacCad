@@ -346,9 +346,9 @@ With **Follow Source Position** on, the part follows both rigid source moves and
 
 ## Connect bodies and check motion
 
-1. Open **Model → Assembly Motion…** or search for **Assembly Motion** with Command-K. Choose **Add Joint**, then **Fixed**, **Hinge**, or **Slider**.
+1. Open **Model → Assembly Motion…** or search for **Assembly Motion** with Command-K. Choose **Add Joint**, then **Fixed**, **Hinge**, **Slider**, or [**Helical**](assembly-motion.md#create-a-helical-joint).
 2. Choose a fixed body and planar face, then a moving body and planar face. Use the pick button beside each face to select it in the viewport, or choose it from the list. At zero the faces meet with opposed normals. The fixed face's centroid is the pivot, its outward normal is the positive axis, and a persistent outer boundary sets how the faces turn in their planes. New joints prefer straight outer edges and match their directions in the original model coordinates, starting with positive X, then Y and Z. Reopening a saved joint preserves its recorded edge.
-3. For a hinge, enter the signed angle and travel limits. For a slider, enter signed distance and limits in the document's units. Drag the slider or enter an exact value and choose **Preview**. Bodies connected downstream follow the movement. Overlapping solids are highlighted, and the inspector lists each verified pair and its shared volume.
+3. For a hinge, enter the signed angle and travel limits. For a slider, enter signed distance and limits in the document's units. For a helical joint, enter the angle, angle limits and signed lead per turn. Drag the slider or enter an exact value and choose **Preview**. Bodies connected downstream follow the movement. Overlapping solids are highlighted, and the inspector lists each verified pair and its shared volume.
 4. Set **Minimum gap** and choose **Check Travel** to test the motion from the saved position to the draft, including hidden bodies. Leave zero for volume overlap alone. A positive gap flags contact and any separation below that value. Use **Gap against** to limit the minimum to a particular body, including a hidden one. Choose a stationary part to check moving parts against it, or a moving part to check its separation from the rest of the assembly. Both choices keep overlap checks active for every pair involving a moving part. **Quick** checks both ends and three evenly spaced points. **Adaptive** also checks the intervals between poses. It targets likely encounters and narrows the interval before the first observed overlap or gap violation.
 5. Review the first violation, the body pair and the measured gap or shared volume. **Preview This Position** replaces the draft position with that sample. The preview highlights bodies that actually overlap. Choose **Apply** to save the current draft or **Cancel** to discard it.
 
@@ -366,7 +366,7 @@ Try a quarter-turn with the [Hydrus camera](../Examples/README.md#101-hydrus-vis
 
 Try [Ara](../Examples/README.md#61-ara-clearance-tower). Change **Lift** from 6 to 106 mm and require a 1 mm gap. Quick misses the brass feeler. Adaptive shows a violation near 40.084 mm even though the solids never overlap. Repeat with 0.3 mm to verify the path.
 
-Adaptive varies one control with the rest of the draft held fixed. It checks every pair involving a moving body, including its descendants. The bounds assume rigid translation along the slider or screw axis and rotation about a fixed hinge or shaft axis. MacCad checks the solved placements against those motions. It encloses the full swept path, including the bow of a rotating arc. Where those bounds come too close, it can still verify an interval if the native solid separation exceeds the maximum combined displacement plus the requested gap.
+Adaptive varies one control with the rest of the draft held fixed. It checks every pair involving a moving body, including its descendants. The bounds assume rigid translation along the slider or screw axis and rotation about a fixed hinge or shaft axis. For a helical joint, they combine rotation with constant axial travel per turn. MacCad checks the solved placements against those motions. It encloses the full swept path, including the bow of a rotating arc. Where those bounds come too close, it can still verify an interval if the native solid separation exceeds the maximum combined displacement plus the requested gap.
 
 For a straight extrusion moving along its axis past a stationary part, Adaptive can extend the end profile through an entire interval and check that swept solid. The profile retains through holes. This works with planar sides parallel to travel and cylindrical walls along that axis.
 
@@ -545,6 +545,20 @@ Choose **Model → Shell → Method → General Offset**. Pick a face to remove 
 Set a uniform **Wall Thickness**. The default **Inward** direction keeps the original outside dimensions and offsets the remaining faces into the part, including the floor. Use **Preview** and **Section** to inspect the interior. If tight corners or narrow necks prevent a valid shell, try a smaller thickness or a different opening.
 
 For a hexagonal socket, extrude a regular hexagon 20 mm, choose **General Offset**, pick the top face and enter 2 mm. The interior floor sits 2 mm above the bottom. Edit the wall thickness to move it along with the side walls.
+
+### Thicken a face
+
+Choose **Model → Shell → Method → Thicken Face** to turn one trimmed surface into a solid. This operation replaces the target body. Duplicate the body first if you want to keep both parts.
+
+1. Choose the **Surface** you want to keep. A flat face with through holes gives you a plate with the same outline and holes. A cylindrical wall gives you a sleeve.
+2. Choose **Inward** to grow toward the original material or **Outward** to grow away from it. The thickness follows the surface normal.
+3. Enter **Wall Thickness** and choose **Preview**. Inspect the rim and bore in Section before applying. Reduce the thickness if the offset would collapse a curved surface.
+
+This operation starts from a single planar, cylindrical, conical or toroidal face with a persistent reference. A successful result must form one valid solid. The editable history retains the source face and thickness.
+
+### Round the corners of an outward shell
+
+Choose **General Offset → Outward**, select the faces to open and enable **Round outside corners**. The outside blends around convex corners with a radius equal to the wall thickness. The original solid defines the cavity. Clear this option for intersecting walls. The round option requires an open shell.
 
 ### Open a cylindrical wall
 
@@ -917,6 +931,16 @@ Open **Blueprint** to see the draft angle on a visible tapered wall during Previ
 3. **Preview** and **Apply**. Use **Show Inputs** to see the original geometry or **Edit Feature** to revise the saved radii. If an edit changes the endpoints, inspect the current ends before accepting a replacement.
 
 Open **Blueprint** to see the radius callout on the blend during Preview or when the saved Fillet is selected. This works for both constant-radius and variable-radius fillets.
+
+### Add a middle radius
+
+Use **Middle Radius** in a **Variable Radius** fillet to round one portion of an edge more deeply or to narrow the blend between two larger ends.
+
+1. Select one edge on an open path of tangent lines and arcs. Enter the two endpoint radii and turn on **Middle Radius**.
+2. Enter a radius and a **Position (%)** from 1 to 99. The position measures distance along the entire path from **Start**, including any arcs. A named length can drive the radius, and a named number can drive the percentage.
+3. **Preview** the smooth transition through all three radii. Use **Swap Ends** to measure from the other end. Turn off **Middle Radius** to restore the linear taper. Choose **Apply** to keep the result.
+
+Try [Vega Contour Rail](../Examples/131%20Vega%20Contour%20Rail.maccad). Edit **Crowned rail** and change **Position (%)** from 50 to 35. The largest radius, 14 mm, moves from 60 to 42 mm along the 120 mm rail. The endpoint radii stay at 2 and 4 mm.
 
 ## Chamfer with two distances or an angle
 

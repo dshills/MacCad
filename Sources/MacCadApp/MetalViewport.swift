@@ -8,7 +8,7 @@ import SwiftUI
 import simd
 
 enum ViewportDetailLevel: Int, CaseIterable, Comparable, Sendable {
-    case medium, fine, extraFine
+    case medium, fine, extraFine, closeUp
 
     static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
 
@@ -18,7 +18,8 @@ enum ViewportDetailLevel: Int, CaseIterable, Comparable, Sendable {
         case ..<12: return nil
         case ..<40: self = .medium
         case ..<160: self = .fine
-        default: self = .extraFine
+        case ..<640: self = .extraFine
+        default: self = .closeUp
         }
     }
 
@@ -27,6 +28,9 @@ enum ViewportDetailLevel: Int, CaseIterable, Comparable, Sendable {
         case .medium: (0.025, 0.14)
         case .fine: (0.00625, 0.075)
         case .extraFine: (0.0015625, 0.04)
+        // Keep chord error below a pixel at high magnification. The cache
+        // falls back to the previous level if the body hits its triangle cap.
+        case .closeUp: (0.000390625, 0.02)
         }
     }
 }
@@ -561,7 +565,8 @@ final class DrawableViewport: MTKView, MTKViewDelegate {
                 let meshes = bodies.isEmpty ? (document.legacyViewportScene.map { [$0.mesh] } ?? []) : bodies.map(\.scene.mesh)
                 let sources = meshes.enumerated().map { MeshSource(id: $1.id, color: colors.indices.contains($0) ? colors[$0] : nil) }
                 if sources != meshSources {
-                    try renderer.setMeshes(meshes, colors: colors, light: light)
+                    try renderer.setMeshes(meshes, colors: colors, light: light,
+                                           isolationBudget: document.showsBodyIsolation ? ViewportRenderer.isolationBufferBudget : 0)
                     meshSources = sources; meshUploadCount += 1
                 }
                 return meshes

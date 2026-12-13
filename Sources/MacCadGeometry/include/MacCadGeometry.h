@@ -38,7 +38,8 @@ typedef enum {
     MCG_INPUT_TOOL, MCG_INPUT_EDGES, MCG_INPUT_SUPPORT, MCG_INPUT_AMOUNT, MCG_INPUT_PATH, MCG_INPUT_FACES,
     MCG_INPUT_FLOOR_THICKNESS, MCG_INPUT_CHAMFER_ANGLE, MCG_INPUT_FILLET_END_RADIUS, MCG_INPUT_DRILL_POINT_ANGLE,
     MCG_INPUT_HOLE_END_FACE, MCG_INPUT_THREAD_DIAMETER, MCG_INPUT_THREAD_PITCH, MCG_INPUT_THREAD_LENGTH,
-    MCG_INPUT_EXTRUDE_DRAFT_ANGLE, MCG_INPUT_THREAD_START_OFFSET
+    MCG_INPUT_EXTRUDE_DRAFT_ANGLE, MCG_INPUT_THREAD_START_OFFSET,
+    MCG_INPUT_FILLET_MIDDLE_RADIUS, MCG_INPUT_FILLET_MIDDLE_PERCENT
 } MCGInputRole;
 
 typedef struct {
@@ -370,6 +371,12 @@ MCGStatus mcg_shell_offset(const MCGShape *target, const char *openingKey, doubl
 // Zero openings explicitly requests a sealed shell with one interior cavity.
 MCGStatus mcg_shell_offset_faces(const MCGShape *target, const char *const *openingKeys, size_t count,
                                  double thickness, int32_t outward, const char *seed, MCGShape **out);
+// With rounded joins, convex outer corners follow an arc of radius thickness.
+MCGStatus mcg_shell_with_join(const MCGShape *target, const char *const *openingKeys, size_t count,
+                              double thickness, int32_t outward, int32_t rounded, const char *seed, MCGShape **out);
+// Keep the selected trimmed surface and build a solid from its signed normal offset.
+MCGStatus mcg_thicken_face(const MCGShape *target, const char *faceKey, double thickness,
+                           int32_t outward, const char *seed, MCGShape **out);
 MCGStatus mcg_shell_from_face(const MCGShape *target, const char *openingKey, double wallThickness,
                               double floorThickness, int32_t independentFloor, const char *seed, MCGShape **out);
 // Pass NULL and zero capacity to query the number of selectable wall ordinals.
@@ -490,6 +497,11 @@ MCGStatus mcg_variable_fillet_contour(const MCGShape *target, const char *edge,
                                      MCGFilletEndpoint *start, MCGFilletEndpoint *end, size_t *edgeCount);
 MCGStatus mcg_variable_fillet(const MCGShape *target, const char *edge, const char *startVertex, const char *endVertex,
                              double startRadius, double endRadius, MCGShape **out);
+/* Pass NULL for the original linear taper, or one radius at 1...99% from startVertex. */
+typedef struct { double radius; double percent; } MCGFilletStation;
+MCGStatus mcg_variable_fillet_with_station(const MCGShape *target, const char *edge,
+                                         const char *startVertex, const char *endVertex,
+                                         double startRadius, double endRadius, const MCGFilletStation *middle, MCGShape **out);
 MCGStatus mcg_join(const MCGShape *target, const MCGShape *const *tools, size_t count, MCGShape **out);
 typedef struct { const MCGShape *shape; const char *key; } MCGBodyCopy;
 // Join 1 to 99 keyed copies and their source as one solid, including face contact.

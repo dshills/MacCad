@@ -35,6 +35,8 @@ public struct GeometryFailure: LocalizedError, Sendable {
         case MCG_INPUT_FACES: [.faces]; case MCG_INPUT_SUPPORT: [.support]; case MCG_INPUT_AMOUNT: [.amount]
         case MCG_INPUT_FLOOR_THICKNESS: [.floorThickness]; case MCG_INPUT_CHAMFER_ANGLE: [.chamferAngle]
         case MCG_INPUT_FILLET_END_RADIUS: [.filletEndRadius]; case MCG_INPUT_DRILL_POINT_ANGLE: [.drillPointAngle]
+        case MCG_INPUT_FILLET_MIDDLE_RADIUS: [.filletMiddleRadius]
+        case MCG_INPUT_FILLET_MIDDLE_PERCENT: [.filletMiddlePercent]
         case MCG_INPUT_THREAD_DIAMETER: [.threadDiameter]; case MCG_INPUT_THREAD_PITCH: [.threadPitch]
         case MCG_INPUT_THREAD_LENGTH: [.threadLength]; case MCG_INPUT_THREAD_START_OFFSET: [.threadStartOffset]
         case MCG_INPUT_EXTRUDE_DRAFT_ANGLE: [.extrudeDraftAngle]
@@ -1478,9 +1480,14 @@ public final class GeometryService: Sendable {
         try await runWithCString(edge) { edgeKey in
             try parameters.startVertexKey.withCString { start in
                 try parameters.endVertexKey.withCString { end in
-                    try self.makeSolid {
-                        mcg_variable_fillet(target.pointer, edgeKey, start, end,
-                                            parameters.startRadius, parameters.endRadius, $0)
+                    try self.makeSolid { out in
+                        if let middle = parameters.middle {
+                            var station = MCGFilletStation(radius: middle.radius, percent: middle.percent)
+                            return mcg_variable_fillet_with_station(target.pointer, edgeKey, start, end,
+                                                                   parameters.startRadius, parameters.endRadius, &station, out)
+                        }
+                        return mcg_variable_fillet(target.pointer, edgeKey, start, end,
+                                                   parameters.startRadius, parameters.endRadius, out)
                     }
                 }
             }
@@ -1712,6 +1719,16 @@ public final class GeometryService: Sendable {
                 throw GeometryFailure(.invalidInput, "General Offset uses one thickness on all faces.", fields: .floorThickness)
             }
             let openings = [opening].compactMap { $0 } + additionalOpenings
+            if method.isThickening {
+                guard let opening, additionalOpenings.isEmpty else {
+                    throw GeometryFailure(.invalidInput, "Choose one face to thicken.", fields: .support)
+                }
+                return try await runWithCString(opening) { key in
+                    try id.description.withCString { seed in
+                        try self.makeSolid { mcg_thicken_face(solid.pointer, key, thickness, method.isOutward ? 1 : 0, seed, $0) }
+                    }
+                }
+            }
             guard method.isSealed ? openings.isEmpty : opening != nil else {
                 throw GeometryFailure(.invalidInput, "Check the opening faces for this shell method.", fields: .support)
             }
@@ -1720,8 +1737,8 @@ public final class GeometryService: Sendable {
                     try keys.withUnsafeBufferPointer { buffer in
                         try id.description.withCString { seed in
                             try self.makeSolid {
-                                mcg_shell_offset_faces(solid.pointer, buffer.baseAddress, buffer.count, thickness,
-                                                       method.isOutward ? 1 : 0, seed, $0)
+                                mcg_shell_with_join(solid.pointer, buffer.baseAddress, buffer.count, thickness,
+                                                    method.isOutward ? 1 : 0, method == .roundedOutward ? 1 : 0, seed, $0)
                             }
                         }
                     }

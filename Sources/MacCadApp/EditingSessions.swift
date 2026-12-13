@@ -42,7 +42,7 @@ private extension ModelInputError.Field {
 
     var isCommandDimension: Bool {
         switch self {
-        case .amount, .filletEndRadius, .thinWallThickness, .startOffset, .endOffset, .reverseDistance, .extrudeDraftAngle, .otherChamferDistance,
+        case .amount, .filletEndRadius, .filletMiddleRadius, .thinWallThickness, .startOffset, .endOffset, .reverseDistance, .extrudeDraftAngle, .otherChamferDistance,
              .chamferAngle, .floorThickness, .rotation, .translation, .pivot, .alignmentGap, .alignmentTwist,
              .columnSpacing, .rowSpacing, .patternCenterX, .patternCenterY, .sweep,
              .threadDiameter, .threadPitch, .threadLength, .threadStartOffset, .fitClearance, .nutClearance: true
@@ -1189,6 +1189,7 @@ struct ModelCommand: Equatable {
     var usesThinWall = false, usesStartOffset = false
     var edgeSlots: [EdgeSlot] = [], replacingEdgeIndex: Int?
     var variableFillet = false, filletStartVertex: String?, filletEndVertex: String?
+    var hasMiddleRadius = false
     var chamferMethod = ChamferMethod.symmetric, chamferReferenceFace: String?
     var mode = ExtrudeParameters.Mode.newBody, extent = ExtrudeParameters.Extent.distance, endFace: FeatureInput?
     var requiresEndFaceCoverage = false
@@ -1214,6 +1215,18 @@ struct ModelCommand: Equatable {
     var usesTransformPivot: Bool { kind == .bodyScale || (kind.usesRigidPlacement && !alignsReferences) }
     var alignmentNormalRelation = RigidTransform.FaceAlignment.NormalRelation.opposed
     var extraShellOpenings: [String] = []
+    var thickenFace = false, roundedShell = false
+    enum ShellMode: String, CaseIterable {
+        case enclosure = "Enclosure", general = "General Offset", surface = "Thicken Face"
+    }
+    var shellMode: ShellMode { !offsetShell ? .enclosure : thickenFace ? .surface : .general }
+    var shellMethod: ShellParameters.Method? {
+        guard offsetShell else { return nil }
+        if thickenFace { return outwardShell ? .thickenOutward : .thickenInward }
+        if sealedShell { return outwardShell ? .sealedOutward : .sealedInward }
+        if outwardShell && roundedShell { return .roundedOutward }
+        return outwardShell ? .outward : .offset
+    }
     var hole: HoleCommandDraft?, shellOpening: String?, hasIndependentShellFloor = false, offsetShell = false, outwardShell = false, sealedShell = false
     private var inactivePatternOmissions: [PatternKind: Set<HolePatternPosition>] = [:]
     private var retainsInactiveHoleOrbit = false
@@ -1351,6 +1364,13 @@ struct ModelCommand: Equatable {
     var endOffset: String { get { fields[.endOffset] } set { fields[.endOffset] = newValue } }
     var reverseDistance: String { get { fields[.reverseDistance] } set { fields[.reverseDistance] = newValue } }
     var filletEndRadius: String { get { fields[.filletEndRadius] } set { fields[.filletEndRadius] = newValue } }
+    var filletMiddleRadius: String { get { fields[.filletMiddleRadius] } set { fields[.filletMiddleRadius] = newValue } }
+    var filletMiddlePercent: String { get { fields[.filletMiddlePercent] } set { fields[.filletMiddlePercent] = newValue } }
+    mutating func loadMiddleRadius(_ radius: Double, percent: Double, unit: LengthUnit) {
+        hasMiddleRadius = true
+        fields.setLoaded(radius, for: .filletMiddleRadius, unit: unit)
+        filletMiddlePercent = Self.numberText(percent)
+    }
     var otherChamferDistance: String { get { fields[.otherChamferDistance] } set { fields[.otherChamferDistance] = newValue } }
     var chamferAngle: String { get { fields[.chamferAngle] } set { fields[.chamferAngle] = newValue } }
     var shellFloorThickness: String { get { fields[.floorThickness] } set { fields[.floorThickness] = newValue } }
@@ -1858,8 +1878,12 @@ struct ModelCommand: Equatable {
                 guard let start = filletStartVertex, let end = filletEndVertex else {
                     throw ModelInputError("Choose an open fillet path with two available endpoints.", fields: .support)
                 }
-                params = .variableFillet(try .init(startRadius: distance, endRadius: dimensionValue(.filletEndRadius, unit: unit),
-                                                   startVertexKey: start, endVertexKey: end))
+                let endRadius = try dimensionValue(.filletEndRadius, unit: unit)
+                let middle = hasMiddleRadius ? try dimensionValue(.filletMiddleRadius, unit: unit) : nil
+                let percent = hasMiddleRadius ? try fields.evaluate(filletMiddlePercent, field: .filletMiddlePercent, kind: .number, unit: unit).value : nil
+                params = .variableFillet(try .init(startRadius: distance, endRadius: endRadius,
+                                                   startVertexKey: start, endVertexKey: end,
+                                                   middleRadius: middle, middlePercent: percent))
             } else if usesChamferReferenceFace {
                 guard let chamferReferenceFace, chamferReferenceFace.isProvenanceKey else {
                     throw ModelInputError("Choose a planar reference face shared by the selected edges.", fields: .support)
@@ -1940,13 +1964,14 @@ struct ModelCommand: Equatable {
             return kind == .bodyMirror ? .bodyMirror(try .init(offset: offset, result: mirrorResult))
                 : .bodySplit(try .init(offset: offset, result: splitResult))
         case .shell:
-            if offsetShell && sealedShell {
-                return .shell(try .init(thickness: dimensionValue(.amount, unit: unit),
-                                        method: outwardShell ? .sealedOutward : .sealedInward))
+            if shellMethod?.isSealed == true {
+                return .shell(try .init(thickness: dimensionValue(.amount, unit: unit), method: shellMethod))
             }
-            guard let support = modelFaceSupport else { throw ModelInputError("Choose an opening face.", fields: .support) }
+            guard let support = modelFaceSupport else {
+                throw ModelInputError(thickenFace ? "Choose a face to thicken." : "Choose an opening face.", fields: .support)
+            }
             inputs.append(support)
-            if offsetShell, let target {
+            if shellMode == .general, let target {
                 guard extraShellOpenings.count < ShellParameters.maxOpenings, Set(extraShellOpenings).count == extraShellOpenings.count,
                       !extraShellOpenings.contains(where: { $0 == shellOpening }) else {
                     throw ModelInputError("Choose up to 16 distinct opening faces.", fields: .support)
@@ -1955,7 +1980,7 @@ struct ModelCommand: Equatable {
             }
             let floor = hasIndependentShellFloor ? try dimensionValue(.floorThickness, unit: unit) : nil
             return .shell(try .init(thickness: dimensionValue(.amount, unit: unit), floorThickness: floor,
-                                    method: offsetShell ? (outwardShell ? .outward : .offset) : nil))
+                                    method: shellMethod))
         case .draft:
             guard let target, let support = modelFaceSupport else { throw ModelInputError("Choose the planar face that stays fixed.", fields: .support) }
             guard !draftWalls.isEmpty else { throw ModelInputError("Choose at least one wall to taper.", fields: .faces) }
@@ -2465,6 +2490,10 @@ struct ModelNumericInput {
         case .filletEndRadius:
             guard command.kind == .fillet, command.variableFillet else { return nil }
             self.init(field, .length, VariableFilletParameters.radiusRange)
+        case .filletMiddleRadius, .filletMiddlePercent:
+            guard command.kind == .fillet, command.variableFillet, command.hasMiddleRadius else { return nil }
+            if field == .filletMiddlePercent { self.init(field, .number, VariableFilletParameters.percentRange) }
+            else { self.init(field, .length, VariableFilletParameters.radiusRange) }
         case .thinWallThickness:
             guard command.acceptsSweepExtent, command.usesThinWall else { return nil }
             self.init(field, .length, SketchDraft.thinWallThicknessRange)
@@ -2553,6 +2582,7 @@ struct ModelNumericInput {
     }
 
     var step: Double {
+        if field == .filletMiddlePercent { return 1 }
         if field == .nutClearance { return 0.01 }
         if field == .threadPitch || field == .fitClearance { return 0.1 }
         switch kind { case .angle: return .pi / 180; case .number: return 0.05; case .length, .count: return 1 }
@@ -2565,7 +2595,7 @@ struct ModelNumericInput {
         if kind == .count, let text = text(in: command) {
             return (try? command.patternCount(text, field: field, unit: unit)).map(Double.init)
         }
-        if kind == .number { return try? command.scaleFactor(unit: unit) }
+        if kind == .number { return try? command.fields.evaluate(command.fields[field], field: field, kind: .number, unit: unit).value }
         return field.isHoleDimension ? (try? command.hole?.dimensionValue(field, unit: unit))
             : (try? command.dimensionValue(field, unit: unit))
     }

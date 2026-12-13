@@ -60,6 +60,7 @@
 #include <Geom_BezierCurve.hxx>
 #include <Geom_BezierSurface.hxx>
 #include <Geom_Circle.hxx>
+#include <Geom_ConicalSurface.hxx>
 #include <Geom_CylindricalSurface.hxx>
 #include <Geom_SurfaceOfLinearExtrusion.hxx>
 #include <IntAna2d_AnaIntersection.hxx>
@@ -8926,8 +8927,89 @@ MCGStatus mcg_shell_offset(const MCGShape *target, const char *openingKey, doubl
 
 MCGStatus mcg_shell_offset_faces(const MCGShape *target, const char *const *openingKeys, size_t count,
                                  double thickness, int32_t outward, const char *seed, MCGShape **out) {
+    return mcg_shell_with_join(target, openingKeys, count, thickness, outward, 0, seed, out);
+}
+
+MCGStatus mcg_thicken_face(const MCGShape *target, const char *faceKey, double thickness,
+                           int32_t outward, const char *seed, MCGShape **out) {
+    if (!out) { return status(MCG_INVALID_INPUT, "Thicken Face requires an output."); }
+    *out = nullptr;
+    if (!target || !seed || !*seed || !faceKey || !*faceKey) {
+        return status(MCG_INVALID_INPUT, "Select one face to thicken.", MCG_INPUT_SUPPORT);
+    }
+    if (!dimension(thickness)) { return status(MCG_INVALID_INPUT, "Enter a positive thickness.", MCG_INPUT_AMOUNT); }
+    return guarded([&] {
+        MCGProperties before{}, after{};
+        if (const auto valid = oneValidSolid(target->solid, before); valid.code != MCG_OK) { return valid; }
+        const auto toLocal = localCenterLocation(roundedCenter(before.minimum, before.maximum));
+        auto stock = copyRelocated(*target, toLocal);
+        const auto *selected = resolve(&stock, TopAbs_FACE, faceKey);
+        if (!selected) { return status(MCG_REFERENCE_ERROR, "Choose an existing face to thicken.", MCG_INPUT_SUPPORT); }
+        BRepBuilderAPI_Copy copy(*selected, true, false);
+        const auto face = TopoDS::Face(copy.Shape());
+        MCGShape source;
+        source.solid = face;
+        const auto members = maps(*selected);
+        for (const auto &tag : preferredTags(stock)) {
+            const auto slot = shapeSlot(tag.shape.ShapeType());
+            if (slot < 0) { continue; }
+            const auto ordinal = members[slot].FindIndex(tag.shape);
+            if (ordinal) {
+                source.tags.push_back({copy.ModifiedShape(tag.shape), tag.key, static_cast<uint32_t>(ordinal)});
+            }
+        }
+        const BRepAdaptor_Surface surface(face);
+        const double distance = outward ? thickness : -thickness;
+        const auto invalid = status(MCG_INVALID_SHAPE, "The surface offset failed. Reduce thickness or choose another face.", MCG_INPUT_AMOUNT);
+        const auto type = surface.GetType();
+        if (type != GeomAbs_Plane && type != GeomAbs_Cylinder && type != GeomAbs_Cone && type != GeomAbs_Torus) {
+            return status(MCG_INVALID_INPUT, "Select a plane, cylinder, cone or torus.", MCG_INPUT_SUPPORT);
+        }
+        const bool direct = type == GeomAbs_Cylinder ? surface.Cylinder().Direct()
+                          : type == GeomAbs_Cone ? surface.Cone().Direct()
+                          : type == GeomAbs_Torus ? surface.Torus().Direct() : true;
+        const double radial = direct == (face.Orientation() == TopAbs_FORWARD) ? distance : -distance;
+        if (type == GeomAbs_Cylinder && surface.Cylinder().Radius() + radial <= tolerance) { return invalid; }
+        if (type == GeomAbs_Torus && (surface.Torus().MinorRadius() + radial <= tolerance ||
+            surface.Torus().MinorRadius() + radial >= surface.Torus().MajorRadius() - tolerance)) { return invalid; }
+        if (type == GeomAbs_Cone) {
+            const auto cone = surface.Cone();
+            const double slope = std::sin(cone.SemiAngle());
+            const double r = cone.RefRadius() + std::min(surface.FirstVParameter() * slope, surface.LastVParameter() * slope);
+            if (r <= tolerance || r + radial * std::cos(cone.SemiAngle()) <= tolerance) { return invalid; }
+        }
+        BRepOffsetAPI_MakeThickSolid operation;
+        // OCCT's analytic cone offset uses the sign of the radius change even
+        // for a left-handed axis system. Generic offset surfaces use the normal.
+        const bool indirectCone = type == GeomAbs_Cone && !direct &&
+            BRep_Tool::Surface(face)->DynamicType() == STANDARD_TYPE(Geom_ConicalSurface);
+        operation.MakeThickSolidBySimple(face, indirectCone ? -distance : distance);
+        if (!operation.IsDone() || operation.Shape().IsNull() || shapeCount(operation.Shape(), TopAbs_SOLID) != 1) { return invalid; }
+        auto solid = TopoDS::Solid(soleSolid(operation.Shape()));
+        if (!BRepLib::OrientClosedSolid(solid) || oneValidSolid(solid, after).code != MCG_OK
+            || mapShapes(solid, TopAbs_SHELL).Extent() != 1) { return invalid; }
+        auto result = makeResultShape(solid, target->bodyKey);
+        mapHistory(*result, operation, {&source});
+        const auto faces = mapShapes(solid, TopAbs_FACE);
+        if (faces.Contains(face)) { publishSemanticFaceKey(*result, face, faceKey); }
+        const auto &offset = operation.Modified(face);
+        if (offset.Extent() == 1 && faces.Contains(offset.First()) && !offset.First().IsSame(face)) {
+            publishSemanticFaceKey(*result, offset.First(), subshapeKey("history", "thicken", {seed, faceKey}));
+        }
+        relocateBooleanGeometry(*result, toLocal.Inverted());
+        if (const auto valid = oneValidSolid(result->solid, after); valid.code != MCG_OK) { return valid; }
+        *out = result.release();
+        return status();
+    });
+}
+
+MCGStatus mcg_shell_with_join(const MCGShape *target, const char *const *openingKeys, size_t count,
+                              double thickness, int32_t outward, int32_t rounded, const char *seed, MCGShape **out) {
     if (!out || !seed || !*seed) { return status(MCG_INVALID_INPUT, "Shell requires an output and feature ID."); }
     *out = nullptr;
+    if (rounded && (!outward || !count)) {
+        return status(MCG_INVALID_INPUT, "Round joins require an outward shell with openings.", MCG_INPUT_SUPPORT);
+    }
     if (!target) { return status(MCG_MISSING_INPUT, "Choose a solid to shell.", MCG_INPUT_TARGET); }
     if ((!openingKeys && count) || count > 16) {
         return status(MCG_INVALID_INPUT, "Pick up to sixteen planes, cylinders or cones, or one torus on an elbow.", MCG_INPUT_SUPPORT);
@@ -8974,7 +9056,7 @@ MCGStatus mcg_shell_offset_faces(const MCGShape *target, const char *const *open
         // With no openings, offset the complete boundary and subtract the
         // smaller volume. A valid sealed part has exactly two disjoint skins.
         const auto distance = outward ? thickness : -thickness;
-        if (count == 1 || count == 2) {
+        if (!rounded && (count == 1 || count == 2)) {
             MCGShape *analytic = nullptr;
             if (const auto built = analyticOpenShell(stock, remove, distance, seed, &analytic)) {
                 if (built->code != MCG_OK) { return *built; }
@@ -8992,7 +9074,7 @@ MCGStatus mcg_shell_offset_faces(const MCGShape *target, const char *const *open
             operation.PerformByJoin(stock.solid, distance, tolerance, BRepOffset_Skin, false, false, GeomAbs_Intersection, true);
         } else {
             operation.MakeThickSolidByJoin(stock.solid, remove, distance, tolerance, BRepOffset_Skin,
-                                           false, false, GeomAbs_Intersection, true);
+                                           false, false, rounded ? GeomAbs_Arc : GeomAbs_Intersection, true);
         }
         if (!operation.IsDone() || operation.Shape().IsNull()) { return invalid; }
         if (const auto measured = oneValidSolid(operation.Shape(), after); measured.code != MCG_OK) {
@@ -11640,6 +11722,12 @@ MCGStatus mcg_variable_fillet_contour(const MCGShape *target, const char *edge,
 
 MCGStatus mcg_variable_fillet(const MCGShape *target, const char *edge, const char *startVertex, const char *endVertex,
                              double startRadius, double endRadius, MCGShape **out) {
+    return mcg_variable_fillet_with_station(target, edge, startVertex, endVertex, startRadius, endRadius, nullptr, out);
+}
+
+MCGStatus mcg_variable_fillet_with_station(const MCGShape *target, const char *edge,
+                                         const char *startVertex, const char *endVertex,
+                                         double startRadius, double endRadius, const MCGFilletStation *middle, MCGShape **out) {
     if (!out) { return status(MCG_INVALID_INPUT, "A shape output is required."); }
     *out = nullptr;
     if (!target) { return status(MCG_MISSING_INPUT, "Select a target body.", MCG_INPUT_TARGET); }
@@ -11648,6 +11736,12 @@ MCGStatus mcg_variable_fillet(const MCGShape *target, const char *edge, const ch
     }
     if (!dimension(endRadius)) {
         return status(MCG_INVALID_INPUT, "Enter an end radius between 0.001 and 100,000 mm.", MCG_INPUT_FILLET_END_RADIUS);
+    }
+    if (middle && !dimension(middle->radius)) {
+        return status(MCG_INVALID_INPUT, "Enter a middle radius between 0.001 and 100,000 mm.", MCG_INPUT_FILLET_MIDDLE_RADIUS);
+    }
+    if (middle && !(middle->percent >= 1.0 && middle->percent <= 99.0)) {
+        return status(MCG_INVALID_INPUT, "Place the middle radius from 1% to 99% along the path.", MCG_INPUT_FILLET_MIDDLE_PERCENT);
     }
     return guarded([&] {
         BRepFilletAPI_MakeFillet fillet(target->solid);
@@ -11660,18 +11754,39 @@ MCGStatus mcg_variable_fillet(const MCGShape *target, const char *edge, const ch
             return status(MCG_REFERENCE_ERROR, "The saved endpoints no longer bound this tangent chain. Choose its current ends.", MCG_INPUT_SUPPORT);
         }
         const auto first = forward ? startRadius : endRadius, last = forward ? endRadius : startRadius;
+        const double station = middle ? (forward ? middle->percent : 100.0 - middle->percent) / 100.0 : 0.0;
+        // Smooth cubic easing has a shared zero derivative at the station, even
+        // when the radius grows and then shrinks. Each interval stays bounded.
+        const auto radiusAt = [&](double t) {
+            if (!middle) { return (1.0 - t) * first + t * last; }
+            const bool before = t < station;
+            const double u = before ? t / station : (t - station) / (1.0 - station);
+            const double blend = u * u * (3.0 - 2.0 * u);
+            return before ? first + (middle->radius - first) * blend : middle->radius + (last - middle->radius) * blend;
+        };
         double spanStart = 0.0;
         for (size_t span = 0; span < contour.spanEnds.size(); ++span) {
             const int index = static_cast<int>(span) + 1;
-            if (first == last) { fillet.SetRadius(first, contour.index, index); continue; }
-            // Take samples from the same arc-length taper on every span.
+            if (first == last && (!middle || first == middle->radius)) {
+                fillet.SetRadius(first, contour.index, index);
+                continue;
+            }
+            // The station is global to the contour. Explicitly sample it in the
+            // containing edge, avoiding nearly coincident samples at a join.
             const double spanEnd = contour.spanEnds[span];
-            const int intervals = std::max(2, static_cast<int>(std::ceil(64 * (spanEnd - spanStart))));
+            const double width = spanEnd - spanStart;
+            const double split = (station - spanStart) / width;
+            const bool divides = middle && split > 1e-6 && split < 1.0 - 1e-6;
+            const auto steps = [](double dx) { return std::max(2, static_cast<int>(std::ceil(64 * dx))); };
+            const int left = divides ? std::max(8, steps(station - spanStart)) : steps(width);
+            const int right = divides ? std::max(8, steps(spanEnd - station)) : 0;
+            const int intervals = left + right;
             NCollection_Array1<gp_Pnt2d> radii(1, intervals + 1);
             for (int sample = 0; sample <= intervals; ++sample) {
-                const double local = static_cast<double>(sample) / intervals;
+                const double local = !divides ? static_cast<double>(sample) / intervals
+                    : sample <= left ? split * sample / left : split + (1.0 - split) * (sample - left) / right;
                 const double t = (1.0 - local) * spanStart + local * spanEnd;
-                radii.SetValue(sample + 1, gp_Pnt2d(local, (1.0 - t) * first + t * last));
+                radii.SetValue(sample + 1, gp_Pnt2d(local, radiusAt(t)));
             }
             fillet.SetRadius(radii, contour.index, index);
             spanStart = spanEnd;
