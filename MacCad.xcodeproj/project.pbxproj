@@ -39,6 +39,7 @@
 		1EAD5C4E0010000000000002 /* LeadScrewParameters.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EAD5C4E0010000000000001 /* LeadScrewParameters.swift */; };
 		4BD656BD7B367A5BD36F9982 /* SheetMetal.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAE8D0DDF65F56A1C3863012 /* SheetMetal.swift */; };
 		5C4E0D410000000000000002 /* ScrewDrive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4E0D410000000000000001 /* ScrewDrive.swift */; };
+		DE17A1610200000000000002 /* SpurGear.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE17A1610200000000000001 /* SpurGear.swift */; };
 		C0F160010000000000000002 /* ModelConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0F160010000000000000001 /* ModelConfiguration.swift */; };
 		C0F160010000000000000004 /* ConfigurationComparison.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0F160010000000000000003 /* ConfigurationComparison.swift */; };
 		F110A7101C23400000000004 /* FittedPartPlacement.swift in Sources */ = {isa = PBXBuildFile; fileRef = F110A7101C23400000000003 /* FittedPartPlacement.swift */; };
@@ -137,6 +138,7 @@
 		B47E677002ED48838DB20502 /* AssemblyMotionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B47E677002ED48838DB20501 /* AssemblyMotionTests.swift */; };
 		F110A7101C23400000000006 /* FittedPartTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F110A7101C23400000000005 /* FittedPartTests.swift */; };
 		1EAD5C4E0010000000000004 /* LeadScrewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EAD5C4E0010000000000003 /* LeadScrewTests.swift */; };
+		DE17A1610200000000000004 /* SpurGearTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE17A1610200000000000003 /* SpurGearTests.swift */; };
 		04A211130104801C42738277 /* SheetMetalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 087506C1070FF30A7364FF72 /* SheetMetalTests.swift */; };
 		F457E5010000000000000004 /* HardwareCatalogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F457E5010000000000000003 /* HardwareCatalogTests.swift */; };
 		A5C108A50000000000000006 /* ManufacturingChecksTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5C108A50000000000000005 /* ManufacturingChecksTests.swift */; };
@@ -352,6 +354,7 @@
 		1EAD5C4E0010000000000001 /* LeadScrewParameters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeadScrewParameters.swift; sourceTree = "<group>"; };
 		CAE8D0DDF65F56A1C3863012 /* SheetMetal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SheetMetal.swift; sourceTree = "<group>"; };
 		5C4E0D410000000000000001 /* ScrewDrive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrewDrive.swift; sourceTree = "<group>"; };
+		DE17A1610200000000000001 /* SpurGear.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpurGear.swift; sourceTree = "<group>"; };
 		C0F160010000000000000001 /* ModelConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelConfiguration.swift; sourceTree = "<group>"; };
 		C0F160010000000000000003 /* ConfigurationComparison.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigurationComparison.swift; sourceTree = "<group>"; };
 		F110A7101C23400000000003 /* FittedPartPlacement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FittedPartPlacement.swift; sourceTree = "<group>"; };
@@ -488,6 +491,7 @@
 		B47E677002ED48838DB20501 /* AssemblyMotionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssemblyMotionTests.swift; sourceTree = "<group>"; };
 		F110A7101C23400000000005 /* FittedPartTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FittedPartTests.swift; sourceTree = "<group>"; };
 		1EAD5C4E0010000000000003 /* LeadScrewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeadScrewTests.swift; sourceTree = "<group>"; };
+		DE17A1610200000000000003 /* SpurGearTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpurGearTests.swift; sourceTree = "<group>"; };
 		087506C1070FF30A7364FF72 /* SheetMetalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SheetMetalTests.swift; sourceTree = "<group>"; };
 		F457E5010000000000000003 /* HardwareCatalogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HardwareCatalogTests.swift; sourceTree = "<group>"; };
 		A5C108A50000000000000005 /* ManufacturingChecksTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManufacturingChecksTests.swift; sourceTree = "<group>"; };
@@ -643,6 +647,7 @@
 				B47E677002ED48838DB20501 /* AssemblyMotionTests.swift */,
 				F110A7101C23400000000005 /* FittedPartTests.swift */,
 				1EAD5C4E0010000000000003 /* LeadScrewTests.swift */,
+				DE17A1610200000000000003 /* SpurGearTests.swift */,
 				087506C1070FF30A7364FF72 /* SheetMetalTests.swift */,
 				F457E5010000000000000003 /* HardwareCatalogTests.swift */,
 				A5C108A50000000000000005 /* ManufacturingChecksTests.swift */,
@@ -783,6 +788,7 @@
 				1EAD5C4E0010000000000001 /* LeadScrewParameters.swift */,
 				CAE8D0DDF65F56A1C3863012 /* SheetMetal.swift */,
 				5C4E0D410000000000000001 /* ScrewDrive.swift */,
+				DE17A1610200000000000001 /* SpurGear.swift */,
 				C0F160010000000000000001 /* ModelConfiguration.swift */,
 				C0F160010000000000000003 /* ConfigurationComparison.swift */,
 				F110A7101C23400000000003 /* FittedPartPlacement.swift */,
@@ -1363,6 +1369,7 @@
 				1EAD5C4E0010000000000002 /* LeadScrewParameters.swift in Sources */,
 				4BD656BD7B367A5BD36F9982 /* SheetMetal.swift in Sources */,
 				5C4E0D410000000000000002 /* ScrewDrive.swift in Sources */,
+				DE17A1610200000000000002 /* SpurGear.swift in Sources */,
 				C0F160010000000000000002 /* ModelConfiguration.swift in Sources */,
 				C0F160010000000000000004 /* ConfigurationComparison.swift in Sources */,
 				F110A7101C23400000000004 /* FittedPartPlacement.swift in Sources */,
@@ -1386,6 +1393,7 @@
 				B47E677002ED48838DB20502 /* AssemblyMotionTests.swift in Sources */,
 				F110A7101C23400000000006 /* FittedPartTests.swift in Sources */,
 				1EAD5C4E0010000000000004 /* LeadScrewTests.swift in Sources */,
+				DE17A1610200000000000004 /* SpurGearTests.swift in Sources */,
 				04A211130104801C42738277 /* SheetMetalTests.swift in Sources */,
 				F457E5010000000000000004 /* HardwareCatalogTests.swift in Sources */,
 				A5C108A50000000000000006 /* ManufacturingChecksTests.swift in Sources */,

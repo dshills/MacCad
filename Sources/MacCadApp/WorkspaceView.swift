@@ -2054,6 +2054,15 @@ struct WorkspaceView: View {
             return values
         case .leadScrew(let p):
             return leadScrewValues(p, editable: true) + [.init("Shaft Length", .length(p.length), input: .threadLength)]
+        case .spurGear(let p):
+            return [.init("Teeth", .count(p.teeth), input: .gearTeeth),
+                    .init("Module", .length(p.module), input: .gearModule),
+                    .init("Face Width", .length(p.faceWidth), input: .amount),
+                    .init("Bore Diameter", .length(p.boreDiameter), input: .gearBore),
+                    .init("Pressure Angle", .angle(SpurGearParameters.pressureAngle)),
+                    .init("Pitch Diameter", .length(p.pitchDiameter)),
+                    .init("Outside Diameter", .length(p.outsideDiameter)),
+                    .init("Root Diameter", .length(p.rootDiameter))]
         case .sheetMetal(let p):
             return [.init("Form", .text(p.flat ? "Flat" : "Folded")),
                     .init("Thickness", .length(p.thickness), input: .amount),
@@ -3333,6 +3342,7 @@ private struct ModelingInspectorView: View {
                         else if command.kind == .sheetMetal { sheetMetalFields }
                         else if command.kind == .fastenerBlank { fastenerBlankFields }
                         else if command.kind == .leadScrew { leadScrewFields }
+                        else if command.kind == .spurGear { spurGearFields }
                         else if command.kind == .matchingNut { matchingNutFields }
                         else if command.kind == .chamfer { chamferFields }
                         else if command.variableFillet { variableFilletFields }
@@ -5605,6 +5615,35 @@ private struct ModelingInspectorView: View {
                          resolution: Result { try command.resolvedSheet(unit: document.unit).sheet })
     }
 
+    private var spurGearFields: some View {
+        let unit = document.unit
+        let blank = try? command.resolvedSpurGear(unit: unit, includeBore: false)
+        let teeth = SpurGearParameters.teethRange
+        let module = SpurGearParameters.moduleRange
+        return VStack(alignment: .leading, spacing: 8) {
+            labeledDimension("Teeth", label: "Tooth count", input: .gearTeeth, maxWidth: 130)
+                .help("Choose \(teeth.lowerBound)–\(teeth.upperBound) teeth.")
+            labeledDimension("Module (\(unit.rawValue))", label: "Gear module", input: .gearModule, maxWidth: 130)
+                .help("Pitch diameter divided by tooth count. Use \(unit.formatEditableLength(module.lowerBound)) to \(unit.formatEditableLength(module.upperBound)).")
+            labeledDimension("Face Width (\(unit.rawValue))", label: "Gear face width", input: .amount, maxWidth: 130)
+            labeledDimension("Bore Diameter (\(unit.rawValue))", label: "Bore diameter", input: .gearBore, maxWidth: 130)
+                .help("Leave at least 0.1 mm of material between the bore and the tooth roots.")
+            Text("Enter 0 for a solid center.").font(.caption).foregroundStyle(.secondary)
+            Divider()
+            Group {
+                LabeledContent("Pressure Angle", value: "\(ModelCommand.angleText(SpurGearParameters.pressureAngle))°")
+                if let blank {
+                    LabeledContent("Pitch Diameter", value: unit.formatEditableLength(blank.pitchDiameter))
+                    LabeledContent("Outside Diameter", value: unit.formatEditableLength(blank.outsideDiameter))
+                    LabeledContent("Root Diameter", value: unit.formatEditableLength(blank.rootDiameter))
+                    LabeledContent("Maximum Bore", value: unit.formatEditableLength(blank.maximumBoreDiameter))
+                }
+            }.font(.caption).monospacedDigit()
+            Text("Fitted involute teeth with sharp roots. The gear extends from the XY origin along +Z, with the first tooth pointing along +X.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     private var leadScrewFields: some View {
         let unit = document.unit
         let pitch = try? command.dimensionValue(.threadPitch, unit: unit)
@@ -5781,7 +5820,7 @@ extension SceneDocument {
     func numericInput(_ field: ModelInputError.Field, for command: ModelCommand) -> ModelNumericInput? {
         let sketchSpace = command.kind.usesProfile
             ? (command.profile.flatMap { authoringPart.sketches[$0]?.solution.sketch.coordinateSpace } ?? .datum) : .datum
-        return ModelNumericInput(field, for: command, sketchSpace: sketchSpace)
+        return ModelNumericInput(field, for: command, sketchSpace: sketchSpace, unit: unit)
     }
 }
 

@@ -2725,6 +2725,7 @@ extension Feature.Parameters {
         case .hole: "circle.dotted.circle"
         case .thread: "nut"
         case .leadScrew: "screw"
+        case .spurGear: "gearshape"
         case .matchingNut: "nut"
         case .sheetMetal: "angle"
         case .socketHeadFastener: "screw.fill"

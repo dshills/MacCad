@@ -7885,7 +7885,7 @@ final class SceneDocument: ObservableObject {
     func canBegin(_ kind: ModelCommand.Kind) -> Bool {
         guard canStartFeature else { return false }
         switch kind {
-        case .leadScrew, .fastenerBlank, .sheetMetal: return true
+        case .leadScrew, .fastenerBlank, .sheetMetal, .spurGear: return true
         case .matchingNut: return !matchingNutSources().isEmpty
         case .extrude, .revolve: return authoringPart.sketches.keys.contains(where: hasComponentProfile)
         case .loft:
@@ -8429,9 +8429,10 @@ final class SceneDocument: ObservableObject {
             draft.sheet = SheetMetalDraft(unit: unit)
             command = draft; error = nil; viewportGeneration = UUID(); return
         }
-        if kind == .fastenerBlank {
+        if kind == .fastenerBlank || kind == .spurGear {
             var draft = ModelCommand(kind: kind, amount: "").usingParameters(parameterValues)
-            draft.loadFastenerBlank(nil, unit: unit)
+            if kind == .spurGear { draft.loadSpurGear(nil, unit: unit) }
+            else { draft.loadFastenerBlank(nil, unit: unit) }
             command = draft; error = nil; viewportGeneration = UUID(); return
         }
         if kind == .leadScrew || kind == .matchingNut {
@@ -9501,6 +9502,10 @@ final class SceneDocument: ObservableObject {
         case .leadScrew(let parameters):
             var draft = editor(.leadScrew)
             draft.loadLeadScrew(parameters, unit: unit)
+            return ready(draft)
+        case .spurGear(let parameters):
+            var draft = editor(.spurGear)
+            draft.loadSpurGear(parameters, unit: unit)
             return ready(draft)
         case .matchingNut(let parameters):
             var draft = editor(.matchingNut)

@@ -95,7 +95,7 @@ def check(client, scratch):
             "maccad_parts_list", "maccad_export_parts_list_csv",
             "maccad_exploded_view", "maccad_export_exploded_pdf", "maccad_measure_geometry", "maccad_manufacturing_checks",
             "maccad_get_draft_walls", "maccad_draft_faces",
-            "maccad_sweep",
+            "maccad_sweep", "maccad_spur_gear",
             "maccad_align_body",
             "maccad_trace_dependencies", "maccad_compare_feature",
             "maccad_list_parameters", "maccad_edit_parameter",
@@ -232,6 +232,7 @@ def check(client, scratch):
     check_body_mirror(client, scratch)
     check_body_placement(client, scratch)
     check_hardware(client, scratch)
+    check_spur_gear(client, scratch)
     check_fitted_parts(client, scratch)
     check_historical_insertion(client, scratch)
     check_linked_instances(client, scratch)
@@ -2787,6 +2788,63 @@ def check_hardware(client, scratch):
     client.call("close_document", document=saved["id"])
 
 
+def check_spur_gear(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def preview(tool, status="ready", **args):
+        revision = call("get_model")["document"]["revision"]
+        return wait_for_plan(client, doc, call(tool, revision=revision, **args), status)
+
+    solid = dict(teeth=24, module=2, faceWidth=8)
+    for invalid in (dict(teeth=17), dict(boreDiameter=0.001), dict(boreDiameter=42.9), dict(formulas={"teeth": "24.5"})):
+        preview("spur_gear", "failed", **dict(solid, **invalid))
+
+    def shaft(diameter):
+        return dict(name="shaft_diameter", kind="length", formula=dict(text=f"{diameter} mm", lengthUnit="mm"))
+
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": {"parameters": [shaft(10)]}},
+        {"command": "maccad_spur_gear", "as": "pinion", "arguments": {
+            "teeth": 20, "module": 1, "faceWidth": 4, "boreDiameter": 6,
+            "formulas": {"teeth": "12 * 2", "module": "2 mm", "faceWidth": "8 mm", "boreDiameter": "shaft_diameter"}}},
+    ]
+    plan = preview("preview_plan", steps=steps)
+    gear = plan["results"][-1]
+    assert gear["teeth"] == 24 and gear["moduleMM"] == 2 and gear["faceWidthMM"] == 8 and gear["boreDiameterMM"] == 10, gear
+    assert gear["pitchDiameterMM"] == 48 and gear["rootDiameterMM"] == 43 and gear["outsideDiameterMM"] == 52, gear
+    assert math.isclose(gear["pressureAngleDegrees"], 20) and math.isclose(gear["maximumBoreDiameterMM"], 42.8)
+    applied = call("apply_plan", planId=plan["planId"])
+    (pinion,) = applied["bodies"]
+    assert pinion["id"] == gear["bodyID"] and pinion["solidCount"] == 1
+    # OCCT expands spline bounds by its 1e-7 mm shape tolerance.
+    assert_body_bounds(pinion, [-26, -26, 0], [26, 26, 8], tolerance=2e-7)
+
+    changed = call("set_parameters", revision=applied["revision"], parameters=[shaft(12)])
+    (opened,) = changed["bodies"]
+    assert opened["id"] == pinion["id"]
+    assert math.isclose(pinion["volumeMM3"] - opened["volumeMM3"], 8 * math.pi * (6**2 - 5**2), abs_tol=1e-5)
+    # Converting to a solid gear requires explicitly clearing the saved bindings.
+    preview("spur_gear", "failed", replace=gear["featureID"], **solid)
+    proposal = preview("spur_gear", replace=gear["featureID"], formulas={}, **solid)
+    assert proposal["results"][0]["featureID"] == gear["featureID"]
+    replaced = call("apply_plan", planId=proposal["planId"])
+    (blank,) = replaced["bodies"]
+    assert blank["id"] == pinion["id"]
+    assert math.isclose(blank["volumeMM3"] - opened["volumeMM3"], 8 * math.pi * 6**2, abs_tol=1e-5)
+    assert call("history", revision=replaced["revision"], action="undo")["bodies"] == [opened]
+    path = str(scratch / "Spur gear.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    saved = client.call("open_document", path=path)
+    assert saved["bodies"] == [opened]
+    feature = client.call("get_model", document=saved["id"])["manifest"]["features"][-1]
+    assert feature["id"] == gear["featureID"] and len(feature["expressions"]) == 4
+    client.call("close_document", document=saved["id"])
+
+
 def check_fitted_parts(client, scratch):
     doc = client.call("new_document")["id"]
 
@@ -3757,10 +3815,10 @@ def wait_for_reference_repair(repair, receipt, expected):
     return receipt
 
 
-def assert_body_bounds(body, minimum, maximum):
+def assert_body_bounds(body, minimum, maximum, *, tolerance=1e-7):
     for key, expected in (("minimumMM", minimum), ("maximumMM", maximum)):
         assert len(body[key]) == len(expected) and all(
-            math.isclose(actual, target, abs_tol=1e-7) for actual, target in zip(body[key], expected)
+            math.isclose(actual, target, abs_tol=tolerance) for actual, target in zip(body[key], expected)
         ), body
 
 

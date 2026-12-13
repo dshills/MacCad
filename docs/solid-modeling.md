@@ -223,6 +223,17 @@ Choose **Custom Diameter** to keep the current size as a free dimension, or type
 
 For a blocked Thread, choose **Replace Reference**. MacCad opens the picker for the unavailable body, wall, or start rim. A rim repair keeps the selected wall and the thread dimensions. Pick a circular end rim in the viewport or use **Choose Rim**, then preview and apply the repair.
 
+## Build a spur gear
+
+1. Press **Command-K** and choose **Spur Gear**. The gear starts at the component’s XY origin and grows along +Z. Its first tooth points along +X.
+2. Choose **Teeth** (18–60) and **Module** (0.5–5 mm). The pitch diameter is the tooth count times the module. The tips add two modules to that diameter and the roots subtract 2.5 modules.
+3. Enter **Face Width** and a **Bore Diameter**. Use zero for a solid center. A bore must leave at least 0.1 mm between its edge and the tooth roots. Check the calculated diameters, then preview and apply.
+4. To position a pair, use the same module for both. Start with half the sum of their pitch diameters as the center distance. For an even tooth count on the right, rotate the right wheel through half a tooth pitch (180° divided by its tooth count) to put a gap opposite the left gear’s first tooth. Use **Move / Rotate** for placement.
+
+[Mizar Spur Drive](../Examples/README.md#142-mizar-spur-drive) places two module 2 mm gears 52.2 mm apart, with the 32-tooth wheel turned 5.625°. Both widths use the same named parameter. Open the [MCP walkthrough](mcp.md#create-and-edit-a-spur-gear) to automate a gear.
+
+The 20° involute flanks use fitted curves with sharp roots. The nominal profile includes no backlash allowance or root fillets. Check clearance through the required travel before relying on a fit.
+
 ## Build a lead screw and matching nut
 
 1. Choose **Model → Lead Screw** or search for **Lead Screw** with Command-K. Choose **Trapezoidal** (30°) or **Acme** (29°), one to four starts, and right or left hand. Enter the shaft diameter, pitch, and length. The lead shown in the inspector is the pitch times the number of starts.

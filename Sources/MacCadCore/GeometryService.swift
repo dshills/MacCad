@@ -1049,7 +1049,7 @@ public final class GeometryService: Sendable {
         return curves
     }
 
-    private func profileSweep(_ draft: SketchDraft, outputs: [FeatureOutput],
+    private func profileSweep(_ draft: SketchDraft, outputs: [FeatureOutput], fixedCaps: SweepCapKeys? = nil,
                               make: @escaping @Sendable (UnsafePointer<MCGCurve>?, Int, UnsafeMutablePointer<OpaquePointer?>) -> MCGStatus)
         async throws -> [ExtrudedBody] {
         try await run {
@@ -1066,7 +1066,7 @@ public final class GeometryService: Sendable {
             return try (0..<mcg_solid_count(group)).map { index in
                 let profileKey = String(cString: mcg_profile_key(group, index))
                 var owned: OpaquePointer?
-                if let prior = established[profileKey] {
+                if let prior = fixedCaps ?? established[profileKey] {
                     try prior.start.withCString { start in
                         try prior.end.withCString { end in
                             try Self.check(mcg_take_solid(group, index, MCGSweepCapKeys(start: start, end: end), &owned))
@@ -1845,6 +1845,24 @@ public final class GeometryService: Sendable {
                                                    stockDiameter, Self.threadOptions(parameters), &radius))
             return radius > 0 ? radius : nil
         }
+    }
+
+    func spurGear(_ parameters: SpurGearParameters, id: CADID) async throws -> Solid {
+        let profile = try parameters.profile(id: id)
+        // A tooth-count edit changes the profile hash. Key the two end faces
+        // by feature so attachments still resolve when the number of teeth changes.
+        func key(_ side: String) -> String {
+            let bytes = Data("spur-gear/\(id)/\(side)".utf8)
+            return "shape/\(bytes.sha256Hex)"
+        }
+        let caps = SweepCapKeys(start: key("start"), end: key("end"))
+        let bodies = try await profileSweep(profile, outputs: [], fixedCaps: caps) { curves, count, out in
+            mcg_extrude(curves, count, SketchFrame(.xy).native, 0, parameters.faceWidth, MCG_SWEEP_NEW_BODY, out)
+        }
+        guard bodies.count == 1, let gear = bodies.first else {
+            throw GeometryFailure(.invalidShape, "The gear profile must form one solid.", fields: .gearModule)
+        }
+        return gear.solid
     }
 
     public func socketHeadFastener(_ parameters: SocketHeadFastenerParameters, id: CADID) async throws -> Solid {

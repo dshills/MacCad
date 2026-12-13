@@ -84,7 +84,7 @@ struct IndependentInstance {
                 feature.inputs.allSatisfy { input in if case .datum = input { true } else if case .face = input { true } else { false } }
         case .extrude(let extrusion):
             supported = extrusion.mode == .newBody ? extrusion.extent == .distance : extrusion.mode == .cut
-        case .hole, .sheetMetal, .socketHeadFastener, .fillet, .chamfer, .variableFillet, .twoDistanceChamfer, .distanceAngleChamfer:
+        case .hole, .sheetMetal, .spurGear, .socketHeadFastener, .fillet, .chamfer, .variableFillet, .twoDistanceChamfer, .distanceAngleChamfer:
             supported = true
         case .repeatFeature(let repeatParameters): supported = repeatParameters.mode == .cut
         case .transform(let move): supported = move.faceAlignment == nil
@@ -268,6 +268,9 @@ struct IndependentInstance {
             if case .importSTEP = parameters { return FeatureOutput(occurrence.bodyId, .create, output.provenanceKey) }
             if case .sheetMetal = parameters {
                 return FeatureOutput(occurrence.bodyId, .create, Feature.sheetMetalOutputKey(for: id))
+            }
+            if case .spurGear = parameters {
+                return FeatureOutput(occurrence.bodyId, .create, Feature.spurGearOutputKey(for: id))
             }
             if case .socketHeadFastener = parameters {
                 return FeatureOutput(occurrence.bodyId, .create, Feature.socketHeadFastenerOutputKey(for: id))

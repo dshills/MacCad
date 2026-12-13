@@ -551,6 +551,25 @@ To change the angle in [Altair Tilt Table](../Examples/README.md#33-altair-tilt-
 
 Call `maccad_replace_vertex_plane` with `document`, `revision`, `sketch` and the three ordered `vertices`. Check the preview with `maccad_plan_status`. The index table's maximum Z changes from 18.8 to 34 mm with unchanged volume. Apply or cancel the plan. The edit keeps the sketch ID, dimensions, offset and projected links.
 
+### Create and edit a spur gear
+
+Call `maccad_spur_gear` with the document and current revision, or include this step in `maccad_preview_plan`. It creates a 24-tooth gear centered on the local XY origin. The first tooth points along +X and the face extends 8 mm along +Z.
+
+```json
+{"command":"maccad_spur_gear","as":"pinion",
+ "arguments":{"teeth":24,"module":2,"faceWidth":8,"boreDiameter":10,"name":"Drive pinion"}}
+```
+
+Review `maccad_plan_status` before applying. This gear has a 48 mm pitch diameter, a 43 mm root diameter and a 52 mm outside diameter. Later steps can use `$pinion.bodyID`, `$pinion.featureID` and the resolved `$pinion.pitchDiameterMM`, `$pinion.rootDiameterMM` and `$pinion.outsideDiameterMM` values.
+
+Choose 18–60 whole teeth, a module of 0.5–5 mm and a face width of 0.1–1,000 mm. Omit `boreDiameter` or use zero for a solid center. A through bore must be at least 0.002 mm in diameter and leave 0.1 mm of material radially below the tooth roots. The preview reports `maximumBoreDiameterMM`, which is 42.8 mm here.
+
+The `formulas` object accepts `teeth` as a unitless whole number and `module`, `faceWidth` and `boreDiameter` as lengths. Keep numeric inputs alongside formulas. For example, define a length named `shaft_diameter` and add `"formulas":{"boreDiameter":"shaft_diameter"}` to the arguments. Changing that length from 10 to 12 mm enlarges the bore while preserving the tooth profile.
+
+To edit the gear in place, pass the saved feature ID as `replace`, supply the full definition and omit `componentID`. Resend the formulas you want to keep or pass `"formulas":{}` to clear them. Apply keeps the feature and body IDs.
+
+The nominal 20° profile uses fitted involute flanks and simple roots. It includes no backlash allowance. Verify tooth clearance, root geometry and tolerances independently before manufacture.
+
 ### Match fasteners and holes
 
 Call `maccad_hardware_catalog` without a document to read all 16 sizes, or filter by `series` (`metricCoarse`, `unc`, `unf`) or `size`. Each row gives the nominal diameter, pitch, clearance and tap-drill diameters, head diameter and height, socket width across flats and socket depth in millimeters. A catalog query can also run inside a modeling plan.

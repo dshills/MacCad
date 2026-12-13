@@ -45,7 +45,8 @@ private extension ModelInputError.Field {
         case .amount, .filletEndRadius, .filletMiddleRadius, .filletStationRadius, .thinWallThickness, .startOffset, .endOffset, .reverseDistance, .extrudeDraftAngle, .otherChamferDistance,
              .chamferAngle, .floorThickness, .outwardThickness, .rotation, .translation, .pivot, .alignmentGap, .alignmentTwist,
              .columnSpacing, .rowSpacing, .patternCenterX, .patternCenterY, .sweep,
-             .threadDiameter, .threadPitch, .threadLength, .threadStartOffset, .fitClearance, .nutClearance: true
+             .threadDiameter, .threadPitch, .threadLength, .threadStartOffset, .fitClearance, .nutClearance,
+             .gearModule, .gearBore: true
         default: false
         }
     }
@@ -96,7 +97,11 @@ struct NumericFieldStore: Equatable {
         let value = try evaluate(text, field: field, kind: .number, unit: unit)
         if !value.usesParameters { return try ModelInputError.parsing(field, Dimensions.count(text)) }
         guard let integer = Int(exactly: value.value) else {
-            let message = field == .leadStarts ? "Thread starts must give a whole number." : "A pattern count must give a whole number."
+            let message = switch field {
+            case .leadStarts: "Thread starts must give a whole number."
+            case .gearTeeth: "Tooth count must give a whole number."
+            default: "A pattern count must give a whole number."
+            }
             throw ModelInputError(message, fields: field)
         }
         return integer
@@ -1114,6 +1119,7 @@ struct ModelCommand: Equatable {
         case bodyInstance = "Linked Instance", fittedPart = "Build Fitted Part"
         case shell = "Shell", draft = "Draft Faces", loft = "Loft", sweep = "Sweep"
         case leadScrew = "Lead Screw", matchingNut = "Matching Nut"
+        case spurGear = "Spur Gear"
         case sheetMetal = "Sheet Metal"
         case fastenerBlank = "Socket Head Fastener Blank"
 
@@ -1358,6 +1364,24 @@ struct ModelCommand: Equatable {
     mutating func loadFastenerBlank(_ parameters: SocketHeadFastenerParameters?, unit: LengthUnit) {
         fastenerSize = parameters?.size ?? .m3
         fields.setLoaded(parameters?.length ?? 12, for: .amount, unit: unit)
+    }
+
+    var gearTeeth: String { get { fields[.gearTeeth] } set { fields[.gearTeeth] = newValue } }
+    var gearModule: String { get { fields[.gearModule] } set { fields[.gearModule] = newValue } }
+    var gearBore: String { get { fields[.gearBore] } set { fields[.gearBore] = newValue } }
+
+    mutating func loadSpurGear(_ parameters: SpurGearParameters?, unit: LengthUnit) {
+        gearTeeth = String(parameters?.teeth ?? 24)
+        fields.setLoaded(parameters?.module ?? 2, for: .gearModule, unit: unit)
+        fields.setLoaded(parameters?.faceWidth ?? 8, for: .amount, unit: unit)
+        fields.setLoaded(parameters?.boreDiameter ?? 10, for: .gearBore, unit: unit)
+    }
+
+    func resolvedSpurGear(unit: LengthUnit, includeBore: Bool = true) throws -> SpurGearParameters {
+        try SpurGearParameters(teeth: fields.count(gearTeeth, field: .gearTeeth, unit: unit),
+                               module: dimensionValue(.gearModule, unit: unit),
+                               faceWidth: dimensionValue(.amount, unit: unit),
+                               boreDiameter: includeBore ? dimensionValue(.gearBore, unit: unit) : 0)
     }
 
     mutating func setHolePreset(_ preset: HolePreset?, unit: LengthUnit) {
@@ -1626,7 +1650,8 @@ struct ModelCommand: Equatable {
     var supportsPattern: Bool { supportsProfilePattern || (kind == .hole && !usesHoleSketchCenters) || kind == .bodyPattern }
     var usesPitchCircle: Bool { supportsPattern && patternKind == .circular && hole?.seedPlacement == .pitchCircle }
     var needsTarget: Bool {
-        kind != .leadScrew && kind != .fastenerBlank && kind != .sheetMetal && (!kind.usesProfile || kind == .cut || mode != .newBody)
+        kind != .leadScrew && kind != .fastenerBlank && kind != .sheetMetal && kind != .spurGear
+            && (!kind.usesProfile || kind == .cut || mode != .newBody)
     }
 
     func accepts(_ role: BodyRole) -> Bool {
@@ -1785,6 +1810,7 @@ struct ModelCommand: Equatable {
         case .shell where shellMethod == .thickenTwoSided: "Inward thickness"
         case .shell, .sweep, .fittedPart: "Wall thickness"
         case .fastenerBlank: "Length below head"
+        case .spurGear: "Face width"
         case .loft: "Section wall thickness"
         case .extrude where sketchHandoff != nil && !usesTwoSidedDepth: mode == .cut ? "Depth" : "Thickness"
         case .extrude, .cut: usesTwoSidedDepth ? "Forward depth" : "Distance"
@@ -2112,6 +2138,8 @@ struct ModelCommand: Equatable {
             let result = try resolvedSheet(unit: unit)
             expressions += result.expressions
             return .sheetMetal(result.sheet)
+        case .spurGear:
+            return .spurGear(try resolvedSpurGear(unit: unit))
         case .leadScrew:
             let starts = try leadScrewStarts(unit: unit)
             return .leadScrew(try .init(family: leadScrewFamily, nominalDiameter: dimensionValue(.threadDiameter, unit: unit),
@@ -2146,11 +2174,11 @@ struct ModelCommand: Equatable {
     private func buildExpressions(for parameters: Feature.Parameters, unit: LengthUnit) throws -> [FeatureExpression] {
         var expressions: [FeatureExpression] = []
         for (field, type) in parameters.expressionFields {
-            guard let text = ModelNumericInput(field, for: self, sketchSpace: .datum)?.text(in: self) else { continue }
+            guard let text = ModelNumericInput(field, for: self, sketchSpace: .datum, unit: unit)?.text(in: self) else { continue }
             if let previous = fields.formula(for: text, field: field) {
                 expressions.append(.init(field: field, formula: previous))
             } else if fields.linksParameter(text, field: field, kind: type, unit: unit)
-                        || kind == .repeatFeature && !Dimensions.isDimensionLiteral(text, kind: type, unit: unit) {
+                        || (kind == .repeatFeature || kind == .spurGear) && !Dimensions.isDimensionLiteral(text, kind: type, unit: unit) {
                 expressions.append(.init(field: field, formula: try ParameterFormula(text, unit: unit)))
             }
         }
@@ -2633,7 +2661,7 @@ struct ModelNumericInput {
         self.field = field; self.kind = kind; self.range = range; self.keepSign = keepSign
     }
 
-    init?(_ field: ModelInputError.Field, for command: ModelCommand, sketchSpace: SketchCoordinateSpace) {
+    init?(_ field: ModelInputError.Field, for command: ModelCommand, sketchSpace: SketchCoordinateSpace, unit: LengthUnit = .mm) {
         let length = 0.001...100_000.0, diameter = 0.002...100_000.0, sweep = 1e-6...(2 * Double.pi)
         let faceLimit = SketchCoordinateSpace.planarFace.coordinateLimit
         let patternLimit = switch command.kind {
@@ -2667,6 +2695,7 @@ struct ModelNumericInput {
             case .sweep: SweepParameters.wallThicknessRange; case .fittedPart: FittedPartParameters.thicknessRange
             case .sheetMetal: 0.01...1000
             case .fastenerBlank: SocketHeadFastenerParameters.lengthRange
+            case .spurGear: SpurGearParameters.faceWidthRange
             default: length
             }
             self.init(field, angle ? .angle : .length, range, keepSign: angle)
@@ -2719,6 +2748,17 @@ struct ModelNumericInput {
             guard command.kind == .leadScrew else { return nil }
             let starts = LeadScrewParameters.startsRange
             self.init(field, .count, Double(starts.lowerBound)...Double(starts.upperBound))
+        case .gearTeeth:
+            guard command.kind == .spurGear else { return nil }
+            let teeth = SpurGearParameters.teethRange
+            self.init(field, .count, Double(teeth.lowerBound)...Double(teeth.upperBound))
+        case .gearModule:
+            guard command.kind == .spurGear else { return nil }
+            self.init(field, .length, SpurGearParameters.moduleRange)
+        case .gearBore:
+            guard command.kind == .spurGear else { return nil }
+            let blank = try? command.resolvedSpurGear(unit: unit, includeBore: false)
+            self.init(field, .length, 0...(blank?.maximumBoreDiameter ?? diameter.upperBound))
         case .nutClearance:
             guard command.kind == .matchingNut else { return nil }
             self.init(field, .length, MatchingNutParameters.clearanceRange)
@@ -2777,7 +2817,7 @@ struct ModelNumericInput {
         default: break
         }
         if field == .nutClearance { return 0.01 }
-        if field == .threadPitch || field == .fitClearance { return 0.1 }
+        if field == .threadPitch || field == .fitClearance || field == .gearModule { return 0.1 }
         switch kind { case .angle: return .pi / 180; case .number: return 0.05; case .length, .count: return 1 }
     }
     func bounds(at value: Double) -> ClosedRange<Double> { keepSign && value < 0 ? -range.upperBound ... -range.lowerBound : range }

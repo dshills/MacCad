@@ -13,6 +13,7 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | Fold and punch stock | [Drive the Phoenix bends](#47-phoenix-folded-heat-sink) | [Clip and notch Merope](#123-merope-roller-cradle) |
 | Form a return | [Fold Maia’s open hems](#126-maia-cassette-rack) | [Curl the Calypso hinge](#130-calypso-hinge) |
 | Hollow curved stock | [Shell the Polaris dome](#124-polaris-sensor-dome) | [Open both ends of Adhara](#127-adhara-spherical-coupling) |
+| Model a spur gear | [Widen a meshing pair](#142-mizar-spur-drive) | [Spur Gear](../docs/solid-modeling.md#build-a-spur-gear) |
 | Center a partial turn | [Widen six curved shoes](#141-deneb-segmented-chuck) | [Symmetric Revolve](../docs/solid-modeling.md#center-a-revolve-on-the-sketch) |
 | Keep both fits fixed | [Change six concentric tube pairs](#140-elara-heat-exchanger) | [Wall Side](../docs/solid-modeling.md#choose-which-side-of-the-path-gets-material) |
 | Revolve an open path | [Thicken a rolled inlet](#139-altair-rolled-bellmouth) | [Thin Revolve](../docs/solid-modeling.md#revolve-a-thin-wall) |
@@ -1741,3 +1742,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. Open a copy. Edit **Arc shoe** and choose **Show Inputs**. The sketch lies midway between the two amber outlines, 18° from each end.
 2. In **Model → Parameters…**, change `shoe_arc` from **36° to 54°**. Each shoe extends another 9° at both ends. The copper pads widen with the shoes, and the black locators stay centered.
 3. Look down from **Top**. The nearest gap between adjacent blue shoes drops from **18.30 to 4.61 mm**. This edit changes the shoe geometry in a fixed assembly.
+
+### 142 Mizar Spur Drive
+
+[Editable drive](142%20Mizar%20Spur%20Drive.maccad) · [Build a spur gear](../docs/solid-modeling.md#build-a-spur-gear) · [MCP](../docs/mcp.md#create-and-edit-a-spur-gear)
+
+| 8 mm face width | 14 mm face width |
+| --- | --- |
+| [![Gold pinion and blue wheel on two stepped shafts](screenshots/142-mizar.png)](screenshots/142-mizar.png) | [![Wider teeth reach up toward the black collars](screenshots/142-mizar-wide.png)](screenshots/142-mizar-wide.png) |
+
+1. Open a copy and edit **Input pinion**. Compare its 20 teeth and 40 mm pitch diameter with the 32 teeth and 64 mm pitch diameter of **Output wheel**.
+2. In **Model → Parameters…**, change `face_width` from **8 to 14 mm**. Both gears grow toward the collars. The two rings of counterbored holes follow the top faces.
+3. Check the clearance between the gears. The nearest tooth gap stays about **0.069 mm** in this position. The example shows a fixed pose.

@@ -121,7 +121,7 @@ struct MacCadMCP {
         traceDependenciesTool,
         tool("get_model", "Read the exact native manifest, feature states, active body IDs and versions, and model revision.", readOnly: true),
         topologyTool, measureGeometryTool, measureSectionTool, checkClearancesTool, manufacturingChecksTool,
-        sweepTool, draftWallsTool, draftFacesTool, threadRimsTool, threadTool, hardwareCatalogTool, fastenerTool,
+        sweepTool, draftWallsTool, draftFacesTool, threadRimsTool, threadTool, hardwareCatalogTool, fastenerTool, spurGearTool,
         tool("get_planar_face", "Read the exact native sketch frame and trimmed-face centroid using a persistent face reference or an extrusion cap. Pass hinges: {} for straight hinge selectors and directed endpoints, paginated by offset and limit.",
              faceArguments.merging(["hinges": modelingObject(["offset": integer, "limit": integer], requiring: [])]) { _, value in value }, requiring: ["body"], readOnly: true),
         inspectSketchTool,
@@ -407,6 +407,7 @@ struct MacCadMCP {
         case "maccad_draft_faces": return try previewSingleStep(.draftFaces, args, in: doc)
         case "maccad_get_thread_rims": return try await threadRims(args, in: doc.part, geometry: doc.geometry)
         case "maccad_socket_head_fastener": return try previewSingleStep(.fastener, args, in: doc)
+        case "maccad_spur_gear": return try previewSingleStep(.spurGear, args, in: doc)
         case "maccad_thread": return try previewSingleStep(.thread, args, in: doc)
         case "maccad_get_planar_face": return try await planarFaceSummary(args, in: doc.part, geometry: doc.geometry)
         case "maccad_get_sketch": return try inspectSketch(args, in: doc.part)
@@ -1641,7 +1642,8 @@ struct MacCadMCP {
                     result["copiedFeatureIDs"] = after.features.filter { !oldIDs.contains($0.id) }.map { $0.id.description }
                     result["copiedParameters"] = (after.parameters ?? []).map(\.name).filter { !oldNames.contains($0) }
                     edit = NativeEdit(featureID: id, selection: id) { _ in candidate }
-                case .repeatFeature, .linkedInstance, .moveBody, .scaleBody, .fittedPart, .thread, .fastener, .bodyMirror, .draftFaces, .sweep, .alignBody:
+                case .repeatFeature, .linkedInstance, .moveBody, .scaleBody, .fittedPart, .thread, .fastener, .spurGear,
+                     .bodyMirror, .draftFaces, .sweep, .alignBody:
                     let feature: Feature
                     switch step.command {
                     case .sweep: feature = try sweepFeature(args, in: part)
@@ -1652,6 +1654,7 @@ struct MacCadMCP {
                     case .moveBody: feature = try bodyPlacement(.move, args, in: part)
                     case .scaleBody: feature = try bodyPlacement(.scale, args, in: part)
                     case .fastener: feature = try fastener(args, in: part, componentID: componentID)
+                    case .spurGear: feature = try spurGear(args, in: part, componentID: componentID)
                     case .thread: feature = try threadFeature(args, in: part)
                     case .fittedPart: feature = try fittedPart(args, in: part)
                     default: feature = try featureRepeat(args, in: part)
@@ -1815,6 +1818,17 @@ struct MacCadMCP {
         if command == .fastener, let editedFeature, case .socketHeadFastener(let blank) = editedFeature.parameters {
             receipt["size"] = blank.size.rawValue
             receipt["lengthMM"] = blank.length
+        }
+        if command == .spurGear, let editedFeature, case .spurGear(let gear) = editedFeature.parameters {
+            receipt["teeth"] = gear.teeth
+            receipt["moduleMM"] = gear.module
+            receipt["faceWidthMM"] = gear.faceWidth
+            receipt["boreDiameterMM"] = gear.boreDiameter
+            receipt["maximumBoreDiameterMM"] = gear.maximumBoreDiameter
+            receipt["pitchDiameterMM"] = gear.pitchDiameter
+            receipt["rootDiameterMM"] = gear.rootDiameter
+            receipt["outsideDiameterMM"] = gear.outsideDiameter
+            receipt["pressureAngleDegrees"] = SpurGearParameters.pressureAngle * 180 / .pi
         }
         if command == .sweep, let editedFeature, case .sweep(let route) = editedFeature.parameters {
             receipt["segments"] = route.pathEntityIds.map(\.description)

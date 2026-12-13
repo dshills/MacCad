@@ -43,6 +43,9 @@ struct InlineSolidDimension: Identifiable, Equatable {
             if case .blind(let depth) = p.depth { fields.append((.blindDepth, "Blind Depth", depth)) }
             return fields
         case .fillet(let radius): return [(.amount, "Radius", radius)]
+        case .spurGear(let p):
+            return [(.gearTeeth, "Teeth", Double(p.teeth)), (.gearModule, "Module", p.module),
+                    (.amount, "Face Width", p.faceWidth), (.gearBore, "Bore Diameter", p.boreDiameter)]
         case .variableFillet(let p):
             var fields: [(ModelInputError.Field, String, Double)] = [(.amount, "Start Radius", p.startRadius)]
             for (index, station) in p.stations.enumerated() {
