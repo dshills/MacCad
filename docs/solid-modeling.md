@@ -348,7 +348,11 @@ In [Horologium](../Examples/README.md#71-horologium-pin-indexer), set **Index wh
 
 Try [Sextans](../Examples/README.md#83-sextans-limit-gauge). Set **Index wheel** to 360° and choose **Gap against → Ground stop**. The 54 mm orbit and 3 mm pin radius leave 0.125 mm to the flat face at 123.37°. Check 0.12 mm and 0.13 mm. Only the second requirement falls short.
 
-**Offset races.** If a rotating pin runs inside a ring, the smallest gap occurs when the pin center gets farthest from the ring center. For flat-ended cylinders and rings parallel to the hinge, Adaptive checks this position between regular samples. If a pin could pass through a thin ring wall, it also checks where the center separation passes through the middle of the overlap range. The bore and outer cylinder of the ring must be concentric with each other. The ring itself can sit off the hinge axis.
+**Rounded stops and off-center bores.** Adaptive also checks circular arcs, including the curved portion of a fillet and the edge of a through bore. For an axial extrusion, it tests the actual arc between the endpoints and where the pin’s center path crosses the arc. This catches narrow walls even when the pin fits inside the bore at center alignment.
+
+In [Pyxis](../Examples/README.md#91-pyxis-corner-gauge), the 4 mm fillet center is 61.125 mm from the hinge. Subtract the 54 mm orbit radius, the 3 mm pin radius and the fillet radius. The remaining 0.125 mm gap occurs inside the arc at 98.37°. Inspect that pose under **Sampled Positions**.
+
+**Offset races.** If a rotating pin runs inside a ring, the smallest gap occurs when the pin center gets farthest from the ring center. For flat-ended cylinders and rings parallel to the hinge, Adaptive checks this position between regular samples. If a pin could pass through a thin ring wall, it also checks where the center separation passes through the middle of the overlap range. Concentric rings can sit off the hinge axis. When the bore is offset from the outer cylinder, MacCad checks a solid pin against both circular edges separately.
 
 In [Antlia](../Examples/README.md#80-antlia-offset-race), the pin center follows a 54 mm radius around the hinge. The race center is 3 mm off the hinge axis. At 147.37°, the 3 mm radius pin reaches 60 mm from the race center. The 60.25 mm bore radius leaves a 0.25 mm gap.
 

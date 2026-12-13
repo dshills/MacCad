@@ -480,7 +480,7 @@ public enum AssemblyInterference {
                         if try await invariant(index) { continue }
                         if try await invariant(other) { continue }
                         // Both endpoints are verified. Probe any interior
-                        // minimum against a pin, race or polygonal stop.
+                        // minimum against a pin, race or extruded stop.
                         if let fraction = try await geometry.pinOrbitStation(a.body.solid, past: b.body.solid,
                                                                             about: axis, radians: delta) {
                             if fraction == 0 { continue }

@@ -1090,4 +1090,14 @@ Change **Parameters → prism_radius** from **7 mm** to **14 mm**. At **Z = 45 m
 
 Change **Parameters → vane_width** to **36 mm**. Move a Z section from the circular ports into the middle of the ring. At **60 mm**, each vane has a rectangular opening of **12 × 32 mm**. The eight ports stay round.
 
+### 91 Pyxis Corner Gauge
+
+[Editable assembly](91%20Pyxis%20Corner%20Gauge.maccad) · [Check motion](../docs/solid-modeling.md#connect-bodies-and-check-motion) · [MCP](../docs/mcp.md#check-assembly-travel)
+
+| Starting position | Closest approach at 98.37° |
+| --- | --- |
+| [![Steel pin at the front of a copper index wheel](screenshots/91-pyxis-zero.png)](screenshots/91-pyxis-zero.png) | [![Steel pin passing the rounded corner of the clamp](screenshots/91-pyxis-aligned.png)](screenshots/91-pyxis-aligned.png) |
+
+In **Assembly Motion**, set **Index wheel** to **360°**. Use **Adaptive** with **Gap against → Radius stop**. A **0.12 mm** requirement clears the full turn. Raise it to **0.13 mm** to see a shortfall between regular samples. At **98.37°** the pin clears the 4 mm corner fillet by **0.125 mm**.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

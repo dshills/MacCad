@@ -1016,6 +1016,8 @@ In [Sextans](../Examples/README.md#83-sextans-limit-gauge), use **Ground stop** 
 
 In the [drilled Sextans](../Examples/README.md#84-sextans-drilled-bezel), use **Plinth** for `clearanceBodyID` in `maccad_check_travel`. At a full turn, `minimumClearanceMM` of 0.24 clears the perforated ring and 0.26 reports a shortfall. Switch the target to **Ground stop** and check 0.12 mm. The closest stop pose is at 112.37° on this version.
 
+In [Pyxis](../Examples/README.md#91-pyxis-corner-gauge), use **Radius stop** as the `clearanceBodyID` and turn **Index wheel** through 2π radians with `maccad_check_travel`. The 0.12 mm check includes an extra sample at 1.716880385 radians (98.37°). Apply that pose via `maccad_set_motion` and measure the gap from **Orbit pin** to **Radius stop**. The first shortfall with a 0.13 mm minimum occurs just before the closest approach.
+
 For an internal gap, try [Antlia](../Examples/README.md#80-antlia-offset-race) with the **Offset race** ID as `clearanceBodyID` and **Index wheel** at its maximum. With `minimumClearanceMM` of 0.24 the full turn clears. At 0.26 the result is `belowMinimum`. Inspect the additional pose at 2.57209172 radians (147.37°). Use `maccad_measure` between **Orbit pin** and **Offset race** at that position to read the 0.25 mm gap.
 
 Adaptive returns one entry per consecutive pair of samples in `intervals`, with `from`, `to` and `status`. A status of `observedOverlap` means at least one endpoint had an overlap. Other intervals can still be unresolved. Quick sets `sampledOnly` to true and returns an empty interval list. See [assembly motion](solid-modeling.md#connect-bodies-and-check-motion) for the assumptions behind interval verification.

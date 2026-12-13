@@ -11678,9 +11678,9 @@ double directedOrbitAngle(double angle, double sweep) {
 
 // Axial separation is constant. Minimize the planar distance between
 // the center arc of a solid pin and the complete boundary of the cap.
-// Entering the cap crosses a segment, and a center that stays within
+// Entering the cap crosses a boundary, and a center that stays within
 // material for the whole sweep already realizes zero planar gap at start.
-double pinPolygonStation(const RoundStock &pin, const TopoDS_Shape &stop, const gp_Pnt &base,
+double pinPrismStation(const RoundStock &pin, const TopoDS_Shape &stop, const gp_Pnt &base,
                          const gp_Dir &axis, double sweep) {
     if (pin.bore || !pin.axis.IsParallel(axis, 1e-14)) { return -1; }
     const auto prism = axialPrism(stop, axis, 1e-14);
@@ -11698,43 +11698,81 @@ double pinPolygonStation(const RoundStock &pin, const TopoDS_Shape &stop, const 
     double minimum = std::numeric_limits<double>::infinity(), fraction = 0;
     for (TopExp_Explorer it(prism->trailing, TopAbs_EDGE); it.More(); it.Next()) {
         const BRepAdaptor_Curve curve(TopoDS::Edge(it.Current()));
-        if (curve.GetType() != GeomAbs_Line) { return -1; }
+        if (curve.GetType() != GeomAbs_Line && curve.GetType() != GeomAbs_Circle) { return -1; }
         const auto a = planar(curve.Value(curve.FirstParameter()));
         const auto b = planar(curve.Value(curve.LastParameter()));
+        // If the nearest point is a trimmed endpoint, its radial line
+        // supplies the minimum. Each support adds at most four more rays.
+        std::array<gp_Vec, 6> rays{a, b};
+        size_t count = 2;
+        const auto examine = [&](const auto &squareDistance) {
+            const auto measure = [&](const gp_Vec &center, double station) {
+                const double distance = squareDistance(center);
+                if (distance < minimum) {
+                    minimum = distance;
+                    fraction = station;
+                }
+            };
+            measure(p, 0);
+            measure(end, 0);
+            for (size_t index = 0; index < count; ++index) {
+                const auto &ray = rays[index];
+                if (ray.SquareMagnitude() == 0) { continue; }
+                const double turn = directedOrbitAngle(std::atan2(q.Dot(ray), p.Dot(ray)), sweep);
+                if (turn <= 0 || turn >= std::abs(sweep) - 1e-14) { continue; }
+                const double angle = std::copysign(turn, sweep);
+                measure(p * std::cos(angle) + q * std::sin(angle), turn / std::abs(sweep));
+            }
+        };
+        if (curve.GetType() == GeomAbs_Circle) {
+            const auto circle = curve.Circle();
+            if (!circle.Axis().Direction().IsParallel(axis, 1e-14)) { return -1; }
+            const auto c = planar(circle.Location());
+            const double d = c.Magnitude(), r = circle.Radius();
+            if (!(r > Precision::Confusion())) { return -1; }
+            // The arc interior is closest on the line of centers or at
+            // an intersection. Check both alignments for internal bores.
+            if (d > 0) {
+                const auto radial = c / d;
+                rays[count++] = radial;
+                rays[count++] = -radial;
+                if (std::abs(radius - r) <= d && d <= radius + r) {
+                    const double x = (d + (radius - r) * (radius + r) / d) / 2;
+                    const auto y = u.Crossed(radial) * std::sqrt(std::max(0.0, (radius - x) * (radius + x)));
+                    rays[count++] = radial * x + y;
+                    rays[count++] = radial * x - y;
+                }
+            }
+            const auto start = a - c;
+            const double span = curve.LastParameter() - curve.FirstParameter();
+            const auto direction = gp_Vec(circle.Axis().Direction());
+            examine([&](const gp_Vec &center) {
+                const auto ray = center - c;
+                const double angle = std::atan2(direction.Dot(start.Crossed(ray)), start.Dot(ray));
+                if (directedOrbitAngle(angle, 1) <= span) {
+                    const double gap = ray.Magnitude() - r;
+                    return gap * gap;
+                }
+                return std::min((center - a).SquareMagnitude(), (center - b).SquareMagnitude());
+            });
+            continue;
+        }
         const double length = (b - a).Magnitude();
         if (!(length > Precision::Confusion())) { return -1; }
         const auto tangent = (b - a) / length;
         const auto normal = u.Crossed(tangent);
-        const auto measure = [&](const gp_Vec &center, double station) {
-            const auto from = center - a;
-            const double distance = (from - tangent * std::clamp(from.Dot(tangent), 0.0, length)).SquareMagnitude();
-            if (distance < minimum) {
-                minimum = distance;
-                fraction = station;
-            }
-        };
-        measure(p, 0);
-        measure(end, 0);
-        const auto probe = [&](const gp_Vec &ray) {
-            if (ray.SquareMagnitude() == 0) { return; }
-            const double turn = directedOrbitAngle(std::atan2(q.Dot(ray), p.Dot(ray)), sweep);
-            if (turn <= 0 || turn >= std::abs(sweep) - 1e-14) { return; }
-            const double angle = std::copysign(turn, sweep);
-            measure(p * std::cos(angle) + q * std::sin(angle), turn / std::abs(sweep));
-        };
-        // With the closest point clamped to a vertex, the minimum is on
-        // its radial line. Inside an edge, test perpendicular extrema and
-        // both crossings of the supporting line, even for a very thin rib.
-        probe(a);
-        probe(b);
-        probe(normal);
-        probe(-normal);
+        rays[count++] = normal;
+        rays[count++] = -normal;
         const double offset = a.Dot(normal);
         if (std::abs(offset) <= radius) {
             const double chord = std::sqrt((radius - offset) * (radius + offset));
-            probe(normal * offset + tangent * chord);
-            probe(normal * offset - tangent * chord);
+            rays[count++] = normal * offset + tangent * chord;
+            rays[count++] = normal * offset - tangent * chord;
         }
+        examine([&](const gp_Vec &center) {
+            const auto from = center - a;
+            return (from - tangent * std::clamp(from.Dot(tangent), 0.0, length)).SquareMagnitude();
+        });
     }
     return std::isfinite(minimum) ? fraction : -1;
 }
@@ -11756,9 +11794,9 @@ MCGStatus mcg_pin_orbit_station(const MCGShape *moving, const MCGShape *fixed, M
         const auto a = rightCylinderStock(moving->solid);
         const auto b = rightCylinderStock(fixed->solid);
         if (!a || !b) {
-            if (a) { *fraction = pinPolygonStation(*a, fixed->solid, base, axis, radians); }
+            if (a) { *fraction = pinPrismStation(*a, fixed->solid, base, axis, radians); }
             // In the moving stop's frame the fixed pin turns in reverse.
-            if (b) { *fraction = pinPolygonStation(*b, moving->solid, base, axis, -radians); }
+            if (b) { *fraction = pinPrismStation(*b, moving->solid, base, axis, -radians); }
             return status();
         }
         if (!a->axis.IsParallel(axis, 1e-14) || !b->axis.IsParallel(axis, 1e-14)) { return status(); }

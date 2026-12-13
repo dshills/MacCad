@@ -4121,3 +4121,7 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 ## Circular ports and rectangular throats on one guide
 
 - In [Sculptor](../../Examples/README.md#90-sculptor-jet-ring), change vane_width from 10 to 36 mm. Check the eight wall sections at Z = 60 mm for areas of 88 and 192 mm² and a constant radial center distance of 66.25 mm. Confirm no interference, save and reopen, compare body IDs and export STEP.
+
+## Pin clearance against rounded stops
+
+- On a copy of [Pyxis](../../Examples/README.md#91-pyxis-corner-gauge), compare a full turn at 0.12 mm and 0.13 mm against Radius stop. Confirm the 0.125 mm gap at 98.37°. Reopen at that pose, return to zero and verify the same threshold results without interference.

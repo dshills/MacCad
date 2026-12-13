@@ -334,6 +334,11 @@ final class AssemblyMotionTests: XCTestCase {
         let point = 90.35 * Point2(cos(critical), sin(critical))
         let corner = try await body(.rectangle(point, point + Point2(6, 8)))
         let rib = try await body(.rectangle(Point2(89, -0.05), Point2(91, 0.05)), turned: critical)
+        var profile = SketchDraft()
+        // Only the interior of the lower-left fillet attains the minimum.
+        let center = 92.35 * Point2(cos(critical), sin(critical))
+        _ = try profile.positionedRoundedRectangle(lowerLeft: center - Point2(2, 2), width: 7, height: 6, radius: 2)
+        let fillet = try await body(profile)
         func travel(_ moving: EvaluatedBody, _ fixed: EvaluatedBody, _ gap: Double,
                     _ end: Double) async throws -> [AssemblyInterference.Sample] {
             try await AssemblyInterference.checkMotion(from: 0, to: end, moving: [moving.id],
@@ -343,7 +348,7 @@ final class AssemblyMotionTests: XCTestCase {
                         .init(axis: axis, placements: [moving.id: pose], translating: [], axialPosition: 0))
             }
         }
-        for stop in [flat, corner] {
+        for stop in [flat, corner, fillet] {
             let clear = try await travel(pin, stop, 0.099, .pi)
             XCTAssertEqual(AssemblyInterference.travelCoverage(clear), .clear)
             XCTAssertTrue(clear.contains { abs($0.value - critical) < 1e-10 })
@@ -373,9 +378,11 @@ final class AssemblyMotionTests: XCTestCase {
         let pin = try await body(Point2(90, 0), 0.25)
         let race = try await body(-4 * unit, 96, 94.35)
         let wall = try await body(90 * unit, 2.05, 1.95)
+        let thinEccentric = try await body(90 * unit, 2.05, 1.95, 0.02)
         let eccentric = try await body(-4 * unit, 96, 94.35, 0.01)
-        let fallback = try await service.pinOrbitStation(pin.scene.solid, past: eccentric.scene.solid, about: axis, radians: .pi)
-        XCTAssertNil(fallback)
+        let station = try await service.pinOrbitStation(pin.scene.solid, past: eccentric.scene.solid, about: axis, radians: .pi)
+        let centerAngle = atan2(4 * sin(critical), 4 * cos(critical) - 0.01)
+        XCTAssertEqual(try XCTUnwrap(station) * .pi, centerAngle, accuracy: 1e-10)
         func travel(_ start: Double, _ end: Double, _ fixed: EvaluatedBody, _ gap: Double) async throws -> [AssemblyInterference.Sample] {
             try await AssemblyInterference.checkMotion(from: start, to: end, moving: [pin.id],
                 sampling: .angular, gapRule: .init(minimum: gap, bodyID: nil), using: service) { angle in
@@ -392,6 +399,10 @@ final class AssemblyMotionTests: XCTestCase {
             XCTAssertEqual(AssemblyInterference.travelCoverage(tight), .belowMinimum)
             let hit = try await travel(start, end, wall, 0)
             XCTAssertEqual(AssemblyInterference.travelCoverage(hit), .observedOverlap)
+            // At center alignment the pin is clear inside the bore.
+            // A crossing of the eccentric wall must still be detected.
+            let edge = try await travel(start, end, thinEccentric, 0)
+            XCTAssertEqual(AssemblyInterference.travelCoverage(edge), .observedOverlap)
             let crossing = 2 * asin(1.0 / 90)
             XCTAssertTrue(hit.contains { abs(abs($0.value - critical) - crossing) < 1e-9 && !$0.report.overlaps.isEmpty })
         }
