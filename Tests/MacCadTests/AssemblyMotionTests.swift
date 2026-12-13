@@ -39,6 +39,12 @@ final class AssemblyMotionTests: XCTestCase {
         document.setReviewView(.proposed)
         let follower = try XCTUnwrap(document.visibleGeometry.first { $0.id == cap.id })
         XCTAssertEqual(follower.scene.properties.minimum.z, 19, accuracy: 1e-7)
+        // Independent sketch IDs must not clock either rectangular follower sideways.
+        XCTAssertEqual(follower.scene.properties.minimum.x, 6, accuracy: 1e-7)
+        XCTAssertEqual(follower.scene.properties.minimum.y, 2, accuracy: 1e-7)
+        let shuttle = try XCTUnwrap(document.visibleGeometry.first { $0.id == runner.id })
+        XCTAssertEqual(shuttle.scene.properties.maximum.x, 20, accuracy: 1e-7)
+        XCTAssertEqual(shuttle.scene.properties.maximum.y, 10, accuracy: 1e-7)
         try document.applyModelingPlan(id: ready.id)
         XCTAssertEqual(document.assemblyMotionJoints.first?.maximum, 18)
         XCTAssertTrue(document.assemblyMotionJoints.allSatisfy { $0.parent.clockingEdgeKey != nil && $0.child.clockingEdgeKey != nil })

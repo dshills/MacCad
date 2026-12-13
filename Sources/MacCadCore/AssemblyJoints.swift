@@ -45,11 +45,11 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
 
         /// Save the native reference that fixes this anchor's rotation around its face normal.
         public func capturingClocking(for body: EvaluatedBody, using geometry: GeometryService) async throws -> Anchor {
-            let (_, edge) = try await frame(on: body, using: geometry)
+            let (_, edge) = try await frame(on: body, using: geometry, capturing: true)
             return try Anchor(bodyID: bodyID, faceKey: faceKey, clockingEdgeKey: edge)
         }
 
-        fileprivate func frame(on body: EvaluatedBody, using geometry: GeometryService)
+        fileprivate func frame(on body: EvaluatedBody, using geometry: GeometryService, capturing: Bool = false)
             async throws -> (frame: SketchFrame, clockingEdge: String) {
             guard body.id == bodyID else { throw SketchError.invalid("The assembly anchor's body is unavailable.") }
             let solid = body.scene.solid, mesh = body.scene.mesh
@@ -89,14 +89,30 @@ public struct AssemblyJoint: Codable, Equatable, Identifiable, Sendable {
 
             let straight = Set(try await geometry.hingeEdgeOrdinals(on: faceKey, of: solid)
                 .compactMap { mesh.edgeReferences[$0] }).intersection(edges)
-            for edge in straight.sorted() + edges.subtracting(straight).sorted() {
-                try Task.checkCancellation()
-                do {
-                    if let resolved = try await frame(with: edge) { return (resolved, edge) }
-                } catch let failure as GeometryFailure where failure.kind == .reference || failure.kind == .unsupportedTopology
-                    || failure.kind == .invalidInput {
-                    continue
+            // New anchors use the same authored direction on opposing caps,
+            // independent of random sketch entity IDs. Quantize roundoff before
+            // breaking ties by Y, then Z. Keep the historic fallback for a
+            // document that did not store a clocking edge.
+            func rank(_ frame: SketchFrame) -> (Double, Double, Double) {
+                let axis = frame.xDirection * 1e10
+                return (axis.x.rounded(), axis.y.rounded(), axis.z.rounded())
+            }
+            for group in [straight, edges.subtracting(straight)] where !group.isEmpty {
+                var best: (frame: SketchFrame, edge: String)?
+                let candidates = capturing ? boundary.compactMap { mesh.edgeReferences[$0] }.filter(group.contains) : group.sorted()
+                for edge in candidates {
+                    try Task.checkCancellation()
+                    do {
+                        guard let resolved = try await frame(with: edge) else { continue }
+                        if !capturing { return (resolved, edge) }
+                        if let best, rank(best.frame) >= rank(resolved) { continue }
+                        best = (resolved, edge)
+                    } catch let failure as GeometryFailure where failure.kind == .reference || failure.kind == .unsupportedTopology
+                        || failure.kind == .invalidInput {
+                        continue
+                    }
                 }
+                if let best { return (best.frame, best.edge) }
             }
             throw SketchError.invalid("The anchor face needs a persistent straight, circular, or supported spline boundary edge to define its clocking.")
         }
