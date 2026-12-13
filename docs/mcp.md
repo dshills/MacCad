@@ -1156,6 +1156,18 @@ Use `kFactor` for the default and `bendKFactors` for exceptions. In [Electra](..
 
 Set `bendEdits` to `[{"bend":2,"kFactor":0.35},{"bend":3,"useDefaultKFactor":true}]` with `maccad_edit_sheet_metal`. Inspect `bends[].kFactor`, `bends[].usesDefaultKFactor` and `flatLength` with `maccad_get_sheet_metal` after applying. A radius override can coexist with a K-factor override on the same bend.
 
+### Use outside leg dimensions
+
+Set `runBasis` to `outside` in `maccad_sheet_metal` to enter outside leg lengths. The default is `tangent`. These inputs describe the [Lupus wrap](../Examples/README.md#103-lupus-dual-choke) before punches.
+
+```json
+{"width":112,"thickness":2,"insideRadius":4,"kFactor":0.42,"runBasis":"outside","runs":[84,70,84],"bendDegrees":[90,90]}
+```
+
+Call `maccad_get_sheet_metal` to compare `runs` (entered lengths), `tangentRuns` (straight material) and `outsideLengths` (legs to outside corners). Here the straight lengths are 78, 58 and 78 mm. At a 20 mm radius they become 62, 26 and 62 mm. Punch coordinates always start at the straight segment.
+
+In `maccad_edit_sheet_metal`, changing `runBasis` reinterprets existing numbers and formulas. To preserve a shape when changing methods, supply the corresponding lengths or formulas in the same request using `runEdits`.
+
 ### Apply a bend deduction
 
 Use `bendDeductions` in `maccad_sheet_metal` for stock measured to outside corners. Supply one row per override with a one-based bend number and a deduction in mm or a length expression.

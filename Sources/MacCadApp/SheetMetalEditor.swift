@@ -84,6 +84,7 @@ struct SheetMetalDraft: Equatable {
     private let original: SheetMetalParameters?
     var width, radius, kFactor, firstRun: String
     var flat: Bool
+    var runBasis: SheetMetalParameters.RunBasis
     var bends: [Bend]
 
     init(_ source: SheetMetalParameters? = nil, unit: LengthUnit = .mm) {
@@ -94,7 +95,8 @@ struct SheetMetalDraft: Equatable {
         radius = text(source?.insideRadius ?? 2)
         kFactor = Dimensions.format(source?.kFactor ?? 0.42, unit: .mm)
         flat = source?.flat ?? false
-        let runs = source?.runs ?? [20, 50, 20]
+        runBasis = source?.runBasis ?? .tangent
+        let runs = source?.runDimensions ?? [20, 50, 20]
         firstRun = text(runs[0])
         bends = zip(source?.bendDegrees ?? [90, 90], runs.dropFirst()).enumerated().map { index, pair in
             var bend = Bend(degrees: pair.0, length: pair.1, unit: unit)
@@ -198,7 +200,7 @@ struct SheetMetalDraft: Equatable {
         let w = try read(width, .sheetWidth, .length, original?.width ?? 60)
         let r = try read(radius, .sheetRadius, .length, original?.insideRadius ?? 2)
         let k = try read(kFactor, .sheetKFactor, .number, original?.kFactor ?? 0.42)
-        var runs = [try read(firstRun, .sheetRun(0), .length, original?.runs.first ?? 20)]
+        var runs = [try read(firstRun, .sheetRun(0), .length, original?.runDimensions.first ?? 20)]
         var angles = [Double](), radii = [Double?](), factors = [Double?](), allowances = [Double?](), deductions = [Double?]()
         for (i, bend) in bends.enumerated() {
             if bend.radius.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -263,7 +265,7 @@ struct SheetMetalDraft: Equatable {
         }
         return (try SheetMetalParameters(width: w, thickness: thickness, insideRadius: r, kFactor: k,
                                          runs: runs, bendDegrees: angles, flat: flat, punches: cuts, bendRadii: radii,
-                                         bendKFactors: factors, bendAllowances: allowances, bendDeductions: deductions), expressions)
+                                         bendKFactors: factors, bendAllowances: allowances, bendDeductions: deductions, runBasis: runBasis), expressions)
     }
 }
 
@@ -350,21 +352,30 @@ struct SheetMetalEditor: View {
         LabeledContent("Width") { entry("Width", $draft.width) }
         LabeledContent("Inside radius") { entry("Inside radius", $draft.radius) }
         LabeledContent("K-factor") { entry("K-factor", $draft.kFactor) }
-        Text("Enter values or parameter names. Measure runs between tangencies. Negative angles reverse the bend. Choose K, bend allowance (BA) or bend deduction (BD). A blank value uses the sheet K-factor.")
+        Picker("Measure runs", selection: $draft.runBasis) {
+            Text("Tangent").tag(SheetMetalParameters.RunBasis.tangent)
+            Text("Outside").tag(SheetMetalParameters.RunBasis.outside)
+        }.pickerStyle(.segmented)
+            .help("Switching changes how entered lengths and formulas are interpreted.")
+        Text(draft.runBasis == .outside
+             ? "Measure legs to the outside corners. Punch positions still start at tangencies."
+             : "Measure straight runs between bend tangencies.")
             .font(.caption).foregroundStyle(.secondary)
-        LabeledContent("First run") { entry("First run", $draft.firstRun) }
+        Text("Choose K, bend allowance (BA) or bend deduction (BD). A blank value uses the sheet K-factor.")
+            .font(.caption).foregroundStyle(.secondary)
+        LabeledContent(draft.runBasis == .outside ? "First leg" : "First run") { entry("First run", $draft.firstRun) }
         if !draft.bends.isEmpty {
-            HStack {
+            HStack(spacing: 4) {
                 Text("Bend (°)").frame(maxWidth: .infinity)
                 Text("Radius").frame(maxWidth: .infinity)
-                Text("Use").frame(maxWidth: .infinity)
+                Text("Use").frame(width: 58)
                 Text("Value").frame(maxWidth: .infinity)
-                Text("Next run").frame(maxWidth: .infinity)
+                Text(draft.runBasis == .outside ? "Next leg" : "Next run").frame(maxWidth: .infinity)
                 Spacer().frame(width: 24)
             }.font(.caption)
         }
         ForEach($draft.bends) { $bend in
-            HStack {
+            HStack(spacing: 4) {
                 entry("Bend angle", $bend.angle)
                 TextField("Bend radius", text: $bend.radius, prompt: Text("Sheet"))
                     .labelsHidden().multilineTextAlignment(.trailing).frame(maxWidth: 130)
@@ -373,7 +384,7 @@ struct SheetMetalEditor: View {
                     ForEach(SheetMetalDraft.Bend.Method.allCases, id: \.self) { method in
                         Text(method.rawValue).tag(method)
                     }
-                }.labelsHidden().frame(maxWidth: 130)
+                }.labelsHidden().controlSize(.small).frame(width: 58)
                 Group {
                     switch bend.method {
                     case .factor:
@@ -606,7 +617,7 @@ struct SheetMetalEditor: View {
             Text("Stations from the start of the blank (\(unit.rawValue)). Centers match the DXF bend lines.")
                 .font(.callout).foregroundStyle(.secondary)
             ScrollView([.horizontal, .vertical]) {
-                Grid(alignment: .trailing, horizontalSpacing: 16, verticalSpacing: 7) {
+                Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 7) {
                     GridRow {
                         Text("#")
                         Text("Turn").gridColumnAlignment(.leading)
@@ -648,7 +659,7 @@ struct SheetMetalEditor: View {
                 Spacer()
                 Button("Done") { showsTable = false }
             }
-        }.padding(16).frame(width: 710)
+        }.padding(16).frame(width: 820)
     }
 
     private func entry(_ title: String, _ text: Binding<String>) -> some View {

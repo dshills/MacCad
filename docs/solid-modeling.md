@@ -531,11 +531,19 @@ Try the [Phoenix heat sink](../Examples/README.md#47-phoenix-folded-heat-sink). 
 
 The strip supports up to 16 parallel bends with a common thickness. The DXF describes this feature alone. Holes, cuts and other operations added later in the history are excluded.
 
+### Dimension outside legs
+
+Under **Measure runs**, choose **Tangent** for lengths of straight stock or **Outside** for lengths measured to the virtual sharp corners of the outside faces. Switching the setting keeps each number or formula and changes its meaning. Preview the result before applying.
+
+For an outside leg, MacCad subtracts the outside setback at every adjoining bend. The first and last legs each meet one bend. An interior leg meets two. A positive or negative 90° bend consumes the inside radius plus the sheet thickness at each end it touches. At other angles, use the [setback calculation](#use-a-bend-deduction). Each straight segment must retain at least 0.01 mm and enough room for its punches.
+
+**Along** still starts at the incoming tangency of each straight segment. To keep a punch a fixed distance from an outside corner, subtract that bend's setback in its formula. In the [Lupus wrap](../Examples/README.md#103-lupus-dual-choke), the top holes use `49 mm - tool_radius` to stay 51 mm from the rear outside face on 2 mm stock.
+
 ### Set individual bend radii
 
 **Inside radius** sets the default for the sheet. Leave a bend’s **Radius** field empty to follow that value. Enter a length or parameter on any row to override it. Clear the field to restore the default. An explicit value stays independent even when it equals the current default.
 
-The **Bend Table…** and exported CSV show the effective inside radius of each bend. In **Blank Layout…**, select a bend to see its radius and allowance. Changing a radius moves its tangencies and the runs that follow. If mounting locations must stay fixed, adjust the straight lengths too.
+The **Bend Table…** and exported CSV show the effective inside radius of each bend. In **Blank Layout…**, select a bend to see its radius and allowance. Changing a radius moves its tangencies and the runs that follow. In Tangent mode, adjust straight lengths as needed to keep mounting locations fixed. Outside mode adjusts the straight lengths for you.
 
 In the [Deneb saddle](../Examples/README.md#55-deneb-twin-pipe-saddle), the legs each measure `29 mm - shoulder` and the top measures `106 mm - 2 * shoulder`. Tightening the two shoulder bends lengthens those three runs. The folded envelope remains 160 × 72 × 36 mm.
 

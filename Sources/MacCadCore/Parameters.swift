@@ -849,7 +849,7 @@ extension Feature.Parameters {
                                                 size: p.size, hand: p.hand,
                                                 startOffset: p.startOffset.map { value(.threadStartOffset, $0) }))
         case .sheetMetal(let p):
-            let runs = p.runs.indices.map { value(.sheetRun($0), p.runs[$0]) }
+            let runs = p.runDimensions.indices.map { value(.sheetRun($0), p.runDimensions[$0]) }
             let bends = p.bendDegrees.indices.map { index in
                 values[.sheetBend(index)].map { $0 * (180 / .pi) } ?? p.bendDegrees[index]
             }
@@ -893,7 +893,7 @@ extension Feature.Parameters {
                                                         kFactor: value(.sheetKFactor, p.kFactor), runs: runs,
                                                         bendDegrees: bends, flat: p.flat, punches: punches, bendRadii: radii,
                                                         bendKFactors: factors, bendAllowances: allowances,
-                                                        bendDeductions: deductions))
+                                                        bendDeductions: deductions, runBasis: p.runBasis))
         case .socketHeadFastener(let p):
             return .socketHeadFastener(try SocketHeadFastenerParameters(size: p.size, length: value(.amount, p.length)))
         case .leadScrew(let p):

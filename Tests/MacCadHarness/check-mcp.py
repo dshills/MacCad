@@ -2119,6 +2119,19 @@ def check_bend_radii(client, scratch):
     edit("sheet_metal", **stock, bendDeductions=[row], bendAllowances=[length], error=True)
     feature = edit("sheet_metal", **stock, bendDeductions=[row])["feature"]["id"]
     assert table()["bends"][1]["usesDeduction"] and math.isclose(table()["bends"][1]["allowance"], 4)
+    assert table()["runBasis"] == "tangent" and table()["outsideLengths"] == [16, 33, 16]
+    plan = preview("edit_sheet_metal", featureID=feature, runBasis="outside",
+                   runEdits=[dict(run=2, length="shoulder * 3")])
+    call("apply_plan", planId=plan["planId"])
+    assert table()["runs"] == [12, 33, 12] and table()["tangentRuns"] == [8, 25, 8]
+    edit("set_parameters", parameters=drivers(10))
+    assert table()["runs"] == [12, 30, 12] and table()["tangentRuns"] == [8, 22, 8]
+    preview("edit_sheet_metal", "failed", featureID=feature, runEdits=[dict(run=2, length=8)])
+    feature = edit("sheet_metal", **stock, runBasis="outside")["feature"]["id"]
+    call("save_document")
+    call("close_document")
+    doc = client.call("open_document", path=str(path))["id"]
+    assert table()["runBasis"] == "outside" and table()["tangentRuns"] == [8, 17, 8]
     call("save_document")
     call("close_document")
 

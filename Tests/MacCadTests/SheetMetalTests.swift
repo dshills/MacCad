@@ -73,6 +73,27 @@ final class SheetMetalTests: XCTestCase {
         XCTAssertEqual(try document.firstBody().scene.properties.maximum.x, 62 + 6.6 * 80 * .pi / 180, accuracy: 1e-6)
     }
 
+    @MainActor func testOutsideLegsPreserveDimensionsAndCheckPunchesAgainstStraightStock() throws {
+        func panel(_ runs: [Double], basis: SheetMetalParameters.RunBasis = .outside,
+                   holes: [SheetMetalParameters.Punch] = []) throws -> SheetMetalParameters {
+            try SheetMetalParameters(width: 50, thickness: 2, insideRadius: 2, kFactor: 0.43,
+                runs: runs, bendDegrees: [90, -60], punches: holes, bendRadii: [nil, 4],
+                bendDeductions: [3, 1.5], runBasis: basis)
+        }
+        let leg = 6 / sqrt(3.0)
+        let outside = try panel([20, 44, 18])
+        let reference = try panel([16, 40 - leg, 18 - leg], basis: .tangent)
+        XCTAssertEqual(outside.flatLength, 82 - 4.5, accuracy: 1e-10)
+        for (a, b) in zip(outside.runs, reference.runs) { XCTAssertEqual(a, b, accuracy: 1e-10) }
+        for (a, b) in zip(reference.outsideLengths, outside.runDimensions) { XCTAssertEqual(a, b, accuracy: 1e-10) }
+        XCTAssertEqual(try JSONDecoder().decode(SheetMetalParameters.self, from: JSONEncoder().encode(outside)), outside)
+        XCTAssertEqual(try SheetMetalDraft(outside, unit: .inch).parameters(thickness: 2, unit: .inch), outside)
+        XCTAssertThrowsError(try panel([20, 7, 18]))
+        let punch = SheetMetalParameters.Punch(run: 2, along: 38, across: 10, diameter: 4)
+        XCTAssertThrowsError(try panel([20, 44, 18], holes: [punch]))
+        XCTAssertNoThrow(try panel([20, 44, 18], basis: .tangent, holes: [punch]))
+    }
+
     @MainActor func testOutsideDeductionsRecomputeAcrossToolAndAngleChanges() async throws {
         let cut = SheetMetalParameters.Punch(run: 3, along: 6, across: 15, diameter: 3)
         func stock(_ values: [Double?], radius: Double = 3, k: Double? = nil, ba: Double? = nil) throws -> SheetMetalParameters {

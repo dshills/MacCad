@@ -4161,3 +4161,7 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 ### Per-bend deduction
 
 - On [Fomalhaut](../../Examples/README.md#102-fomalhaut-fan-deck), raise deduct from 3.5 to 4.5 mm. Confirm 5 mm setbacks, 5.5 mm allowances, 254 mm total blank length and the last pair of DXF mounting holes at X = 245 mm. Compare the folded volume and check for interference before and after reopening.
+
+### Outside leg dimensions
+
+- On [Lupus](../../Examples/README.md#103-lupus-dual-choke), raise tool_radius from 4 to 20 mm. Check the folded cover remains 112 × 84 × 70 mm with 0.5 mm of radial stud clearance. Verify the straight lengths change from 78, 58, 78 to 62, 26, 62 mm. Reopen and compare the 215.471 mm blank against the bend table.

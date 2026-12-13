@@ -1230,4 +1230,14 @@ Open **Model → Assembly Motion** and choose **Aim camera**. Change **Moving Ed
 
 Change **Parameters → deduct** from **3.5 mm** to **4.5 mm**. The four deductions shorten **Developed blank** from **258 to 254 mm**. The last mounting holes move 4 mm toward the start of the blank. The folded deck keeps both fans in place.
 
+### 103 Lupus Dual Choke
+
+[Editable coil assembly](103%20Lupus%20Dual%20Choke.maccad) · [Dimension outside legs](../docs/solid-modeling.md#dimension-outside-legs) · [MCP](../docs/mcp.md#use-outside-leg-dimensions)
+
+| 4 mm inside radius | 20 mm inside radius |
+| --- | --- |
+| [![Two copper coils under a blue cover with tight bends](screenshots/103-lupus-tight.png)](screenshots/103-lupus-tight.png) | [![Broad return bends on the same coil assembly](screenshots/103-lupus-wide.png)](screenshots/103-lupus-wide.png) |
+
+Change **Parameters → tool_radius** from **4 mm** to **20 mm**. The rear corners round over while the **Wrap** stays **112 × 84 × 70 mm**. The clearance between **Stud** and **Wrap** stays **0.5 mm**. Open the bend table to see the developed length fall from **229.205 to 215.471 mm**.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).
