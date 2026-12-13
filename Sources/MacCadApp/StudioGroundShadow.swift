@@ -57,6 +57,7 @@ final class StudioGroundShadow {
 
         let parts: [Part]
         let section: ViewportSection?
+        let direction: SIMD2<Double>
     }
 
     private struct Cached {
@@ -65,12 +66,26 @@ final class StudioGroundShadow {
         let completed: OSAllocatedUnfairLock<Bool>
     }
 
-    private static let maskSize = 256
-    private static let direction = SIMD2<Double>(0.28, 0.20)
+    private static let maskSize = 384
+
+    // Approximate the rig with one area light. Weight each source by the
+    // filtered energy reaching a horizontal floor. The ambient term keeps
+    // low rim lights from throwing an unbounded shadow and centers a dark rig.
+    private func shadowDirection(_ lighting: StudioSettings.Lighting) -> SIMD2<Double> {
+        func contribution(_ light: SIMD4<Float>, _ tint: SIMD4<Float>) -> SIMD3<Float> {
+            let luminance = simd_dot(tint, SIMD4<Float>(0.2126, 0.7152, 0.0722, 0))
+            return SIMD3(light.x, light.y, light.z) * (luminance * max(0, light.z))
+        }
+        let sum = contribution(lighting.keyDirection, lighting.keyTint)
+                + contribution(lighting.fillDirection, lighting.fillTint)
+                + contribution(lighting.rimDirection, lighting.rimTint)
+        return -SIMD2<Double>(SIMD2(sum.x, sum.y)) / Double(sum.z + lighting.ambient)
+    }
     private let device: MTLDevice
     private let pipeline: MTLRenderPipelineState
     private let blurPipeline: MTLRenderPipelineState
     private let groundPipeline: MTLRenderPipelineState
+    let multisampledReceiver: MTLRenderPipelineState?
     private let depth: MTLDepthStencilState
     private let mask: MTLTexture
     private let blur: MTLTexture
@@ -80,12 +95,18 @@ final class StudioGroundShadow {
     init?(device: MTLDevice) {
         guard let library = try? device.makeDefaultLibrary(bundle: .main) else { return nil }
         func makePipeline(_ vertex: String, _ fragment: String, output: MTLPixelFormat,
-                          blendsOverScene: Bool = false) -> MTLRenderPipelineState? {
+                          keepsMaximum: Bool = false, blendsOverScene: Bool = false, samples: Int = 1) -> MTLRenderPipelineState? {
             let descriptor = MTLRenderPipelineDescriptor()
             guard let vertex = library.makeFunction(name: vertex), let fragment = library.makeFunction(name: fragment) else { return nil }
+            descriptor.rasterSampleCount = samples
             descriptor.vertexFunction = vertex; descriptor.fragmentFunction = fragment
             let color = descriptor.colorAttachments[0]!
             color.pixelFormat = output
+            if keepsMaximum {
+                // The lowest visible surface wins even if a higher face is drawn last.
+                color.isBlendingEnabled = true
+                color.rgbBlendOperation = .max
+            }
             if blendsOverScene {
                 descriptor.depthAttachmentPixelFormat = .depth32Float
                 color.isBlendingEnabled = true
@@ -94,38 +115,44 @@ final class StudioGroundShadow {
             }
             return try? device.makeRenderPipelineState(descriptor: descriptor)
         }
-        let texture = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: Self.maskSize,
+        let texture = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: Self.maskSize,
                                                                height: Self.maskSize, mipmapped: false)
         texture.storageMode = .private; texture.usage = [.renderTarget, .shaderRead]
         let depthDescriptor = MTLDepthStencilDescriptor()
         depthDescriptor.depthCompareFunction = .lessEqual
         depthDescriptor.isDepthWriteEnabled = false
-        guard let pipeline = makePipeline("studioShadowCasterVertex", "studioShadowCasterFragment", output: .r8Unorm),
-              let blurPipeline = makePipeline("blueprintContourVertex", "studioShadowBlurFragment", output: .r8Unorm),
+        guard let pipeline = makePipeline("studioShadowCasterVertex", "studioShadowCasterFragment",
+                                          output: .rgba8Unorm, keepsMaximum: true),
+              let blurPipeline = makePipeline("blueprintContourVertex", "studioShadowBlurFragment", output: .rgba8Unorm),
               let groundPipeline = makePipeline("studioShadowReceiverVertex", "studioShadowReceiverFragment", output: .bgra8Unorm,
                                                 blendsOverScene: true),
               let depth = device.makeDepthStencilState(descriptor: depthDescriptor),
               let mask = device.makeTexture(descriptor: texture), let blur = device.makeTexture(descriptor: texture) else { return nil }
+        let samples = ViewportRenderer.coverageSamples
+        multisampledReceiver = device.supportsTextureSampleCount(samples)
+            ? makePipeline("studioShadowReceiverVertex", "studioShadowReceiverFragment", output: .bgra8Unorm,
+                           blendsOverScene: true, samples: samples) : nil
         self.device = device; self.pipeline = pipeline; self.blurPipeline = blurPipeline
         self.groundPipeline = groundPipeline; self.depth = depth; self.mask = mask; self.blur = blur
     }
 
     func prepare(_ casters: [Caster], section: ViewportSection?, camera: Camera,
-                 projection: simd_float4x4, on command: MTLCommandBuffer) -> Receiver? {
+                 projection: simd_float4x4, lighting: StudioSettings.Lighting, on command: MTLCommandBuffer) -> Receiver? {
         guard !casters.isEmpty else { cached = nil; return nil }
-        let key = Key(parts: casters.map { .init(meshID: $0.id, offset: $0.offset) }, section: section)
+        let direction = shadowDirection(lighting)
+        let key = Key(parts: casters.map { .init(meshID: $0.id, offset: $0.offset) }, section: section, direction: direction)
         if let cached, cached.key == key, cached.completed.withLock({ $0 }) {
             return cached.receiver.facesCamera(camera, projection: projection) ? cached.receiver : nil
         }
 
         let retained = casters.filter { $0.bounds?.canCast(in: section) ?? true }
-        guard let receiver = receiver(for: retained), receiver.facesCamera(camera, projection: projection) else { return nil }
+        guard let receiver = receiver(for: retained, direction: direction), receiver.facesCamera(camera, projection: projection) else { return nil }
         // Retire the old key before reusing the textures. A dropped or failed command
         // cannot publish its replacement as reusable on the next frame.
         cached = nil
-        guard encodeMask(retained, receiver: receiver, section: section, on: command),
-              encodeBlur(mask, writingTo: blur, direction: SIMD2(0.01, 0), on: command),
-              encodeBlur(blur, writingTo: mask, direction: SIMD2(0, 0.01), on: command) else { return nil }
+        guard encodeMask(retained, receiver: receiver, direction: direction, section: section, on: command),
+              encodeBlur(mask, writingTo: blur, direction: SIMD2(1, 0), on: command),
+              encodeBlur(blur, writingTo: mask, direction: SIMD2(0, 1), on: command) else { return nil }
         let completed = OSAllocatedUnfairLock(initialState: false)
         command.addCompletedHandler { command in
             let succeeded = command.status == .completed
@@ -136,7 +163,7 @@ final class StudioGroundShadow {
         return receiver
     }
 
-    private func receiver(for casters: [Caster]) -> Receiver? {
+    private func receiver(for casters: [Caster], direction: SIMD2<Double>) -> Receiver? {
         var low = SIMD3<Double>(repeating: .infinity), high = SIMD3<Double>(repeating: -.infinity)
         for caster in casters {
             if let bounds = caster.bounds {
@@ -146,12 +173,14 @@ final class StudioGroundShadow {
         let span = high - low, diagonal = simd_length(span)
         guard diagonal.isFinite, diagonal > 0 else { return nil }
         let floor = low.z - diagonal * 0.0005
-        let lower = SIMD2(low.x, low.y) + Self.direction * (low.z - floor)
-        let upper = SIMD2(high.x, high.y) + Self.direction * (high.z - floor)
-        let dimensions = upper - lower
-        let margin = simd_reduce_max(dimensions) * 0.10
-        let size = dimensions + SIMD2(repeating: 2 * margin)
-        guard size.x.isFinite, size.y.isFinite, size.x > 0, size.y > 0 else { return nil }
+        let near = direction * (low.z - floor), far = direction * (high.z - floor)
+        let lower = SIMD2(low.x, low.y) + simd_min(near, far)
+        let upper = SIMD2(high.x, high.y) + simd_max(near, far)
+        // Square texels keep the penumbra round on long parts. Leave room
+        // for the 30-texel blur kernel on every side, including negative casts.
+        let side = max(simd_reduce_max(upper - lower), diagonal * 0.25) * 1.25
+        guard side.isFinite, side > 0 else { return nil }
+        let size = SIMD2(repeating: side)
         return Receiver(center: SIMD3((lower + upper) / 2, floor), size: size)
     }
 
@@ -164,7 +193,8 @@ final class StudioGroundShadow {
         return pass
     }
 
-    private func encodeMask(_ casters: [Caster], receiver: Receiver, section: ViewportSection?, on command: MTLCommandBuffer) -> Bool {
+    private func encodeMask(_ casters: [Caster], receiver: Receiver, direction: SIMD2<Double>,
+                            section: ViewportSection?, on command: MTLCommandBuffer) -> Bool {
         var starts: [UInt32] = [], origins: [SIMD4<Float>] = []
         starts.reserveCapacity(casters.count)
         for caster in casters {
@@ -179,7 +209,7 @@ final class StudioGroundShadow {
         encoder.setRenderPipelineState(pipeline)
         encoder.setCullMode(.none)
         encoder.setVertexBuffer(buffer, offset: 0, index: 1)
-        var footprint = SIMD4<Float>(lowHalf: SIMD2<Float>(2 / receiver.size), highHalf: SIMD2<Float>(Self.direction))
+        var footprint = SIMD4<Float>(lowHalf: SIMD2<Float>(2 / receiver.size), highHalf: SIMD2<Float>(direction))
         encoder.setVertexBytes(&footprint, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
         let clipping = section.map { SIMD4<Float>($0.equation(relativeTo: receiver.center)) }
         for (index, caster) in casters.enumerated() {
@@ -210,8 +240,9 @@ final class StudioGroundShadow {
         return true
     }
 
-    func draw(_ receiver: Receiver, camera: Camera, projection: simd_float4x4, in encoder: MTLRenderCommandEncoder) {
-        encoder.setRenderPipelineState(groundPipeline)
+    func draw(_ receiver: Receiver, camera: Camera, projection: simd_float4x4,
+              pipeline: MTLRenderPipelineState?, in encoder: MTLRenderCommandEncoder) {
+        encoder.setRenderPipelineState(pipeline ?? groundPipeline)
         encoder.setDepthStencilState(depth)
         encoder.setDepthBias(0, slopeScale: 0, clamp: 0)
         var center = SIMD4(SIMD3<Float>(receiver.center - camera.center), 0)

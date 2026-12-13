@@ -251,6 +251,8 @@ final class ViewportRenderer {
     private let blueprintStrokePipeline: MTLRenderPipelineState
     private let blueprintContourPipeline: MTLRenderPipelineState
     private let studioBackdropPipeline: MTLRenderPipelineState
+    private let studioBackdropMSAA: MTLRenderPipelineState?
+    private var studioTargets: (color: MTLTexture, depth: MTLTexture)?
     private let blueprintPipelines: BlueprintPipelines?
     private var blueprintTargets: BlueprintTargets?
     private lazy var studioGroundShadow = StudioGroundShadow(device: device)
@@ -260,7 +262,7 @@ final class ViewportRenderer {
     private lazy var tracePipelines = TracePipelines(device: device)
     private var traceGeometry: TraceGeometry?
     private(set) var traceBuildCount = 0
-    private static let blueprintSamples = 4
+    nonisolated static let coverageSamples = 4
     private let faceDepth: MTLDepthStencilState
     private let edgeDepth: MTLDepthStencilState
     private let diagnosticDepth: MTLDepthStencilState
@@ -329,15 +331,17 @@ final class ViewportRenderer {
         blueprintContourPipeline = try makePipeline(vertex: contourVertex, fragment: contourFragment, blending: true)
         blueprintStrokePipeline = try makePipeline(vertex: strokeVertex, fragment: strokeFragment, depth: true, blending: true)
         studioBackdropPipeline = try makePipeline(vertex: contourVertex, fragment: backdropFragment, depth: true)
-        if device.supportsTextureSampleCount(Self.blueprintSamples),
+        if device.supportsTextureSampleCount(Self.coverageSamples),
            let antialiasedContour = library.makeFunction(name: "blueprintAntialiasedContourFragment"),
            let composite = library.makeFunction(name: "blueprintCompositeFragment") {
-            let samples = Self.blueprintSamples
+            let samples = Self.coverageSamples
+            studioBackdropMSAA = try? makePipeline(vertex: contourVertex, fragment: backdropFragment,
+                                                   samples: samples, depth: true)
             blueprintPipelines = try BlueprintPipelines(geometry: geometry(samples: samples),
                 stroke: makePipeline(vertex: strokeVertex, fragment: strokeFragment, samples: samples, depth: true),
                 contour: makePipeline(vertex: contourVertex, fragment: antialiasedContour, samples: samples, blending: true),
                 composite: makePipeline(vertex: contourVertex, fragment: composite))
-        } else { blueprintPipelines = nil }
+        } else { blueprintPipelines = nil; studioBackdropMSAA = nil }
         func depthState(_ compare: MTLCompareFunction, write: Bool) throws -> MTLDepthStencilState {
             let d = MTLDepthStencilDescriptor()
             d.depthCompareFunction = compare; d.isDepthWriteEnabled = write
@@ -390,8 +394,8 @@ final class ViewportRenderer {
               let color = presentationTexture(.bgra8Unorm, view, storage: .shared) else { throw Failure.allocation }
         let multisample: (color: MTLTexture, depth: MTLTexture, pipeline: MTLRenderPipelineState)? = if
             view.width * view.height <= 5_000_000, let pipeline = blueprintPipelines?.geometry.surface,
-            let target = presentationTexture(.bgra8Unorm, view, storage: .private, samples: Self.blueprintSamples),
-            let depth = presentationTexture(.depth32Float, view, storage: .private, samples: Self.blueprintSamples) {
+            let target = presentationTexture(.bgra8Unorm, view, storage: .private, samples: Self.coverageSamples),
+            let depth = presentationTexture(.depth32Float, view, storage: .private, samples: Self.coverageSamples) {
             (target, depth, pipeline)
         } else { nil }
         guard let depth = multisample?.depth ?? presentationTexture(.depth32Float, view, storage: .private) else {
@@ -971,6 +975,7 @@ final class ViewportRenderer {
     }
 
     private func prepareStudioGroundShadow(section: ViewportSection?, camera: Camera, projection: simd_float4x4,
+                                           lighting: StudioSettings.Lighting,
                                            on command: MTLCommandBuffer) -> StudioGroundShadow.Receiver? {
         guard !activeBodies.isEmpty, bodyRotations.isEmpty, !usesVertexColor, let studioGroundShadow else { return nil }
         var casters = activeBodies.enumerated().compactMap { index, body -> StudioGroundShadow.Caster? in
@@ -983,9 +988,26 @@ final class ViewportRenderer {
             casters.append(.init(id: sectionGeometryID, vertices: sectionFill.buffer, indices: nil, count: sectionFill.count,
                                  origins: origins[OriginBatch.section.rawValue], offset: .zero, bounds: nil))
         }
-        let receiver = studioGroundShadow.prepare(casters, section: section, camera: camera, projection: projection, on: command)
+        let receiver = studioGroundShadow.prepare(casters, section: section, camera: camera, projection: projection,
+                                                  lighting: lighting, on: command)
         studioGroundShadowMaskPassCount = studioGroundShadow.maskPassCount
         return receiver
+    }
+
+    // Size the light tent from the full model, including bodies outside the
+    // crop. Rebase in Double before converting to the shader's coordinates.
+    private func galleryFrame(relativeTo center: SIMD3<Double>) -> SIMD4<Float> {
+        var low = SIMD3<Double>(repeating: .infinity), high = -low
+        for (index, body) in activeBodies.enumerated() {
+            guard let bounds = body.mesh.shadowBounds else { continue }
+            let offset = bodyOffsets.indices.contains(index) ? bodyOffsets[index] : .zero
+            low = simd_min(low, bounds.minimum + offset)
+            high = simd_max(high, bounds.maximum + offset)
+        }
+        let span = high - low
+        let diagonal = simd_length(span)
+        guard diagonal.isFinite, diagonal > 0 else { return .zero }
+        return SIMD4(SIMD3<Float>((low - center) + span * 0.5), Float(1 / diagonal))
     }
 
     private func prepareStudioAmbientOcclusion(section: ViewportSection?, camera: Camera, projection: simd_float4x4,
@@ -1040,6 +1062,7 @@ final class ViewportRenderer {
     private struct TracePipelines {
         let expand: MTLComputePipelineState
         let surface: MTLRenderPipelineState
+        let multisampled: MTLRenderPipelineState?
 
         init?(device: MTLDevice) {
             guard device.supportsRaytracingFromRender,
@@ -1052,6 +1075,9 @@ final class ViewportRenderer {
             descriptor.depthAttachmentPixelFormat = .depth32Float
             descriptor.colorAttachments[0].pixelFormat = .bgra8Unorm
             guard let surface = try? device.makeRenderPipelineState(descriptor: descriptor) else { return nil }
+            descriptor.rasterSampleCount = ViewportRenderer.coverageSamples
+            multisampled = device.supportsTextureSampleCount(descriptor.rasterSampleCount)
+                ? try? device.makeRenderPipelineState(descriptor: descriptor) : nil
             self.expand = expand
             self.surface = surface
         }
@@ -1065,7 +1091,7 @@ final class ViewportRenderer {
 
     private struct TraceFrame {
         let geometry: TraceGeometry
-        let surface: MTLRenderPipelineState
+        var surface: MTLRenderPipelineState
         let materials: MTLBuffer
         let cameraOffset: SIMD4<Float>
     }
@@ -1158,6 +1184,38 @@ final class ViewportRenderer {
         }
     }
 
+    // Keep coverage samples in tile memory. A UHD export only stores the
+    // resolved pixels and, when needed for occlusion, the resolved depth.
+    private func studioCoveragePass(_ pass: MTLRenderPassDescriptor, resolveDepth: Bool) -> MTLRenderPassDescriptor? {
+        guard device.supportsFamily(.apple1), let output = pass.colorAttachments[0].texture,
+              output.sampleCount == 1, output.pixelFormat == .bgra8Unorm,
+              pass.colorAttachments[0].loadAction == .clear, pass.depthAttachment.loadAction == .clear else { return nil }
+        if studioTargets?.color.width != output.width || studioTargets?.color.height != output.height {
+            studioTargets = nil
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: output.width,
+                                                                       height: output.height, mipmapped: false)
+            descriptor.textureType = .type2DMultisample
+            descriptor.sampleCount = Self.coverageSamples
+            descriptor.storageMode = .memoryless
+            descriptor.usage = .renderTarget
+            guard let color = device.makeTexture(descriptor: descriptor) else { return nil }
+            descriptor.pixelFormat = .depth32Float
+            guard let depth = device.makeTexture(descriptor: descriptor) else { return nil }
+            studioTargets = (color, depth)
+        }
+        guard let studioTargets else { return nil }
+        let result = Self.presentationPass(color: studioTargets.color, depth: studioTargets.depth, resolvingTo: output)
+        result.colorAttachments[0].clearColor = pass.colorAttachments[0].clearColor
+        if resolveDepth {
+            // A partly covered pixel still includes the backdrop. Exclude it
+            // from the later full-pixel occlusion composite.
+            result.depthAttachment.resolveTexture = pass.depthAttachment.texture
+            result.depthAttachment.depthResolveFilter = .max
+            result.depthAttachment.storeAction = .multisampleResolve
+        }
+        return result
+    }
+
     func encode(on command: MTLCommandBuffer, pass: MTLRenderPassDescriptor, camera: Camera, aspect: Float,
                 blueprintSplit: Double? = nil, section: ViewportSection? = nil, light: Bool = false,
                 contourWidth: Int = 1, framing: CaptureFraming? = nil, allowsBlueprintMultisampling: Bool = true,
@@ -1182,6 +1240,10 @@ final class ViewportRenderer {
         let inspecting = studio?.inspectingSurface == true
         prepareDrawIndices(camera: camera, projection: shadedProjection,
                            pixels: min(colorTexture?.width ?? 0, colorTexture?.height ?? 0), split: divider != nil)
+        var studioLighting = studio?.lighting ?? .init()
+        if studio?.lightRig == .gallery, !inspecting {
+            studioLighting.gallery = galleryFrame(relativeTo: camera.center)
+        }
         func setProjection(on encoder: MTLRenderCommandEncoder, projection: Camera.Projection? = nil,
                            usesStudioLighting: Bool = false) {
             var transform = projection == nil ? shadedProjection : projectionMatrix(projection)
@@ -1205,7 +1267,7 @@ final class ViewportRenderer {
                     let angle = Float(studio.zebraAngle * .pi / 180)
                     lighting.zebra = SIMD4(up * cos(angle) - right * sin(angle), Float(studio.zebraCount))
                 case .off:
-                    lighting = studio.lighting
+                    lighting = studioLighting
                 }
             }
             if !allowsStudioAmbientOcclusion { lighting.occlusionRadius = 0 }
@@ -1216,7 +1278,7 @@ final class ViewportRenderer {
             else { originOffsetsScratch.withUnsafeBytes { encoder.setVertexBytes($0.baseAddress!, length: $0.count, index: 2) } }
         }
 
-        let trace: TraceFrame?
+        var trace: TraceFrame?
         if divider == nil, !inspecting, let studio, studio.rayTracing, hasSurfaces, !usesVertexColor {
             guard let frame = prepareTraceFrame(on: command, camera: camera, studio: studio) else { return false }
             trace = frame
@@ -1227,7 +1289,8 @@ final class ViewportRenderer {
             if !inspecting || studio?.rayTracing != true { traceGeometry = nil }
         }
         let shadow = if divider == nil, !inspecting, studio?.showsGroundShadow == true {
-            prepareStudioGroundShadow(section: section, camera: camera, projection: shadedProjection, on: command)
+            prepareStudioGroundShadow(section: section, camera: camera, projection: shadedProjection,
+                                      lighting: studioLighting, on: command)
         } else { nil as StudioGroundShadow.Receiver? }
 
         let solidDepth = pass.depthAttachment.texture
@@ -1242,15 +1305,33 @@ final class ViewportRenderer {
                                                       originStarts: frame.starts, on: command, bindOrigins: setOrigins)
         } else { occlusion = nil }
 
-        let originalDepthStore = pass.depthAttachment.storeAction
-        if contourDepth != nil || occlusion != nil { pass.depthAttachment.storeAction = .store }
-        let renderEncoder = command.makeRenderCommandEncoder(descriptor: pass)
-        if contourDepth != nil || occlusion != nil { pass.depthAttachment.storeAction = originalDepthStore }
-        guard let encoder = renderEncoder else { return false }
+        var surfaces = geometryPipelines
+        var backdrop = studioBackdropPipeline
+        var receiverPipeline: MTLRenderPipelineState?
+        let encoder: MTLRenderCommandEncoder
+        if studio != nil, !inspecting, divider == nil, hasSurfaces,
+           let blueprintPipelines, let studioBackdropMSAA,
+           trace == nil || tracePipelines?.multisampled != nil,
+           shadow == nil || studioGroundShadow?.multisampledReceiver != nil,
+           let coverage = studioCoveragePass(pass, resolveDepth: occlusion != nil),
+           let antialiased = command.makeRenderCommandEncoder(descriptor: coverage) {
+            encoder = antialiased
+            surfaces = blueprintPipelines.geometry
+            backdrop = studioBackdropMSAA
+            if trace != nil, let multisampled = tracePipelines?.multisampled { trace?.surface = multisampled }
+            if shadow != nil { receiverPipeline = studioGroundShadow?.multisampledReceiver }
+        } else {
+            studioTargets = nil
+            let originalDepthStore = pass.depthAttachment.storeAction
+            if contourDepth != nil || occlusion != nil { pass.depthAttachment.storeAction = .store }
+            defer { pass.depthAttachment.storeAction = originalDepthStore }
+            guard let standard = command.makeRenderCommandEncoder(descriptor: pass) else { return false }
+            encoder = standard
+        }
         // Bind the solid eye vector after the backdrop, which also uses
         // fragment slot 2. Transparent PNGs omit the backdrop entirely.
         if divider == nil, let gradient = studio?.gradient, pass.colorAttachments[0].clearColor.alpha == 1, let colorTexture {
-            drawBackdrop(gradient, width: colorTexture.width, height: colorTexture.height, in: encoder)
+            drawBackdrop(gradient, width: colorTexture.width, height: colorTexture.height, pipeline: backdrop, in: encoder)
         }
         setOrigins(on: encoder)
         setProjection(on: encoder, usesStudioLighting: studio != nil)
@@ -1295,9 +1376,12 @@ final class ViewportRenderer {
                                        scale: wire.backingScale, ink: ink)
             }
         } else {
-            draw(with: encoder, originStarts: frame.starts, pipelines: geometryPipelines, section: sectionEquation,
+            draw(with: encoder, originStarts: frame.starts, pipelines: surfaces, section: sectionEquation,
                  studio: studio, trace: trace)
-            if let shadow { studioGroundShadow?.draw(shadow, camera: camera, projection: shadedProjection, in: encoder) }
+            if let shadow {
+                studioGroundShadow?.draw(shadow, camera: camera, projection: shadedProjection,
+                                         pipeline: receiverPipeline, in: encoder)
+            }
             encoder.endEncoding()
             if let occlusion, let colorTexture, let solidDepth, let studioAmbientOcclusion {
                 guard studioAmbientOcclusion.composite(occlusion, into: colorTexture, solidDepth: solidDepth, on: command) else { return false }
@@ -1307,7 +1391,8 @@ final class ViewportRenderer {
         return true
     }
 
-    private func drawBackdrop(_ gradient: StudioSettings.Gradient, width: Int, height: Int, in encoder: MTLRenderCommandEncoder) {
+    private func drawBackdrop(_ gradient: StudioSettings.Gradient, width: Int, height: Int,
+                              pipeline: MTLRenderPipelineState, in encoder: MTLRenderCommandEncoder) {
         // Project the entire target onto the ramp so opposing corners
         // reach the selected colors at any angle or aspect ratio.
         let radians = gradient.angle * .pi / 180
@@ -1317,7 +1402,7 @@ final class ViewportRenderer {
         var from = SIMD4(gradient.start.rgb, Float(x / extent))
         var to = SIMD4(gradient.end.rgb, Float(y / extent))
         var bias = Float(-(min(0, dx) + min(0, dy)) / extent)
-        encoder.setRenderPipelineState(studioBackdropPipeline)
+        encoder.setRenderPipelineState(pipeline)
         encoder.setDepthStencilState(diagnosticDepth)
         encoder.setFragmentBytes(&from, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
         encoder.setFragmentBytes(&to, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
@@ -1352,7 +1437,7 @@ final class ViewportRenderer {
         descriptor.usage = [.renderTarget, .shaderRead]
         guard let resolved = device.makeTexture(descriptor: descriptor) else { return nil }
         descriptor.textureType = .type2DMultisample
-        descriptor.sampleCount = Self.blueprintSamples
+        descriptor.sampleCount = Self.coverageSamples
         descriptor.usage = .renderTarget
         guard let color = device.makeTexture(descriptor: descriptor) else { return nil }
         descriptor.pixelFormat = .depth32Float

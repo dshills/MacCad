@@ -23,7 +23,9 @@ final class StudioAmbientOcclusionTests: XCTestCase {
         for offset in stride(from: 0, to: before.bytes.count, by: 4) {
             let alpha = before.bytes[offset + 3]
             if alpha != after.bytes[offset + 3] { changedAlpha += 1 }
-            if (1..<255).contains(alpha) { shadowPixels += 1 }
+            if (1..<255).contains(alpha), before.bytes[offset..<(offset + 3)].allSatisfy({ $0 == 0 }) {
+                shadowPixels += 1
+            }
             if alpha < 255 && before.bytes[offset..<(offset + 4)] != after.bytes[offset..<(offset + 4)] { changedBackground += 1 }
         }
         XCTAssertGreaterThan(shadowPixels, 100, "The fixture should render a semitransparent ground shadow.")

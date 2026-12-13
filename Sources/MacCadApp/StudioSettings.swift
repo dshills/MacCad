@@ -5,21 +5,31 @@ import simd
 
 struct StudioSettings: Equatable, Sendable {
     enum Preset: String, CaseIterable, Sendable {
-        case showcase, precision, workshop, classic
+        case showcase, gallery, precision, workshop, classic
 
         var settings: StudioSettings {
             switch self {
             case .showcase:
-                StudioSettings(lightRotation: 10, exposure: 0.1, backdrop: .slateGradient,
+                return StudioSettings(lightRotation: 10, exposure: 0.1, backdrop: .slateGradient,
                                showsGroundShadow: true, showsAmbientOcclusion: true, reflections: 85)
+            case .gallery:
+                var photo = StudioSettings(lightRig: .gallery, exposure: 0.15, backdrop: .customGradient,
+                                           showsGroundShadow: true, showsAmbientOcclusion: true, reflections: 95)
+                photo.gradientStart = OpaqueSRGB(5, 10, 20)
+                photo.gradientEnd = OpaqueSRGB(66, 91, 115)
+                photo.gradientAngle = 28
+                photo.softboxSize = 120
+                photo.shadowSoftness = 80
+                photo.reflectionQuality = .standard
+                return photo
             case .precision:
-                StudioSettings(lightRig: .rim, lightRotation: -25, backdrop: .paper,
+                return StudioSettings(lightRig: .rim, lightRotation: -25, backdrop: .paper,
                                showsModelEdges: true, showsGroundShadow: true, showsAmbientOcclusion: true, reflections: 50)
             case .workshop:
-                StudioSettings(lightRig: .warm, lightRotation: 35, exposure: 0.2, backdrop: .midnight,
+                return StudioSettings(lightRig: .warm, lightRotation: 35, exposure: 0.2, backdrop: .midnight,
                                showsGroundShadow: true, showsAmbientOcclusion: true, reflections: 95)
             case .classic:
-                StudioSettings()
+                return StudioSettings()
             }
         }
     }
@@ -260,6 +270,8 @@ struct StudioSettings: Equatable, Sendable {
         var softboxDirection = SIMD2<Float>(0.8944, -0.4472)
         var zebra = SIMD4<Float>.zero
         var draft = SIMD4<Float>.zero
+        // Camera-relative center and inverse diagonal of the Gallery setup.
+        var gallery = SIMD4<Float>.zero
     }
 
     var lighting: Lighting {
@@ -328,6 +340,10 @@ struct StudioSettings: Equatable, Sendable {
             ((SIMD3(-0.9, 0.3, 0.6), 0.17, 9, SIMD3(0.84, 0.92, 1)),
              (SIMD3(0.8, 0.6, 0.85), 0.20, 7, SIMD3(1, 0.88, 0.74)),
              (SIMD3(0.2, -0.7, 0.9), 0.38, 1.2, SIMD3(1, 1, 1)))
+        case .gallery:
+            ((SIMD3(-0.88, -0.58, 0.95), 0.38, 7.0, SIMD3(1, 0.89, 0.76)),
+             (SIMD3(-0.36, 0.85, 0.90), 0.46, 3.4, SIMD3(0.70, 0.85, 1)),
+             (SIMD3(0.92, 0.28, 0.45), 0.16, 2.6, SIMD3(0.78, 0.90, 1)))
         case .warm:
             ((SIMD3(-0.65, -0.7, 0.95), 0.42, 5, SIMD3(1, 0.82, 0.62)),
              (SIMD3(0.3, 0.8, 0.95), 0.34, 2.8, SIMD3(0.65, 0.8, 1)),
@@ -342,6 +358,7 @@ extension SavedCameraView.Studio.LightRig {
         case .softbox: "Softbox"
         case .rim: "Rim Highlights"
         case .warm: "Warm Workshop"
+        case .gallery: "Gallery"
         }
     }
 }

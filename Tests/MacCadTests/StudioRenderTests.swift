@@ -479,6 +479,67 @@ final class StudioRenderTests: XCTestCase {
         XCTAssertLessThan(black.y, try XCTUnwrap(pixels[.brushedTitanium]).y)
     }
 
+    @MainActor func testGalleryLightingGradesAFlatFaceAndFollowsTranslatedModel() async throws {
+        let scene = try await box()
+        var camera = Camera()
+        camera.angles = Camera.Orientation.top.angles
+        camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
+        let photo = StudioSettings.Preset.gallery.settings
+        let saved = try JSONEncoder().encode(photo.snapshot())
+        let decoded = try JSONDecoder().decode(SavedCameraView.Studio.self, from: saved)
+        XCTAssertEqual(StudioSettings(saved: decoded), photo)
+        func render(_ settings: StudioSettings, offset: SIMD3<Double> = .zero) async throws -> Raster {
+            var view = camera
+            view.fit(minimum: scene.properties.minimum + offset, maximum: scene.properties.maximum + offset)
+            let body = ViewportPNG.Body(mesh: scene.mesh, preset: .aluminum, offset: offset)
+            let shot = ViewportPNG.Snapshot(bodies: [body], camera: view, viewportSize: CGSize(width: 320, height: 240),
+                                            studio: settings)
+            return try await Raster(ViewportPNG.image(shot, resolution: .viewport))
+        }
+        let original = try await render(photo)
+        let moved = try await render(photo, offset: SIMD3(1e7, -2e7, 3e7))
+        let left = original.pixel(atX: 112, y: 120)
+        let right = original.pixel(atX: 208, y: 120)
+        XCTAssertGreaterThan(Int(left.x) - Int(right.x), 6)
+        XCTAssertEqual(left, moved.pixel(atX: 112, y: 120))
+        XCTAssertEqual(right, moved.pixel(atX: 208, y: 120))
+        var rotated = photo
+        rotated.lightRotation = 180
+        let reversed = try await render(rotated)
+        XCTAssertGreaterThan(Int(reversed.pixel(atX: 208, y: 120).x) - Int(reversed.pixel(atX: 112, y: 120).x), 6)
+    }
+
+    @MainActor func testMetalRimReflectionFollowsRigAndFinish() async throws {
+        let scene = try await box()
+        var camera = Camera()
+        camera.angles = Camera.Orientation.front.angles
+        camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
+        var studio = StudioSettings(lightRotation: -70, reflections: 100)
+        studio.keyIntensity = 0
+        studio.fillIntensity = 0
+        func center(_ preset: BodyAppearancePreset, _ settings: StudioSettings) async throws -> SIMD4<UInt8> {
+            let body = ViewportPNG.Body(mesh: scene.mesh, preset: preset)
+            let shot = ViewportPNG.Snapshot(bodies: [body], camera: camera,
+                                            viewportSize: CGSize(width: 128, height: 128), studio: settings)
+            return try await Raster(ViewportPNG.image(shot, resolution: .viewport)).center
+        }
+
+        let polished = try await center(.polishedSteel, studio)
+        var off = studio
+        off.reflections = 0
+        let direct = try await center(.polishedSteel, off)
+        XCTAssertGreaterThan(Int(polished.y) - Int(direct.y), 15)
+        let plastic = try await center(.plastic, studio)
+        let plain = try await center(.plastic, off)
+        XCTAssertEqual(plain, plastic)
+        studio.rimFilter = OpaqueSRGB(255, 0, 0)
+        let red = try await center(.polishedSteel, studio)
+        XCTAssertGreaterThan(Int(red.x) - Int(red.z), 30)
+        studio.lightRotation = -35
+        let away = try await center(.polishedSteel, studio)
+        XCTAssertLessThan(Int(away.x), Int(red.x) - 30)
+    }
+
     @MainActor func testFineFinishesResolveOnlyAtCloseRange() async throws {
         let scene = try await box()
         let size = CGSize(width: 96, height: 96)
@@ -596,6 +657,36 @@ final class StudioRenderTests: XCTestCase {
         let steelX = Int(steelBody.x)
         XCTAssertEqual(original.pixel(atX: steelX, y: middle), metallic.pixel(atX: steelX, y: middle))
         XCTAssertEqual(original.pixel(atX: steelX, y: middle), powder.pixel(atX: steelX, y: middle))
+    }
+
+    @MainActor func testStudioSmoothsSilhouettesWithPremultipliedCoverage() async throws {
+        let scene = try await box()
+        var camera = Camera()
+        camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
+        let size = CGSize(width: 320, height: 240)
+        let renderer = try ViewportRenderer()
+        try renderer.setMeshes([scene.mesh])
+        try XCTSkipUnless(renderer.device.supportsFamily(.apple1))
+        for traced in [false, true] where !traced || StudioSettings.rayTracingSupported {
+            var studio = StudioSettings(transparentPNG: true)
+            studio.rayTracing = traced
+            let shot = ViewportPNG.Snapshot(bodies: [.init(mesh: scene.mesh)], camera: camera, viewportSize: size, studio: studio)
+            let image = try await Raster(ViewportPNG.image(shot, resolution: .viewport))
+            let live = try await Raster(renderer.captureViewport(width: 320, height: 240, camera: camera, framing: nil,
+                                                                 blueprintSplit: nil, section: nil, clearColor: .init(),
+                                                                 contourWidth: 1, studio: studio))
+            XCTAssertEqual(image.bytes, live.bytes)
+            XCTAssertEqual(image.center.w, 255)
+            XCTAssertEqual(image.pixel(atX: 0, y: 0), .zero)
+            var coverage = Set<UInt8>()
+            for i in stride(from: 0, to: image.bytes.count, by: 4) {
+                let alpha = image.bytes[i + 3]
+                guard alpha > 0, alpha < 255 else { continue }
+                coverage.insert(alpha)
+                XCTAssertLessThanOrEqual(image.bytes[i...i+2].max() ?? 0, alpha)
+            }
+            XCTAssertGreaterThanOrEqual(coverage.count, 3)
+        }
     }
 
     @MainActor func testStudioTransparentExportPreservesOpaqueBodiesAndVisibleBackdrop() async throws {

@@ -13,7 +13,9 @@ struct Varying {
     float pointSize [[point_size]];
     float3 normal;
     float4 color;
-    float3 cameraRelative;
+    // Start shadow and reflection rays on the covered part of an edge
+    // pixel. Its center may be outside the triangle, inside another face.
+    float3 cameraRelative [[centroid_perspective]];
     float grainCoordinate;
 };
 
@@ -44,6 +46,7 @@ struct StudioLighting {
     float2 softboxDirection;
     float4 zebra;
     float4 draft;
+    float4 gallery;
 };
 
 static float3 linearFromSRGB(float3 color) {
@@ -77,13 +80,48 @@ static float studioSoftbox(float3 ray, float3 light, float2 extent, float2 direc
     return smoothstep(0.0, 0.35, forward) * coverage.x * coverage.y;
 }
 
+// The reflected room is evaluated in world space, including on a traced
+// secondary surface. The unlit gap between the ceiling and floor gives
+// curved metal a dark horizon. Broader finishes blur both transitions.
+static float3 studioMetalRoom(float3 ray, float roughness, constant StudioLighting &lighting) {
+    const float blur = roughness * roughness;
+    const float ceiling = smoothstep(0.04 - blur, 0.72 + blur, ray.z);
+    const float floor = smoothstep(0.18 - blur, 0.95 + blur, -ray.z);
+    const float3 bounce = (lighting.keyTint.rgb + lighting.fillTint.rgb) * (0.30 * ceiling + 0.095 * floor);
+    // A slim upright rim reflector breaks up broad highlights on turned parts.
+    const float rim = studioSoftbox(ray, lighting.rimDirection.xyz, float2(0.135, 1.30),
+                                    float2(1, 0), 0.035 + 0.70 * blur);
+    return bounce + lighting.rimTint.rgb * (rim * 3.8 * (1.0 - roughness));
+}
+
+// Gallery's overhead diffusion panel travels with the fill light. Project
+// the reflected ray from the actual surface onto a nearby rectangular panel.
+// Even an orthographic view of a flat part sees a changing reflection.
+static float galleryPanel(float3 point, float3 ray, float3 axis, float roughness) {
+    const float forward = dot(ray, axis);
+    if (forward < 0.05) { return 0; }
+    const float3 across = normalize(float3(-axis.y, axis.x, 0));
+    const float3 along = cross(axis, across);
+    const float3 hit = point + ray * ((0.72 - dot(point, axis)) / forward);
+    const float2 uv = float2(dot(hit, across), dot(hit, along));
+    const float width = 0.11 + roughness * roughness * 0.46;
+    const float band = (uv.x + uv.y * 0.32 - 0.10) / width;
+    return exp(-0.5 * band * band - 3.0 * uv.y * uv.y) * (0.11 / width);
+}
+
 static float3 studioRadiance(float3 color, float3 normal, float3 eye, float2 surface,
                              constant StudioLighting &lighting, float4 visibility, float4 reflectedScene,
-                             float3 indirect = float3(0)) {
+                             float3 cameraRelative, float3 indirect = float3(0)) {
     const float3 base = linearFromSRGB(saturate(color));
     const float3 reflectedColor = mix(float3(0.04), base, surface.x);
     float3 shaded = base * (lighting.ambient * visibility.w + indirect * (1.0 - 0.5 * surface.x));
-    shaded += visibility.x * studioLight(normal, eye, base, reflectedColor, surface, lighting.keyDirection, lighting.keyTint.rgb);
+    const bool gallery = lighting.gallery.w > 0;
+    const float3 local = (cameraRelative - lighting.gallery.xyz) * lighting.gallery.w;
+    // Keep the virtual key a fixed distance from the part in model diagonals.
+    // Bound inverse-square falloff by the projected size of the diffuser.
+    const float3 toKey = lighting.keyDirection.xyz - local;
+    const float keyGain = gallery ? 1.18 / (0.18 + dot(toKey, toKey)) : 1.0;
+    shaded += keyGain * visibility.x * studioLight(normal, eye, base, reflectedColor, surface, lighting.keyDirection, lighting.keyTint.rgb);
     shaded += visibility.y * studioLight(normal, eye, base, reflectedColor, surface, lighting.fillDirection, lighting.fillTint.rgb);
     shaded += visibility.z * studioLight(normal, eye, base, reflectedColor, surface, lighting.rimDirection, lighting.rimTint.rgb);
     if (lighting.reflections > 0.0) {
@@ -93,12 +131,21 @@ static float3 studioRadiance(float3 color, float3 normal, float3 eye, float2 sur
         const float fill = studioSoftbox(ray, lighting.fillDirection.xyz, lighting.softboxExtents.zw, lighting.softboxDirection, feather);
         const float grazing = 1.0 - saturate(dot(normal, eye));
         const float3 fresnel = mix(reflectedColor, float3(1.0), powr(grazing, 5.0));
-        const float3 cards = key * lighting.keyTint.rgb + 1.45 * fill * lighting.fillTint.rgb;
-        // Trade some of the broad metal fill for the reflected sources, leaving
-        // the powder and plastic color under the direct lighting.
-        const float metalFill = surface.x * mix(0.66, 0.12, smoothstep(-0.45, 0.45, ray.z));
-        const float3 environment = 2.0 * (1.0 - 0.56 * surface.y) * fresnel * cards - shaded * metalFill;
+        float3 cards = key * lighting.keyTint.rgb + 1.45 * fill * lighting.fillTint.rgb;
+        if (gallery) {
+            const float panel = galleryPanel(local, ray, lighting.fillDirection.xyz, surface.y);
+            cards += panel * lighting.fillTint.rgb * 1.8 * visibility.y;
+        }
         const float gloss = (1.0 - surface.y) * (1.0 - surface.y);
+        const float polish = surface.x * (1.0 - surface.y * surface.y);
+        const float metalFill = surface.x * mix(0.66, 0.12, smoothstep(-0.45, 0.45, ray.z));
+        float3 environment = 2.0 * (1.0 - 0.56 * surface.y) * fresnel * cards - shaded * metalFill;
+        if (polish > 0.0) {
+            // Redistribute the diffuse pedestal into reflected light. Keep
+            // the room occluded in recesses and preserve traced hit coverage.
+            const float3 room = studioMetalRoom(ray, surface.y, lighting);
+            environment += polish * (fresnel * room * visibility.w - shaded * (0.94 - metalFill));
+        }
         shaded += lighting.reflections * mix(environment, reflectedScene.rgb * fresnel - shaded, reflectedScene.a * gloss);
     }
     return shaded;
@@ -244,7 +291,7 @@ static float4 viewportColor(Varying v, constant SurfaceStyle &style, constant fl
     }
     if (lighting.enabled != 0.0 && surface.y > 0.0) {
         float3 towardEye = normalize(eye.xyz - v.cameraRelative * eye.w);
-        const float3 radiance = studioRadiance(color, normal, towardEye, surface, lighting, visibility, reflectedScene, indirect);
+        const float3 radiance = studioRadiance(color, normal, towardEye, surface, lighting, visibility, reflectedScene, v.cameraRelative, indirect);
         return float4(studioDisplayColor(radiance * lighting.exposure), v.color.a);
     }
     float3 lightDirection = normalize(float3(-0.35, -0.55, 1.0));
@@ -449,13 +496,13 @@ fragment float4 studioTraceFragment(Varying v [[stage_in]], constant SurfaceStyl
                         const float4 visible3 = studioLightVisibility(scene, lighting, normal2, origin3, plane3,
                                                                       bias3, shadowPhase + 1.618, lighting.reflectedShadowSamples);
                         nested = float4(studioRadiance(last.tint.rgb, normal2, -direction2, last.response.xy,
-                                                      lighting, visible3, float4(0)), 1);
+                                                      lighting, visible3, float4(0), point3 - relativeOrigin.xyz), 1);
                     }
                 }
                 // Each surface applies its own tint, Fresnel and roughness in scene-linear light.
                 // Exposure and display mapping happen only at the camera.
                 bounce += float4(studioRadiance(other.tint.rgb, normal, -direction, other.response.xy, lighting,
-                                               visible2, nested), 1);
+                                               visible2, nested, point2 - relativeOrigin.xyz), 1);
             }
         }
         // Only hits contribute scene radiance. Misses retain the analytic
@@ -620,6 +667,7 @@ fragment float4 blueprintCompositeFragment(float4 position [[position]],
 struct StudioShadowCaster {
     float4 position [[position]];
     float3 original;
+    float height;
 };
 
 vertex StudioShadowCaster studioShadowCasterVertex(const device Vertex *vertices [[buffer(0)]],
@@ -630,23 +678,35 @@ vertex StudioShadowCaster studioShadowCasterVertex(const device Vertex *vertices
     const Vertex v = vertices[index];
     const float3 original = as_type<float3>(v.positionAndOrigin.xyz) + origins[originStart + v.positionAndOrigin.w].xyz;
     const float2 projected = original.xy + footprint.zw * original.z;
-    return {float4(projected * footprint.xy, 0, 1), original};
+    return {float4(projected * footprint.xy, 0, 1), original, original.z * footprint.x * 0.5};
 }
 
 fragment float4 studioShadowCasterFragment(StudioShadowCaster v [[stage_in]], constant float4 &section [[buffer(0)]]) {
     if (dot(section, float4(v.original, 1)) < 0.0) { discard_fragment(); }
-    return float4(1, 0, 0, 1);
+    // Store nested footprints for contact, nearby surfaces and the full
+    // silhouette. Raised parts shed their tight shadow first.
+    const float2 proximity = exp2(-max(v.height, 0.0) * float2(105.0, 14.0));
+    return float4(proximity, 1, 1);
 }
 
 fragment float4 studioShadowBlurFragment(float4 position [[position]], texture2d<float> source [[texture(0)]],
                                          constant float2 &direction [[buffer(0)]]) {
     constexpr sampler linearClamp(min_filter::linear, mag_filter::linear, address::clamp_to_edge);
-    const float2 pixel = position.xy / float2(source.get_width(), source.get_height());
-    float mask = 0.0;
-    for (int i = -2; i <= 2; ++i) {
-        mask += source.sample(linearClamp, pixel + float(i) * direction).r * float(3 - abs(i));
+    const float2 texel = 1.0 / float2(source.get_width(), source.get_height());
+    const float2 pixel = position.xy * texel;
+    const float3 sigma = float3(1.6, 4.5, 11.0);
+    float3 mask = source.sample(linearClamp, pixel).rgb;
+    float3 total = 1.0;
+    // Each bilinear tap covers two neighboring texels. All three widths
+    // share the same samples in both passes, only when the mask changes.
+    for (int i = 1; i < 30; i += 2) {
+        const float distance = float(i) + 0.5;
+        const float2 delta = direction * texel * distance;
+        const float3 weight = 2.0 * exp(-0.5 * distance * distance / (sigma * sigma));
+        mask += weight * (source.sample(linearClamp, pixel + delta).rgb + source.sample(linearClamp, pixel - delta).rgb);
+        total += 2.0 * weight;
     }
-    return float4(mask / 9.0, 0, 0, 1);
+    return float4(mask / total, 1);
 }
 
 struct StudioShadowReceiver {
@@ -665,7 +725,8 @@ vertex StudioShadowReceiver studioShadowReceiverVertex(constant float4 &center [
 
 fragment float4 studioShadowReceiverFragment(StudioShadowReceiver v [[stage_in]], texture2d<float> shadow [[texture(0)]]) {
     constexpr sampler linearClamp(min_filter::linear, mag_filter::linear, address::clamp_to_edge);
-    return float4(0, 0, 0, shadow.sample(linearClamp, v.uv).r * 0.22);
+    const float3 layers = shadow.sample(linearClamp, v.uv).rgb;
+    return float4(0, 0, 0, dot(layers, float3(0.44, 0.24, 0.19)));
 }
 
 fragment float4 studioAONormalsFragment(Varying v [[stage_in]], constant float4 &section [[buffer(0)]],

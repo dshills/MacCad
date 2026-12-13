@@ -7641,6 +7641,12 @@ def check_studio(client, scratch, document, revision):
     assert data.startswith(b"\x89PNG\r\n\x1a\n") and struct.unpack(">II", data[16:24]) == (1920, 1080)
     client.call("export_image", error=True, **export)
     assert path.read_bytes() == data
+    gallery = client.call("studio", document=document, action="show", preset="gallery")
+    assert gallery["preset"] == "gallery" and gallery["settings"]["lightRig"] == "gallery"
+    assert gallery["settings"]["backdrop"] == "customGradient" and gallery["settings"]["showsGroundShadow"]
+    assert gallery["settings"]["showsAmbientOcclusion"] and not gallery["settings"]["rayTracing"]
+    client.call("export_image", overwrite=True, **export)
+    assert path.read_bytes() != data
     precision = client.call("studio", document=document, action="show", preset="precision")
     assert precision["preset"] == "precision" and precision["settings"]["showsModelEdges"]
     assert all(precision["settings"][key] == 100 for key in lights)

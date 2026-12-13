@@ -178,7 +178,7 @@ Choose **Views → Photo Studio** in the Solid toolbar. For a repeatable image, 
 
 The Studio controls replace the sidebar while the model remains visible. Open **Preset** to apply a complete lighting setup. **Showcase** starts with Slate Gradient, reflected softboxes, a ground shadow and ambient occlusion. **Precision** adds model edges on a light background. **Workshop** uses warm lights against Midnight. **Classic** returns to the themed background with shadow and ambient occlusion off. Changing a preset also resets transparent PNG export, so set that option last.
 
-Use **Softbox**, **Rim Highlights**, or **Warm Workshop** and adjust the light rotation and exposure. Set a backdrop and choose **Original**, **Metallic**, or **Powder Coat**. Solids with a saved appearance keep their finish under the Studio lights.
+Use **Softbox**, **Gallery**, **Rim Highlights**, or **Warm Workshop** and adjust the light rotation and exposure. Set a backdrop and choose **Original**, **Metallic**, or **Powder Coat**. Solids with a saved appearance keep their finish under the Studio lights.
 
 Choose **Slate Gradient** for a cool, darker top and a lighter base. It appears in Studio and opaque Studio PNGs. Turn on **Transparent PNG** to export the model and its optional soft ground shadow without the backdrop.
 
@@ -204,6 +204,14 @@ Find the shallow wall on [Ascella Draft Gauge](../Examples/README.md#170-ascella
 5. Return to **Normal** for the shaded view. To change the actual geometry, edit the [extrusion or cut](solid-modeling.md#taper-an-extrusion-or-cut). Save a view to reuse the inspection or [export it through MCP](mcp.md#inspect-draft-angles).
 
 This view classifies local surface angles. It does not check for blocked mold travel or certify that a part can be released.
+
+### Photograph a part with Gallery
+
+Choose **Preset → Gallery** for a warm key light, cool fill, and a dark blue gradient. To keep your background and exposure, select **Lighting → Gallery** instead. The preset starts with ray tracing off. Turn it on to see nearby parts reflected in polished surfaces.
+
+The key light falls off across the part. An overhead panel linked to **Fill** casts a broad reflection even on a flat face. Both scale with the model, so zooming in leaves the highlights in place. Rotate the lights to move the bright band or reduce **Fill** to soften it.
+
+Try [Gallery light on Aster](../Examples/README.md#move-the-gallery-light-on-aster) to compare two angles on the same machined housing.
 
 ### Set the camera by angle
 
@@ -235,6 +243,8 @@ White passes the original rig color. **Clear Color Filters** clears all three sw
 
 Adjust **Softbox Reflections** to control the broad highlights on metal finishes. **Light Rotation** moves the highlights around the part, which helps show curved shoulders and bores. Set reflections to 0% to turn them off. The control affects both the preview and Studio PNG export.
 
+On metal, the reflection includes a bright ceiling, a darker band at the horizon and a narrow upright reflector tied to **Rim**. Try **Light from right** on [Almach](../Examples/README.md#move-the-shadow-on-almach). Lower **Rim** to soften the narrow highlight on each turn. Polished surfaces show the clearest bands. Rough finishes spread them out.
+
 Use **Softbox Shape** to change the reflected shape of the key and fill lights. **Tall** is the original setup. **Strip** makes narrow highlights on cylinders. **Square** spreads the reflection across more of a curved wall. **Wide** stretches it sideways. Light levels and shadows stay the same. Set **Softbox Reflections** above zero to enable the picker. Compare [Aster’s four saved views](../Examples/README.md#compare-the-softboxes-on-aster).
 
 Use **Softbox Size** to scale both highlights from 25% to 200%. **Softbox Lift** moves them up or down relative to the original position. Lower the reflections into a bore or raise them onto a dome. The direct lights and shadows stay put. For the original placement use 100% and 0°. Both controls are stored in saved Studio views.
@@ -263,7 +273,9 @@ Studio rasterizes the camera view and traces direct shadows and reflections agai
 
 Use **Hero**, **Top**, **Front**, or **Right** to compose the visible model, then orbit, pan, zoom, or Fit. A current Section stays visible in Studio. **Model** restores Blueprint and the modeling controls. Studio remembers its settings during the session. Save a camera view in Studio to reuse them after reopening.
 
-Turn on **Ground Shadow** to cast a soft shadow beneath the visible solids. It follows their current positions, including an exploded layout. The shadow is visible from above the ground plane.
+Turn on **Ground Shadow** and look down at the base of the model. Surfaces touching the floor cast a tight, dark shadow. Raised parts cast softer shadows, including in an exploded view. Studio combines the three lights into one floor shadow. **Light Rotation**, light levels and color filters change its direction. Orbiting the camera leaves it fixed to the model.
+
+Try [moving the shadow on Almach](../Examples/README.md#move-the-shadow-on-almach). The floor shadow works with or without **Ray Tracing**.
 
 Turn on **Ambient Occlusion** to give recesses and nearby surfaces more definition. The shading returns when you stop moving the camera and is included in Studio PNGs, including transparent exports.
 
@@ -284,6 +296,8 @@ Studio uses the first surface hit by each of the 32 ambient rays. It tests visib
 Choose **Fill HD Frame** to center visible solids at your current angle and enable the 16∶9 preview. The model fills 88% of the limiting dimension, leaving about 6% at each end. The calculation includes exploded positions and the retained part of a section. Shadows can extend beyond the solids. Use the button again after changing the cut, projection or angle. Choose **Fit** for a wider composition. [Try the saved Orion view](../Examples/README.md#frame-orion-in-photo-studio).
 
 Enable **Preview HD Frame** to see the 16∶9 area that will appear in HD and 4K images. Orbit, zoom or pan inside the frame. The dark margins stay outside the image. Save the view with this option enabled to repeat the composition at another window size. Choosing a new preset resets the frame.
+
+On Apple silicon, Studio smooths silhouettes and fine details such as gear teeth with four coverage samples per pixel. This works in the preview and on transparent or opaque PNGs, with or without ray tracing. Draft and zebra inspection keep their original diagnostic colors.
 
 Choose **Export Studio PNG…** for the current render at viewport pixels, 1920 × 1080, or 3840 × 2160. **Transparent PNG** removes the exported backdrop while keeping it in the Studio preview. The PNG uses the same lighting, finishes, camera, and section as the preview. When enabled, the ground shadow stays partially transparent in the PNG.
 
