@@ -794,6 +794,12 @@ On tapered stock, call `maccad_get_topology` with `kind: "face"` and `filter: {"
 
 On [Indus](../Examples/README.md#96-indus-tension-rollers), measure a Z section at 30 mm. Each roller contributes 138.230 mm² at `web` = 2 mm and 593.761 mm² at 7 mm. Check the individual roller entries because the section also passes through three pins.
 
+### Measure a spherical cap
+
+Use the flat base of a solid dome as `opening` in `maccad_shell`. Choose `method: "offset"` to keep the outside or `"outward"` to keep the cavity. Use `maccad_get_topology` with `kind: "face"` and `filter: {"surface":"sphere"}` on the result. For each face, pass one selection to `maccad_measure_geometry` in `diameter` mode.
+
+On [Polaris](../Examples/README.md#124-polaris-sensor-dome), **Canopy** has spherical faces of diameter 72 and 68 mm. Use `mode: "wallThickness"` and `pointMM: [21.6, 0, 28.8]` on the outside. The reading is 2 mm. Set `skin` to 5 mm, refresh the two selectors and repeat. The inside is now Ø62 mm. Measure from `[18.6, 0, 24.8]` on the inside for the reverse span.
+
 ### Open an elbow with Shell
 
 For a single hollow circular bend under 180°, query `maccad_get_topology` with `kind: "face"` and `filter: {"surface":"torus"}`. Before shelling there are two toroidal faces. Use the outer face selector as the sole `opening` of `maccad_shell` with `method: "offset"` to retain the bore. Use the inside face to retain the outside curve. The method `outward` builds beyond the retained surfaces.
@@ -1636,7 +1642,7 @@ Call `maccad_measure_geometry` with `document`, `revision`, `mode` and ordered `
 | `distance` | Any two distinct faces, edges or vertices, including mixed pairs | Minimum distance on the trimmed geometry |
 | `centerDistance` | Two circular edges | Distance between the supporting circle centers |
 | `angle` | Two planar faces or two straight edges | `angleDegrees` between outward normals or the smaller angle between lines. Faces also return `supplementDegrees`. |
-| `diameter` | One circular rim or cylindrical wall | `diameterMM` |
+| `diameter` | One circular rim, cylindrical wall or spherical wall | `diameterMM` |
 | `wallThickness` | One face and a separate `pointMM` on it | First material span along the inward normal |
 | `pitchCircle` | At least three coplanar circular rims | `diameterMM`, `centerMM`, `normal`, rim `centersMM` and `maximumDeviationMM` |
 

@@ -1495,3 +1495,13 @@ Start again at **30 mm**. Choose **Outboard probe** and a **0.13 mm** gap for th
 | [![Six alternating amber and teal rollers in a folded carrier](screenshots/123-merope-slots.png)](screenshots/123-merope-slots.png) | [![Right view of six axles seated in the deeper U-slots](screenshots/123-merope-deep.png)](screenshots/123-merope-deep.png) |
 
 Change `notch_depth` from **15 to 24 mm**. All six axles, collars and rollers drop 9 mm. Switch to **Right** to see the axles in their seats. Export a flat DXF from **Slotted carrier** to see twelve R5 arcs along the two ends and fourteen round holes in the base.
+
+### 124 Polaris Sensor Dome
+
+[Editable dome](124%20Polaris%20Sensor%20Dome.maccad) · [Hollow a spherical cap](../docs/solid-modeling.md#hollow-a-spherical-cap) · [MCP](../docs/mcp.md#measure-a-spherical-cap)
+
+| 2 mm canopy | 5 mm wall in section |
+| --- | --- |
+| [![Teal hemispherical canopy on a finned sensor barrel with a copper trim ring](screenshots/124-polaris-canopy.png)](screenshots/124-polaris-canopy.png) | [![Cut through the dome and finned base showing the thicker curved wall](screenshots/124-polaris-inside.png)](screenshots/124-polaris-inside.png) |
+
+Change `skin` from **2 to 5 mm**. Set **Section** to **Y = 0 mm**. In **Measure → Diameter → Face**, select the curved inside wall to see its diameter shrink from **68 to 62 mm**. The outer face stays at **72 mm**. Pick a point halfway up the dome in **Wall Thickness** to check the new **5 mm** radial span.

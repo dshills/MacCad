@@ -539,6 +539,12 @@ Select the conical face of a tapered ring and choose **Model → Shell**. MacCad
 
 Try [Indus](../Examples/README.md#96-indus-tension-rollers). Each roller starts at Ø64 mm and tapers to Ø40 mm over 48 mm. The Ø20 mm bore stays straight. With **Outward**, each flange extends along the existing taper. Leave room for the smaller end to clear the hub and the pin.
 
+### Hollow a spherical cap
+
+Start with a solid dome bounded by one spherical face and a flat base. Select the base and choose **Model → Shell → General Offset**. **Inward** keeps the outer sphere and **Outward** keeps the inner one. The rim stays in the original plane. Both spheres must cross that plane. For example, a spherical cap with radius 10 mm and height 4 mm needs an inward thickness below 4 mm.
+
+Open [Polaris](../Examples/README.md#124-polaris-sensor-dome) and change `skin` from 2 to 5 mm. In **Section**, cut through the center. The shell grows toward the sensor and the outside stays flush with the retaining ring. Use **Measure → Diameter → Face** on the spherical walls. The outside remains Ø72 mm and the inside changes from Ø68 to Ø62 mm. **Wall Thickness** follows the radial line through the pick.
+
 ### Open a curved elbow
 
 Make a hollow sweep of a circle along a single circular arc that turns less than 180°. Select the curved outside face and choose **Model → Shell**. Under **General Offset**, the curved face appears as **Torus** followed by its face number. Use this opening alone, with no other removed faces. The bend needs two flat ends perpendicular to its centerline.

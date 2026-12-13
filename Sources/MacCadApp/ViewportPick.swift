@@ -297,7 +297,7 @@ struct ViewportReferenceRepairOverlay: Equatable, Sendable {
 
 enum ViewportPick {
     enum AnalyticFilter: Equatable {
-        case straightEdge, circularEdge, planarFace, cylindricalFace, wallThicknessFace
+        case straightEdge, circularEdge, planarFace, diameterFace, wallThicknessFace
 
         func accepts(_ edge: DisplayMesh.Edge) -> Bool {
             switch self {
@@ -310,8 +310,8 @@ enum ViewportPick {
         func accepts(face ordinal: UInt32, in mesh: DisplayMesh) -> Bool {
             switch self {
             case .planarFace: mesh.planarFaceKeys.contains(ordinal)
-            case .cylindricalFace: mesh.cylindricalFaceKeys.contains(ordinal)
-            case .wallThicknessFace: mesh.planarFaceKeys.contains(ordinal) || mesh.isRoundWall(ordinal)
+            case .diameterFace: mesh.cylindricalFaceKeys.contains(ordinal) || mesh.sphericalFaceKeys.contains(ordinal)
+            case .wallThicknessFace: mesh.planarFaceKeys.contains(ordinal) || mesh.isRoundWall(ordinal) || mesh.sphericalFaceKeys.contains(ordinal)
             default: true
             }
         }

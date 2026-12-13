@@ -50,12 +50,12 @@ enum MeasurementMode: String, CaseIterable {
         switch self {
         case .automatic: "Select a body, one edge, one face, or two vertices. Shift-click to add a vertex."
         case .length: "Select one edge."
-        case .diameter: "Select one circular edge or cylindrical face."
+        case .diameter: "Select a circular edge, cylindrical face or spherical face."
         case .area: "Select one face."
         case .volume: "Select one body in the viewport or navigator."
         case .massProperties: "Choose one body to measure its volume, surface area, and center of mass."
         case .distance: "Select a vertex, then Shift-click a second vertex."
-        case .wallThickness: "Click a point on a planar, cylindrical, conical, or toroidal face. MacCad measures inward until the material ends."
+        case .wallThickness: "Click a point on a planar, cylindrical, spherical, conical, or toroidal face. MacCad measures inward until the material ends."
         case .pitchCircle: "Select a hole rim, then Shift-click two more rims on the same plane."
         case .angle: "Select two planar faces or two straight edges."
         case .clearance: "Choose two bodies or click the first body and Shift-click the second."
@@ -160,7 +160,7 @@ extension SceneDocument {
     var measurementAnalyticFilter: ViewportPick.AnalyticFilter? {
         switch measurementMode {
         case .angle: angleSource == .edges ? .straightEdge : .planarFace
-        case .diameter: diameterSource == .edge ? .circularEdge : .cylindricalFace
+        case .diameter: diameterSource == .edge ? .circularEdge : .diameterFace
         case .distance where measuresCircleCenters, .pitchCircle: .circularEdge
         case .wallThickness: .wallThicknessFace
         default: nil
@@ -275,7 +275,7 @@ extension GeometryService.DiameterSource {
     var hint: String {
         self == .edge
             ? "Select a circular edge. An arc reports the diameter of its full circle."
-            : "Select a cylindrical face, such as the wall of a bore."
+            : "Select a cylindrical or spherical face to measure its full diameter."
     }
 }
 

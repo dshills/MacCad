@@ -6968,6 +6968,46 @@ final class PhaseThreeTests: XCTestCase {
         XCTAssertThrowsError(try ShellParameters(thickness: 1, floorThickness: 2, method: .outward))
     }
 
+    @MainActor func testSphericalCapKeepsTheOpeningPlaneAndRadialWallOnBothSides() async throws {
+        let service = geometry
+        let arc = SketchEntity(.arc(center: .zero, radius: 10, startAngle: asin(0.6), sweep: acos(0.6)))
+        let profile = SketchDraft(entities: [arc, SketchEntity(.line(Point2(0, 10), Point2(0, 6))),
+                                              SketchEntity(.line(Point2(0, 6), Point2(8, 6)))])
+        let turned = try await service.revolve(profile, frame: SketchFrame(.xy), axis: (.zero, Point2(0, 12)),
+                                               angle: 2 * .pi, mode: .newBody, outputs: [])
+        let stock = try XCTUnwrap(turned.first?.solid)
+        let mesh = try await service.scene(for: stock).mesh
+        let base = try XCTUnwrap(mesh.planarFaceKeys.compactMap { mesh.faceReferences[$0] }.first)
+        let skin = try XCTUnwrap(mesh.sphericalFaceKeys.compactMap { mesh.faceReferences[$0] }.first)
+        func volume(_ r: Double) -> Double { .pi * (r - 6) * (r - 6) * (2 * r + 6) / 3 }
+        let seed = CADID()
+        for radius in [8.0, 12.0] {
+            let shell = try await service.shell(stock, opening: base, frame: nil, thickness: 2,
+                                                method: radius < 10 ? .offset : .outward, id: seed)
+            let scene = try await service.scene(for: shell)
+            XCTAssertEqual(scene.properties.volume, abs(volume(10) - volume(radius)), accuracy: 1e-5)
+            XCTAssertEqual(scene.properties.minimum.y, 6, accuracy: 1e-6)
+            let keys = scene.mesh.sphericalFaceKeys.compactMap { scene.mesh.faceReferences[$0] }
+            XCTAssertEqual(keys.count, 2)
+            XCTAssertTrue(keys.contains(skin))
+            for key in keys {
+                let diameter = try await service.diameter(of: shell, key: key, source: .face)
+                XCTAssertEqual(diameter, key == skin ? 20 : 2 * radius, accuracy: 1e-6)
+                let wall = try await service.wallThickness(of: shell, faceKey: key, at: SIMD3(0, 8, 6))
+                XCTAssertEqual(wall.distance, 2, accuracy: 1e-6)
+                XCTAssertEqual(simd_length(wall.firstPoint), diameter / 2, accuracy: 1e-6)
+                XCTAssertEqual(simd_length(wall.secondPoint), key == skin ? radius : 10, accuracy: 1e-6)
+                let pole = try await service.wallThickness(of: shell, faceKey: key, at: SIMD3(0, 10, 0))
+                XCTAssertEqual(pole.distance, 2, accuracy: 1e-6)
+                XCTAssertEqual(pole.firstPoint.y, diameter / 2, accuracy: 1e-6)
+            }
+        }
+        do {
+            _ = try await service.shell(stock, opening: base, frame: nil, thickness: 4, method: .offset, id: seed)
+            XCTFail("The inner sphere only touches the opening plane.")
+        } catch is GeometryFailure {}
+    }
+
     @MainActor func testElbowOpensTheTorusAndMeasuresTheWallInBothDirections() async throws {
         let history = makeHistory(), section = sweepSection(radius: 8)
         let bend = SketchEntity(.arc(center: Point2(0, 30), radius: 30, startAngle: -.pi / 2, sweep: .pi / 2))
@@ -9660,7 +9700,21 @@ final class PhaseThreeTests: XCTestCase {
         let sphere = try await body(service.transform(XCTUnwrap(turned.first?.solid), by: .init(translation: SIMD3(24, 15, 15))))
         let center = camera.screenPoint(SIMD3<Double>(24, 15, 4), in: size)
         XCTAssertEqual(pick(center, in: [stock, sphere], camera: camera, wallThickness: false)?.version, sphere.version)
-        XCTAssertNil(pick(center, in: [stock, sphere], camera: camera), "Unsupported faces still occlude the underlying stock.")
+        let hit = try XCTUnwrap(pick(center, in: [stock, sphere], camera: camera))
+        XCTAssertEqual(hit.version, sphere.version)
+        let ordinal = try XCTUnwrap(hit.meshOrdinal)
+        XCTAssertTrue(sphere.scene.mesh.sphericalFaceKeys.contains(ordinal))
+        let ball = try await service.wallThickness(of: sphere.scene.solid, faceKey: hit.key, meshOrdinal: ordinal,
+                                                   at: XCTUnwrap(hit.location))
+        XCTAssertEqual(ball.distance, 10, accuracy: 1e-6)
+        let sizeMM = try await service.diameter(of: sphere.scene.solid, key: hit.key, source: .face, meshOrdinal: ordinal)
+        XCTAssertEqual(sizeMM, 10, accuracy: 1e-6)
+
+        let source = fixtures.appendingPathComponent("Exchange/nurbs-unit-sphere.brep")
+        let nurbs = try await service.decodeBRep(Data(contentsOf: source), requiringSingleSolid: true)
+        let freeform = try await body(service.transform(nurbs, by: .init(translation: SIMD3(24, 15, 15))))
+        XCTAssertEqual(pick(center, in: [stock, freeform], camera: camera, wallThickness: false)?.version, freeform.version)
+        XCTAssertNil(pick(center, in: [stock, freeform], camera: camera), "Unsupported faces still occlude the underlying stock.")
 
         let tapered = try await service.extrude(.circleDraft(.zero, radius: 10), frame: frame, start: 0, distance: 16,
                                                 mode: .newBody, extent: .distance, draftAngle: 0.15)
@@ -18019,7 +18073,7 @@ final class PhaseThreeTests: XCTestCase {
         let wallReading = try await measure(wall)
         XCTAssertEqual(wallReading, rimReading)
         let planeReading = try await measure(plane)
-        XCTAssertEqual(planeReading, .failed("Select a cylindrical face to measure its diameter."))
+        XCTAssertEqual(planeReading, .failed("Select a cylindrical or spherical face to measure its diameter."))
         document.setMeasurementMode(.automatic)
         guard case .reading(let area) = try await measure(wall) else { return XCTFail("Expected automatic area.") }
         XCTAssertEqual(area.mode, .area)

@@ -12,6 +12,7 @@
 #include <BRepBndLib.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeTorus.hxx>
+#include <BRepPrimAPI_MakeSphere.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepGProp.hxx>
@@ -88,6 +89,7 @@
 #include <gp_Pln.hxx>
 #include <gp_Quaternion.hxx>
 #include <gp_Torus.hxx>
+#include <gp_Sphere.hxx>
 #include <math_Function.hxx>
 #include <math_KronrodSingleIntegration.hxx>
 #include <CommonCrypto/CommonDigest.h>
@@ -7929,7 +7931,7 @@ MCGStatus mcg_intersect_many(const MCGShape *target, const MCGShape *const *tool
 }
 
 namespace {
-std::optional<MCGStatus> annularShell(const MCGShape &stock, const TopoDS_Face &opening,
+std::optional<MCGStatus> analyticOpenShell(const MCGShape &stock, const TopoDS_Face &opening,
                                       double distance, const char *seed, MCGShape **out);
 
 struct ShellSide { gp_Pnt2d first, last; std::string source; };
@@ -8951,10 +8953,10 @@ MCGStatus mcg_shell_offset_faces(const MCGShape *target, const char *const *open
         // smaller volume. A valid sealed part has exactly two disjoint skins.
         const auto distance = outward ? thickness : -thickness;
         if (count == 1) {
-            MCGShape *spool = nullptr;
-            if (const auto built = annularShell(stock, TopoDS::Face(remove.First()), distance, seed, &spool)) {
+            MCGShape *analytic = nullptr;
+            if (const auto built = analyticOpenShell(stock, TopoDS::Face(remove.First()), distance, seed, &analytic)) {
                 if (built->code != MCG_OK) { return *built; }
-                std::unique_ptr<MCGShape> result(spool);
+                std::unique_ptr<MCGShape> result(analytic);
                 relocateBooleanGeometry(*result, toLocal.Inverted());
                 if (const auto valid = oneValidSolid(result->solid, after); valid.code != MCG_OK) { return valid; }
                 *out = result.release();
@@ -12256,8 +12258,72 @@ MCGStatus elbowShell(const MCGShape &stock, const TopoDS_Face &opening, double d
     return status();
 }
 
-std::optional<MCGStatus> annularShell(const MCGShape &stock, const TopoDS_Face &opening,
+// A spherical cap ends at a degenerate pole where offset joins can fail.
+// Keep its opening plane fixed and cut the concentric cavity all the way
+// through that plane, with both seams on the same meridian.
+std::optional<MCGStatus> domeShell(const MCGShape &stock, const TopoDS_Face &opening,
+                                   double distance, const char *seed, MCGShape **out) {
+    const auto original = mapShapes(stock.solid, TopAbs_FACE);
+    const auto index = original.FindIndex(opening);
+    if (original.Extent() != 2 || !index) { return std::nullopt; }
+    gp_Pln base;
+    if (!supportPlane(TopoDS::Face(original(index)), base)) { return std::nullopt; }
+    const BRepAdaptor_Surface surface(TopoDS::Face(original(3 - index)));
+    if (surface.GetType() != GeomAbs_Sphere) { return std::nullopt; }
+    const auto sphere = surface.Sphere();
+    const auto center = sphere.Location();
+    const auto axis = base.Axis().Direction().Reversed();
+    const double level = gp_Vec(center, base.Location()).Dot(gp_Vec(axis));
+    const double radius = sphere.Radius(), other = radius + distance;
+    const double inner = std::min(radius, other), outer = std::max(radius, other);
+    const auto invalid = status(MCG_INVALID_SHAPE, "Reduce the thickness so both spherical walls meet the opening plane.", MCG_INPUT_AMOUNT);
+    if (inner <= std::abs(level) + tolerance) { return invalid; }
+    const auto volume = [&](double r) { return kPi / 3 * (r - level) * (r - level) * (2 * r + level); };
+    MCGProperties before{}, after{};
+    if (oneValidSolid(stock.solid, before).code != MCG_OK
+        || std::abs(before.volume - volume(radius)) > std::max(1e-6, before.volume * 1e-7)) { return invalid; }
+    std::string skin, rim;
+    for (const auto &tag : preferredTags(stock)) {
+        if (tag.shape.IsSame(original(index))) { rim = tag.key; }
+        if (tag.shape.IsSame(original(3 - index))) { skin = tag.key; }
+    }
+    if (skin.empty() || rim.empty()) { return std::nullopt; }
+    const gp_Ax2 frame(center, axis);
+    const auto cap = BRepPrimAPI_MakeSphere(frame, outer, std::asin(level / outer), kPi / 2).Shape();
+    BRepAlgoAPI_Cut hollow;
+    if (!runBoolean(hollow, cap, BRepPrimAPI_MakeSphere(frame, inner).Shape()) || hollow.HasWarnings()
+        || oneValidSolid(hollow.Shape(), after).code != MCG_OK) { return invalid; }
+    const double expected = volume(outer) - volume(inner);
+    if (std::abs(after.volume - expected) > std::max(1e-6, expected * 1e-7)) { return invalid; }
+    auto result = makeResultShape(soleSolid(hollow.Shape()), stock.bodyKey);
+    const auto topology = maps(result->solid);
+    const auto &faces = topology[MCG_FACE];
+    if (faces.Extent() != 3 || shapeCount(result->solid, TopAbs_SHELL) != 1) { return invalid; }
+    Strings used;
+    for (int i = 1; i <= faces.Extent(); ++i) {
+        const auto face = TopoDS::Face(faces(i));
+        const BRepAdaptor_Surface wall(face);
+        std::string key;
+        if (wall.GetType() == GeomAbs_Plane && shapeCount(face, TopAbs_WIRE) == 2) { key = rim; }
+        if (wall.GetType() == GeomAbs_Sphere) {
+            const auto r = wall.Sphere().Radius();
+            if (std::abs(r - radius) < tolerance) { key = skin; }
+            else if (std::abs(r - other) < tolerance) { key = subshapeKey("history", "shell-offset", {seed, skin}); }
+        }
+        if (key.empty() || !used.insert(key).second) { return invalid; }
+        result->tags.push_back({face, key, static_cast<uint32_t>(i)});
+    }
+    tagAnalyticIncidences(*result, topology[MCG_EDGE], TopAbs_EDGE, "shell-edge", 0, 3, 2);
+    tagAnalyticIncidences(*result, topology[MCG_VERTEX], TopAbs_VERTEX, "shell-vertex", 3, result->tags.size(), 2);
+    *out = result.release();
+    return status();
+}
+
+std::optional<MCGStatus> analyticOpenShell(const MCGShape &stock, const TopoDS_Face &opening,
                                       double distance, const char *seed, MCGShape **out) {
+    if (BRepAdaptor_Surface(opening).GetType() == GeomAbs_Plane) {
+        return domeShell(stock, opening, distance, seed, out);
+    }
     if (BRepAdaptor_Surface(opening).GetType() == GeomAbs_Torus) {
         return elbowShell(stock, opening, distance, seed, out);
     }
@@ -13600,6 +13666,16 @@ MCGStatus mcg_wall_thickness(const MCGShape *shape, const char *key, uint32_t me
                 const auto unitRadial = radial.Normalized();
                 entry = foot.Translated(cylinder.Radius() * unitRadial);
                 inward = gp_Dir((cylinder.Direct() == (face.Orientation() == TopAbs_FORWARD)) ? -unitRadial : unitRadial);
+            } else if (surface.GetType() == GeomAbs_Sphere) {
+                // A radial normal stays defined at a pole where dU vanishes.
+                const auto sphere = surface.Sphere();
+                const gp_Vec radial(sphere.Location(), gp_Pnt());
+                if (radial.Magnitude() <= Precision::Confusion()) {
+                    return status(MCG_INVALID_INPUT, "Pick a point away from the sphere center.", MCG_INPUT_SUPPORT);
+                }
+                const auto unit = radial.Normalized();
+                entry = sphere.Location().Translated(sphere.Radius() * unit);
+                inward = gp_Dir((sphere.Direct() == (face.Orientation() == TopAbs_FORWARD)) ? -unit : unit);
             } else if (surface.GetType() == GeomAbs_Cone || surface.GetType() == GeomAbs_Torus) {
                 const bool toroidal = surface.GetType() == GeomAbs_Torus;
                 const auto axis = toroidal ? surface.Torus().Axis() : surface.Cone().Axis();
@@ -13636,14 +13712,27 @@ MCGStatus mcg_wall_thickness(const MCGShape *shape, const char *key, uint32_t me
                 }
                 inward = gp_Dir(face.Orientation() == TopAbs_FORWARD ? -normal : normal);
             } else {
-                return status(MCG_UNSUPPORTED_TOPOLOGY, "Choose a planar, cylindrical, conical, or toroidal face.", MCG_INPUT_SUPPORT);
+                return status(MCG_UNSUPPORTED_TOPOLOGY, "Choose a planar, cylindrical, spherical, conical, or toroidal face.", MCG_INPUT_SUPPORT);
             }
         }
 
         const auto inFace = [](const TopoDS_Face &wall, const gp_Pnt &point) {
             const BRepClass_FaceClassifier test(wall, point, tolerance);
-            return test.State() == TopAbs_IN || (test.State() == TopAbs_ON && !test.Edge().Edge().IsNull()
-                                                   && BRep_Tool::IsClosed(test.Edge().Edge(), wall));
+            if (test.State() != TopAbs_ON) { return test.State() == TopAbs_IN; }
+            const auto edge = test.Edge().Edge();
+            if (edge.IsNull()) { return false; }
+            if (BRepAdaptor_Surface(wall).GetType() != GeomAbs_Sphere) { return BRep_Tool::IsClosed(edge, wall); }
+            // A full spherical pole is a collapsed parameter edge. At a
+            // partial pole or a seam endpoint, a real trim also meets it.
+            if (!BRep_Tool::Degenerated(edge) && !BRep_Tool::IsClosed(edge, wall)) { return false; }
+            const auto vertex = BRepBuilderAPI_MakeVertex(point).Vertex();
+            for (TopExp_Explorer it(wall, TopAbs_EDGE); it.More(); it.Next()) {
+                const auto boundary = TopoDS::Edge(it.Current());
+                if (BRep_Tool::Degenerated(boundary) || BRep_Tool::IsClosed(boundary, wall)) { continue; }
+                const BRepExtrema_DistShapeShape gap(vertex, boundary, Precision::Confusion());
+                if (!gap.IsDone() || gap.Value() <= tolerance) { return false; }
+            }
+            return true;
         };
         if (!inFace(face, entry)) {
             return status(MCG_INVALID_INPUT, "Pick inside the face, away from a trim edge.", MCG_INPUT_SUPPORT);
@@ -13700,8 +13789,9 @@ MCGStatus mcg_measure_diameter(const MCGShape *shape, MCGSubshape kind, const ch
             radius = circle->Radius();
         } else {
             const BRepAdaptor_Surface surface(TopoDS::Face(subshape));
-            if (surface.GetType() != GeomAbs_Cylinder) { return status(MCG_INVALID_INPUT, "Select a cylindrical face to measure its diameter."); }
-            radius = surface.Cylinder().Radius();
+            if (surface.GetType() == GeomAbs_Cylinder) { radius = surface.Cylinder().Radius(); }
+            else if (surface.GetType() == GeomAbs_Sphere) { radius = surface.Sphere().Radius(); }
+            else { return status(MCG_INVALID_INPUT, "Select a cylindrical or spherical face to measure its diameter."); }
         }
         const double diameter = 2 * radius;
         if (!std::isfinite(diameter) || diameter <= 0) { return status(MCG_INVALID_SHAPE, "The diameter could not be measured."); }

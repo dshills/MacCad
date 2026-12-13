@@ -170,7 +170,7 @@ extension MacCadMCP {
         }
         switch mode {
         case "diameter":
-            guard first.kind == .edge || first.kind == .face else { throw MCPFailure("Choose a circular rim or cylindrical face.") }
+            guard first.kind == .edge || first.kind == .face else { throw MCPFailure("Choose a circular rim, cylindrical face or spherical face.") }
             result["diameterMM"] = try await geometry.diameter(of: from, key: first.key, source: first.kind == .face ? .face : .edge)
         case "wallThickness":
             guard first.kind == .face else { throw MCPFailure("Choose a face to sample.") }

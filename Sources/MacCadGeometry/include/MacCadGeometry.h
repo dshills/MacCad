@@ -110,6 +110,8 @@ typedef struct {
     size_t conicalFaceCount;
     const uint32_t *toroidalFaceKeys;
     size_t toroidalFaceCount;
+    const uint32_t *sphericalFaceKeys;
+    size_t sphericalFaceCount;
     const uint32_t *filletFaceKeys;
     size_t filletFaceCount;
     const uint32_t *chamferFaceKeys;

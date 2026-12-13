@@ -333,6 +333,7 @@ public struct DisplayMesh: Sendable {
     public let cylindricalFaceKeys: Set<UInt32>
     public let conicalFaceKeys: Set<UInt32>
     public let toroidalFaceKeys: Set<UInt32>
+    public let sphericalFaceKeys: Set<UInt32>
 
     public func isRoundWall(_ ordinal: UInt32) -> Bool {
         cylindricalFaceKeys.contains(ordinal) || conicalFaceKeys.contains(ordinal) || toroidalFaceKeys.contains(ordinal)
@@ -367,7 +368,7 @@ public struct DisplayMesh: Sendable {
         func lookup<Key: Hashable>(_ values: [Key: String]) -> Int {
             values.count * 2 * MemoryLayout<(Key, String)>.stride + values.values.reduce(0) { $0 + $1.utf8.count }
         }
-        let faceSets = [planarFaceKeys, cylindricalFaceKeys, conicalFaceKeys, toroidalFaceKeys, filletFaceKeys, chamferFaceKeys, taperWallFaceKeys]
+        let faceSets = [planarFaceKeys, cylindricalFaceKeys, conicalFaceKeys, toroidalFaceKeys, sphericalFaceKeys, filletFaceKeys, chamferFaceKeys, taperWallFaceKeys]
         let classificationBytes = faceSets.reduce(0) { $0 + $1.count * 2 * MemoryLayout<UInt32>.stride }
         let buffers = buffer(vertices) + buffer(indices) + buffer(faceKeys) + buffer(edgePoints) + buffer(edgeDisplayIndices)
             + buffer(edges) + buffer(circularEdges) + buffer(corners) + buffer(cornerRoles)
@@ -423,6 +424,7 @@ public struct DisplayMesh: Sendable {
         cylindricalFaceKeys = Set(slice(view.cylindricalFaceKeys, view.cylindricalFaceCount))
         conicalFaceKeys = Set(slice(view.conicalFaceKeys, view.conicalFaceCount))
         toroidalFaceKeys = Set(slice(view.toroidalFaceKeys, view.toroidalFaceCount))
+        sphericalFaceKeys = Set(slice(view.sphericalFaceKeys, view.sphericalFaceCount))
         filletFaceKeys = Set(slice(view.filletFaceKeys, view.filletFaceCount))
         chamferFaceKeys = Set(slice(view.chamferFaceKeys, view.chamferFaceCount))
         taperWallFaceKeys = Set(slice(view.taperWallFaceKeys, view.taperWallFaceCount))
