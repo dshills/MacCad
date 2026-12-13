@@ -1134,6 +1134,18 @@ Inspect `rotationDegrees` on each copy in `maccad_get_sheet_metal`. An omitted a
 
 Each ring member has a `seedID` and a one-based `instance`. The seed includes the evaluated `ring`. Use an optional signed `sweepDegrees` in `ring`. Positive rotation runs from along toward across. Omit the field for a full positive turn. Both ±360° space the punches evenly without repeating the first. A nonzero shorter sweep includes both ends. In [Lacerta](../Examples/README.md#69-lacerta-monitor-console), the first dial uses `"ring":{"count":19,"centerAlong":42,"centerAcross":48,"sweepDegrees":"dial_arc"}`. Set the angle parameter to `-270 deg` or `-180 deg` and inspect the 19 flat centers. A new `ring` or `grid` replaces the entire prior pattern. Omit both to keep it. Send `"grid":{"columns":1,"rows":1}` to retain a single opening.
 
+### Omit individual punches
+
+Add `skip` to the punch alongside `grid` or `ring`. Positions start at 1 and the first punch is required. For a grid, use `(row - 1) × columns + column`. For a ring, count in sweep order. Supply distinct positions from 2 to the total. Up to 64 positions per pattern and 64 active cuts per sheet are supported.
+
+On [Cursa](../Examples/README.md#82-cursa-control-grille), read `maccad_get_sheet_metal` and find the row with `ring.count` equal to 12. Its `skip` list is `[3,6,9,12]`. To restore those slots, pass the following edit with the current document, revision and feature ID to `maccad_edit_sheet_metal`. Review and apply the plan.
+
+```json
+{"punchEdits":[{"action":"update","id":"<ring seedID>","skip":[]}]}
+```
+
+An edit that omits `grid`, `ring` and `skip` keeps the current selection. Replacing the pattern clears omissions unless you also supply `skip`. Only active openings appear in the result. Surviving IDs, row and column numbers and ring instance numbers keep their original positions.
+
 ### Edit a saved sheet
 
 Call `maccad_edit_sheet_metal` with the current `document`, `revision`, `featureID` and only the fields that should change. A new formula replaces the existing link on that field. A number fixes the dimension. Omitted fields retain their values or formulas.

@@ -19,6 +19,7 @@ struct MacCadMCP {
     static let strings: Object = ["type": "array", "items": string]
     static let sheetDimension: Object = ["type": ["number", "string"]]
     static let punchKind = choice(["round", "slotAlong", "slotAcross", "window"])
+    static let punchSkip: Object = ["type": "array", "items": integer]
     static let punchRing = modelingObject(["count": integer, "centerAlong": sheetDimension, "centerAcross": sheetDimension,
                                           "sweepDegrees": sheetDimension, "rotateCopies": boolean],
                                           requiring: ["count", "centerAlong", "centerAcross"])
@@ -26,7 +27,7 @@ struct MacCadMCP {
                                            "acrossPitch": sheetDimension, "rowOffset": sheetDimension], requiring: ["columns", "rows"])
     static let sheetPunch = modelingObject(["run": integer, "along": sheetDimension, "across": sheetDimension,
                                             "diameter": sheetDimension, "kind": punchKind, "centerDistance": sheetDimension, "rotationDegrees": sheetDimension,
-                                            "windowLength": sheetDimension, "windowWidth": sheetDimension, "grid": punchGrid, "ring": punchRing],
+                                            "windowLength": sheetDimension, "windowWidth": sheetDimension, "grid": punchGrid, "ring": punchRing, "skip": punchSkip],
                                            requiring: ["run", "along", "across", "diameter"])
     static let coordinates: Object = ["type": "array", "items": number]
 
@@ -132,7 +133,7 @@ struct MacCadMCP {
               "additionalOpenings": ["type": "array", "items": faceSelector, "maxItems": ShellParameters.maxOpenings - 1] as Object,
               "method": choice(["enclosure", "offset", "outward", "sealedInward", "sealedOutward"]), "name": string, "preview": boolean],
              requiring: ["revision", "thickness"]),
-        tool("sheet_metal", "Create a constant-width strip with circular bends. Pass numbers or parameter expressions in mm, degrees and unitless K. One signed bend per pair of tangent runs, positive toward +Z. Use bendRadii and bendKFactors rows to override insideRadius and kFactor by one-based bend number. Punches use one-based run, along from its start, across from Y=0 and diameter. For slotAlong or slotAcross set kind and centerDistance between the semicircular ends. For window pass overall windowLength along the run, windowWidth across it and diameter for the corner arcs. Use rotationDegrees for the signed rotation of a slot or window about its center before patterning. Repeat with grid columns along the run and rows across it, including the first punch. Specify alongPitch and acrossPitch only for repeated axes, rowOffset for staggered rows. Alternatively set ring with count, centerAlong and centerAcross and optional signed sweepDegrees. Full turns default to 360, partial arcs include both ends. Set rotateCopies true in ring to turn slots or windows with the pattern. Default is parallel. Limit 64 openings. Returns flat length, width and bend stations in mm.",
+        tool("sheet_metal", "Create a constant-width strip with circular bends. Pass numbers or parameter expressions in mm, degrees and unitless K. One signed bend per pair of tangent runs, positive toward +Z. Use bendRadii and bendKFactors rows to override insideRadius and kFactor by one-based bend number. Punches use one-based run, along from its start, across from Y=0 and diameter. For slotAlong or slotAcross set kind and centerDistance between the semicircular ends. For window pass overall windowLength along the run, windowWidth across it and diameter for the corner arcs. Use rotationDegrees for the signed rotation of a slot or window about its center before patterning. Repeat with grid columns along the run and rows across it, including the first punch. Specify alongPitch and acrossPitch only for repeated axes, rowOffset for staggered rows. Alternatively set ring with count, centerAlong and centerAcross and optional signed sweepDegrees. Full turns default to 360, partial arcs include both ends. Set rotateCopies true in ring to turn slots or windows with the pattern. Default is parallel. On a punch, skip lists omitted one-based positions from 2 onward, counting along rows first or around the sweep. Limit 64 positions per pattern and 64 active openings. Returns flat length, width and bend stations in mm.",
              ["revision": integer, "name": string, "preview": boolean, "width": sheetDimension, "thickness": sheetDimension,
               "insideRadius": sheetDimension, "kFactor": sheetDimension, "flat": boolean,
               "bendKFactors": ["type": "array", "maxItems": SheetMetalParameters.maxBends,

@@ -25,10 +25,25 @@ struct SheetMetalDraft: Equatable {
         var run: Int
         var along, across, diameter, span, windowLength, windowWidth: String
         var kind: SheetMetalParameters.Punch.Kind
-        var columns, rows: Int
+        var skipped: Set<Int>
+        var columns: Int {
+            didSet {
+                guard !circular else { return }
+                // Preserve the same physical cells as column counts change.
+                skipped = Set(skipped.compactMap { position in
+                    let column = (position - 1) % oldValue
+                    return column < columns ? (position - 1) / oldValue * columns + column + 1 : nil
+                })
+            }
+        }
+        var rows: Int {
+            didSet { if !circular { skipped = skipped.filter { $0 <= count } } }
+        }
         var alongPitch, acrossPitch, rowOffset: String
         var circular, rotateCopies: Bool
-        var instances: Int
+        var instances: Int {
+            didSet { if circular { skipped = skipped.filter { $0 <= count } } }
+        }
         var centerAlong, centerAcross, sweep, rotation: String
         var count: Int { circular ? instances : columns * rows }
         var patternLabel: String {
@@ -43,6 +58,7 @@ struct SheetMetalDraft: Equatable {
             across = Dimensions.format(source.across, unit: unit)
             diameter = Dimensions.format(source.diameter, unit: unit)
             kind = source.kind
+            skipped = Set(source.skippedPositions)
             circular = source.ring != nil
             rotateCopies = source.ring?.rotateCopies == true
             rotation = Dimensions.formatAngle(source.rotation)
@@ -218,10 +234,52 @@ struct SheetMetalDraft: Equatable {
                     ? read(p.windowLength, .punchLength(p.id), .length, p.source.windowLength ?? p.source.diameter * 3) : nil,
                 windowWidth: p.kind == .window
                     ? read(p.windowWidth, .punchWidth(p.id), .length, p.source.windowWidth ?? p.source.diameter * 2) : nil, grid: grid, ring: ring,
-                rotationDegrees: p.kind == .round ? 0 : read(p.rotation, .punchRotation(p.id), .angle, p.source.degrees))
+                rotationDegrees: p.kind == .round ? 0 : read(p.rotation, .punchRotation(p.id), .angle, p.source.degrees),
+                skippedPositions: Array(p.skipped))
         }
         return (try SheetMetalParameters(width: w, thickness: thickness, insideRadius: r, kFactor: k,
                                          runs: runs, bendDegrees: angles, flat: flat, punches: cuts, bendRadii: radii, bendKFactors: factors), expressions)
+    }
+}
+
+private struct PunchOmissions: View {
+    @Binding var punch: SheetMetalDraft.Punch
+    @State private var showing = false
+
+    var body: some View {
+        Button("Skip Positions (\(punch.skipped.count))…") { showing = true }
+            .popover(isPresented: $showing) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Choose positions to leave solid").font(.headline)
+                    Text(punch.circular ? "Count from 1 in the sweep direction." : "Count along each row, starting at 1.")
+                        .foregroundStyle(.secondary)
+                    let width = punch.circular || punch.columns > 10 ? 8 : punch.columns
+                    ScrollView {
+                        LazyVGrid(columns: Array(repeating: GridItem(.fixed(34)), count: width)) {
+                            ForEach(1...punch.count, id: \.self) { position in
+                                let omitted = punch.skipped.contains(position)
+                                Toggle(isOn: Binding(get: { omitted }, set: { value in
+                                    if value { punch.skipped.insert(position) }
+                                    else { punch.skipped.remove(position) }
+                                })) {
+                                    Text("\(position)").monospacedDigit().strikethrough(omitted).frame(width: 24)
+                                }
+                                .toggleStyle(.button).disabled(position == 1)
+                                .accessibilityLabel("Skip position \(position)")
+                                .help(position == 1 ? "The first punch defines the pattern." :
+                                    (omitted ? "Restore opening \(position)" : "Leave position \(position) solid"))
+                            }
+                        }
+                    }
+                    .frame(width: max(290, CGFloat(width) * 43),
+                           height: min(258, CGFloat((punch.count + width - 1) / width) * 33))
+                    HStack {
+                        Button("Restore All") { punch.skipped.removeAll() }.disabled(punch.skipped.isEmpty)
+                        Spacer()
+                        Button("Done") { showing = false }
+                    }
+                }.padding()
+            }
     }
 }
 
@@ -234,7 +292,7 @@ struct SheetMetalEditor: View {
     @State private var showsTable = false
     @State private var showsPunches = false
     @State private var patternID: CADID?
-    private var openingCount: Int { draft.punches.reduce(0) { $0 + $1.count } }
+    private var openingCount: Int { draft.punches.reduce(0) { $0 + $1.count - $1.skipped.count } }
     @State private var showsLayout = false
 
     var body: some View {
@@ -411,6 +469,7 @@ struct SheetMetalEditor: View {
                             if p.centerAlong.isEmpty { updated.centerAlong = Dimensions.format(sheet.runs[p.run - 1] / 2, unit: unit) }
                             if p.centerAcross.isEmpty { updated.centerAcross = Dimensions.format(sheet.width / 2, unit: unit) }
                         }
+                        if updated.circular != circular { updated.skipped.removeAll() }
                         updated.circular = circular
                         punch.wrappedValue = updated
                     })) {
@@ -419,8 +478,12 @@ struct SheetMetalEditor: View {
                     }
                     .labelsHidden().pickerStyle(.segmented).frame(width: 180)
                     Spacer()
+                    if (2...SheetMetalParameters.maxPunches).contains(p.count) {
+                        PunchOmissions(punch: punch)
+                    }
                     Button("Single") {
                         var single = p
+                        single.skipped.removeAll()
                         single.circular = false
                         single.columns = 1
                         single.rows = 1
@@ -438,7 +501,7 @@ struct SheetMetalEditor: View {
                         }
                     }
                     HStack {
-                        Stepper("Openings  \(p.instances)", value: punch.instances, in: 2...SheetMetalParameters.maxPunches)
+                        Stepper("Positions  \(p.instances)", value: punch.instances, in: 2...SheetMetalParameters.maxPunches)
                         Spacer()
                         Text("Center along")
                         entry("Center along", punch.centerAlong)

@@ -537,11 +537,23 @@ Open **Sheet Metal → Punches…** and add a hole, slot or rounded window. Posi
 
 Try the [Pavo patch bay](../Examples/README.md#58-pavo-patch-bay). The two vent grids share a pitch parameter. Changing it moves the slots on both flanges while the top sockets stay aligned.
 
+### Skip punch positions
+
+Leave material for a fastener, a dial or another cut without splitting a grid or ring into separate patterns.
+
+1. Edit the sheet and open **Punches…**. Click the pattern on the punch row, then **Skip Positions…**.
+2. Select the numbers to leave solid. Count along each grid row first, or follow the sweep around a ring. Position 1 defines the pattern and stays active. Crossed-out numbers are skipped.
+3. Choose **Done** and inspect the openings in **Blank Layout**. Click a skipped number again to restore it, or choose **Restore All** for that pattern.
+
+A pattern can have 64 positions and the sheet can have 64 active openings. Skipped positions keep their spacing. The folded part, flat blank, punch CSV, SVG and DXF include only active openings. Changing grid width in the editor preserves skipped cells that still exist. Switching between Grid and Ring clears the selection.
+
+On [Cursa](../Examples/README.md#82-cursa-control-grille), the 8 × 8 grid leaves a square of 16 uncut positions for the dial and its ring. Restore the four skipped positions in **Ring 12** to see all twelve slots.
+
 ### Repeat a punch in a ring
 
 1. In **Sheet Metal → Punches…**, add one round hole, slot or rounded window. Set the first opening’s **Along** and **Across** positions.
 2. Choose **Repeat… → Ring**. Set **Center along** from the start of the same run and **Center across** from the sheet edge. Both accept formulas. The first opening defines the starting angle and distance from that center.
-3. Set **Openings** to the total, including the first. **Sweep (°)** accepts a number or angle parameter. A full turn (360° or −360°) closes the ring without duplicating the first opening. Shorter arcs include both ends. Positive angles turn from Along toward Across in the flat blank. Negative angles turn clockwise. Slots and windows stay parallel by default. Select **Rotate copies** to turn each opening with the ring. Check all copies in **Blank Layout**. Use **Single** to keep only the original punch.
+3. Set **Positions** to the total, including the first. **Sweep (°)** accepts a number or angle parameter. A full turn (360° or −360°) closes the ring without duplicating the first opening. Shorter arcs include both ends. Positive angles turn from Along toward Across in the flat blank. Negative angles turn clockwise. Slots and windows stay parallel by default. Select **Rotate copies** to turn each opening with the ring. Check all copies in **Blank Layout**. Use **Single** to keep only the original punch.
 
 The [Selene fan guard](../Examples/README.md#67-selene-fan-guard) has four rings around (72, 72) mm on run 3. The outer ring starts 127 mm along the run and 72 mm across, giving a 55 mm radius. Its 24 openings are 15° apart. All rings and grids together can use up to 64 openings.
 

@@ -1826,6 +1826,13 @@ def check_punch_grids(client, scratch):
     assert all(row["seedID"] == key for row in openings[:-1])
     ref = dict(action="update", id=key)
     change(dict(ref, id=openings[1]["id"], diameter=3), "failed")
+    for bad in [[1], [7], [3, 3]]:
+        change(dict(ref, skip=bad), "failed")
+    change(dict(ref, skip=[6, 2, 5]))
+    active = table()
+    assert active[0]["skip"] == [2, 5, 6]
+    assert active[1:] == [openings[2], openings[3], openings[-1]]
+    change(dict(ref, skip=[]))
     for bad in [dict(columns=2, rows=1, alongPitch=7), dict(columns=12, rows=7, alongPitch=12, acrossPitch=14),
                 dict(columns=1, rows=2, acrossPitch=12, rowOffset=-4), dict(columns=2, rows=1, alongPitch=12, rowOffset=3),
                 dict(columns=2, rows=2, alongPitch=12), dict(columns=2, rows=1, alongPitch=40)]:
@@ -1858,6 +1865,10 @@ def check_punch_grids(client, scratch):
     assert ring[0]["ring"] == dict(count=4, centerAlong=15, centerAcross=16)
     assert [item["seedID"] for item in ring[:4]] == [key] * 4
     assert math.isclose(ring[2]["along"], 23) and math.isclose(ring[2]["across"], 24)
+    change(dict(ref, skip=[2, 4]))
+    assert table()[1:] == [ring[2], ring[-1]]
+    change(dict(ref, ring=circle))
+    assert table() == ring
     edit("set_parameters", parameters=parameters(13))
     assert math.isclose(table()[2]["along"], 21) and math.isclose(table()[2]["across"], 22)
     assert [item["id"] for item in table()] == [item["id"] for item in ring]

@@ -429,6 +429,51 @@ final class SheetMetalTests: XCTestCase {
         XCTAssertThrowsError(try ring(4, 30, grid: .init(columns: 2, rows: 1, alongPitch: 6)))
     }
 
+    @MainActor func testSkippedPositionsKeepPatternIdentityAndLeaveSolidStock() async throws {
+        let sheet = try SheetMetalParameters(width: 40, thickness: 2, insideRadius: 2, kFactor: 0.5,
+            runs: [100, 12], bendDegrees: [90], punches: [
+                .init(run: 1, along: 6, across: 6, diameter: 4,
+                      grid: .init(columns: 3, rows: 2, alongPitch: 12, acrossPitch: 16)),
+                .init(run: 1, along: 80, across: 20, diameter: 4, kind: .slotAlong, centerDistance: 6,
+                      ring: .init(count: 8, centerAlong: 68, centerAcross: 20, rotateCopies: true))])
+        var draft = SheetMetalDraft(sheet, unit: .mm)
+        draft.punches[0].skipped = [2, 5, 6]
+        draft.punches[1].skipped = [2, 4, 6, 8]
+        let reduced = try draft.parameters(thickness: 2, unit: .mm)
+        let kept = [0, 2, 3, 6, 8, 10, 12]
+        XCTAssertEqual(reduced.cutouts.map(\.id), kept.map { sheet.cutouts[$0].id })
+        XCTAssertEqual(reduced.flatPunchCenters, kept.map { sheet.flatPunchCenters[$0] })
+        XCTAssertEqual(reduced.cutouts[4].degrees, 90, accuracy: 1e-8)
+        XCTAssertEqual(try SketchDXF.decode(reduced.flatDXF(includeBends: false)).entities.count, 4 + 3 + 4 * 4)
+        let history = makeHistory()
+        let (body, _) = try await addBody(.sheetMetal(reduced), inputs: [], to: history)
+        let removed = 7 * 4 * Double.pi + 4 * 6 * 4
+        XCTAssertEqual(body.scene.properties.volume, (40 * sheet.flatLength - removed) * 2, accuracy: 1e-5)
+        let reopened = try await roundTrip(history, named: "Vent web.maccad")
+        guard case .sheetMetal(let saved) = reopened.package.manifest.features.first?.parameters else { return XCTFail() }
+        XCTAssertEqual(saved, reduced)
+        draft = SheetMetalDraft(saved, unit: .mm)
+        draft.punches[0].columns = 4
+        XCTAssertEqual(draft.punches[0].skipped, [2, 6, 7])
+        draft.punches[0].columns = 3
+        draft.punches[0].skipped = []
+        draft.punches[1].skipped = []
+        XCTAssertEqual(try draft.parameters(thickness: 2, unit: .mm), sheet)
+    }
+
+    func testSkippedGridCellCanHoldAnotherPunchAtTheActiveLimit() throws {
+        func plate(_ skip: [Int]) throws -> SheetMetalParameters {
+            try .init(width: 80, thickness: 1, insideRadius: 2, kFactor: 0.5, runs: [80], bendDegrees: [], punches: [
+                .init(run: 1, along: 5, across: 5, diameter: 4,
+                      grid: .init(columns: 8, rows: 8, alongPitch: 10, acrossPitch: 10), skippedPositions: skip),
+                .init(run: 1, along: 75, across: 75, diameter: 7)])
+        }
+        XCTAssertEqual(try plate([64]).cutouts.count, 64)
+        for invalid in [[1, 64], [64, 64], [64, 65], [63]] {
+            XCTAssertThrowsError(try plate(invalid))
+        }
+    }
+
     func testGridValidatesEveryCopyAndBoundsCountsBeforeMultiplication() throws {
         typealias Punch = SheetMetalParameters.Punch
         func check(_ grid: Punch.Grid, extra: [Punch] = []) throws -> SheetMetalParameters {

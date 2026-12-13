@@ -865,7 +865,8 @@ extension Feature.Parameters {
                                                      centerAcross: value(.punchCenterAcross(punch.id), ring.centerAcross),
                                                      sweepDegrees: values[.punchSweep(punch.id)].map { $0 * (180 / .pi) } ?? ring.sweep,
                                                      rotateCopies: ring.rotateCopies == true)
-                                           }, rotationDegrees: values[.punchRotation(punch.id)].map { $0 * (180 / .pi) } ?? punch.degrees)
+                                           }, rotationDegrees: values[.punchRotation(punch.id)].map { $0 * (180 / .pi) } ?? punch.degrees,
+                                           skippedPositions: punch.skippedPositions)
             }
             let factors = p.bendKFactors.enumerated().map { i, factor in
                 factor.map { value(.sheetBendKFactor(i), $0) }

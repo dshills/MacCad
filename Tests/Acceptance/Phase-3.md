@@ -4085,3 +4085,7 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 ## Material roughness in Studio reflections
 
 - Open a copy of [Arcturus](../../Examples/README.md#81-arcturus-tone-bank) on a Mac with ray tracing. Recall both saved views, verify Mirror and Fine, then export HD images and compare the reflections on the two metals. Set reflections to zero and confirm the quality control is disabled. Verify a preset restores Mirror.
+
+## Omitted sheet punch positions
+
+- Edit a copy of [Cursa](../../Examples/README.md#82-cursa-control-grille). Restore slot 3 for 61 openings, then restore all ring positions for 64. Check that Add Punch becomes unavailable and the grid still omits its central 16 cells. Reopen and compare the folded volume, punch IDs and CSV with the DXF and SVG. Skipping 3, 6, 9 and 12 again returns the original 60 openings.

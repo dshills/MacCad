@@ -74,6 +74,10 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         public let centerDistance: Double?
         /// Outside dimensions before rotation. Diameter specifies the corner arcs.
         public let windowLength, windowWidth: Double?
+        /// One-based pattern positions. Grids run along each row first.
+        /// Keeping the seed reserves its ID even when all copies are omitted.
+        private let skip: [Int]?
+        public var skippedPositions: [Int] { skip ?? [] }
         private let rotationDegrees: Double?
         public var degrees: Double { rotationDegrees ?? 0 }
         public var rotation: Double { degrees * (.pi / 180) }
@@ -81,7 +85,8 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         public init(id: CADID = CADID(), run: Int, along: Double, across: Double, diameter: Double,
                     kind: Kind = .round, centerDistance: Double? = nil,
                     windowLength: Double? = nil, windowWidth: Double? = nil, grid: Grid? = nil, ring: Ring? = nil,
-                    rotationDegrees: Double = 0) {
+                    rotationDegrees: Double = 0, skippedPositions: [Int] = []) {
+            self.skip = skippedPositions.isEmpty ? nil : skippedPositions.sorted()
             self.rotationDegrees = rotationDegrees == 0 ? nil : rotationDegrees
             self.ring = ring
             self.grid = grid
@@ -97,12 +102,12 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         }
 
         public init(from decoder: Decoder) throws {
-            let c = try decoder.wireContainer(requiring: ["id", "run", "along", "across", "diameter", "shape", "centerDistance", "windowLength", "windowWidth", "grid", "ring", "rotationDegrees"])
+            let c = try decoder.wireContainer(requiring: ["id", "run", "along", "across", "diameter", "shape", "centerDistance", "windowLength", "windowWidth", "grid", "ring", "rotationDegrees", "skip"])
             try self.init(id: c.get("id"), run: c.get("run"), along: c.get("along"), across: c.get("across"),
                           diameter: c.get("diameter"), kind: c.getPresent("shape") ?? .round,
                           centerDistance: c.getPresent("centerDistance"), windowLength: c.getPresent("windowLength"),
                           windowWidth: c.getPresent("windowWidth"), grid: c.getPresent("grid"), ring: c.getPresent("ring"),
-                          rotationDegrees: c.getPresent("rotationDegrees") ?? 0)
+                          rotationDegrees: c.getPresent("rotationDegrees") ?? 0, skippedPositions: c.getPresent("skip") ?? [])
         }
 
         fileprivate func copy(id: CADID, along: Double, across: Double, turn: Double = 0) -> Punch {
@@ -202,11 +207,22 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             guard abs(seed.degrees) <= 360, seed.kind != .round || seed.degrees == 0 else {
                 throw ModelInputError("Use a rotation from −360° to 360° for slots and windows only.", fields: .punchRotation(seed.id))
             }
+            let skipped = Set(seed.skippedPositions)
+            func checkPositions(_ count: Int) throws {
+                guard count <= maxPunches, skipped.count == seed.skippedPositions.count,
+                      skipped.allSatisfy({ $0 > 1 && $0 <= count }) else {
+                    throw ModelInputError("Use up to 64 positions. Skip each position only once, from 2 through the pattern count.", fields: .profile)
+                }
+                guard cuts.count + count - skipped.count <= maxPunches else {
+                    throw ModelInputError("Keep at most 64 active openings across all sheet punches.", fields: .profile)
+                }
+            }
             if let ring = seed.ring {
-                guard seed.grid == nil, (2...maxPunches).contains(ring.count), cuts.count + ring.count <= maxPunches,
+                guard seed.grid == nil, (2...maxPunches).contains(ring.count),
                       ring.centerAlong.isFinite, ring.centerAcross.isFinite else {
                     throw ModelInputError("Use a ring of 2 to 64 openings or a grid. Keep the entire sheet within 64 openings.", fields: .profile)
                 }
+                try checkPositions(ring.count)
                 guard ring.sweep != 0, abs(ring.sweep) <= 360 else {
                     throw ModelInputError("Enter a nonzero punch sweep from −360° to 360°.", fields: .punchSweep(seed.id))
                 }
@@ -216,7 +232,7 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
                 }
                 cuts.append(seed)
                 let intervals = abs(ring.sweep) == 360 ? ring.count : ring.count - 1
-                for i in 1..<ring.count {
+                for i in 1..<ring.count where !skipped.contains(i + 1) {
                     let turn = ring.sweep * Double(i) / Double(intervals)
                     let angle = turn * (.pi / 180)
                     let c = cos(angle), s = sin(angle)
@@ -228,10 +244,10 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
                 continue
             }
             let columns = seed.grid?.columns ?? 1, rows = seed.grid?.rows ?? 1
-            guard (1...maxPunches).contains(columns), (1...maxPunches).contains(rows),
-                  cuts.count + columns * rows <= maxPunches else {
+            guard (1...maxPunches).contains(columns), (1...maxPunches).contains(rows) else {
                 throw ModelInputError("Use positive counts with at most 64 openings across all sheet punches.", fields: .profile)
             }
+            try checkPositions(columns * rows)
             cuts.append(seed)
             guard let grid = seed.grid else { continue }
             guard columns * rows > 1,
@@ -245,6 +261,7 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             for row in 0..<rows {
                 let shift = row.isMultiple(of: 2) ? 0 : (grid.rowOffset ?? 0)
                 for column in 0..<columns where row != 0 || column != 0 {
+                    if skipped.contains(row * columns + column + 1) { continue }
                     // Address by grid position so adding a column preserves later rows' face keys.
                     let id = CADID.derived(from: "sheet/grid/\(seed.id)/\(row)/\(column)")
                     cuts.append(seed.copy(id: id, along: seed.along + Double(column) * (grid.alongPitch ?? 0) + shift,

@@ -1000,4 +1000,14 @@ Set **Index wheel** to **360°**. Choose **Gap against → Offset race** and run
 
 On a Mac with Studio ray tracing, recall **Mirror rays**. In **Photo Studio**, change **Reflection Quality** to **Fine** or recall **Finish reflections**. Compare the reflections of the tall copper pipes. The brushed plate on the right softens the edges while the polished steel on the left preserves them.
 
+### 82 Cursa Control Grille
+
+[Editable assembly](82%20Cursa%20Control%20Grille.maccad) · [Skip punch positions](../docs/solid-modeling.md#skip-punch-positions) · [MCP](../docs/mcp.md#omit-individual-punches)
+
+| Eight radial slots | All twelve slots |
+| --- | --- |
+| [![Vent grid with four solid sectors around the control dial](screenshots/82-cursa-reserved.png)](screenshots/82-cursa-reserved.png) | [![The same folded grille with four extra slots around the dial](screenshots/82-cursa-full.png)](screenshots/82-cursa-full.png) |
+
+Edit **Control grille → Punches…**. In the second row, choose **Ring 12 → Skip Positions (4)… → Restore All**. Four more slots appear around the dial and the total rises from 60 to 64. The 8 × 8 grid still leaves its inner 16 positions solid.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).
