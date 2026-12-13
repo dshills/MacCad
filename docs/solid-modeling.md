@@ -340,6 +340,10 @@ Try the [Circinus dial](../Examples/README.md#66-circinus-rotary-dial). Choose *
 
 In [Horologium](../Examples/README.md#71-horologium-pin-indexer), set **Index wheel** to 360° and **Gap against** to **Stop pin**. A minimum gap of 0.24 mm clears the full turn. At 0.26 mm, open **Sampled Positions** to see the first shortfall near 37.02°. At the closest approach of 37.37°, the clearance is 0.25 mm. Choosing the moving **Orbit pin** as the gap target would also include its mounting contact.
 
+**Flat stops and corners.** For a solid round pin and a straight-sided stop, Adaptive looks for the closest point on each edge and corner of the stop profile. It also checks where the center path crosses a thin rib. The pin and the stop extrusion must be parallel to the hinge axis. Either can move. The check supports up to 64 faces and 256 edges in the stop, including polygonal through holes.
+
+Try [Sextans](../Examples/README.md#83-sextans-limit-gauge). Set **Index wheel** to 360° and choose **Gap against → Ground stop**. The 54 mm orbit and 3 mm pin radius leave 0.125 mm to the flat face at 123.37°. Check 0.12 mm and 0.13 mm. Only the second requirement falls short.
+
 **Offset races.** If a rotating pin runs inside a ring, the smallest gap occurs when the pin center gets farthest from the ring center. For flat-ended cylinders and rings parallel to the hinge, Adaptive checks this position between regular samples. If a pin could pass through a thin ring wall, it also checks where the center separation passes through the middle of the overlap range. The bore and outer cylinder of the ring must be concentric with each other. The ring itself can sit off the hinge axis.
 
 In [Antlia](../Examples/README.md#80-antlia-offset-race), the pin center follows a 54 mm radius around the hinge. The race center is 3 mm off the hinge axis. At 147.37°, the 3 mm radius pin reaches 60 mm from the race center. The 60.25 mm bore radius leaves a 0.25 mm gap.

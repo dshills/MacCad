@@ -4089,3 +4089,7 @@ After `cancel-import-ready` appears, use a pointer click on **Cancel Import**. V
 ## Omitted sheet punch positions
 
 - Edit a copy of [Cursa](../../Examples/README.md#82-cursa-control-grille). Restore slot 3 for 61 openings, then restore all ring positions for 64. Check that Add Punch becomes unavailable and the grid still omits its central 16 cells. Reopen and compare the folded volume, punch IDs and CSV with the DXF and SVG. Skipping 3, 6, 9 and 12 again returns the original 60 openings.
+
+## Pin clearance against flat stops
+
+- On a copy of [Sextans](../../Examples/README.md#83-sextans-limit-gauge), compare a full turn at 0.12 mm and 0.13 mm against Ground stop. Confirm the 0.125 mm gap at 123.37°. Reopen at that pose, return to zero and verify the same threshold results without interference.

@@ -1010,4 +1010,14 @@ On a Mac with Studio ray tracing, recall **Mirror rays**. In **Photo Studio**, c
 
 Edit **Control grille → Punches…**. In the second row, choose **Ring 12 → Skip Positions (4)… → Restore All**. Four more slots appear around the dial and the total rises from 60 to 64. The 8 × 8 grid still leaves its inner 16 positions solid.
 
+### 83 Sextans Limit Gauge
+
+[Editable assembly](83%20Sextans%20Limit%20Gauge.maccad) · [Check motion](../docs/solid-modeling.md#connect-bodies-and-check-motion) · [MCP](../docs/mcp.md#check-assembly-travel)
+
+| Starting position | Closest approach at 123.37° |
+| --- | --- |
+| [![Steel pin at the front of a blue index wheel](screenshots/83-sextans-zero.png)](screenshots/83-sextans-zero.png) | [![Pin directly in front of the ground face on the fixed stop](screenshots/83-sextans-aligned.png)](screenshots/83-sextans-aligned.png) |
+
+In **Assembly Motion**, set **Index wheel** to **360°**. Use **Adaptive** with **Gap against → Ground stop**. A **0.12 mm** requirement clears the full turn. Raise it to **0.13 mm** to see a shortfall between regular samples. At **123.37°** the pin clears the stop by **0.125 mm**.
+
 See the guides for [solid modeling](../docs/solid-modeling.md), [shop drawings](../docs/shop-drawings.md), and [inspection and file exchange](../docs/inspection-and-exchange.md).

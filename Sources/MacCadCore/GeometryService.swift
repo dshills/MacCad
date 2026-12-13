@@ -1959,7 +1959,7 @@ public final class GeometryService: Sendable {
     }
 
     /// nil for general solids, zero for a minimum at an endpoint, otherwise
-    /// an interior pin or race minimum as a fraction of the signed turn.
+    /// an interior pin, race or stop minimum as a fraction of the signed turn.
     func pinOrbitStation(_ moving: Solid, past fixed: Solid, about axis: AssemblyAxis, radians: Double) async throws -> Double? {
         try await run {
             var fraction = -1.0

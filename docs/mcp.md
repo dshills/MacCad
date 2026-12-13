@@ -1000,6 +1000,8 @@ For a full turn of [Circinus](../Examples/README.md#66-circinus-rotary-dial), se
 
 On [Horologium](../Examples/README.md#71-horologium-pin-indexer), pass the **Stop pin** body ID as `clearanceBodyID` and the maximum position of **Index wheel** as `target`. Run `maccad_check_travel` with `minimumClearanceMM` of 0.24 and then 0.26. The second check returns `belowMinimum` with no overlap. Inspect the sample at 0.65222954 radians (37.37°) for the 0.25 mm gap. The first sampled violation occurs earlier.
 
+In [Sextans](../Examples/README.md#83-sextans-limit-gauge), use **Ground stop** as the clearance target. At a full turn, 0.12 mm clears and 0.13 mm reports `belowMinimum`. Find the sample at 2.15321270 radians (123.37°). Use `maccad_set_motion` and apply the preview at that position. Measure **Orbit pin** to **Ground stop** for a gap of 0.125 mm.
+
 For an internal gap, try [Antlia](../Examples/README.md#80-antlia-offset-race) with the **Offset race** ID as `clearanceBodyID` and **Index wheel** at its maximum. With `minimumClearanceMM` of 0.24 the full turn clears. At 0.26 the result is `belowMinimum`. Inspect the additional pose at 2.57209172 radians (147.37°). Use `maccad_measure` between **Orbit pin** and **Offset race** at that position to read the 0.25 mm gap.
 
 Adaptive returns one entry per consecutive pair of samples in `intervals`, with `from`, `to` and `status`. A status of `observedOverlap` means at least one endpoint had an overlap. Other intervals can still be unresolved. Quick sets `sampledOnly` to true and returns an empty interval list. See [assembly motion](solid-modeling.md#connect-bodies-and-check-motion) for the assumptions behind interval verification.

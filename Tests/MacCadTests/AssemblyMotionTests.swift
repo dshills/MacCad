@@ -318,6 +318,46 @@ final class AssemblyMotionTests: XCTestCase {
         XCTAssertEqual(AssemblyInterference.travelCoverage(away), .clear)
     }
 
+    func testOrbitingPinFindsFlatWallCornerAndThinRibBetweenPoses() async throws {
+        let service = geometry
+        let axis = AssemblyAxis(origin: .zero, direction: SIMD3(0, 0, 1))
+        let critical = 7.37 * Double.pi / 180
+        func body(_ profile: SketchDraft, turned: Double = 0) async throws -> EvaluatedBody {
+            let solids = try await service.extrude(profile, frame: SketchFrame(.xy), distance: 2)
+            let scene = try await service.scene(for: XCTUnwrap(solids.first?.solid))
+            let part = EvaluatedBody(version: BodyVersion(CADID(), CADID()), scene: scene)
+            let pose = AssemblyRigidPose(rotation: simd_quatd(angle: turned, axis: axis.direction), translation: .zero)
+            return try await pose.placed(part, using: service)
+        }
+        let pin = try await body(.circleDraft(Point2(90, 0), radius: 0.25))
+        let flat = try await body(.rectangle(Point2(90.35, -4), Point2(95, 4)), turned: critical)
+        let point = 90.35 * Point2(cos(critical), sin(critical))
+        let corner = try await body(.rectangle(point, point + Point2(6, 8)))
+        let rib = try await body(.rectangle(Point2(89, -0.05), Point2(91, 0.05)), turned: critical)
+        func travel(_ moving: EvaluatedBody, _ fixed: EvaluatedBody, _ gap: Double,
+                    _ end: Double) async throws -> [AssemblyInterference.Sample] {
+            try await AssemblyInterference.checkMotion(from: 0, to: end, moving: [moving.id],
+                sampling: .angular, gapRule: .init(minimum: gap, bodyID: nil), using: service) { angle in
+                let pose = AssemblyRigidPose(rotation: simd_quatd(angle: angle, axis: axis.direction), translation: .zero)
+                return ([try await pose.placed(moving, using: service), fixed],
+                        .init(axis: axis, placements: [moving.id: pose], translating: [], axialPosition: 0))
+            }
+        }
+        for stop in [flat, corner] {
+            let clear = try await travel(pin, stop, 0.099, .pi)
+            XCTAssertEqual(AssemblyInterference.travelCoverage(clear), .clear)
+            XCTAssertTrue(clear.contains { abs($0.value - critical) < 1e-10 })
+            let short = try await travel(stop, pin, 0.101, -.pi)
+            XCTAssertEqual(AssemblyInterference.travelCoverage(short), .belowMinimum)
+            XCTAssertTrue(short.contains { abs($0.value + critical) < 1e-10 && !$0.report.shortfalls.isEmpty })
+        }
+        let crossed = try await travel(pin, rib, 0, .pi)
+        XCTAssertEqual(AssemblyInterference.travelCoverage(crossed), .observedOverlap)
+        XCTAssertTrue(crossed.contains { abs(abs($0.value - critical) - asin(0.05 / 90)) < 1e-10 && !$0.report.overlaps.isEmpty })
+        let away = try await travel(pin, rib, 0, -.pi)
+        XCTAssertEqual(AssemblyInterference.travelCoverage(away), .clear)
+    }
+
     func testPinInsideOffsetRaceProbesFarAlignmentAndCrossingOfThinWall() async throws {
         let service = geometry
         let axis = AssemblyAxis(origin: .zero, direction: SIMD3(0, 0, 1))

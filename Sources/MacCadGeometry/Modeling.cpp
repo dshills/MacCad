@@ -11522,6 +11522,120 @@ MCGStatus mcg_clearance(const MCGShape *first, const MCGShape *second, MCGCleara
     });
 }
 
+namespace {
+struct AxialPrism {
+    TopoDS_Face trailing;
+    double depth;
+};
+
+// Parallel walls and exactly two opposed caps exclude steps, tapers
+// and cross holes. A through opening contributes its own cap wire.
+std::optional<AxialPrism> axialPrism(const TopoDS_Shape &shape, const gp_Dir &axis, double angular) {
+    const auto faces = mapShapes(shape, TopAbs_FACE);
+    if (faces.Extent() > 64 || mapShapes(shape, TopAbs_EDGE).Extent() > 256) { return std::nullopt; }
+    TopoDS_Face trailing, leading;
+    gp_Pnt start, end;
+    for (int i = 1; i <= faces.Extent(); ++i) {
+        const auto &face = TopoDS::Face(faces(i));
+        if (!isOriented(face)) { return std::nullopt; }
+        const BRepAdaptor_Surface surface(face);
+        if (surface.GetType() == GeomAbs_Cylinder) {
+            if (!surface.Cylinder().Axis().Direction().IsParallel(axis, angular)) { return std::nullopt; }
+            continue;
+        }
+        if (surface.GetType() != GeomAbs_Plane) { return std::nullopt; }
+        const auto plane = surface.Plane();
+        auto normal = plane.Axis().Direction();
+        if (face.Orientation() == TopAbs_REVERSED) { normal.Reverse(); }
+        if (std::abs(normal.Dot(axis)) <= angular) { continue; }
+        if (!normal.IsParallel(axis, angular)) { return std::nullopt; }
+        if (normal.Dot(axis) > 0) {
+            if (!leading.IsNull()) { return std::nullopt; }
+            leading = face;
+            end = plane.Location();
+        } else {
+            if (!trailing.IsNull()) { return std::nullopt; }
+            trailing = face;
+            start = plane.Location();
+        }
+    }
+    if (leading.IsNull() || trailing.IsNull()) { return std::nullopt; }
+    const double depth = gp_Vec(start, end).Dot(gp_Vec(axis));
+    if (!(depth > Precision::Confusion())) { return std::nullopt; }
+    return AxialPrism{trailing, depth};
+}
+
+double directedOrbitAngle(double angle, double sweep) {
+    angle = std::remainder(angle, 2 * kPi);
+    if (std::abs(angle) <= 1e-14) { return 0; }
+    if ((angle > 0) != (sweep > 0)) { angle += std::copysign(2 * kPi, sweep); }
+    return std::abs(angle);
+}
+
+// Axial separation is constant. Minimize the planar distance between
+// the center arc of a solid pin and the complete boundary of the cap.
+// Entering the cap crosses a segment, and a center that stays within
+// material for the whole sweep already realizes zero planar gap at start.
+double pinPolygonStation(const RoundStock &pin, const TopoDS_Shape &stop, const gp_Pnt &base,
+                         const gp_Dir &axis, double sweep) {
+    if (pin.bore || !pin.axis.IsParallel(axis, 1e-14)) { return -1; }
+    const auto prism = axialPrism(stop, axis, 1e-14);
+    if (!prism) { return -1; }
+    const gp_Vec u(axis);
+    const auto planar = [&](const gp_Pnt &point) {
+        const gp_Vec offset(base, point);
+        return offset - u * offset.Dot(u);
+    };
+    const auto p = planar(pin.start);
+    const double radius = p.Magnitude();
+    if (radius <= Precision::Confusion()) { return -1; }
+    const auto q = u.Crossed(p);
+    const auto end = p * std::cos(sweep) + q * std::sin(sweep);
+    double minimum = std::numeric_limits<double>::infinity(), fraction = 0;
+    for (TopExp_Explorer it(prism->trailing, TopAbs_EDGE); it.More(); it.Next()) {
+        const BRepAdaptor_Curve curve(TopoDS::Edge(it.Current()));
+        if (curve.GetType() != GeomAbs_Line) { return -1; }
+        const auto a = planar(curve.Value(curve.FirstParameter()));
+        const auto b = planar(curve.Value(curve.LastParameter()));
+        const double length = (b - a).Magnitude();
+        if (!(length > Precision::Confusion())) { return -1; }
+        const auto tangent = (b - a) / length;
+        const auto normal = u.Crossed(tangent);
+        const auto measure = [&](const gp_Vec &center, double station) {
+            const auto from = center - a;
+            const double distance = (from - tangent * std::clamp(from.Dot(tangent), 0.0, length)).SquareMagnitude();
+            if (distance < minimum) {
+                minimum = distance;
+                fraction = station;
+            }
+        };
+        measure(p, 0);
+        measure(end, 0);
+        const auto probe = [&](const gp_Vec &ray) {
+            if (ray.SquareMagnitude() == 0) { return; }
+            const double turn = directedOrbitAngle(std::atan2(q.Dot(ray), p.Dot(ray)), sweep);
+            if (turn <= 0 || turn >= std::abs(sweep) - 1e-14) { return; }
+            const double angle = std::copysign(turn, sweep);
+            measure(p * std::cos(angle) + q * std::sin(angle), turn / std::abs(sweep));
+        };
+        // With the closest point clamped to a vertex, the minimum is on
+        // its radial line. Inside an edge, test perpendicular extrema and
+        // both crossings of the supporting line, even for a very thin rib.
+        probe(a);
+        probe(b);
+        probe(normal);
+        probe(-normal);
+        const double offset = a.Dot(normal);
+        if (std::abs(offset) <= radius) {
+            const double chord = std::sqrt((radius - offset) * (radius + offset));
+            probe(normal * offset + tangent * chord);
+            probe(normal * offset - tangent * chord);
+        }
+    }
+    return std::isfinite(minimum) ? fraction : -1;
+}
+}
+
 // For pins and annular races parallel to the hinge the axial gap is
 // constant. The planar gap is the distance from the current center
 // separation to the interval where their radial sections intersect.
@@ -11536,21 +11650,21 @@ MCGStatus mcg_pin_orbit_station(const MCGShape *moving, const MCGShape *fixed, M
     if (!parseOriginNormal(origin, direction, base, axis)) { return status(); }
     return guarded([&] {
         const auto a = rightCylinderStock(moving->solid);
-        if (!a || !a->axis.IsParallel(axis, 1e-14)) { return status(); }
         const auto b = rightCylinderStock(fixed->solid);
-        if (!b || !b->axis.IsParallel(axis, 1e-14)) { return status(); }
+        if (!a || !b) {
+            if (a) { *fraction = pinPolygonStation(*a, fixed->solid, base, axis, radians); }
+            // In the moving stop's frame the fixed pin turns in reverse.
+            if (b) { *fraction = pinPolygonStation(*b, moving->solid, base, axis, -radians); }
+            return status();
+        }
+        if (!a->axis.IsParallel(axis, 1e-14) || !b->axis.IsParallel(axis, 1e-14)) { return status(); }
         const gp_Vec u(axis);
         const auto p = u.Crossed(gp_Vec(base, a->start));
         const auto q = u.Crossed(gp_Vec(base, b->start));
         if (p.Magnitude() <= Precision::Confusion() || q.Magnitude() <= Precision::Confusion()) { return status(); }
         const double alignment = std::atan2(u.Dot(p.Crossed(q)), p.Dot(q));
         constexpr double angular = 1e-14;
-        const auto travel = [&](double turn) {
-            turn = std::remainder(turn, 2 * kPi);
-            if (std::abs(turn) <= angular) { return 0.0; }
-            if ((turn > 0) != (radians > 0)) { turn += std::copysign(2 * kPi, radians); }
-            return std::abs(turn);
-        };
+        const auto travel = [&](double turn) { return directedOrbitAngle(turn, radians); };
         double candidate = travel(alignment);
         const double inner = std::max(a->bore - b->radius, b->bore - a->radius);
         if (inner > 0) {
@@ -11627,41 +11741,11 @@ MCGStatus mcg_slider_envelope(const MCGShape *moving, MCGPoint travel, MCGShape 
     }
     return guarded([&] {
         const auto unsupported = status(MCG_UNSUPPORTED_TOPOLOGY, "No straight extrusion along this travel axis.");
-        const auto faces = mapShapes(moving->solid, TopAbs_FACE);
-        if (faces.Extent() > 64 || mapShapes(moving->solid, TopAbs_EDGE).Extent() > 256) { return unsupported; }
         const auto delta = toVec(travel);
         const gp_Dir axis(delta);
-        constexpr double angular = 1e-12;
-        TopoDS_Face trailing, leading;
-        gp_Pnt start, end;
-        for (int i = 1; i <= faces.Extent(); ++i) {
-            const auto &face = TopoDS::Face(faces(i));
-            if (!isOriented(face)) { return unsupported; }
-            const BRepAdaptor_Surface surface(face);
-            if (surface.GetType() == GeomAbs_Cylinder) {
-                if (!surface.Cylinder().Axis().Direction().IsParallel(axis, angular)) { return unsupported; }
-                continue;
-            }
-            if (surface.GetType() != GeomAbs_Plane) { return unsupported; }
-            const auto plane = surface.Plane();
-            auto normal = plane.Axis().Direction();
-            if (face.Orientation() == TopAbs_REVERSED) { normal.Reverse(); }
-            if (std::abs(normal.Dot(axis)) <= angular) { continue; }
-            if (!normal.IsParallel(axis, angular)) { return unsupported; }
-            if (normal.Dot(axis) > 0) {
-                if (!leading.IsNull()) { return unsupported; }
-                leading = face;
-                end = plane.Location();
-            } else {
-                if (!trailing.IsNull()) { return unsupported; }
-                trailing = face;
-                start = plane.Location();
-            }
-        }
-        if (leading.IsNull() || trailing.IsNull()) { return unsupported; }
-        const double depth = gp_Vec(start, end).Dot(gp_Vec(axis));
-        if (!(depth > Precision::Confusion())) { return unsupported; }
-        BRepPrimAPI_MakePrism sweep(trailing, delta + gp_Vec(axis) * depth, true);
+        const auto prism = axialPrism(moving->solid, axis, 1e-12);
+        if (!prism) { return unsupported; }
+        BRepPrimAPI_MakePrism sweep(prism->trailing, delta + gp_Vec(axis) * prism->depth, true);
         if (!sweep.IsDone() || sweep.Shape().ShapeType() != TopAbs_SOLID) { return unsupported; }
         auto result = std::make_unique<MCGShape>();
         result->solid = sweep.Shape();
