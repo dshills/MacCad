@@ -77,6 +77,20 @@ static float studioSoftbox(float3 ray, float3 light, float2 extent, float2 direc
     return smoothstep(0.0, 0.35, forward) * coverage.x * coverage.y;
 }
 
+// The reflected room is evaluated in world space, including on a traced
+// secondary surface. The unlit gap between the ceiling and floor gives
+// curved metal a dark horizon. Broader finishes blur both transitions.
+static float3 studioMetalRoom(float3 ray, float roughness, constant StudioLighting &lighting) {
+    const float blur = roughness * roughness;
+    const float ceiling = smoothstep(0.04 - blur, 0.72 + blur, ray.z);
+    const float floor = smoothstep(0.18 - blur, 0.95 + blur, -ray.z);
+    const float3 bounce = (lighting.keyTint.rgb + lighting.fillTint.rgb) * (0.30 * ceiling + 0.095 * floor);
+    // A slim upright rim reflector breaks up broad highlights on turned parts.
+    const float rim = studioSoftbox(ray, lighting.rimDirection.xyz, float2(0.135, 1.30),
+                                    float2(1, 0), 0.035 + 0.70 * blur);
+    return bounce + lighting.rimTint.rgb * (rim * 3.8 * (1.0 - roughness));
+}
+
 static float3 studioRadiance(float3 color, float3 normal, float3 eye, float2 surface,
                              constant StudioLighting &lighting, float4 visibility, float4 reflectedScene,
                              float3 indirect = float3(0)) {
@@ -94,11 +108,16 @@ static float3 studioRadiance(float3 color, float3 normal, float3 eye, float2 sur
         const float grazing = 1.0 - saturate(dot(normal, eye));
         const float3 fresnel = mix(reflectedColor, float3(1.0), powr(grazing, 5.0));
         const float3 cards = key * lighting.keyTint.rgb + 1.45 * fill * lighting.fillTint.rgb;
-        // Trade some of the broad metal fill for the reflected sources, leaving
-        // the powder and plastic color under the direct lighting.
-        const float metalFill = surface.x * mix(0.66, 0.12, smoothstep(-0.45, 0.45, ray.z));
-        const float3 environment = 2.0 * (1.0 - 0.56 * surface.y) * fresnel * cards - shaded * metalFill;
         const float gloss = (1.0 - surface.y) * (1.0 - surface.y);
+        const float polish = surface.x * (1.0 - surface.y * surface.y);
+        const float metalFill = surface.x * mix(0.66, 0.12, smoothstep(-0.45, 0.45, ray.z));
+        float3 environment = 2.0 * (1.0 - 0.56 * surface.y) * fresnel * cards - shaded * metalFill;
+        if (polish > 0.0) {
+            // Redistribute the diffuse pedestal into reflected light. Keep
+            // the room occluded in recesses and preserve traced hit coverage.
+            const float3 room = studioMetalRoom(ray, surface.y, lighting);
+            environment += polish * (fresnel * room * visibility.w - shaded * (0.94 - metalFill));
+        }
         shaded += lighting.reflections * mix(environment, reflectedScene.rgb * fresnel - shaded, reflectedScene.a * gloss);
     }
     return shaded;

@@ -479,6 +479,37 @@ final class StudioRenderTests: XCTestCase {
         XCTAssertLessThan(black.y, try XCTUnwrap(pixels[.brushedTitanium]).y)
     }
 
+    @MainActor func testMetalRimReflectionFollowsRigAndFinish() async throws {
+        let scene = try await box()
+        var camera = Camera()
+        camera.angles = Camera.Orientation.front.angles
+        camera.fit(minimum: scene.properties.minimum, maximum: scene.properties.maximum)
+        var studio = StudioSettings(lightRotation: -70, reflections: 100)
+        studio.keyIntensity = 0
+        studio.fillIntensity = 0
+        func center(_ preset: BodyAppearancePreset, _ settings: StudioSettings) async throws -> SIMD4<UInt8> {
+            let body = ViewportPNG.Body(mesh: scene.mesh, preset: preset)
+            let shot = ViewportPNG.Snapshot(bodies: [body], camera: camera,
+                                            viewportSize: CGSize(width: 128, height: 128), studio: settings)
+            return try await Raster(ViewportPNG.image(shot, resolution: .viewport)).center
+        }
+
+        let polished = try await center(.polishedSteel, studio)
+        var off = studio
+        off.reflections = 0
+        let direct = try await center(.polishedSteel, off)
+        XCTAssertGreaterThan(Int(polished.y) - Int(direct.y), 15)
+        let plastic = try await center(.plastic, studio)
+        let plain = try await center(.plastic, off)
+        XCTAssertEqual(plain, plastic)
+        studio.rimFilter = OpaqueSRGB(255, 0, 0)
+        let red = try await center(.polishedSteel, studio)
+        XCTAssertGreaterThan(Int(red.x) - Int(red.z), 30)
+        studio.lightRotation = -35
+        let away = try await center(.polishedSteel, studio)
+        XCTAssertLessThan(Int(away.x), Int(red.x) - 30)
+    }
+
     @MainActor func testFineFinishesResolveOnlyAtCloseRange() async throws {
         let scene = try await box()
         let size = CGSize(width: 96, height: 96)
