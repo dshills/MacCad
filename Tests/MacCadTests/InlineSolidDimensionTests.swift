@@ -6,6 +6,30 @@ import XCTest
 @testable import MacCadCore
 
 final class InlineSolidDimensionTests: XCTestCase {
+    func testGearRackScrubKeepsTravelFormulaAcrossUnits() throws {
+        let values: [String: ParameterValue] = ["pitch_offset": .init(kind: .length, value: 4)]
+        var draft = ModelCommand(kind: .gearRack, amount: "").usingParameters(values)
+        draft.loadGearRack(nil, unit: .mm)
+        draft.gearTeeth = "12"
+        draft.rackBase = "3 mm * 2"
+        draft.rackTravel = "pitch_offset"
+        let travel = try XCTUnwrap(ModelNumericInput(.rackTravel, for: draft, sketchSpace: .datum))
+        _ = try travel.scrub(to: -6, unit: .mm, gesture: nil, previous: nil, in: &draft)
+        let feature = try draft.feature(unit: .mm)
+        guard case .gearRack(let rack) = feature.parameters else { return XCTFail("Expected a gear rack.") }
+        let inline = Dictionary(uniqueKeysWithValues: InlineSolidDimension.fields(of: feature.parameters).map { ($0.0, $0.2) })
+        XCTAssertEqual(inline[.rackTravel], -6)
+        XCTAssertEqual(inline[.rackBase], 6)
+
+        var reopened = ModelCommand(id: feature.id, kind: .gearRack, amount: "")
+        reopened.loadGearRack(rack, unit: .inch)
+        reopened = reopened.usingParameters(values, expressions: feature.expressions)
+        XCTAssertEqual(reopened.rackBase, "3 mm * 2")
+        XCTAssertEqual(try reopened.feature(unit: .inch), feature)
+        let moved = reopened.usingParameters(["pitch_offset": .init(kind: .length, value: 12)], expressions: feature.expressions)
+        XCTAssertEqual(try moved.resolvedGearRack(unit: .inch).travel, 2)
+    }
+
     func testSpurGearDraftRestoresToothThinningAndPhaseAcrossUnits() throws {
         let values: [String: ParameterValue] = ["pair_play": .init(kind: .length, value: 0.2),
                                                  "clocking": .init(kind: .angle, value: -.pi / 12)]

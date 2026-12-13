@@ -1,0 +1,156 @@
+import Foundation
+import MacCadSketch
+import simd
+import XCTest
+@testable import MacCad
+@testable import MacCadCore
+
+final class GearRackTests: XCTestCase {
+    func testGearRackWireFormatAndDimensionLimits() throws {
+        let encoder = JSONEncoder(), decoder = JSONDecoder()
+        let rack = try GearRackParameters(teeth: 7, module: 2, faceWidth: 8, baseThickness: 4,
+                                          toothThinning: 0.1, travel: -12.5)
+        let data = try encoder.encode(rack)
+        XCTAssertEqual(try decoder.decode(GearRackParameters.self, from: data), rack)
+        let record = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let invalid: [(String, Double, ModelInputError.Field)] = [
+            ("teeth", 1, .gearTeeth), ("teeth", 121, .gearTeeth), ("module", 0.49, .gearModule),
+            ("faceWidth", 1001, .amount), ("baseThickness", 0, .rackBase), ("baseThickness", 1001, .rackBase),
+            ("toothThinning", -0.01, .gearThinning), ("toothThinning", 0.51, .gearThinning),
+            ("travel", -10_001, .rackTravel), ("travel", 10_001, .rackTravel)
+        ]
+        for (key, value, field) in invalid {
+            var bad = record
+            bad[key] = value
+            let bytes = try JSONSerialization.data(withJSONObject: bad)
+            XCTAssertThrowsError(try decoder.decode(GearRackParameters.self, from: bytes), key) { error in
+                XCTAssertEqual((error as? ModelInputError)?.fields, [field])
+            }
+        }
+        for key in ["toothThinning", "travel", "extra"] {
+            var bad = record
+            bad[key] = NSNull()
+            let bytes = try JSONSerialization.data(withJSONObject: bad)
+            XCTAssertThrowsError(try decoder.decode(GearRackParameters.self, from: bytes), key)
+        }
+        let standard = try GearRackParameters(teeth: 4, module: 1, faceWidth: 5, baseThickness: 3)
+        let defaults = try encoder.encode(standard)
+        let keys = try XCTUnwrap(JSONSerialization.jsonObject(with: defaults) as? [String: Any]).keys
+        XCTAssertEqual(Set(keys), ["teeth", "module", "faceWidth", "baseThickness"])
+        XCTAssertEqual(try decoder.decode(GearRackParameters.self, from: defaults), standard)
+    }
+
+    func testGearRackFlanksMatchSpurPitchAndPressureAngleAtEveryTooth() throws {
+        let pinion = try SpurGearParameters(teeth: 24, module: 2, faceWidth: 8, toothThinning: 0.2)
+        let pitch = Double.pi * pinion.pitchDiameter / Double(pinion.teeth)
+        for count in [4, 5] {
+            let rack = try GearRackParameters(teeth: count, module: pinion.module, faceWidth: 8, baseThickness: 3,
+                                              toothThinning: pinion.toothThinning, travel: -3.75)
+            XCTAssertEqual(rack.circularPitch, pitch, accuracy: 1e-12)
+            XCTAssertEqual(rack.length, Double(count) * pitch, accuracy: 1e-12)
+            XCTAssertEqual(rack.overallHeight, 7.5, accuracy: 1e-12)
+            XCTAssertEqual(rack.pitchToothThickness, pinion.pitchToothThickness, accuracy: 1e-12)
+            let profile = try rack.profile(id: CADID())
+            var intersections: [Double] = []
+            for entity in profile.entities {
+                guard case .line(let a, let b) = entity.curve else { return XCTFail("Expected straight rack edges.") }
+                guard a.y * b.y < 0 else { continue }
+                let slope = (b.x - a.x) / (b.y - a.y)
+                XCTAssertEqual(atan(abs(slope)), SpurGearParameters.pressureAngle, accuracy: 1e-12)
+                intersections.append(a.x - slope * a.y)
+            }
+            intersections.sort()
+            guard intersections.count == 2 * count else { return XCTFail("Expected two pitch-line crossings per tooth.") }
+            for tooth in 0..<count {
+                let left = intersections[2 * tooth], right = intersections[2 * tooth + 1]
+                let center = rack.travel - rack.length / 2 + (Double(tooth) + 0.5) * pitch
+                XCTAssertEqual((left + right) / 2, center, accuracy: 1e-10)
+                XCTAssertEqual(right - left, pitch / 2 - pinion.toothThinning, accuracy: 1e-10)
+            }
+        }
+    }
+
+    func testGearRackTravelMovesEveryCurveAndRetainsReferences() throws {
+        let id = CADID()
+        func draft(_ teeth: Int, _ travel: Double) throws -> SketchDraft {
+            try GearRackParameters(teeth: teeth, module: 1.5, faceWidth: 8, baseThickness: 3, travel: travel).profile(id: id)
+        }
+        let original = try draft(6, 0), moved = try draft(6, 27)
+        XCTAssertEqual(moved.entities.map(\.id), original.entities.map(\.id))
+        let ids = Set(original.entities.map(\.id))
+        XCTAssertEqual(ids.count, original.entities.count)
+        for (a, b) in zip(original.entities, moved.entities) {
+            for role in [SketchRef.Role.start, .end] {
+                let before = try XCTUnwrap(a.curve.point(role)), after = try XCTUnwrap(b.curve.point(role))
+                assertDistance(after - before, Point2(27, 0), accuracy: 1e-11)
+            }
+        }
+        let extended = try draft(8, 27)
+        XCTAssertTrue(ids.isSubset(of: Set(extended.entities.map(\.id))))
+    }
+
+    func testGearRackSolidMatchesTrapezoidAreaAndTravelBoundsAtExtremes() async throws {
+        let service = geometry
+        let cases = [
+            try GearRackParameters(teeth: 2, module: 0.5, faceWidth: 0.1, baseThickness: 0.1, toothThinning: 0.125, travel: -10_000),
+            try GearRackParameters(teeth: 120, module: 5, faceWidth: 1000, baseThickness: 1000, travel: 10_000)
+        ]
+        for rack in cases {
+            let solid = try await service.gearRack(rack, id: CADID())
+            let properties = try await service.properties(of: solid)
+            // The tooth trapezoid's midpoint is 0.125 modules below the pitch line.
+            let m = rack.module, span = Double(rack.teeth) * .pi * m
+            let meanWidth = Double.pi * m / 2 - rack.toothThinning + 0.25 * m * tan(Double.pi / 9)
+            let area = span * rack.baseThickness + Double(rack.teeth) * 2.25 * m * meanWidth
+            let volume = area * rack.faceWidth
+            assertSolid(properties, volume: volume,
+                        min: SIMD3(rack.travel - span / 2, -1.25 * m - rack.baseThickness, 0),
+                        max: SIMD3(rack.travel + span / 2, m, rack.faceWidth),
+                        volumeAccuracy: max(1e-7, volume * 1e-10))
+        }
+    }
+}
+
+extension GearRackTests {
+    @MainActor func testRackCommandTravelMovesTheSameBodyAndRestoresItsLink() async throws {
+        let history = makeHistory()
+        func stroke(_ text: String) throws -> [DocumentParameter] {
+            [.init(name: "stroke", kind: .length, formula: try .init(text, unit: .mm))]
+        }
+        try await setParameters(stroke("-5 mm"), in: history)
+        let doc = try await openDocument(copyOf: history.current.package)
+        defer { doc.cancelOperations() }
+        XCTAssertTrue(doc.canBegin(.gearRack))
+        doc.beginCommand(.gearRack)
+        await doc.previewCommand {
+            $0.gearTeeth = "16"
+            $0.gearModule = "2"
+            $0.amount = "9"
+            $0.rackBase = "6"
+            $0.gearThinning = "0.15"
+            $0.rackTravel = "stroke"
+        }
+        let preview = try doc.firstPreviewBody()
+        await doc.changeAndWait { $0.rackBase = "0" }
+        XCTAssertFalse(doc.canApplyPreview)
+        XCTAssertEqual(doc.inputIssue?.fields, [.rackBase])
+        XCTAssertTrue(doc.previewBodies.first?.scene.solid === preview.scene.solid)
+        await doc.changeAndApply { $0.rackBase = "6" }
+        let feature = try XCTUnwrap(doc.selectedRecord)
+        let body = try doc.firstBody()
+        XCTAssertEqual(body.scene.properties.minimum.x, -5 - 16 * .pi, accuracy: 1e-6)
+        doc.editFeature(feature.id)
+        XCTAssertEqual(doc.command?.rackTravel, "stroke")
+        doc.cancelCommand()
+        history.open(try await history.prepareOpen(doc.part.package))
+        try await setParameters(stroke("15 mm"), in: history, checkDownstream: true)
+        let saved = try await roundTrip(history, named: "Sliding gear rack.maccad")
+        let shifted = try XCTUnwrap(saved.versions[body.version])
+        XCTAssertEqual(shifted.scene.properties.minimum.x, 15 - 16 * .pi, accuracy: 1e-6)
+        XCTAssertEqual(shifted.scene.properties.volume, body.scene.properties.volume, accuracy: 1e-6)
+        let library = try await history.captureLibraryPart(bodyID: body.id)
+        let copied = try XCTUnwrap(library.package.manifest.features.first)
+        XCTAssertNotEqual(copied.id, feature.id)
+        XCTAssertEqual(copied.outputs.first?.provenanceKey, Feature.gearRackOutputKey(for: copied.id))
+    }
+}

@@ -2066,6 +2066,18 @@ struct WorkspaceView: View {
                     .init("Pitch Tooth Thickness", .length(p.pitchToothThickness)),
                     .init("Outside Diameter", .length(p.outsideDiameter)),
                     .init("Root Diameter", .length(p.rootDiameter))]
+        case .gearRack(let p):
+            return [.init("Teeth", .count(p.teeth), input: .gearTeeth),
+                    .init("Module", .length(p.module), input: .gearModule),
+                    .init("Face Width", .length(p.faceWidth), input: .amount),
+                    .init("Base Thickness", .length(p.baseThickness), input: .rackBase),
+                    .init("Tooth Thinning", .length(p.toothThinning), input: .gearThinning),
+                    .init("Travel", .length(p.travel), input: .rackTravel),
+                    .init("Pressure Angle", .angle(GearRackParameters.pressureAngle)),
+                    .init("Circular Pitch", .length(p.circularPitch)),
+                    .init("Pitch Tooth Thickness", .length(p.pitchToothThickness)),
+                    .init("Rack Length", .length(p.length)),
+                    .init("Overall Height", .length(p.overallHeight))]
         case .sheetMetal(let p):
             return [.init("Form", .text(p.flat ? "Flat" : "Folded")),
                     .init("Thickness", .length(p.thickness), input: .amount),
@@ -3346,6 +3358,7 @@ private struct ModelingInspectorView: View {
                         else if command.kind == .fastenerBlank { fastenerBlankFields }
                         else if command.kind == .leadScrew { leadScrewFields }
                         else if command.kind == .spurGear { spurGearFields }
+                        else if command.kind == .gearRack { gearRackFields }
                         else if command.kind == .matchingNut { matchingNutFields }
                         else if command.kind == .chamfer { chamferFields }
                         else if command.variableFillet { variableFilletFields }
@@ -5618,22 +5631,59 @@ private struct ModelingInspectorView: View {
                          resolution: Result { try command.resolvedSheet(unit: document.unit).sheet })
     }
 
+    @ViewBuilder private var gearSizeFields: some View {
+        let unit = document.unit
+        let rack = command.kind == .gearRack
+        let teeth = rack ? GearRackParameters.teethRange : SpurGearParameters.teethRange
+        let module = rack ? GearRackParameters.moduleRange : SpurGearParameters.moduleRange
+        labeledDimension("Teeth", label: "Tooth count", input: .gearTeeth, maxWidth: 130)
+            .help("Choose \(teeth.lowerBound)–\(teeth.upperBound) teeth.")
+        labeledDimension("Module (\(unit.rawValue))", label: "Gear module", input: .gearModule, maxWidth: 130)
+            .help("Match the module of the mating gear. Use \(unit.formatEditableLength(module.lowerBound)) to \(unit.formatEditableLength(module.upperBound)).")
+        labeledDimension("Face Width (\(unit.rawValue))", label: "Gear face width", input: .amount, maxWidth: 130)
+            .help("Width along +Z.")
+    }
+
+    private var toothThinningField: some View {
+        labeledDimension("Tooth Thinning (\(document.unit.rawValue))", label: "Tooth thinning", input: .gearThinning, maxWidth: 130)
+            .help("Remove up to 25% of the module from each tooth at the pitch line. Thinning on both parts adds to the pair’s backlash.")
+    }
+
+    private var gearRackFields: some View {
+        let unit = document.unit
+        let rack = try? command.resolvedGearRack(unit: unit)
+        return VStack(alignment: .leading, spacing: 8) {
+            gearSizeFields
+            labeledDimension("Base Thickness (\(unit.rawValue))", label: "Rack base thickness", input: .rackBase, maxWidth: 130)
+                .help("Distance from the tooth roots to the bottom of the rack.")
+            toothThinningField
+            labeledDimension("Travel (\(unit.rawValue))", label: "Rack travel", input: .rackTravel, maxWidth: 130)
+                .help("Move the rack along X. One circular pitch moves the rack by one tooth.")
+            Text("Travel sets the center’s X coordinate. The pitch line stays at Y = 0 and the teeth point along +Y.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Divider()
+            Group {
+                LabeledContent("Pressure Angle", value: "\(ModelCommand.angleText(GearRackParameters.pressureAngle))°")
+                if let rack {
+                    LabeledContent("Circular Pitch", value: unit.formatEditableLength(rack.circularPitch))
+                    LabeledContent("Pitch Tooth Thickness", value: unit.formatEditableLength(rack.pitchToothThickness))
+                    LabeledContent("Rack Length", value: unit.formatEditableLength(rack.length))
+                    LabeledContent("Overall Height", value: unit.formatEditableLength(rack.overallHeight))
+                    LabeledContent("Rack Center", value: rack.teeth.isMultiple(of: 2) ? "Tooth gap" : "Tooth")
+                }
+            }.font(.caption).monospacedDigit()
+        }
+    }
+
     private var spurGearFields: some View {
         let unit = document.unit
         let blank = try? command.resolvedSpurGear(unit: unit, includeBore: false)
-        let teeth = SpurGearParameters.teethRange
-        let module = SpurGearParameters.moduleRange
         return VStack(alignment: .leading, spacing: 8) {
-            labeledDimension("Teeth", label: "Tooth count", input: .gearTeeth, maxWidth: 130)
-                .help("Choose \(teeth.lowerBound)–\(teeth.upperBound) teeth.")
-            labeledDimension("Module (\(unit.rawValue))", label: "Gear module", input: .gearModule, maxWidth: 130)
-                .help("Pitch diameter divided by tooth count. Use \(unit.formatEditableLength(module.lowerBound)) to \(unit.formatEditableLength(module.upperBound)).")
-            labeledDimension("Face Width (\(unit.rawValue))", label: "Gear face width", input: .amount, maxWidth: 130)
+            gearSizeFields
             labeledDimension("Bore Diameter (\(unit.rawValue))", label: "Bore diameter", input: .gearBore, maxWidth: 130)
                 .help("Leave at least 0.1 mm of material between the bore and the tooth roots.")
             Text("Enter 0 for a solid center.").font(.caption).foregroundStyle(.secondary)
-            labeledDimension("Tooth Thinning (\(unit.rawValue))", label: "Tooth thinning", input: .gearThinning, maxWidth: 130)
-                .help("Remove up to 25% of the module. The thinning of both gears adds to the pair’s backlash.")
+            toothThinningField
             labeledDimension("Phase (°)", label: "Gear phase", input: .gearPhase, maxWidth: 130)
                 .help("Rotate the first tooth by up to one turn in either direction. Positive angles turn from +X toward +Y.")
             Text("Thinning removes this much arc from each tooth at the pitch circle. Phase sets the first tooth’s angle from +X.")

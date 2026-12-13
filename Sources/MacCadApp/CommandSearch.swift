@@ -72,6 +72,7 @@ struct CommandSearch: View {
             case .thread: ("tap tapped metric unc unf unified screw bolt shaft bore helix pitch internal external left hand relief", "Create or import a cylindrical bore or shaft")
             case .leadScrew: ("leadscrew acme trapezoidal threaded shaft power screw motion left hand starts", "Finish the current edit")
             case .spurGear: ("involute cog pinion teeth module pressure angle pitch diameter bore hardware phase tooth thinning backlash clearance", "Finish the current edit")
+            case .gearRack: ("rack and pinion linear motion drive teeth module pitch pressure angle base thickness travel tooth thinning backlash clearance", "Finish the current edit")
             case .matchingNut: ("nut acme trapezoidal lead screw threaded radial clearance", "Create a Lead Screw")
             case .sheetMetal: ("bend table flange bracket channel unfold flat pattern blank K-factor DXF CSV SVG layout round punch perforation", "Finish the current edit")
             case .fastenerBlank: ("insert bolt screw smooth socket head hex allen metric unc unf hardware", "Finish the current edit")
@@ -279,6 +280,7 @@ struct CommandSearch: View {
             case .modeling(.revolve), .thinRevolve, .symmetricRevolve, .sketchRotate: "arrow.trianglehead.clockwise.rotate.90"
             case .modeling(.thread), .modeling(.leadScrew), .screwDrive: "cylinder"
             case .modeling(.spurGear): "gearshape"
+            case .modeling(.gearRack): "arrow.left.and.right"
             case .modeling(.bodyPattern), .modeling(.repeatFeature), .sketchPattern: "square.grid.3x3"
             case .modeling(.bodyMirror), .sketchMirror: "arrow.left.and.right.righttriangle.left.righttriangle.right"
             case .modeling, .addComponent, .insertReusablePart: "cube.transparent"

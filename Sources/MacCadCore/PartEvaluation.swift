@@ -6,7 +6,7 @@ import simd
 public enum ModelDiagnostics {
     public enum Command: String {
         case sketch, extrude, revolve, loft, sweep, cut, hole, boolean, fillet, chamfer, shell, draft
-        case transform, bodyScale, bodyPattern, bodyMirror, bodySplit, bodyInstance, fittedPart, thread, leadScrew, matchingNut, socketHeadFastener, spurGear, sheetMetal
+        case transform, bodyScale, bodyPattern, bodyMirror, bodySplit, bodyInstance, fittedPart, thread, leadScrew, matchingNut, socketHeadFastener, spurGear, gearRack, sheetMetal
         case repeatFeature, stepImport, open, save
     }
     public enum Phase: String { case solve, evaluate, read, write }
@@ -1574,6 +1574,10 @@ public struct PartEvaluator: Sendable {
             let solid = try await geometry.spurGear(parameters, id: feature.id)
             try publishBodies([(Feature.spurGearOutputKey(for: feature.id), try await geometry.scene(for: solid), nil)],
                               initialName: "Spur Gear", for: feature, at: index, result: &result)
+        case .gearRack(let parameters):
+            let solid = try await geometry.gearRack(parameters, id: feature.id)
+            try publishBodies([(Feature.gearRackOutputKey(for: feature.id), try await geometry.scene(for: solid), nil)],
+                              initialName: "Gear Rack", for: feature, at: index, result: &result)
         case .socketHeadFastener(let parameters):
             let solid = try await geometry.socketHeadFastener(parameters, id: feature.id)
             try publishBodies([(Feature.socketHeadFastenerOutputKey(for: feature.id), try await geometry.scene(for: solid), nil)],
@@ -2538,6 +2542,7 @@ extension Feature {
         case .thread: .thread
         case .sheetMetal: .sheetMetal
         case .spurGear: .spurGear
+        case .gearRack: .gearRack
         case .socketHeadFastener: .socketHeadFastener
         case .leadScrew: .leadScrew; case .matchingNut: .matchingNut
         case .bodyPattern: .bodyPattern; case .bodyMirror: .bodyMirror; case .bodySplit: .bodySplit; case .bodyScale: .bodyScale

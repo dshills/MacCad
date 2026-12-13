@@ -13,6 +13,7 @@ Clone or download the repository to get the complete `.maccad` packages. In MacC
 | Fold and punch stock | [Drive the Phoenix bends](#47-phoenix-folded-heat-sink) | [Clip and notch Merope](#123-merope-roller-cradle) |
 | Form a return | [Fold Maia’s open hems](#126-maia-cassette-rack) | [Curl the Calypso hinge](#130-calypso-hinge) |
 | Hollow curved stock | [Shell the Polaris dome](#124-polaris-sensor-dome) | [Open both ends of Adhara](#127-adhara-spherical-coupling) |
+| Drive two racks | [Slide two racks past a pinion](#144-mintaka-opposed-racks) | [Gear Rack](../docs/solid-modeling.md#build-a-gear-rack) |
 | Adjust gear clearance | [Turn three satellites together](#143-procyon-satellite-gears) | [Tooth Thinning and Phase](../docs/solid-modeling.md#set-tooth-clearance-and-phase) |
 | Model a spur gear | [Widen a meshing pair](#142-mizar-spur-drive) | [Spur Gear](../docs/solid-modeling.md#build-a-spur-gear) |
 | Center a partial turn | [Widen six curved shoes](#141-deneb-segmented-chuck) | [Symmetric Revolve](../docs/solid-modeling.md#center-a-revolve-on-the-sketch) |
@@ -1767,3 +1768,15 @@ In **Model → Parameters…**, change `vane_wall` from **1.6 mm to 4.8 mm**. Pr
 1. Open a copy and look down from **Top**. Find the six pockets in the central gear and the three in each satellite.
 2. In **Model → Parameters…**, change `sun_angle` from **0° to 15°** and `flank_trim` from **0.1 to 0.45 mm**. Preview and apply together.
 3. The sun advances 15°. Each satellite turns 30° clockwise about its fixed shaft. Check the sun against each satellite. The closest gaps grow from **0.094 to 0.423 mm** in these two poses.
+
+### 144 Mintaka Opposed Racks
+
+[Editable rack drive](144%20Mintaka%20Opposed%20Racks.maccad) · [Build a gear rack](../docs/solid-modeling.md#build-a-gear-rack) · [MCP](../docs/mcp.md#create-and-edit-a-gear-rack)
+
+| Centered | 20 mm stroke |
+| --- | --- |
+| [![Gold pinion between two blue racks on a dark carriage](screenshots/144-mintaka.png)](screenshots/144-mintaka.png) | [![Front rack extended to the right and rear rack to the left](screenshots/144-mintaka-extended.png)](screenshots/144-mintaka-extended.png) |
+
+1. Open a copy and choose **Top**. The two racks start with their ends aligned.
+2. In **Model → Parameters…**, change `stroke` from **0 to 20 mm**. The front rack slides 20 mm right. The rear rack slides 20 mm left. The 24-tooth pinion turns about **47.75°** counterclockwise.
+3. Try **−20 mm**. The racks trade places along their guides. The pinion clears both racks by about **0.113 mm** in all three positions.

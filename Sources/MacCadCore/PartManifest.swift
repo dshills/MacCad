@@ -1507,6 +1507,11 @@ public struct PartManifest: Codable, Equatable, Sendable {
                     output.disposition == .create && output.sweepCaps == nil
                         && output.provenanceKey == Feature.spurGearOutputKey(for: feature.id)
                 }) else { throw invalidRoles() }
+            case .gearRack:
+                guard feature.inputs.isEmpty, feature.outputs.count <= 1, feature.outputs.allSatisfy({ output in
+                    output.disposition == .create && output.sweepCaps == nil
+                        && output.provenanceKey == Feature.gearRackOutputKey(for: feature.id)
+                }) else { throw invalidRoles() }
             case .socketHeadFastener:
                 guard feature.inputs.isEmpty, feature.outputs.count <= 1, feature.outputs.allSatisfy({ output in
                     output.disposition == .create && output.sweepCaps == nil

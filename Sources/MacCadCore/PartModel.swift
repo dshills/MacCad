@@ -2625,6 +2625,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case sketch(SketchParameters), extrude(ExtrudeParameters), revolve(RevolveParameters), hole(HoleParameters), thread(ThreadParameters)
         case sheetMetal(SheetMetalParameters)
         case spurGear(SpurGearParameters)
+        case gearRack(GearRackParameters)
         case socketHeadFastener(SocketHeadFastenerParameters)
         case leadScrew(LeadScrewParameters), matchingNut(MatchingNutParameters)
         case loft, hollowLoft(wallThickness: Double), loftOnBody(LoftOnBodyParameters), sweep(SweepParameters)
@@ -2644,6 +2645,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
             case .thread: "Thread"
             case .sheetMetal: "Sheet Metal"
             case .spurGear: "Spur Gear"
+            case .gearRack: "Gear Rack"
             case .socketHeadFastener: "Socket Head Fastener Blank"
             case .leadScrew: "Lead Screw"; case .matchingNut: "Matching Nut"
             case .boolean(let operation, _): "Boolean \(operation.title)"
@@ -2688,6 +2690,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
     public static func fittedPartOutputKey(for feature: CADID) -> String { "fit/\(feature)" }
     static func sheetMetalOutputKey(for feature: CADID) -> String { "sheet-metal/\(feature)" }
     static func spurGearOutputKey(for feature: CADID) -> String { "spur-gear/\(feature)" }
+    static func gearRackOutputKey(for feature: CADID) -> String { "gear-rack/\(feature)" }
     static func socketHeadFastenerOutputKey(for feature: CADID) -> String { "socket-head-fastener/\(feature)" }
     static func leadScrewOutputKey(for feature: CADID) -> String { "lead-screw/\(feature)" }
     static func matchingNutOutputKey(for feature: CADID) -> String { "matching-nut/\(feature)" }
@@ -3140,6 +3143,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case "thread": parameters = .thread(try object.get("parameters"))
         case "sheetMetal": parameters = .sheetMetal(try object.get("parameters"))
         case "spurGear": parameters = .spurGear(try object.get("parameters"))
+        case "gearRack": parameters = .gearRack(try object.get("parameters"))
         case "socketHeadFastener": parameters = .socketHeadFastener(try object.get("parameters"))
         case "leadScrew": parameters = .leadScrew(try object.get("parameters"))
         case "matchingNut": parameters = .matchingNut(try object.get("parameters"))
@@ -3234,6 +3238,7 @@ public struct Feature: Identifiable, Codable, Equatable, Sendable {
         case .thread(let p): try encodePayload("thread", p)
         case .sheetMetal(let p): try encodePayload("sheetMetal", p)
         case .spurGear(let p): try encodePayload("spurGear", p)
+        case .gearRack(let p): try encodePayload("gearRack", p)
         case .socketHeadFastener(let p): try encodePayload("socketHeadFastener", p)
         case .leadScrew(let p): try encodePayload("leadScrew", p)
         case .matchingNut(let p): try encodePayload("matchingNut", p)

@@ -1848,16 +1848,23 @@ public final class GeometryService: Sendable {
     }
 
     func spurGear(_ parameters: SpurGearParameters, id: CADID) async throws -> Solid {
-        let profile = try parameters.profile(id: id)
+        try await gearSolid(parameters.profile(id: id), width: parameters.faceWidth, keyPrefix: Feature.spurGearOutputKey(for: id))
+    }
+
+    func gearRack(_ parameters: GearRackParameters, id: CADID) async throws -> Solid {
+        try await gearSolid(parameters.profile(id: id), width: parameters.faceWidth, keyPrefix: Feature.gearRackOutputKey(for: id))
+    }
+
+    private func gearSolid(_ profile: SketchDraft, width: Double, keyPrefix: String) async throws -> Solid {
         // A tooth-count edit changes the profile hash. Key the two end faces
         // by feature so attachments still resolve when the number of teeth changes.
         func key(_ side: String) -> String {
-            let bytes = Data("spur-gear/\(id)/\(side)".utf8)
+            let bytes = Data("\(keyPrefix)/\(side)".utf8)
             return "shape/\(bytes.sha256Hex)"
         }
         let caps = SweepCapKeys(start: key("start"), end: key("end"))
         let bodies = try await profileSweep(profile, outputs: [], fixedCaps: caps) { curves, count, out in
-            mcg_extrude(curves, count, SketchFrame(.xy).native, 0, parameters.faceWidth, MCG_SWEEP_NEW_BODY, out)
+            mcg_extrude(curves, count, SketchFrame(.xy).native, 0, width, MCG_SWEEP_NEW_BODY, out)
         }
         guard bodies.count == 1, let gear = bodies.first else {
             throw GeometryFailure(.invalidShape, "The gear profile must form one solid.", fields: .gearModule)

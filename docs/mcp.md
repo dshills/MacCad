@@ -587,6 +587,29 @@ In a new document, pass these steps to `maccad_preview_plan`. Two identical 24-t
 
 Each gear reports `toothThinningMM`, `phaseDegrees` and `pitchToothThicknessMM`. Here the pitch thickness is π − 0.1 ≈ 3.0416 mm per tooth. The two reductions give 0.2 mm of nominal circumferential backlash at the pitch circles. The [clearance check](#check-clearances-between-groups) measures the closest gap in this pose. The 20° model uses fitted involute flanks and simple roots. Verify tooth clearance through rotation, root geometry and tolerances independently before manufacture.
 
+### Create and edit a gear rack
+
+Call `maccad_gear_rack` with the document and current revision, or use it in `maccad_preview_plan`. The rack runs along X with its pitch line at Y = 0, teeth pointing toward +Y and face width extending along +Z. The signed `travel` sets the X coordinate of its midpoint. With an even tooth count a gap sits at that midpoint.
+
+This plan places a 24-tooth pinion over a 16-tooth rack. Both use module 2 and a 20° pressure angle. The pinion center sits one pitch radius (24 mm) above the rack's pitch line.
+
+```json
+[
+  {"command":"maccad_gear_rack","as":"rack",
+   "arguments":{"teeth":16,"module":2,"faceWidth":8,"baseThickness":4,"toothThinning":0.1}},
+  {"command":"maccad_spur_gear","as":"pinion",
+   "arguments":{"teeth":24,"module":2,"faceWidth":8,"boreDiameter":10,"toothThinning":0.1}},
+  {"command":"maccad_move_body","arguments":{"body":"$pinion.bodyID","translationMM":[0,24,0]}},
+  {"command":"maccad_check_clearances","arguments":{"bodyIDs":["$rack.bodyID","$pinion.bodyID"]}}
+]
+```
+
+In the rack's result, `circularPitchMM` is π × module, about 6.2832 mm. The rack spans 16 pitches, so `lengthMM` is about 100.531 mm. The 4 mm base extends below the tooth roots at Y = −2.5 mm, giving an `overallHeightMM` of 8.5 mm. Each tooth measures about 3.0416 mm at the pitch line (`pitchToothThicknessMM`).
+
+Choose 2–120 whole teeth, a module of 0.5–5 mm and a `faceWidth` and `baseThickness` of 0.1–1,000 mm each. Optional `travel` accepts −10,000 to 10,000 mm. Optional `toothThinning` reduces the total thickness per tooth by up to one quarter of the module. Both default to zero. The `formulas` object accepts all six input names. Use a unitless number for `teeth` and lengths for the other five.
+
+To try another position, set the rack's `travel` to 6.283185307 mm and the pinion's `phaseDegrees` to 15. This advances each by one tooth. These are independent settings. For an in-place edit, pass the saved rack feature ID as `replace`, omit `componentID` and resend the full definition. Keep any desired formulas or explicitly clear them with `"formulas":{}`.
+
 ### Match fasteners and holes
 
 Call `maccad_hardware_catalog` without a document to read all 16 sizes, or filter by `series` (`metricCoarse`, `unc`, `unf`) or `size`. Each row gives the nominal diameter, pitch, clearance and tap-drill diameters, head diameter and height, socket width across flats and socket depth in millimeters. A catalog query can also run inside a modeling plan.

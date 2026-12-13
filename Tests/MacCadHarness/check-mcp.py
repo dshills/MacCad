@@ -95,7 +95,7 @@ def check(client, scratch):
             "maccad_parts_list", "maccad_export_parts_list_csv",
             "maccad_exploded_view", "maccad_export_exploded_pdf", "maccad_measure_geometry", "maccad_manufacturing_checks",
             "maccad_get_draft_walls", "maccad_draft_faces",
-            "maccad_sweep", "maccad_spur_gear",
+            "maccad_sweep", "maccad_spur_gear", "maccad_gear_rack",
             "maccad_align_body",
             "maccad_trace_dependencies", "maccad_compare_feature",
             "maccad_list_parameters", "maccad_edit_parameter",
@@ -233,6 +233,7 @@ def check(client, scratch):
     check_body_placement(client, scratch)
     check_hardware(client, scratch)
     check_spur_gear(client, scratch)
+    check_gear_rack(client, scratch)
     check_fitted_parts(client, scratch)
     check_historical_insertion(client, scratch)
     check_linked_instances(client, scratch)
@@ -2861,6 +2862,65 @@ def check_spur_gear(client, scratch):
     assert saved["bodies"] == [opened]
     feature = client.call("get_model", document=saved["id"])["manifest"]["features"][-1]
     assert feature["id"] == gear["featureID"] and len(feature["expressions"]) == 4
+    client.call("close_document", document=saved["id"])
+
+
+def check_gear_rack(client, scratch):
+    doc = client.call("new_document")["id"]
+
+    def call(tool, **args):
+        return client.call(tool, document=doc, **args)
+
+    def preview(tool, status="ready", **args):
+        revision = call("get_model")["document"]["revision"]
+        return wait_for_plan(client, doc, call(tool, revision=revision, **args), status)
+
+    def travel(value):
+        return dict(name="rack_offset", kind="length", formula=dict(text=f"{value} mm", lengthUnit="mm"))
+
+    rack = dict(teeth=16, module=2, faceWidth=8, baseThickness=4, toothThinning=0.1)
+    preview("gear_rack", "failed", **dict(rack, toothThinning=0.51))
+    preview("gear_rack", "failed", **rack, formulas={"travel": "10001 mm"})
+    steps = [
+        {"command": "maccad_set_parameters", "arguments": {"parameters": [travel(-3)]}},
+        {"command": "maccad_gear_rack", "as": "rack", "arguments": {
+            "teeth": 12, "module": 1, "faceWidth": 5, "baseThickness": 3,
+            "formulas": {"teeth": "8 * 2", "module": "2 mm", "faceWidth": "8 mm", "baseThickness": "4 mm",
+                         "travel": "rack_offset", "toothThinning": "0.1 mm"}}},
+    ]
+    plan = preview("preview_plan", steps=steps)
+    record = plan["results"][-1]
+    length = 16 * 2 * math.pi
+    assert record["teeth"] == 16 and record["travelMM"] == -3 and record["baseThicknessMM"] == 4, record
+    assert math.isclose(record["lengthMM"], length) and math.isclose(record["circularPitchMM"], 2 * math.pi)
+    assert math.isclose(record["pitchToothThicknessMM"], math.pi - 0.1) and record["overallHeightMM"] == 8.5
+    applied = call("apply_plan", planId=plan["planId"])
+    (original,) = applied["bodies"]
+    assert original["id"] == record["bodyID"] and original["solidCount"] == 1
+    assert_body_bounds(original, [-3 - length/2, -6.5, 0], [-3 + length/2, 2, 8])
+    # The mean width of a trapezoidal tooth occurs 0.25 mm below its pitch line.
+    tooth_area = 4.5 * (math.pi - 0.1 + 0.5 * math.tan(math.radians(20)))
+    assert math.isclose(original["volumeMM3"], 8 * (length * 4 + 16 * tooth_area))
+
+    (moved,) = call("set_parameters", revision=applied["revision"], parameters=[travel(7.5)])["bodies"]
+    assert moved["id"] == original["id"] and math.isclose(moved["volumeMM3"], original["volumeMM3"])
+    assert_body_bounds(moved, [7.5 - length/2, -6.5, 0], [7.5 + length/2, 2, 8])
+    preview("spur_gear", "failed", replace=record["featureID"], teeth=24, module=2, faceWidth=8, formulas={})
+    replacement = dict(rack, baseThickness=6, travel=7.5, replace=record["featureID"])
+    preview("gear_rack", "failed", **replacement)
+    proposal = preview("gear_rack", **replacement, formulas={})
+    assert proposal["results"][0]["featureID"] == record["featureID"]
+    accepted = call("apply_plan", planId=proposal["planId"])
+    (thicker,) = accepted["bodies"]
+    assert thicker["id"] == moved["id"] and math.isclose(thicker["volumeMM3"] - moved["volumeMM3"], 2 * length * 8)
+    assert call("history", revision=accepted["revision"], action="undo")["bodies"] == [moved]
+    path = str(scratch / "Gear rack.maccad")
+    call("save_document", path=path)
+    call("close_document")
+    saved = client.call("open_document", path=path)
+    assert saved["bodies"] == [moved]
+    feature = client.call("get_model", document=saved["id"])["manifest"]["features"][-1]
+    assert feature["type"] == "gearRack" and feature["id"] == record["featureID"] and len(feature["expressions"]) == 6
     client.call("close_document", document=saved["id"])
 
 

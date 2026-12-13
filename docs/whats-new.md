@@ -1,10 +1,14 @@
 # What’s new in MacCad
 
-[README](../README.md) · [All 143 examples](../Examples/README.md) · [MCP guide](mcp.md)
+[README](../README.md) · [All 144 examples](../Examples/README.md) · [MCP guide](mcp.md)
 
 These exercises use the models and app from the same [source checkout](development.md#build-and-test). The packaged release may be older. Duplicate the entire `.maccad` package in Finder and open the copy with **File → Open**. To change a named dimension, choose **Model → Parameters…**, edit the value, then **Preview → Apply**.
 
 [Sheet metal](#roll-a-hinge-and-check-its-blank) · [Loft and Shell](#change-a-passage-while-keeping-its-connections-fixed) · [Motion](#catch-a-tight-spot-between-sampled-positions) · [Variants](#compare-two-versions-of-a-part) · [Studio](#save-the-shot-and-reproduce-it) · [MCP](#automate-the-same-checks)
+
+## Drive two racks with one pinion
+
+[Gear Rack](solid-modeling.md#build-a-gear-rack) creates an editable row of teeth with a backing plate. Open [Mintaka Opposed Racks](../Examples/README.md#144-mintaka-opposed-racks) and change the stroke to send the two racks in opposite directions.
 
 ## Adjust gear clearance and phase
 

@@ -655,6 +655,9 @@ extension Feature.Parameters {
                 if punch.kind == .window || punch.kind.isNotch { fields += [(.punchLength(punch.id), .length), (.punchWidth(punch.id), .length)] }
             }
             return fields
+        case .gearRack:
+            return [(.gearTeeth, .number), (.gearModule, .length), (.amount, .length),
+                    (.rackBase, .length), (.gearThinning, .length), (.rackTravel, .length)]
         case .spurGear:
             return [(.gearTeeth, .number), (.gearModule, .length), (.amount, .length),
                     (.gearBore, .length), (.gearThinning, .length), (.gearPhase, .angle)]
@@ -909,6 +912,12 @@ extension Feature.Parameters {
                                                         bendDegrees: bends, flat: p.flat, punches: punches, bendRadii: radii,
                                                         bendKFactors: factors, bendAllowances: allowances,
                                                         bendDeductions: deductions, runBasis: p.runBasis))
+        case .gearRack(let p):
+            let teeth = try count(.gearTeeth, p.teeth, message: "Enter a whole number of teeth.")
+            return .gearRack(try GearRackParameters(teeth: teeth, module: value(.gearModule, p.module),
+                                                    faceWidth: value(.amount, p.faceWidth), baseThickness: value(.rackBase, p.baseThickness),
+                                                    toothThinning: value(.gearThinning, p.toothThinning),
+                                                    travel: value(.rackTravel, p.travel)))
         case .spurGear(let p):
             let teeth = try count(.gearTeeth, p.teeth, message: "Enter a whole number of teeth.")
             return .spurGear(try SpurGearParameters(teeth: teeth, module: value(.gearModule, p.module),

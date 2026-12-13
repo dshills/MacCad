@@ -21,23 +21,41 @@ extension MacCadMCP {
         "toothThinning": .gearThinning, "phaseDegrees": .gearPhase
     ]
 
-    static var spurGearTool: Tool {
-        let teeth = SpurGearParameters.teethRange
-        let module = SpurGearParameters.moduleRange
-        let width = SpurGearParameters.faceWidthRange
+    private static let rackFields: [String: ModelInputError.Field] = [
+        "teeth": .gearTeeth, "module": .gearModule, "faceWidth": .amount, "baseThickness": .rackBase,
+        "toothThinning": .gearThinning, "travel": .rackTravel
+    ]
+
+    private static func gearArguments(teeth: ClosedRange<Int>, module: ClosedRange<Double>, width: ClosedRange<Double>,
+                                      fields: [String: ModelInputError.Field]) -> Object {
         let thinning = SpurGearParameters.toothThinningRange(module: module.upperBound)
+        return ["revision": integer, "name": string, "componentID": string, "replace": string,
+                "teeth": ["type": "integer", "minimum": teeth.lowerBound, "maximum": teeth.upperBound] as Object,
+                "module": ["type": "number", "minimum": module.lowerBound, "maximum": module.upperBound] as Object,
+                "faceWidth": ["type": "number", "minimum": width.lowerBound, "maximum": width.upperBound] as Object,
+                "toothThinning": ["type": "number", "minimum": thinning.lowerBound, "maximum": thinning.upperBound] as Object,
+                "formulas": modelingObject(fields.mapValues { _ in string }, requiring: [])]
+    }
+
+    static var spurGearTool: Tool {
+        var arguments = gearArguments(teeth: SpurGearParameters.teethRange, module: SpurGearParameters.moduleRange,
+                                      width: SpurGearParameters.faceWidthRange, fields: gearFields)
         let phase = SpurGearParameters.phaseRange
+        arguments["boreDiameter"] = ["type": "number", "minimum": 0] as Object
+        arguments["phaseDegrees"] = ["type": "number", "minimum": phase.lowerBound * 180 / .pi,
+                                     "maximum": phase.upperBound * 180 / .pi] as Object
         return tool("spur_gear", "Preview a 20° spur gear at the local XY origin, width along +Z. Use mm for module, faceWidth and boreDiameter. A zero or omitted bore gives a solid center. A bore must be at least 0.002 mm and leave 0.1 mm radially below the roots. Optional toothThinning reduces total tooth thickness at pitch in mm by up to one quarter of the module. Optional phaseDegrees turns the first tooth counterclockwise from +X about +Z. Both default to zero. Supply replace with an enabled gear feature ID and the full definition to edit. Resend formulas to keep them, or send an empty formulas object to clear them.",
-                    ["revision": integer, "name": string, "componentID": string, "replace": string,
-                     "teeth": ["type": "integer", "minimum": teeth.lowerBound, "maximum": teeth.upperBound] as Object,
-                     "module": ["type": "number", "minimum": module.lowerBound, "maximum": module.upperBound] as Object,
-                     "faceWidth": ["type": "number", "minimum": width.lowerBound, "maximum": width.upperBound] as Object,
-                     "boreDiameter": ["type": "number", "minimum": 0] as Object,
-                     "toothThinning": ["type": "number", "minimum": thinning.lowerBound, "maximum": thinning.upperBound] as Object,
-                     "phaseDegrees": ["type": "number", "minimum": phase.lowerBound * 180 / .pi,
-                                      "maximum": phase.upperBound * 180 / .pi] as Object,
-                     "formulas": modelingObject(gearFields.mapValues { _ in string }, requiring: [])],
-                    requiring: ["revision", "teeth", "module", "faceWidth"])
+                    arguments, requiring: ["revision", "teeth", "module", "faceWidth"])
+    }
+
+    static var gearRackTool: Tool {
+        var arguments = gearArguments(teeth: GearRackParameters.teethRange, module: GearRackParameters.moduleRange,
+                                      width: GearRackParameters.faceWidthRange, fields: rackFields)
+        let base = GearRackParameters.baseThicknessRange, travel = GearRackParameters.travelRange
+        arguments["baseThickness"] = ["type": "number", "minimum": base.lowerBound, "maximum": base.upperBound] as Object
+        arguments["travel"] = ["type": "number", "minimum": travel.lowerBound, "maximum": travel.upperBound] as Object
+        return tool("gear_rack", "Preview a 20° gear rack along X with pitch line at Y=0, tips toward +Y and faceWidth along +Z. Enter lengths in mm. baseThickness extends below the roots. Optional travel shifts the rack center along X. Optional toothThinning reduces total tooth thickness at pitch by up to one quarter of the module. Both default to zero. Use formulas for any dimension. To edit, supply replace with an enabled rack feature ID and the complete definition. Resend formulas to keep them or send an empty formulas object to clear them.",
+                    arguments, requiring: ["revision", "teeth", "module", "faceWidth", "baseThickness"])
     }
 
     func spurGear(_ args: Arguments, in part: PartEvaluation, componentID: CADID?) throws -> Feature {
@@ -45,22 +63,38 @@ extension MacCadMCP {
         let gear = try SpurGearParameters(teeth: args.required("teeth"), module: args.required("module"),
                                           faceWidth: args.required("faceWidth"), boreDiameter: args.optional("boreDiameter") ?? 0,
                                           toothThinning: args.optional("toothThinning") ?? 0, phase: phase * .pi / 180)
+        return try gearFeature(.spurGear(gear), fields: Self.gearFields, args: args, in: part, componentID: componentID)
+    }
+
+    func gearRack(_ args: Arguments, in part: PartEvaluation, componentID: CADID?) throws -> Feature {
+        let rack = try GearRackParameters(teeth: args.required("teeth"), module: args.required("module"),
+                                          faceWidth: args.required("faceWidth"), baseThickness: args.required("baseThickness"),
+                                          toothThinning: args.optional("toothThinning") ?? 0, travel: args.optional("travel") ?? 0)
+        return try gearFeature(.gearRack(rack), fields: Self.rackFields, args: args, in: part, componentID: componentID)
+    }
+
+    private func gearFeature(_ parameters: Feature.Parameters, fields: [String: ModelInputError.Field],
+                             args: Arguments, in part: PartEvaluation, componentID: CADID?) throws -> Feature {
         var feature: Feature
         if let id: CADID = try args.optional("replace") {
             guard args.values["componentID"] == nil, let prior = part.package.manifest.features.first(where: { $0.id == id }),
-                  prior.enabled, case .spurGear = prior.parameters else {
-                throw MCPFailure("Choose an enabled spur gear and omit componentID during replacement.")
+                  prior.enabled else {
+                throw MCPFailure("Choose an enabled feature and omit componentID during replacement.")
+            }
+            switch (prior.parameters, parameters) {
+            case (.spurGear, .spurGear), (.gearRack, .gearRack): break
+            default: throw MCPFailure("Choose a saved \(parameters.title) feature to edit.")
             }
             guard prior.expressions.isEmpty || args.values["formulas"] != nil else {
-                throw MCPFailure("Include the gear formulas to keep or supply an empty formulas object to clear them.")
+                throw MCPFailure("Include the formulas to keep or supply an empty formulas object to clear them.")
             }
             feature = prior
-            feature.parameters = .spurGear(gear)
+            feature.parameters = parameters
         } else {
             let owner = try componentOwner(args, in: part, fallback: componentID)
-            feature = Feature(.spurGear(gear), inputs: [], componentID: owner)
+            feature = Feature(parameters, inputs: [], componentID: owner)
         }
-        feature.expressions = try dimensionExpressions(args, parameters: feature.parameters, fields: Self.gearFields)
+        feature.expressions = try dimensionExpressions(args, parameters: parameters, fields: fields)
         if let name: String = try args.optional("name") { feature.name = name }
         return feature
     }
