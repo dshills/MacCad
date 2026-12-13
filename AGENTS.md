@@ -6,6 +6,12 @@ For parallel focused hosted tests, run `Scripts/build-occt.sh --ensure` once bef
 
 Reuse one development app bundle for native walkthroughs and use a disposable copy of the document. Quit the instances you start for testing. Keep new scratch builds temporary and run `python3 Scripts/prune-build-cache.py` after a batch of ad hoc probes.
 
+## Visual design is a core priority
+
+MacCad’s visual design is Davin’s favorite part of the app. Preserve its distinctive look and take opportunities to improve it as part of everyday feature work. Give the modeling workspace as much care as the finished render. Keep edges crisp, selections easy to follow, and dimensions legible against the model.
+
+Look for ways to make Photo Studio lighting, reflections, and shadows more realistic, expand the range of model materials and finishes, and introduce new views that help users understand or present a design. When changing visuals, inspect the result in the native app with a representative model and share a screenshot at the milestone.
+
 ## MacCad documentation
 
 Keep `README.md` short with the project overview, quick start, guide links, and representative screenshots. Put feature instructions and details in the appropriate guide under `docs/`. Link any new guide from the README.
