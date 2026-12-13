@@ -11,12 +11,13 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
     /// Pattern pitches and angles always use the developed sheet axes.
     public struct Punch: Identifiable, Equatable, Codable, Sendable {
         public enum Kind: String, Codable, Sendable {
-            case round, slotAlong, slotAcross, window, hexagon, notch, vNotch, endNotch, endVNotch
+            case round, slotAlong, slotAcross, window, hexagon, notch, vNotch, endNotch, endVNotch, cornerClip
 
-            public var isEndNotch: Bool { self == .endNotch || self == .endVNotch }
+            public var isEndNotch: Bool { self == .endNotch || self == .endVNotch || self == .cornerClip }
             public var isVNotch: Bool { self == .vNotch || self == .endVNotch }
             public var isNotch: Bool { self == .notch || self == .vNotch || isEndNotch }
-            fileprivate var polygonalCore: Bool { self == .hexagon || isVNotch }
+            public var usesDiamond: Bool { isVNotch || self == .cornerClip }
+            fileprivate var polygonalCore: Bool { self == .hexagon || usesDiamond }
         }
         /// Counts include the seed. Columns follow the run and rows follow sheet width.
         public struct Grid: Equatable, Codable, Sendable {
@@ -178,6 +179,8 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             case .hexagon: Point2(diameter / sqrt(3.0), diameter / 2)
             case .slotAlong: Point2((centerDistance ?? 0) / 2, 0)
             case .slotAcross: Point2(0, (centerDistance ?? 0) / 2)
+            // At a corner only one quadrant of the diamond cuts the sheet.
+            case .cornerClip: Point2(windowLength ?? 0, windowWidth ?? 0)
             // The notch tool straddles an edge. Only the inside half cuts stock.
             case .notch, .vNotch, .endNotch, .endVNotch: Point2(((windowLength ?? 0) - diameter) / 2, (windowWidth ?? 0) - cornerRadius)
             case .window: Point2(((windowLength ?? diameter) - diameter) / 2, ((windowWidth ?? diameter) - diameter) / 2)
@@ -203,7 +206,7 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         /// Distance to the polygon, segment or point before rounding.
         public func coreDistance(fromOffset p: Point2) -> Double {
             let q = Self.rotate(p, by: -rotation), span = halfSpan
-            if kind.isVNotch {
+            if kind.usesDiamond {
                 // Mirror the cutter across the stock edge. In the first
                 // quadrant its nearest side joins the mouth and the tip.
                 let x = abs(q.x), y = abs(q.y)
@@ -225,7 +228,7 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
 
         private var coreVertices: [Point2] {
             if kind == .hexagon { return hexagonOffsets }
-            if kind.isVNotch {
+            if kind.usesDiamond {
                 let h = halfSpan
                 return [Point2(h.x, 0), Point2(0, h.y), Point2(-h.x, 0), Point2(0, -h.y)].map { Self.rotate($0, by: rotation) }
             }
@@ -283,6 +286,11 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         /// clockwise relative to its own edge tangent.
         public func notchEdges(at center: Point2) -> [Curve] {
             guard kind.isNotch else { return [] }
+            if kind == .cornerClip {
+                let onSide = center + Point2(center.x == 0 ? halfSpan.y : -halfSpan.y, 0)
+                let onEnd = center + Point2(0, center.y == 0 ? halfSpan.x : -halfSpan.x)
+                return [(center.x == 0) == (center.y == 0) ? .line(onEnd, onSide) : .line(onSide, onEnd)]
+            }
             let tangent = kind.isEndNotch ? Point2(0, center.x == 0 ? -1 : 1) : Point2(center.y == 0 ? 1 : -1, 0)
             let inward = Point2(-tangent.y, tangent.x)
             let r = cornerRadius, h = halfSpan
@@ -568,6 +576,9 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             guard (1...tangents.count).contains(seed.run) else {
                 throw ModelInputError("Choose an existing straight run for each punch.", fields: .profile)
             }
+            if seed.kind == .cornerClip && (seed.across != 0 || seed.grid != nil || seed.ring != nil) {
+                throw ModelInputError("Place each corner clip on a free corner. Set along and across to zero and omit patterns.", fields: .profile)
+            }
             if seed.kind.isEndNotch {
                 let atStart = seed.alongReference == .start || seed.alongReference == .outsideStart
                 guard seed.along == 0, seed.run == (atStart ? 1 : tangents.count),
@@ -587,11 +598,12 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
         })
         for (i, punch) in cutouts.enumerated() {
             if punch.kind.isNotch {
-                if punch.kind.isVNotch && punch.diameter != 0 {
-                    throw ModelInputError("Set the diameter to zero for a V-notch.", fields: .profile)
+                if punch.kind.usesDiamond && punch.diameter != 0 {
+                    throw ModelInputError("Set the diameter to zero for a V-notch or corner clip.", fields: .profile)
                 }
                 guard let length = punch.windowLength, let depth = punch.windowWidth,
-                      length >= 0.02, depth >= 0.02, depth <= (punch.kind.isEndNotch ? tangents[punch.run - 1] : width) - 0.01,
+                      length >= 0.02, punch.kind != .cornerClip || length <= width - 0.01,
+                      depth >= 0.02, depth <= (punch.kind.isEndNotch ? tangents[punch.run - 1] : width) - 0.01,
                       depth >= punch.cornerRadius + 0.01,
                       length == punch.diameter || length >= punch.diameter + 0.02 else {
                     throw ModelInputError("Leave 0.01 mm at each straight side and the opposite edge. For a U-slot set the diameter equal to the notch length. Otherwise leave at least 0.02 mm of straight bottom.", fields: .profile)
@@ -613,7 +625,7 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             let x = margin + span.x, y = margin + span.y
             let squareCorners = (punch.kind == .window || punch.kind.isNotch) && punch.diameter == 0
             let reachesEnd = punch.kind.isEndNotch
-            let reachesSide = punch.kind.isNotch && !reachesEnd
+            let reachesSide = punch.kind == .cornerClip || (punch.kind.isNotch && !reachesEnd)
             let inRun = reachesEnd ? (punch.along == 0 || punch.along == tangents[punch.run - 1])
                                    : (punch.along >= x && punch.along <= tangents[punch.run - 1] - x)
             let inWidth = reachesSide ? (punch.across == 0 || punch.across == width)
@@ -801,7 +813,11 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
     public var blankPerimeter: [Curve] {
         let openings = zip(cutouts, flatPunchCenters).filter { $0.0.kind.isNotch }
         let length = flatLength
-        var current = Point2.zero, curves: [Curve] = []
+        func clip(at corner: Point2) -> Curve? {
+            openings.first { $0.0.kind == .cornerClip && $0.1 == corner }?.0.notchEdges(at: corner).first
+        }
+        var current = clip(at: .zero)?.point(.end) ?? Point2.zero
+        var curves: [Curve] = []
         func line(to point: Point2) {
             curves.append(.line(current, point))
             current = point
@@ -811,7 +827,7 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             let fixed = vertical ? 0 : 1
             let travel = 1 - fixed
             let forward = corner[travel] > current[travel]
-            let row = openings.filter { $0.0.kind.isEndNotch == vertical && $0.1[fixed] == corner[fixed] }
+            let row = openings.filter { $0.0.kind != .cornerClip && $0.0.kind.isEndNotch == vertical && $0.1[fixed] == corner[fixed] }
                 .sorted { forward ? $0.1[travel] < $1.1[travel] : $0.1[travel] > $1.1[travel] }
             for (notch, center) in row {
                 let path = notch.notchEdges(at: center)
@@ -820,7 +836,13 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
                 curves += path
                 current = end
             }
-            line(to: corner)
+            if let bevel = clip(at: corner), let entry = bevel.point(.start), let exit = bevel.point(.end) {
+                line(to: entry)
+                curves.append(bevel)
+                current = exit
+            } else {
+                line(to: corner)
+            }
         }
         return curves
     }
@@ -839,7 +861,8 @@ public struct SheetMetalParameters: Equatable, Codable, Sendable {
             let points = corners.compactMap { $0.point(.start) }.map { "\($0.x),\(width - $0.y)" }.joined(separator: " ")
             lines.append(#"<polygon points="\#(points)"/>"#)
         } else {
-            var path = "M 0 \(width)"
+            let first = corners.first?.point(.start) ?? Point2.zero
+            var path = "M \(first.x) \(width - first.y)"
             for curve in corners {
                 guard let end = curve.point(.end) else { continue }
                 if case .arc(_, let radius, _, _) = curve {

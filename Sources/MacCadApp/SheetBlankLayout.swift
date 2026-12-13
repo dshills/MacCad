@@ -26,7 +26,8 @@ struct SheetBlankLayout: View {
             if punch.kind == .hexagon {
                 shape = "Hexagon · \(length(punch.diameter)) across flats"
             } else if let l = punch.windowLength, let w = punch.windowWidth {
-                shape = punch.kind.isVNotch ? "V-notch · \(length(l)) × \(length(w)) deep · \(Dimensions.formatAngle(2 * atan2(l / 2, w)))°"
+                shape = punch.kind == .cornerClip ? "Corner clip · \(length(l)) across × \(length(w)) along"
+                    : punch.kind.isVNotch ? "V-notch · \(length(l)) × \(length(w)) deep · \(Dimensions.formatAngle(2 * atan2(l / 2, w)))°"
                     : punch.kind.isNotch ? "Edge notch · \(length(l)) × \(length(w)) deep · R\(length(punch.cornerRadius))"
                     : "\(length(l)) × \(length(w))" + (punch.diameter == 0 ? " · Square corners" : " R\(length(punch.diameter / 2))")
             } else {

@@ -1382,6 +1382,14 @@ These two seeds form the twelve R5 slots on [Merope](../Examples/README.md#123-m
 ]
 ```
 
+Use `cornerClip` to trim a single free corner. Set `along`, `across` and `diameter` to zero and omit patterns. The two references choose the corner. The following entry in `punchEdits` adds a clip on the far corner of the last run of a three-run strip. Set `cutback` to 6 mm before adding the clip.
+
+```json
+{"action":"add","run":3,"kind":"cornerClip","alongFrom":"end","acrossFrom":"far","along":0,"across":0,"diameter":0,"windowLength":12,"windowWidth":"cutback"}
+```
+
+The original corner is the clip’s `flatCenter`. The diagonal joins points 12 mm across the sheet and 6 mm along the run from that corner. [Merope](../Examples/README.md#trim-the-corners-on-merope) uses the same parameter at all four corners.
+
 For the square version of the far edge on [Aurora](../Examples/README.md#117-aurora-cable-comb), use the following punch with `notch_depth` defined as 18 mm.
 
 ```json

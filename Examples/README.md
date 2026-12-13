@@ -1496,6 +1496,12 @@ Start again at **30 mm**. Choose **Outboard probe** and a **0.13 mm** gap for th
 
 Change `notch_depth` from **15 to 24 mm**. All six axles, collars and rollers drop 9 mm. Switch to **Right** to see the axles in their seats. Export a flat DXF from **Slotted carrier** to see twelve R5 arcs along the two ends and fourteen round holes in the base.
 
+#### Trim the corners on Merope
+
+[![Steeper diagonals expose the two end rollers in the right view](screenshots/123-merope-bevel.png)](screenshots/123-merope-bevel.png)
+
+With `notch_depth` at **15 mm**, change `cutback` from **6 to 26 mm**. The [four clips](../docs/solid-modeling.md#clip-a-sheet-corner) keep their 12 mm setbacks across the strip and extend 20 mm farther down each side. Use **Right** to compare the end rollers. In **Blank Layout…**, check that each clip leaves 1 mm to the nearest slot.
+
 ### 124 Polaris Sensor Dome
 
 [Editable dome](124%20Polaris%20Sensor%20Dome.maccad) · [Hollow a spherical cap](../docs/solid-modeling.md#hollow-a-spherical-cap) · [MCP](../docs/mcp.md#measure-a-spherical-cap)

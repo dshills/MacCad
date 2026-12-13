@@ -356,6 +356,49 @@ final class SheetMetalTests: XCTestCase {
         XCTAssertThrowsError(try draft.parameters(thickness: 2, unit: .mm))
     }
 
+    @MainActor func testCornerClipsFollowBothLegsAndKeepTheRoundedPerimeterClosed() async throws {
+        typealias Punch = SheetMetalParameters.Punch
+        var clips: [Punch] = []
+        for run in [1, 3] {
+            for far in [false, true] {
+                clips.append(.init(run: run, along: 0, across: 0, diameter: 0, kind: .cornerClip,
+                                   windowLength: 12, windowWidth: 9, alongFrom: run == 1 ? .start : .end,
+                                   acrossFrom: far ? .far : .near))
+            }
+        }
+        let seat = Punch(run: 1, along: 0, across: 25, diameter: 8, kind: .endNotch,
+                         windowLength: 8, windowWidth: 10)
+        func sheet(_ more: [Punch]) throws -> SheetMetalParameters {
+            try SheetMetalParameters(width: 50, thickness: 2, insideRadius: 3, kFactor: 0.5,
+                                     runs: [20, 40, 20], bendDegrees: [90, 90], punches: clips + [seat] + more)
+        }
+        // A hole in the clip's bounding box can clear the actual slope.
+        let stock = try sheet([.init(run: 1, along: 8, across: 10, diameter: 3)])
+        XCTAssertThrowsError(try sheet([.init(run: 1, along: 5, across: 6, diameter: 3)]))
+        XCTAssertThrowsError(try sheet([clips[0]]))
+        let history = makeHistory()
+        let (formed, feature) = try await addBody(.sheetMetal(stock), inputs: [], to: history)
+        let removed = 4 * 54 + 48 + 10.25 * Double.pi
+        XCTAssertEqual(formed.scene.properties.volume, 2 * (stock.flatLength * 50 - removed), accuracy: 1e-5)
+        var draft = SheetMetalDraft(stock, unit: .mm)
+        draft.width = "60"
+        draft.bends[1].run = "26"
+        draft.flat = true
+        let flat = try draft.parameters(thickness: 2, unit: .mm)
+        try await editFeature(feature.id, in: history) { $0.parameters = .sheetMetal(flat) }
+        let replay = try await roundTrip(history, named: "Clipped carrier.maccad")
+        XCTAssertEqual(try firstBody(in: replay).scene.properties.volume, 2 * (flat.flatLength * 60 - removed), accuracy: 1e-5)
+        let perimeter = flat.blankPerimeter
+        XCTAssertEqual(perimeter.count, 12)
+        XCTAssertEqual(perimeter.first?.point(.start), Point2(9, 0))
+        XCTAssertEqual(perimeter.last?.point(.end), Point2(9, 0))
+        XCTAssertTrue(String(decoding: flat.flatSVG(includeBends: true), as: UTF8.self).contains("M 9.0 60.0"))
+        let dxf = try SketchDXF.decode(flat.flatDXF(includeBends: false))
+        XCTAssertEqual(dxf.entities.count, 13)
+        draft.punches[0].windowWidth = "20"
+        XCTAssertThrowsError(try draft.parameters(thickness: 2, unit: .mm))
+    }
+
     @MainActor func testNotchesOnBothFreeEndsFollowLegEditsAndShareOneCutPath() async throws {
         let sheet = try SheetMetalParameters(width: 60, thickness: 2, insideRadius: 3, kFactor: 0.5,
             runs: [25, 40, 25], bendDegrees: [90, 90], punches: [

@@ -777,6 +777,12 @@ Under **Sheet Metal → Punches…**, choose **End notch** or **End V-notch**. P
 
 On [Merope](../Examples/README.md#123-merope-roller-cradle), open **Blank Layout…** to see six semicircular slots on each end. Change `notch_depth` from 15 to 24 mm. The axles follow the bottoms of the slots, and the developed length stays the same.
 
+### Clip a sheet corner
+
+Choose **Corner clip** in **Sheet Metal → Punches…**. Select **Start** on the first run or **End** on the last, then choose **Near** or **Far**. Set **Length** across the sheet and **Width** along the straight run. Equal setbacks give a 45° clip. Use one punch for each corner and a shared length parameter to edit them together.
+
+The diagonal replaces the corner in the flat perimeter. Leave 0.01 mm to the bend tangent, neighboring cuts and opposite edge. The clearance check follows the slope, so a hole beside it can fit inside the bounding rectangle of the clip. [Merope](../Examples/README.md#trim-the-corners-on-merope) combines four clips with twelve rounded slots.
+
 ### Inspect the blank layout
 
 Open **Blank Layout…** from the Sheet Metal editor to inspect the current inputs while the model stays folded. White outlines represent cuts. A shaded band shows where each bend uses material. Cyan lines with up arrows mark positive bends. Orange lines with down arrows mark negative bends.
