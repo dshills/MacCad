@@ -739,6 +739,8 @@ MCGStatus mcg_rectangular_pocket_witness(const MCGShape *shape, const MCGPoint e
 // The view borrows the drawing handle.
 MCGStatus mcg_drawing_lines(const MCGShape *shape, MCGPoint origin, MCGPoint right,
                             MCGPoint towardViewer, int32_t includesHiddenEdges, int32_t usesFacetedVisibility, MCGDrawing **out);
+#define MCG_MAX_ASSEMBLY_BODIES 256
+
 // Sampled assembly linework with visibility resolved across all translated bodies. Each visible
 // anchor lies on its body's linework; an unrepresented body's anchor is set to NaN.
 MCGStatus mcg_assembly_drawing_lines(const MCGShape *const *shapes, const MCGPoint *offsets, size_t count,

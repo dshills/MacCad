@@ -152,4 +152,4 @@ The parts list includes hidden bodies. If a copy lacks a density, its row report
 
 Engineering uses sampled visible outlines at a fitted reference scale. Presentation embeds shaded views and keeps labels and leaders as PDF text and linework. Hidden bodies are omitted from both views. If a saved group member is unavailable or a visible body's history needs repair, the sheet shows the available geometry and names the issue. Restore the source geometry or update the group before exporting.
 
-One sheet supports up to 128 visible bodies and 24 group labels.
+One sheet supports up to 256 visible bodies and 24 group labels. Visible bodies outside the exploded groups also count toward the body limit.

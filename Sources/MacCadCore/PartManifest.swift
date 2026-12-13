@@ -685,7 +685,7 @@ public struct ExplodedViewLayout: Codable, Equatable, Sendable {
     }
 
     public static let maximumGroups = 64
-    public static let maximumBodyCount = 256
+    public static let maximumBodyCount = GeometryService.maximumAssemblyBodyCount
     public let groups: [Group]
 
     public init(groups: [Group]) throws {

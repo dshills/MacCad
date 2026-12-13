@@ -362,7 +362,8 @@ final class ViewportRenderer {
     func capturePresentation(_ bodies: [PresentationBody], view: PresentationView,
                              includesAnchors: Bool = true) async throws -> PresentationImage {
         try Task.checkCancellation()
-        guard (1...256).contains(bodies.count), (1...4096).contains(view.width), (1...4096).contains(view.height),
+        guard (1...GeometryService.maximumAssemblyBodyCount).contains(bodies.count),
+              (1...4096).contains(view.width), (1...4096).contains(view.height),
               view.width * view.height <= 10_000_000, view.bounds.width > 0, view.bounds.height > 0,
               [Double(view.bounds.minX), Double(view.bounds.minY), Double(view.bounds.maxX), Double(view.bounds.maxY),
                view.depth.lowerBound, view.depth.upperBound].allSatisfy(\.isFinite),

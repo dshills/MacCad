@@ -109,7 +109,7 @@ enum ViewportPNG {
 
         var errorDescription: String? {
             switch self {
-            case .invalidScene: "Show at least one valid solid to export a PNG. An image can include up to 256 solids."
+            case .invalidScene: "Show at least one valid solid to export a PNG. An image can include up to \(GeometryService.maximumAssemblyBodyCount) solids."
             case .resolution: "This viewport size is unavailable for PNG export. Choose 1920 × 1080 or 3840 × 2160."
             case .encode: "The viewport image could not be written as a PNG."
             }
@@ -161,7 +161,7 @@ enum ViewportPNG {
     static func image(_ snapshot: Snapshot, resolution: Resolution) async throws -> CGImage {
         try Task.checkCancellation()
         let camera = snapshot.camera
-        guard (1...256).contains(snapshot.bodies.count), camera.scale.isFinite, camera.scale > 0,
+        guard (1...GeometryService.maximumAssemblyBodyCount).contains(snapshot.bodies.count), camera.scale.isFinite, camera.scale > 0,
               camera.radius.isFinite, camera.radius > 0, camera.angles.x.isFinite, camera.angles.y.isFinite,
               isFinite(camera.center), snapshot.bodies.allSatisfy({ body in
                   !body.mesh.indices.isEmpty && isFinite(body.offset) && (body.color.map {

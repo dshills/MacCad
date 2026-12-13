@@ -4,7 +4,7 @@
 
 MacCad is open-source parametric CAD for the Mac. Sketch a part, drive an assembly with a single dimension, and see how the light catches a machined edge. Your geometry, saved views and shop drawings live in one editable file.
 
-**[Download MacCad for macOS](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip)** · [What’s new in 0.6.0](docs/whats-new.md) · [Explore 198 editable models](Examples/README.md)
+**[Download MacCad for macOS](https://github.com/dshills/MacCad/releases/latest/download/MacCad.zip)** · [What’s new in 0.6.0](docs/whats-new.md) · [Explore 199 editable models](Examples/README.md)
 
 [![Kitalpha Regulator in MacCad Photo Studio, with five exposed gears, polished gold minute marks and a red sweep hand on an emerald dial](Examples/screenshots/168-kitalpha.png)](Examples/README.md#168-kitalpha-regulator)
 

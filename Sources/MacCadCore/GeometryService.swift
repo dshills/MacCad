@@ -998,6 +998,8 @@ public final class GeometryService: Sendable {
         public let visibleAnchors: [SIMD2<Double>?]
     }
 
+    public static let maximumAssemblyBodyCount = Int(MCG_MAX_ASSEMBLY_BODIES)
+
     /// Occlusion-aware sampled linework for an assembly with transient display offsets in millimeters.
     public func assemblyDrawingProjection(of bodies: [(solid: Solid, offset: SIMD3<Double>)], origin: SIMD3<Double>,
                                           right: SIMD3<Double>, towardViewer: SIMD3<Double>) async throws -> AssemblyDrawingProjection {

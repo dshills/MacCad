@@ -2670,7 +2670,9 @@ MCGStatus facetedDrawing(const TopoDS_Shape &shape, const gp_Ax2 &frame, double 
     const double deflection = std::max(0.005, diagonal * 0.00005);
     BRepMesh_IncrementalMesh mesh(input, deflection, false, 0.18);
     if (!mesh.IsDone()) { return status(MCG_KERNEL_ERROR, "OCCT could not tessellate the drawing body."); }
-    size_t remainingTriangles = 150000;
+    // Assembly projections share a single occlusion pass across all placed bodies.
+    // Give that pass a larger bounded mesh without reducing drawing resolution.
+    size_t remainingTriangles = assembly ? 300000 : 150000;
     for (const auto &item : mapShapes(input, TopAbs_FACE)) {
         TopLoc_Location location;
         const auto &triangulation = BRep_Tool::Triangulation(TopoDS::Face(item), location);
@@ -2678,7 +2680,12 @@ MCGStatus facetedDrawing(const TopoDS_Shape &shape, const gp_Ax2 &frame, double 
             return status(MCG_INVALID_SHAPE, "A face has no drawing triangulation.");
         }
         const auto count = static_cast<size_t>(triangulation->NbTriangles());
-        if (count > remainingTriangles) { return drawingDetailLimit(); }
+        if (count > remainingTriangles) {
+            if (assembly) {
+                return status(MCG_UNSUPPORTED_TOPOLOGY, "The assembly drawing mesh is too detailed. Hide some bodies or simplify their geometry.");
+            }
+            return drawingDetailLimit();
+        }
         remainingTriangles -= count;
     }
 
@@ -3021,9 +3028,9 @@ MCGStatus mcg_assembly_drawing_lines(const MCGShape *const *shapes, const MCGPoi
         || normalLength <= Precision::Confusion()) {
         return status(MCG_INVALID_INPUT, "Visible solids and a valid assembly drawing view are required.");
     }
-    constexpr size_t maxAssemblyDrawingBodies = 128;
-    if (count > maxAssemblyDrawingBodies) {
-        return status(MCG_UNSUPPORTED_TOPOLOGY, "An assembly drawing can show up to 128 visible bodies.");
+    if (count > MCG_MAX_ASSEMBLY_BODIES) {
+        const auto message = "An assembly drawing can show up to " + std::to_string(MCG_MAX_ASSEMBLY_BODIES) + " visible bodies.";
+        return status(MCG_UNSUPPORTED_TOPOLOGY, message.c_str());
     }
     return guarded([&] {
         const gp_Dir x(right.x / rightLength, right.y / rightLength, right.z / rightLength);

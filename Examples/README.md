@@ -10,6 +10,7 @@
 
 | I want to… | Start with | Then try |
 | --- | --- | --- |
+| Look inside a lathe headstock | [Explore Riverton’s spindle](#199-riverton-lathe-spindle) | [Revolve](../docs/solid-modeling.md#choose-an-axis-for-revolve) |
 | Turn a row of fins and pockets together | [Tilt Acamar’s fins](#198-acamar-cooling-bridge) | [Repeat Feature](../docs/solid-modeling.md#angle-a-linear-feature-repeat) |
 | Match angled bores to their pins | [Turn Furud’s grid](#197-furud-index-plate) | [Solid Grid Angle](../docs/solid-modeling.md#rotate-a-rectangular-solid-pattern) |
 | Keep slots horizontal along a slope | [Tilt Rukbat’s vents](#196-rukbat-vent-panel) | [Grid Angle](../docs/sketching.md#rotate-a-rectangular-sketch-pattern) |
@@ -2493,3 +2494,27 @@ Open a copy and recall **Rake**. In **Model → Parameters…**, set `rake` to *
 | [![The fin row rises to the right](screenshots/198-acamar-16.png)](screenshots/198-acamar-16.png) | [![The fin row falls to the right](screenshots/198-acamar-reverse.png)](screenshots/198-acamar-reverse.png) |
 
 Open a copy and recall **Fins**. In **Model → Parameters…**, set `slope` to **0°** and choose **Preview**. The thirteen fins line up across the bridge. Change it to **−16°**, then **Preview** and **Apply**. The row now falls to the right. The middle fin stays centered and each red inlay follows its pocket. Recall **Bridge** for the angled view.
+
+### 199 Riverton Lathe Spindle
+
+[Editable spindle](199%20Riverton%20Lathe%20Spindle.maccad) · [Revolve](../docs/solid-modeling.md#choose-an-axis-for-revolve) · [Photo Studio](../docs/inspection-and-exchange.md#photo-studio)
+
+[![Riverton cutaway with a stepped spindle nose, tapered rollers and a cobalt blue finned housing](screenshots/199-riverton.png)](screenshots/199-riverton.png)
+
+Follow the 36 mm bore from the spindle nose to the four-groove pulley. In **Saved Views → Bearing train**, look at the two rows nearest the nose. Their rollers taper in opposite directions. A third row sits behind the brass index wheel. All 46 rollers are separate solids.
+
+| Bearing train | Drive end |
+| --- | --- |
+| [![Side view of the three roller rows and copper ribs](screenshots/199-riverton-elevation.png)](screenshots/199-riverton-elevation.png) | [![Pulley, slotted locknut and bronze liner at the drive end](screenshots/199-riverton-drive.png)](screenshots/199-riverton-drive.png) |
+
+| Register | Enclosed spindle |
+| --- | --- |
+| [![Six bronze bushes and six socket inserts around the spindle bore](screenshots/199-riverton-register.png)](screenshots/199-riverton-register.png) | [![The same assembly with the finned housing closed](screenshots/199-riverton-closed.png)](screenshots/199-riverton-closed.png) |
+
+1. Open a copy from the current checkout. Riverton was added after the 0.6.0 archive. Recall **Spindle nose** for the opening shot.
+2. In **Model → Parameters…**, change `coverage` from **242°** to **360°**. Choose **Preview** and **Apply** to close the jacket and bearing cups together. Return to **242°** to see inside again.
+3. Recall **Register**. Change `mount_pcd` from **114 mm** to **120 mm**. Each bronze bush and its counterbore move outward by 3 mm. The six dark sockets stay put. Change `bar_bore` from **36 mm** to **37 mm** to widen the through-bore.
+4. Return to Model and choose **View → Exploded View…**. The saved layout lifts the housing above the bearings and drops the shaft below them. All 228 solids belong to 17 groups.
+5. In the current build, choose **Drawing…** to see the complete spindle on one A3 sheet. Compare the [Engineering PDF](drawings/riverton-engineering.pdf) with the [Presentation PDF](drawings/riverton-presentation.pdf) or [export your own](../docs/shop-drawings.md#export-an-exploded-assembly-drawing).
+
+Riverton is a study model. Its clearances and bearing arrangement are illustrative.

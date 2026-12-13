@@ -5357,6 +5357,28 @@ final class CutWorkflowTests: XCTestCase {
         XCTAssertEqual(restored.groups.first?.id, capGroup.id)
     }
 
+    func testAssemblyDrawingProjectsFullExplodedLayoutAndRejectsExtraBody() async throws {
+        let service = geometry
+        let block = try await service.box(width: 1, depth: 1, height: 1)
+        let limit = ExplodedViewLayout.maximumBodyCount
+        XCTAssertEqual(limit, 256)
+        let right = SIMD3<Double>(1, 0, 0), view = SIMD3<Double>(0, 0, 1)
+        var grid = (0..<limit).map { index in
+            (solid: block, offset: SIMD3<Double>(Double(index % 16) * 2, Double(index / 16) * 2, 0))
+        }
+        let drawing = try await service.assemblyDrawingProjection(of: grid, origin: .zero, right: right, towardViewer: view)
+        XCTAssertEqual(Set(drawing.visibleAnchors.compactMap { $0 }).count, limit)
+
+        grid.append((block, SIMD3(32, 0, 0)))
+        do {
+            _ = try await service.assemblyDrawingProjection(of: grid, origin: .zero, right: right, towardViewer: view)
+            XCTFail("A visible body beyond the layout limit must not be silently dropped.")
+        } catch let error as GeometryFailure {
+            XCTAssertEqual(error.kind, .unsupportedTopology)
+            XCTAssertTrue(error.message.contains("\(limit) visible bodies"), error.message)
+        }
+    }
+
     func testExplodedAssemblyLineworkHidesOverlappingRearBody() async throws {
         let service = geometry
         let near = try await service.box(width: 40, depth: 40, height: 2)
